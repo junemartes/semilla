@@ -50,6 +50,13 @@ jobs:
       - name: Install Z3
         run: scripts/fetch-z3.sh
 
+      # The end-to-end tests make commits and git notes in temporary repositories. Git refuses
+      # the two when it has no author identity.
+      - name: Set a git identity
+        run: |
+          git config --global user.name "semilla CI"
+          git config --global user.email "ci@semilla.invalid"
+
       - name: Build
         run: cargo build --workspace --locked
 
