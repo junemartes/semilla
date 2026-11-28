@@ -50,31 +50,53 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `depot::extra::value` (src/extra.rs:1): no template: error[S0112]: the scope path `before::depot::extra::value` names no item of the version
     MIR changes with no claim: `extra::{test-harness-main}` (no place): no result of the equivalence check; no template: error[S0112]: the scope path `before::depot::extra` names no item of the version
-  changed nodes: 2 in 4 entries; 1 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
-  to state them, add facts to the stored step (no build check runs again): semilla fact --step 0 --change 'depot::extra::value=TEXT'
+  changed lines: 9; derived by Semilla: 5 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 4 (2 hunks); changed nodes: 2 in 4 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::extra::value`:
   ◆ f2 replace (Semilla; R90.6-1, test code with no unique alignment; no claim names test code (R79.3-2)): changed literal `1` → `2` at `depot::extra::value/tail/rhs` [semantics · code different]
-      not stated (src/extra.rs:3-4, tests/extra.rs:-3-4); to state it: --change 'depot::extra::value=TEXT'
+      remaining: a new shape of the control flow: 2 point(s) come in (graph: +1 body, +1 return, +1 arrow)
       affected bodies: depot::extra::value
       graph: +1 body, +1 return, +1 arrow
       control flow: + graph of `depot::extra::value`: 2 points, 1 arrow (in dev (semilla expand --step 0)
   compiled code that changes with no edit:
   item `depot::extra::value`:
   ◆ f4 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: a different crate can now use `depot::extra::value` [move · no code]
+      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
   transformations:
   item `depot (test "extra")::value`:
   ◆ f1 move (Semilla; R90.2-5, the pair check holds): moved `depot (test "extra")::value` → `depot::extra::value` [move · code equal]
+      derived by Semilla: a move whose check holds, with each use
   syntax only:
   item `depot::extra`:
   ◆ f3 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `depot::extra` (the public API changes: a different crate can now use the item) [added · no code]
+      derived by Semilla: syntax only: no MIR element (added)
       ! public API: the compare does not cover the code of a different crate
   cover: each of the 9 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/extra.rs
+  +++ b/src/extra.rs
+  @@ -0,2 +1,4 @@ `depot::extra::value`
+   pub fn value() -> u32 {
+       let k = 4;
+  +    k + 2
+  +}
+    cause (f2): a new shape of the control flow: 2 point(s) come in (graph: +1 body, +1 return, +1 arrow)
+    to explain it: --change 'depot::extra::value=TEXT'
+    to explain it: --change 'depot::extra::value=…' (a sentence: stated, not checked)
+  --- a/tests/extra.rs
+  +++ b/tests/extra.rs
+  @@ -3,2 +0,0 @@ `depot (test "extra")::value`
+  -    k + 1
+  -}
+    cause (f2): a new shape of the control flow: 2 point(s) come in (graph: +1 body, +1 return, +1 arrow)
+    to explain it: --change 'depot::extra::value=TEXT'
+    to explain it: --change 'depot::extra::value=…' (a sentence: stated, not checked)
   control flow: 2 bodies
     depot::extra::value (src/extra.rs:1): graph added: 2 points, 1 arrow (in dev; 1 more result(s) in other configurations: semilla expand --step 0)
     extra::{test-harness-main} (no place): no graph data: a record of the driver has no graph; no edit in the body
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 2 hunk(s), 4 of 9 changed line(s) (`semilla remaining --step 0` prints it)
 === positions
 ◆ f2 replace (Semilla; R90.6-1, test code with no unique alignment; no claim names test code (R79.3-2)): changed literal `1` → `2` at `depot::extra::value/tail/rhs` [semantics · code different]
     lines: src/extra.rs:3-4, tests/extra.rs:-3-4

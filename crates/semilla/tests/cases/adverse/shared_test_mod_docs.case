@@ -55,14 +55,16 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed nodes: 2 in 1 entries; 0 real edits (0 stated by the agent); 0 not mapped
+  changed lines: 1; derived by Semilla: 1 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 1 entries, 0 real edits, 0 not mapped
   syntax only:
   item `depot (test "a")::common`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; 2 nodes): 2 site(s): added docs `//! Shared code.` [docs · no code]
+      derived by Semilla: syntax only: no MIR element (docs)
       in: depot (test "a")::common, depot (test "b")::common
   cover: each of the 1 changed line(s) is in a fact
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 0 hunk(s), 0 of 1 changed line(s)
 === positions
 ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; 2 nodes): 2 site(s): added docs `//! Shared code.` [docs · no code]
     lines: tests/common/mod.rs:1

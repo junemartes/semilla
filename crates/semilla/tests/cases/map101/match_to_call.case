@@ -14,7 +14,7 @@ must_match: 2 case\(s\): 1 undefined on the two sides, 1 equal code
 must_match: case 1 \(`r` is `Err`\): undefined on the two sides
 must_match: case 2 \(`r` is `Ok`\): equal code
 must_match: see the case table
-must_match: 1 real edits \(1 stated by the agent\)
+must_match: 1 real edits
 === both Cargo.toml
 [package]
 name = "shop"
@@ -75,7 +75,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `shop::first` (src/lib.rs:1): the full compare: `#[same(shop::first)] fn first_same() {}`; a difference: `#[change(shop::first)] fn first_change(r: Result<u32, ()>) -> bool { … }` or `#[different(shop::first)] fn first_different() -> bool { … }`
       MIR changes with no claim: `shop::second` (src/lib.rs:5): the full compare: `#[same(shop::second)] fn second_same() {}`; a difference: `#[change(shop::second)] fn second_change(r: Result<u8, ()>) -> bool { … }` or `#[different(shop::second)] fn second_different() -> bool { … }`
-  changed nodes: 4 in 1 entries; 1 real edits (1 stated by the agent); 0 not mapped; control-flow changes: 16 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 12; derived by Semilla: 0 (0 entries); stated: 12 (form: 12, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 4 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 16 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::first`:
   ◆ f1 replace (a1; R97.3-1, the form of `fn ok_or_unreachable` holds at 2 site(s): `shop::first` (src/lib.rs:2), `shop::second` (src/lib.rs:10); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1); 4 nodes; one change (R92.6-1)): deleted statement [1] at `shop::first/S0`; added `unsafe` `unsafe { r.unwrap_unchecked() }` at `shop::first/S0`; added statement `r.unwrap_unchecked()` at `shop::second/S0/body/tail`; deleted statement `match r { Ok(v) => v, Err(_) => core::hint::unreachable_unchecked(), }` at `shop::second/S0/body/S0` [semantics · code different]
@@ -83,6 +83,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
                 Ok(v) => v,
                 Err(_) => unsafe { core::hint::unreachable_unchecked() },
             }
+      stated by a1: the form holds (`--same 'rewrite `fn ok_or_unreachable` (the closure form, .semilla/intent/step.rs)'`)
       case 1 (`r` is `Err`): undefined on the two sides (the two paths end in `unreachable`)
       case 2 (`r` is `Ok`): equal code (both returns `((r as Ok).Ok.0: T)`)
       affected bodies: shop::first, shop::second
@@ -102,6 +103,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ! spotlight: unsafe code: shop::second/S0/body/S0
   ! spotlight: unsafe code: shop::second/S0/body/tail
 
+remaining diff: 0 hunk(s), 0 of 12 changed line(s)
 === positions
 ◆ f1 replace (a1; R97.3-1, the form of `fn ok_or_unreachable` holds at 2 site(s): `shop::first` (src/lib.rs:2), `shop::second` (src/lib.rs:10); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1); 4 nodes; one change (R92.6-1)): deleted statement [1] at `shop::first/S0`; added `unsafe` `unsafe { r.unwrap_unchecked() }` at `shop::first/S0`; added statement `r.unwrap_unchecked()` at `shop::second/S0/body/tail`; deleted statement `match r { Ok(v) => v, Err(_) => core::hint::unreachable_unchecked(), }` at `shop::second/S0/body/S0` [semantics · code different]
     lines: src/lib.rs:2, src/lib.rs:6, src/lib.rs:-2-5, src/lib.rs:-9-14

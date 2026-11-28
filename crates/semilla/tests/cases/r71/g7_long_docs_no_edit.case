@@ -96,11 +96,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `shop::price` (src/lib.rs:31): the full compare: `#[same(shop::price)] fn price_same() {}`; a difference: `#[change(shop::price)] fn price_change(n: u32) -> bool { … }` or `#[different(shop::price)] fn price_different() -> bool { … }`
     MIR changes with no claim: `shop::tax` (src/lib.rs:36): the full compare: `#[same(shop::tax)] fn tax_same() {}`; a difference: `#[change(shop::tax)] fn tax_change(n: u32) -> bool { … }` or `#[different(shop::tax)] fn tax_different() -> bool { … }`
-  changed nodes: 2 in 2 entries; 2 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 2 in entries (2 implicit), 0 in the section of R92.4-1
+  changed lines: 4; derived by Semilla: 4 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 2 in entries (2 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::price`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `2` → `3` at `shop::price/tail/rhs` [semantics · code different]
-      not stated (src/lib.rs:32, src/lib.rs:-32); to state it: the check did not decide if the behavior changes: if it changes, --change 'shop::price=TEXT'; if it does not change, --same 'rewrite 2 => 3'
+      derived by Semilla: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: n * 2` → `overflow: n * 3`, implicit))
       affected bodies: shop::price
       graph: same structure: 1 changed check (`overflow: n * 2` → `overflow: n * 3`, implicit)
       control flow: ~ check `overflow: n * 2` → `overflow: n * 3` (src/lib.rs:-32, src/lib.rs:32)
@@ -112,7 +112,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
   item `shop::tax`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `shop::tax/tail/rhs` [semantics · code different]
-      not stated (src/lib.rs:37, src/lib.rs:-37); to state it: the check did not decide if the behavior changes: if it changes, --change 'shop::tax=TEXT'; if it does not change, --same 'rewrite 1 => 2'
+      derived by Semilla: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: n + 1` → `overflow: n + 2`, implicit))
       affected bodies: shop::tax
       graph: same structure: 1 changed check (`overflow: n + 1` → `overflow: n + 2`, implicit)
       control flow: ~ check `overflow: n + 1` → `overflow: n + 2` (src/lib.rs:-37, src/lib.rs:37)
@@ -125,6 +125,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   comments: 2 comment(s) of the changed items have no edit in this step
 
+remaining diff: 0 hunk(s), 0 of 4 changed line(s)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `2` → `3` at `shop::price/tail/rhs` [semantics · code different]
     lines: src/lib.rs:32, src/lib.rs:-32

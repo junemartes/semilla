@@ -30,16 +30,18 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed nodes: 1 in 1 entries; 0 real edits (0 stated by the agent); 0 not mapped
+  changed lines: 1; derived by Semilla: 1 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
   syntax only:
   item `depot::a::table!#1`:
   ◆ f1 delete, syntax only (Semilla; R90.2-6, no MIR element; the matcher): removed macro call `table!(B = 2,)` (made: `pub const B`) [removed · no code]
+      derived by Semilla: syntax only: no MIR element (removed)
       expansion: `table!(B = 2,)` at `depot::a::table!#1` (src/lib.rs:-6): expansion removed: made `depot::a::B`
   cover: each of the 1 changed line(s) is in a fact
   expansions: 1 removed, 2 equal
     `table!(B = 2,)` at `depot::a::table!#1` (src/lib.rs:-6): expansion removed: `macro_rules! table` (src/lib.rs:1): made `depot::a::B`; the step removes the call or its input
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 0 hunk(s), 0 of 1 changed line(s)
 === positions
 ◆ f1 delete, syntax only (Semilla; R90.2-6, no MIR element; the matcher): removed macro call `table!(B = 2,)` (made: `pub const B`) [removed · no code]
     lines: src/lib.rs:-6

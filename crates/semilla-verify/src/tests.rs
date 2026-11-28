@@ -2939,12 +2939,12 @@ fn a_renamed_macro_with_equal_bodies_is_one_rename_fact_with_its_call_sites() {
     assert!(report.accepted(), "{report:#?}");
     // The call sites are under the rename fact.
     let text = crate::views::text_report_with(std::slice::from_ref(&report), false);
-    assert!(text.contains("  ◆ f1 rename (Semilla; R90.2-5, the pair check holds; 4 nodes): renamed macro `demo::map_either` → `demo::map_both` [rename · code equal]\n      2 site(s): changed macro call `map_either!` → `map_both!` (in demo::one, demo::two)\n"), "{text}");
+    assert!(text.contains("  ◆ f1 rename (Semilla; R90.2-5, the pair check holds; 4 nodes): renamed macro `demo::map_either` → `demo::map_both` [rename · code equal]\n      derived by Semilla: a rename whose check holds, with each use\n      2 site(s): changed macro call `map_either!` → `map_both!` (in demo::one, demo::two)\n"), "{text}");
     // A call site with one more change keeps its own fact. A changed body shows under the fact.
     let more = after.replace("map_both!(a, y => y * 2)", "map_both!(a, y => y * 3)");
     let report = run_derived(before, &more, &[("demo::one", different(false)), ("demo::two", different(false))]);
     let text = crate::views::text_report_with(std::slice::from_ref(&report), false);
-    assert!(text.contains("renamed macro `demo::map_either` → `demo::map_both` [rename · code different]\n      1 site(s): changed macro call `map_either!` → `map_both!` (in demo::one)\n      ! the compiled code changes: demo::one\n"), "{text}");
+    assert!(text.contains("renamed macro `demo::map_either` → `demo::map_both` [rename · code different]\n      derived by Semilla: a rename whose check holds, with each use\n      1 site(s): changed macro call `map_either!` → `map_both!` (in demo::one)\n      ! the compiled code changes: demo::one\n"), "{text}");
     assert!(text.lines().any(|line| line.contains("◆ f") && line.contains(" not mapped (Semilla; R90.6-1, ") && line.ends_with("changed macro: `map_either!(a, y => y * 2)` → `map_both!(a, y => y * 3)` at `demo::two/tail` [semantics · code different]")), "{text}");
     // A rename with a different body keeps the removed fact and the added fact.
     let other = after.replace("$pattern => $result,", "$pattern => $result,\n            #[allow(unreachable_patterns)]\n            _ => unreachable!(),");
@@ -9235,17 +9235,10 @@ fn the_gap_list_groups_equal_edits_and_gives_the_option_that_covers_them() {
     let all_lines = views::agent_lines(&report, None, &|_| Vec::new());
     // [R90.5-3] The coverage line replaces the line "not stated". [R92.5-1] Each line of the gap
     // list is below its entries (design 92); the one command follows the coverage line.
-    let gap_lines = &all_lines[all_lines.iter().position(|line| line.starts_with("  changed nodes:")).map_or(0, |at| at + 1)..];
-    assert_eq!(gap_lines, ["  to state them, add facts to the stored step (no build check runs again): semilla fact --step 0 --same 'rewrite $a.total => $a.total()' --change 'demo::idle=TEXT' --change 'demo::inner::a=TEXT'"]);
+    // [R102.7-3] The remaining diff replaces the list "not stated" and its command (design 102).
+    assert!(!all_lines.iter().any(|line| line.contains("to state them") || line.contains("not stated")), "{all_lines:#?}");
     let text = views::text_report(std::slice::from_ref(&report));
-    for line in [
-        "      not stated (src/lib.rs:11, src/lib.rs:14, src/lib.rs:-11, src/lib.rs:-14); to state it: --same 'rewrite $a.total => $a.total()' (one statement for 3 places: f1, f2)\n",
-        "      not stated (src/lib.rs:17, src/lib.rs:-17); to state it: --same 'rewrite $a.total => $a.total()' (one statement for 3 places: f1, f2)\n",
-        "      not stated (src/lib.rs:20, src/lib.rs:-20); to state it: --change 'demo::idle=TEXT'\n",
-        "      not stated (src/lib.rs:24, src/lib.rs:-24); to state it: --change 'demo::inner::a=TEXT'\n",
-    ] {
-        assert!(text.contains(line), "{line}\n{text}");
-    }
+    assert!(text.matches("\n      remaining: no compiled code").count() >= 4, "{text}");
     // The edit of the test function has its fact, and it is not in the gap list.
     let test = report.facts.iter().find(|fact| fact.description.contains("demo::tests::t")).expect("the fact of the test");
     assert!(test.test && report.gaps.iter().all(|gap| !gap.facts.contains(&test.id)), "{:#?}", report.gaps);
@@ -9254,12 +9247,12 @@ fn the_gap_list_groups_equal_edits_and_gives_the_option_that_covers_them() {
     assert_eq!(agent_fact(&stated, "a1").places, report.gaps[0].places);
     // A partial fact set: the other items stay in the list.
     assert_eq!(stated.gaps.iter().map(|gap| gap.items.join(",")).collect::<Vec<_>>(), ["demo::idle", "demo::inner::a"]);
-    assert_eq!(stated.gap_line().as_deref(), Some("not stated: 2 item(s) with 2 place(s) that can change the behavior of existing code and that no fact of the agent states"));
+    assert!(stated.gap_line().is_some_and(|line| line.starts_with("remaining diff: ")), "{:?}", stated.gap_line());
     // Each item is stated: no list. The count line stays, with the count 0 (design 54.14).
     let full = run_agent(AGENT_BASE, &mixed, &["rewrite $a.total => $a.total()"], &["demo::idle,demo::inner::a=the fees change"]);
-    assert!(full.accepted() && full.gaps.is_empty() && full.gap_line().as_deref() == Some("not stated: 0 item(s)"), "{:#?}", full.gaps);
+    assert!(full.accepted() && full.gaps.is_empty() && full.gap_line().is_some_and(|line| line.starts_with("remaining diff: ")), "{:#?}", full.gap_line());
     // [R90.5-3] The coverage line replaces the line "not stated: 0 item(s)".
-    assert!(full.gap_lines(None).len() == 1 && full.gap_lines(None)[0].starts_with("  changed nodes: "), "{:?}", full.gap_lines(None));
+    assert!(full.gap_lines(None)[0].starts_with("  changed lines: "), "{:?}", full.gap_lines(None));
     // Negative: a step with no fact of the agent and with no gap has no count line.
     let plain = run_agent(AGENT_BASE, AGENT_BASE, &[], &[]);
     assert!(plain.gap_line().is_none() && plain.gap_lines(None).is_empty());
@@ -9281,9 +9274,10 @@ fn a_long_gap_list_shows_its_first_lines_and_a_count() {
     // and the one command has the options of the first lines.
     let short = views::agent_lines(&report, Some(semilla_core::report::GAP_LIMIT), &|_| Vec::new());
     assert!(!short.iter().any(|line| line.starts_with("  ? ")), "{short:#?}");
-    assert!(short.last().is_some_and(|line| line.ends_with("--change 'demo::f3=TEXT' --change 'demo::f4=TEXT'")), "{short:#?}");
+    // [R102.7-3] No command of the gap list: the remaining diff has each place (design 102).
+    assert!(!short.iter().any(|line| line.contains("--change 'demo::f3=TEXT'")), "{short:#?}");
     let text = views::text_report_with(std::slice::from_ref(&report), true);
-    assert_eq!(text.matches("\n      not stated (").count(), 9, "{text}");
+    assert_eq!(text.matches("\n      remaining: ").count(), 9, "{text}");
     // The list is never a reject.
     assert!(report.accepted());
 }
@@ -9961,7 +9955,7 @@ fn each_fact_has_a_position_from_the_syntax_tree() {
     // cover line. `status --verbose` has the position of each fact.
     let short = text_of(&report);
     // [R92.5-1] The line "not stated" of the entry has its lines (design 92).
-    assert!(short.contains("      not stated (src/lib.rs:11, src/lib.rs:-12); to state it: --change 'demo::g=TEXT'\n"), "{short}");
+    assert!(short.contains("at `demo::g/tail` [semantics]\n      remaining: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element)\n"), "{short}");
     assert!(!short.contains("[added]\n      lines:"), "{short}");
     let verbose = views::text_report(std::slice::from_ref(&report));
     assert!(verbose.contains("      lines: src/net.rs:3-6\n"), "{verbose}");
@@ -10155,6 +10149,8 @@ fn an_old_record_with_no_position_and_no_tag_reads() {
     }
     for fact in object.get_mut("facts").unwrap().as_array_mut().unwrap() {
         assert!(fact.as_object_mut().unwrap().remove("positions").is_some());
+        // [R102.1-1] A record of an earlier version has no state of design 102.
+        fact.as_object_mut().unwrap().remove("state");
     }
     let old: StepReport = serde_json::from_value(value).unwrap();
     assert!(old.facts.iter().all(|fact| fact.positions.is_empty()));
@@ -10186,8 +10182,8 @@ fn a_tag_has_each_fact_whose_edit_is_fully_in_its_lines() {
     assert!(report.accepted());
     let text = text_of(&report);
     // [R92.5-1] Each entry has its line "not stated" in the group of its tag (design 92).
-    assert!(text.contains("  tag `first edit` (src/lib.rs:3): 1 fact(s): 1 semantics; 1 changed line(s)\n  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed literal `1` → `2` at `demo::f/S0/init/rhs` [semantics]\n      not stated (src/lib.rs:3, src/lib.rs:-3); to state it: --change 'demo::f=TEXT' (one statement for 3 places: f1, f2, f3)\n  not in a tag: 5 fact(s): 4 semantics, 1 added; 11 changed line(s)\n"), "{text}");
-    assert!(text.contains("      not stated (src/lib.rs:11, src/lib.rs:-12); to state it: --change 'demo::g=TEXT'\n"), "{text}");
+    assert!(text.contains("  tag `first edit` (src/lib.rs:3): 1 fact(s): 1 semantics; 1 changed line(s)\n  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed literal `1` → `2` at `demo::f/S0/init/rhs` [semantics]\n      remaining: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element)\n  not in a tag: 5 fact(s): 4 semantics, 1 added; 11 changed line(s)\n"), "{text}");
+    assert!(text.contains("at `demo::g/tail` [semantics]\n      remaining: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element)\n"), "{text}");
     // Two positions in two files, and a full file. The place `src/lib.rs:3-4` has the full
     // new side of the hunk `@@ -3,3 +3,2 @@`: it selects the two sides of the hunk, and the
     // tag has the deleted statement (f3). The two tags have the fact f5: it shows in the
@@ -10196,7 +10192,7 @@ fn a_tag_has_each_fact_whose_edit_is_fully_in_its_lines() {
     assert_eq!(tag_facts(&report), [("retry option".to_string(), vec!["f1".to_string(), "f2".to_string(), "f3".to_string(), "f5".to_string()]), ("net".to_string(), vec!["f5".to_string(), "f6".to_string()])]);
     let text = text_of(&report);
     assert!(text.contains("  tag `retry option` (src/lib.rs:3-4, src/net.rs:2): 4 fact(s): 4 semantics; 6 changed line(s)\n"), "{text}");
-    assert!(text.contains("  tag `net` (src/net.rs): 2 fact(s): 1 added, 1 semantics; 6 changed line(s)\n  ◆ f6 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `demo::net::wait` (the public API changes: a different crate can now use the item) [added]\n      also in this tag, shown in a tag above: f5\n  not in a tag: 1 fact(s): 1 semantics; 2 changed line(s)\n"), "{text}");
+    assert!(text.contains("  tag `net` (src/net.rs): 2 fact(s): 1 added, 1 semantics; 6 changed line(s)\n  ◆ f6 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `demo::net::wait` (the public API changes: a different crate can now use the item) [added]\n      derived by Semilla: syntax only: no MIR element (added)\n      also in this tag, shown in a tag above: f5\n  not in a tag: 1 fact(s): 1 semantics; 2 changed line(s)\n"), "{text}");
     assert_eq!(text.matches("◆ f5 ").count(), 1, "{text}");
     // Each side of the hunk header `@@ -3,3 +3,2 @@` selects the two sides of the hunk.
     for place in ["src/lib.rs:+3,2", "src/lib.rs:-3,3", "src/lib.rs:-3-5", "src/lib.rs:2-6", "src/lib.rs"] {
@@ -10250,7 +10246,7 @@ fn a_fact_with_lines_in_a_tag_and_lines_out_of_it_is_in_the_tag_in_part() {
     assert!(report.accepted());
     assert_eq!(report.tags[0].notes, ["in part: f6 has lines that are not in the tag: src/net.rs:3-4"]);
     let text = text_of(&report);
-    assert!(text.contains("  tag `half` (src/net.rs:5-6): 0 fact(s); 1 fact(s) in part; 2 changed line(s)\n  ◆ f6 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `demo::net::wait` (the public API changes: a different crate can now use the item) [added]\n      in part: f6 has lines that are not in the tag: src/net.rs:3-4\n  not in a tag: 5 fact(s): 5 semantics; 9 changed line(s)\n"), "{text}");
+    assert!(text.contains("  tag `half` (src/net.rs:5-6): 0 fact(s); 1 fact(s) in part; 2 changed line(s)\n  ◆ f6 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `demo::net::wait` (the public API changes: a different crate can now use the item) [added]\n      derived by Semilla: syntax only: no MIR element (added)\n      in part: f6 has lines that are not in the tag: src/net.rs:3-4\n  not in a tag: 5 fact(s): 5 semantics; 9 changed line(s)\n"), "{text}");
     // The fact shows one time, and it is not a part of the line "not in a tag".
     assert_eq!(text.matches("◆ f6 ").count(), 1, "{text}");
     assert!(!report.not_in_a_tag().contains(&"f6".to_string()));
@@ -10372,7 +10368,7 @@ fn a_change_fact_and_a_tag_in_one_step_and_the_width_of_a_change_fact() {
     // The gap list keeps its text; [R92.5-1] the line of the gap of `demo::g` is below its
     // entry, in no tag.
     assert_eq!(plain.gap_items(), tagged.gap_items());
-    assert!(text.contains("[semantics]\n      not stated (src/lib.rs:11, src/lib.rs:-12); to state it: --change 'demo::g=TEXT'\n  cover:"), "{text}");
+    assert!(text.contains("at `demo::g/tail` [semantics]\n      remaining: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element)\n  cover:"), "{text}");
     // Negative test: a `change` fact that does not hold has no width.
     let wrong = tag_step(&[], &["demo::log=a change"], &[]);
     assert!(wrong.agent_facts.iter().all(|fact| !fact.holds && fact.covers.is_empty()), "{:#?}", wrong.agent_facts);

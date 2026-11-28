@@ -256,6 +256,14 @@ pub struct StepReport {
     /// [R93.1-1] The stored form of a step result has it (`stored::lossless`).
     #[serde(default, skip_serializing_if = "crate::stored::output_only")]
     pub node_mir: std::collections::BTreeMap<usize, NodeMir>,
+    /// [R102.6-1] The sentences of the agent on a scope (design 102), with the lines of each
+    /// scope.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sentences: Vec<crate::explain::Sentence>,
+    /// [R102.7-1] The remaining diff (design 102): each hunk of changed lines that nothing
+    /// explains, with its cause and the statements that explain it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remaining: Vec<crate::explain::RemainingHunk>,
 }
 
 /// [R90.2-1] The MIR evidence of one changed node of the syntax diff (design 90): the elements
@@ -341,6 +349,10 @@ pub struct FlowReport {
     /// [R98.5-1] The counts of the coverage line and the entry of each graph change (design 98).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover: Option<FlowCover>,
+    /// [R102.4-3] The points of each body pair with a graph on the two sides, by the name of the
+    /// body: the points with no pair (added and removed) and the points of the two graphs.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub pairing: std::collections::BTreeMap<String, [usize; 2]>,
 }
 
 /// [R98.2-2] The graph part of one entry of the map (design 98): the words of design 60 for the
@@ -366,6 +378,17 @@ pub struct EntryGraph {
     /// The words of the check that explains them: `the extract of `F``, `the equal MIR at `n2``.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub by: String,
+    /// [R102.3-1] The points of the entry that come (added), that go (removed), and that move
+    /// (a changed point with the mark "moved"): the shape of the control flow.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub added: usize,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub removed: usize,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub moved: usize,
+    /// [R102.3-1] The count of the arrow changes of the entry.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub arrows: usize,
 }
 
 impl EntryGraph {
@@ -839,6 +862,10 @@ pub enum IntentResult {
     /// `#[rewrite]`): its check holds. A hint describes the text, not the behavior: it is not a
     /// claim, and it explains no body.
     Hint,
+    /// [R102.6-1] A sentence on a scope (`#[change(SCOPE, reason = "…")]` with no body): stated,
+    /// not checked (design 102). It explains the changed lines of its scope that nothing else
+    /// explains.
+    Stated,
 }
 
 impl IntentResult {
@@ -851,6 +878,7 @@ impl IntentResult {
             IntentResult::Error => "error",
             IntentResult::Pending => "pending",
             IntentResult::Hint => "hint",
+            IntentResult::Stated => "stated, not checked",
         }
     }
 
@@ -859,7 +887,7 @@ impl IntentResult {
         match self {
             IntentResult::Proved => "✓",
             IntentResult::False | IntentResult::Error => "✗",
-            IntentResult::Shown | IntentResult::Hint => "·",
+            IntentResult::Shown | IntentResult::Hint | IntentResult::Stated => "·",
             IntentResult::Claimed | IntentResult::Pending => "?",
         }
     }
@@ -1046,6 +1074,10 @@ pub struct AstMap {
     /// [R79.2-2] The errors of the check of the anchors: `ID FILE:LINE:COLUMN: message`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<String>,
+    /// [R102.9-2] The notes of the AST pass for the step output: a statement `#[new]` or
+    /// `#[removed]` that maps no node (D6).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
     /// [R79.2-1] The anchors of the claims: `ID: KIND OLD → NEW`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub anchors: Vec<String>,
@@ -1140,6 +1172,12 @@ pub struct AgentFact {
     /// of the changed lines that it covers. The result line shows it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub covers: String,
+    /// [R102.6-1] The scope of a `change` fact (a sentence on a scope, design 102): the paths of
+    /// each item in the scope in the two trees, and the files of the scope.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scope_items: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scope_files: Vec<String>,
 }
 
 impl AgentFact {
@@ -1468,6 +1506,11 @@ pub struct Fact {
     /// case and each new case, or the cause of no table. Only the entry of the statement has it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cases: Vec<String>,
+    /// [R102.1-1] The state of the entry in the one list (design 102): derived by Semilla,
+    /// follows another entry, stated (the form holds), or remaining with its cause. `None`: a
+    /// record of an earlier version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<crate::explain::EntryState>,
 }
 
 /// [R90.2-1] The kind of an entry of the map of the diff (design 90).
@@ -1594,6 +1637,10 @@ impl StepReport {
     /// the entry is stated, or it is a transformation (same code, rename, move), or it has no
     /// edit of its own (R92.4-1), or it is a record of an earlier version.
     pub fn not_stated_line(&self, fact: &Fact) -> Option<String> {
+        // [R102.7-3] The state of the entry replaces the line "not stated" (design 102).
+        if let Some(state) = &fact.state {
+            return Some(state.line());
+        }
         let kind = fact.kind?;
         let in_gap = self.gaps.iter().any(|gap| gap.facts.contains(&fact.id));
         let open = (matches!(kind, EntryKind::Replace | EntryKind::Add | EntryKind::Delete | EntryKind::TypeChange | EntryKind::NotMapped) || fact.order.is_some()) && !fact.no_edit();
@@ -1630,6 +1677,16 @@ pub fn map_coverage_line(map: &AstMap, facts: &[Fact], flow: Option<&FlowReport>
     let open = map.entries.iter().filter(|entry| entry.state == AstState::NotMapped).count();
     let graph = flow.and_then(|flow| flow.cover.as_ref()).map(|cover| format!("; {}", cover.line())).unwrap_or_default();
     format!("changed nodes: {} in {} entries; {} real edits ({stated} stated by the agent); {open} not mapped{graph}", map.nodes, facts.len(), real.len())
+}
+
+/// [R102.8-1] The part of the map of the diff in the coverage line of design 102: "changed
+/// nodes: N in M entries, K real edits, J not mapped" (the counts of R90.5-3; the statements
+/// have their count in the first part of the line, R102.8-1).
+pub fn map_node_line(map: &AstMap, facts: &[Fact], flow: Option<&FlowReport>) -> String {
+    let real = facts.iter().filter(|fact| fact.counts_as_real()).count();
+    let open = map.entries.iter().filter(|entry| entry.state == AstState::NotMapped).count();
+    let graph = flow.and_then(|flow| flow.cover.as_ref()).map(|cover| format!("; {}", cover.line())).unwrap_or_default();
+    format!("changed nodes: {} in {} entries, {real} real edits, {open} not mapped{graph}", map.nodes, facts.len())
 }
 
 /// The state of a comment of a changed item (design 58.4).
@@ -2413,7 +2470,20 @@ impl StepReport {
     /// The line with the count of the items that are not stated. A step with a fact of the
     /// agent always has the line (design 54.14). `None`: no gap and no fact of the agent.
     pub fn gap_line(&self) -> Option<String> {
+        // [R102.7-3] A step with the states of design 102: the line of the remaining diff in
+        // place of the line "not stated".
+        if self.has_states() {
+            let explained = crate::explain::explain(self);
+            let open = explained.count(crate::explain::Group::Remaining) > 0;
+            return (open || !self.agent_facts.is_empty()).then(|| crate::explain::remaining_line(self, &explained));
+        }
         gap_count_line(self.gap_items().len(), self.gaps.iter().map(|gap| gap.places.len()).sum()).or_else(|| (!self.agent_facts.is_empty()).then(|| NO_GAP_LINE.to_string()))
+    }
+
+    /// [R102.1-1] True for a step whose entries have the states of design 102 (a record of an
+    /// earlier version has none).
+    pub fn has_states(&self) -> bool {
+        self.facts.iter().any(|fact| fact.state.is_some())
     }
 
     /// The lines of the gap list (design 54.4), largest group first. With `limit`, the first
@@ -2422,11 +2492,22 @@ impl StepReport {
         // [R90.5-3] The coverage line of the map of the diff replaces the line "not stated" of a
         // step (design 90). A record of an earlier version keeps its line.
         let head = match &self.ast {
+            // [R102.8-1] The coverage line of design 102: each changed line in one group, then the
+            // counts of the map of the diff (design 90).
+            Some(map) if self.has_states() => {
+                let explained = crate::explain::explain(self);
+                let nodes = map_node_line(map, &self.facts, self.flow.as_ref());
+                let mut line = format!("{}; {}", crate::explain::coverage_line(self, &explained), nodes);
+                for sentence in crate::explain::sentence_lines(self, &explained) {
+                    line.push_str(&format!("\n  {sentence}"));
+                }
+                Some(line)
+            }
             Some(map) if self.facts.iter().any(|fact| fact.kind.is_some()) || map.entries.iter().any(|entry| entry.kind.is_some()) => Some(map_coverage_line(map, &self.facts, self.flow.as_ref())),
             _ => self.gap_line(),
         };
         let Some(head) = head else { return Vec::new() };
-        let mut lines = vec![format!("  {head}")];
+        let mut lines: Vec<String> = head.split('\n').map(|line| format!("  {}", line.trim_start())).collect();
         // [R92.5-1] Each entry that no statement names has its own line with the statement
         // (`not_stated_line`): the separate gap list goes. A record of an earlier version keeps
         // its list.
@@ -2455,6 +2536,10 @@ impl StepReport {
 
     /// The line with the one command that adds a fact for each shown gap line to the stored step.
     pub fn gap_command(&self, limit: Option<usize>) -> Option<String> {
+        // [R102.7-3] The remaining diff replaces the list "not stated" and its command.
+        if self.has_states() {
+            return None;
+        }
         let shown = limit.unwrap_or(self.gaps.len()).min(self.gaps.len());
         let mut options: Vec<&str> = Vec::new();
         // R71.3-1: an undecided line has two forms, so the one command does not choose one.
@@ -2477,6 +2562,18 @@ impl Report {
     /// The line with the count of the items that are not stated, for each step of the change
     /// set together (design 54.4), or `None` for no gap.
     pub fn gap_line(&self) -> Option<String> {
+        // [R102.7-3] Steps with the states of design 102: the remaining diff of each step together.
+        if !self.steps.is_empty() && self.steps.iter().all(StepReport::has_states) {
+            let (mut hunks, mut lines, mut total) = (0, 0, 0);
+            for step in &self.steps {
+                let explained = crate::explain::explain(step);
+                hunks += step.remaining.len();
+                lines += explained.count(crate::explain::Group::Remaining);
+                total += explained.lines.len();
+            }
+            let stated = self.steps.iter().any(|step| !step.agent_facts.is_empty());
+            return (lines > 0 || stated).then(|| format!("remaining diff: {hunks} hunk(s), {lines} of {total} changed line(s)"));
+        }
         gap_count_line(self.steps.iter().map(|step| step.gap_items().len()).sum(), self.steps.iter().flat_map(|step| &step.gaps).map(|gap| gap.places.len()).sum())
             .or_else(|| self.steps.iter().any(|step| !step.agent_facts.is_empty()).then(|| NO_GAP_LINE.to_string()))
     }

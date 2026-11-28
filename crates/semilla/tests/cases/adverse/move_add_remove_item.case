@@ -46,11 +46,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::list::last` (src/list/mod.rs:13): no template: the step pairs `depot::list::first` with `depot::list::last` (a rename or a twin pair), and one scope path names one item in the two versions: claim each version with its own claim
-  changed nodes: 2 in 5 entries; 1 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 9 in entries (5 implicit), 0 in the section of R92.4-1
+  changed lines: 27; derived by Semilla: 25 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (2 hunks); changed nodes: 2 in 5 entries, 1 real edits, 0 not mapped; control-flow changes: 9 in entries (5 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::list::last`:
   ◆ f3 replace (Semilla; R90.2-2, 4 changed MIR elements): changed expression `0` → `v.len() - 1` at `depot::list::last/tail/index` [semantics · code different]
-      not stated (src/list.rs:-8, src/list/mod.rs:13); to state it: the check did not decide if the behavior changes: if it changes, --change 'depot::list::last=TEXT'; if it does not change, --same 'rewrite 0 => v.len() - 1'
+      remaining: a new shape of the control flow: 3 point(s) come in (graph: +1 call (`slice::<impl [u32]>::len`), +1 overflow check (implicit), +1 panic (implicit), 1 changed check (`bounds: v[0]` → `bounds: v[v.len() - 1]`, implicit), +4 arrows (2 implicit), −1 arrow)
       affected bodies: depot::list::last
       graph: +1 call (`slice::<impl [u32]>::len`), +1 overflow check (implicit), +1 panic (implicit), 1 changed check (`bounds: v[0]` → `bounds: v[v.len() - 1]`, implicit), +4 arrows (2 implicit), −1 arrow
       control flow: + call `slice::<impl [u32]>::len` (src/list/mod.rs:13): return → check `overflow: v.len() - 1`
@@ -62,19 +62,42 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   compiled code that changes with no edit:
   item `depot::list::last`:
   ◆ f4 rename (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::list::first` is now `depot::list::last` (a different crate can no longer use the old path) [rename · no code]
+      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
   transformations:
   item `depot::list::first`:
   ◆ f1 rename (Semilla; R90.2-5, the pair check holds): renamed `depot::list::first` → `depot::list::last` [rename · code equal]
+      derived by Semilla: a rename whose check holds, with each use
   item `depot::list`:
   ◆ f5 move (Semilla; R90.2-5, the pair check holds): source place of `depot::list`: file `src/list.rs` → file `src/list/mod.rs`; 1 of 2 items and 12 lines keep their tokens [move · no code]
+      derived by Semilla: a move whose check holds, with each use
   syntax only:
   item `depot::list::last`:
   ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): removed docs `/// The first element.` [docs · no code]
+      derived by Semilla: syntax only: no MIR element (docs)
   cover: each of the 27 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/list.rs
+  +++ b/src/list.rs
+  @@ -8 +0,0 @@ `depot::list::first`
+  -pub fn first(v: &[u32]) -> u32 { v[0] }
+    cause (f3): a new shape of the control flow: 3 point(s) come in (graph: +1 call (`slice::<impl [u32]>::len`), +1 overflow check (implicit), +1 panic (implicit), 1 changed check (`bounds: v[0]` → `bounds: v[v.len() - 1]`, implicit), +4 arrows (2 implicit), −1 arrow)
+    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::list::last=TEXT'; if it does not change, --same 'rewrite 0 => v.len() - 1'
+    to explain it: --change 'depot::list::last=…' (a sentence: stated, not checked)
+  --- a/src/list/mod.rs
+  +++ b/src/list/mod.rs
+  @@ -0,3 +10,4 @@ `depot::list::last`
+       m
+   }
+   
+  +pub fn last(v: &[u32]) -> u32 { v[v.len() - 1] }
+    cause (f3): a new shape of the control flow: 3 point(s) come in (graph: +1 call (`slice::<impl [u32]>::len`), +1 overflow check (implicit), +1 panic (implicit), 1 changed check (`bounds: v[0]` → `bounds: v[v.len() - 1]`, implicit), +4 arrows (2 implicit), −1 arrow)
+    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::list::last=TEXT'; if it does not change, --same 'rewrite 0 => v.len() - 1'
+    to explain it: --change 'depot::list::last=…' (a sentence: stated, not checked)
   control flow: 1 body
     depot::list::last (src/list/mod.rs:13): graph changes: +1 call, +1 check, +1 panic, 1 changed check, +4 arrows, −1 arrow; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 2 hunk(s), 2 of 27 changed line(s) (`semilla remaining --step 0` prints it)
 === positions
 ◆ f3 replace (Semilla; R90.2-2, 4 changed MIR elements): changed expression `0` → `v.len() - 1` at `depot::list::last/tail/index` [semantics · code different]
     lines: src/list.rs:-8, src/list/mod.rs:13

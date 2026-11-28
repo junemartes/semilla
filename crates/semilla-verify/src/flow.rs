@@ -744,6 +744,8 @@ pub struct BodyChanges {
     /// The result word of the body: `graph changes`, `graph added`, …
     pub word: String,
     pub(crate) elements: Vec<Element>,
+    /// [R102.4-3] The points of the old graph and of the new graph of the first result.
+    pub points: [usize; 2],
 }
 
 /// True if the item has no body node on each side that has it: a `const`, a `static`, an
@@ -786,6 +788,8 @@ fn edit_in_body(edits: &[semilla_syntax::Edit], item: &str, old_item: &str, side
 struct Outcome {
     /// `same graph`, `same structure`, `graph changes`, `graph added`, …
     word: String,
+    /// [R102.4-3] The points of the old graph and of the new graph (0 with no graph pair).
+    points: [usize; 2],
     summary: String,
     elements: Vec<Element>,
     configs: Vec<String>,
@@ -1350,10 +1354,10 @@ fn apply_graphs(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, outcom
         let mut firsts: BTreeMap<String, FirstGraphs> = BTreeMap::new();
         for pair in &body.graphs {
             let found = if pair.same {
-                Outcome { word: "same graph".into(), summary: String::new(), elements: Vec::new(), configs: Vec::new(), rank: FlowResult::Same, chart: None }
+                Outcome { points: [0, 0], word: "same graph".into(), summary: String::new(), elements: Vec::new(), configs: Vec::new(), rank: FlowResult::Same, chart: None }
             } else {
                 match (&pair.old, &pair.new) {
-                    (FlowSide::Graph(old), FlowSide::Graph(new)) if old.coroutine || new.coroutine => Outcome { word: "graph not shown: coroutine".into(), summary: "the MIR of the driver is the state machine of the coroutine, not the source".into(), elements: Vec::new(), configs: Vec::new(), rank: coroutine_rank(&body.status), chart: None },
+                    (FlowSide::Graph(old), FlowSide::Graph(new)) if old.coroutine || new.coroutine => Outcome { points: [0, 0], word: "graph not shown: coroutine".into(), summary: "the MIR of the driver is the state machine of the coroutine, not the source".into(), elements: Vec::new(), configs: Vec::new(), rank: coroutine_rank(&body.status), chart: None },
                     (FlowSide::Graph(old), FlowSide::Graph(new)) => {
                         // [R98.1-1] The pairs of the points come from the MIR alignment.
                         let (found, links, cause) = graph_diff(old, new, &body.tables, &body.status);
@@ -1370,26 +1374,26 @@ fn apply_graphs(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, outcom
                         if let Some(cause) = cause.filter(|_| rank != FlowResult::Same) {
                             summary.push_str(&format!("; {cause}"));
                         }
-                        Outcome { word: word.into(), summary, elements, configs: Vec::new(), rank, chart }
+                        Outcome { points: [old.points.len(), new.points.len()], word: word.into(), summary, elements, configs: Vec::new(), rank, chart }
                     }
                     (FlowSide::NoBody, FlowSide::Graph(graph)) | (FlowSide::Graph(graph), FlowSide::NoBody) => {
                         let side = if matches!(pair.old, FlowSide::NoBody) { 1 } else { 0 };
                         let word = if side == 1 { "graph added" } else { "graph removed" };
                         if graph.coroutine {
-                            Outcome { word: format!("{word}; graph not shown: coroutine"), summary: String::new(), elements: Vec::new(), configs: Vec::new(), rank: FlowResult::Changes, chart: None }
+                            Outcome { points: [0, 0], word: format!("{word}; graph not shown: coroutine"), summary: String::new(), elements: Vec::new(), configs: Vec::new(), rank: FlowResult::Changes, chart: None }
                         } else {
                             firsts.entry(pair.config.clone()).or_insert_with(|| FirstGraphs::Whole(graph.clone(), side));
-                            Outcome { word: word.into(), summary: format!("{}, {}", count(graph.points.len(), "point"), count(graph.arrows.len(), "arrow")), elements: whole(graph, side, &mut lines), configs: Vec::new(), rank: FlowResult::Changes, chart: whole_chart(graph, side, &mut lines) }
+                            Outcome { points: [0, 0], word: word.into(), summary: format!("{}, {}", count(graph.points.len(), "point"), count(graph.arrows.len(), "arrow")), elements: whole(graph, side, &mut lines), configs: Vec::new(), rank: FlowResult::Changes, chart: whole_chart(graph, side, &mut lines) }
                         }
                     }
                     (FlowSide::NoBody, FlowSide::NoBody) => continue,
-                    (FlowSide::NotCompared, _) | (_, FlowSide::NotCompared) => Outcome { word: "not compared".into(), summary: NOT_COMPARED.into(), elements: Vec::new(), configs: Vec::new(), rank: FlowResult::Changes, chart: None },
+                    (FlowSide::NotCompared, _) | (_, FlowSide::NotCompared) => Outcome { points: [0, 0], word: "not compared".into(), summary: NOT_COMPARED.into(), elements: Vec::new(), configs: Vec::new(), rank: FlowResult::Changes, chart: None },
                     // Two records with no graph (the main function of a test harness, a
                     // constant of the build configuration) and an equal MIR text: the body
                     // needs no line, as a body with the same graph. With a different text, the
                     // body has a line.
-                    (FlowSide::NoGraph, FlowSide::NoGraph) if matches!(body.status, crate::BodyStatus::Equal { .. }) => Outcome { word: "no graph data".into(), summary: "a record of the driver has no graph".into(), elements: Vec::new(), configs: Vec::new(), rank: FlowResult::Same, chart: None },
-                    _ => Outcome { word: "no graph data".into(), summary: "a record of the driver has no graph".into(), elements: Vec::new(), configs: Vec::new(), rank: FlowResult::Changes, chart: None },
+                    (FlowSide::NoGraph, FlowSide::NoGraph) if matches!(body.status, crate::BodyStatus::Equal { .. }) => Outcome { points: [0, 0], word: "no graph data".into(), summary: "a record of the driver has no graph".into(), elements: Vec::new(), configs: Vec::new(), rank: FlowResult::Same, chart: None },
+                    _ => Outcome { points: [0, 0], word: "no graph data".into(), summary: "a record of the driver has no graph".into(), elements: Vec::new(), configs: Vec::new(), rank: FlowResult::Changes, chart: None },
                 }
             };
             // The full texts too: two short texts can be equal.
@@ -1548,6 +1552,7 @@ fn apply_graphs(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, outcom
             aligned: result.aligned,
             word: result.outcomes[0].word.clone(),
             elements: result.outcomes[0].elements.clone(),
+            points: result.outcomes[0].points,
         })
         .collect();
     // R68.6-2: a body with no edit that reads a changed constant or a changed static (its

@@ -146,21 +146,22 @@ Each step gives one list of entries (design 90). Each changed node of the syntax
 | `…, syntax only` | the node has no MIR element (docs, a comment, an attribute, a visibility, an item with no body): the matcher gives its pair. A syntax-only node with no partner (an added macro call that makes items, an added `pub use` line, the head of an added container) is `add` or `delete`, and the check says who reaches it ("reached from `shop::total` (the name record)") (design 92) |
 
 ```text
-  changed nodes: 3 in 2 entries; 1 real edits (0 stated by the agent); 0 not mapped
+  changed lines: 4; derived by Semilla: 4 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 3 in 2 entries, 1 real edits, 0 not mapped
   real edits:
   item `shop::price`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `10` → `5` at `shop::price/tail/rhs/rhs` [semantics · code different]
-      not stated (src/lib.rs:7, src/lib.rs:-7); to state it: --change 'shop::price=TEXT'
+      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
   transformations:
   item `shop::total`:
   ◆ f2 same code (Semilla; R90.2-1, equal MIR; 2 nodes): `shop::total`: renamed local `sum` → `both`, 2 edit(s) [rename · code equal]
+      derived by Semilla: same code
 ```
 
-- The coverage line: `changed nodes: N in M entries; K real edits (S stated by the agent); J not mapped`. A syntax-only entry and an entry with no node of its own are not real edits. With the graph data of the compiled check, the line has a second part (design 98): `; control-flow changes: N in entries (I implicit), K in the section of R92.4-1`. Each graph change (an added, a removed, or a changed point, an added or a removed arrow) is in exactly one entry; the part `E explained by the check of a transformation` comes when a transformation explains some of them.
+- The coverage line (design 102): `changed lines: T; derived by Semilla: D (…); stated: S (form: F, sentence only: Q; …); remaining: R (H hunks)`, then the counts of the map: `changed nodes: N in M entries, K real edits, J not mapped`. Each changed line is in exactly one group (see "The intent file and the remaining diff"). A syntax-only entry and an entry with no node of its own are not real edits. With the graph data of the compiled check, the line has a second part (design 98): `; control-flow changes: N in entries (I implicit), K in the section of R92.4-1`. Each graph change (an added, a removed, or a changed point, an added or a removed arrow) is in exactly one entry; the part `E explained by the check of a transformation` comes when a transformation explains some of them.
 - The list has the sections `real edits`, `compiled code that changes with no edit`, `not mapped`, `transformations`, and `syntax only`, in this order. A line `item `PATH`:` starts the entries of one item. The section `compiled code that changes with no edit` has each entry with no node and no changed line of its own: the compiled code of a body with no edit at its place, and the line of the public API of a rename or a move (design 92). `semilla review --md` shows the same sections.
 - One change gives one entry (design 92): two nodes that own one changed MIR element are one entry ("one change (R92.6-1)"), a changed tuple variant and its constructor are one entry, and a forced edit at a use of a changed declaration is a part of its type change. An entry has one kind: a fact with nodes of two kinds splits ("split by kind (R92.7-1)"), and a removed node and an added node of one fact are one `replace`.
 - Each entry line: the number, the kind, the source (`Semilla`, or your fact `aN`), the check (the rule and what holds), the text, the category, and the compare result.
-- A real edit that no fact of yours states has a line below it: `not stated (LINES); to state it: STATEMENT`. The statement is the option of design 54.4 (a `rewrite` for a group of equal edits, with the other entries of the group), the claim template of an added or a removed node, or `--change 'ITEM=TEXT'`. The step passes.
+- Each entry has a line below it with its state (design 102): `derived by Semilla: …`, `follows …`, `stated by aN: the form holds (…)`, `stated by aN, not checked (a sentence on a scope); …`, or `remaining: CAUSE`. A remaining entry is in the remaining diff, with a statement that explains it. The step passes.
 - Your options are short forms of statements of the intent file, and they give the same entries: `--same 'rename A B'` is `#[rename(before::A, after::B)]`, `--same 'move A B'` is `#[moved(before::A, after::B)]`, `--same 'rewrite FROM => TO'` is `#[rewrite("FROM", "TO")]`, `--same 'extract BODY CALLEE'` is `#[extract(before::BODY, into = after::CALLEE)]`, `--same 'inline BODY CALLEE'` is `#[inlined(after::BODY, from = before::CALLEE)]` (not `inline`: that is an attribute of Rust), and `--change 'A,B=TEXT'` is `#[change(A, B, reason = "TEXT")]`.
 - The transformations of designs 94 and 95 have their own kinds. They are not real edits:
   - `extract`: a region of a body becomes a new function (or a method, a generic helper, a closure that the body defines and calls), and the body calls it. Semilla puts the MIR of the callee in at the call and aligns it again with the old body. The nodes at the call and the node of the new callee are one entry. The code that the check does not explain (for example one changed operand) is a real edit of its own: "the code of the extract of `F` that the MIR does not explain: `a * 3` → `a * 4`". An extracted variable (`let x = e; f(x)` from `f(e)`) is an `extract` too. The check also puts in (design 95): a generic callee with the generic arguments of the call ("the generic arguments of the call: `T` = `u32` (R95.3-1)", also a const parameter); the impl method of a trait method call on a concrete type, when rustc resolves the call to it (R95.4-1); a callee with an early `return` (R95.5-1); a callee that writes its parameter, when the caller does not read the argument after the call (R95.5-2); a closure, with each capture mapped to its place (R95.6-1).
@@ -216,7 +217,7 @@ semilla step "use the method for the total" \
 - An item of a target that is not the library has the target in its path, in the form of cargo: `depot (test "list")::first`, `depot (bin "depot")::helper`, `depot (example "demo")::main`, `depot (bench "speed")::run`. An item of the library has the package name only: `depot::list::first`. Semilla prints this form in each fact. Write it in quotes: `--change 'depot (test "list")::first=TEXT'`. A loose path still works if it has one match: `first`, or `list::first` (the crate name of the target names the target). An exact path comes first: `depot::first` is the item of the library if the library has one.
 - A member of a block has its own path and its own fact: `depot::Shape::SIDES` (a const of an impl), `depot::<Shape as Named>::Name` (a type of a trait impl), `depot::Named::SIZE` (a member of a trait), `depot::extern C::LEVEL` (a member of an `extern` block).
 - A path into a target that Semilla does not parse (`speed::run` for a bench of a package that is not a workspace member) names the file. The result says that the fact covers the full file.
-- A stated rename or move is a candidate of the rename rule, also when Semilla does not find the pair alone (many renames in one module, or a rename with a large edit of the body). It needs evidence: one reference that follows the rename, or similar declarations. If you replaced an item with a different item, state `--change`, not `rename`. The check does not get weaker: each edit that is not the rename keeps its own fact, and it is in the gap list. The order of the options is not important.
+- A stated rename or move is a candidate of the rename rule, also when Semilla does not find the pair alone (many renames in one module, or a rename with a large edit of the body). It needs evidence: one reference that follows the rename, or similar declarations. If you replaced an item with a different item, state `--change`, not `rename`. The check does not get weaker: each edit that is not the rename keeps its own fact, and it is in the remaining diff. The order of the options is not important.
 - When a fact is false or has a form error, look for the line "a fact that holds: `--same '…'`" or "The correct form: …". It is a complete option that passes the check. Use it only if it says what you did.
 - A name in a pattern matches only that name. For a variable, write `$raw`, not `raw`.
 - A `change` fact on an item with no edit, or with only a rename site, a move, or docs, is false. The message shows what Semilla sees in the item.
@@ -226,43 +227,217 @@ semilla step "use the method for the total" \
 - Two forms of one change need two `rewrite` facts: `rewrite $c.total => $c.total()` and `rewrite $c.total => Cart::total($c)`.
 - A false fact rejects the step. Nothing is stored. The last line is the command with no false fact.
 
-**The gap list.** Semilla finds each edit of existing code that can change the behavior and that no fact states. Tests, benches, new items, and removed items are not in the list. The list never rejects a step. Since design 92, each line of the list is below its entries (the line `not stated … to state it: …`), and the one command follows the coverage line:
-
-```text
-  changed nodes: 3 in 3 entries; 2 real edits (0 stated by the agent); 0 not mapped
-  to state them, add facts to the stored step (no build check runs again): semilla fact --step 0 --same 'rewrite $a.total => $a.total()' --change 'shop::limit=TEXT'
-  real edits:
-  item `shop::a`:
-  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): 2 site(s): changed expression `c.total` → `c.total()` [semantics · code different]
-      not stated (src/lib.rs:4, src/lib.rs:9, src/lib.rs:-4, src/lib.rs:-9); to state it: --same 'rewrite $a.total => $a.total()' (one statement for 2 places: f1)
-  item `shop::limit`:
-  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `10` → `20` at `shop::limit/tail` [semantics · code different]
-      not stated (src/lib.rs:12, src/lib.rs:-12); to state it: --change 'shop::limit=TEXT'
-```
-
-- A group of equal edits gives one statement for each of its entries: one fact explains each place of the group.
-- "to state it" is an option that passes the check. Read it before you use it. Use a `rewrite` option only if the rewrite is what you did on purpose. Write your sentence in place of `TEXT`.
-- A line whose check did not decide (no result "different") gives the two forms (design 71.3): "to state it: the check did not decide if the behavior changes: if it changes, --change 'shop::scale=TEXT'; if it does not change, --same 'rewrite $a * 3.0 => $a + $a + $a'". The `--same` form is the concrete pattern of the edit when Semilla has one (also for one place); a line with an edit that has no pattern adds "a `--same` fact (rename, move, or rewrite) that explains each other edit", and a line with no pattern has only these general words. Choose the form that is true for your intent: the pattern is a check of the form, not of the behavior. The one command "to state them" does not have such a line.
-- Each entry has its line. The one command has the options of the first 5 lines of the list.
-- A gap is not an error. If an edit is not a part of your intent (a side effect that you did not plan), look at it. Then state it, or correct the code in the next step.
+**What stays.** The list "not stated" and its command are gone (design 102). Each edit that Semilla cannot explain alone is in the remaining diff at the end of the output (see "The intent file and the remaining diff"), with its cause and a statement that explains it. A remaining line is not an error. If an edit is not a part of your intent (a side effect that you did not plan), look at it. Then state it, or correct the code in the next step.
 
 **How to add a fact.** `semilla fact [--step N] --same '…' --change '…'` adds facts to a stored step (default: the last step). `--reason 'KEY=TEXT'` adds a reason for a spotlight of the stored step, as `semilla step --reason` does (design 68.11); a new text replaces the old text of the key, and a reason that belongs to no fact stores nothing. No build check runs again, because the code of the step is the same. The output shows each fact with its result and the new count of the gaps. A false fact stores nothing.
 
-If a step has a gap, `semilla status`, `semilla tag`, and the review show one line with the count: "not stated: 2 item(s) with 5 place(s) …". A step with one fact of yours or more and no gap shows "not stated: 0 item(s)". A gap line with a long text is short: "changed item, see f1". The full text is at the fact `f1`.
+If a step has a remaining diff, `semilla status`, `semilla tag`, and the review show one line with the count: "remaining diff: 2 hunk(s), 5 of 12 changed line(s)". A step with a statement of yours and no remaining line shows "remaining diff: 0 hunk(s), 0 of N changed line(s)".
 
 **A changed text with two long sides** shows as one block, a line diff: "changed item: [1] (line diff: `-` old, `+` new)". Each line of the old text and of the new text is in the block.
 
 **A text over the size budget** (design 71.1: 2000 characters or 20 lines of unchanged text) shows each changed part in full, a short context, the sizes, and the command that shows the full text: "changed macro call `table!( … 212, 219, 226, 233, 240 …` → `table!( … 212, 219, 77777, 233, 240 …` (a large text: 52.9 kB → 52.9 kB; 1 changed part; the full text: semilla expand f1 --step 0)". Two texts with lines show each changed line with 2 lines of context; two arrays of one length show each changed element. An added or a deleted text shows in full. Only over 50 kB of changed text, a line gives the first changed parts and the count. A comment with no edit and the name of a macro call in a spotlight show their first lines and the size. Run `semilla expand fN --step S` to read each text of the fact `fN` in full; with no `--step`, the command shows the step of the working tree (also a rejected step).
 
-**The command of a full text** (design 76.1). Each line that cuts a text names one command that prints the full text: `semilla expand fN --step S` for a line of a fact, `semilla expand --step S` for each other line of the step (a cut list line, `control flow: … 3 more`, `expansion: … 37 more`, the gap list), and `semilla expand FILE:LINE --step S` for an expansion. The command works in each state after the output: after a stored step, after a rejected step (Semilla keeps the record of the last step that it did not store, until the next `semilla step`), after a step of `--fast`, and after `semilla tag`. In the output of a commit (a tag after the commit, `semilla status REV`, the review of a commit), the command has `--commit SHORT`. `semilla expand --step S` with no place prints the full text of the step: each line with no cut and each list in full. Run the command that the line names; do not use `semilla status --verbose` for a rejected step (it shows only the stored steps). A long line below a fact that many facts have shows one time: "equivalence: … (the same line for f2, f3)" at the first fact, and "equivalence: the same line as f1" at the others.
+**The command of a full text** (design 76.1). Each line that cuts a text names one command that prints the full text: `semilla expand fN --step S` for a line of a fact, `semilla expand --step S` for each other line of the step (a cut list line, `control flow: … 3 more`, `expansion: … 37 more`, the remaining diff), and `semilla expand FILE:LINE --step S` for an expansion. The command works in each state after the output: after a stored step, after a rejected step (Semilla keeps the record of the last step that it did not store, until the next `semilla step`), after a step of `--fast`, and after `semilla tag`. In the output of a commit (a tag after the commit, `semilla status REV`, the review of a commit), the command has `--commit SHORT`. `semilla expand --step S` with no place prints the full text of the step: each line with no cut and each list in full. Run the command that the line names; do not use `semilla status --verbose` for a rejected step (it shows only the stored steps). A long line below a fact that many facts have shows one time: "equivalence: … (the same line for f2, f3)" at the first fact, and "equivalence: the same line as f1" at the others.
 
 **A replay plan.** A plan step with a false fact or a refuted claim has the mark `✗` on its plan line, with the cause below it. `semilla replay apply` then has the exit code 1, with and without `--full`.
 
-## The intent file
+## The intent file and the remaining diff
 
-An intent file is the semantic specification of a step (design 77): you state the behavior of the change with claims (what stays the same, what changes and how), and Semilla checks each claim and shows which changed bodies the proved claims explain. A claim states behavior: outputs, effects, and panics as a function of the inputs. It never states how the text changed (Semilla finds renames and moves itself). The file is a Rust file outside the production code, for example `.semilla/intent/step.rs` (never in a `src` folder). You do not change the code, the `Cargo.toml`, or the `cfg` of the project. Your editor and `rustfmt` can read the file. Semilla never compiles or runs it.
+Semilla derives each part of the diff that it can explain alone (design 102). You state only the hard parts: control flow with a new shape, code that moves across methods, a tie, and the intent. Semilla then shows the **remaining diff**: the lines of the diff that nothing explains. Stop when it is empty.
 
-An intent file gives the intent of a step and the claims that Semilla checks. It is Rust that rustc compiles against the two versions of the code (design 78), outside the production code, for example `.semilla/intent/step.rs` (never in a `src` folder). You do not change the code, the `Cargo.toml`, or the `cfg` of the user.
+The loop:
+
+1. Edit the code. Write the intent file for the hard parts that you know (often nothing at first).
+2. Run `semilla step "<intent>" --intent FILE` (or with no intent file).
+3. Read the remaining diff at the end of the output. Each hunk has its cause and a statement that explains it.
+4. Add a statement to the intent file for each hunk that is a part of your intent. Check the file on the stored step with `semilla remaining --intent FILE` (no build, nothing stored).
+5. Stop when the last line is `remaining diff: 0 hunk(s), …`. Store the file with `semilla fact --step N --intent FILE`.
+
+A step with a remaining diff is still accepted. The reviewer then reads the remaining diff as the part that nothing explains.
+
+### An example
+
+The old code (`src/lib.rs` of the crate `shop`):
+
+<!-- guide-test: old src/lib.rs -->
+```rust
+pub fn pick(o: Option<u32>) -> u32 {
+    match o {
+        Some(v) => v,
+        None => 0,
+    }
+}
+
+pub fn double(x: u32) -> u32 {
+    x.wrapping_mul(2)
+}
+
+pub fn clamp(x: u32) -> u32 {
+    x.min(100)
+}
+
+pub fn total(x: u32) -> u32 {
+    double(x)
+}
+
+pub const LIMIT: u32 = 10;
+```
+
+The new code:
+
+<!-- guide-test: new src/lib.rs -->
+```rust
+pub fn pick(o: Option<u32>) -> u32 {
+    o.unwrap_or(0)
+}
+
+pub fn double(x: u32) -> u32 {
+    x.wrapping_mul(2)
+}
+
+pub fn clamp(x: u32) -> u32 {
+    x.min(100)
+}
+
+pub fn total(x: u32) -> u32 {
+    double(clamp(x))
+}
+
+pub const LIMIT: u32 = 20;
+```
+
+`semilla step "clamp the total"` with no intent file derives the new value of `LIMIT` (a self-contained edit), and the remaining diff has the two edits with a new shape of the control flow:
+
+<!-- guide-test: output first -->
+```text
+  changed lines: 9; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 7 (2 hunks); changed nodes: 4 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 11 in entries (0 implicit), 0 in the section of R92.4-1
+  @@ -1,8 +1,5 @@ `shop::pick`
+  -    match o {
+  +    o.unwrap_or(0)
+    to explain it: `#[change(shop::pick, reason = "…")] fn pick_sentence() {}` (a sentence: stated, not checked)
+  @@ -14,7 +11,7 @@ `shop::total`
+    cause (f4): a new shape of the control flow: 1 point(s) come in (graph: +1 call (`clamp`), +2 arrows, −1 arrow)
+remaining diff: 2 hunk(s), 7 of 9 changed line(s) (`semilla remaining --step 0` prints it)
+```
+
+The intent file (outside the production code, for example `.semilla/intent/step.rs`):
+
+<!-- guide-test: intent .semilla/intent/step.rs -->
+```rust
+use semilla_intent::prelude::*;
+
+intent!("Clamp the input of the total, and pick with `unwrap_or`");
+
+// A pair of code: the old code and the new code as two closures. The form check finds the site.
+#[rewrite(after::shop::total)]
+fn clamp_first() {
+    (|x: u32| before::shop::double(x), |x: u32| after::shop::double(after::shop::clamp(x)))
+}
+
+// A sentence on a scope: Semilla does not check it.
+#[change(shop::pick, reason = "`pick` uses `unwrap_or`")]
+fn pick() {}
+```
+
+`semilla remaining --intent .semilla/intent/step.rs` (on the stored step), or the step with the file:
+
+<!-- guide-test: output second -->
+```text
+  changed lines: 9; derived by Semilla: 2 (1 entry); stated: 7 (form: 2, sentence only: 5; 2 statements); remaining: 0 (0 hunks); changed nodes: 4 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 11 in entries (0 implicit), 0 in the section of R92.4-1
+remaining diff: 0 hunk(s), 0 of 9 changed line(s)
+```
+
+### What Semilla derives alone, and what stays
+
+Semilla derives these entries, in the vocabulary of the statements. Their lines are explained, and you write nothing for them:
+
+- same code, and syntax only: a comment, a doc text, a layout, an attribute, a visibility;
+- a rename or a move of an item whose check holds, with each use;
+- an added or a removed item, test, or statement with no partner (the entry says who reaches it);
+- a self-contained edit that keeps the shape of the control flow: its graph part is "same graph", or the points of the two graphs pair one to one and only a text changes (a condition, an operand, a callee in the same place). A changed constant is such an edit.
+- a transformation whose check holds (an extract, an inline, a reorder of independent parts).
+
+These parts stay in the remaining diff, each with its cause:
+
+| Cause | The statement that explains it |
+|---|---|
+| `a tie: 2 candidates for one pair` | The hunk lists each candidate (what pairs with what) and one complete statement for each. Copy one. |
+| `not mapped: the alignment gives no unique answer` | The template of the node (`template: …`), or a sentence. |
+| `a new shape of the control flow: …` (points go away and other points come in, a point moves, new points) | A pair of code (`#[rewrite]`), or a sentence. |
+| `a body that Semilla pairs with low confidence: …` | A sentence on the body, or a pair of code. |
+| `a possible move of code across methods: …` | A sentence on the two items (`#[change(A, B, reason = "…")]`). |
+| `a change of build code` | A sentence on the file. |
+
+"Follows" (R102.5-1): an edit that is only the consequence of another entry is a part of that entry, and it is not a real edit. A call whose only change is the counterpart of a changed signature (an added, a removed, or a moved argument) is a part of the entry of the signature ("4 line(s) follow it: …"). A `use` line that changes only because other entries add or remove the uses of its names follows them. A call that also changes another argument is a real edit of its own.
+
+Each statement that the remaining diff prints passes the check of the intent files. Use it only if it says what you did, and write your sentence in place of `…`.
+
+### The statements
+
+A statement is a small Rust item of the intent file. Rustc compiles it against the two versions: `before::shop` is the crate `shop` of the old tree, and `after::shop` is the crate of the new tree. Semilla adds `use semilla_intent::prelude::*;`. A private item is open to the intent file.
+
+1. **A pair of code** (`#[rewrite]`, design 97): the old code and the new code as two closures. A parameter is a hole for a value. A closure reads only its parameters, and it can call an item of its version. The scope is optional (`#[rewrite(after::shop::total)]`; no scope: each changed body). A site is a place where the MIR of the old closure fits the old body, and the MIR of the new closure fits the new body at the aligned place, with one binding of the holes. A statement with no site is false, with the nearest candidates. A closure can have branches, statements, and type holes (design 101, below); a site whose form holds is explained, and its entry has the case table ("see the case table").
+2. **A pair of items** (`#[rename(before::A, after::B)] fn f() {}`, `#[moved(before::A, after::B)] fn f() {}`): only for a tie, or where Semilla does not find the pair.
+3. **A map of code across functions** (`#[extract(before::BODY, into = after::CALLEE)] fn f() {}`, `#[inlined(after::BODY, from = before::CALLEE)] fn f() {}`): only for a tie. Semilla finds an extract and an inline alone.
+4. **A sentence on a scope** (`#[change(SCOPE, reason = "…")] fn f() {}`, an empty body): Semilla never checks a sentence. It explains each changed line of its scope that nothing else explains, and those lines have the state "stated, not checked". The narrowest sentence wins. The scope is an item, a module, an `impl` block, a trait, a type with its members (its impl blocks), or a file. Each sentence has a line with the count of the lines that only it explains; a sentence that explains no line gets a note. `--change 'SCOPE=TEXT'` is the same statement.
+5. **An added or a removed item** (`#[new(ITEM)] fn f() {}`, `#[removed(ITEM)] fn f() {}`): the statement maps the item and its members (for a type: its fields and its impl blocks). A statement that maps nothing gets a note with the cause.
+6. **The intent of the step** (`intent!("…")`): shown to the reviewer, not checked.
+
+**A pair of code with branches and type holes** (design 101). A statement is a conversion: "this old code became this new code". A closure can have a `match`, an `if`, statements, and `let` lines. A generic parameter of the function is a hole for a type: it binds to one type at each site, the same type on the two sides, and two sites can have two types. A real example (a change of a hash table crate: 8 sites in 3 functions of this form):
+
+```rust
+#[rewrite]
+fn ok_or_unreachable<T, E>() {
+    (
+        |r: Result<T, E>| match r {
+            Ok(v) => v,
+            Err(_) => unsafe { core::hint::unreachable_unchecked() },
+        },
+        |r: Result<T, E>| unsafe { r.unwrap_unchecked() },
+    )
+}
+```
+
+- The fit reads the compiled code: a site with or without an inner `unsafe` block, with the value in a new `let` or in place, and with a block around it fits the same pair. Each branch of the old closure must fit a branch of the body on the same value, each block one place, each `return` one point of the body, and the site has one entry. An arm with one more edit is no site. A call through a bound (`T: Clone`, `x.clone()`) fits the call of the bound type.
+- The entry of the statement gives the form result and the case table:
+
+```text
+◆ f28 replace (a1; R97.3-1, the form of `fn ok_or_unreachable` holds at 3 site(s): …; 2 case(s): 1 undefined on the two sides, 1 equal code (form); …)
+    case 1 (`r` is `Err`): undefined on the two sides (the two paths end in `unreachable`)
+    case 2 (`r` is `Ok`): equal code (both returns `((r as Ok).Ok.0: T)`)
+    graph: +3 calls, −3 branches, −3 panics, +6 arrows, −9 arrows; see the case table
+```
+
+- A case is one path of a closure (one arm of a `match`, one side of an `if`). Semilla puts the small callees in first (`r.unwrap_unchecked()` has the cases of its `match`), and pairs the old and the new cases by their decisions on the holes. The labels: `equal code` (the result, the effects, the drops, and the end are equal), `changed` (the line says what differs), `undefined on the two sides` (the two paths end in `unreachable`), `accepts more` (the old path panics or is `unreachable`, the new path returns), `accepts less` (the reverse), `new`, and `removed`.
+- What the check guarantees: the sites fit the pair, and a case with `equal code` has the same compiled code under the binding. What it does not guarantee: each other label is a fact of the form for the reviewer, not a proof, and the check proves no behavior of a site. A loop gives no case table.
+- The text form accepts `=>` inside the pattern: `--same 'rewrite match $a { Some(v) => v, None => 0 } => $a.unwrap_or(0)'`.
+- A template of Semilla for a group in a generic body has a type hole for each generic parameter (`fn first_rewrite<T>()`); a template that needs a bound is `no template: CAUSE`.
+
+Each option of a command is a short form of a statement and has the same check: `--same 'rename A B'` is `#[rename(before::A, after::B)]`, `--same 'move A B'` is `#[moved(before::A, after::B)]`, `--same 'rewrite FROM => TO'` is `#[rewrite("FROM", "TO")]`, `--same 'extract BODY CALLEE'` is `#[extract(before::BODY, into = after::CALLEE)]`, `--same 'inline BODY CALLEE'` is `#[inlined(after::BODY, from = before::CALLEE)]`, and `--change 'A,B=TEXT'` is `#[change(A, B, reason = "TEXT")]`.
+
+**The paths.** Rustc resolves each path of a scope, also through a re-export: `shop::Cart::total` (a method), `<shop::Money as core::fmt::Display>::fmt` (a method of a trait impl: the method of that trait). `semilla intent check FILE`, `semilla step`, and `semilla fact` resolve a path in the same way. A path with no definition is the error S0112 with the nearest names.
+
+### The states and the counts
+
+Each entry has one source (`Semilla`, or a statement `aN`, `iN`) and one state, on the line below the entry:
+
+- `derived by Semilla: …` (with `N line(s) follow it` for the calls of a changed signature);
+- `follows …`: a `use` line that follows the uses of its names;
+- `stated by aN: the form holds (…)`: a statement whose check holds (a pair of code, a pair of items, a proved claim);
+- `stated by aN, not checked (a sentence on a scope); Semilla alone: CAUSE`;
+- `remaining: CAUSE`.
+
+The coverage line puts each changed line in exactly one group: `changed lines: T; derived by Semilla: D (E entries); stated: S (form: F, sentence only: Q; N statements); remaining: R (H hunks)`, then the counts of the map of the diff (`changed nodes: …`). `semilla step` and `semilla fact` end with the line `remaining diff: H hunk(s), R of T changed line(s)`.
+
+**`semilla remaining [--step N] [--intent FILE] [--full] [--json]`** prints the remaining diff of a stored step: by file and by item, as a normal diff with three lines of context. An explained line of the new tree is a line of context; an explained line of the old tree does not show (the explained edits are in place, so the old side of a header counts the lines of the old tree after them). Each hunk has its cause, the nearest statement with the cause of its miss, and the statements that explain it (`to explain it: …`). `--intent FILE` checks a new intent file on the stored step: no build, nothing stored. `--full` adds the one list: each entry with its source and its state. `--json` and the MCP tool `remaining` (arguments `step`, `intent`) give the same data. The review (`semilla review --md`) shows the remaining diff of each step as its last part.
+
+**An error of the intent file.** A false statement, an error of rustc, or an error of Semilla (`S0101` to `S0121`) rejects the step. When the intent file is the only cause, the last line names it: `correct the intent file `.semilla/intent/step.rs` (…), then run: semilla step '…' --intent '.semilla/intent/step.rs'`. `semilla intent check FILE` gives each error with its place; `semilla intent explain CODE` gives the long text of a code.
+
+**Generated code.** The bodies that one macro call makes are in the scope of that call: an added or a changed call is the cause of their compiled code. A body of generated code with no known cause gets a spotlight; one reason with the key `kind:indirect-change` covers each such spotlight of the step.
+
+## Optional: claims of behavior (the proof layer)
+
+A claim states behavior: outputs, effects, and panics as a function of the inputs. Semilla checks a claim with the solver. A claim is optional: the loop above needs none. A proved claim explains the lines of its item (the state `stated by iN: the form holds (the claim is proved: …)`); a claim that is not proved explains the lines of its anchors with the state "stated, not checked".
 
 - `before::shop` is the crate `shop` of the old tree, and `after::shop` is the crate `shop` of the new tree: real Rust paths. Rustc checks each name, type, generic, lifetime, re-export, `std`/`core` path, trait method, and coercion.
 - Private items are open: a claim can call a private function or method and read a private field of each version (only the compile of the intent crate opens them; the code compiles as normal).
@@ -272,9 +447,6 @@ An intent file gives the intent of a step and the claims that Semilla checks. It
 
 ```rust
 use semilla_intent::prelude::*;
-
-// Shown to the reviewer. Semilla does not check it.
-intent!("Add a strict mode to `parse`, and make `half` a shift");
 
 // An empty body: the equivalence check of the step for the item.
 #[same(shop::report)]
@@ -314,25 +486,6 @@ fn pair(x: u32) -> bool {
     same(&before::shop::pair(x), &after::shop::pair(x))
 }
 
-// A hint for the pairing (the forms of `--same`): it describes the text, not the behavior.
-// It is not a claim, and it explains no body.
-#[rename(before::shop::sum, after::shop::total)]
-fn sum_to_total() {}
-
-// [design 97] One mechanical rewrite at many places: the old code and the new code as two
-// closures. Rustc compiles each closure against its version, so a wrong name or a wrong type is
-// an error of rustc at its place. A parameter is a hole: it binds to one place or one operand
-// of the body. The scope is optional (no scope: each changed body).
-#[rewrite(after::shop::Cart::total)]
-fn count() {
-    (|c: &before::shop::Cart| c.items.len(), |c: &after::shop::Cart| c.count)
-}
-
-// An anchor of the map for an extract (and `#[inlined(after::BODY, from = before::CALLEE)]`
-// for an inline): Semilla checks this pair and looks for no other candidate of the body.
-#[extract(before::shop::Cart::total, into = after::shop::Cart::subtotal)]
-fn total_into_subtotal() {}
-
 // Options: `cfg` (only the matching configurations), `reason` (shown), and
 // `except = [panic_message]` (a panic with another message is the same panic).
 #[same(shop::mode, cfg = "debug_assertions")]
@@ -366,7 +519,6 @@ A claim on such a scope is one line with the count of its items, and one line fo
 ```
 
 The result of the claim is the worst result of its items (an error, then `false`, then `claimed`). Each proved item explains its bodies, also when another item of the scope is only claimed. A false item rejects the step.
-
 **A relation of a type that changes** (design 80, part A). When a field changes its type, or a type gets a new field (for example a cached value), the old `self` and the new `self` are two types, and each method is "not decided (the parameters change)". Write how an old value and a new value correspond:
 
 ```rust
@@ -455,6 +607,7 @@ fn bump_effects(x: u32) -> bool {
 - `claimed`: Semilla cannot check the claim; the line has the cause (a loop, a float, a part outside the model, a budget). The reviewer sees it as your claim, not as a proof.
 - `error`: a reference error or a type error, with the candidates. The step is rejected. An error comes only from a fact: a name that the version does not have, or a type that Rust does not accept. A coercion of Rust that the check does not model (`&&Vec<u32>` to `&[u32]`) gives `claimed`, not an error; `&Vec<T>` and `&[T; N]` to `&[T]` are in the model.
 - `shown`: the text of `intent!`.
+- `stated, not checked`: a sentence on a scope (`#[change(SCOPE, reason = "…")]` with no body).
 - `hint`: a hint for the pairing (`#[rename]`, `#[moved]`, `#[rewrite]`): its check holds. A hint is not a claim: it explains no body. A false hint rejects the step, as a false `--same` does. A `#[relation]` is a hint too: the claims use it, and their results show if it is right.
 - `pending`: with `--fast`, the background check gives the result. A step whose compiled check ran never shows `pending`.
 
@@ -471,112 +624,14 @@ fn bump_effects(x: u32) -> bool {
 
 - Each changed, added, or removed body has one state: `explained by claim iN` (a proved claim depends on the body: Semilla checks the claim again with a free result for the body, and the claim then fails), `equal MIR` (the two versions have an equal MIR text and no callee changes: no claim needed), `MIR changes with no claim` (with a claim template, see "The equal-MIR check"), `with a claim that is checked later` (a `#[new]` or a `#[removed]` claim names the item: the body has a claim, and the check of its kind comes in a later version of Semilla), or `not explained by its claims` (a claim names the item, and no proved claim depends on the body).
 - A claimed, false, vacuous, or stale claim explains nothing, and a hint explains nothing.
-- An item whose changed bodies a proved claim explains leaves the gap list.
+- A proved claim explains the lines of its item: they are not in the remaining diff.
 - A step with a body that is not explained passes. Make the count small: claim the behavior of each changed body.
 - `✗ the result of Semilla and claim iN disagree: a defect of Semilla`: a proved claim that states a change (`change`, `different`) on a body that Semilla proves equivalent, or a proved `same` claim (with no `except` and no `change` claim on the body) on a body that Semilla finds different. Neither result explains the body then; the run of the real code (design 74) shows where the difference of Semilla is real. Report it.
 - The JSON (`coverage`, `explains` of a claim), `semilla status --verbose`, and the MCP tool `results` give the same data.
 
-**The AST pass: each change is mapped** (design 79). Semilla compiles the claims in three passes: the AST pass, the control-flow pass (a later batch), and the proof pass (the claims and the equivalence check). The AST pass runs first, in each step, also with no intent file. Each changed node of the syntax diff (an item, a statement, an expression, a field, a match arm, an attribute, a `use` line) gets exactly one entry:
-
-- `mapped by claim iN`: an anchor of your claim maps the node.
-- `mapped by Semilla (KEY)`: the matcher of Semilla pairs the node (its identity, equal tokens, a similarity, one place, an extracted or an inlined variable), or a rule of Semilla explains it: a doc or comment edit; test, bench, or example code; a removed item with no reader; an added item that no old code reaches; a `use` line that the name record shows unused, or whose readers each have their own change.
-- `not mapped`: nothing maps the node. This is a request to you: complete the intent file.
-
-The coverage line, after the line of the changed bodies, and the request of each node that is not mapped:
-
-```
-  changed nodes: 19 in 14 entries; 6 real edits (4 stated by the agent); 2 not mapped
-      n4 not mapped [R79.5-1]: added `let` `shop::caller/S0` (src/lib.rs:16): `let bits = x.count_ones();`
-          template: #[same(shop::caller)] fn caller(x: u32) -> bool { after::shop::caller(x) == before::shop::caller(x) }
-      n9 not mapped [R79.5-1]: added fn `shop::added` (src/lib.rs:21): `pub fn added(…) -> u64 { … }`
-          template: #[new(shop::added)] fn added_new(values: &[u32], scale: u8) -> bool { let new = after::shop::added(values, scale); true }
-```
-
-- The coverage line of the map of the diff (design 90) replaces the line `AST changes` of design 79, also in a step with no intent file. The step output has the request of each node that is not mapped (the first lines and a count). The full text is `semilla expand --step N` (also for a rejected step) or `semilla status --verbose`.
-- `semilla status --verbose` and `semilla expand --step N` list each node with its number (`n1` to `nT`, the order of the syntax diff), its state, and the rule that decides it, and the anchors of each claim. The JSON (`ast`: `nodes`, `entries`, `anchors`, `errors`) and the MCP tool `results` give the same data.
-- A step with nodes that are not mapped passes. A false claim and an error still reject it.
-
-**What maps a node.** The anchors come from the claims that rustc compiles (the definitions that rustc resolves), never from the text of a path:
-
-| Claim | The nodes that it maps |
-|---|---|
-| `#[same(ITEM)]`, `#[change(ITEM)]`, `#[different(ITEM)]` whose body calls `before::ITEM` and `after::ITEM` (also through a function of the intent file); an empty `#[same(ITEM)]` | each node of the old item and of the new item, and each node inside them (a statement, a field, a variant, a nested item) |
-| `#[same(before::shop::f, after::shop::g)]` (one path of each version) | the old `f` and the new `g`: a rename or a move that Semilla does not find |
-| `#[new(ITEM)]` that calls `after::ITEM` | the added item |
-| `#[removed(ITEM)]` that calls `before::ITEM` | the removed item |
-| `#[relation(before::T, after::T)]` | the two types, and each field and variant that the relation reads (`b.items`, `a.entries`) |
-| a case split (`if`, `match`), a lemma, an invariant, a hint | no node of the AST pass |
-
-A property that does not call a function of its scope gives no anchor of that version (`semilla status --verbose` says so); a type, a constant, or a static of the scope is anchored by the scope path. A scope of batch 13b (`impl shop::Cart`, `shop::m::*`, `callers(…)`, a module) gives no anchor yet. An added or a removed `use` line has no claim: it is mapped when it is unused, or when each item that reads its names has its own entry or an anchor; a `pub use` line is mapped by the claims on each item that it names. An added or a removed impl block, trait, or module (and an associated type such as `type Item`) takes the state of its members: claim each method of a new impl block, by its qualified path (`#[new(<shop::Iter as core::iter::Iterator>::next)]`, the line gives the path).
-
-**The check of the anchors** is polynomial and it never searches for a map. An anchor that does not fit the trees is the error S0120 of its claim, at the place of the scope path, with the expected kind: `#[new(ITEM)]` on an item of the two trees ("expects an item that the step adds"; the error names its partner when Semilla pairs it, for example a rename that Semilla finds), `#[removed(ITEM)]` on an item of the two trees, a scope with one kind of item in one version and another kind in the other version, a relation of an item that is not a type, and a definition with no node of the source (an item that a macro makes). The step is rejected; `semilla intent explain S0120` gives the long text.
-
-**The map never changes a proof result.** The map is a review aid, not a gate of the proof. A changed body keeps its result (`explained by claim iN`, `equal MIR`, `MIR changes with no claim`, `not explained by its claims`) also when a node of its item is not mapped; its line then ends with `[the AST map: 2 node(s) of its item not mapped (complete the intent file)]`, and each such node keeps its `not mapped` line with its template. A claim result does not depend on the map either.
-
-**The loop of the agent.**
-
-1. Run the step. Read the coverage line `changed nodes: …` and each `not mapped` line.
-2. Put a claim for each node that is not mapped in the intent file. Each template is a complete claim that `semilla intent check` accepts: write the property in place of `true`. A template of a changed function is a `#[same]` claim (write `#[change(…, reason = "…")]` with the new behavior if it changes); an added or a removed function gets `#[new]` or `#[removed]`; an added constant `#[new(…)]`; a field or a variant of a type a `#[relation]` that reads it. A node with no form for a claim gives `no template: CAUSE` (an item of a trait impl, a twin, a macro call, a binary target).
-3. Run `semilla intent check FILE` (fast), then the step again.
-4. Repeat until each node is mapped. Then make each claim `proved`.
-
-The step compiles the intent crate against the two trees, and its compiled claims give the anchors of the AST pass (design 79).
-
 **The budgets.** Each budget counts solver steps, not seconds: the same trees and the same intent files give the same results on each machine and at each load. `claimed: the budget of the step` (a claim) and `not checked (the budget of the step)` (a body) are the same in each run. Only the safety time limit is a time stop, with its own cause: `the safety time limit`.
 
-`#[rename]`, `#[moved]`, `#[rewrite]`, `#[extract]`, and `#[inlined]` have the checks of `--same`.
-
-**The closure form of `#[rewrite]`** (design 97). The body of the function is one tuple of two closures: the old code and the new code. The two closures have the same count of parameters, each parameter has a type (`before::…` in the old closure, `after::…` in the new closure), and a closure reads only its parameters: no capture, and no call of an item of the intent file (S0114, or an error of the statement). The check:
-
-- A site is a place where the MIR of the old closure body fits the old body with each parameter bound, the MIR of the new closure body fits the new body at the place that the alignment gives, and each parameter binds to the same place on the two sides. The binding comes from the elements of the site: Semilla does not search for it.
-- The statement gives one entry with its sites (`◆ f1 replace (a1; R97.3-1, the closure pair of `fn count` fits 2 site(s): …)`): the sites are real edits that you state. A site whose compiled code is equal under the binding is `same code`.
-- A changed node that the pattern does not fit keeps its own entry. A place of the scope with the old form and no edit is a count in a note (`1 place(s) in the scope keep the old form with no edit (R97.4-1)`).
-- A statement with no site is false, with the nearest candidates (the places where the most elements fit, and the element that differs).
-- Two bindings that fit one site (for example `a ^ b` → `b ^ a`: the order of the operands of a symmetric operation is not in the MIR) are a tie: no site, a note, and a template.
-- No site: a parameter that binds to two places on the two sides, a call of a method of another type, a parameter that the closure reads two times where the body computes the value two times, a parameter by value where the body borrows (the type and the drop differ), and code of a macro expansion.
-- The fact line names the statement: `✓ a1 same: rewrite `fn count` (the closure form, FILE) (holds: the closure pair fits 2 site(s), …)`, and its short form for the gap lines is `--same 'rewrite fn count in FILE'`.
-- The text form `#[rewrite("FROM", "TO")]` and `--same 'rewrite FROM => TO'` stay, with their check of the syntax tree (design 54.3). A `#[change(ITEM)]` claim also states its item for the gap list, as `--change` does.
-
-**A pair of code with branches and type holes** (design 101). A statement is a conversion: "this old code became this new code". A closure can have a `match`, an `if`, statements, and `let` lines. A generic parameter of the function is a hole for a type: it binds to one type at each site, the same type on the two sides, and two sites can have two types. A real example (a change of a hash table crate: 8 sites in 3 functions of this form):
-
-```rust
-#[rewrite]
-fn ok_or_unreachable<T, E>() {
-    (
-        |r: Result<T, E>| match r {
-            Ok(v) => v,
-            Err(_) => unsafe { core::hint::unreachable_unchecked() },
-        },
-        |r: Result<T, E>| unsafe { r.unwrap_unchecked() },
-    )
-}
-```
-
-- The fit reads the compiled code: a site with or without an inner `unsafe` block, with the value in a new `let` or in place, and with a block around it fits the same pair. Each branch of the old closure must fit a branch of the body on the same value, each block one place, each `return` one point of the body, and the site has one entry. An arm with one more edit is no site. A call through a bound (`T: Clone`, `x.clone()`) fits the call of the bound type.
-- The entry of the statement gives the form result and the case table:
-
-```text
-◆ f28 replace (a1; R97.3-1, the form of `fn ok_or_unreachable` holds at 3 site(s): …; 2 case(s): 1 undefined on the two sides, 1 equal code (form); …)
-    case 1 (`r` is `Err`): undefined on the two sides (the two paths end in `unreachable`)
-    case 2 (`r` is `Ok`): equal code (both returns `((r as Ok).Ok.0: T)`)
-    graph: +3 calls, −3 branches, −3 panics, +6 arrows, −9 arrows; see the case table
-```
-
-- A case is one path of a closure (one arm of a `match`, one side of an `if`). Semilla puts the small callees in first (`r.unwrap_unchecked()` has the cases of its `match`), and pairs the old and the new cases by their decisions on the holes. The labels: `equal code` (the result, the effects, the drops, and the end are equal), `changed` (the line says what differs), `undefined on the two sides` (the two paths end in `unreachable`), `accepts more` (the old path panics or is `unreachable`, the new path returns), `accepts less` (the reverse), `new`, and `removed`.
-- What the check guarantees: the sites fit the pair, and a case with `equal code` has the same compiled code under the binding. What it does not guarantee: each other label is a fact of the form for the reviewer, not a proof, and the check proves no behavior of a site. A loop gives no case table.
-- The text form accepts `=>` inside the pattern: `--same 'rewrite match $a { Some(v) => v, None => 0 } => $a.unwrap_or(0)'`.
-- A template of Semilla for a group in a generic body has a type hole for each generic parameter (`fn first_rewrite<T>()`); a template that needs a bound is `no template: CAUSE`.
-
 **The rules of a body.** A call of a version runs the body of that version. A call sees the writes of the earlier calls through a `&mut` place of the claim (design 82); the effects on the world of one call are not inputs of another call. A panic of a call outside `panics(|| …)`, `panics_with(|| …, "…")`, `returns(|| …)`, and `same_outcome(|| …, || …)` makes the claim false. An operation of the claim has the checks of a debug build (an overflow panics). `==` compares the values of integers, `bool`, `char`, tuples, sequences, and `Option` and `Result` of these; on a type of the workspace it calls `PartialEq::eq` of that version. A path can be loose (`shop::Cart::len` for `shop::Cart::<T>::len`); a trait method has its record name as a text: `#[same("<shop::Cart as core::fmt::Debug>::fmt")]`.
-
-**The loop.**
-
-1. Write the file (one file for each step is easy to read).
-2. Run `semilla intent check FILE` (or with no file: each `.rs` file of `.semilla/intent/`). It builds the two trees only if the cache has no build of them, then rustc compiles the file: each error of rustc with its code, the caret, and the help, at the place of your file; then the errors of Semilla for the meaning of the attributes (`S0101` to `S0111`). A help that rustc can put in place (for example `.into()`) passes the check. `semilla intent explain CODE` gives the long text of a code (`S0107` or `E0308`). `--json` gives the same data. A warm check takes well under one second.
-3. Run `semilla step "<intent>" --intent FILE`. Read the section "intent".
-4. Fix a false claim (or the code), an error, or a claim that the model cannot check (write it with fewer parts). For a stored step, `semilla fact --step N --intent FILE` replaces the file with the same path, and `semilla fact --again` checks the stored claims again.
-
-A later step that changes a body that a claim reads checks that claim again (`s0.i3 … stale before this check: this step changes …`). A false result rejects the later step.
 
 **The help.** In a step with an intent file, a body whose equivalence check cannot compare the two versions because the parameters or the return type change gets a note with the two signatures (or, if their texts are equal, the type that changes, with its changed fields: "the type of `self` changes: `shop::Pt`: `x: u32` → `x: u64`") and two templates: one `#[same]` claim if the behavior does not change, and one `#[change]` claim if it changes. Each template is a complete claim that `semilla intent check` accepts: the parameters of the old version and the new parameters, a type of the crate with its path (`before::shop::Cart`), and no lifetime. With another return type the body names the two results (`let old = …; let new = …; true`): write their relation in place of `true`. A parameter type that a claim cannot name (a generic parameter, `Self`, `impl …`, `dyn …`, a `&mut` inside a type, a parameter that is `&mut` in one version only) gives "no template" with the type and the cause. A `&mut self` or a `&mut T` parameter gives one value of each version that the call takes as `&mut` (design 82).
 
@@ -590,9 +645,6 @@ A later step that changes a body that a claim reads checks that claim again (`s0
 - `error`: an error of rustc or of Semilla (`semilla intent check` gives it with its place). The step is rejected. Rustc checks the whole file: a claim with no error of its own shows the place of the first error.
 - `shown`: the text of `intent!`.
 
-**The rules of a body.** A call of a version runs the body of that version. A call sees the writes of the earlier calls through a `&mut` place of the claim (design 82); the effects on the world of one call are not inputs of another call. A panic of a call outside a prelude function makes the claim false for that input. The help of the step for a body whose signature changes shows the two signatures.
-
-The editor: rust-analyzer does not read the intent crate yet (no `semilla intent setup` in this version); `semilla intent check` is the check.
 
 ## The tags of a step
 
@@ -640,7 +692,7 @@ Read the positions from the hunk headers of the command. The header `@@ -120,12 
 
 - A fact with lines in the tag and lines out of it shows with the tag and the mark "in part", with the lines that are not in the tag: "in part: f6 has lines that are not in the tag: src/net.rs:3-4". The head line of the tag counts these facts apart ("0 fact(s); 1 fact(s) in part; 2 changed line(s)"). Add the hunk of these lines to the tag if the fact belongs to it.
 - A fact with no position (an `indirect` fact, a fact of the public API with no edit of its own) is in no tag and not in the group "not in a tag". These facts show in their own line: "facts with no position (a tag selects changed lines; these facts have none): …".
-- `semilla status --verbose` prints the position of each fact (the line `lines:`). The line "not stated" of an entry prints its positions (design 92).
+- `semilla status --verbose` prints the position of each fact (the line `lines:`). The state line of an entry and each hunk of the remaining diff name the lines (design 102).
 
 **The errors.**
 
@@ -691,7 +743,7 @@ Semilla shows the comments of each item that your step changes: its docs, its le
 - A long comment is a block: the head line ends with `:`, and each line of the comment follows with the mark `| `. The text has no cut.
 - A comment shows one time, with the first fact of its item in the output.
 - The line `comments: N comment(s) …` gives the count of the lines with the mark "no edit in this step". The step output, `status`, `tag`, and the review show it. No line shows for the count 0.
-- **A comment with no edit is never a reject.** It needs no fact, no reason, and no option. It is not in the list "not stated".
+- **A comment with no edit is never a reject.** It needs no fact, no reason, and no option. It is not in the remaining diff (a comment edit is syntax only).
 - Semilla does not check that a comment agrees with the code. It compares only the text of the comment in the two trees.
 - A new item, a removed item, and a step with only a docs edit give no such line.
 
@@ -731,7 +783,6 @@ A step with no claim never says "not decided", "different" with an input, or "su
 - **`no template: CAUSE`.** A template that the check rejects is not printed: the line has `no template:` and the first error of the check (`no template: error[E0425]: cannot find type `HashMap` in this scope`). A line can keep one form and lose another (the full compare, but no `#[change]` form). A body that no path of the intent language can name (a body that the compiler makes, an item in a test target, an impl on a type with no path) has `no template:` with the cause. Write the claim by hand, or claim the items that it changes.
 - The names of a template come from the compiler data of the two trees (the name record): a method of an impl of a trait or of a derive has the qualified path `<shop::Cart as core::clone::Clone>::clone`; a method of a generic impl has the path of the type with no arguments (`shop::Table::get`); a type of another crate has its written path, or else its definition path (`core::cmp::Ordering`).
 - A scope path with generic arguments or an empty part (`shop::Table::<V>::get`) is the error `S0113` of Semilla, with the path to write. An internal error of the compiler is the error `S0121` at the place of the claim, with no text of the panic.
-- "Equal MIR" counts as "equivalent" and "MIR changes" as "not decided" for the list "not stated": a line of a body fact has the two forms ("if it changes, --change …; if it does not change, --same …").
 - The fact of a body with two edits or more gets the result of each edit alone (a variant tree with only that edit): "equivalent alone (proved by equal MIR)" or "MIR changes alone".
 - The results of the solver in the rest of this guide (a proof by SMT, `different`, `not decided`, a suggested test, a loop, a closure) are the results of a claim on the item.
 
@@ -825,7 +876,7 @@ A fact in the spotlight needs `--reason 'ANCHOR=TEXT'`. The reviewer reads the r
 | `build check: no new failure found …`, then `! build check: the target …` | The step is stored. A target does not build, and Semilla did not check a new error in it. Read the line. If your step made the error, correct it in the next step. |
 | `build check: not run …`, `! build check of step N: …` | Nothing. The reviewer reads the line. |
 | `✗ fact a2 of the agent is false: …` | The tag does not agree with the edit that Semilla sees. Read the lines "Semilla sees: …" below the fact. Correct the fact, or run the printed command (it has no false fact). Do not change the code to make a fact true. |
-| `not stated: N item(s) …` | The step is stored. State the gaps: run the printed `semilla fact …` command with your sentence in place of each `TEXT`. Remove an option that is not true for your intent. |
+| `remaining diff: H hunk(s), L of T changed line(s)` | The step is stored. Read each hunk of `semilla remaining --step N`. Add the statement of each hunk that is a part of your intent to the intent file, check it with `semilla remaining --intent FILE`, then store it with `semilla fact --step N --intent FILE`. |
 | `refuted` | The claim is false. Run the printed command (without the claim), or fix the code. |
 | `malformed` | The anchor or an argument is wrong. The message names it. A `tested-by` test must have `#[test]` and no `#[ignore]`. |
 | `the claim … is gone` | Run the command again without the claim. |

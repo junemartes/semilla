@@ -31,15 +31,27 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed nodes: 0 in 1 entries; 1 real edits (0 stated by the agent); 0 not mapped
-  to state them, add facts to the stored step (no build check runs again): semilla fact --step 0 --change 'depot::a=TEXT'
+  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped
   real edits:
   item `depot::a`:
   ◆ f1 reorder, the order can matter (Semilla; R94.4-3, the items in another order): moved `depot::a` past 1 item that can give a macro: `depot::mac`; a macro has a textual scope: a macro call in `depot::a` can have a new meaning [macro · no code]
-      not stated (src/lib.rs:3, src/lib.rs:-1); to state it: --change 'depot::a=TEXT'
+      remaining: a new shape of the control flow: a reorder whose order can matter (an item gets a new order to an item that can give a macro: a macro call can get a different definition (design 54.2))
   cover: each of the 2 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -1,4 +1,4 @@ `depot::a`
+  -pub mod a;
+   #[macro_use]
+   mod mac;
+  +pub mod a;
+   pub mod b;
+    cause (f1): a new shape of the control flow: a reorder whose order can matter (an item gets a new order to an item that can give a macro: a macro call can get a different definition (design 54.2))
+    to explain it: --change 'depot::a=TEXT'
+    to explain it: `#[change(depot::a, reason = "…")] fn a_sentence() {}` (a sentence: stated, not checked)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 1 hunk(s), 2 of 2 changed line(s) (`semilla remaining --step 0` prints it)
 === positions
 ◆ f1 reorder, the order can matter (Semilla; R94.4-3, the items in another order): moved `depot::a` past 1 item that can give a macro: `depot::mac`; a macro has a textual scope: a macro call in `depot::a` can have a new meaning [macro · no code]
     lines: src/lib.rs:3, src/lib.rs:-1

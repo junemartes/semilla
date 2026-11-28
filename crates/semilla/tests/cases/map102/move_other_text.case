@@ -1,0 +1,85 @@
+note: a removed statement and an added statement with different texts in two methods are no possible move
+rule-: R102.4-4
+must_not_match: a possible move of code across methods
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub struct Shop {
+    pub n: u32,
+}
+
+impl Shop {
+    pub fn load(&mut self, x: u32) -> u32 {
+        self.n = x;
+        self.n = self.n.wrapping_mul(3).wrapping_add(1);
+        self.n
+    }
+
+    pub fn save(&mut self, x: u32) -> u32 {
+        self.n = x;
+        self.n
+    }
+}
+=== new src/lib.rs
+pub struct Shop {
+    pub n: u32,
+}
+
+impl Shop {
+    pub fn load(&mut self, x: u32) -> u32 {
+        self.n = x;
+        self.n
+    }
+
+    pub fn save(&mut self, x: u32) -> u32 {
+        self.n = x;
+        self.n = self.n.wrapping_mul(5).wrapping_add(7);
+        self.n
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+    MIR changes with no claim: `depot::Shop::load` (src/lib.rs:6): the full compare: `#[same(depot::Shop::load)] fn load_same() {}`; a difference: `#[change(depot::Shop::load)] fn load_change(mut this_before: before::depot::Shop, mut this_after: after::depot::Shop, x: u32) -> bool { … }` or `#[different(depot::Shop::load)] fn load_different() -> bool { … }`
+    MIR changes with no claim: `depot::Shop::save` (src/lib.rs:11): the full compare: `#[same(depot::Shop::save)] fn save_same() {}`; a difference: `#[change(depot::Shop::save)] fn save_change(mut this_before: before::depot::Shop, mut this_after: after::depot::Shop, x: u32) -> bool { … }` or `#[different(depot::Shop::save)] fn save_different() -> bool { … }`
+  changed lines: 2; derived by Semilla: 2 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 12 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `depot::Shop::load`:
+  ◆ f1 delete (Semilla; R90.2-3, 4 removed MIR elements): deleted statement `self.n = self.n.wrapping_mul(3).wrapping_add(1)` at `depot::Shop::load/S1` [semantics · code different]
+      derived by Semilla: removed code with no partner: a part of `depot::Shop::load`
+      affected bodies: depot::Shop::load
+      graph: −2 calls, +1 arrow, −3 arrows
+      control flow: − call `num::<impl u32>::wrapping_mul` (src/lib.rs:-8): return → call `num::<impl u32>::wrapping_add`
+      control flow: − call `num::<impl u32>::wrapping_add` (src/lib.rs:-8): return → return
+      control flow: + arrow entry (src/lib.rs:6) → return (src/lib.rs:9)
+      control flow: … 1 more (semilla expand --step 0)
+      equivalence: MIR changes
+  item `depot::Shop::save`:
+  ◆ f2 add (Semilla; R90.2-3, 4 new MIR elements): added statement `self.n = self.n.wrapping_mul(5).wrapping_add(7)` at `depot::Shop::save/S1` [semantics · code different]
+      derived by Semilla: added code with no partner: a part of `depot::Shop::save`
+      affected bodies: depot::Shop::save
+      graph: +2 calls, +3 arrows, −1 arrow
+      control flow: + call `num::<impl u32>::wrapping_mul` (src/lib.rs:13): return → call `num::<impl u32>::wrapping_add`
+      control flow: + call `num::<impl u32>::wrapping_add` (src/lib.rs:13): return → return
+      control flow: + arrow entry (src/lib.rs:11) → call `num::<impl u32>::wrapping_mul` (src/lib.rs:13)
+      control flow: … 1 more (semilla expand --step 0)
+      equivalence: MIR changes
+  cover: each of the 2 changed line(s) is in a fact
+  control flow: 2 bodies
+    depot::Shop::load (src/lib.rs:6): graph changes: −2 calls, +1 arrow, −3 arrows; MIR changes
+    depot::Shop::save (src/lib.rs:11): graph changes: +2 calls, +3 arrows, −1 arrow; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s)
+=== positions
+◆ f1 delete (Semilla; R90.2-3, 4 removed MIR elements): deleted statement `self.n = self.n.wrapping_mul(3).wrapping_add(1)` at `depot::Shop::load/S1` [semantics · code different]
+    lines: src/lib.rs:-8
+◆ f2 add (Semilla; R90.2-3, 4 new MIR elements): added statement `self.n = self.n.wrapping_mul(5).wrapping_add(7)` at `depot::Shop::save/S1` [semantics · code different]
+    lines: src/lib.rs:13

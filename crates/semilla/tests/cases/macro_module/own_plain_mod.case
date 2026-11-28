@@ -34,11 +34,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::unix::raw::code` (src/unix/raw.rs:1): the full compare: `#[same(depot::unix::raw::code)] fn code_same() {}`; a difference: `#[change(depot::unix::raw::code)] fn code_change() -> bool { … }` or `#[different(depot::unix::raw::code)] fn code_different() -> bool { … }`
-  changed nodes: 1 in 1 entries; 1 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::unix::raw::code`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `3` → `4` at `depot::unix::raw::code/tail` [semantics · code different]
-      not stated (src/unix/raw.rs:2, src/unix/raw.rs:-2); to state it: the check did not decide if the behavior changes: if it changes, --change 'depot::unix::raw::code=TEXT'; if it does not change, --same 'rewrite 3 => 4'
+      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
       affected bodies: depot::unix::raw::code
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
@@ -48,6 +48,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: module of a macro input: `depot::unix` (`src/unix.rs`) has its line `mod unix;` in the input of the macro call `depot::pick!#0` (`src/lib.rs:6`); Semilla does not expand the macro, so it does not know if the build has this module
 
+remaining diff: 0 hunk(s), 0 of 2 changed line(s)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `3` → `4` at `depot::unix::raw::code/tail` [semantics · code different]
     lines: src/unix/raw.rs:2, src/unix/raw.rs:-2

@@ -63,17 +63,18 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `depot::a` (src/lib.rs:6): the full compare: `#[same(depot::a)] fn a_same() {}`; a difference: `#[change(depot::a)] fn a_change(c_before: &before::depot::Cart, c_after: &after::depot::Cart) -> bool { … }` or `#[different(depot::a)] fn a_different() -> bool { … }`
     MIR changes with no claim: `depot::b` (src/lib.rs:7): the full compare: `#[same(depot::b)] fn b_same() {}`; a difference: `#[change(depot::b)] fn b_change(c_before: &before::depot::Cart, c_after: &after::depot::Cart) -> bool { … }` or `#[different(depot::b)] fn b_different() -> bool { … }`
     MIR changes with no claim: `depot::limit` (src/lib.rs:11): the full compare: `#[same(depot::limit)] fn limit_same() {}`; a difference: `#[change(depot::limit)] fn limit_change() -> bool { … }` or `#[different(depot::limit)] fn limit_different() -> bool { … }`
-  changed nodes: 3 in 2 entries; 1 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 10 in entries (2 implicit, 10 explained by the check of a transformation), 0 in the section of R92.4-1
+  changed lines: 6; derived by Semilla: 6 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 3 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 10 in entries (2 implicit, 10 explained by the check of a transformation), 0 in the section of R92.4-1
   real edits:
   item `depot::limit`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `10` → `11` at `depot::limit/tail` [semantics · code different]
-      not stated (src/lib.rs:11, src/lib.rs:-11); to state it: the check did not decide if the behavior changes: if it changes, --change 'depot::limit=TEXT'; if it does not change, --same 'rewrite 10 => 11'
+      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
       affected bodies: depot::limit
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
   transformations:
   item `depot::a`:
   ◆ f1 extract (Semilla; R94.1-1, the MIR of `depot::Cart::total` put in at the call is the MIR of the old code (1 element place(s) explained); 2 nodes): 2 site(s): changed expression `c.total` → `c.total()` [semantics · code different]
+      derived by Semilla: a extract whose check holds
       in: depot::a, depot::b
       affected bodies: depot::a, depot::b
       graph: no change after the check: the check of the extract explains 10 graph change(s)
@@ -86,6 +87,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::limit (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 0 hunk(s), 0 of 6 changed line(s)
 === positions
 ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `10` → `11` at `depot::limit/tail` [semantics · code different]
     lines: src/lib.rs:11, src/lib.rs:-11

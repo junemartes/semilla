@@ -1,5 +1,5 @@
 note: batch 10n, part C (manifest keys): the step changes `package.description`, and the code reads it with `env!("CARGO_PKG_DESCRIPTION")`; the key is a build input, not a descriptive key with no code (the old list of descriptive keys called it "no code")
-must_match: package.description "a shop" → "a small shop" \[manifest · code different\]\n      not stated \([^\n]*\n      affected bodies: shop::about
+must_match: package.description "a shop" → "a small shop" \[manifest · code different\]\n      (derived by Semilla|remaining|stated by|follows)[^\n]*\n      affected bodies: shop::about
 note: design 83: the MIR shows the read of the key, so the body that reads it is an affected body (the text rule R65.3-5 of the default mode is gone)
 === old Cargo.toml
 [package]
@@ -25,11 +25,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `shop::about` (src/lib.rs:1): the full compare: `#[same(shop::about)] fn about_same() {}`; a difference: `#[change(shop::about)] fn about_change() -> bool { … }` or `#[different(shop::about)] fn about_different() -> bool { … }`
-  changed nodes: 0 in 1 entries; 1 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   file `Cargo.toml`:
   ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): Cargo.toml: package.description "a shop" → "a small shop" [manifest · code different]
-      not stated (Cargo.toml:5, Cargo.toml:-5); to state it: --change 'Cargo.toml=TEXT'
+      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
       affected bodies: shop::about
       graph: same graph (the edit keeps the control flow)
       note: this body uses `env!("CARGO_PKG_DESCRIPTION")`, which Semilla did not check (`shop::about`)

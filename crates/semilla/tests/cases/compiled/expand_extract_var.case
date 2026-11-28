@@ -21,11 +21,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 1 equal MIR, 0 explained by claims, 0 MIR changes with no claim
     equal MIR: `shop::f` (src/lib.rs:3)
-  changed nodes: 1 in 1 entries; 0 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 1 in entries (0 implicit, 1 explained by the check of a transformation), 0 in the section of R92.4-1
+  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 1 in entries (0 implicit, 1 explained by the check of a transformation), 0 in the section of R92.4-1
   syntax only:
   item `shop::cost!`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `cost`: `macro_rules! cost { ($n:expr) => {{ let total = $n * 3 + 1; total }} }` → [1] [declaration · code equal]
         [1] macro_rules! cost { ($n:expr) => {{ let base = $n * 3; let total = base + 1; total }} }
+      derived by Semilla: syntax only: no MIR element (declaration)
       graph: no change after the check: the equal MIR at `n0` explains 1 graph change(s)
       expansion: `cost!(n)` at `shop::f/tail` (src/lib.rs:3): expansion changed: extracted variable `base` = `n * 3` (1 use) at `expansion/S0/body/S0` [move]
   cover: each of the 2 changed line(s) is in a fact
@@ -35,6 +36,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `cost!(n)` at `shop::f/tail` (src/lib.rs:3): expansion changed: `macro_rules! cost` (src/lib.rs:1): extracted variable `base` = `n * 3` (1 use) at `expansion/S0/body/S0` [move]; from `macro_rules! cost` (src/lib.rs:1)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 0 hunk(s), 0 of 2 changed line(s)
 === positions
 ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `cost`: `macro_rules! cost { ($n:expr) => {{ let total = $n * 3 + 1; total }} }` → [1] [declaration · code equal]
     lines: src/lib.rs:1, src/lib.rs:-1

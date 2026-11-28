@@ -36,10 +36,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 1 equal MIR, 0 explained by claims, 0 MIR changes with no claim
     equal MIR: `depot::run` (src/lib.rs:5)
-  changed nodes: 1 in 1 entries; 0 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 1; derived by Semilla: 1 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   transformations:
   item `depot::run`:
   ◆ f1 same code (Semilla; R90.2-1, equal MIR): change type annotation `let _b = 2;` → `#[cfg(all())] let _b = 2;` at `depot::run/S1` [semantics · code equal]
+      derived by Semilla: same code
       equivalence: equivalent (proved by equal MIR)
       note: this body uses `#[cfg(all())]`, which Semilla did not check (`depot::run`)
   cover: each of the 1 changed line(s) is in a fact
@@ -47,6 +48,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::run (src/lib.rs:5): same graph (the edit keeps the control flow); equivalent (proved by equal MIR)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 0 hunk(s), 0 of 1 changed line(s)
 === positions
 ◆ f1 same code (Semilla; R90.2-1, equal MIR): change type annotation `let _b = 2;` → `#[cfg(all())] let _b = 2;` at `depot::run/S1` [semantics · code equal]
     lines: src/lib.rs:7

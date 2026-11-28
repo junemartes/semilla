@@ -28,13 +28,15 @@ rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
 
-  changed nodes: 2 in 2 entries; 0 real edits (0 stated by the agent); 0 not mapped
+  changed lines: 1; derived by Semilla: 1 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 0 real edits, 0 not mapped
   syntax only:
   item `depot::twice!`:
   ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `twice`: `/// The old doc. macro_rules! twice { ($e:expr) => { $e * 2 }; }` → `/// The old doc. #[cfg(all())] macro_rules! twice { ($e:expr) => { $e * 2 }; }` [declaration · code equal]
+      derived by Semilla: syntax only: no MIR element (declaration)
       docs of `depot::twice!`, no edit in this step (src/lib.rs:5): `/// The old doc.`
       note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::twice!`: added `#[cfg(all())]` [attribute · code equal]
+      derived by Semilla: syntax only: no MIR element (attribute)
       ✗ spotlight: a changed `cfg` attribute (`cfg`); it needs a reason: --reason 'depot::twice!=…'
   cover: each of the 1 changed line(s) is in a fact
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

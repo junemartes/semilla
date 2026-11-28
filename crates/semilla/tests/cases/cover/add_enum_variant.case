@@ -35,14 +35,30 @@ rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
 
-  changed nodes: 2 in 1 entries; 1 real edits (0 stated by the agent); 0 not mapped
+  changed lines: 4; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 4 (1 hunk); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped
   real edits:
   item `depot::Mode::Busy`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): variant `depot::Mode::Busy` added: `Busy` (the public API can change: a different crate can use the item) [added · no code]
-      not stated (src/lib.rs:7-10); to state it: --change 'depot::Mode::Busy=TEXT'
+      remaining: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values
       ! public API: the compare does not cover the code of a different crate
       ✗ spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::Mode::Busy`; it needs a reason: --reason 'depot::Mode::Busy=…'
   cover: each of the 4 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -4,6 +4,10 @@ `depot::Mode::Busy`
+   
+   pub enum Mode {
+       Idle,
+  +    /// The new doc.
+  +    /// One more line.
+  +    #[cfg(all())]
+  +    Busy,
+       Done,
+   }
+   
+    cause (f1): a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values
+    to explain it: --change 'depot::Mode::Busy=…' (a sentence: stated, not checked)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: cfg attribute: depot::Mode::Busy
 run again: semilla step 'the change' --reason 'depot::Mode::Busy=<why>'

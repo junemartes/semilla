@@ -11,6 +11,7 @@ pub mod anchor;
 pub mod budget;
 pub mod matcher;
 pub mod claim;
+pub mod explain;
 pub mod namerec;
 pub mod names;
 pub mod ops;

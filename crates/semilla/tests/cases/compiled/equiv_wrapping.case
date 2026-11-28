@@ -22,11 +22,11 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `shop::next` (src/lib.rs:1): the full compare: `#[same(shop::next)] fn next_same() {}`; a difference: `#[change(shop::next)] fn next_change(x: u32) -> bool { … }` or `#[different(shop::next)] fn next_different() -> bool { … }`
-  changed nodes: 1 in 1 entries; 1 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 8 in entries (5 implicit), 0 in the section of R92.4-1
+  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 8 in entries (5 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::next`:
   ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `x.wrapping_add(1)` → `x + 1` at `shop::next/tail` [semantics · code different]
-      not stated (src/lib.rs:2, src/lib.rs:-2); to state it: the check did not decide if the behavior changes: if it changes, --change 'shop::next=TEXT'; if it does not change, --same 'rewrite $a.wrapping_add(1) => $a + 1'
+      remaining: a new shape of the control flow: 1 point(s) go away and 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), −1 call (`num::<impl u32>::wrapping_add`), +3 arrows (implicit), −2 arrows)
       affected bodies: shop::next
       graph: +1 overflow check (implicit), +1 panic (implicit), −1 call (`num::<impl u32>::wrapping_add`), +3 arrows (implicit), −2 arrows
       control flow: + check `overflow: x + 1` (src/lib.rs:2): ok → return, fail → panic `overflow`
@@ -35,10 +35,22 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 2 more (semilla expand --step 0)
       equivalence: MIR changes
   cover: each of the 2 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -1,3 +1,3 @@ `shop::next`
+   pub fn next(x: u32) -> u32 {
+  -    x.wrapping_add(1)
+  +    x + 1
+   }
+    cause (f1): a new shape of the control flow: 1 point(s) go away and 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), −1 call (`num::<impl u32>::wrapping_add`), +3 arrows (implicit), −2 arrows)
+    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::next=TEXT'; if it does not change, --same 'rewrite $a.wrapping_add(1) => $a + 1'
+    to explain it: `#[change(shop::next, reason = "…")] fn next_sentence() {}` (a sentence: stated, not checked)
   control flow: 1 body
     shop::next (src/lib.rs:1): graph changes: +1 check, +1 panic, −1 call, +3 arrows, −2 arrows (in dev; 1 more result(s) in other configurations: semilla expand --step 0); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 1 hunk(s), 2 of 2 changed line(s) (`semilla remaining --step 0` prints it)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `x.wrapping_add(1)` → `x + 1` at `shop::next/tail` [semantics · code different]
     lines: src/lib.rs:2, src/lib.rs:-2

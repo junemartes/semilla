@@ -92,6 +92,9 @@ struct ClaimAnchor {
     /// The fields and the variants of each tree that a relation reads.
     parts: [BTreeSet<String>; 2],
     rule: &'static str,
+    /// [R102.9-2] True for a statement `#[new]` or `#[removed]`: the anchor maps the members of
+    /// its item too (D6).
+    members: bool,
 }
 
 impl ClaimAnchor {
@@ -102,7 +105,7 @@ impl ClaimAnchor {
             if item == root {
                 return true;
             }
-            if self.whole && inside(tree, root, item) {
+            if self.whole && (inside(tree, root, item) || (self.members && member_of(tree, root, item))) {
                 return true;
             }
         }
@@ -122,6 +125,30 @@ fn inside(tree: &Workspace, root: &str, item: &str) -> bool {
     let root_kind = tree.items.get(root).map(|found| found.kind);
     let item_kind = tree.items.get(item).map(|found| found.kind);
     matches!(root_kind, Some(ItemKind::Fn | ItemKind::Const | ItemKind::Static)) || matches!(item_kind, Some(ItemKind::Variant | ItemKind::Field))
+}
+
+/// [R102.9-2] True if an item is a member of the item `root` of a statement `#[new]` or
+/// `#[removed]` (D6): an item in the lines of an impl block, a trait, or a module; an impl block
+/// of a type in its module, and each item of such an impl block.
+fn member_of(tree: &Workspace, root: &str, item: &str) -> bool {
+    let root_item = tree.items.get(root);
+    if let (Some(found), Some(other)) = (root_item, tree.items.get(item)) {
+        if matches!(found.kind, ItemKind::Impl | ItemKind::Trait | ItemKind::Mod) && other.file == found.file && found.line_start <= other.line_start && other.line_end <= found.line_end {
+            return true;
+        }
+        if matches!(found.kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Trait)
+            && let Some((module, name)) = root.rsplit_once("::")
+        {
+            let heads = [format!("{module}::impl {name}"), format!("{module}::impl <{name} as "), format!("{module}::<{name} as ")];
+            if heads.iter().any(|head| item == head || item.starts_with(head.as_str())) {
+                return true;
+            }
+            if tree.items.values().any(|block| block.kind == ItemKind::Impl && heads.iter().any(|head| block.path.starts_with(head.as_str())) && block.file == other.file && block.line_start <= other.line_start && other.line_end <= block.line_end) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// A mutable reference to the map of a step (for a pass of another module).
@@ -220,6 +247,12 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
     let renamed: Vec<String> = not_mapped.iter().filter_map(|item| outcome.renames.items.get(item).cloned()).collect();
     not_mapped.extend(renamed);
     outcome.not_mapped = not_mapped;
+    // [R102.9-2] The notes of the statements that map no node (D6).
+    for note in &map.notes {
+        if !outcome.report.notes.contains(note) {
+            outcome.report.notes.push(note.clone());
+        }
+    }
     outcome.report.ast = Some(map);
     // [R87.1-1] The forms of each template for the gate.
     outcome.templates.asks.extend(pending.asks);
@@ -543,7 +576,10 @@ fn claim_anchors(input: &StepInput, outcome: &StepOutcome, data: &CompiledClaims
                                 }
                             }
                         }
-                        if kinds.iter().flatten().any(|kind| matches!(kind, ItemKind::Mod | ItemKind::Impl | ItemKind::Trait)) {
+                        // [R102.9-2] `#[new]` and `#[removed]` map their item and its members, also
+                        // an impl block, a trait, or a module (D6).
+                        let one_side = matches!(head.kind.as_str(), "new" | "removed");
+                        if !one_side && kinds.iter().flatten().any(|kind| matches!(kind, ItemKind::Mod | ItemKind::Impl | ItemKind::Trait)) {
                             map.anchors.push(format!("{}: the scope `{scope}` is a module, an impl block, or a trait: a scope of batch 13b, no anchor in this batch", id_at(k)));
                             continue;
                         }
@@ -559,9 +595,16 @@ fn claim_anchors(input: &StepInput, outcome: &StepOutcome, data: &CompiledClaims
                         sides[*old].1[1] = item;
                         sides.remove(*new);
                     }
+                    // [R102.9-2] A statement `#[new]` or `#[removed]` that maps nothing gets a note
+                    // with the cause (D6).
+                    if sides.is_empty() && matches!(head.kind.as_str(), "new" | "removed") {
+                        let cause = map.anchors.iter().rev().find(|line| line.starts_with(&format!("{}: ", id_at(0)))).map(|line| line.split_once(": ").map(|(_, rest)| rest.to_string()).unwrap_or_default()).unwrap_or_else(|| "no item of the scope is in the trees of the step".into());
+                        map.notes.push(format!("the statement {} `#[{}({})] fn {}` maps no node: {cause}", id_at(0), head.kind, head.scope.join(", "), head.function));
+                    }
+                    let one_side_kind = matches!(head.kind.as_str(), "new" | "removed");
                     for (k, [old, new]) in sides {
                         map.anchors.push(format!("{}: {} {} → {}", id_at(k), head.kind, old.as_deref().map(|path| format!("`{path}`")).unwrap_or_else(|| "(none)".into()), new.as_deref().map(|path| format!("`{path}`")).unwrap_or_else(|| "(none)".into())));
-                        out.push(ClaimAnchor { id: id_at(k), old, new, whole: true, parts: Default::default(), rule: RULE_ANCHOR });
+                        out.push(ClaimAnchor { id: id_at(k), old, new, whole: true, parts: Default::default(), rule: RULE_ANCHOR, members: one_side_kind });
                     }
                 }
                 "relation" => {
@@ -619,7 +662,7 @@ fn claim_anchors(input: &StepInput, outcome: &StepOutcome, data: &CompiledClaims
                     if found.iter().any(Option::is_some) {
                         let read = |side: usize| parts[side].iter().map(|part| format!("`{part}`")).collect::<Vec<_>>().join(", ");
                         map.anchors.push(format!("{}: relation {} → {}; reads {} | {}", id_at(0), found[0].as_deref().unwrap_or("(none)"), found[1].as_deref().unwrap_or("(none)"), read(0), read(1)));
-                        out.push(ClaimAnchor { id: id_at(0), old: found[0].clone(), new: found[1].clone(), whole: false, parts, rule: RULE_RELATION });
+                        out.push(ClaimAnchor { id: id_at(0), old: found[0].clone(), new: found[1].clone(), whole: false, parts, rule: RULE_RELATION, members: false });
                     }
                 }
                 // A case split, a lemma, an invariant, a contract, a loop relation, an

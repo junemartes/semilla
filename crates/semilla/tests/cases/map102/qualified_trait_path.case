@@ -1,0 +1,88 @@
+note: a qualified path of a trait method names the method of that trait (D2): the statement maps the `Display` method, not the `Debug` method of the same type
+rule+: R102.9-1
+option: --intent
+option: .semilla/intent/step.rs
+exit: 0
+must_match: i1 `#\[same\(<depot::Error as core::fmt::Display>::fmt\)\] fn display\(\)`
+must_not_match: no version has a body
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+mod error {
+    pub struct Error(pub u32);
+
+    impl core::fmt::Debug for Error {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            write!(f, "E{}", self.0)
+        }
+    }
+
+    impl core::fmt::Display for Error {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            write!(f, "error {}", self.0)
+        }
+    }
+}
+
+pub use error::Error;
+=== new src/lib.rs
+mod error {
+    pub struct Error(pub u32);
+
+    impl core::fmt::Debug for Error {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            write!(f, "E{}", self.0)
+        }
+    }
+
+    impl core::fmt::Display for Error {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            write!(f, "the error {}", self.0)
+        }
+    }
+}
+
+pub use error::Error;
+=== new .semilla/intent/step.rs
+use semilla_intent::prelude::*;
+
+#[same(<depot::Error as core::fmt::Display>::fmt)]
+fn display() {}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  intent (1 claim(s); a claim is a proof only if it is proved):
+  ? i1 `#[same(<depot::Error as core::fmt::Display>::fmt)] fn display()` (.semilla/intent/step.rs:3): claimed: an array
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 0 MIR changes with no claim, 1 MIR changes that the claims on the item do not explain
+      not explained by its claims: `<depot::error::Error as std::fmt::Display>::fmt` (src/lib.rs:11): MIR changes
+  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
+  i1 `#[same(<depot::Error as core::fmt::Display>::fmt)] fn display()` (claimed): stated, not checked; note: it explains no line (each changed line of its anchors has another explanation)
+  real edits:
+  item `depot::error::<Error as core::fmt::Display>::fmt`:
+  ◆ f1 replace (i1; R90.2-2, 4 changed MIR elements): changed literal `"error {}"` → `"the error {}"` at `depot::error::<Error as core::fmt::Display>::fmt/tail/args[1]` [semantics · code different]
+      derived by Semilla: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed `construct` point (`{}`, implicit))
+      affected bodies: depot::error::<Error as core::fmt::Display>::fmt
+      graph: same structure: 1 changed `construct` point (`{}`, implicit)
+      control flow: ~ construct `{}` (src/lib.rs:-12, src/lib.rs:12): callees −`Arguments::<'_>::new::<9, 1>` +`Arguments::<'_>::new::<13, 1>`
+      equivalence: MIR changes
+      expansion: `write!(f, "the error {}", self.0)` at `depot::error::<Error as core::fmt::Display>::fmt/tail` (src/lib.rs:12): expansion changed: changed literal `"error {0}"` → `"the error {0}"` at `expansion/args[0]/args[0]` [semantics]
+  cover: each of the 2 changed line(s) is in a fact
+  control flow: 1 body
+    <depot::error::Error as std::fmt::Display>::fmt (src/lib.rs:11): same structure: 1 changed `construct` point; MIR changes
+  expansions: 1 changed, 1 equal
+    `write!(f, "the error {}", self.0)` at `depot::error::<Error as core::fmt::Display>::fmt/tail` (src/lib.rs:12): expansion changed: `macro write` (crate core): changed literal `"error {0}"` → `"the error {0}"` at `expansion/args[0]/args[0]` [semantics]; the input of the call changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s)
+=== positions
+◆ f1 replace (i1; R90.2-2, 4 changed MIR elements): changed literal `"error {}"` → `"the error {}"` at `depot::error::<Error as core::fmt::Display>::fmt/tail/args[1]` [semantics · code different]
+    lines: src/lib.rs:12, src/lib.rs:-12

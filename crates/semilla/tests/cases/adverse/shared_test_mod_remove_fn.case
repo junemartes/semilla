@@ -55,15 +55,15 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `a::common::extra` (tests/common/mod.rs:6): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
     MIR changes with no claim: `b::common::extra` (tests/common/mod.rs:6): the template of `a::common::extra` covers its item `depot (test "a")::common::extra`
-  changed nodes: 2 in 2 entries; 2 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 6 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 6 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot (test "a")::common::extra`:
   ◆ f1 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot (test "a")::common::extra` [removed · code different]
-      not stated (tests/common/mod.rs:-5-6); to state it: --change 'depot (test "a")::common::extra=TEXT'
+      derived by Semilla: removed code with no partner: the item `depot (test "a")::common::extra`
       affected bodies: depot (test "a")::common::extra
   item `depot (test "b")::common::extra`:
   ◆ f2 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot (test "b")::common::extra` [removed · code different]
-      not stated (tests/common/mod.rs:-6); to state it: --change 'depot (test "b")::common::extra=TEXT'
+      derived by Semilla: removed code with no partner: the item `depot (test "b")::common::extra`
       affected bodies: depot (test "a")::common::extra
       graph: −2 bodys, −2 returns, −2 arrows
       control flow: − graph of `a::common::extra`: 2 points, 1 arrow (semilla expand --step 0)
@@ -75,6 +75,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: inactive code: depot (test "b")::common::extra (no checked configuration compiles `depot (test "b")::common::extra`)
 
+remaining diff: 0 hunk(s), 0 of 2 changed line(s)
 === positions
 ◆ f1 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot (test "a")::common::extra` [removed · code different]
     lines: tests/common/mod.rs:-5-6

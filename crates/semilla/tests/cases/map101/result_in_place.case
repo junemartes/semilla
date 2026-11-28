@@ -54,7 +54,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::store` (src/lib.rs:1): the full compare: `#[same(shop::store)] fn store_same() {}`; a difference: `#[change(shop::store)] fn store_change(r: Result<String, ()>, mut out_before: String, mut out_after: String) -> bool { … }` or `#[different(shop::store)] fn store_different() -> bool { … }`
-  changed nodes: 1 in 2 entries; 1 real edits (1 stated by the agent); 0 not mapped; control-flow changes: 8 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 6; derived by Semilla: 0 (0 entries); stated: 6 (form: 6, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 8 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::store`:
   ◆ f1 replace (a1; R97.3-1, the form of `fn ok_or_unreachable` holds at 1 site(s): `shop::store` (src/lib.rs:2); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1)): changed block_expr: [1] → `{ let result = r; unsafe { result.unwrap_unchecked() } }` at `shop::store/S0/init` [semantics · code different]
@@ -62,6 +62,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
             Ok(t) => t,
             Err(_) => unsafe { core::hint::unreachable_unchecked() },
             }
+      stated by a1: the form holds (`--same 'rewrite `fn ok_or_unreachable` (the closure form, .semilla/intent/step.rs)'`)
       case 1 (`r` is `Err`): undefined on the two sides (the two paths end in `unreachable`)
       case 2 (`r` is `Ok`): equal code (both returns `((r as Ok).Ok.0: T)`)
       affected bodies: shop::store
@@ -75,6 +76,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   compiled code that changes with no edit:
   item `shop::store`:
   ◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `shop::store` changes with no edit at its place: `*out`, `s` (before the step) [indirect · code different]
+      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
       affected bodies: shop::store
       graph: no graph change of its own
       ! unsafe code: the changed body has an `unsafe` block
@@ -85,6 +87,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: unsafe code: shop::store/S0/init
 
+remaining diff: 0 hunk(s), 0 of 6 changed line(s)
 === positions
 ◆ f1 replace (a1; R97.3-1, the form of `fn ok_or_unreachable` holds at 1 site(s): `shop::store` (src/lib.rs:2); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1)): changed block_expr: [1] → `{ let result = r; unsafe { result.unwrap_unchecked() } }` at `shop::store/S0/init` [semantics · code different]
     lines: src/lib.rs:2-4, src/lib.rs:-2-4

@@ -43,10 +43,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::total` (src/lib.rs:9): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-  changed nodes: 1 in 1 entries; 0 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 6 in entries (0 implicit, 6 explained by the check of a transformation), 0 in the section of R92.4-1
+  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 6 in entries (0 implicit, 6 explained by the check of a transformation), 0 in the section of R92.4-1
   transformations:
   item `depot::total`:
   ◆ f1 reorder (Semilla; R95.2-1, the statements in another order; the parts are independent (1 pair(s) of MIR elements change order; the effect summary of 2 call(s) has no effect (R95.2-1))): moved statement `let x = f(a);` from `depot::total/S0` to `depot::total/S1` [semantics · code different]
+      derived by Semilla: a reorder whose check holds
       affected bodies: depot::total
       graph: no change after the check: the check of the new order explains 6 graph change(s)
       equivalence: MIR changes
@@ -55,6 +56,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::total (src/lib.rs:9): graph changes: explained by f1 (6 graph changes); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 0 hunk(s), 0 of 2 changed line(s)
 === positions
 ◆ f1 reorder (Semilla; R95.2-1, the statements in another order; the parts are independent (1 pair(s) of MIR elements change order; the effect summary of 2 call(s) has no effect (R95.2-1))): moved statement `let x = f(a);` from `depot::total/S0` to `depot::total/S1` [semantics · code different]
     lines: src/lib.rs:11, src/lib.rs:-10

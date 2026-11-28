@@ -34,14 +34,28 @@ rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
 
-  changed nodes: 1 in 1 entries; 1 real edits (0 stated by the agent); 0 not mapped
+  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped
   real edits:
   item `depot::Pair`:
   ◆ f1 reorder, the order can matter (Semilla; R94.4-3, a `#[repr]` of the type fixes the layout: the order of the fields is a part of it): member order of `depot::Pair`: `a, b` → `b, a` [declaration · no compare]
-      not stated (src/lib.rs:4, src/lib.rs:-3); to state it: --change 'depot::Pair=TEXT'
+      remaining: a new shape of the control flow: a reorder whose order can matter (a `#[repr]` of the type fixes the layout: the order of the fields is a part of it)
       note: no compare: the MIR bodies do not show each effect of a member order
       ✗ spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`#[repr]`): the code that it makes reads the members in order; it needs a reason: --reason 'depot::Pair=…'
   cover: each of the 2 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -1,7 +1,7 @@ `depot::Pair.a`
+   #[repr(C)]
+   pub struct Pair {
+  -    pub a: u32,
+       pub b: u64,
+  +    pub a: u32,
+   }
+   
+   pub fn make(x: u32) -> Pair {
+    cause (f1): a new shape of the control flow: a reorder whose order can matter (a `#[repr]` of the type fixes the layout: the order of the fields is a part of it)
+    to explain it: `#[change(depot::Pair, reason = "…")] fn pair_sentence() {}` (a sentence: stated, not checked)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 run again: semilla step 'the change' --reason 'depot::Pair=<why>'
 === positions

@@ -40,7 +40,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `shop::count` (src/lib.rs:1): the full compare: `#[same(shop::count)] fn count_same() {}`; a difference: `#[change(shop::count)] fn count_change(n: u32) -> bool { … }` or `#[different(shop::count)] fn count_different() -> bool { … }`
-  changed nodes: 2 in 2 entries; 2 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 6 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 5; derived by Semilla: 5 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 6 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::count`:
   ◆ f1 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement [1] at `shop::count/S2` [semantics · code different]
@@ -50,7 +50,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
                 }
                 i = i.wrapping_add(1);
             }
-      not stated (src/lib.rs:-4); to state it: the check did not decide if the behavior changes: if it changes, --change 'shop::count=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 2 places: f1, f2)
+      derived by Semilla: removed code with no partner: a part of `shop::count`
       affected bodies: shop::count (with 1 other edit of this body)
       graph: 1 changed loop (`while` → `loop`), 1 changed condition (`i < n` → `i >= n`), −2 arrows
       control flow: ~ loop `while` → `loop` (src/lib.rs:-4, src/lib.rs:4)
@@ -68,7 +68,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
                 }
                 i = i.wrapping_add(1);
             }
-      not stated (src/lib.rs:4-7); to state it: the check did not decide if the behavior changes: if it changes, --change 'shop::count=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 2 places: f1, f2)
+      derived by Semilla: added code with no partner: a part of `shop::count`
       affected bodies: shop::count (with 1 other edit of this body)
       graph: +2 arrows
       control flow: + arrow branch `i >= n` (src/lib.rs:5) → branch `i % 3 == 0` (src/lib.rs:8) (false)
@@ -79,6 +79,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     shop::count (src/lib.rs:1): graph changes: 1 changed condition, 1 changed loop, +2 arrows, −2 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 0 hunk(s), 0 of 5 changed line(s)
 === positions
 ◆ f1 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement [1] at `shop::count/S2` [semantics · code different]
     lines: src/lib.rs:-4

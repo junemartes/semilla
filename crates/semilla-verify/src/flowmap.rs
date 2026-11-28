@@ -397,9 +397,15 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
         let changes = own.map_or(0, Vec::len);
         let graph = if changes > 0 {
             let only_changed = own.is_some_and(|list| list.iter().all(|(part, _)| part.group == 2));
-            Some(EntryGraph { word: if only_changed { "same structure".into() } else { "graph changes".into() }, summary: summary(own.expect("parts")), changes, implicit, explained: count, by })
+            // [R102.3-1] The shape of the control flow of the entry: the points that come, go, or
+            // move, and the arrow changes.
+            let of = |test: &dyn Fn(&Part) -> bool| own.map_or(0, |list| list.iter().filter(|(part, _)| test(part)).count());
+            let (added, removed) = (of(&|part| part.group == 0), of(&|part| part.group == 1));
+            let moved = of(&|part| part.group == 2 && part.label.contains("moved"));
+            let arrows = of(&|part| matches!(part.group, 3 | 4));
+            Some(EntryGraph { word: if only_changed { "same structure".into() } else { "graph changes".into() }, summary: summary(own.expect("parts")), changes, implicit, explained: count, by, added, removed, moved, arrows })
         } else if count > 0 {
-            Some(EntryGraph { word: "no change after the check".into(), summary: String::new(), changes: 0, implicit: 0, explained: count, by })
+            Some(EntryGraph { word: "no change after the check".into(), explained: count, by, ..Default::default() })
         } else if matches!(rank(fact), 0..=2) {
             // An entry with no graph change of its own in a body with graph data.
             // A closure or a coroutine body `f::{closure#0}` is a part of `f` (R60.3-6).
@@ -457,6 +463,11 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
     }
     flow.no_entry = no_entry;
     flow.cover = Some(cover);
+    // [R102.4-3] The points with no pair of each body pair with a graph on the two sides.
+    for body in bodies.iter().filter(|body| body.points[0] > 0 && body.points[1] > 0) {
+        let alone = body.elements.iter().flat_map(|element| &element.parts).filter(|part| matches!(part.group, 0 | 1)).count();
+        flow.pairing.insert(body.name.clone(), [alone, body.points[0] + body.points[1]]);
+    }
 }
 
 /// True for the line of a body that one tree has (`graph added: 6 points, 5 arrows`).

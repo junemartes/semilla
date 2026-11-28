@@ -47,8 +47,10 @@ pub const KINDS: &[Kind] = &[
     Kind { name: "same", scope: Scope::Items, body: Body::EmptyOrProperty, later: None },
     Kind { name: "change", scope: Scope::Items, body: Body::Property, later: None },
     Kind { name: "different", scope: Scope::Items, body: Body::Property, later: None },
-    Kind { name: "new", scope: Scope::Items, body: Body::Property, later: Some("13d") },
-    Kind { name: "removed", scope: Scope::Items, body: Body::Property, later: Some("13d") },
+    // [R102.9-2] `#[new(ITEM)] fn f() {}` and `#[removed(ITEM)] fn f() {}` state an added or a
+    // removed item with no property (design 102): they map the item and its members.
+    Kind { name: "new", scope: Scope::Items, body: Body::EmptyOrProperty, later: Some("13d") },
+    Kind { name: "removed", scope: Scope::Items, body: Body::EmptyOrProperty, later: Some("13d") },
     Kind { name: "invariant", scope: Scope::Items, body: Body::Property, later: Some("13d") },
     Kind { name: "relation", scope: Scope::Two, body: Body::Property, later: None },
     Kind { name: "contract", scope: Scope::Items, body: Body::Property, later: Some("13d") },
@@ -140,6 +142,9 @@ pub struct Head {
     /// [R97.1-1] The parameter names of each closure of the closure form, and the source text of
     /// each closure body.
     pub closures: Vec<(Vec<String>, String)>,
+    /// [R102.6-1] True for a sentence on a scope: `#[change(SCOPE, reason = "…")]` with an empty
+    /// body (design 102). Semilla never checks a sentence.
+    pub sentence: bool,
 }
 
 struct Lines {
@@ -195,7 +200,7 @@ pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
             let attr_name = path.syntax().text().to_string();
             let attr_name = attr_name.rsplit("::").next().unwrap_or("").to_string();
             let Some(kind) = KINDS.iter().find(|kind| kind.name == attr_name) else { continue };
-            let mut head = Head { function: name.clone(), kind: kind.name.to_string(), scope: Vec::new(), scope_at: Vec::new(), cfg: None, reason: None, except: Vec::new(), empty_body: body_empty, params, signature: signature.clone(), closure: false, closures: Vec::new(), line: lines.at(text, usize::from(attr.syntax().text_range().start())).0, later: kind.later.map(str::to_string) };
+            let mut head = Head { function: name.clone(), kind: kind.name.to_string(), scope: Vec::new(), scope_at: Vec::new(), cfg: None, reason: None, except: Vec::new(), empty_body: body_empty, params, signature: signature.clone(), closure: false, closures: Vec::new(), sentence: false, line: lines.at(text, usize::from(attr.syntax().text_range().start())).0, later: kind.later.map(str::to_string) };
             let args = attr.syntax().descendants().find_map(ast::TokenTree::cast).map(|tree| arguments(&tree)).unwrap_or_default();
             for (arg, range) in &args {
                 match arg.split_once('=').map(|(key, value)| (key.trim(), value.trim())) {
@@ -287,6 +292,10 @@ pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
                 add("S0104", true, range, format!("a `different` claim has one input, so `fn {name}()` has no parameter"), None);
             }
             match kind.body {
+                // [R102.6-1] `#[change(SCOPE, reason = "…")]` with an empty body is a sentence on
+                // a scope (design 102): a correct statement that Semilla never checks.
+                Body::Property if body_empty && kind.name == "change" && head.reason.is_some() => head.sentence = true,
+                Body::Property if body_empty && kind.name == "change" => add("S0105", true, function.name().map(|name| name.syntax().text_range()).unwrap_or(attr_range), "a `change` sentence with no body needs `reason = \"…\"` (a sentence on a scope, design 102); a property claim has a `bool` body".to_string(), None),
                 Body::Property if body_empty => add("S0105", true, function.name().map(|name| name.syntax().text_range()).unwrap_or(attr_range), format!("a `{}` claim is a property: the body is a `bool` expression", kind.name), None),
                 Body::Empty if !body_empty && !closure_form => add("S0111", true, function.name().map(|name| name.syntax().text_range()).unwrap_or(attr_range), format!("`#[{}]` is a hint: `fn {name}()` has an empty body", kind.name), None),
                 _ => {}
@@ -487,6 +496,26 @@ mod tests {
         assert!(heads[1].empty_body);
     }
 
+    // rule+ R102.6-3
+    // rule- R102.6-3
+    // rule+ R102.9-2
+    #[test]
+    fn a_change_with_a_reason_and_no_body_is_a_sentence_and_a_new_item_needs_no_body() {
+        // R102.6-3 (positive): an empty body with a reason is a sentence on a scope.
+        let (heads, findings) = check("f.rs", "#[change(shop::cart, reason = \"the cart keeps its items\")]\nfn cart() {}\n");
+        assert!(findings.iter().all(|finding| !finding.error), "{findings:?}");
+        assert!(heads[0].sentence && heads[0].empty_body);
+        // R102.6-3 (negative): a property claim is not a sentence; an empty body with no reason
+        // is an error.
+        let (heads, _) = check("f.rs", "#[change(shop::cart, reason = \"x\")]\nfn cart(x: u32) -> bool { x > 1 }\n");
+        assert!(!heads[0].sentence);
+        assert_eq!(codes("#[change(a::b)]\nfn f() {}\n"), [("S0105", true)]);
+        // R102.9-2: `#[new]` and `#[removed]` with no body are correct statements (the check of
+        // a property comes later: the note of the batch).
+        assert_eq!(codes("#[new(a::b)]\nfn f() {}\n"), [("S0110", false)]);
+        assert_eq!(codes("#[removed(a::b)]\nfn f() {}\n"), [("S0110", false)]);
+    }
+
     // rule+ R78.3-2
     #[test]
     fn each_rule_of_the_meaning_has_its_code() {
@@ -496,6 +525,7 @@ mod tests {
         assert_eq!(codes("#[rename(a::b)]\nfn f() {}\n"), [("S0103", true)]);
         assert_eq!(codes("#[different(a::b)]\nfn f(x: u32) -> bool { true }\n"), [("S0104", true)]);
         assert_eq!(codes("#[change(a::b)]\nfn f() {}\n"), [("S0105", true)]);
+        assert_eq!(codes("#[different(a::b)]\nfn f() {}\n"), [("S0105", true)]);
         assert_eq!(codes("#[change(a::b)]\nfn f(x: u32) { x > 1 }\n"), [("S0106", true)]);
         assert_eq!(codes("#[same(a::b, reson = \"x\")]\nfn f() {}\n"), [("S0107", true)]);
         assert_eq!(codes("#[same(a::b, except = [capacity])]\nfn f() {}\n"), [("S0108", false)]);

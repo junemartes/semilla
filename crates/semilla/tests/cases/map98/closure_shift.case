@@ -23,11 +23,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(v: &[u32]) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
     MIR changes with no claim: `depot::total::{closure#0} |x| **x > 1` (src/lib.rs:2): the template of `depot::total` covers its item `depot::total`
     MIR changes with no claim: `depot::total::{closure#1} |x| if *x > 5 { x * 2 } else { 0 }` (src/lib.rs:2): the template of `depot::total` covers its item `depot::total`
-  changed nodes: 2 in 1 entries; 1 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 17 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 17 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::total`:
   ◆ f1 replace (Semilla; R90.2-2, 5 changed MIR elements; 2 nodes; one change (R92.6-1)): changed expression `v.iter()` → `v.iter().filter(|x| **x > 1)` at `depot::total/tail/recv/recv`; changed if: `x * 2` → `if *x > 5 { x * 2 } else { 0 }` at `depot::total/tail/recv/args[0]/body` [semantics · code different]
-      not stated (src/lib.rs:2, src/lib.rs:-2); to state it: the check did not decide if the behavior changes: if it changes, --change 'depot::total=TEXT'; if it does not change, --same 'rewrite $a.iter() => $a.iter().filter(|x| **x > 1)' --same 'rewrite $a * 2 => if *$a > 5 { $a * 2 } else { 0 }' (one statement for 2 places: f1)
+      remaining: a new shape of the control flow: 1 point(s) go away and 5 point(s) come in (graph: +2 calls, +1 body, +1 return, +1 branch (`*x > 5`), −1 call (`<Iter<'_, u32> as Iterator>::map::<u32, {closure#1}> (trait default)`), 1 changed call target (`<Map<Iter<'_, u32>, {closure#1}> as Iterator>::sum::<u32> (trait default)` → `<Map<Filter<Iter<'_, u32>, {closure#0}>, {closure#1}> as Iterator>::sum::<u32> (trait default)`), +7 arrows, −3 arrows)
       affected bodies: depot::total
       graph: +2 calls, +1 body, +1 return, +1 branch (`*x > 5`), −1 call (`<Iter<'_, u32> as Iterator>::map::<u32, {closure#1}> (trait default)`), 1 changed call target (`<Map<Iter<'_, u32>, {closure#1}> as Iterator>::sum::<u32> (trait default)` → `<Map<Filter<Iter<'_, u32>, {closure#0}>, {closure#1}> as Iterator>::sum::<u32> (trait default)`), +7 arrows, −3 arrows
       control flow: + call `<Iter<'_, u32> as Iterator>::filter::<{closure#0}> (trait default)` (src/lib.rs:2): return → call `<Filter<Iter<'_, u32>, {closure#0}> as Iterator>::map::<u32, {closure#1}> (trait default)`
@@ -39,12 +39,24 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `depot::total::{closure#1} |x| if *x > 5 { x * 2 } else { 0 }`: MIR changes alone; the body: MIR changes
       equivalence: `depot::total`: MIR changes alone: the same MIR text; a changed callee: `depot::total::{closure#0}`; the body: MIR changes
   cover: each of the 2 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -1,3 +1,3 @@ `depot::total`
+   pub fn total(v: &[u32]) -> u32 {
+  -    v.iter().map(|x| x * 2).sum()
+  +    v.iter().filter(|x| **x > 1).map(|x| if *x > 5 { x * 2 } else { 0 }).sum()
+   }
+    cause (f1): a new shape of the control flow: 1 point(s) go away and 5 point(s) come in (graph: +2 calls, +1 body, +1 return, +1 branch (`*x > 5`), −1 call (`<Iter<'_, u32> as Iterator>::map::<u32, {closure#1}> (trait default)`), 1 changed call target (`<Map<Iter<'_, u32>, {closure#1}> as Iterator>::sum::<u32> (trait default)` → `<Map<Filter<Iter<'_, u32>, {closure#0}>, {closure#1}> as Iterator>::sum::<u32> (trait default)`), +7 arrows, −3 arrows)
+    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::total=TEXT'; if it does not change, --same 'rewrite $a.iter() => $a.iter().filter(|x| **x > 1)' --same 'rewrite $a * 2 => if *$a > 5 { $a * 2 } else { 0 }' (one statement for 2 places: f1)
+    to explain it: `#[change(depot::total, reason = "…")] fn total_sentence() {}` (a sentence: stated, not checked)
   control flow: 3 bodies
     depot::total (src/lib.rs:1): graph changes: +2 calls, −1 call, 1 changed call target, +3 arrows, −2 arrows; MIR changes
     depot::total::{closure#0} |x| **x > 1 (src/lib.rs:2): graph added: 2 points, 1 arrow
     depot::total::{closure#1} |x| if *x > 5 { x * 2 } else { 0 } (src/lib.rs:2): graph changes: +1 branch, +3 arrows, −1 arrow; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 1 hunk(s), 2 of 2 changed line(s) (`semilla remaining --step 0` prints it)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 5 changed MIR elements; 2 nodes; one change (R92.6-1)): changed expression `v.iter()` → `v.iter().filter(|x| **x > 1)` at `depot::total/tail/recv/recv`; changed if: `x * 2` → `if *x > 5 { x * 2 } else { 0 }` at `depot::total/tail/recv/args[0]/body` [semantics · code different]
     lines: src/lib.rs:2, src/lib.rs:-2

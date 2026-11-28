@@ -86,10 +86,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `depot::b` (src/lib.rs:7): the full compare: `#[same(depot::b)] fn b_same() {}`; a difference: `#[change(depot::b)] fn b_change(c_before: &before::depot::Cart, c_after: &after::depot::Cart) -> bool { … }` or `#[different(depot::b)] fn b_different() -> bool { … }`
     MIR changes with no claim: `depot::wrap` (src/lib.rs:9): the full compare: `#[same(depot::wrap)] fn wrap_same() {}`; a difference: `#[change(depot::wrap)] fn wrap_change(x: u32) -> bool { … }` or `#[different(depot::wrap)] fn wrap_different() -> bool { … }`
     equal MIR: `depot::uses_limit` (src/lib.rs:12)
-  changed nodes: 3 in 6 entries; 1 real edits (1 stated by the agent); 0 not mapped; control-flow changes: 16 in entries (8 implicit, 10 explained by the check of a transformation), 1 in the section of R92.4-1
+  changed lines: 18; derived by Semilla: 0 (0 entries); stated: 18 (form: 16, sentence only: 2; 4 statements); remaining: 0 (0 hunks); changed nodes: 3 in 6 entries, 1 real edits, 0 not mapped; control-flow changes: 16 in entries (8 implicit, 10 explained by the check of a transformation), 1 in the section of R92.4-1
+  a4 sentence on `wrap`: stated, not checked; only it explains 2 changed lines
   real edits:
   item `depot::wrap`:
   ◆ f4 replace (a4; R90.2-2, 2 changed MIR elements): changed expression `x` → `x + 1` at `depot::wrap/tail` [semantics · code different]
+      stated by a4, not checked (a sentence on a scope); Semilla alone: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit))
       affected bodies: depot::wrap
       graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
       control flow: + check `overflow: x + 1` (src/lib.rs:9): ok → return, fail → panic `overflow`
@@ -100,11 +102,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   compiled code that changes with no edit:
   item `depot::cap`:
   ◆ f6 rename (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::limit` is now `depot::cap` (a different crate can no longer use the old path) [rename · no code]
+      stated by a1: the form holds (`--same 'rename limit cap'`)
   item `depot::conf::idle`:
   ◆ f5 move (a2; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::idle` is now `depot::conf::idle` (a different crate can no longer use the old path) [move · no code]
+      stated by a2: the form holds (`--same 'move idle conf::idle'`)
   transformations:
   item `depot::a`:
   ◆ f3 extract (a3; R94.1-1, the MIR of `depot::Cart::total` put in at the call is the MIR of the old code (1 element place(s) explained); 2 nodes): 2 site(s): changed expression `c.total` → `c.total()` [semantics · code different]
+      stated by a3: the form holds (`--same 'rewrite `$a.total` => `$a.total()`'`)
       in: depot::a, depot::b
       affected bodies: depot::a, depot::b
       graph: no change after the check: the check of the extract explains 10 graph change(s)
@@ -112,8 +117,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `depot::b`: MIR changes
   item `depot::idle`:
   ◆ f1 move (a2; R90.2-5, the pair check holds): moved `depot::idle` → `depot::conf::idle` [move · code equal]
+      stated by a2: the form holds (`--same 'move idle conf::idle'`)
   item `depot::limit`:
   ◆ f2 rename (a1; R90.2-5, the pair check holds): renamed `depot::limit` → `depot::cap` [rename · code equal]
+      stated by a1: the form holds (`--same 'rename limit cap'`)
       expansion: `assert_eq!(cap(), 10)` at `depot::tests::t_limit/S0` (src/lib.rs:19): expansion changed: changed path `limit` → `cap` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/callee` [semantics]
       note: 1 site(s) by name (the syntax tree does not give the type of the receiver or the target of the path)
   cover: each of the 18 changed line(s) is in a fact
@@ -126,6 +133,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `assert_eq!(cap(), 10)` at `depot::tests::t_limit/S0` (src/lib.rs:19): expansion changed: `macro assert_eq` (crate core): changed path `limit` → `cap` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/callee` [semantics]; the input of the call changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 0 hunk(s), 0 of 18 changed line(s)
 === positions
 ◆ f4 replace (a4; R90.2-2, 2 changed MIR elements): changed expression `x` → `x + 1` at `depot::wrap/tail` [semantics · code different]
     lines: src/lib.rs:9, src/lib.rs:-9

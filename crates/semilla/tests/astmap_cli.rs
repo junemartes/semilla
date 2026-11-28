@@ -92,7 +92,8 @@ fn counts(full: &str) -> [usize; 3] {
 /// The count J of the coverage line `changed nodes: N in M entries; K real edits (S stated by the
 /// agent); J not mapped`.
 fn not_mapped(text: &str) -> usize {
-    let line = text.lines().find(|line| line.trim_start().starts_with("changed nodes: ")).unwrap_or_else(|| panic!("no coverage line:\n{text}"));
+    // [R102.8-1] The counts of the map follow the counts of the lines (design 102).
+    let line = text.lines().find_map(|line| line.find("changed nodes: ").map(|at| &line[at..])).unwrap_or_else(|| panic!("no coverage line:\n{text}"));
     // [R98.5-1] The part of the control-flow changes follows (design 98).
     let line = line.split("; control-flow changes: ").next().unwrap_or(line);
     line.trim_end().strip_suffix(" not mapped").and_then(|rest| rest.rsplit(' ').next()).and_then(|number| number.parse().ok()).unwrap_or_else(|| panic!("{line}"))

@@ -34,11 +34,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `shop::last` (src/lib.rs:1): the full compare: `#[same(shop::last)] fn last_same() {}`; a difference: `#[change(shop::last)] fn last_change(n: u32) -> bool { … }` or `#[different(shop::last)] fn last_different() -> bool { … }`
-  changed nodes: 1 in 1 entries; 1 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::last`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): moved statement `seen = i` from `shop::last/S2/body/S0` to `shop::last/S2/body/S1` [semantics · code different]
-      not stated (src/lib.rs:6, src/lib.rs:-5); to state it: the check did not decide if the behavior changes: if it changes, --change 'shop::last=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit
+      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
       affected bodies: shop::last
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
@@ -47,6 +47,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     shop::last (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 0 hunk(s), 0 of 2 changed line(s)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): moved statement `seen = i` from `shop::last/S2/body/S0` to `shop::last/S2/body/S1` [semantics · code different]
     lines: src/lib.rs:6, src/lib.rs:-5

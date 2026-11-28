@@ -90,6 +90,28 @@ pub struct RejectedStep {
     pub step: Option<Step>,
 }
 
+/// [R102.7-4] The JSON of `semilla remaining --json` and of the MCP tool `remaining` (design 102):
+/// the counts of the groups, the sentences, the state of each entry, and the remaining hunks.
+pub fn remaining_json(report: &semilla_core::report::StepReport) -> serde_json::Value {
+    use semilla_core::explain::Group;
+    let explained = semilla_core::explain::explain(report);
+    let entries: Vec<serde_json::Value> = report.facts.iter().map(|fact| serde_json::json!({"id": fact.id, "kind": fact.kind.map(|kind| kind.name()), "source": if fact.source.is_empty() { vec!["Semilla".to_string()] } else { fact.source.clone() }, "state": fact.state, "lines": fact.positions.iter().map(semilla_core::Position::text).collect::<Vec<_>>()})).collect();
+    serde_json::json!({
+        "step": report.step,
+        "coverage": semilla_core::explain::coverage_line(report, &explained),
+        "changed_lines": explained.lines.len(),
+        "derived": explained.count(Group::Derived),
+        "follows": explained.follows(),
+        "form": explained.count(Group::Form),
+        "sentence_only": explained.count(Group::Sentence),
+        "remaining_lines": explained.count(Group::Remaining),
+        "sentences": report.sentences.iter().map(|sentence| serde_json::json!({"id": sentence.id, "scope": sentence.scope, "text": sentence.text, "only": explained.lines.iter().filter(|line| line.group == Group::Sentence && line.by == sentence.id).count()})).collect::<Vec<_>>(),
+        "entries": entries,
+        "remaining": report.remaining,
+        "lines": explained.lines,
+    })
+}
+
 /// The record of the text that a command printed for one step (R76.1-1): the report of the
 /// step and the lines of the step outside the report (the build code, the configurations), each
 /// with no cut. `semilla expand --step S` and `semilla expand fN --step S` print it in full. The
@@ -2082,6 +2104,67 @@ impl App {
             Some(commit) => semilla_core::budget::with_commit(&text, &commit),
             None => text,
         })
+    }
+
+    /// [R102.7-4] `semilla remaining [--step N] [--intent FILE] [--full] [--json]` (design 102):
+    /// the remaining diff of a stored step, with no new build. With `--intent`, the step is
+    /// checked again with the intent files (a file with the path of a stored file replaces it);
+    /// nothing is stored. `--full` adds the one list: each entry with its source and its state.
+    pub fn remaining(&mut self, step: Option<usize>, intent: &[semilla_core::IntentFile], full: bool, json: bool) -> Result<String> {
+        let report = if intent.is_empty() {
+            let (one, _) = self.named_step(step, None)?;
+            let named = one.steps[0].clone();
+            match self.printed(&named) {
+                Some(printed) => printed.report,
+                None => {
+                    let code = BuildCode { base: one.base_tree.clone(), ..Default::default() };
+                    let result = self.check_set_with(&one, false, &code)?;
+                    result.report.steps.into_iter().next().context("the check gives no step")?
+                }
+            }
+        } else {
+            let previous = self.load_session()?;
+            let last = previous.changeset.steps.len().checked_sub(1).context("no stored step: `semilla remaining --intent FILE` checks a stored step with a new intent file; run `semilla step` first")?;
+            let index = step.unwrap_or(last);
+            if index > last {
+                bail!("no step {index}; the last stored step is step {last}");
+            }
+            let mut session = previous.clone();
+            let stored = &mut session.changeset.steps[index];
+            for file in intent {
+                match stored.agent.intent.iter_mut().find(|known| known.path == file.path) {
+                    Some(known) => *known = file.clone(),
+                    None => stored.agent.intent.push(file.clone()),
+                }
+            }
+            self.save_session(&session)?;
+            let result = self.check(Some(index), false);
+            self.save_session(&previous)?;
+            result?.report.steps.into_iter().next().context("the check gives no step")?
+        };
+        if json {
+            return Ok(format!("{}\n", serde_json::to_string_pretty(&remaining_json(&report))?));
+        }
+        let mut text = String::new();
+        let explained = semilla_core::explain::explain(&report);
+        let nodes = report.ast.as_ref().map(|map| format!("; {}", semilla_core::report::map_node_line(map, &report.facts, report.flow.as_ref()))).unwrap_or_default();
+        put_line(&mut text, &format!("step {}: {}{nodes}", report.step, semilla_core::explain::coverage_line(&report, &explained)));
+        for line in semilla_core::explain::sentence_lines(&report, &explained) {
+            put_line(&mut text, &format!("  {line}"));
+        }
+        if full {
+            put_line(&mut text, "the one list (each entry, its source, and its state):");
+            for fact in report.output_order() {
+                let head = fact.entry_head().unwrap_or_default();
+                let state = fact.state.as_ref().map(semilla_core::explain::EntryState::line).unwrap_or_default();
+                put_line(&mut text, &format!("  {} {head}: {state}", fact.id));
+            }
+        }
+        for line in semilla_core::explain::remaining_lines(&report, None, "") {
+            put_line(&mut text, &line);
+        }
+        put_line(&mut text, &semilla_core::explain::remaining_line(&report, &explained));
+        Ok(text)
     }
 
     /// The file of the record of the text that a command printed for a step (R76.1-1). The key

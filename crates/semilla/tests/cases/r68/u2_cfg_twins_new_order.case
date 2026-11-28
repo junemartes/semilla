@@ -35,12 +35,11 @@ rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
 
-  changed nodes: 1 in 1 entries; 1 real edits (0 stated by the agent); 0 not mapped
-  to state them, add these options to the command of the step: --change 'shop::K#1=TEXT'
+  changed lines: 4; derived by Semilla: 4 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped
   real edits:
   item `shop::K#1`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): value of `shop::K#1` changed: 0x9E37_79B9 → 0x9E37_79B1 [semantics · no compare]
-      not stated (src/lib.rs:3-4, src/lib.rs:-1-2); to state it: --change 'shop::K#1=TEXT'
+      derived by Semilla: a changed declaration; each use whose only change is the counterpart follows it
       note: no compare: no checked configuration compiles `shop::K#1`
       ✗ spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(target_pointer_width = "32")]` at src/lib.rs:1; not on this target); no checked configuration compiles the changed code (`#[cfg(target_pointer_width = "32")]` at src/lib.rs:3; not on this target), so Semilla did not compare the edit; it needs a reason: --reason 'shop::K#1=…'
   cover: each of the 4 changed line(s) is in a fact
@@ -48,6 +47,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: twins: `shop::K#0` of the old tree and `shop::K#1` of the new tree are one pair (a pair by its identity); the facts name the pair `shop::K#1`
 run again: semilla step 'the change' --reason 'shop::K#1=<why>'
 === positions
-the step is not accepted; the positions are from: semilla step 'the change' --reason 'shop::K#1=the reason of the test' --change 'shop::K#1=the text of the test'
-◆ f1 type change (a1; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): value of `shop::K#1` changed: 0x9E37_79B9 → 0x9E37_79B1 [semantics · no compare]
+the step is not accepted; the positions are from: semilla step 'the change' --reason 'shop::K#1=the reason of the test'
+◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): value of `shop::K#1` changed: 0x9E37_79B9 → 0x9E37_79B1 [semantics · no compare]
     lines: src/lib.rs:3-4, src/lib.rs:-1-2

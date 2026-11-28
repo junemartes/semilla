@@ -41,10 +41,11 @@ rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
 
-  changed nodes: 1 in 1 entries; 0 real edits (0 stated by the agent); 0 not mapped
+  changed lines: 4; derived by Semilla: 4 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
   syntax only:
   item `depot::sep#0`:
   ◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `depot::sep#1`, `depot::sep#2`, `depot::sep#3` (the name record)): added `depot::sep#0` (the public API changes: a different crate can now use the item) [added · no compare]
+      derived by Semilla: syntax only: no MIR element (added)
       ! public API: the compare does not cover the code of a different crate
       note: no compare: no checked configuration compiles `depot::sep#0`
       ✗ spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::sep#0`; inactive code: no checked configuration compiles the changed code (`#[cfg(target_os = "none")]` at src/lib.rs:1; not on this target), so Semilla did not compare the edit; it needs a reason: --reason 'depot::sep#0=…'

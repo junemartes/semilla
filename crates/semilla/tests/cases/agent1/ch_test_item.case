@@ -61,10 +61,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `depot::tests::t_limit` (src/lib.rs:19): the same MIR text; a changed callee: `depot::tests::t_limit::{closure#0}`; no template: test, bench, or example code (the intent crate links the libraries only, design 78)
     MIR changes with no claim: `depot::tests::t_limit::{closure#0} #[test]` (src/lib.rs:19): the same MIR text; a changed callee: `depot::tests::t_limit`, `depot::tests::t_limit::{closure#0}`; the template of `depot::tests::t_limit` covers its item `depot::tests::t_limit`
-  changed nodes: 1 in 1 entries; 1 real edits (1 stated by the agent); 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  a1 sentence on `t_limit`: stated, not checked; note: the sentence explains no line (each changed line of its scope has another explanation, or the scope has no changed line)
   real edits:
   item `depot::tests::t_limit`:
   ◆ f1 add (a1; R90.6-1, test code with no unique alignment; no claim names test code (R79.3-2)): added macro statement `assert!(limit() > 2);` at `depot::tests::t_limit/S1` [semantics · code different]
+      derived by Semilla: added code with no partner: a part of `depot::tests::t_limit`
       affected bodies: depot::tests::t_limit
       graph: same graph (the edit keeps the control flow)
       equivalence: `depot::tests::t_limit`: MIR changes: the same MIR text; a changed callee: `depot::tests::t_limit::{closure#0}`
@@ -77,6 +79,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `assert!(limit() > 2)` at `depot::tests::t_limit/S1` (src/lib.rs:19): expansion added: `macro assert` (crate core): 3 line(s) of code; the step adds the call or its input
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 0 hunk(s), 0 of 2 changed line(s)
 === positions
 ◆ f1 add (a1; R90.6-1, test code with no unique alignment; no claim names test code (R79.3-2)): added macro statement `assert!(limit() > 2);` at `depot::tests::t_limit/S1` [semantics · code different]
     lines: src/lib.rs:19, src/lib.rs:-19

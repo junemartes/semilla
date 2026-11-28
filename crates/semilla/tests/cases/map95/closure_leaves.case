@@ -35,11 +35,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 1 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::total` (src/lib.rs:5): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
     equal MIR: `depot::total::{closure#0} |x: u32| x.wrapping_mul(3) ^ b` (src/lib.rs:6)
-  changed nodes: 1 in 1 entries; 1 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 1 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::total`:
   ◆ f1 replace (Semilla; R90.2-2, 4 changed MIR elements): changed expression `a.wrapping_mul(3) ^ b` → `part(a)` at `depot::total/S1/init` [semantics · code different]
-      not stated (src/lib.rs:7, src/lib.rs:-7); to state it: the check did not decide if the behavior changes: if it changes, --change 'depot::total=TEXT'; if it does not change, --same 'rewrite $a.wrapping_mul(3) ^ b => part($a)'
+      derived by Semilla: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`num::<impl u32>::wrapping_mul` → `part`))
       affected bodies: depot::total
       graph: same structure: 1 changed call target (`num::<impl u32>::wrapping_mul` → `part`)
       control flow: ~ call `num::<impl u32>::wrapping_mul` → `part` [closure] (src/lib.rs:-7, src/lib.rs:7)
@@ -51,6 +51,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::total::{closure#0} |x: u32| x.wrapping_mul(3) ^ b (src/lib.rs:6): same graph (the edit keeps the control flow); equivalent (proved by equal MIR)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 0 hunk(s), 0 of 2 changed line(s)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 4 changed MIR elements): changed expression `a.wrapping_mul(3) ^ b` → `part(a)` at `depot::total/S1/init` [semantics · code different]
     lines: src/lib.rs:7, src/lib.rs:-7

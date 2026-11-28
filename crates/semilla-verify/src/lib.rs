@@ -46,6 +46,7 @@ pub mod sites;
 pub mod template;
 pub mod rewrites;
 pub mod cases;
+pub mod remaining;
 pub mod transforms;
 pub use opaque::{KnownTrait, KNOWN_TRAITS};
 mod srcconfig;
@@ -906,6 +907,16 @@ pub struct StepOutcome {
     /// (`flowmap::apply`). Data of the check only: the report has the result.
     #[serde(skip)]
     pub flow_changes: Vec<flow::BodyChanges>,
+    /// [R102.7-2] The sentence on each item of an entry after the gate of R87.1-1 (design 102):
+    /// the template, or the cause of the gate. Data of the check only: the report has the
+    /// remaining diff with its statements.
+    #[serde(skip)]
+    pub sentence_templates: BTreeMap<String, Result<String, String>>,
+    /// [R102.2-1] The changed lines of each edit and of each fact of the positions pass (design
+    /// 55.2): a split or a merge of the facts after it moves the edits, and the remaining diff
+    /// gives each fact the lines of its edits. Data of the check only.
+    #[serde(skip)]
+    pub edit_lines: remaining::EditLines,
 }
 
 impl StepOutcome {
@@ -1048,6 +1059,8 @@ fn verify_step_records<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, e
         // [R98.2-1] Each graph change goes to one entry of the complete map (design 98).
         semilla_core::timing::phase(flowmap::PHASE, || flowmap::apply(input, &mut plain));
         semilla_core::timing::phase("the comments of the facts", || comments::apply(input, &mut plain));
+        // [R102.1-1] The state of each entry and the remaining diff (design 102).
+        semilla_core::timing::phase(remaining::PHASE, || remaining::apply(input, &mut plain));
         return plain;
     }
     // [R92.2-1] The pairs of the renamed and the moved items come before the check of the step
@@ -1079,6 +1092,8 @@ fn verify_step_records<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, e
     // [R98.2-1] Each graph change goes to one entry of the complete map (design 98).
     semilla_core::timing::phase(flowmap::PHASE, || flowmap::apply(input, &mut outcome));
     semilla_core::timing::phase("the comments of the facts", || comments::apply(input, &mut outcome));
+    // [R102.1-1] The state of each entry and the remaining diff (design 102).
+    semilla_core::timing::phase(remaining::PHASE, || remaining::apply(input, &mut outcome));
     outcome
 }
 
@@ -2255,7 +2270,7 @@ pub(crate) fn verify_core<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle
     // to `facts`. The report shows each distinct error one time, complete.
     let mut seen = std::collections::BTreeSet::new();
     report.errors.retain(|error| seen.insert(error.clone()));
-    StepOutcome { report, edits, owners, fact_of, renames, bodies, identity_reason, stated_causes: BTreeMap::new(), selections, node_pairs: body_maps.pairs, verdicts: BTreeMap::new(), intent_answers: None, explained: BTreeSet::new(), not_mapped: BTreeSet::new(), templates: Default::default(), transforms: Default::default(), flow_changes: Vec::new() }
+    StepOutcome { report, edits, owners, fact_of, renames, bodies, identity_reason, stated_causes: BTreeMap::new(), selections, node_pairs: body_maps.pairs, verdicts: BTreeMap::new(), intent_answers: None, explained: BTreeSet::new(), not_mapped: BTreeSet::new(), templates: Default::default(), transforms: Default::default(), flow_changes: Vec::new(), sentence_templates: BTreeMap::new(), edit_lines: Default::default() }
 }
 
 /// Sets the compare result of each fact (design 35, "Decided by Claude").
@@ -3842,7 +3857,7 @@ pub fn verify_changeset_shared(
             }
             Err(error) => {
                 let step_report = StepReport { step: step.index, intent: step.intent.clone(), errors: vec![format!("{error:#}")], ..Default::default() };
-                outcomes.push(StepOutcome { report: step_report, edits: Vec::new(), owners: Vec::new(), fact_of: Vec::new(), renames: Default::default(), bodies: Vec::new(), selections: Vec::new(), identity_reason: None, stated_causes: BTreeMap::new(), node_pairs: BTreeMap::new(), verdicts: BTreeMap::new(), intent_answers: None, explained: BTreeSet::new(), not_mapped: BTreeSet::new(), templates: Default::default(), transforms: Default::default(), flow_changes: Vec::new() });
+                outcomes.push(StepOutcome { report: step_report, edits: Vec::new(), owners: Vec::new(), fact_of: Vec::new(), renames: Default::default(), bodies: Vec::new(), selections: Vec::new(), identity_reason: None, stated_causes: BTreeMap::new(), node_pairs: BTreeMap::new(), verdicts: BTreeMap::new(), intent_answers: None, explained: BTreeSet::new(), not_mapped: BTreeSet::new(), templates: Default::default(), transforms: Default::default(), flow_changes: Vec::new(), sentence_templates: BTreeMap::new(), edit_lines: Default::default() });
             }
         }
     }

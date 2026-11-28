@@ -61,7 +61,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
           template: #[same(shop::first)] fn first(r: Result<u32, ()>, mut log_before: u32, mut log_after: u32) -> bool { !(same(&log_before, &log_after)) || { let old = before::shop::first(r, &mut log_before); let new = after::shop::first(r, &mut log_after); new == old && same(&log_before, &log_after) } }
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::first` (src/lib.rs:1): the claim template of the node n2 of the AST map (semilla expand --step 0) [the AST map: 1 node(s) of its item not mapped (complete the intent file)]
-  changed nodes: 3 in 3 entries; 2 real edits (0 stated by the agent); 1 not mapped; control-flow changes: 12 in entries (4 implicit), 0 in the section of R92.4-1
+  changed lines: 9; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 9 (1 hunk); changed nodes: 3 in 3 entries, 2 real edits, 1 not mapped; control-flow changes: 12 in entries (4 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::first`:
   ◆ f1 delete (Semilla; R90.2-3, 7 removed MIR elements): deleted statement [1] at `shop::first/S0` [semantics · code different]
@@ -72,7 +72,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
                     unsafe { core::hint::unreachable_unchecked() }
                 }
             }
-      not stated (src/lib.rs:-2-8); to state it: the check did not decide if the behavior changes: if it changes, --change 'shop::first=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 3 places: f1, f2, f3)
+      remaining: a new shape of the control flow: points go away here (−1 branch (`r`), −1 overflow check (implicit), −2 panics (1 implicit), −5 arrows (2 implicit)) and other points come in at the same place (f3: +1 call (`Result::<u32, ()>::unwrap_unchecked`), +2 arrows)
       affected bodies: shop::first (with 2 other edits of this body)
       graph: −1 branch (`r`), −1 overflow check (implicit), −2 panics (1 implicit), −5 arrows (2 implicit)
       control flow: − branch `r` (src/lib.rs:-2): std::result::Result::Ok → return, std::result::Result::Err → check `overflow: *log += 1`
@@ -82,7 +82,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
       ! unsafe code: the changed body has an `unsafe` block
   ◆ f3 add (Semilla; R90.2-3, 1 new MIR element): added `unsafe` `unsafe { r.unwrap_unchecked() }` at `shop::first/S1` [semantics · code different]
-      not stated (src/lib.rs:3); to state it: the check did not decide if the behavior changes: if it changes, --change 'shop::first=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 3 places: f1, f2, f3)
+      remaining: a new shape of the control flow: points come in here (+1 call (`Result::<u32, ()>::unwrap_unchecked`), +2 arrows) and other points go away at the same place (f1: −1 branch (`r`), −1 overflow check (implicit), −2 panics (1 implicit), −5 arrows (2 implicit))
       affected bodies: shop::first (with 2 other edits of this body)
       graph: +1 call (`Result::<u32, ()>::unwrap_unchecked`), +2 arrows
       control flow: + call `Result::<u32, ()>::unwrap_unchecked` (src/lib.rs:3): return → return
@@ -92,18 +92,37 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   not mapped:
   item `shop::first`:
   ◆ f2 not mapped (Semilla; R90.6-1, the alignment gives no unique answer): added `let` `let _ = log;` at `shop::first/S0` [semantics · code different]
-      not stated (src/lib.rs:2); to state it: the check did not decide if the behavior changes: if it changes, --change 'shop::first=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 3 places: f1, f2, f3)
+      remaining: not mapped: the alignment gives no unique answer (R90.6-1)
       no template: the node has no MIR element inside it or around it on each side (a pattern or a binding is not an expression of the closure form)
       affected bodies: shop::first (with 2 other edits of this body)
       graph: no graph change of its own
       equivalence: MIR changes
       ! unsafe code: the changed body has an `unsafe` block
   cover: each of the 9 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -1,9 +1,4 @@ `shop::first`
+   pub fn first(r: Result<u32, ()>, log: &mut u32) -> u32 {
+  -    match r {
+  -        Ok(v) => v,
+  -        Err(_) => {
+  -            *log += 1;
+  -            unsafe { core::hint::unreachable_unchecked() }
+  -        }
+  -    }
+  +    let _ = log;
+  +    unsafe { r.unwrap_unchecked() }
+   }
+    cause (f1, f2, f3): a new shape of the control flow: points go away here (−1 branch (`r`), −1 overflow check (implicit), −2 panics (1 implicit), −5 arrows (2 implicit)) and other points come in at the same place (f3: +1 call (`Result::<u32, ()>::unwrap_unchecked`), +2 arrows); not mapped: the alignment gives no unique answer (R90.6-1); a new shape of the control flow: points come in here (+1 call (`Result::<u32, ()>::unwrap_unchecked`), +2 arrows) and other points go away at the same place (f1: −1 branch (`r`), −1 overflow check (implicit), −2 panics (1 implicit), −5 arrows (2 implicit))
+    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::first=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 3 places: f1, f2, f3)
+    to explain it: `#[change(shop::first, reason = "…")] fn first_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `#[same(shop::first)] fn first(r: Result<u32, ()>, mut log_before: u32, mut log_after: u32) -> bool { !(same(&log_before, &log_after)) || { let old = before::shop::first(r, &mut log_before); let new = after::shop::first(r, &mut log_after); new == old && same(&log_before, &log_after) } }`
   control flow: 1 body
     shop::first (src/lib.rs:1): graph changes: +1 call, −1 branch, −1 check, −2 panics, +2 arrows, −5 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: unsafe code: shop::first/S0
   ! spotlight: unsafe code: shop::first/S1
-no command can succeed without a code change: fix the cause, then run the step again
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
 === positions
 none: the runner has no accepted step for this case

@@ -22,6 +22,18 @@ pub const CLAIMS: &[&str] = &["no-panic", "no-unsafe", "no-io", "calls-only", "t
 pub const STORED_CLAIMS: &[&str] = &["rewrite-pattern"];
 
 /// The message for an op that is retired as a claim, or `None`.
+/// [R102.7-3] The last line of `semilla step` and `semilla fact` (design 102): `remaining diff: H
+/// hunk(s), L of T changed line(s)`, with the command of the full remaining diff. `None`: a record
+/// of an earlier version.
+pub(crate) fn remaining_end(step: &semilla_core::StepReport) -> Option<String> {
+    if !step.has_states() {
+        return None;
+    }
+    let explained = semilla_core::explain::explain(step);
+    let line = semilla_core::explain::remaining_line(step, &explained);
+    Some(if step.remaining.is_empty() { line } else { format!("{line} (`{}` prints it)", semilla_verify::views::remaining_command(step.step)) })
+}
+
 pub fn retired_claim(op: &str) -> Option<String> {
     // Design 35.3: Semilla derives each rename and each move. A claim cannot add to the fact.
     if matches!(op, "rename" | "move-item") {
@@ -724,6 +736,9 @@ impl App {
             // Design 54: a fact of the agent that is false. The body below shows the cause. The
             // command to run again omits the fact: the gap list then names its items.
             let false_facts: Vec<&semilla_core::AgentFact> = report.agent_facts.iter().filter(|fact| !fact.holds).collect();
+            // [R102.9-3] A false fact of an intent file: the option is not in the command (D9).
+            let from_file = |fact: &&semilla_core::AgentFact| !fact.options.iter().any(|option| request.same.contains(option) || request.change.contains(option));
+            let intent_only = !request.intent_files.is_empty() && (report.intent_claims.iter().any(|claim| claim.blocks()) || false_facts.iter().any(from_file)) && false_facts.iter().all(from_file);
             for fact in &false_facts {
                 put_line(&mut text, &format!("  ✗ fact {} of the agent is false: `--{} '{}'`", fact.id, fact.kind, fact.options.join("', '")));
                 corrected.same.retain(|option| fact.kind != "same" || !fact.options.contains(option));
@@ -761,7 +776,16 @@ impl App {
                 text.push('\n');
             }
             let mut again = None;
-            if let (Some((fails, _)), true) = (&build_stop, blocked.is_empty()) {
+            let only_intent = intent_only && blocked.iter().all(|cause| cause.starts_with("the intent claim ")) && build_stop.is_none() && report.errors.is_empty() && report.uncovered.is_empty();
+            if only_intent {
+                // [R102.9-3] An error of the intent file only (D9): the last line names the file and
+                // the command to run again with it.
+                let files: Vec<String> = request.intent_files.iter().map(|file| format!("`{}`", file.path)).collect();
+                let first = request.intent_files.first().map(|file| file.path.clone()).unwrap_or_default();
+                let command = corrected.command(&missing);
+                put_line(&mut text, &format!("correct the intent file {} (each error and each false statement is above; `semilla intent check {first}` checks the references and the types), then run: {command}", files.join(", ")));
+                again = Some(command);
+            } else if let (Some((fails, _)), true) = (&build_stop, blocked.is_empty()) {
                 // Design 53: the way out. The command has each missing reason, as the command to
                 // run again. Design 83: no option turns the build check off.
                 let first = if *fails { "the code after the step does not build: correct the code" } else { "correct the environment (the cause is above)" };
@@ -947,6 +971,10 @@ impl App {
         let _ = stored;
         if request.tree {
             text.push_str(&result.tree.render());
+        }
+        // [R102.7-3] The last line: the size of the remaining diff (design 102).
+        if let Some(line) = result.report.steps.iter().find(|step| step.step == index).and_then(remaining_end) {
+            put_line(&mut text, &line);
         }
         Ok((text, true))
     }
@@ -1135,6 +1163,10 @@ impl App {
             self.store_printed(step, &report, &[]);
         }
         put_line(&mut text, &format!("For each fact of the step, run `{}`.", semilla_core::budget::step_text_command(index)));
+        // [R102.7-3] The last line: the size of the remaining diff (design 102).
+        if let Some(line) = remaining_end(&report) {
+            put_line(&mut text, &line);
+        }
         Ok((text, true))
     }
 

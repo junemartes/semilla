@@ -41,17 +41,27 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `list::first` (tests/list.rs:3): the same MIR text; a changed callee: `list::first::{closure#0}`; no template: test, bench, or example code (the intent crate links the libraries only, design 78)
     MIR changes with no claim: `list::first::{closure#0} #[test]` (tests/list.rs:2): the same MIR text; a changed callee: `list::first`, `list::first::{closure#0}`; the template of `list::first` covers its item `depot (test "list")::first`
-  changed nodes: 2 in 1 entries; 1 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot (test "list")::first`:
   ◆ f1 replace (Semilla; R90.6-1, test code with no unique alignment; no claim names test code (R79.3-2); 2 nodes): 2 site(s): changed literal `1` → `2` [semantics · code different]
-      not stated (tests/list.rs:3, tests/list.rs:-3); to state it: --change 'depot (test "list")::first=TEXT'
+      remaining: no graph data: Semilla is not sure that the edit keeps the shape of the control flow
       in: depot (test "list")::first (2)
       affected bodies: depot (test "list")::first (with 1 other edit of this body)
       equivalence: `list::first`: MIR changes: the same MIR text; a changed callee: `list::first::{closure#0}`
       equivalence: `list::first::{closure#0} #[test]`: MIR changes: the same MIR text; a changed callee: `list::first`, `list::first::{closure#0}`
       expansion: `assert_eq!(2, 2)` at `depot (test "list")::first/S0` (tests/list.rs:3): expansion changed: 2 site(s): changed literal `1` → `2` [semantics]
   cover: each of the 2 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/tests/list.rs
+  +++ b/tests/list.rs
+  @@ -1,3 +1,3 @@ `depot (test "list")::first`
+   //! A test target.
+   #[test]
+  -fn first() { assert_eq!(1, 1); }
+  +fn first() { assert_eq!(2, 2); }
+    cause (f1): no graph data: Semilla is not sure that the edit keeps the shape of the control flow
+    to explain it: --change 'depot (test "list")::first=…' (a sentence: stated, not checked)
   control flow: 2 bodies
     list::first (tests/list.rs:3): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `list::first::{closure#0}`)
     list::first::{closure#0} #[test] (tests/list.rs:2): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `list::first`, `list::first::{closure#0}`)
@@ -59,6 +69,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `assert_eq!(2, 2)` at `depot (test "list")::first/S0` (tests/list.rs:3): expansion changed: `macro assert_eq` (crate core): 2 site(s): changed literal `1` → `2` [semantics]; the input of the call changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 1 hunk(s), 2 of 2 changed line(s) (`semilla remaining --step 0` prints it)
 === positions
 ◆ f1 replace (Semilla; R90.6-1, test code with no unique alignment; no claim names test code (R79.3-2); 2 nodes): 2 site(s): changed literal `1` → `2` [semantics · code different]
     lines: tests/list.rs:3, tests/list.rs:-3

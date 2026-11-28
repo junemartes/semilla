@@ -685,6 +685,13 @@ const SHARE_MIN: usize = 120;
 /// The words of a line below a fact that another fact shows (R71.1-2).
 pub const SAME_LINE_AS: &str = "the same line as ";
 
+/// [R102.1-1] True for the line of the state of an entry (design 102): each entry shows its own
+/// state in full, so the line is never shared.
+fn is_state_line(line: &str) -> bool {
+    let line = line.trim_start();
+    ["derived by Semilla: ", "follows ", "stated by ", "remaining: "].iter().any(|head| line.starts_with(head))
+}
+
 /// The place of a fact in the list of a step (design 37.18). The fact numbers do not change.
 /// - 0: a build code change that is no manifest fact (design 28.3: read this change first);
 /// - 1: an edit of a body with `code different`;
@@ -1373,7 +1380,7 @@ fn fact_list(step: &StepReport, names: bool, noted: &mut bool, full: bool) -> (S
     // fact line in the order of the output, with the numbers of the other facts. Each other fact
     // line names that fact. A full text (`semilla expand fN`) keeps each line.
     if !full {
-        let shareable = |line: &str| line.starts_with("      ") && !line.starts_with("        ") && line.chars().count() >= SHARE_MIN && !is_spotlight_line(line) && !line.contains(SAME_LINE_AS);
+        let shareable = |line: &str| line.starts_with("      ") && !line.starts_with("        ") && line.chars().count() >= SHARE_MIN && !is_spotlight_line(line) && !line.contains(SAME_LINE_AS) && !is_state_line(line);
         // The key of a line: the line before its cut, with the command of its fact as a mark
         // (R76.1-1). Two facts with numbers of a different length cut one line at other places.
         let key = |index: usize, raw: &str| command_key(raw, &full_text_command(shown[index].ids[0], step.step));
@@ -1546,7 +1553,21 @@ pub fn agent_lines(step: &StepReport, limit: Option<usize>, below: &dyn Fn(usize
 /// output with no list of the entries (`semilla fact`, a tag after the commit), so that no value
 /// of the gap list is lost (design 92).
 pub fn not_stated_lines(step: &StepReport) -> Vec<String> {
+    // [R102.7-1] A step with the states of design 102: the remaining diff in place of the lines
+    // "not stated".
+    if step.has_states() {
+        return semilla_core::explain::remaining_lines(step, Some(REMAINING_LIMIT), &remaining_command(step.step)).into_iter().map(|line| format!("  {line}")).collect();
+    }
     step.output_order().into_iter().filter_map(|fact| step.not_stated_line(fact).map(|line| format!("  {}: {line}", fact.id))).collect()
+}
+
+/// [R102.7-1] The most lines of the remaining diff in a short output: the cut names the command
+/// of the full remaining diff.
+pub const REMAINING_LIMIT: usize = 40;
+
+/// [R102.7-1] The command that prints the full remaining diff of a stored step.
+pub fn remaining_command(step: usize) -> String {
+    format!("semilla remaining --step {step}")
 }
 
 /// The text report. With `short_failures`, a claim that is not verified shows only its status
@@ -1691,6 +1712,10 @@ fn text_report_lists(steps: &[StepReport], short_failures: bool, names: bool, fu
         // Design 55.4: the cover check of the step.
         // The list of the lines with no fact has no cut.
         for line in step.cover_lines() {
+            text::put_line(&mut out, &format!("  {line}"));
+        }
+        // [R102.7-1] The remaining diff of the step (design 102): the full text has each hunk.
+        for line in semilla_core::explain::remaining_lines(step, (!names).then_some(REMAINING_LIMIT), &remaining_command(step.step)) {
             text::put_line(&mut out, &format!("  {line}"));
         }
         // Design 56.4: the cause of each line with no fact, in the full text only.

@@ -801,7 +801,7 @@ fn count(value: usize, noun: &str) -> String {
 /// Gives each fact its position, adds the facts of the cover check (layout, line endings, a
 /// comment that is in no item), and writes the changed lines with no fact into the report.
 pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
-    let StepOutcome { report, edits, fact_of, renames, node_pairs, .. } = outcome;
+    let StepOutcome { report, edits, fact_of, renames, node_pairs, edit_lines, .. } = outcome;
     let (mut diffs, own) = file_diffs(input);
     if diffs.is_empty() {
         return;
@@ -821,10 +821,12 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
 
     // 1. The lines of each edit that has a fact.
     let mut scopes: Vec<(usize, Vec<Scope>)> = Vec::new();
+    let mut scope_edit: Vec<usize> = Vec::new();
     let mut edits_of: Vec<Vec<usize>> = vec![Vec::new(); fact_count];
     for (index, edit) in edits.iter().enumerate() {
         let Some(fact) = fact_of.get(index).copied().flatten().filter(|fact| *fact < fact_count) else { continue };
         scopes.push((fact, edit_scopes(edit, input, &diffs, &indexes)));
+        scope_edit.push(index);
         edits_of[fact].push(index);
     }
 
@@ -884,7 +886,10 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
     // 4. The position of an edit: the changed lines in its lines.
     let mut claims: Claims = BTreeMap::new();
     let mut lines_of: Vec<BTreeMap<String, [BTreeSet<usize>; 2]>> = vec![BTreeMap::new(); fact_count];
-    for (fact, list) in &scopes {
+    // [R102.2-1] The changed lines of each edit: a later split or merge of the facts moves the
+    // edit, and its lines go with it (`remaining::apply`).
+    let mut own_lines: BTreeMap<usize, BTreeMap<String, [BTreeSet<usize>; 2]>> = BTreeMap::new();
+    for (at, (fact, list)) in scopes.iter().enumerate() {
         let pick = |wide: bool| -> Vec<(&Scope, Vec<usize>)> {
             list.iter()
                 .map(|scope| {
@@ -901,6 +906,7 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
         for (scope, lines) in found {
             for line in lines {
                 lines_of[*fact].entry(scope.file.clone()).or_default()[scope.side].insert(line);
+                own_lines.entry(scope_edit[at]).or_default().entry(scope.file.clone()).or_default()[scope.side].insert(line);
                 claim(&mut claims, &scope.file, scope.side, line, *fact);
             }
         }
@@ -1696,6 +1702,9 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
         }
         report.facts[index].positions = files.iter().flat_map(|(file, lines)| position_list(&diffs, file, lines)).collect();
     }
+    // [R102.2-1] The lines of each edit, and the lines of each fact with its edits.
+    edit_lines.lines = own_lines.iter().map(|(edit, files)| (*edit, files.iter().flat_map(|(file, lines)| position_list(&diffs, file, lines)).collect())).collect();
+    edit_lines.facts = (0..fact_count).map(|index| (edits_of[index].clone(), report.facts[index].positions.clone())).collect();
     let compare = if input.step.syntax_only { Compare::Off } else { Compare::NoCode };
     let add = |facts: &mut Vec<Fact>, file: &str, part: &str, category: Category, description: String, positions: Vec<Position>| {
         let id = format!("f{}", facts.len() + 1);

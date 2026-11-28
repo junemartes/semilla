@@ -721,7 +721,7 @@ fn a_derived_body_of_a_renamed_type_goes_to_the_rename() {
     write_tree(repo, &tree);
     let (code, output) = semilla(repo, &["step", "rename a type"]);
     assert_eq!(code, 0, "{output}");
-    assert!(output.contains("renamed `depot::stock::StockRecord` → `depot::stock::StockEntry` [rename · code different]\n      ! the compiled code changes: <depot::stock::StockEntry as std::fmt::Debug>::fmt\n"), "{output}");
+    assert!(output.contains("renamed `depot::stock::StockRecord` → `depot::stock::StockEntry` [rename · code different]\n      derived by Semilla: a rename whose check holds, with each use\n      ! the compiled code changes: <depot::stock::StockEntry as std::fmt::Debug>::fmt\n"), "{output}");
     assert!(!output.contains("indirect"), "{output}");
 
     // A new package version changes the hash in each target name. The bodies stay equal.

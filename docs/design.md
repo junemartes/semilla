@@ -4011,6 +4011,8 @@ The values are before → after (the binaries of 8h → the binaries of 8i).
 
 ## 48. The step model and the facts of the agent
 
+(Changed by design 102: a fact of the agent is a statement of the one list; each entry has one state, R102.1-1.)
+
 (Since 49: the step result and each check of this section use the syntax tree. The compiled compare is an optional check.)
 
 Status: batch 9b (section 54) is the code of this section. The kinds `extract` and `inline` have no check yet. Where this section said "compiled difference", the code uses the facts of the syntax tree (49); the text below has the correct form. The user decided each rule that has no mark. A rule with the mark "Decided by Claude" is a default that the user can change.
@@ -5075,7 +5077,7 @@ Decided by Claude:
 
 Thus the option that explains the largest set of edits comes first, and an option that Semilla prints is never a false fact of form. The agent decides if the option is true for the intent, and it writes the sentence (`TEXT`).
 
-**The output.** [R54.4-4] The step output has the count line, at most 5 lines of the list (`GAP_LIMIT`), "and N more line(s)", and one complete command (design 92, R92.5-1: each line of the list is below its entries, each entry has its line, and the one command has the options of the first 5 lines):
+**The output.** [R54.4-4] The step output has the count line, at most 5 lines of the list (`GAP_LIMIT`), "and N more line(s)", and one complete command (design 92, R92.5-1: each line of the list is below its entries, each entry has its line, and the one command has the options of the first 5 lines): (Changed by design 102: the step output has no gap list and no command of it; the option of a line is a hint of the remaining diff, R102.7-2.)
 
 ```text
   not stated: 3 item(s) with 3 place(s) that can change the behavior of existing code and that no fact of the agent states
@@ -6215,6 +6217,8 @@ Rule index: no rule: the subsection has limits and open questions.
 - Open question: the local UI and the review show the comments as plain text. A link from the comment to the source lines is not in this batch.
 
 ## 59. Batch 9n: a module in a macro input, a line with equal tokens, and the pair of twins
+
+(Changed by design 102: a changed line in no entry is a line of the remaining diff, R102.2-1.)
 
 The decisions of the user (2026-11-22):
 
@@ -8893,6 +8897,8 @@ One line of `winnow` (of 3341) has one cut more than before, at the start of the
 
 ## 77. Batch 13a: the claims of the agent are the specification of the step, with coverage, budgets in solver steps, and hints
 
+(Changed by design 102: a claim that is not proved is "stated, not checked", R102.6-1; a proved claim is a statement whose form holds.)
+
 The decisions of the user (2026-11-26, draft 3 of the intent language):
 
 > "The agent has to specify the set of changes and semilla checks all the claims from the agent." "Claims should be semantic claims." "Claims can happen across the codebase."
@@ -9011,6 +9017,8 @@ Rule index: no rule: the subsection has the limits and the open questions.
 - R77.3-3 stores the result of the change set in the step command: a step of a change set with many steps checks each earlier step again in its process (with the cache of the builds).
 
 ## 78. Batch 13a2: rustc compiles the intent files against the two versions, and the claims are MIR that the engine checks
+
+(Changed by design 102: `#[change(SCOPE, reason = "…")]` with no body is a sentence, not S0105, R102.6-3; `#[new]` and `#[removed]` have an empty body, R102.9-2.)
 
 The decisions of the user (2026-11-26):
 
@@ -10538,8 +10546,8 @@ Rule index: the identities are below.
 Rule index: the identities are below.
 
 1. [R90.5-1] **One list of entries, the real edits first, grouped by item.** The sections: "real edits", "not mapped", "transformations" (same code, rename, move), "syntax only". In each section, a line `item `PATH`:` (or `file `PATH`:`) starts the entries of one item. Each entry line: `◆ fN KIND (SOURCE; CHECK): TEXT [CATEGORY · COMPARE]`, with the marks of today, and ` · not stated` for a real edit that no statement names (design 92, R92.5-1: a line below the entry). Design 92 adds the section "compiled code that changes with no edit" after the real edits (R92.4-1). The lines below an entry stay. A fact of the agent shows its check and the line `entries, in the list below: f1, f3`. A step with tags keeps the groups of the tags (design 55.3). `semilla review --md`, `status --verbose`, `verify --json` (the new fields of the fact), and the MCP tools give the same entries. A record of an earlier version (no kind) keeps the groups of today. Tests: `the_one_list_has_the_real_edits_first_grouped_by_item_and_the_coverage_line` (positive and negative).
-2. [R90.5-2] **A real edit that no statement names has the mark "not stated". The step passes.** A statement names an entry when a fact of the agent holds and has it below (or its item is an item of a `change` fact), when a claim anchor maps a node of it, or when a proved claim explains its item. The gap list of today (54.4) stays below the coverage line (design 92, R92.5-1: the mark is a line below the entry with the statement, and the gap list goes into the entries). Tests: the case `map90/edit_literal_negative` (positive), `an_option_and_its_intent_statement_give_the_same_entry_and_the_same_result` (negative: a stated entry has no mark).
-3. [R90.5-3] **One coverage line: "changed nodes: N in M entries; K real edits (S stated by the agent); J not mapped".** N counts the changed nodes of the syntax diff, M the entries of the step, K the entries that count as real edits (R90.3-2), S the real edits with a source, J the nodes that are not mapped. The line replaces the line "AST changes" (R79.6-1, R79.6-2) and the line "not stated" of the gap list. Then the request of each node that is not mapped (the first lines and a count), then the gap list. The line "changed bodies" of design 84, the cover line of the changed lines, and the line of the hunks stay. The full text (`semilla expand --step N`) lists each node: `nI STATE [RULE]: CHANGE NODE `AT` (PLACE): KIND in fN`. Tests: `the_one_list_has_the_real_edits_first_grouped_by_item_and_the_coverage_line` (positive; negative: a record of an earlier version keeps its line), property 15 of the case runner.
+2. [R90.5-2] **A real edit that no statement names has the mark "not stated". The step passes.** A statement names an entry when a fact of the agent holds and has it below (or its item is an item of a `change` fact), when a claim anchor maps a node of it, or when a proved claim explains its item. The gap list of today (54.4) stays below the coverage line (design 92, R92.5-1: the mark is a line below the entry with the statement, and the gap list goes into the entries). Tests: the case `map90/edit_literal_negative` (positive), `an_option_and_its_intent_statement_give_the_same_entry_and_the_same_result` (negative: a stated entry has no mark). (Changed by design 102, R102.7-3: the line below an entry is its state; the mark "not stated" goes.)
+3. [R90.5-3] **One coverage line: "changed nodes: N in M entries; K real edits (S stated by the agent); J not mapped".** N counts the changed nodes of the syntax diff, M the entries of the step, K the entries that count as real edits (R90.3-2), S the real edits with a source, J the nodes that are not mapped. The line replaces the line "AST changes" (R79.6-1, R79.6-2) and the line "not stated" of the gap list. Then the request of each node that is not mapped (the first lines and a count), then the gap list. The line "changed bodies" of design 84, the cover line of the changed lines, and the line of the hunks stay. The full text (`semilla expand --step N`) lists each node: `nI STATE [RULE]: CHANGE NODE `AT` (PLACE): KIND in fN`. Tests: `the_one_list_has_the_real_edits_first_grouped_by_item_and_the_coverage_line` (positive; negative: a record of an earlier version keeps its line), property 15 of the case runner. (Changed by design 102, R102.8-1: the coverage line starts with the groups of the changed lines; "S stated by the agent" goes.)
 
 ### 90.6 "not mapped"
 
@@ -10850,7 +10858,7 @@ Rule index: the identities are below.
 
 Rule index: the identities are below.
 
-1. [R92.5-1] **Each entry that no statement names has a line below it**: `not stated (LINES); to state it: STATEMENT` (`StepReport::not_stated_line`). The statement is, in this order: the option of the line of the gap list of the entry (design 54.4, with R71.3-1 for a line that the check did not decide), with "(one statement for N places: fA, fB)" for a group; the claim template of a node of the entry that the gate accepts (R79.5-1, R87.1-1); else `--change 'ITEM=TEXT'` (or the file). The line also shows for an entry of a line of the gap list that is syntax only or not mapped (the syntax-only check), so no value of the gap list is lost: the text and the count of the places (the group), the items (the line `item` of the group), the lines (the positions), the tags (the group of the tag), and the option. The separate gap list and the mark ` · not stated` of the head go; the one command "to state them, …" stays after the coverage line, with the options of the first lines. A record of an earlier version (no kind) keeps the gap list. A holding `change` fact on a new or a removed item has the item as a place (it names the entry of the addition or the removal, R90.5-2). Tests: `an_entry_that_no_statement_names_has_a_line_with_the_statement_that_states_it` (positive and negative), `the_one_list_has_the_real_edits_first_grouped_by_item_and_the_coverage_line`, `the_gap_list_groups_equal_edits_and_gives_the_option_that_covers_them`, `a_long_gap_list_shows_its_first_lines_and_a_count`.
+1. [R92.5-1] **Each entry that no statement names has a line below it**: `not stated (LINES); to state it: STATEMENT` (`StepReport::not_stated_line`). The statement is, in this order: the option of the line of the gap list of the entry (design 54.4, with R71.3-1 for a line that the check did not decide), with "(one statement for N places: fA, fB)" for a group; the claim template of a node of the entry that the gate accepts (R79.5-1, R87.1-1); else `--change 'ITEM=TEXT'` (or the file). The line also shows for an entry of a line of the gap list that is syntax only or not mapped (the syntax-only check), so no value of the gap list is lost: the text and the count of the places (the group), the items (the line `item` of the group), the lines (the positions), the tags (the group of the tag), and the option. The separate gap list and the mark ` · not stated` of the head go; the one command "to state them, …" stays after the coverage line, with the options of the first lines. A record of an earlier version (no kind) keeps the gap list. A holding `change` fact on a new or a removed item has the item as a place (it names the entry of the addition or the removal, R90.5-2). Tests: `an_entry_that_no_statement_names_has_a_line_with_the_statement_that_states_it` (positive and negative), `the_one_list_has_the_real_edits_first_grouped_by_item_and_the_coverage_line`, `the_gap_list_groups_equal_edits_and_gives_the_option_that_covers_them`, `a_long_gap_list_shows_its_first_lines_and_a_count`. (Changed by design 102, R102.1-1, R102.7-3: the line below an entry is its state, and the option of the gap list is a hint of a hunk of the remaining diff, R102.7-2.)
 
 ### 92.6 One change gives one entry (N6)
 
@@ -11668,6 +11676,8 @@ Rule index: no rule: the subsection has the decisions, the limits, and the open 
 
 ## 97. Batch 15b3: the map of the diff: the closure form of `#[rewrite]`, repeated edits, and templates
 
+(Changed by design 102: the hint of a tie of two bindings is a statement of the remaining diff, R102.4-2.)
+
 Date: 2026-11-28. The decisions of the user (draft 4 of the intent language, section 7): "New form of `rewrite`: the old and the new expression as two closures. A closure parameter is the variable of the pattern"; "rustc checks the two closures against the two versions, so a wrong name or a wrong type is a compiler error at its place"; "If none fits, the statement is an error with the nearest candidates"; "The scope is optional: with no scope, the pair applies to each changed body"; "A template for each 'not mapped' entry has this form with the two code texts filled in. It passes `semilla intent check` as it is."
 
 **The general rule.** A statement of the agent and a group of equal edits are entries of the map whose check reads the element data of design 90: the MIR text of each element of a changed body pair, the pairs of the alignment, and the map of the locals. A closure pair fits a site when its two bodies are the elements of the two versions at one place, with one binding of its parameters that the elements give (no search over the bindings). Two real edits are one edit when their MIR fragments are equal after a rename of the locals (one key for each fragment pair: no search). Each printed template of the closure form passes the gate of R87.1-1.
@@ -12472,3 +12482,148 @@ Rule index: no rule: the subsection has the results of the measures.
 19 of the 20 mutations fail a test; M20 survives (above).
 
 **The three numbers.** Rules with an identity: +14 (629 → 643: R101.1-1, R101.1-2, R101.2-1, R101.2-2, R101.3-1, R101.3-2, R101.3-3, R101.4-1, R101.5-1, R101.5-2, R101.6-1, R101.7-1, R101.8-1, R101.8-2; none removed). Rows of `docs/name-lists.md`: 0 (112 → 112). Code paths that decide by a name of a crate or a symbol of the user: 0 (the new texts are forms of the printer of the driver, the null operation `UbChecks` of the compiler, and the name of the intent crate of design 78).
+
+## 102. Batch 16b: autocomplete and the remaining diff (the loop of the agent)
+
+Date: 2026-11-28. The decisions of the user (draft 5 of the intent language, section 7, approved on 2026-11-28): "I am wondering if an agent could see the intent file applied to its diff of the PR so that they can check what is missing before submitting by seeing the remaining diff", "After semilla autocompletes the rest", "Semilla can give hints back to the agent in case they detect a tie".
+
+**The general rule.** The statements of the agent and the entries that Semilla derives are one list in one vocabulary. One function (`semilla_core::explain::explain`) decides, for each changed line of the line diff of a step, if it is explained and by which entry or statement. Each count, the remaining diff, the JSON, the MCP tool, and the review read it. The remaining diff is the line diff minus each explained line. The agent stops when it is empty.
+
+This section changes parts of section 48 (48.2, 48.3: a fact of the agent is a statement; the result that the reviewer reads is the one list with a state for each entry), section 54 (54.4: the gap list and its command go from the output of a step with states; the remaining diff replaces them), section 59 (the cover check stays; a changed line in no entry is a remaining line, R102.2-1), sections 77 and 78 (a claim that is not proved is "stated, not checked"; S0105 goes for `#[change(SCOPE, reason = "…")]` with no body, R102.6-3), section 90 (R90.5-2, R90.5-3: the line "not stated" goes, and the coverage line has the counts of R102.8-1 first), section 92 (R92.5-1: the line below an entry is its state), and section 97 (the hint of a tie, R102.4-2).
+
+### 102.1 One list, two sources (B1)
+
+Rule index: the identities are below.
+
+1. [R102.1-1] **Each entry has one source and one state.** The source is `Semilla` or a statement (`aN`, `iN`). The state (`Fact::state`) is one of: derived by Semilla (R102.3-1), follows (R102.5-1), stated with a form that holds, or remaining with its cause (R102.4-1). The line below each entry gives it (`derived by Semilla: …`, `follows …`, `stated by aN: the form holds (…)`, `stated by aN, not checked (a sentence on a scope); Semilla alone: …`, `remaining: …`). `semilla remaining --full` prints the one list: each entry, its source, and its state. Tests: the case `map102/constant_autocompleted` (positive), the case `map102/new_call_with_pair` (negative: the source is the statement, not Semilla).
+
+### 102.2 One definition of "explained" (B2)
+
+Rule index: the identities are below.
+
+1. [R102.2-1] **One function decides each changed line.** The changed lines are the lines of the hunks of the line diff command (design 55.8), the coordinates of the positions of the facts. A line is explained when each entry that has it is explained (derived, follows, or a statement whose form holds); else the narrowest sentence whose scope has it explains it (R102.6-1); else it is remaining. A line that no entry has is remaining: no changed line goes away from the two parts. Tests: `each_changed_line_is_in_exactly_one_group_and_a_line_of_no_entry_is_remaining` (positive and negative), the cases `map102/new_call_with_pair` (positive) and `map102/new_call_remaining` (negative).
+
+### 102.3 What Semilla autocompletes (B3)
+
+Rule index: the identities are below.
+
+1. [R102.3-1] **Semilla derives an entry that it can explain alone.** Same code; a node with no MIR element of a comment, a doc text, a layout, an attribute, a visibility, an import (syntax only); a rename or a move whose pair check holds, with each use; an added or a removed item, test, or statement with no partner (the entry says who reaches it); a transformation whose check holds (extract, inline, reorder of independent parts); a type change of a signature or of the value of a constant (its uses follow, R102.5-1; a type change of the data stays, R102.4-6); a file edit that is not build code; and a self-contained edit that keeps the shape of the control flow: its graph part (design 98) is "same graph", "no graph change of its own", or "no change after the check", or "same structure" (the points pair one to one and only a text changes: a condition, an operand, a callee in the same place) with no moved point. A real edit with no graph part is derived only when its compiled code does not change. Tests: the case `map102/constant_autocompleted` (positive), the case `map102/branch_becomes_call` (negative).
+
+### 102.4 What Semilla does not autocomplete (B4)
+
+Rule index: the identities are below.
+
+1. [R102.4-1] **A "not mapped" entry stays in the remaining diff**, with the cause and the template of its node. Tests: `a_node_that_is_not_mapped_and_a_new_shape_stay_in_the_remaining_diff` (positive and negative).
+2. [R102.4-2] **A tie stays, with one statement for each candidate.** A tie of the one map (R92.1-1), of the candidates of a transformation (R94.1-3), or of two bindings of a closure pair (R97.6-1): each entry of an item of the tie is remaining, and the hunk lists each candidate with what pairs with what and its complete statement (the template of the note of the tie, after the gate of R87.1-1). Tests: the case `map102/tie_candidates` (positive), the case `map102/tie_decided` (negative).
+3. [R102.4-3] **A region whose control flow has a new shape stays.** A real edit whose graph part has points that go away and points that come in, a point that moves, new points, points that go away, or arrows that change; a removed statement whose points go away with an added statement whose points come in at the same place (one hunk, one item); a transformation with the mark "the order can matter"; an added or a removed statement that brings or takes a branch, a return, a loop, an explicit panic, or an `await` (draft 5: an early return is a statement of the agent; an added or a removed item stays derived); a node with no MIR element of a changed body text or a changed macro (no compiled code: Semilla cannot check its shape). Tests: the case `map102/branch_becomes_call` and `a_node_that_is_not_mapped_and_a_new_shape_stay_in_the_remaining_diff` (positive), the case `map102/changed_condition_kept_shape` (negative).
+4. [R102.4-4] **A possible move of code across methods stays.** A removed statement of one body whose token text (12 characters or more) is equal to an added statement of another body (with the rename map): the two entries are remaining with the cause, and a sentence on the two items explains them. Tests: the case `map102/move_across_methods` (positive), the case `map102/move_other_text` (negative).
+5. [R102.4-5] **A body that Semilla pairs with low confidence stays.** A body pair with a graph on the two sides, 8 points or more, and more than half of its points with no pair (`LOW_SHARE` = 1/2, `LOW_POINTS` = 8): each of its real edits and its added or removed statements is remaining. Tests: `a_body_with_many_points_with_no_pair_is_paired_with_low_confidence` (positive and negative).
+
+6. [R102.4-6] **A new shape of the data stays.** A type change of a field, a variant, a struct, an enum, or a type alias (draft 5: a new shape of the data is a statement of the agent, `#[relation]`, batch 16c). A signature and the value of a constant stay derived (R102.3-1). Tests: the case `map102/data_shape_field` (positive), the case `map102/data_shape_signature` (negative).
+
+**Decided by Claude.** The limit of R102.4-5 (the values and the counts on the training set are in 102.14). An edit with new points only (for example a new check of an index) is a new shape: B3 derives only an edit whose points pair one to one, and the soundness rule says that an edit that Semilla is not sure of stays. A build code change stays: Semilla does not see what it changes.
+
+### 102.5 "Follows" (B5)
+
+Rule index: the identities are below.
+
+1. [R102.5-1] **A call whose only change is the counterpart of a changed signature follows it.** The node of such a call is a part of the type change by R92.6-1 (the forced edit of design 22.6, an edit whose MIR element changes with the declaration); its lines in another item are the lines that follow (`N line(s) follow it: …`), in the group "derived". A call that also changes another argument is a real edit of its own. Tests: the case `map102/signature_callers_follow` (positive: two calls follow; negative: the third call is a real edit).
+2. [R102.5-2] **A `use` line that changes only because other entries add or remove the uses of its names follows them** (the rule R79.3-5 of its node: unused, or each reader has its own change). Tests: the case `map102/use_line_follows` (positive), the case `map102/use_line_changes_target` (negative).
+
+### 102.6 A sentence on a scope (B6)
+
+Rule index: the identities are below.
+
+1. [R102.6-1] **A sentence explains each line of its scope that nothing else explains; the narrowest sentence wins.** A sentence is a `change` statement that holds (`#[change(SCOPE, reason = "…")]` with no body, or `--change 'SCOPE=TEXT'`: one code path, design 90.4), and a claim that is not proved (its scope is the lines of the entries of its anchors). The scope is each item of the resolution of design 54 (an item and each item in it, a module and its file, an `impl` block, a trait, a type with its impl blocks in its module and their items) and each file of the scope in full, on the two trees. Tests: the case `map102/module_sentence_narrower_wins` and `the_narrowest_sentence_explains_a_remaining_line_and_never_a_derived_line` (positive and negative).
+2. [R102.6-2] **Each sentence shows the count of the lines that only it explains; a sentence that explains no line gets a note.** The note is not a reject. Tests: the case `map102/sentence_explains_no_line` (positive and negative).
+3. [R102.6-3] **`#[change(SCOPE, reason = "…")]` with an empty body is a correct statement** (S0105 goes for this form; an empty body with no reason keeps S0105). Its result is `stated, not checked`; the oracle gets no query for it. Tests: `a_change_with_a_reason_and_no_body_is_a_sentence_and_a_new_item_needs_no_body` (positive and negative).
+4. [R102.6-4; no negative case: the state of a sentence has one form] **The state of a sentence is "stated, not checked" in each output**: the group "sentence only" of the count, the line of the entry, the result word of the claim. Tests: `the_narrowest_sentence_explains_a_remaining_line_and_never_a_derived_line`.
+
+### 102.7 The remaining diff (B7)
+
+Rule index: the identities are below.
+
+1. [R102.7-1] **The remaining diff is the unified diff of the step minus each explained line**, by file and by item, with three lines of context. An explained line of the new tree is context; an explained line of the old tree does not show (the explained edits are in place; the old side of a header counts the old lines after them). Each hunk has the cause of each of its entries, the nearest statement with the cause of its miss, and the statements that explain it. The step output shows at most 40 lines of it, then the command; `semilla remaining` shows each hunk; the review shows it as its last part. Tests: the case `map102/branch_becomes_call` (positive), the case `map102/constant_autocompleted` (negative: no section).
+2. [R102.7-2] **Each printed statement passes the check.** The sentence on the item of each entry with a changed line goes to the gate of R87.1-1 with the other templates; a sentence that the gate rejects is not printed, and the option `--change 'ITEM=…'` is printed in its place. The template of a node, of a closure form, and of a candidate of a tie are the gated templates. The option of the line of the gap list of the entry (design 54.4, R71.3-1: the concrete `rewrite` pattern, or the two forms of an edit that the check did not decide) is a hint too. Property 16 of the case runner checks each statement of a line `to explain it:`. Tests: `a_statement_of_the_remaining_diff_is_a_checked_template_else_the_option` (positive and negative), the case `map102/tie_candidates` (positive).
+3. [R102.7-3] **The line "not stated" and its command go; `semilla step` and `semilla fact` end with `remaining diff: H hunk(s), L of T changed line(s)`.** A step with a remaining diff is accepted. `semilla status`, `semilla tag`, and the review give the same line in place of "not stated: N item(s)". Tests: the case `map102/branch_becomes_call` (positive), the case `map102/intent_error_last_line` (negative: a rejected step ends with its command).
+4. [R102.7-4] **`semilla remaining [--step N] [--intent FILE] [--full] [--json]` prints the remaining diff of a stored step with no new build.** With `--intent`, the stored step is checked again with the file (it replaces a file with the same path), and nothing is stored. `--json` and the MCP tool `remaining` give the same data. Tests: `the_remaining_diff_of_a_stored_step_with_a_new_intent_file_and_no_new_build` (positive and negative).
+
+**Decided by Claude.** The command `semilla remaining [--step N] [--intent FILE]` (the brief). The hint of a hunk is the sentence of its item when no other statement fits: a sentence is always true as a statement, and the reviewer sees it as "not checked". The old side of a hunk header counts the lines after the explained edits: the remaining diff is a view for the review, not a patch.
+
+### 102.8 One count (B8)
+
+Rule index: the identities are below.
+
+1. [R102.8-1; no negative case: property 19 fails each case that breaks the sum] **The coverage line has each changed line in exactly one group**: `changed lines: T; derived by Semilla: D (E entries, F follow other entries); stated: S (form: F, sentence only: Q; N statements); remaining: R (H hunks)`, then the counts of the map (`changed nodes: N in M entries, K real edits, J not mapped`, and the control-flow part of R98.5-1). T = D + S + R and S = F + Q. Property 19 of the case runner checks the sum, the last line, and the lines of `semilla remaining --step 0`. Tests: `each_changed_line_is_in_exactly_one_group_and_a_line_of_no_entry_is_remaining` (positive), the case `map102/constant_autocompleted` (positive).
+
+### 102.9 The defects of the statement side (B9)
+
+Rule index: the identities are below.
+
+1. [R102.9-1] **One resolution of a qualified path, by rustc (D2).** The link of `<T as Trait>::item` is `V::T::item`; the item is the candidate of the type (`Link::also`) whose impl names the trait that rustc resolves for the trait path of the scope; the record of the trait impl can name the trait in another root of the standard library (the same definition, design 68.9). `semilla intent check`, `semilla step`, and `semilla fact` read the one link. Tests: the case `map102/qualified_trait_path` (positive), `same_trait_names_one_trait_and_not_another` (negative).
+2. [R102.9-2] **`#[new]` and `#[removed]` map their item and its members, also with no body; a statement that maps nothing gets a note (D6).** The members: the items in the lines of an impl block, a trait, or a module; the impl blocks of a type in its module and their items. Tests: the case `map102/new_maps_members` (positive and negative), `a_change_with_a_reason_and_no_body_is_a_sentence_and_a_new_item_needs_no_body` (positive).
+3. [R102.9-3] **After an error of the intent file only, the last line names the intent file (D9)**: `correct the intent file `PATH` (…), then run: COMMAND`. Tests: the case `map102/intent_error_last_line` (positive), the case `map102/code_error_last_line` (negative).
+4. [R102.9-4; no negative case: the small cases of this batch give no body of generated code with no cause] **The bodies that one macro call generates are in the scope of that call (D7).** A call in the body of a function has no call item; the innermost item that holds the place of the call (from the compiler) is the cause when it has a fact. Test: the case `map102/macro_call_scope` (positive; BASE gives 4 spotlights "code that Semilla does not see" for it).
+
+### 102.10 The guide (B10)
+
+Rule index: the identities are below.
+
+1. [R102.10-1] **The part of the guide on the intent file is the loop: state the hard parts, run the step, read the remaining diff, add statements, stop when it is empty.** The pair of code comes first; the claims of behavior are one optional part at the end; each part that repeated is gone. The code blocks with a mark `<!-- guide-test: … -->` run as a test. Tests: `the_example_of_the_loop_in_the_guide_runs` (positive and negative).
+
+### 102.11 Decided by Claude
+
+Rule index: no rule: the subsection lists the choices of this batch.
+
+- The state of an entry is a field of the fact (`Fact::state`), and the remaining diff is a part of the step result (`StepReport::remaining`): one computation at the end of the check of a step (`remaining::apply`), and each output reads the result and `explain`.
+- A line of two entries is explained only when each entry is explained: a remaining entry is never hidden by another entry of the same line.
+- A statement wins over a derived entry for the count of a line ("stated: form").
+- A claim that is not proved is "stated, not checked" (a sentence on its anchors); a proved claim is a statement whose form holds.
+- The ties come from the notes of the step (designs 92, 94, 97): the notes are the one record of a tie with its templates.
+- A syntax-only node of a body text (code that no checked configuration compiles) and a changed macro definition are remaining: Semilla has no compiled code of them.
+- The status line of a step with no remaining line and no statement is gone (as the line "not stated" of a step with no fact of the agent).
+
+### 102.12 Limits
+
+Rule index: no rule: the subsection lists the limits.
+
+- "Follows" of a call reads the rule R92.6-1 (the forced edit of the syntax fact and its changed MIR element); the check does not compare the MIR of the call element apart from its arguments.
+- A possible move across methods compares the token text of a removed and an added statement; a region of more than one statement, and a move with a rename of a local, are no candidate.
+- The tie reads the text of its notes.
+- The scope of a sentence on a type has the impl blocks of the type in its module only.
+- The remaining diff of a file with no text (a binary file) has no hunk: its lines are in no hunk of the line diff.
+
+### 102.13 Open questions for the user
+
+Rule index: no rule: the subsection has the open questions.
+
+- Should an edit that brings only new points (a new check of an index, a new call) stay in the remaining diff? This batch keeps it (B3 derives only an edit whose points pair one to one); the cost is more hunks of simple edits.
+- Should an added or a removed statement with a branch or a return stay in the remaining diff (Decided by Claude: yes, draft 5 names an early return as a statement of the agent; B3 of the brief derives an added statement)?
+- Should a node with no MIR element of a body text (code that no checked configuration compiles, a generic body with no element data) stay in the remaining diff? It is the largest group of the remaining lines of uuid and indexmap.
+- Should `semilla remaining --intent FILE` keep a result of the intent crate, so that it meets the target of 2 s?
+
+### 102.14 The results
+
+Rule index: no rule: the subsection has the results of the measures.
+
+**The training set** (a fresh copy for each run, `semilla step "the change"`, the reasons that the `run again` line asks for, the release binary of this batch; T changed lines, D derived (F follow), S stated (form, sentence), R remaining (hunks), N statements of the file):
+
+| PR | no intent file | the file of the trial | a complete file of this batch |
+|---|---|---|---|
+| bitflags | T 262: D 262, R 0 | D 262, R 0 (5 claims, none explains a line) | D 262, R 0 (`intent!` only) |
+| hashbrown | T 144: D 45 (2), R 99 (9 hunks) | S 59 (0, 59), R 40 (3) | S 99 (99, 0), R 0 (3 pairs of code: the file of draft 5) |
+| num-traits | T 504: D 504 (8), R 0 | R 0 | R 0 (`intent!` only) |
+| itertools | T 916: D 916 (3), R 0 | R 0 | R 0 (`intent!` only) |
+| uuid | T 545: D 414 (29), R 131 (15) | S 2 (0, 2), R 129 (14) | S 131 (0, 131), R 0 (3 sentences) |
+| indexmap | T 529: D 297 (3), R 232 (49) | S 9 (4, 5), R 263 (56) | S 232 (0, 232), R 0 (2 sentences) |
+| winnow | T 1456: D 1434 (16), R 22 (8) | S 8 (8, 0), R 18 (7) | S 22 (0, 22), R 0 (2 sentences) |
+
+The trial file of indexmap gives more remaining lines than no file: its hints `#[moved]` change the map (D13 of the trial). The worked example (the file of draft 5 on hashbrown, after batch 16a): the 3 statements fit the 8 sites, and the remaining diff is empty (0 of 144).
+
+**The decisions read against the code** (20 entries that Semilla derives, 20 remaining hunks, in the outputs with no intent file of hashbrown, uuid, indexmap, winnow, and num-traits): of the 20 derived entries, 14 are self-contained and keep the shape (a changed pattern, a changed path in place, an added method, a removed method, an added test, a changed call target in place); 2 were a new type of a variant (`ParseOther` gets a field): wrong (a new shape of the data), fixed by R102.4-6 in this batch; 4 are the parts of an item that moves to a module with a new `cfg` gate (an added trait impl and a removed type): wrong, not fixed (a move of an item with a new gate shows as a removal and an addition, gap 4 of the trial; the batch of the map across functions). Of the 20 remaining hunks, 20 are hard to guess: 6 `unreachable` patterns that become `unwrap_unchecked` (a branch goes, a call comes), 5 visitors of a serde module with new calls, a removed bounds check (`index >= self.len()`), 5 calls through the removed `RefMut` wrapper, and 3 nodes that are not mapped. One cause is weak: `<Error as Display>::fmt` of uuid has "no graph data" (the body is in the hunk for the right reason, a new message, but the words do not say it).
+
+**The limit of R102.4-5** (the body pairs with 8 points or more; the count of bodies above the limit on the 7 PRs): 1/4: 25, 1/3: 16, 1/2: 10, 2/3: 7, 3/4: 3. At 1/2 the rule makes no entry of the training set remaining (each of these bodies has its edits in the remaining diff for a new shape already, or its entries are syntax only); in the case set it fires on 2 bodies (an added loop and an extract with 7 of 11 points with no pair). Decided by Claude: 1/2.
+
+**The time of `semilla remaining`** on a stored step (no build; median of 3; the load of the machine with 12 CPUs, CPUs 0 to 5): hashbrown 0.08 s, indexmap 0.06 s, winnow 0.12 s (load 10.1, 8.2, 10.6). With `--intent FILE` (the check of the step again, no build): hashbrown 2.6 s, indexmap 2.9 s, winnow 8.0 s (load 10.0). The target (2 s or less with no new build) holds for the command with no intent file; with an intent file it holds for none of the three.
+
+**The three numbers.** Rules with an identity: +26 (638 → 664). Rows of `docs/name-lists.md`: 0 (124 lines before and after; `tests/names.rs` passes). Code paths that decide by a name of a crate or of a symbol of the user: 0 (the root of a standard library path in `same_trait` is a compare of the path after its first segment, design 68.9; the words of the graph parts are the words of design 60).

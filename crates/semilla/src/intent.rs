@@ -276,11 +276,26 @@ impl NormalOracle {
         let (old_item, new_item) = match mir {
             Some((compiled, _)) => {
                 let key = item.name();
-                let resolved = |prefix: &str| compiled.links.iter().find(|link| link.path == format!("{prefix}{key}")).and_then(|link| link.resolved.as_ref()).and_then(|name| name.strip_prefix(prefix)).map(str::to_string);
+                // [R102.9-1] A qualified path `<T as Trait>::item` has the link of the attribute
+                // (`V::T::item`), with the item of the trait that rustc resolved (D2).
+                let links = semilla_intent::heads::scope_links("same", 0, &key);
+                let path_of = |prefix: &str| links.iter().find(|link| link.starts_with(prefix)).cloned().filter(|_| key.starts_with('<')).unwrap_or_else(|| format!("{prefix}{key}"));
+                let resolved = |prefix: &str| compiled.links.iter().find(|link| link.path == path_of(prefix)).and_then(|link| link.resolved.as_ref()).and_then(|name| name.strip_prefix(prefix)).map(str::to_string);
                 (resolved("before::").unwrap_or(old_item), resolved("after::").unwrap_or(new_item))
             }
             None => (old_item, new_item),
         };
+        // [R102.9-1] The record of a method of a trait impl: the trait path of the record can name
+        // the trait in another root of the standard library (D2).
+        let record_of = |side: &EquivSide, name: String| -> String {
+            if side.records.contains_key(name.as_str()) || !name.starts_with('<') {
+                return name;
+            }
+            let (plain, wanted) = (semilla_intent::plain_name(&name), crate::intentcrate::impl_trait(&name));
+            let found = side.records.keys().find(|key| semilla_intent::plain_name(key) == plain && crate::intentcrate::impl_trait(key).zip(wanted.as_ref()).is_some_and(|(a, b)| crate::intentcrate::same_trait(&a, b)));
+            found.map(|key| key.to_string()).unwrap_or(name)
+        };
+        let (old_item, new_item) = (record_of(old, old_item), record_of(new, new_item));
         let in_old = old.records.contains_key(old_item.as_str());
         let in_new = new.records.contains_key(new_item.as_str());
         let items: Vec<String> = [(in_old, format!("before::{old_item}")), (in_new, format!("after::{new_item}"))].into_iter().filter(|(found, _)| *found).map(|(_, name)| name).collect();
@@ -794,7 +809,7 @@ fn scope_one(text: &str, ones: Vec<(String, One)>, past: usize) -> One {
     let rank = |result: IntentResult| match result {
         IntentResult::Error => 0,
         IntentResult::False => 1,
-        IntentResult::Claimed | IntentResult::Pending | IntentResult::Shown | IntentResult::Hint => 2,
+        IntentResult::Claimed | IntentResult::Pending | IntentResult::Shown | IntentResult::Hint | IntentResult::Stated => 2,
         IntentResult::Proved => 3,
     };
     if ones.is_empty() {
@@ -846,7 +861,7 @@ fn join(results: Vec<(String, One)>, skipped: Vec<String>, query: &Query) -> Ans
     let rank = |result: IntentResult| match result {
         IntentResult::Error => 0,
         IntentResult::False => 1,
-        IntentResult::Claimed | IntentResult::Pending | IntentResult::Shown | IntentResult::Hint => 2,
+        IntentResult::Claimed | IntentResult::Pending | IntentResult::Shown | IntentResult::Hint | IntentResult::Stated => 2,
         IntentResult::Proved => 3,
     };
     let worst = results.iter().min_by_key(|(_, one)| rank(one.result)).map(|(_, one)| one.result).unwrap_or(IntentResult::Claimed);
