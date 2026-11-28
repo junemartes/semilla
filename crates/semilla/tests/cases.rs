@@ -439,7 +439,12 @@ fn git_env(command: &mut Command) {
 
 fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
     let mut command = Command::new("git");
-    command.current_dir(repo).args(["-c", "core.autocrlf=false", "-c", "core.quotePath=false", "-c", "core.safecrlf=false"]).args(args);
+    // No background maintenance: after a commit, a new git starts a maintenance process that makes
+    // a lock file in `.git` for a short time, and the copy of the repository can meet that file.
+    command
+        .current_dir(repo)
+        .args(["-c", "core.autocrlf=false", "-c", "core.quotePath=false", "-c", "core.safecrlf=false", "-c", "maintenance.auto=false", "-c", "gc.auto=0"])
+        .args(args);
     git_env(&mut command);
     let output = command.output().map_err(|error| format!("git does not start: {error}"))?;
     if !output.status.success() {
@@ -487,15 +492,21 @@ fn normal(text: &str, folder: &Path) -> String {
         + if out.ends_with('\n') { "\n" } else { "" }
 }
 
+/// A copy of a folder. A file that goes away during the copy is not an error: git removes a lock
+/// file at any time, and the copy does not need it.
 fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
         let target = to.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_dir(&entry.path(), &target)?;
-        } else {
-            std::fs::copy(entry.path(), &target)?;
+        let copied = match entry.file_type() {
+            Ok(kind) if kind.is_dir() => copy_dir(&entry.path(), &target),
+            Ok(_) => std::fs::copy(entry.path(), &target).map(|_| ()),
+            Err(error) => Err(error),
+        };
+        match copied {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            other => other?,
         }
     }
     Ok(())

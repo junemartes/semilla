@@ -46,6 +46,7 @@ fn fast_file(cache_root: &std::path::Path, before: &str, after: &str) -> Option<
 /// [R78.3-6] A warm check: the pair folder of an earlier check of the same two trees, with no
 /// build code test and no build. `None`: no such folder.
 pub(crate) fn check_fast(cache_root: &std::path::Path, root: &std::path::Path, before: &str, after: &str, files: &[Source]) -> Result<Option<Check>> {
+    let files = &full_texts(files);
     let started = Instant::now();
     let Some(fast) = fast_file(cache_root, before, after) else { return Ok(None) };
     let Ok(folder) = std::fs::read_to_string(&fast) else { return Ok(None) };
@@ -55,7 +56,44 @@ pub(crate) fn check_fast(cache_root: &std::path::Path, root: &std::path::Path, b
     let mut compiled = compile(&prepared, &sources, root)?;
     clean_panic(&mut compiled, &heads, &sources, &|sources| compile(&prepared, sources, root).ok());
     findings.extend(link_findings(&compiled, &heads));
+    generated_places(&mut compiled, &mut findings, files);
     Ok(Some(Check { compiled, heads, findings, cold: false, build: Duration::ZERO, took: started.elapsed(), second: None }))
+}
+
+/// [R105.4-1] The intent files with the attribute statements of each file of the method form.
+fn full_texts(files: &[Source]) -> Vec<Source> {
+    files.iter().map(|file| Source { path: file.path.clone(), text: semilla_intent::methods::full_text(&file.path, &file.text) }).collect()
+}
+
+/// [R105.4-1] A message of rustc or of Semilla at a line of the generated statements of a file of
+/// the method form goes to the place of its call: the agent never sees a line that it did not
+/// write. A message of rustc there that the call has already (an error of rustc in the lines of
+/// the call) goes away: the two compiles of one text give one error.
+fn generated_places(compiled: &mut Compiled, findings: &mut Vec<semilla_intent::heads::Finding>, files: &[Source]) {
+    for file in files {
+        let Some(lowered) = semilla_intent::methods::lower(&file.path, &file.text) else { continue };
+        let generated = |line: usize| line > lowered.user_lines;
+        let own: Vec<(usize, usize)> = compiled.diagnostics.iter().filter(|d| d.level == "error" && d.file.as_deref() == Some(file.path.as_str()) && !generated(d.line)).map(|d| (d.line, d.column)).collect();
+        compiled.diagnostics.retain_mut(|d| {
+            if d.file.as_deref() != Some(file.path.as_str()) || !generated(d.line) {
+                return true;
+            }
+            let Some(call) = semilla_intent::methods::call_at(&lowered.calls, d.line) else { return true };
+            if own.iter().any(|(line, _)| (call.line..=call.end_line).contains(line)) {
+                return false;
+            }
+            d.rendered = format!("{}\n  --> {}:{}:{} (the statement that Semilla reads from `s.{}`)", d.rendered, file.path, call.line, call.column, call.method);
+            d.line = call.line;
+            d.column = call.column;
+            true
+        });
+        for finding in findings.iter_mut().filter(|f| f.file == file.path && generated(f.line)) {
+            if let Some(call) = semilla_intent::methods::call_at(&lowered.calls, finding.line) {
+                finding.message = format!("{} (in `s.{}`)", finding.message, call.method);
+                (finding.line, finding.column, finding.start, finding.end) = (call.line, call.column, call.start, call.end);
+            }
+        }
+    }
 }
 
 /// [R78.1-3] The error S0112 for each scope path that the driver gives no definition, at the place
@@ -89,6 +127,10 @@ fn heads_of(files: &[Source]) -> (Vec<(String, Vec<semilla_intent::heads::Head>)
         let (found, mut finding) = semilla_intent::heads::check(&file.path, &file.text);
         heads.push((file.path.clone(), found));
         findings.append(&mut finding);
+        // [R105.1-2] The errors of the method form (design 105), at the places of the agent.
+        if let Some(lowered) = semilla_intent::methods::lower(&file.path, &file.text) {
+            findings.extend(lowered.findings);
+        }
     }
     (heads, findings)
 }
@@ -97,6 +139,7 @@ fn heads_of(files: &[Source]) -> (Vec<(String, Vec<semilla_intent::heads::Head>)
 /// cache, or one N0 build each), the facades (one time for each pair), the compile of the
 /// intent crate by rustc, then the meaning of each attribute.
 pub(crate) fn check(oracle: &crate::oracle::NormalOracle, before: &str, after: &str, files: &[Source]) -> Result<Check> {
+    let files = &full_texts(files);
     let (heads, findings) = heads_of(files);
     let made = pair(oracle, before, after)?;
     finish(oracle, &made, heads, findings, files)
@@ -139,6 +182,7 @@ pub(crate) fn shared_pair(oracle: &crate::oracle::NormalOracle, before: &str, af
 
 /// [R96.4-1] [`check`] with the pair of this process ([`shared_pair`]).
 pub(crate) fn check_shared(oracle: &crate::oracle::NormalOracle, before: &str, after: &str, files: &[Source]) -> Result<Check> {
+    let files = &full_texts(files);
     let (heads, findings) = heads_of(files);
     let made = shared_pair(oracle, before, after)?;
     finish(oracle, &made, heads, findings, files)
@@ -155,6 +199,7 @@ fn finish(oracle: &crate::oracle::NormalOracle, made: &Pair, heads: Vec<(String,
     qualified_links(&mut compiled, &heads);
     let mut findings = findings;
     findings.extend(link_findings(&compiled, &heads));
+    generated_places(&mut compiled, &mut findings, files);
     let build = made.build;
     Ok(Check { compiled, heads, findings, cold: prepared.made, build: if build.as_millis() > 50 { build } else { Duration::ZERO }, took: made.checking.elapsed(), second: made.second })
 }
@@ -425,5 +470,31 @@ mod tests102 {
         assert_eq!(impl_trait("after::<shop::E as core::fmt::Debug>::fmt").as_deref(), Some("core::fmt::Debug"));
         assert_eq!(qualified_trait("<shop::E as core::fmt::Display>::fmt").as_deref(), Some("core::fmt::Display"));
         assert_eq!(qualified_trait("shop::E::fmt"), None);
+    }
+}
+
+#[cfg(test)]
+mod tests105 {
+    use super::*;
+
+    fn diagnostic(line: usize, message: &str) -> semilla_normal::intent::Diagnostic {
+        semilla_normal::intent::Diagnostic { level: "error".into(), code: Some("E0425".into()), message: message.into(), file: Some("step.rs".into()), line, column: 1, rendered: format!("error[E0425]: {message}"), fixes: Vec::new() }
+    }
+
+    // rule+ R105.1-1
+    #[test]
+    fn a_message_at_a_generated_line_goes_to_the_place_of_its_call() {
+        let text = semilla_intent::methods::full_text("step.rs", "fn g(s: &mut Step) {\n    s.changed(after::shop::f, \"x\");\n    s.changed(after::shop::h, \"y\");\n}\n");
+        let lowered = semilla_intent::methods::lower("step.rs", &text).unwrap();
+        let (first, second) = (lowered.calls[0].lines.0, lowered.calls[1].lines.0);
+        let files = vec![Source { path: "step.rs".into(), text }];
+        // The first call has its own error of rustc (line 2): the error of its statement goes away.
+        // The second call has none: the error of its statement moves to line 3.
+        let mut compiled = Compiled { diagnostics: vec![diagnostic(2, "no `f`"), diagnostic(first, "no `f`"), diagnostic(second, "no `h`")], ..Default::default() };
+        let mut findings = Vec::new();
+        generated_places(&mut compiled, &mut findings, &files);
+        let places: Vec<(usize, &str)> = compiled.diagnostics.iter().map(|d| (d.line, d.message.as_str())).collect();
+        assert_eq!(places, [(2, "no `f`"), (3, "no `h`")]);
+        assert!(compiled.diagnostics[1].rendered.contains("step.rs:3:5 (the statement that Semilla reads from `s.changed`)"), "{}", compiled.diagnostics[1].rendered);
     }
 }

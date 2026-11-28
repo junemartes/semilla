@@ -1,0 +1,91 @@
+note: a missing bound of a type hole is the error of rustc: the output prints it, and the statement at the error is false
+rule-: R105.3-9
+rule+: R105.7-3
+option: --intent
+option: .semilla/intent/step.rs
+exit: 1
+must_match: the errors of the intent files
+must_match: > error: lifetime may not live long enough
+must_match: a1\): false
+must_match: the compiler gives an error at this statement
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+#[derive(Clone)]
+pub struct Item(pub u32);
+
+pub fn a(x: &Item) -> Item {
+    x.clone()
+}
+=== new src/lib.rs
+#[derive(Clone)]
+pub struct Item(pub u32);
+
+pub fn a(x: &Item) -> Item {
+    x.to_owned()
+}
+=== new .semilla/intent/step.rs
+/// Owned values.
+fn owned<T>(s: &mut Step) {
+    s.rewritten(|x: &T| x.clone(), |x: &T| x.to_owned(), "The two calls make a copy.");
+}
+=== expected
+exit: 1
+rejected: step 0 "the change" is not stored
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  ✗ fact a1 of the agent is false: `--same 'rewrite fn owned__rewritten_1 in .semilla/intent/step.rs'`
+  ✗ the intent claim i1 `#[rewrite()] fn owned__rewritten_1()` (.semilla/intent/step.rs:3): false: the compiler gives an error at this statement: error: lifetime may not live long enough
+
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✗ a1 same: rewrite `fn owned__rewritten_1` (the closure form, .semilla/intent/step.rs) (false: the intent crate gives no compiled closures for `fn owned__rewritten_1` (R97.1-1))
+  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  ✗ i1 `#[rewrite()] fn owned__rewritten_1()` (.semilla/intent/step.rs:3): false: the compiler gives an error at this statement: error: lifetime may not live long enough
+      the input is an exact input of the two versions: correct the claim or the code
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    ✗ false: i1 `#[rewrite()] fn owned__rewritten_1()`: the compiler gives an error at this statement: error: lifetime may not live long enough
+      note: the claims give no anchor: the intent crate has 2 error(s) of rustc and 0 error(s) of Semilla (`semilla intent check` shows them)
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `shop::a` (src/lib.rs:4): the full compare: `#[same(shop::a)] fn a_same() {}`; a difference: `#[change(shop::a)] fn a_change(x_before: &before::shop::Item, x_after: &after::shop::Item) -> bool { … }` or `#[different(shop::a)] fn a_different() -> bool { … }`
+  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (0 implicit), 0 in the section of R92.4-1
+  the errors of the intent files (the compiler; each statement at an error is false):
+  > error: lifetime may not live long enough
+  >  --> .semilla/intent/step.rs:3:25
+  >   |
+  > 3 |     s.rewritten(|x: &T| x.clone(), |x: &T| x.to_owned(), "The two calls make a copy.");
+  >   |                     - - ^^^^^^^^^ returning this value requires that `'1` must outlive `'2`
+  >   |                     | |
+  >   |                     | return type of closure is `&'2 T`
+  >   |                     let's call the lifetime of this reference `'1`
+  > error: lifetime may not live long enough
+  >  --> .semilla/intent/step.rs:3:44
+  >   |
+  > 3 |     s.rewritten(|x: &T| x.clone(), |x: &T| x.to_owned(), "The two calls make a copy.");
+  >   |                                        - - ^^^^^^^^^^^^ returning this value requires that `'1` must outlive `'2`
+  >   |                                        | |
+  >   |                                        | return type of closure is `&'2 T`
+  >   |                                        let's call the lifetime of this reference `'1`
+  what each statement proves:
+  s.rewritten at .semilla/intent/step.rs:3 (group `owned`, a1): false; only it explains 0 changed line(s)
+  cause: the compiler gives an error at this statement: error: lifetime may not live long enough
+  remaining lines: 0 of 2 changed line(s) after the file
+  real edits:
+  item `shop::a`:
+  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed method_call: `x.clone()` → `x.to_owned()` at `shop::a/tail` [semantics · code different]
+      derived by Semilla: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`<Item as Clone>::clone` → `<Item as ToOwned>::to_owned`))
+      affected bodies: shop::a
+      graph: same structure: 1 changed call target (`<Item as Clone>::clone` → `<Item as ToOwned>::to_owned`)
+      control flow: ~ call `<Item as Clone>::clone` → `<Item as ToOwned>::to_owned` (src/lib.rs:-5, src/lib.rs:5)
+      equivalence: MIR changes
+  cover: each of the 2 changed line(s) is in a fact
+  control flow: 1 body
+    shop::a (src/lib.rs:4): same structure: 1 changed call target; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
+=== positions
+none: the runner has no accepted step for this case

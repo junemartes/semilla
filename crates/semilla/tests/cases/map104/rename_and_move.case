@@ -58,6 +58,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `depot::Core::bump_inner` (src/lib.rs:6): no template: the step pairs `depot::Wrap::bump` with `depot::Core::bump_inner` (a rename or a twin pair), and one scope path names one item in the two versions: claim each version with its own claim
   changed lines: 8; derived by Semilla: 8 (3 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 4 in 5 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  #[moved(before::depot::Wrap::bump, after::depot::Core::bump_inner)] fn bump_moved at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 0 changed line(s)
+  check: Semilla derives the move from the syntax tree
+  judgment: not decided: a pair with no other entry (the compiled code of 1 of 1 body(ies) differs under the name map)
+  remaining lines: 0 of 8 changed line(s) after the file
   compiled code that changes with no edit:
   item `depot::Core::bump_inner`:
   ◆ f5 move (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::Wrap::bump` is now `depot::Core::bump_inner` (a different crate can no longer use the old path) [move · no code]

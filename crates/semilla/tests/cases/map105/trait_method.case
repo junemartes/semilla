@@ -1,0 +1,79 @@
+note: a trait method through its impl is a qualified path argument
+rule+: R105.3-12
+option: --intent
+option: .semilla/intent/step.rs
+must_match: remaining: 0 \(0 hunks\)
+must_not_match: a1\): false
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub struct Cart(pub u32);
+
+impl core::fmt::Display for Cart {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+=== new src/lib.rs
+pub struct Cart(pub u32);
+
+impl core::fmt::Display for Cart {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        if self.0 == 0 {
+            return f.write_str("empty");
+        }
+        write!(f, "{}", self.0)
+    }
+}
+=== new .semilla/intent/step.rs
+/// An empty cart.
+fn empty(s: &mut Step) {
+    s.changed(<after::shop::Cart as core::fmt::Display>::fmt, "An empty cart prints `empty`.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 change: `<shop::Cart as core::fmt::Display>::fmt` "An empty cart prints `empty`." (holds: the behavior of existing code can change in each item; covers 1 fact(s) in 1 item(s) with 3 changed line(s))
+      places: shop::<Cart as core::fmt::Display>::fmt/S0
+      entries, in the list below: f1
+  intent (1 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(<shop::Cart as core::fmt::Display>::fmt)] fn empty__changed_1()` (.semilla/intent/step.rs:3) (reason = "An empty cart prints `empty`."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `<shop::Cart as std::fmt::Display>::fmt` (src/lib.rs:4): the full compare: `#[same(<shop::Cart as core::fmt::Display>::fmt)] fn fmt_same() {}`; a difference: `#[change(<shop::Cart as core::fmt::Display>::fmt)] fn fmt_change() -> bool { … }` or `#[different(<shop::Cart as core::fmt::Display>::fmt)] fn fmt_different() -> bool { … }`
+  changed lines: 3; derived by Semilla: 0 (0 entries); stated: 3 (form: 0, sentence only: 3; 1 statement); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 7 in entries (0 implicit), 0 in the section of R92.4-1
+  a1 sentence on `<shop::Cart as core::fmt::Display>::fmt`: stated, not checked; only it explains 3 changed lines
+  what each statement proves:
+  s.changed at .semilla/intent/step.rs:3 (group `empty`, a1): stated; only it explains 3 changed line(s): src/lib.rs:5, src/lib.rs:6, src/lib.rs:7
+  check: a sentence (the behavior of existing code can change in each item)
+  judgment: not decided: a sentence has no form check
+  remaining lines: 0 of 3 changed line(s) after the file
+  real edits:
+  item `shop::<Cart as core::fmt::Display>::fmt`:
+  ◆ f1 add (a1, i1; R90.2-3, 7 new MIR elements): added early exit `if self.0 == 0 { return f.write_str("empty"); }` at `shop::<Cart as core::fmt::Display>::fmt/S0` [semantics · code different]
+      stated by a1, not checked (a sentence on a scope); Semilla alone: a new shape of the control flow: the added statement brings `+1 branch (`self.0 == 0`)`
+      affected bodies: shop::<Cart as core::fmt::Display>::fmt
+      graph: +1 branch (`self.0 == 0`), +1 call (`Formatter::<'_>::write_str`), +4 arrows, −1 arrow
+      control flow: + branch `self.0 == 0` (src/lib.rs:5): false → construct `{}`, true → call `Formatter::<'_>::write_str`
+      control flow: + call `Formatter::<'_>::write_str` (src/lib.rs:6): return → return
+      control flow: + arrow entry (src/lib.rs:4) → branch `self.0 == 0` (src/lib.rs:5)
+      control flow: … 1 more (semilla expand --step 0)
+      equivalence: MIR changes
+  cover: each of the 3 changed line(s) is in a fact
+  control flow: 1 body
+    <shop::Cart as std::fmt::Display>::fmt (src/lib.rs:4): graph changes: +1 branch, +1 call, +4 arrows, −1 arrow; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 3 changed line(s)
+=== positions
+◆ f1 add (a1, i1; R90.2-3, 7 new MIR elements): added early exit `if self.0 == 0 { return f.write_str("empty"); }` at `shop::<Cart as core::fmt::Display>::fmt/S0` [semantics · code different]
+    lines: src/lib.rs:5-7

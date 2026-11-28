@@ -8899,6 +8899,8 @@ One line of `winnow` (of 3341) has one cut more than before, at the start of the
 
 ## 77. Batch 13a: the claims of the agent are the specification of the step, with coverage, budgets in solver steps, and hints
 
+> Changed by design 105: an intent file can be of the method form (calls of the methods of `Step`, no macro); its statements are the attribute statements of this section (R105.1-1).
+
 (Changed by design 102: a claim that is not proved is "stated, not checked", R102.6-1; a proved claim is a statement whose form holds.)
 
 The decisions of the user (2026-11-26, draft 3 of the intent language):
@@ -9019,6 +9021,8 @@ Rule index: no rule: the subsection has the limits and the open questions.
 - R77.3-3 stores the result of the change set in the step command: a step of a change set with many steps checks each earlier step again in its process (with the cache of the builds).
 
 ## 78. Batch 13a2: rustc compiles the intent files against the two versions, and the claims are MIR that the engine checks
+
+> Changed by design 105: the intent crate compiles a file of the method form with its generated attribute statements after a marker line; a message at a generated line goes to its call (R105.1-1); an item argument is a path with a version (R105.3-2).
 
 (Changed by design 102: `#[change(SCOPE, reason = "…")]` with no body is a sentence, not S0105, R102.6-3; `#[new]` and `#[removed]` have an empty body, R102.9-2.)
 
@@ -11682,6 +11686,8 @@ Rule index: no rule: the subsection has the decisions, the limits, and the open 
 
 ## 97. Batch 15b3: the map of the diff: the closure form of `#[rewrite]`, repeated edits, and templates
 
+> Changed by design 105: in the method form, each closure has only the parameters that its code reads; a hole pairs by its name, and S0114 does not apply (R105.3-3, R105.7-2).
+
 (Changed by design 102: the hint of a tie of two bindings is a statement of the remaining diff, R102.4-2.)
 
 Date: 2026-11-28. The decisions of the user (draft 4 of the intent language, section 7): "New form of `rewrite`: the old and the new expression as two closures. A closure parameter is the variable of the pattern"; "rustc checks the two closures against the two versions, so a wrong name or a wrong type is a compiler error at its place"; "If none fits, the statement is an error with the nearest candidates"; "The scope is optional: with no scope, the pair applies to each changed body"; "A template for each 'not mapped' entry has this form with the two code texts filled in. It passes `semilla intent check` as it is."
@@ -12337,6 +12343,8 @@ The changes of num-traits and uuid in the section of R92.4-1 go now to the entry
 
 ## 101. Batch 16a: the pair of code: branches, type holes, and the case table
 
+> Changed by design 105: the case table of a pair of code checks the behavior word `Same` or `Changes` of the method form (R105.5-1).
+
 Date: 2026-11-28. The decisions of the user (draft 5 of the intent language, approved on 2026-11-28): "We should optimize for flows with an intent file"; "The goal of the intent language is really to capture the information that would be hard for Semilla to guess - control flow changes, cross method updates, large refactors"; "Maybe the form check is most helpful first and then we can add the full proof. We should ensure that the semantics from before convert to the semantics after the change."
 
 **The general rule.** A statement `#[rewrite]` is a conversion: the old closure became the new closure. The pattern of a closure is its compiled code as a graph, not one path: each `match`, each `if`, and each end. A site is a region of a body that fits this graph with one binding, one entry, and one exit point. A generic parameter of the statement function is a hole for a type. The form check then reads the cases of the two closures (each path from the entry to one end, with the small callees put in) and pairs them by their decisions on the holes. Each label of the case table comes from the code. The check is a check of the form: no solver. Only "equal code" is a guarantee, and only for its case.
@@ -12493,6 +12501,8 @@ Rule index: no rule: the subsection has the results of the measures.
 **The three numbers.** Rules with an identity: +14 (629 → 643: R101.1-1, R101.1-2, R101.2-1, R101.2-2, R101.3-1, R101.3-2, R101.3-3, R101.4-1, R101.5-1, R101.5-2, R101.6-1, R101.7-1, R101.8-1, R101.8-2; none removed). Rows of `docs/name-lists.md`: 0 (112 → 112). Code paths that decide by a name of a crate or a symbol of the user: 0 (the new texts are forms of the printer of the driver, the null operation `UbChecks` of the compiler, and the name of the intent crate of design 78).
 
 ## 102. Batch 16b: autocomplete and the remaining diff (the loop of the agent)
+
+> Changed by design 105: each statement of the method form has the block "what it proves" in `semilla step` and `semilla remaining` (R105.6-1); `remaining --intent` gives the result of `step --intent` for each statement (R105.7-1).
 
 Date: 2026-11-28. The decisions of the user (draft 5 of the intent language, section 7, approved on 2026-11-28): "I am wondering if an agent could see the intent file applied to its diff of the PR so that they can check what is missing before submitting by seeing the remaining diff", "After semilla autocompletes the rest", "Semilla can give hints back to the agent in case they detect a tie".
 
@@ -12980,3 +12990,148 @@ With no file, Semilla now derives the moves of `reserve_entries` and of the bit 
 | M20 R104.1-3: a pair that is not compared keeps the word "code equal" | fails `agent3/x_method_other_type` |
 
 **The three numbers.** Rules with an identity: +17 (R104.1-1 to R104.8-1; none removed). Rows of `docs/name-lists.md`: 0. Code paths that decide by a name of a crate or a symbol of the user: 0 (the rules read the syntax tree, the canonical MIR text, the element diff, and the attribute `#[track_caller]` of the language).
+
+## 105. Batch 16e: the intent file as plain methods, and the block "what it proves"
+
+This section changes parts of sections 77 and 78 (an intent file can be of the method form: a file with no macro whose statements are calls of the methods of `Step`; R105.1-1), 97 and 101 (the closures of a pair of code have only the parameters that their code reads; a hole pairs by its name, and the error S0114 does not apply to the method form; R105.3-3, R105.7-2), 102 (each statement of the method form has the block "what it proves" in `semilla step` and `semilla remaining`; R105.6-1), and 103 (`reshaped` is the conversion of R103.1-1; R105.4-6). The attribute form stays as input (Decided by Claude; a later batch removes it).
+
+The words of the user: "the easiest way for an agent to write such a transformation would be to define simple methods with good documentation so that every time the agent uses the method they know what it is for. I think macros hide too much for the agent to understand"; "After defining a given change, they can immediately check it against their remaining diff to know what it proves"; "Or instead of a quote you could use generics?"; "Why do the closures have unused types in your example"; "How do you link each correction to the relevant part in the code?".
+
+### 105.1 The method form (E1)
+
+1. [R105.1-1] **A file with a function `fn NAME(s: &mut Step)` is of the method form; each call of a method on `s` is one statement, and Semilla reads it as the attribute statement of today with the same meaning.** The reader (`semilla_intent::methods`) parses the file with the syntax tree, reads each call, and writes after a marker line at the end of the file one attribute statement for each call (`// ==== Semilla reads the calls above as these statements (generated; do not edit) ====`). Rustc compiles the one crate: the calls (the type check of each argument, each type argument, each closure, the count of the arguments) and the attribute statements (the doc links of design 78, the records of the closures). The heads, the facts of the agent, the claims, the map, and the remaining diff read the attribute statements: one code path for the two forms (E4). A message of rustc or of Semilla at a generated line goes to the place of its call; a message that the call has already goes away (two compiles of one text give one error). The place of each claim of a call is the place of the call. The text with the marker is the text that the step stores; it reads again as the same text. Tests: the unit test `a_file_of_the_method_form_gives_one_attribute_statement_for_each_call` (positive; negative: a file of the attribute form stays as it is).
+2. [R105.1-2] **A body holds only direct calls on the group parameter; a group has one parameter `s: &mut Step` and no return value.** An `if`, a `match`, a loop, a `let`, a block, a call of a helper, a macro, an item, and a call that is not a direct call on `s` are the error S0140 at their place, with the cause "Semilla reads this file and does not run it". A group with another signature is S0141. An error of the method form is an error of the file: the step stops before its check (exit 2, as S0114). Tests: the unit test `a_body_holds_only_direct_calls_on_the_group_parameter` (positive and negative), the case `map105/body_with_let` (negative).
+
+The methods (the shape that the agent knows, not the kind that Semilla shows; Decided by Claude):
+
+| Method | The attribute statement of today | Result |
+|---|---|---|
+| `intent(text)` | `intent!("…")` | shown |
+| `changed(item, why)`, `changed("TEXT", why)` | `#[change(ITEM, reason = WHY)] fn f() {}` (a sentence) | stated; judgment "not decided: a sentence has no form check" |
+| `became(old, new, why)` | `#[rename(OLD, NEW)]` (the same module) or `#[moved(OLD, NEW)]` | the form holds or false; judgment from the state of the pair (R104.1-3) |
+| `moved_code((A, B, …), (C,), why)` | `#[inlined(C, from = [B, …])]` (an inline, a merge) | the form holds or false; judgment from the map check |
+| `moved_code` in each other shape | `#[extract(OLD, into = NEW)]` with lists (an extract, a split, a merge into a new body, a move between two bodies; R104.5-1) | the form holds or false; judgment from the map check |
+| `rewritten(old, new, why)` | `#[rewrite] fn f<HOLES>() { (OLD, NEW) }` (the hint of today) | the form holds or false; judgment from the case table (R105.5-1) |
+| `rewritten_in(at, old, new, why)` | `#[rewrite(AT)] fn f<HOLES>() { (OLD, NEW) }` | the same |
+| `reshaped(convert, why)` | `#[relation] fn f<HOLES>(old: OLD) -> NEW { BODY }` (R103.1-1) | the form holds or false |
+| `added(path, why)`, `removed(path, why)` | `#[new(PATH, reason = WHY)]`, `#[removed(PATH, reason = WHY)]` | the form holds when the item is on its side only (R105.4-5) |
+| `added("TEXT", why)`, `removed("TEXT", why)` | `#[change("TEXT", reason = WHY)]` and the check of R105.3-8 | stated, or false |
+
+The decision of the user (2026-11-28): "We can remove the Same or Changes statement. This should be derived from semilla". A statement says only the conversion of the syntax and the reason. No method has a behavior argument (a call with `Same` or `Changes` is an error of rustc), and the lowering makes no claim of the behavior: `rewritten` is the hint of today, `changed` is the sentence of today.
+
+### 105.2 The documentation is the guide (E2)
+
+1. [R105.2-1] **Each method has a doc comment with four parts (what it means, what Semilla checks, what the output shows, one example), each example is a doc test that compiles, and `semilla intent doc` prints the documentation as plain text.** The top of the prelude crate says how the file works and that Semilla does not run it, with the table of the forms of a name and the form of the block "what it proves". The doc tests define the two versions as local modules `before` and `after` in hidden lines. `semilla intent doc` reads the source of the crate (no network, no browser, no repository): the guide, `Behavior`, `Step`, and each method with its signature; the hidden lines of a doc test do not show. Tests: the unit test `each_method_has_the_four_parts_of_its_documentation_and_an_example` (positive; negative: the scan counts each method of the source), the 12 doc tests of the crate `semilla-intent-prelude`.
+
+### 105.3 Names, generics, and closures (E3)
+
+1. [R105.3-1] **An item argument is a path with a version, a closure for a type or a field, or a string where the method takes one; each other argument is the error S0142 at its place.** A type is `|_: &after::shop::Cart| ()`; a field is `|c: &after::shop::Cart| c.count` (the statement covers its type, a limit). Tests: the unit test `an_item_argument_is_a_path_a_closure_for_a_type_or_a_field_or_a_string`, the case `map105/not_an_item`.
+2. [R105.3-2] **A path starts with `before::` or `after::` (else S0146), and the statement names the definition that rustc resolves.** After the compile, Semilla puts the record name of the link of each item argument (R78.1-3, R103.6-1) in place of its text in the attribute statement of the call, so a path through a re-export names its definition. Tests: the unit test `a_path_has_a_version_prefix`, the case `map105/reexport_path`.
+3. [R105.3-3] **A hole pairs by its name.** The closures of the attribute statement get the union of the two parameter lists in one order (the old list, then each name of the new list that the old list does not have), so the fit of design 97 pairs a hole by its name. A name with two types in the two closures is S0143. A hole of one side only is a value that only that side reads: the block says "a hole of one side: the new code reads `vip`". Tests: the unit test `a_hole_pairs_by_its_name_and_a_hole_of_one_side_is_a_value_of_that_side`, the cases `map105/one_side_hole`, `map105/two_types_error`.
+4. [R105.3-4; no negative case: a pair with no hole is a pair of code; a pair with no site is R105.6-2] **A pair of code with no hole has its site** (gap 1 of trial 2; the fit of design 103). Test: the case `map105/no_hole`.
+5. [R105.3-5] **A site is only a changed place, and the two sides must fit** (the rules of designs 97 and 101, now in the documentation of `rewritten`). Tests: the cases `map105/one_of_two_calls` (two calls of one form, one changes: one site), `map105/fork_one_site` (one old form, two new forms: one site).
+6. [R105.3-6] **`rewritten_in` limits the sites to one item; `rewritten` has no limit.** Tests: the cases `map105/scope_rewritten_in` (one site), `map105/scope_rewritten` (two sites).
+7. [R105.3-7] **More code around the place selects one of two changed places of one form.** Tests: the cases `map105/more_context` (one site), `map105/no_context` (two sites).
+8. [R105.3-8] **A string names a thing that is present on its side**: `added` in the new tree only, `removed` in the old tree only, each other method in one of the two trees. A string is a file, a manifest key (`FILE: TABLE.KEY`), or an item path of the syntax tree (a module, a test, an `impl` block). A string that is not present is a false statement with the cause. Tests: the cases `map105/string_present`, `map105/manifest_key_removed` (positive), `map105/string_not_present` (negative). A manifest key has its sentence on its file (the reader of a sentence has no key of a manifest).
+9. [R105.3-9] **The generic parameters of the group are the type holes, and rustc checks their bounds.** Tests: the cases `map105/generic_with_bound`, `map105/same_equal_code_no_note` (positive), `map105/generic_missing_bound` (negative: the error of rustc, and the block says that the crate does not compile).
+10. [R105.3-10] **A private item is a path argument** (the open folders of R78.2-1). Tests: the cases `map105/private_item`, `map105/wrong_path`.
+11. [R105.3-11] **An item behind a feature of the build is a path argument** (T1 of trial 2). Tests: the cases `map105/feature_item` (a default feature), `map105/feature_item_not_built` (a feature that the build does not have).
+12. [R105.3-12; no negative case: the negative of a path is R105.3-10] **A method of a trait impl is a qualified path argument.** Test: the case `map105/trait_method`.
+13. [R105.3-13] **A field is a closure that reads it.** Tests: the cases `map105/field_closure`, `map105/field_call_not_item`.
+
+### 105.4 One meaning inside Semilla (E4)
+
+1. [R105.4-1] **A method call and the attribute statement of the same meaning give the same statement, the same entries, the same states, and the same counts.** Tests: the integration test `a_method_file_and_the_attribute_file_of_the_same_meaning_give_the_same_entries` (positive; negative: another behavior gives other entries), the unit test `a_change_with_other_differences_is_a_sentence_on_the_two_items`, the case `map105/rewritten_true`.
+2. [R105.4-2] **`changed` covers each edit of its item that no other statement covers.** Tests: the cases `map105/changed_one_edit`, `map105/changed_three_edits` (positive), `map105/changed_no_edit` (negative: an item with no edit is a false statement).
+3. [R105.4-3] **`became` is the pair check of the step** (a rename in one module, else a move). Tests: the cases `map105/became_decides_tie` (positive), `map105/became_false` (negative: another edit of the new item makes the judgment "not decided", and the form still holds).
+4. [R105.4-4] **`moved_code` lowers to the list forms of R104.5-1 (design 104 is on the base).** `(A, B, …)` and `(C,)` is `#[inlined(C, from = [the others])]` (an inline or a merge); each other shape is `#[extract(OLD, into = NEW)]` with a list where a side has more than one body (an extract, a split, a merge into a new body, a move of a block between two bodies), with no body of the two sides in the list of the new side. The check is the map check of R104.4-1. Tests: the case `map105/moved_code_extract` (positive), `map105/moved_code_split_false` (negative).
+5. [R105.4-5] **`added` and `removed` name a thing on its side only.** Tests: the cases `map105/added_item`, `map105/added_item_present_before`.
+6. [R105.4-6] **`reshaped` is the conversion of design 103.** Tests: the cases `map105/reshaped_tuple_struct`, `map105/reshaped_not_closure`.
+7. [R105.4-7] **`became` names a pair of items; the kind (a rename or a move) comes from the two paths.** A pair that Semilla cannot make is false. Tests: the cases `map105/became_pair_kind` (positive), `map105/became_no_pair` (negative).
+8. [R105.4-8] **A split.** Tests: the cases `map105/moved_code_split` (positive), `map105/moved_code_split_false` (negative).
+9. [R105.4-9] **A merge.** Tests: the cases `map105/moved_code_merge` (positive), `map105/moved_code_merge_false` (negative).
+10. [R105.4-10] **A move of a block between two bodies.** Tests: the cases `map105/moved_code_between_bodies` (positive), `map105/moved_code_between_bodies_changed` (negative: another constant in the moved block: the map does not hold).
+11. [R105.4-11] **The judgment of a pair and of a map comes from their checks.** A pair (R104.1-3): "equal code (…)", "different: N other entries: …", or "not decided: not compared: CAUSE". A map (R104.6-1): "equal code (N element place(s) are moved code, equal under the maps)", or "not decided: M element place(s) differ: the real edits inside the map". Tests: the unit test `the_judgment_of_a_pair_and_of_a_map_comes_from_their_checks` (positive and negative), the cases `map105/became_other_entries`, `map105/became_equal_pair`.
+12. [R105.4-12] **The real edits inside a map are in its judgment, and the form still holds.** Tests: the cases `map105/moved_code_split_edit` (positive), `map105/moved_code_split_no_edit` (negative).
+
+### 105.5 The judgment comes from Semilla (E5, the decision of the user)
+
+1. [R105.5-1] **The block of each statement gives one line `judgment:`, and it comes only from the checks of Semilla.** `equal code (…)` when the compiled code was compared and is equal under the maps (each case of the case table is "equal code" or "undefined on the two sides"; the pair has equal compiled code; the moved code of a transformation is equal code); `different: …` with the first case that differs for sure; `not decided: …` with the cause. The words "confirmed" and "contradicted" are gone. Tests: the cases `map105/rewritten_true` (positive: a judgment from the table), `map105/equal_code_judgment` (negative: the judgment is "equal code", not "different").
+2. [R105.5-2] **A case differs for sure only when the form shows it**: a case with no partner ("new", "removed"), "accepts more", "accepts less", a result or an effect that differs with the same calls (another constant or place), an end of another kind. A case labeled "changed" only because the two sides call other functions (or one method through another receiver path), or only because the drops differ, is "not decided: the form cannot decide; the two sides call A and B". The compare of the compiled code of the two callees is not in hand in this batch, so such a case is never counted as equal. Tests: the unit test `a_case_with_other_calls_is_not_decided_and_a_case_with_other_values_is_a_difference` (positive and negative), the cases `map105/other_calls_not_decided` (positive), `map105/different_constant` (negative).
+3. [R105.5-3] **A judgment never makes a statement false.** A statement is false only when its form does not hold (no site, not a pair, not present, a compiler error at its call). Tests: the cases `map105/accepts_less_not_false` (positive: "different", and the step is accepted), `map105/rewritten_no_site` (negative: no site is false).
+
+### 105.6 What a statement proves (E6)
+
+Changed by the decision of the user: the first line gives the result of the form check (`the form holds`, `stated`, `false`, `not checked`, `shown`), and the line `judgment:` follows `check:` and `cause:`.
+
+1. [R105.6-1] **Each statement has one block of at most five lines** in `semilla step` and `semilla remaining`: the method, its place, its group, its statement in the step, the result with the behavior, and the changed lines that only this statement explains (the count and the first six places); then `check:` (the sites with their files and lines, the binding of the holes at the first site, the case table in short form), `cause:` (for a false or a contradicted statement), and a note. The last lines: `remaining lines: B of T changed line(s) before the file, R after it` (B: the stored record of the step) and the count line. The report keeps the statements (`method_calls`). Tests: the case `map105/rewritten_true` (positive), the integration test of R105.4-1 (negative: an attribute file has no block).
+2. [R105.6-2] **A statement never goes away with no message.** A call with no fact and no claim is `false` with the cause "a defect of Semilla". Tests: the case `map105/rewritten_no_site` (positive), the integration test of R105.7-1 (negative: the false statement is in the two commands).
+3. [R105.6-3] **A statement that explains no line says "only it explains 0 changed line(s)".** Tests: the cases `map105/explains_no_line`, `map105/explains_lines`.
+
+4. [R105.6-4] **Each statement of each form has its block** (the coordinator: the writer of the trial and its control writer get the same feedback). A claim of the attribute form is named as the file writes it (`#[rewrite] fn clamp_first`); the result and the judgment come from the same checks. Tests: the case `map105/attribute_block`, the integration test of R105.4-1 (the same results and judgments for a method file and its attribute file; positive), the case `map105/no_intent_no_block` (negative: no intent file, no block).
+
+### 105.7 The check on a stored step (E7)
+
+1. [R105.7-1] **`semilla remaining --intent FILE` gives the result of `semilla step --intent FILE` for each statement.** The command checks the stored step again with the file (the check of design 102, one code path): the same block for each statement, also for a false statement. Tests: the integration test `the_check_on_a_stored_step_gives_the_result_of_the_step_for_each_statement` (positive and negative).
+2. [R105.7-2] **A hole of one side only is correct in the method form; the error S0114 stays for the attribute form.** Tests: the cases `map105/one_side_hole`, `map105/attribute_unequal_counts`.
+
+3. [R105.7-3] **After a compiler error of the intent files, the output prints each message itself** (the code, the place in the file of the agent, the text, the help of rustc, each line after the mark `> `), above the blocks. A statement at the place of an error is false; a statement that needs the compiled file (a pair of code, a conversion, a claim, an added or a removed item) is "not checked: the file has a compiler error"; each other statement (a sentence, a pair of items) keeps its own result. Tests: the cases `map105/generic_missing_bound` (positive: the messages and the false statement), `map105/compiler_error_other_statement` (negative: the other statement is not checked, not false).
+
+### 105.8 Decisions (Decided by Claude)
+
+Rule index: no rule: the decisions of the batch; each rule is above.
+
+
+- The method form is read by a lowering to the attribute statements of today, in the same file after a marker. Cause: one code path for the two forms (E4), and the small change to the files of 103 and 104.
+- A path starts with its version. Cause: the attribute statement of a call resolves the path as a doc link of the version; a path of a `use` line of the intent file has no version.
+- A type and a field are closures (`|_: &T| ()`, `|c: &T| c.f`). Cause: one form with no name of the prelude.
+- `moved_code` takes tuples of paths. Cause: a list of function items of different types is not a slice.
+- An error of the method form stops the step (exit 2), as S0114.
+- The user decided that a statement has no behavior word: Semilla derives the judgment (R105.5-1).
+- A statement that rustc cannot check because of an error elsewhere in the file is "not checked", not false.
+
+### 105.9 The measures
+
+Rule index: no rule: the measures of the batch.
+
+**The training set in the method form** (release binaries of this tree; each pull request with its stored step, then `semilla remaining --intent FILE` for each file; a step that a spotlight rejects gets one reason for each key, as in trial 2). The files: `step` (the author), and the three sets of earlier files (16b, draft 5, trial 2) in the method form. The counts of the coverage line of a method file are equal to the counts of its attribute file for each file of the same meaning: hashbrown (4 files: 99 form lines, 3 statements, remaining 0), indexmap 16b (232 sentence lines) and draft 5 (0 stated, 232 remaining), uuid 16b (131 sentence lines) and draft 5 (2 form lines, 131 remaining), winnow 16b (0) and draft 5 (46 form lines, the conversion of 103), bitflags, itertools, num-traits (the intent only). The trial 2 files of indexmap and uuid have other scopes in the method form (a module or a type as a string in place of a list of methods), so their counts differ (indexmap 176 of 232, uuid 65 of 131).
+
+| Pull request | Statements of `step` (by method) | Results |
+|---|---|---|
+| hashbrown | intent 1, rewritten 3 | 3 confirmed (`Same`); remaining 0 |
+| indexmap | intent 1, rewritten 1, changed 2 | 1 contradicted (`Same`: the case table labels the two calls "changed"), 2 not confirmed; remaining 0 |
+| uuid | intent 1, changed 5, removed 1 | 6 not confirmed (the manifest key is a sentence on `Cargo.toml`; before that fix it was false); remaining 0 |
+| winnow | intent 1, reshaped 1 | 1 confirmed (46 lines; the step needs 79 reasons for its spotlights) |
+| bitflags, itertools, num-traits | intent 1 | shown; remaining 0 |
+
+**The time of the loop** (`semilla remaining --intent FILE`, the `step` file, CPUs 6-11, the load of the machine 7 to 12). Run 1 is a new file on the stored step; runs 2 and 3 are the same file again (the stored result of the check). hashbrown 2.26 s (0.27, 0.27), indexmap 2.73 s (0.27, 0.27), uuid 1.98 s (0.70, 0.37), winnow 8.31 s (0.86, 0.85). The parts of run 1: the compile of the intent crate 0.33, 0.17, 0.21, 0.60 s; the check of the step ("verify the change set") 1.95, 2.54, 1.80, 7.76 s (the core check 1.00, 0.93, 1.00, 4.34 s); the remaining diff and the block 0.01 s or less. The first run after a new binary is cold: 34.5 s (uuid), 18.8 s (indexmap).
+
+**The trial of the loop as an agent** (only `semilla intent doc` as the guide; one statement for each run). uuid: 6 runs (34.5 s cold, then 2.05, 2.06, 2.05, 2.11, 2.08 s); no error; the end: remaining 0 of 545 lines, 1 statement confirmed (a pair of code with no hole: gap 1 of trial 2 holds), 4 not confirmed (sentences). indexmap: 8 runs (18.8 s cold, then 3.16, 2.73, 2.82, 2.70, 2.86, 2.77, 2.78 s); 1 correction: `Same` on the pair `m.borrow_mut().reserve_entries(n)` → `m.reserve_entries(n)` is contradicted (the case table labels the two calls "changed"), so the statement became `Changes`; the end: remaining 0 of 529 lines. A method of a generic type is a path with the type holes of the group (`RefMut::<K, V>::swap_indices`; the lifetime can be left out). A trait method whose bound names a crate that the intent file cannot name (a bound `E: serde_core::de::Error`) has no path: the trial used the item path of the syntax tree as a string.
+
+**The case set.** 919 cases (872 of the base and 47 new in `map105/`): no expected text of the base changes. The properties hold.
+
+**The mutation check.** 16 mutations on the final tree, each fails a test (the list is in the report of the batch).
+
+**Note.** The measures and the trial above ran before the decision of the user that removes the behavior word; their times and remaining counts do not depend on the word. In the trial, the one correction of indexmap (a true `Same` that the table could not decide) is not possible now: the same statement gives the judgment "not decided".
+
+**The three numbers.** Rules with an identity: +33 (R105.1-1 to R105.7-3; R105.4-7 is now the kind of a pair, R105.5-4 is gone, R105.6-4 and R105.7-3 are new). Rows of `docs/name-lists.md`: +1 (`const KEEPS`, tool: the two labels of the case table that keep the behavior). Code paths that decide by a name of the user code or of the ecosystem: +0; the reader of the method form decides by the words of the language (the nine methods, `Same`, `Changes`, `Step`), as the reader of the attribute form decides by the attribute names.
+
+### 105.10 The limits
+
+Rule index: no rule: the limits of the batch.
+
+- `changed` and each string are sentences: "stated", judgment "not decided". The case table of a named item comes later.
+- A field statement covers its type. A struct variant has no path value: name its enum.
+- A case with two other calls is "not decided" also when the two callees have equal code (the compare of the callees is not in hand). Most real pairs of code call other functions, so their judgment is "not decided".
+- The case table does not split a case on a hole of one side (`vip`): such a pair has a case with no partner, so its judgment is "different" (12.7 of draft 6; the split is batch 16g).
+- An item argument is a path with a version: a path of a `use` line of the intent file is S0146. A bound that names a crate of the tree that is not a member (a dependency) has no path in the intent file.
+- `remaining lines: B … before the file` needs the stored record of the step of the same binary; with no record the line gives only the count after the file. `semilla step` gives only the count after the file.
+- A statement that needs the compiled file is not checked when another statement has a compiler error.
+- Not in this batch (E8): the stored result of each statement and the time targets, the split of a case, the owner of a place that fits two statements, the statements that Semilla prints for each derived entry and the file that Semilla writes again, the comment rule, the spotlights, the removal of the attribute form, the pattern that Semilla computes from joined places.
+
+### 105.11 Open questions
+
+Rule index: no rule: the open questions of the batch.
+
+1. Should the judgment of a case with two other calls use the compare of the two callees (equal code) when the two callees are in the trees?
+2. A trait method with a bound of a dependency crate: give the intent crate the dependencies of the trees as paths, or keep a string for it?

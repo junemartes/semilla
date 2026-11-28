@@ -81,6 +81,17 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `bits::run` (src/lib.rs:16): the full compare: `#[same(bits::run)] fn run_same() {}`; a difference: `#[change(bits::run)] fn run_change(input: u32) -> bool { … }` or `#[different(bits::run)] fn run_different() -> bool { … }`
       MIR changes with no claim: `bits::start` (src/lib.rs:3): the signature changes (`fn start (input : u32) -> (u32 , usize)` → `fn start (input : u32) -> Bits`): `#[same(bits::start)] fn start(input: u32) -> bool { let old = before::bits::start(input); let new = after::bits::start(input); true }`; a difference: `#[change(bits::start)] fn start_change() -> bool { … }` or `#[different(bits::start)] fn start_different() -> bool { … }`
   changed lines: 14; derived by Semilla: 14 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 9 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
+  the errors of the intent files (the compiler; each statement at an error is false):
+  > error[S0115]: the pair of types `fn bits` has 2 parameter(s): it has one, the old value (`old: before::TYPE`)
+  >  --> .semilla/intent/step.rs:4:4
+  >   |
+  > 4 | fn bits(old: (u32, usize), more: u8) -> after::bits::Bits {
+  >   |    ^^^^
+  >   = note: `semilla intent explain S0115`
+  what each statement proves:
+  #[relation] fn bits at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
+  cause: the compiler gives an error at this statement: error[S0115]: the pair of types `fn bits` has 2 parameter(s): it has one, the old value (`old: before::TYPE`)
+  remaining lines: 0 of 14 changed line(s) after the file
   real edits:
   item `bits::advance`:
   ◆ f1 type change (Semilla; R103.4-1, the pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`) holds: `(u32, usize)` → `bits::Bits`; 2 field line(s): 2 maps; 6 node(s) follow in 4 body(ies); equal code under the map: 4 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (R103.5-1); 9 nodes; one change (R92.6-1)): changed signature `bits::advance/sig/param[b]`: `b : & mut (u32 , usize)` → `b : & mut Bits`; changed expression `bits::advance/S0/pat`: `(input , offset)` → `Bits (input , offset)`; changed expression `bits::advance/S1/rhs`: `(input , offset + by)` → `Bits (input , offset + by)`; changed signature `bits::offset/sig/param[b]`: `b : & (u32 , usize)` → `b : & Bits`; changed signature `bits::start/sig/ret`: `-> (u32 , usize)` → `-> Bits`; changed statement `bits::start/tail`: `(input , 0)` → `Bits (input , 0)`; added struct `bits::Bits`: `pub struct Bits(pub u32, pub usize);`; added field `bits::Bits.0`: `pub struct Bits(pub u32, pub usize);`; added field `bits::Bits.1`: `pub struct Bits(pub u32, pub usize);` [declaration · code different]

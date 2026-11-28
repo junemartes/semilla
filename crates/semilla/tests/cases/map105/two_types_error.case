@@ -1,0 +1,53 @@
+note: one hole name with two types in the two closures is the error S0143
+rule-: R105.3-3
+option: --intent
+option: .semilla/intent/step.rs
+exit: 2
+must_match: S0143
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn double(x: u32) -> u32 {
+    x.wrapping_mul(2)
+}
+
+pub fn clamp(x: u32) -> u32 {
+    x.min(100)
+}
+
+pub fn total(x: u32) -> u32 {
+    double(x)
+}
+=== new src/lib.rs
+pub fn double(x: u32) -> u32 {
+    x.wrapping_mul(2)
+}
+
+pub fn clamp(x: u32) -> u32 {
+    x.min(100)
+}
+
+pub fn total(x: u32) -> u32 {
+    double(clamp(x))
+}
+=== new .semilla/intent/step.rs
+/// Clamp first.
+fn clamp_first(s: &mut Step) {
+    s.rewritten(
+        |x: u32| before::shop::double(x),
+        |x: u64| after::shop::double(after::shop::clamp(x as u32)),
+        "Two types.",
+    );
+}
+=== expected
+exit: 2
+=== stderr
+error: the intent file has errors:
+    .semilla/intent/step.rs:5:9: [S0143] the hole `x` has the type `u32` in the old code and `u64` in the new code: a hole is one value, so its two types are one type; give a new name to a value of one side
+=== positions
+none: the runner has no accepted step for this case

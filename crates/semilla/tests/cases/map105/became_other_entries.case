@@ -1,0 +1,85 @@
+note: `became` on a pair with another entry: the judgment gives the state of the pair (R104.1-3)
+rule+: R105.4-11
+option: --intent
+option: .semilla/intent/step.rs
+must_match: a1\): the form holds
+must_match: judgment: different: 1 other entries: f
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub mod a {
+    pub fn scale(x: u32) -> u32 {
+        let y = x.wrapping_mul(7);
+        y.wrapping_add(3)
+    }
+}
+
+pub mod b {}
+=== new src/lib.rs
+pub mod a {}
+
+pub mod b {
+    pub fn scale(x: u32) -> u32 {
+        let y = x.wrapping_mul(9);
+        y.wrapping_add(3)
+    }
+}
+=== new .semilla/intent/step.rs
+/// The scale moves.
+fn moved(s: &mut Step) {
+    s.became(before::shop::a::scale, after::shop::b::scale, "The scale moves to `b`.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 same: move shop::a::scale shop::b::scale (holds: Semilla derives the move from the syntax tree)
+      places: shop::a::scale, shop::b::scale
+      entries, in the list below: f1, f3
+  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  · i1 `#[moved(shop::a::scale, shop::b::scale)] fn moved__became_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'move shop::a::scale shop::b::scale'` holds (fact a1 of the agent: holds: Semilla derives the move from the syntax tree); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `shop::b::scale` (src/lib.rs:4): no template: the step pairs `shop::a::scale` with `shop::b::scale` (a rename or a twin pair), and one scope path names one item in the two versions: claim each version with its own claim
+  changed lines: 8; derived by Semilla: 2 (1 entry); stated: 6 (form: 6, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 1 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.became at .semilla/intent/step.rs:3 (group `moved`, a1): the form holds; only it explains 6 changed line(s): src/lib.rs:1, src/lib.rs:2, src/lib.rs:3, src/lib.rs:-1, src/lib.rs:-7, src/lib.rs:-8
+  check: Semilla derives the move from the syntax tree
+  judgment: different: 1 other entries: f2; the compiled code of 1 of 1 body(ies) differs under the name map
+  remaining lines: 0 of 8 changed line(s) after the file
+  real edits:
+  item `shop::b::scale`:
+  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `7` → `9` at `shop::b::scale/S0/init/args[0]` [semantics · code different]
+      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
+      affected bodies: shop::b::scale
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes
+  compiled code that changes with no edit:
+  item `shop::b::scale`:
+  ◆ f3 move (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `shop::a::scale` is now `shop::b::scale` (a different crate can no longer use the old path) [move · no code]
+      stated by a1: the form holds (`--same 'move shop::a::scale shop::b::scale'`)
+  transformations:
+  item `shop::a::scale`:
+  ◆ f1 move (a1; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f2; the compiled code of 1 of 1 body(ies) differs under the name map): moved `shop::a::scale` → `shop::b::scale` [move · code equal]
+      stated by a1: the form holds (`--same 'move shop::a::scale shop::b::scale'`)
+  cover: each of the 8 changed line(s) is in a fact
+  control flow: 1 body
+    shop::b::scale (src/lib.rs:4): same graph (the edit keeps the control flow); MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 8 changed line(s)
+=== positions
+◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `7` → `9` at `shop::b::scale/S0/init/args[0]` [semantics · code different]
+    lines: src/lib.rs:5, src/lib.rs:-3
+◆ f3 move (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `shop::a::scale` is now `shop::b::scale` (a different crate can no longer use the old path) [move · no code]
+    no position
+◆ f1 move (a1; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f2; the compiled code of 1 of 1 body(ies) differs under the name map): moved `shop::a::scale` → `shop::b::scale` [move · code equal]
+    lines: src/lib.rs:1-3, src/lib.rs:-1, src/lib.rs:-7-8

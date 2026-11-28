@@ -1,0 +1,136 @@
+note: a compiler error at one statement: the other statement that needs the compiled file is "not checked", not false
+rule-: R105.7-3
+option: --intent
+option: .semilla/intent/step.rs
+exit: 1
+must_match: error\[E0425\]
+must_match: \(group `limit`
+must_match: : false
+must_match: not checked
+must_not_match: \(group `clamp_first`, a1\): false
+must_not_match: \(group `clamp_first`, a2\): false
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn double(x: u32) -> u32 {
+    x.wrapping_mul(2)
+}
+
+pub fn clamp(x: u32) -> u32 {
+    x.min(100)
+}
+
+pub fn total(x: u32) -> u32 {
+    double(x)
+}
+=== new src/lib.rs
+pub fn double(x: u32) -> u32 {
+    x.wrapping_mul(2)
+}
+
+pub fn clamp(x: u32) -> u32 {
+    x.min(100)
+}
+
+pub fn total(x: u32) -> u32 {
+    double(clamp(x))
+}
+=== new .semilla/intent/step.rs
+/// A limit.
+fn limit(s: &mut Step) {
+    s.changed(after::shop::totl, "A limit.");
+}
+
+/// Clamp first.
+fn clamp_first(s: &mut Step) {
+    s.rewritten(|x: u32| before::shop::double(x), |x: u32| after::shop::double(after::shop::clamp(x)), "Clamp first.");
+}
+=== expected
+exit: 1
+rejected: step 0 "the change" is not stored
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  ✗ fact a1 of the agent is false: `--same 'rewrite fn clamp_first__rewritten_1 in .semilla/intent/step.rs'`
+  ✗ fact a2 of the agent is false: `--change 'shop::totl=A limit.'`
+  ✗ the intent claim i1 `#[change(shop::totl)] fn limit__changed_1()` (.semilla/intent/step.rs:3) (reason = "A limit."): false: the compiler gives an error at this statement: error[E0425]: cannot find value `totl` in crate `after::shop`
+  ✗ the intent claim i2 `#[rewrite()] fn clamp_first__rewritten_1()` (.semilla/intent/step.rs:8): false: the check of `--same 'rewrite fn clamp_first__rewritten_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: the intent crate gives no compiled closures for `fn clamp_first__rewritten_1` (R97.1-1))
+
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✗ a1 same: rewrite `fn clamp_first__rewritten_1` (the closure form, .semilla/intent/step.rs) (false: the intent crate gives no compiled closures for `fn clamp_first__rewritten_1` (R97.1-1))
+  ✗ a2 change: `shop::totl` "A limit." (false: the tag `change` does not agree with the edit that Semilla sees)
+      `shop::totl` names no item, no module, and no file of the old tree or the new tree
+  intent (1 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  ✗ i1 `#[change(shop::totl)] fn limit__changed_1()` (.semilla/intent/step.rs:3) (reason = "A limit."): false: the compiler gives an error at this statement: error[E0425]: cannot find value `totl` in crate `after::shop`
+      the input is an exact input of the two versions: correct the claim or the code
+  ✗ i2 `#[rewrite()] fn clamp_first__rewritten_1()` (.semilla/intent/step.rs:8): false: the check of `--same 'rewrite fn clamp_first__rewritten_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: the intent crate gives no compiled closures for `fn clamp_first__rewritten_1` (R97.1-1))
+      the input is an exact input of the two versions: correct the claim or the code
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    ✗ false: i1 `#[change(shop::totl)] fn limit__changed_1()`: the compiler gives an error at this statement: error[E0425]: cannot find value `totl` in crate `after::shop`
+    ✗ false: i2 `#[rewrite()] fn clamp_first__rewritten_1()`: the check of `--same 'rewrite fn clamp_first__rewritten_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: the intent crate gives no compiled closures for `fn clamp_first__rewritten_1` (R97.1-1))
+      note: the claims give no anchor: the intent crate has 1 error(s) of rustc and 1 error(s) of Semilla (`semilla intent check` shows them)
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `shop::total` (src/lib.rs:9): the full compare: `#[same(shop::total)] fn total_same() {}`; a difference: `#[change(shop::total)] fn total_change(x: u32) -> bool { … }` or `#[different(shop::total)] fn total_different() -> bool { … }`
+  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 4 in entries (0 implicit), 0 in the section of R92.4-1
+  the errors of the intent files (the compiler; each statement at an error is false):
+  > error[E0425]: cannot find value `totl` in crate `after::shop`
+  >  --> .semilla/intent/step.rs:3:28
+  >   |
+  > 3 |     s.changed(after::shop::totl, "A limit.");
+  >   |                            ^^^^ not found in `after::shop`
+  >   |
+  > note: similarly named function `total` defined here
+  >  --> src/lib.rs:9:1
+  >   |
+  > 9 | pub fn total(x: u32) -> u32 {
+  >   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  > help: a function with a similar name exists
+  >   |
+  > 3 |     s.changed(after::shop::total, "A limit.");
+  >   |                               +
+  > error[S0112]: the scope path `after::shop::totl` names no item of the version; candidates: `after::shop::std`, `after::shop::total` (in `s.changed`)
+  >  --> .semilla/intent/step.rs:3:5
+  >   |
+  > 3 |     s.changed(after::shop::totl, "A limit.");
+  >   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  >   = note: `semilla intent explain S0112`
+  what each statement proves:
+  s.changed at .semilla/intent/step.rs:3 (group `limit`, a2): false; only it explains 0 changed line(s)
+  cause: the compiler gives an error at this statement: error[E0425]: cannot find value `totl` in crate `after::shop`
+  s.rewritten at .semilla/intent/step.rs:8 (group `clamp_first`, a1): not checked; only it explains 0 changed line(s)
+  cause: the file has a compiler error (above), and this statement needs the compiled file: `semilla intent check .semilla/intent/step.rs` gives each error
+  remaining lines: 2 of 2 changed line(s) after the file
+  real edits:
+  item `shop::total`:
+  ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `x` → `clamp(x)` at `shop::total/tail/args[0]` [semantics · code different]
+      remaining: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`clamp`), +2 arrows, −1 arrow)
+      affected bodies: shop::total
+      graph: +1 call (`clamp`), +2 arrows, −1 arrow
+      control flow: + call `clamp` (src/lib.rs:10): return → call `double`
+      control flow: + arrow entry (src/lib.rs:9) → call `clamp` (src/lib.rs:10)
+      control flow: − arrow entry (src/lib.rs:-9) → call `double` (src/lib.rs:-10)
+      equivalence: MIR changes
+  cover: each of the 2 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -7,5 +7,5 @@ `shop::total`
+   }
+   
+   pub fn total(x: u32) -> u32 {
+  -    double(x)
+  +    double(clamp(x))
+   }
+    cause (f1): a new shape of the control flow: 1 point(s) come in (graph: +1 call (`clamp`), +2 arrows, −1 arrow)
+    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::total=TEXT'; if it does not change, --same 'rewrite x => clamp(x)'
+    to explain it: `#[change(shop::total, reason = "…")] fn total_sentence() {}` (a sentence: stated, not checked)
+  control flow: 1 body
+    shop::total (src/lib.rs:9): graph changes: +1 call, +2 arrows, −1 arrow; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
+=== positions
+none: the runner has no accepted step for this case

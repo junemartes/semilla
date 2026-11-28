@@ -13,6 +13,7 @@
 //! data of each version in `semilla-smt` (`mir::claim`), after the build check of the step.
 
 pub mod heads;
+pub mod methods;
 pub mod parse;
 pub mod prelude;
 

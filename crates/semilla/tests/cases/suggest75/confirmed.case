@@ -57,6 +57,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       not explained by its claims: `depot::add` (src/lib.rs:5): MIR changes
       not explained by its claims: `depot::pick` (src/lib.rs:1): MIR changes
   changed lines: 4; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 9 in entries (5 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  #[same(depot::pick)] fn same_0 at .semilla/intent/step.rs:3 (i1): false; only it explains 0 changed line(s)
+  cause: for x = 4: before returns Some(4), after returns None (suggested test `semilla_test_pick_772ae6`)
+  judgment: different: for x = 4: before returns Some(4), after returns None (suggested test `semilla_test_pick_772ae6`)
+  #[same(depot::add)] fn same_1 at .semilla/intent/step.rs:6 (i2): false; only it explains 0 changed line(s)
+  cause: in dev: for a = 23, b = 4294967275: before panics (overflow add), after returns 2 (suggested test `semilla_test_add_ca9b2b`)
+  judgment: different: in dev: for a = 23, b = 4294967275: before panics (overflow add), after returns 2 (suggested test `semilla_test_add_ca9b2b`)
+  remaining lines: 2 of 4 changed line(s) after the file
   real edits:
   item `depot::add`:
   ◆ f1 replace (i2; R90.2-2, 3 changed MIR elements): changed method_call: `a + b` → `a.wrapping_add(b)` at `depot::add/tail` [semantics · code different]

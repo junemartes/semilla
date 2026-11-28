@@ -68,6 +68,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `shop::Cart::total` (src/lib.rs:7): the full compare: `#[same(shop::Cart::total)] fn total_same() {}`; a difference: `#[change(shop::Cart::total)] fn total_change(this_before: &before::shop::Cart, this_after: &after::shop::Cart) -> bool { … }` or `#[different(shop::Cart::total)] fn total_different() -> bool { … }`
       MIR changes with no claim: `shop::Cart::twice` (src/lib.rs:11): the full compare: `#[same(shop::Cart::twice)] fn twice_same() {}`; a difference: `#[change(shop::Cart::twice)] fn twice_change(this_before: &before::shop::Cart, this_after: &after::shop::Cart) -> bool { … }` or `#[different(shop::Cart::twice)] fn twice_different() -> bool { … }`
   changed lines: 4; derived by Semilla: 0 (0 entries); stated: 4 (form: 4, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 10 in entries (2 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  #[rewrite] fn count at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 4 changed line(s): src/lib.rs:8, src/lib.rs:12, src/lib.rs:-8, src/lib.rs:-12
+  check: the closure pair fits 2 site(s), each with one binding (R97.2-2): `shop::Cart::total` (src/lib.rs:8), `shop::Cart::twice` (src/lib.rs:12); at the first site the parameter `c` binds to `self`; case table: 1 changed
+  judgment: different: f1: case 1 (each input): changed (the result: `(((*c).Cart.items: Vec<u32>).Vec.len: usize)` → `((*c).Cart.count: usize)`; the effects: assume(Le((((*c).Cart.items: Vec<u32>).Vec.len: usize), const usize = unevaluated MAX_SLICE_LEN::<T> @MAX_SLICE_LEN)) → none)
+  remaining lines: 0 of 4 changed line(s) after the file
   real edits:
   item `shop::Cart::total`:
   ◆ f1 replace (a1; R97.3-1, the form of `fn count` holds at 2 site(s): `shop::Cart::total` (src/lib.rs:8), `shop::Cart::twice` (src/lib.rs:12); 1 case(s): 1 changed (form); at the first site the parameter `c` binds to `self`; a real edit that the statement states (statement 1); 2 nodes): 2 site(s): changed expression `self.items.len()` → `self.count` [semantics · code different]

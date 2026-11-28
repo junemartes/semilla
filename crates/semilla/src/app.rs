@@ -284,6 +284,10 @@ impl semilla_verify::BodyOracle for Guard<'_> {
         self.inner.intent_anchors(step)
     }
 
+    fn intent_messages(&self, step: &Step) -> Vec<(String, usize, String)> {
+        if self.skip.contains(&step.index) { Vec::new() } else { self.inner.intent_messages(step) }
+    }
+
     fn intent(&self, step: &Step, renames: &BTreeMap<String, String>, queries: &[semilla_verify::intent::Query]) -> Option<Vec<semilla_verify::intent::Answer>> {
         // [R69.5-1] A compiled step that the command does not check (its build code does not
         // run) gets no result later: each claim is "claimed" with the cause, never "pending".
@@ -2115,6 +2119,8 @@ impl App {
     /// checked again with the intent files (a file with the path of a stored file replaces it);
     /// nothing is stored. `--full` adds the one list: each entry with its source and its state.
     pub fn remaining(&mut self, step: Option<usize>, intent: &[semilla_core::IntentFile], full: bool, json: bool) -> Result<String> {
+        // [R105.6-1] The remaining count of the stored step before the file (its stored record).
+        let mut before: Option<usize> = None;
         let report = if intent.is_empty() {
             let (one, _) = self.named_step(step, None)?;
             let named = one.steps[0].clone();
@@ -2132,6 +2138,9 @@ impl App {
             let index = step.unwrap_or(last);
             if index > last {
                 bail!("no step {index}; the last stored step is step {last}");
+            }
+            if let Some(printed) = self.printed(&previous.changeset.steps[index]) {
+                before = Some(semilla_core::explain::explain(&printed.report).count(semilla_core::explain::Group::Remaining));
             }
             let mut session = previous.clone();
             let stored = &mut session.changeset.steps[index];
@@ -2166,6 +2175,14 @@ impl App {
         }
         for line in semilla_core::explain::remaining_lines(&report, None, "") {
             put_line(&mut text, &line);
+        }
+        // [R105.6-1] The block "what it proves" of each statement, then the counts.
+        let proves = semilla_core::explain::proves_lines(&report, before);
+        if !proves.is_empty() {
+            for line in &proves {
+                put_line(&mut text, line);
+            }
+            put_line(&mut text, &format!("step {}: {}", report.step, semilla_core::explain::coverage_line(&report, &explained)));
         }
         put_line(&mut text, &semilla_core::explain::remaining_line(&report, &explained));
         Ok(text)
@@ -2212,6 +2229,9 @@ impl App {
             if shown.starts_with("src/") || shown.contains("/src/") {
                 bail!("the intent file `{shown}` is in a `src` folder: an intent file lives outside the production code, for example in `.semilla/intent/` (design 67)");
             }
+            // [R105.4-1] A file of the method form gets the attribute statements of its calls after
+            // the marker line (design 105): each check of the step reads one form.
+            let text = semilla_intent::methods::full_text(&shown, &text);
             files.push(semilla_core::IntentFile { path: shown, text });
         }
         Ok(files)

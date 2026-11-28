@@ -57,6 +57,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `bits::advance` (src/lib.rs:3): the signature changes (`fn advance (b : & mut (u32 , usize) , by : usize)` → `fn advance (b : & mut Bits , by : usize)`): a difference: `#[change(bits::advance)] fn advance_change() -> bool { … }` or `#[different(bits::advance)] fn advance_different() -> bool { … }`
       MIR changes with no claim: `bits::offset` (src/lib.rs:8): the signature changes (`fn offset (b : & (u32 , usize)) -> usize` → `fn offset (b : & Bits) -> usize`): a difference: `#[change(bits::offset)] fn offset_change() -> bool { … }` or `#[different(bits::offset)] fn offset_different() -> bool { … }`
   changed lines: 10; derived by Semilla: 3 (1 entry); stated: 5 (form: 5, sentence only: 0; 1 statement); remaining: 2 (1 hunk); changed nodes: 7 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 9 in entries (6 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  #[relation] fn bits at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 5 changed line(s): src/lib.rs:1, src/lib.rs:4, src/lib.rs:8, src/lib.rs:-2, src/lib.rs:-6
+  check: `(u32, usize)` → `bits::Bits`, 2 field line(s); 2 node(s) follow in 2 body(ies) (R103.3-1)
+  judgment: equal code under the map for each use that follows (R103.3-1); not decided for each other use
+  remaining lines: 2 of 10 changed line(s) after the file
   real edits:
   item `bits::advance`:
   ◆ f4 replace (Semilla; R90.2-2, 4 changed MIR elements): changed expression `(input, offset + by)` → `Bits(input, offset + by + 1)` at `bits::advance/S1/rhs` [semantics · code different]

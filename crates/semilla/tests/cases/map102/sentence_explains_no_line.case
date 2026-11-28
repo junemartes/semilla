@@ -42,6 +42,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `depot::over` (src/lib.rs:1): the full compare: `#[same(depot::over)] fn over_same() {}`; a difference: `#[change(depot::over)] fn over_change(x: u32) -> bool { … }` or `#[different(depot::over)] fn over_different() -> bool { … }`
   changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   a1 sentence on `depot::over`: stated, not checked; note: the sentence explains no line (each changed line of its scope has another explanation, or the scope has no changed line)
+  what each statement proves:
+  #[change(depot::over)] fn over at .semilla/intent/step.rs:3 (a1): stated; only it explains 0 changed line(s)
+  check: a sentence (the behavior of existing code can change in each item)
+  judgment: not decided: a sentence has no form check
+  remaining lines: 0 of 2 changed line(s) after the file
   real edits:
   item `depot::over`:
   ◆ f1 replace (a1, i1; R90.2-2, 1 changed MIR element): changed literal `10` → `20` at `depot::over/tail/rhs` [semantics · code different]

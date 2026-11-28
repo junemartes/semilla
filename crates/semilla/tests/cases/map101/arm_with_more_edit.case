@@ -62,6 +62,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::first` (src/lib.rs:1): the claim template of the node n2 of the AST map (semilla expand --step 0) [the AST map: 1 node(s) of its item not mapped (complete the intent file)]
   changed lines: 9; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 9 (1 hunk); changed nodes: 3 in 3 entries, 2 real edits, 1 not mapped; control-flow changes: 12 in entries (4 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  #[rewrite] fn ok_or_unreachable at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
+  cause: no site: no changed body of the scope has the old closure body with a binding whose new code is the new closure body (R97.5-1); the nearest candidates: `shop::first` (src/lib.rs:2): 2 of 8 element(s) fit; the element that differs: the body has `_4 = CheckedAdd((*_2), const u32 = 1)`, the closure has `_5 = const unsafe fn() -> ! {core::hint::unreachable_unchecked}() -> [no return, unwind ?]`
+  remaining lines: 9 of 9 changed line(s) after the file
   real edits:
   item `shop::first`:
   ◆ f1 delete (Semilla; R90.2-3, 7 removed MIR elements): deleted statement [1] at `shop::first/S0` [semantics · code different]
