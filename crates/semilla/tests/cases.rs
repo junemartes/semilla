@@ -1266,7 +1266,7 @@ fn map_problems(work: &mut Work, folder: &Path, output: &str, state: &str, refac
         let kind = ENTRY_KINDS.iter().find(|kind| rest.starts_with(&format!("{kind} (")) || rest.starts_with(&format!("{kind}, syntax only (")) || rest.starts_with(&format!("{kind}, the order can matter (")));
         // [R92.4-1] [R92.3-1] [R94.1-1] [R95.1-1] [R97.3-1] [R103.4-1] The rules of designs 92, 94, 95, 97, and 103
         // check an entry too.
-        let checked = rest.split_once("): ").is_some_and(|(head, _)| head.contains("; R90.") || head.contains("; R92.") || head.contains("; R94.") || head.contains("; R95.") || head.contains("; R97.") || head.contains("; R103."));
+        let checked = rest.split_once("): ").is_some_and(|(head, _)| head.contains("; R90.") || head.contains("; R92.") || head.contains("; R94.") || head.contains("; R95.") || head.contains("; R97.") || head.contains("; R103.") || head.contains("; R104."));
         if kind.is_none() || !checked {
             problems.push(format!("{state}: the entry `{}` has no kind, no source, or no check", line.chars().take(120).collect::<String>()));
         }

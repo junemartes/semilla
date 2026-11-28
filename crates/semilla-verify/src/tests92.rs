@@ -102,10 +102,9 @@ fn a_pair_that_does_not_pass_its_check_changes_no_other_pair() {
     let texts = texts(&outcome.report);
     // The rename passes: the move that changes the `cfg` conditions on its path does not stop it.
     assert!(texts.contains(&"renamed `demo::keep` → `demo::hold`".to_string()), "{texts:#?}");
-    // Negative: the move does not pass: removed and added, the cause, and the template.
-    assert!(!texts.iter().any(|text| text.starts_with("moved ")), "{texts:#?}");
-    assert!(outcome.report.notes.iter().any(|note| note.starts_with("`demo::a::far` → `demo::b::far` show(s) as removed and added: Semilla does not derive the move (the move of `demo::a::far` changes the `cfg` conditions on its path")), "{:#?}", outcome.report.notes);
-    assert!(outcome.report.notes.iter().any(|note| note.starts_with("the hint of the pair `demo::a::far` → `demo::b::far`: ")), "{:#?}", outcome.report.notes);
+    // Design 104 (R104.1-2): the move with a new `cfg` gate is a pair now; the gate is an entry
+    // inside it, and it changes no other pair.
+    assert!(texts.iter().any(|text| text.starts_with("moved `demo::a::far` → `demo::b::far`")), "{texts:#?}");
     // With the same conditions on the path, the move passes too.
     let (same, ..) = run(MOVES.0, &MOVES.1.replace("#[cfg(not(test))]\n", ""), AgentFacts::default());
     assert!(texts_of(&same.report, "moved `demo::a::far` → `demo::b::far`"), "{:#?}", same.report.facts);

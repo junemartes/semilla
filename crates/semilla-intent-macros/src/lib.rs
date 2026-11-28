@@ -106,7 +106,15 @@ fn claim(kind: &str, versions: Versions, attr: TokenStream, item: TokenStream) -
         // The second path of `extract` (`into = PATH`) and of `inlined` (`from = PATH`).
         let named = matches!((kind, arg.first()), ("extract", Some(TokenTree::Ident(ident))) if ident.to_string() == "into") || matches!((kind, arg.first()), ("inlined", Some(TokenTree::Ident(ident))) if ident.to_string() == "from");
         let arg = if named && matches!(arg.get(1), Some(TokenTree::Punct(p)) if p.as_char() == '=') { &arg[2..] } else { &arg[..] };
-        scope_code(kind, versions, arg, &mut body);
+        // [R104.5-1] A list of paths `[A, B]` of `extract` and `inlined`: each path of the list.
+        match arg {
+            [TokenTree::Group(group)] if group.delimiter() == Delimiter::Bracket && matches!(kind, "extract" | "inlined") => {
+                for part in split_commas(group.stream()) {
+                    scope_code(kind, versions, &part, &mut body);
+                }
+            }
+            _ => scope_code(kind, versions, arg, &mut body),
+        }
     }
     let mut out: Vec<TokenTree> = item.into_iter().collect();
     // [R97.1-1] The body of the closure form of `rewrite` is a tuple of two closures: the

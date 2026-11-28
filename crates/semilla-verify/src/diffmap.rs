@@ -416,7 +416,24 @@ pub(crate) fn shape(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &mut
     }
     let mut groups: Vec<BTreeMap<EntryKind, Vec<usize>>> = vec![BTreeMap::new(); count];
     for (fact, nodes) in held.iter_mut().enumerate() {
+        // [R104.8-1] A call at a use of a changed signature follows it only when its compiled code
+        // changes only in the arguments that the signature adds, removes, or moves: a call that
+        // does one more thing keeps its own kind (a real edit of its own, R92.7-1 splits it).
+        if nodes.iter().any(|(_, found)| found.kind == EntryKind::TypeChange) {
+            for (place, found) in nodes.iter_mut().filter(|(_, found)| found.kind != EntryKind::TypeChange) {
+                if let Some(cause) = call_does_more(outcome, indices[*place]) {
+                    found.check = format!("{}; the call does one more thing than the counterpart of the signature ({RULE_CALL}): {cause}", found.check);
+                    found.order = found.order.take();
+                    found.kind = if found.kind == EntryKind::TypeChange { EntryKind::Replace } else { found.kind };
+                    found.rule = RULE_CALL;
+                }
+            }
+        }
+        let keep: Vec<bool> = nodes.iter().map(|(_, found)| found.rule == RULE_CALL).collect();
+        let mut kept: Vec<(usize, NodeKind)> = nodes.iter().zip(&keep).filter(|(_, keep)| **keep).map(|(node, _)| node.clone()).collect();
+        nodes.retain(|(_, found)| found.rule != RULE_CALL);
         one_change(nodes.iter_mut().map(|(_, found)| found));
+        nodes.append(&mut kept);
         for (place, found) in nodes.iter() {
             groups[fact].entry(found.kind).or_default().push(*place);
             // [R92.6-1] A node that the change of its fact explains is mapped.
@@ -492,6 +509,100 @@ fn one_change<'a>(nodes: impl Iterator<Item = &'a mut NodeKind>) {
 }
 
 const RULE_ONE_CHANGE: &str = "R92.6-1";
+
+/// [R104.8-1] The rule of a call that does one more thing than the counterpart of a changed
+/// signature.
+pub const RULE_CALL: &str = "R104.8-1";
+
+/// The head and the arguments of a call text `HEAD(A, B)`: the last group in parentheses at the
+/// end of the text, split at the commas of depth 0.
+fn call_parts(text: &str) -> Option<(&str, Vec<String>)> {
+    let text = text.trim();
+    let inner = text.strip_suffix(')')?;
+    let mut depth = 0i32;
+    let mut open = None;
+    for (at, c) in inner.char_indices().rev() {
+        match c {
+            ')' | ']' | '}' => depth += 1,
+            '(' | '[' | '{' if depth > 0 => depth -= 1,
+            '(' => {
+                open = Some(at);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let open = open?;
+    let (head, args) = (&inner[..open], &inner[open + 1..]);
+    if head.is_empty() {
+        return None;
+    }
+    let mut out = Vec::new();
+    let (mut depth, mut current) = (0i32, String::new());
+    for c in args.chars() {
+        match c {
+            '(' | '[' | '{' | '<' => depth += 1,
+            ')' | ']' | '}' | '>' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(current.split_whitespace().collect::<Vec<_>>().join(" "));
+                current.clear();
+                continue;
+            }
+            _ => {}
+        }
+        current.push(c);
+    }
+    if !current.trim().is_empty() {
+        out.push(current.split_whitespace().collect::<Vec<_>>().join(" "));
+    }
+    Some((head, out))
+}
+
+/// True if `small` is a subsequence of `large`.
+fn subsequence(small: &[String], large: &[String]) -> bool {
+    let mut rest = large.iter();
+    small.iter().all(|item| rest.any(|other| other == item))
+}
+
+/// [R104.8-1] The cause when a call node at a use of a changed signature does one more thing
+/// than the counterpart: the callee of the call changes, an argument changes, or the compiled
+/// code of the node has elements that the counterpart does not give (old code that goes when the
+/// signature only adds arguments, new code when it only removes them). `None`: the node is no
+/// call, or it follows.
+pub(crate) fn call_does_more(outcome: &StepOutcome, edit: usize) -> Option<String> {
+    let found = outcome.edits.get(edit)?;
+    let (old, new) = (found.text_before.as_deref()?, found.text_after.as_deref()?);
+    let mir = outcome.report.node_mir.get(&edit)?;
+    call_texts_do_more(old, new, mir.alone)
+}
+
+/// [R104.8-1] [`call_does_more`] on the two texts of the call and the counts of the elements of
+/// the node with no partner (old 0, new 1).
+pub(crate) fn call_texts_do_more(old: &str, new: &str, alone: [usize; 2]) -> Option<String> {
+    let ((old_head, old_args), (new_head, new_args)) = (call_parts(old)?, call_parts(new)?);
+    let flat = |text: &str| text.split_whitespace().collect::<String>();
+    if flat(old_head) != flat(new_head) {
+        return None;
+    }
+    let mut sorted = (old_args.clone(), new_args.clone());
+    sorted.0.sort();
+    sorted.1.sort();
+    let added = old_args.len() < new_args.len() && subsequence(&old_args, &new_args);
+    let removed = old_args.len() > new_args.len() && subsequence(&new_args, &old_args);
+    let moved = old_args.len() == new_args.len() && sorted.0 == sorted.1;
+    if !(added || removed || moved) {
+        let changed: Vec<String> = old_args.iter().zip(&new_args).filter(|(a, b)| a != b).map(|(a, b)| format!("`{a}` → `{b}`")).take(2).collect();
+        return Some(if changed.is_empty() { format!("the arguments change: `{old}` → `{new}`") } else { format!("an argument changes: {}", changed.join(", ")) });
+    }
+    // The compiled code: old code that goes for an added argument, or new code for a removed one.
+    if added && alone[0] > 0 {
+        return Some(format!("{} element(s) of the old compiled code of the call go", alone[0]));
+    }
+    if removed && alone[1] > 0 {
+        return Some(format!("{} new element(s) of compiled code come in the call", alone[1]));
+    }
+    None
+}
 
 /// [R92.6-1] Adds the fact `from` of one change to the fact `into`: the texts, the lines, the
 /// bodies, and the marks of the two facts.

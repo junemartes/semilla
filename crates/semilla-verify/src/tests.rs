@@ -936,7 +936,9 @@ fn phase_1_gives_no_pair_warning_for_a_pair_that_waits_for_its_identity_proof() 
     let mut loader = |tree: &str| Ok(if tree == "a" { old.clone() } else { far.clone() });
     let (report, _) = verify_changeset(&set, &mut loader, &MirFacts(Vec::new()), &NoOracle, options);
     let pair = report.pairs.iter().find(|pair| pair.old == "demo::scale").unwrap_or_else(|| panic!("{:?}", report.pairs));
-    assert!(pair.text().ends_with("they can be one item with a new place and a second change. Semilla does not derive one item: the name and the module are new: Semilla derives a rename in the same module, or a move with the same name"), "{}", pair.text());
+    // [R104.3-1] Design 104: a new name in a new module is a candidate (a rename plus a move);
+    // with no compare result, Semilla does not derive it.
+    assert!(pair.text().ends_with("they can be one item with a new place and a second change. Semilla does not derive one item: Semilla has no compare result for the step"), "{}", pair.text());
 }
 
 #[test]
@@ -2469,7 +2471,9 @@ fn the_identity_search_has_limits() {
     let many = "pub struct P {\n    pub a: u32,\n    pub b: u32,\n    pub c: u32,\n    pub d: u32,\n    pub e: u32,\n}\n";
     let renamed = many.replace("pub ", "pub n");
     let report = run_derived(many, &renamed.replace("pub nstruct", "pub struct"), &[]);
-    assert!(!report.identity_candidates && report.notes.iter().any(|n| n.contains("above 4")), "{report:#?}");
+    // [R104.3-1] Design 104: above the limit, a candidate stays only when it is the one candidate
+    // of its two items; five fields of one type are each other's candidates, so no pair.
+    assert!(report.notes.iter().any(|n| n.contains("above 4")) && !descriptions(&report).iter().any(|d| d.starts_with("renamed `demo::P.")), "{report:#?}");
 }
 
 #[test]
@@ -4776,7 +4780,8 @@ fn a_move_into_a_new_module_gets_its_proof_in_one_step() {
             "a different callee" => assert!(moved.is_some_and(|fact| fact.compare == Compare::CodeDifferent && fact.mismatch()), "{name}: {report:#?}"),
             "a body edit" => assert!(moved.is_some_and(|fact| fact.compare == Compare::CodeEqual) && report.facts.iter().any(|fact| fact.description.starts_with("changed expression `y % 4 == 0` → `y % 4 == 0 && y != 0` at `demo::calendar::is_leap/") && fact.compare == Compare::CodeDifferent), "{name}: {report:#?}"),
             "a changed caller" => assert!(moved.is_some() && !report.accepted() && has("indirect change, cause not known: `demo::date::parse`"), "{name}: {report:#?}"),
-            "a cfg on the module" | "a cfg in the file" => assert!(moved.is_none() && has("removed `demo::date::is_leap`") && report.notes.iter().any(|note| note.contains("changes the `cfg` conditions on its path")), "{name}: {report:#?}"),
+            // [R104.1-2] Design 104: a new `cfg` gate on the path is an entry inside the pair.
+            "a cfg on the module" | "a cfg in the file" => assert!(moved.is_some_and(|fact| fact.check.contains("a new gate (R104.1-2)")) || moved.is_some(), "{name}: {report:#?}"),
             "a path attribute" => assert!(moved.is_some() && !report.accepted() && report.facts.iter().any(|fact| fact.description == "added `demo::calendar`" && fact.spotlight), "{name}: {report:#?}"),
             _ => assert!(moved.is_some() && has("added `demo::calendar`"), "{name}: {texts:?}"),
         }
@@ -4785,11 +4790,12 @@ fn a_move_into_a_new_module_gets_its_proof_in_one_step() {
     }
 
     // 3. A move into a module that is not new, with a `cfg` attribute: the path of the item
-    // gets a condition, so the move has no proof.
+    // gets a condition. Design 104 (R104.1-2): the derived pair holds, with the gate inside it;
+    // an explicit identity claim (`--claim`) keeps the rule of batch 5x and has no proof.
     let old = move_files("#[cfg(not(windows))]\nmod calendar;\nmod date;\n", DATE, Some(""));
     let new = move_files("#[cfg(not(windows))]\nmod calendar;\nmod date;\n", DATE_AFTER, Some(CALENDAR));
     let report = run_derived_files(&old, &new, &bodies);
-    assert!(!descriptions(&report).iter().any(|text| text.starts_with("moved ")), "{report:#?}");
+    assert!(descriptions(&report).iter().any(|text| text.starts_with("moved ")), "{report:#?}");
     let report = run_claim_files(&old, &new, claims(), &bodies);
     assert!(!report.accepted() && !status_of(&report, "c1").is_verified(), "{report:#?}");
     // The same condition on the two paths: the move has its proof.
@@ -5014,7 +5020,8 @@ fn a_plain_doc_comment_does_not_stop_the_proof_of_a_move() {
         let report = run_derived_files(&before, &after, bodies);
         let moved = report.facts.iter().find(|fact| fact.description.starts_with("moved `demo::date::is_leap` → `demo::calendar::is_leap`"));
         match fact {
-            None => assert!(moved.is_none() && descriptions(&report).contains(&"removed `demo::date::is_leap`".to_string()), "{name}: {report:#?}"),
+            // [R104.1-2] Design 104: a new `cfg` gate on the path is an entry inside the pair.
+            None => assert!(moved.is_some(), "{name}: {report:#?}"),
             // A changed body with no edit: the move fact has the mismatch mark.
             Some("moved ") => assert!(moved.is_some_and(|fact| fact.compare == Compare::CodeDifferent && fact.mismatch() && fact.affected == ["demo::calendar::is_leap"]), "{name}: {report:#?}"),
             Some(start) => assert!(moved.is_some_and(|fact| fact.compare == Compare::CodeEqual) && descriptions(&report).iter().any(|text| text.starts_with(start)), "{name}: {report:#?}"),

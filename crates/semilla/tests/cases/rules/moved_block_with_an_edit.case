@@ -87,8 +87,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
   transformations:
   item `depot::Mode`:
-  ◆ f1 move (Semilla; R90.2-5, the pair check holds): moved `depot::Mode` → `depot::state::Mode`, with 1 impl [move · code equal]
-      derived by Semilla: a move whose check holds, with each use
+  ◆ f1 move (Semilla; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f3; the compiled code of 1 of 2 body(ies) differs under the name map): moved `depot::Mode` → `depot::state::Mode`, with 1 impl [move · code equal]
+      derived by Semilla: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot::Mode depot::state::Mode --reason '…'` (R104.3-4)
   item `depot::mode_name`:
   ◆ f4 same code (Semilla; R90.2-1, equal MIR): changed pattern `Mode::Idle` → `state::Mode::Idle` at `depot::mode_name/S0/arm[0].pat` [semantics · code equal]
       derived by Semilla: same code
@@ -119,7 +119,7 @@ remaining diff: 0 hunk(s), 0 of 8 changed line(s)
     lines: src/lib.rs:23, src/lib.rs:-22
 ◆ f7 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::Mode` is now `depot::state::Mode` (a different crate can no longer use the old path) [move · no code]
     no position
-◆ f1 move (Semilla; R90.2-5, the pair check holds): moved `depot::Mode` → `depot::state::Mode`, with 1 impl [move · code equal]
+◆ f1 move (Semilla; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f3; the compiled code of 1 of 2 body(ies) differs under the name map): moved `depot::Mode` → `depot::state::Mode`, with 1 impl [move · code equal]
     lines: src/lib.rs:-15
 ◆ f4 same code (Semilla; R90.2-1, equal MIR): changed pattern `Mode::Idle` → `state::Mode::Idle` at `depot::mode_name/S0/arm[0].pat` [semantics · code equal]
     lines: src/lib.rs:15, src/lib.rs:-16

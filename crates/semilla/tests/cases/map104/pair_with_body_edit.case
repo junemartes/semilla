@@ -1,0 +1,65 @@
+note: a moved function with a changed body: the pair holds, and the body edit is an entry of its own inside the pair (a real edit with its own check)
+rule-: R104.1-3
+rule+: R104.1-3
+must_match: ◆ f[0-9]+ move \(Semilla; R90.2-5, the pair check holds; a pair with 1 other entries \(R104.1-3\): f[0-9]+; the compiled code of 1 of 1 body\(ies\) differs under the name map
+must_match: ◆ f[0-9]+ replace \(Semilla; R90.2-2
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub mod a {
+    pub fn scale(x: u32) -> u32 {
+        let y = x.wrapping_mul(7);
+        y.wrapping_add(3)
+    }
+}
+
+pub mod b {}
+=== new src/lib.rs
+pub mod a {}
+
+pub mod b {
+    pub fn scale(x: u32) -> u32 {
+        let y = x.wrapping_mul(9);
+        y.wrapping_add(3)
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+    MIR changes with no claim: `depot::b::scale` (src/lib.rs:4): no template: the step pairs `depot::a::scale` with `depot::b::scale` (a rename or a twin pair), and one scope path names one item in the two versions: claim each version with its own claim
+  changed lines: 8; derived by Semilla: 8 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `depot::b::scale`:
+  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `7` → `9` at `depot::b::scale/S0/init/args[0]` [semantics · code different]
+      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
+      affected bodies: depot::b::scale
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes
+  compiled code that changes with no edit:
+  item `depot::b::scale`:
+  ◆ f3 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::a::scale` is now `depot::b::scale` (a different crate can no longer use the old path) [move · no code]
+      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+  transformations:
+  item `depot::a::scale`:
+  ◆ f1 move (Semilla; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f2; the compiled code of 1 of 1 body(ies) differs under the name map): moved `depot::a::scale` → `depot::b::scale` [move · code equal]
+      derived by Semilla: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot::a::scale depot::b::scale --reason '…'` (R104.3-4)
+  cover: each of the 8 changed line(s) is in a fact
+  control flow: 1 body
+    depot::b::scale (src/lib.rs:4): same graph (the edit keeps the control flow); MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 8 changed line(s)
+=== positions
+◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `7` → `9` at `depot::b::scale/S0/init/args[0]` [semantics · code different]
+    lines: src/lib.rs:5, src/lib.rs:-3
+◆ f3 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::a::scale` is now `depot::b::scale` (a different crate can no longer use the old path) [move · no code]
+    no position
+◆ f1 move (Semilla; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f2; the compiled code of 1 of 1 body(ies) differs under the name map): moved `depot::a::scale` → `depot::b::scale` [move · code equal]
+    lines: src/lib.rs:1-3, src/lib.rs:-1, src/lib.rs:-7-8

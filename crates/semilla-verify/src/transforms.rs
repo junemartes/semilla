@@ -99,6 +99,13 @@ pub struct Plan {
     /// [R103.4-1] The pairs of types (design 103): the statements `#[relation]` of the
     /// conversion form and the pairs that Semilla derives alone.
     pub types: Vec<crate::typepair::Checked>,
+    /// [R104.6-1] The entries of the maps of code across functions (design 104).
+    #[serde(default)]
+    pub maps: Vec<crate::codemap::MapEntry>,
+    /// [R104.7-2] The nodes of a possible move across methods that Semilla is not sure of, with
+    /// the cause.
+    #[serde(default)]
+    pub possible: BTreeMap<usize, String>,
 }
 
 fn kind_of(inline: bool) -> EntryKind {
@@ -159,7 +166,7 @@ fn body<'b>(bodies: &'b [BodyComparison], name: &str) -> Option<&'b BodyComparis
 }
 
 /// True if a place is inside the range of a body.
-fn inside(place: &MirPlace, body: Option<&BodyComparison>) -> bool {
+pub(crate) fn inside(place: &MirPlace, body: Option<&BodyComparison>) -> bool {
     match body.and_then(|body| Some((body.span.as_ref()?.0.clone(), body.range?))) {
         Some((file, (start, end))) => place.0 == file && place.1 >= start && place.2 <= end,
         None => false,
@@ -266,14 +273,22 @@ fn differ_text(trees: [&Workspace; 2], found: &MirTransform) -> String {
     if parts.is_empty() { String::new() } else { format!("; the elements that differ: {}", parts.join(", ")) }
 }
 
-/// [R94.6-1] [R94.1-3] The template of the statement of a candidate.
+/// [R94.6-1] [R94.1-3] The template of the statement of a candidate. [R104.5-1] A side with a
+/// list `A,B` has the list form `[before::A, before::B]`.
 pub fn template(inline: bool, body: &str, callee: &str) -> String {
-    let short = |path: &str| path.rsplit("::").next().unwrap_or(path).to_string();
+    let short = |path: &str| path.split(',').next().unwrap_or(path).rsplit("::").next().unwrap_or(path).to_string();
     if inline {
-        format!("#[inlined(after::{body}, from = before::{callee})] fn {}_from_{}() {{}}", short(body), short(callee))
+        format!("#[inlined({}, from = {})] fn {}_from_{}() {{}}", list_text("after", body), list_text("before", callee), short(body), short(callee))
     } else {
-        format!("#[extract(before::{body}, into = after::{callee})] fn {}_into_{}() {{}}", short(body), short(callee))
+        format!("#[extract({}, into = {})] fn {}_into_{}() {{}}", list_text("before", body), list_text("after", callee), short(body), short(callee))
     }
+}
+
+/// [R104.5-1] The text of one side of a statement of a map of code: `before::A`, or the list
+/// `[before::A, before::B]` for the short form `A,B`.
+pub fn list_text(version: &str, paths: &str) -> String {
+    let list: Vec<String> = paths.split(',').filter(|path| !path.is_empty()).map(|path| format!("{version}::{path}")).collect();
+    if list.len() == 1 { list[0].clone() } else { format!("[{}]", list.join(", ")) }
 }
 
 /// [R94.1-1] [R94.1-2] [R94.2-1] Gives the nodes of one transformation that holds their kind.

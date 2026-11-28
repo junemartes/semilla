@@ -1,0 +1,132 @@
+note: a removed statement of one method is equal to an added statement of two other methods: two maps fit, so Semilla is not sure; the hunks stay with the statement of the map as the hint
+rule-: R104.7-1
+rule+: R104.7-2
+must_match: a possible move of code across methods: the map check finds this code equal
+must_match: to explain it: the map of code: `#\[extract\(
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub struct Shop {
+    pub n: u32,
+}
+
+impl Shop {
+    pub fn load(&mut self, x: u32) -> u32 {
+        self.n = x;
+        self.n = self.n.wrapping_mul(3).wrapping_add(1);
+        self.n
+    }
+
+    pub fn save(&mut self, x: u32) -> u32 {
+        self.n = x;
+        self.n
+    }
+
+    pub fn store(&mut self, x: u32) -> u32 {
+        self.n = x;
+        self.n
+    }
+}
+=== new src/lib.rs
+pub struct Shop {
+    pub n: u32,
+}
+
+impl Shop {
+    pub fn load(&mut self, x: u32) -> u32 {
+        self.n = x;
+        self.n
+    }
+
+    pub fn save(&mut self, x: u32) -> u32 {
+        self.n = x;
+        self.n = self.n.wrapping_mul(3).wrapping_add(1);
+        self.n
+    }
+
+    pub fn store(&mut self, x: u32) -> u32 {
+        self.n = x;
+        self.n = self.n.wrapping_mul(3).wrapping_add(1);
+        self.n
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
+    MIR changes with no claim: `depot::Shop::load` (src/lib.rs:6): the full compare: `#[same(depot::Shop::load)] fn load_same() {}`; a difference: `#[change(depot::Shop::load)] fn load_change(mut this_before: before::depot::Shop, mut this_after: after::depot::Shop, x: u32) -> bool { … }` or `#[different(depot::Shop::load)] fn load_different() -> bool { … }`
+    MIR changes with no claim: `depot::Shop::save` (src/lib.rs:11): the full compare: `#[same(depot::Shop::save)] fn save_same() {}`; a difference: `#[change(depot::Shop::save)] fn save_change(mut this_before: before::depot::Shop, mut this_after: after::depot::Shop, x: u32) -> bool { … }` or `#[different(depot::Shop::save)] fn save_different() -> bool { … }`
+    MIR changes with no claim: `depot::Shop::store` (src/lib.rs:17): the full compare: `#[same(depot::Shop::store)] fn store_same() {}`; a difference: `#[change(depot::Shop::store)] fn store_change(mut this_before: before::depot::Shop, mut this_after: after::depot::Shop, x: u32) -> bool { … }` or `#[different(depot::Shop::store)] fn store_different() -> bool { … }`
+  changed lines: 3; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 3 (1 hunk); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 18 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `depot::Shop::load`:
+  ◆ f1 delete (Semilla; R90.2-3, 4 removed MIR elements): deleted statement `self.n = self.n.wrapping_mul(3).wrapping_add(1)` at `depot::Shop::load/S1` [semantics · code different]
+      remaining: a possible move of code across methods: the map check finds this code equal in `depot::Shop::load` and `depot::Shop::store` (R104.7-2); Semilla is not sure
+      affected bodies: depot::Shop::load
+      graph: −2 calls, +1 arrow, −3 arrows
+      control flow: − call `num::<impl u32>::wrapping_mul` (src/lib.rs:-8): return → call `num::<impl u32>::wrapping_add`
+      control flow: − call `num::<impl u32>::wrapping_add` (src/lib.rs:-8): return → return
+      control flow: + arrow entry (src/lib.rs:6) → return (src/lib.rs:9)
+      control flow: … 1 more (semilla expand --step 0)
+      equivalence: MIR changes
+  item `depot::Shop::save`:
+  ◆ f2 add (Semilla; R90.2-3, 4 new MIR elements; 2 nodes): 2 site(s): added statement `self.n = self.n.wrapping_mul(3).wrapping_add(1)` [semantics · code different]
+      remaining: a possible move of code across methods: the map check finds this code equal in `depot::Shop::load` and `depot::Shop::save` (R104.7-2); Semilla is not sure
+      in: depot::Shop::save, depot::Shop::store
+      affected bodies: depot::Shop::save, depot::Shop::store
+      graph: +4 calls, +6 arrows, −2 arrows
+      control flow: + call `num::<impl u32>::wrapping_mul` (src/lib.rs:13): return → call `num::<impl u32>::wrapping_add`
+      control flow: + call `num::<impl u32>::wrapping_add` (src/lib.rs:13): return → return
+      control flow: + arrow entry (src/lib.rs:11) → call `num::<impl u32>::wrapping_mul` (src/lib.rs:13)
+      control flow: … 5 more (semilla expand --step 0)
+      equivalence: `depot::Shop::save`: MIR changes
+      equivalence: `depot::Shop::store`: MIR changes
+  cover: each of the 3 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -5,17 +5,18 @@ `depot::Shop::load`
+   impl Shop {
+       pub fn load(&mut self, x: u32) -> u32 {
+           self.n = x;
+  -        self.n = self.n.wrapping_mul(3).wrapping_add(1);
+           self.n
+       }
+   
+       pub fn save(&mut self, x: u32) -> u32 {
+           self.n = x;
+  +        self.n = self.n.wrapping_mul(3).wrapping_add(1);
+           self.n
+       }
+   
+       pub fn store(&mut self, x: u32) -> u32 {
+           self.n = x;
+  +        self.n = self.n.wrapping_mul(3).wrapping_add(1);
+           self.n
+       }
+   }
+    cause (f1, f2): a possible move of code across methods: the map check finds this code equal in `depot::Shop::load` and `depot::Shop::store` (R104.7-2); Semilla is not sure; a possible move of code across methods: the map check finds this code equal in `depot::Shop::load` and `depot::Shop::save` (R104.7-2); Semilla is not sure
+    to explain it: the map of code: `#[extract(before::depot::Shop::load, into = after::depot::Shop::store)] fn load_into_store() {}`
+    to explain it: the map of code: `#[extract(before::depot::Shop::load, into = after::depot::Shop::save)] fn load_into_save() {}`
+  control flow: 3 bodies
+    depot::Shop::load (src/lib.rs:6): graph changes: −2 calls, +1 arrow, −3 arrows; MIR changes
+    depot::Shop::save (src/lib.rs:11): graph changes: +2 calls, +3 arrows, −1 arrow; MIR changes
+    depot::Shop::store (src/lib.rs:17): graph changes: +2 calls, +3 arrows, −1 arrow; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+  note: `depot::Shop::load` → `depot::Shop::save`: a possible move of code across methods (R104.7-2): the map check finds equal code in the two bodies, and Semilla is not sure (another map fits, or a part of a region differs); the statement of the map explains it
+  note: `depot::Shop::load` → `depot::Shop::store`: a possible move of code across methods (R104.7-2): the map check finds equal code in the two bodies, and Semilla is not sure (another map fits, or a part of a region differs); the statement of the map explains it
+  note: the statement of the candidate: template: `#[extract(before::depot::Shop::load, into = after::depot::Shop::save)] fn load_into_save() {}`
+  note: the statement of the candidate: template: `#[extract(before::depot::Shop::load, into = after::depot::Shop::store)] fn load_into_store() {}`
+
+remaining diff: 1 hunk(s), 3 of 3 changed line(s) (`semilla remaining --step 0` prints it)
+=== positions
+◆ f1 delete (Semilla; R90.2-3, 4 removed MIR elements): deleted statement `self.n = self.n.wrapping_mul(3).wrapping_add(1)` at `depot::Shop::load/S1` [semantics · code different]
+    lines: src/lib.rs:-8
+◆ f2 add (Semilla; R90.2-3, 4 new MIR elements; 2 nodes): 2 site(s): added statement `self.n = self.n.wrapping_mul(3).wrapping_add(1)` [semantics · code different]
+    lines: src/lib.rs:13, src/lib.rs:19

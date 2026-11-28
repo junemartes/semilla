@@ -927,6 +927,50 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
         }
     }
 
+    // 4b. [R104.2-2] The lines of a pair of items (a true pair never makes the map worse): each
+    // changed line with no fact in the range of the moved item, or in a line of an owner module
+    // of the item that no other item has (a head or a brace of the old module or of the new
+    // module), is a line of the pair. Without the pair, the removal and the addition have them.
+    // A module has the fact of its source place (the lines of its file): only an item that is
+    // not a module.
+    let own = |index: usize, old_item: &Item| report.facts[index].at.as_ref().is_some_and(|at| at.item == old_item.path);
+    for (index, old_item, new_item) in moves.iter().filter(|(index, old_item, new_item)| old_item.kind != ItemKind::Mod && new_item.kind != ItemKind::Mod && own(*index, old_item)) {
+        for (side, item, tree) in [(OLD, *old_item, input.before), (NEW, *new_item, input.after)] {
+            let Some(sides) = changed.get(item.file.as_str()) else { continue };
+            // The modules of the old place and of the new place, in the tree of this side.
+            let mut owners: Vec<&Item> = Vec::new();
+            for path in [&old_item.path, &new_item.path] {
+                let mut current = crate::identity::owner(path);
+                while let Some(found) = tree.items.get(current).filter(|found| found.kind == ItemKind::Mod && found.file == item.file) {
+                    if !owners.iter().any(|known| known.path == found.path) {
+                        owners.push(found);
+                    }
+                    current = crate::identity::owner(current);
+                }
+            }
+            let others: Vec<&Item> = tree.items.values().filter(|other| other.file == item.file && other.path != item.path && !owners.iter().any(|owner| owner.path == other.path)).collect();
+            let text: Vec<&str> = tree.rust_files.get(&item.file).map(|text| text.lines().collect()).unwrap_or_default();
+            let blank = |line: usize| line >= 1 && text.get(line - 1).is_some_and(|text| text.trim().is_empty());
+            let mut taken: BTreeSet<usize> = BTreeSet::new();
+            for line in sides[side].iter().copied() {
+                if claims.contains_key(&(item.file.clone(), side, line)) {
+                    continue;
+                }
+                let in_item = item.line_start <= line && line <= item.line_end;
+                let module_line = owners.iter().any(|owner| owner.line_start <= line && line <= owner.line_end) && !others.iter().any(|other| other.line_start <= line && line <= other.line_end && !(other.line_start <= item.line_start && item.line_end <= other.line_end));
+                if in_item || module_line {
+                    taken.insert(line);
+                }
+            }
+            // A blank changed line next to a line of the pair is a line of the pair.
+            let blanks: Vec<usize> = sides[side].iter().copied().filter(|line| blank(*line) && !claims.contains_key(&(item.file.clone(), side, *line)) && (taken.contains(&(line + 1)) || taken.contains(&line.saturating_sub(1)))).collect();
+            for line in taken.into_iter().chain(blanks) {
+                lines_of[*index].entry(item.file.clone()).or_default()[side].insert(line);
+                claim(&mut claims, &item.file, side, line, *index);
+            }
+        }
+    }
+
     // 5. A fact of a file that Semilla does not parse has each changed line of the file.
     for (index, fact) in report.facts.iter().enumerate() {
         let Some(file) = fact.file.as_ref().filter(|_| lines_of[index].is_empty()) else { continue };

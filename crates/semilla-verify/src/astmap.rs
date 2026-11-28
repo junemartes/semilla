@@ -215,6 +215,8 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
     // [R94.1-1] The transformations of the step (design 94): the kinds of their nodes, and
     // the note and the templates of each tie (R94.1-3), for the gate of R87.1-1.
     outcome.transforms = crate::transforms::plan(input, outcome);
+    // [R104.4-1] [R104.7-1] The maps of code across functions (design 104).
+    semilla_core::timing::phase(crate::codemap::PHASE, || crate::codemap::plan(input, bodies, outcome));
     // [R97.2-2] The sites of the closure forms of `#[rewrite]`, then [R97.7-1] the groups of
     // the repeated edits (design 97): the kinds of their nodes, before the projection.
     semilla_core::timing::phase(crate::rewrites::PHASE, || {

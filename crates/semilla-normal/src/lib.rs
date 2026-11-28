@@ -842,6 +842,8 @@ pub fn compare_with(
     let params = param_names(before, after, &rename_pairs, before_marks);
     let (before, before_marks) = params.as_ref().map_or((before, before_marks), |(levels, marks)| (levels, marks));
     let generic = generic_renames(before, after, &rename_pairs, renames);
+    // [R104.2-1] An exact pair replaces the plain pair with the same key.
+    rename_pairs.retain(|(key, _)| !generic.iter().any(|(other, _)| other == key));
     rename_pairs.extend(generic);
     // The records of the driver in wrapper mode name their target. Old records (and the command
     // mode) do not, and then all records of a name form one set.
@@ -1274,6 +1276,16 @@ fn generic_renames(before: &Levels, after: &Levels, usable: &[(String, String)],
     let mut out = Vec::new();
     for (from, to) in candidates {
         let (old, plain) = fits(&old_names, from);
+        // [R104.2-1] A plain old name (a function with no generic list in its path) whose one new
+        // body has a generic list (a free function that becomes a method of a generic type): the
+        // exact pair of the two body names, in place of the plain pair.
+        if plain && old.iter().all(|start| start == from) {
+            let (new, new_plain) = fits(&new_names, to);
+            if let (false, Some(new_start)) = (new_plain, new.first().filter(|_| new.len() == 1)) {
+                out.push((from.clone(), new_start.clone()));
+            }
+            continue;
+        }
         if old.len() != 1 || plain {
             continue;
         }
@@ -1291,7 +1303,20 @@ fn generic_renames(before: &Levels, after: &Levels, usable: &[(String, String)],
                 continue;
             }
         }
-        out.push((format!("{}{from}", paths::GENERIC_KEY), to.clone()));
+        let key = format!("{}{from}", paths::GENERIC_KEY);
+        // [R104.2-1] The owner of the pair can get a new list of generic parameters (a lifetime
+        // goes: `RefMut::<'_, K, V>::f` → `Core::<K, V>::f`). The generic key gives each list to
+        // the segment at the same distance from the end, and that name has no body in the new
+        // tree. Then the one body name of each tree that fits the path makes an exact pair: the
+        // compare reads the two bodies (and finds each difference), in place of a body on one
+        // side only.
+        if let (Some(old_start), Some(new_start)) = (old.first(), new.first())
+            && new.len() == 1
+            && paths::rename(old_start, &[(key.clone(), to.clone())]) != *new_start
+        {
+            out.push((old_start.clone(), new_start.clone()));
+        }
+        out.push((key, to.clone()));
     }
     out
 }
@@ -2126,3 +2151,163 @@ pub fn target_stem(target: &str) -> &str {
 
 #[cfg(test)]
 mod tests;
+
+/// [R104.4-1] The two sets of a statement of a map of code across functions (design 104): the
+/// paths of the old bodies and of the new bodies (item paths of the source), and the members
+/// that are roots in any case (a public item: a different crate can call it).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MapSet {
+    pub old: Vec<String>,
+    pub new: Vec<String>,
+    pub roots: [Vec<String>; 2],
+}
+
+/// [R104.4-1] The result of the map check of a set.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CodeMap {
+    /// The check of each root body pair.
+    pub roots: Vec<transform::MapRoot>,
+    /// The members of each side that only the members call (they go in at their calls).
+    pub inner: [Vec<String>; 2],
+    /// The roots of one side only (no partner on the other side): their code is no part of an
+    /// alignment.
+    pub alone: [Vec<String>; 2],
+    /// The paths of the set with no body on their side.
+    pub missing: Vec<String>,
+    /// [R104.7-1] The code that moves from one root to another root of the set: the old root,
+    /// the new root, the old places, and the new places (equal under one map of the locals).
+    pub crossed: Vec<(String, String, Vec<elements::Place>, Vec<elements::Place>)>,
+}
+
+/// The body names of a side that fit an item path: the name, or a name with generic lists.
+fn body_names_of(side: &Side, path: &str) -> Vec<String> {
+    side.names
+        .iter()
+        .filter(|(name, original)| name.as_str() == path || original.as_str() == path || paths::generic_prefix(original, path) == Some(original.as_str()) || paths::generic_prefix(name, path) == Some(name.as_str()))
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
+/// [R104.4-1] [R104.4-3] The map check of a set of old bodies and a set of new bodies (design
+/// 104): on each side, each member that only members of the set call (an inner member) goes in
+/// at each of its calls in the other members; each other member is a root. A root of the two
+/// sides gets one check (`transform::map_root`). The renames of the step apply to the old side,
+/// as in the compare.
+pub fn code_map(before: &Levels, after: &Levels, renames: &BTreeMap<String, String>, set: &MapSet) -> CodeMap {
+    code_maps(before, after, renames, std::slice::from_ref(set)).pop().unwrap_or_default()
+}
+
+/// [`code_map`] for each set: the two sides and the index of the calls are made one time.
+pub fn code_maps(before: &Levels, after: &Levels, renames: &BTreeMap<String, String>, sets: &[MapSet]) -> Vec<CodeMap> {
+    let mut rename_pairs = usable_renames(before, renames);
+    let generic = generic_renames(before, after, &rename_pairs, renames);
+    rename_pairs.retain(|(key, _)| !generic.iter().any(|(other, _)| other == key));
+    rename_pairs.extend(generic);
+    let use_targets = [before, after].iter().all(|levels| levels.values().flatten().all(|record| !record.target.is_empty()));
+    let marks = Marks::default();
+    let sides = [Side::new(before, &rename_pairs, use_targets, &marks), Side::new(after, &[], use_targets, &marks)];
+    let indexes = [std::cell::OnceCell::new(), std::cell::OnceCell::new()];
+    let mut calls_of: [BTreeMap<String, BTreeSet<String>>; 2] = Default::default();
+    let mut done: [BTreeSet<String>; 2] = Default::default();
+    sets.iter().map(|set| one_code_map(&sides, &indexes, renames, set, &mut calls_of, &mut done)).collect()
+}
+
+/// [`code_map`] of one set on the two sides; `calls_of` keeps the callers of each member that an
+/// earlier set of the same call found (`done`: the members with their callers).
+fn one_code_map(sides: &[Side; 2], indexes: &[std::cell::OnceCell<BTreeMap<String, Vec<String>>>; 2], renames: &BTreeMap<String, String>, set: &MapSet, calls_of: &mut [BTreeMap<String, BTreeSet<String>>; 2], done: &mut [BTreeSet<String>; 2]) -> CodeMap {
+    let mut out = CodeMap::default();
+    // The members of each side: the body names of each path, and the roots of a public item.
+    let mut members: [BTreeSet<String>; 2] = Default::default();
+    let mut forced: [BTreeSet<String>; 2] = Default::default();
+    for (side, paths) in [(0, &set.old), (1, &set.new)] {
+        for path in paths {
+            // The old side has the names after the rename map.
+            let renamed = renames.get(path).unwrap_or(path);
+            let mut found = body_names_of(&sides[side], if side == 0 { renamed } else { path });
+            if found.is_empty() && side == 0 {
+                found = body_names_of(&sides[side], path);
+            }
+            if found.is_empty() {
+                out.missing.push(path.clone());
+            }
+            let public = set.roots[side].contains(path);
+            for name in found {
+                if public {
+                    forced[side].insert(name.clone());
+                }
+                members[side].insert(name);
+            }
+        }
+    }
+    // The calls of each body of a side to a member: the caller names of each member (one scan
+    // of the bodies for the members that no earlier set of the call has).
+    for side in 0..2 {
+        let open: BTreeSet<&String> = members[side].iter().filter(|member| !done[side].contains(*member)).collect();
+        if open.is_empty() {
+            continue;
+        }
+        let lasts: BTreeSet<&str> = open.iter().map(|name| name.rsplit("::").next().unwrap_or(name)).collect();
+        for name in sides[side].names.keys() {
+            let Some((text, _)) = one_text(&sides[side], name) else { continue };
+            if !lasts.iter().any(|last| text.contains(last)) {
+                continue;
+            }
+            for path in called_paths(text) {
+                if let Some(target) = resolve_target(&sides[side], &indexes[side], path)
+                    && open.contains(&target.name)
+                    && target.name != *name
+                {
+                    calls_of[side].entry(target.name.clone()).or_default().insert(name.clone());
+                }
+            }
+        }
+        done[side].extend(open.into_iter().cloned());
+    }
+    let callers = &*calls_of;
+    let mut inner: [BTreeSet<String>; 2] = Default::default();
+    for side in 0..2 {
+        for member in &members[side] {
+            let list = callers[side].get(member);
+            let only_members = list.is_some_and(|list| !list.is_empty() && list.iter().all(|caller| members[side].contains(caller)));
+            if only_members && !forced[side].contains(member) {
+                inner[side].insert(member.clone());
+            }
+        }
+        out.inner[side] = inner[side].iter().cloned().collect();
+    }
+    let roots: [BTreeSet<&String>; 2] = [0, 1].map(|side| members[side].iter().filter(|member| !inner[side].contains(*member)).collect());
+    for side in 0..2 {
+        out.alone[side] = roots[side].iter().filter(|name| !roots[1 - side].contains(**name)).map(|name| (*name).clone()).collect();
+    }
+    for name in roots[0].intersection(&roots[1]) {
+        let (Some(old), Some(new)) = (one_text(&sides[0], name), one_text(&sides[1], name)) else {
+            out.roots.push(transform::MapRoot { name: (*name).clone(), refused: Some(format!("`{name}` has more than one text or no element data")), ..Default::default() });
+            continue;
+        };
+        let (sides, indexes, inner) = (&sides, &indexes, &inner);
+        let lookup = |side: usize| {
+            move |path: &str| -> Option<(transform::MapBody<'_>, transform::Target)> {
+                let target = resolve_target(&sides[side], &indexes[side], path)?;
+                if !inner[side].contains(&target.name) {
+                    return None;
+                }
+                let (key, _) = sides[side].names.get_key_value(&target.name)?;
+                let (text, record) = one_text(&sides[side], key)?;
+                Some((transform::MapBody { name: key.as_str(), text, record }, target))
+            }
+        };
+        let (old_lookup, new_lookup) = (lookup(0), lookup(1));
+        let result = transform::map_root(transform::MapBody { name, text: old.0, record: old.1 }, transform::MapBody { name, text: new.0, record: new.1 }, [&old_lookup, &new_lookup]);
+        out.roots.push(result);
+    }
+    // [R104.7-1] Code that moves between two roots of the set: a removed region of one root and
+    // an added region of another root, equal under one map of the locals.
+    for from in out.roots.iter().filter(|root| root.refused.is_none()) {
+        for to in out.roots.iter().filter(|root| root.refused.is_none() && root.name != from.name) {
+            if let Some((old, new)) = transform::cross_match(&from.forms[0], from.args[0], &to.forms[1], to.args[1]) {
+                out.crossed.push((from.name.clone(), to.name.clone(), old, new));
+            }
+        }
+    }
+    out
+}

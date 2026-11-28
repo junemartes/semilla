@@ -1572,6 +1572,33 @@ fn combine(old: BodyStatus, new: BodyStatus) -> BodyStatus {
     }
 }
 
+/// [R104.4-1] The map check of a set, in the form of the verifier.
+fn map_answer(map: semilla_normal::CodeMap) -> semilla_verify::MapAnswer {
+    let at = |place: semilla_normal::elements::Place| (place.file, place.start, place.end);
+    let place = |place: Option<semilla_normal::elements::Place>| place.map(at);
+    let element = |element: semilla_normal::elements::Element| semilla_verify::MirElement { tokens: place(element.tokens), call: place(element.call), targets: element.targets, exit: element.exit, glue: element.glue, jump: element.jump, ..Default::default() };
+    let roots = map
+        .roots
+        .into_iter()
+        .map(|root| {
+            let [old_calls, new_calls] = root.calls;
+            let [old_places, new_places] = root.places;
+            let [old_left, new_left] = root.left;
+            semilla_verify::MapRootAnswer {
+                name: root.name,
+                calls: [old_calls.into_iter().map(|(name, at)| (name, place(at))).collect(), new_calls.into_iter().map(|(name, at)| (name, place(at))).collect()],
+                places: [old_places.into_iter().map(at).collect(), new_places.into_iter().map(at).collect()],
+                left: [old_left.into_iter().map(element).collect(), new_left.into_iter().map(element).collect()],
+                moved: root.moved,
+                equal: root.equal,
+                refused: root.refused,
+            }
+        })
+        .collect();
+    let crossed = map.crossed.into_iter().map(|(from, to, old, new)| (from, to, old.into_iter().map(at).collect(), new.into_iter().map(at).collect())).collect();
+    semilla_verify::MapAnswer { roots, inner: map.inner, alone: map.alone, missing: map.missing, crossed }
+}
+
 /// The MIR elements that differ, in the form of the verifier.
 fn mir_diff(diff: semilla_normal::elements::ElementDiff) -> semilla_verify::MirDiff {
     let place = |place: Option<semilla_normal::elements::Place>| place.map(|place| (place.file, place.start, place.end));
@@ -2247,6 +2274,31 @@ impl NormalOracle {
 impl BodyOracle for NormalOracle {
     fn phase_store(&self, step: &Step) -> Option<std::sync::Arc<dyn semilla_verify::PhaseStore>> {
         crate::recstore::PhaseDb::of(&self.repo.cache_dir(), &step.tree_before, &step.tree_after)
+    }
+
+    fn code_maps(&self, step: &Step, renames: &BTreeMap<String, String>, queries: &[semilla_verify::MapQuery]) -> Option<Vec<semilla_verify::MapAnswer>> {
+        // [R104.4-1] The map check reads the records of each checked configuration; a root holds
+        // only when each configuration gives the same result (else "not checked").
+        let checked = self.checked(step).ok()?;
+        let mut all: Option<Vec<semilla_verify::MapAnswer>> = None;
+        for config in &checked {
+            let sides = self.sides(step, config).ok()?;
+            let sets: Vec<semilla_normal::MapSet> = queries.iter().map(|query| semilla_normal::MapSet { old: query.old.clone(), new: query.new.clone(), roots: query.roots.clone() }).collect();
+            let answers: Vec<semilla_verify::MapAnswer> = semilla_normal::code_maps(&sides.before, &sides.after, renames, &sets).into_iter().map(map_answer).collect();
+            match all.as_mut() {
+                None => all = Some(answers),
+                Some(known) => {
+                    for (known, other) in known.iter_mut().zip(answers) {
+                        if *known != other {
+                            for root in &mut known.roots {
+                                root.refused.get_or_insert_with(|| "the checked configurations give two results of the map check".to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        all
     }
 
     fn check_templates(&self, step: &Step, asks: &[semilla_verify::template::Ask]) -> Option<Vec<semilla_verify::template::Verdict>> {

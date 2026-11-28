@@ -1,0 +1,53 @@
+note: a move that keeps the `cfg` conditions on its path has no gate line; the pair has equal code
+rule+: R104.2-2
+rule-: R104.2-1
+rule-: R104.1-2
+rule+: R104.1-3
+refactor: yes
+must_match: ◆ f[0-9]+ move \(Semilla; R90.2-5, the pair check holds; equal code \(R104.1-3\): the compiled code of 1 body\(ies\) is equal under the name map
+must_not_match: a new gate
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub mod a {
+    pub fn far(x: u32) -> u32 {
+        x + 7
+    }
+}
+
+pub mod b {}
+=== new src/lib.rs
+pub mod a {}
+
+pub mod b {
+    pub fn far(x: u32) -> u32 {
+        x + 7
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed lines: 6; derived by Semilla: 6 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 0 in 2 entries, 0 real edits, 0 not mapped
+  compiled code that changes with no edit:
+  item `depot::b::far`:
+  ◆ f2 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::a::far` is now `depot::b::far` (a different crate can no longer use the old path) [move · no code]
+      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+  transformations:
+  item `depot::a::far`:
+  ◆ f1 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `depot::a::far` → `depot::b::far` [move · code equal]
+      derived by Semilla: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot::a::far depot::b::far --reason '…'` (R104.3-4)
+  cover: each of the 6 changed line(s) is in a fact
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 6 changed line(s)
+=== positions
+◆ f2 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::a::far` is now `depot::b::far` (a different crate can no longer use the old path) [move · no code]
+    no position
+◆ f1 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `depot::a::far` → `depot::b::far` [move · code equal]
+    lines: src/lib.rs:1-3, src/lib.rs:-1, src/lib.rs:-6-7

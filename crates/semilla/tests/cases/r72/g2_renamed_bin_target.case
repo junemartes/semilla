@@ -54,8 +54,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + check `alignment: [$($x),+]` (src/main.rs:2): ok → check `null pointer: [$($x),+]`, fail → panic `vec![1, 2, 3]`
   transformations:
   item `shop (bin "tool")::main`:
-  ◆ f1 move (Semilla; R90.2-5, the pair check holds): moved `shop (bin "tool")::main` → `shop (bin "toolbox")::main` [move · code equal]
-      derived by Semilla: a move whose check holds, with each use
+  ◆ f1 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `shop (bin "tool")::main` → `shop (bin "toolbox")::main` [move · code equal]
+      derived by Semilla: a move whose check holds, with each use; to refuse it: `semilla pair refuse shop (bin "tool")::main shop (bin "toolbox")::main --reason '…'` (R104.3-4)
   cover: each of the 2 changed line(s) is in a fact
   control flow: 3 bodies
     tool::{test-harness-main} (no place): no graph data: a record of the driver has no graph; no edit in the body
@@ -67,5 +67,5 @@ run again: semilla step 'the change' --reason 'Cargo.toml:bin=<why>'
 the step is not accepted; the positions are from: semilla step 'the change' --reason 'Cargo.toml:bin=the reason of the test'
 ◆ f2 replace (Semilla; R90.3-2, a file edit (no tree)): Cargo.toml: bin [{ name = "tool", path = "src/main.rs" }] → [{ name = "toolbox", path = "src/main.rs" }] [manifest · no code]
     lines: Cargo.toml:7, Cargo.toml:-7
-◆ f1 move (Semilla; R90.2-5, the pair check holds): moved `shop (bin "tool")::main` → `shop (bin "toolbox")::main` [move · code equal]
+◆ f1 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `shop (bin "tool")::main` → `shop (bin "toolbox")::main` [move · code equal]
     no position
