@@ -482,6 +482,14 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome) {
                 },
             }
         };
+        // [R106.2-3] A false statement that names the item: the entry is a part of the rest.
+        if matches!(state.state, State::Derived | State::Follows)
+            && let Some(item) = item_of(fact)
+        {
+            // A false statement has no places: its text names the items (`extract A B,C`).
+            let names = |agent: &semilla_core::report::AgentFact| agent.places.iter().any(|place| place == item || place.starts_with(&format!("{item}/"))) || agent.scope_items.iter().any(|path| path == item) || agent.text.split([' ', ',', '`']).any(|word| word == item);
+            state.false_statement = outcome.report.agent_facts.iter().find(|agent| !agent.holds && agent.kind != "change" && names(agent)).map(|agent| agent.id.clone()).unwrap_or_default();
+        }
         if state.state == State::Remaining {
             state.nearest = nearest(fact, &outcome.report);
             if state.hints.is_empty() {

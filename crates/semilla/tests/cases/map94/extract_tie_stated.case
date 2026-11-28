@@ -41,6 +41,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `depot::part` (src/lib.rs:5): an added body: `#[new(depot::part)] fn part_new(a: u32, b: u32) -> bool { let new = after::depot::part(a, b); true }`
     MIR changes with no claim: `depot::piece` (src/lib.rs:9): an added body: `#[new(depot::piece)] fn piece_new(a: u32, b: u32) -> bool { let new = after::depot::piece(a, b); true }`
     MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
+  after the intent file: 1 of 8 changed line(s) (the statements explain 7); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
   changed lines: 8; derived by Semilla: 1 (1 entry); stated: 7 (form: 7, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 4 in 4 entries, 3 real edits, 0 not mapped; control-flow changes: 38 in entries (25 implicit, 3 explained by the check of a transformation), 0 in the section of R92.4-1
   real edits:
   item `depot::piece`:

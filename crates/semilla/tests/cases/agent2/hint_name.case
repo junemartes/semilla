@@ -122,6 +122,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `depot::a` (src/lib.rs:30): the full compare: `#[same(depot::a)] fn a_same() {}`; a difference: `#[change(depot::a)] fn a_change(c_before: &before::depot::Cart, c_after: &after::depot::Cart) -> bool { … }` or `#[different(depot::a)] fn a_different() -> bool { … }`
     MIR changes with no claim: `depot::b` (src/lib.rs:31): the full compare: `#[same(depot::b)] fn b_same() {}`; a difference: `#[change(depot::b)] fn b_change(c_before: &before::depot::Cart, c_after: &after::depot::Cart) -> bool { … }` or `#[different(depot::b)] fn b_different() -> bool { … }`
+  after the intent file: 4 of 4 changed line(s) (the statements explain 0); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
   changed lines: 4; derived by Semilla: 4 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 2 in entries (0 implicit, 2 explained by the check of a transformation), 0 in the section of R92.4-1
   transformations:
   item `depot::a`:

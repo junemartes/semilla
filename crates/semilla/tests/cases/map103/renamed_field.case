@@ -3,7 +3,7 @@ rule+: R103.3-1
 option: --intent
 option: .semilla/intent/step.rs
 must_match: ✓ a1 same: relation `fn pos` .*holds: `shop::Pos` → `shop::Pos`, 2 field line
-must_match: renamed `shop::Pos.line` → `shop::Pos.row`
+must_not_match: renamed `shop::Pos.line` → `shop::Pos.row`
 === both Cargo.toml
 [package]
 name = "shop"

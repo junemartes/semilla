@@ -1506,6 +1506,50 @@ fn statements(input: &StepInput) -> Vec<(String, String)> {
     out
 }
 
+/// [R106.2-2] The two type paths of each statement `#[relation]` of the conversion form, from
+/// the syntax of the intent file (design 106, pass A reads the intent file from its syntax): the
+/// path of the parameter type and the path of the result type, with no facade and no generic
+/// arguments. A tuple or a reference has no path: it gives an empty text on its side.
+pub(crate) fn stated_type_paths(input: &StepInput) -> Vec<(String, String)> {
+    let path_of = |text: &str| -> String {
+        let text = crate::rewrites::strip_facade(text.trim());
+        type_path(&text).map(|(path, _)| path).unwrap_or_default()
+    };
+    let mut out = Vec::new();
+    for file in &input.step.agent.intent {
+        let (heads, _) = semilla_intent::heads::check(&file.path, &file.text);
+        for head in heads.iter().filter(|head| head.conversion) {
+            let old = head.signature.first().map(|(_, ty)| path_of(ty)).unwrap_or_default();
+            // The result type: the text after `->` of the function, up to its body or a `where`.
+            let start = file.text.lines().take(head.line.saturating_sub(1)).map(|line| line.len() + 1).sum::<usize>().min(file.text.len());
+            let rest = &file.text[start..];
+            let new = rest
+                .find(&format!("fn {}", head.function))
+                .and_then(|at| rest[at..].find("->").map(|arrow| at + arrow + 2))
+                .map(|from| {
+                    let tail = &rest[from..];
+                    let end = [tail.find('{'), tail.find(" where")].into_iter().flatten().min().unwrap_or(tail.len());
+                    path_of(&tail[..end])
+                })
+                .unwrap_or_default();
+            if !old.is_empty() || !new.is_empty() {
+                out.push((old, new));
+            }
+        }
+    }
+    out
+}
+
+/// [R106.2-2] True if an item is a member of a type (a field, a variant, a field of a variant).
+pub(crate) fn member_of_type(path: &str, ty: &str) -> bool {
+    path != ty && (part_of_type(path, ty) || owner_variant(path).is_some_and(|variant| part_of_type(variant, ty)))
+}
+
+/// The variant of a field of a variant (`k::Kind::Small.0`: `k::Kind::Small`).
+fn owner_variant(path: &str) -> Option<&str> {
+    path.rsplit_once('.').map(|(variant, _)| variant)
+}
+
 /// The body pairs of a step with element data: each distinct table of the body pair (two
 /// targets or two configurations with different texts give two tables, R98.1-2).
 fn tables(outcome: &StepOutcome) -> Vec<(String, Vec<std::sync::Arc<MirTable>>)> {
@@ -1550,7 +1594,10 @@ fn check_pair(input: &StepInput, outcome: &StepOutcome, map: &TypeMap, result: &
     }
     let nodes: Vec<usize> = (0..outcome.edits.len()).filter(|index| crate::astmap::is_node(&outcome.edits[*index])).collect();
     for edit in nodes {
-        if taken.contains(&edit) || outcome.transforms.nodes.contains_key(&edit) {
+        // [R106.1-1] A statement can take a node of a part that Semilla derives; a pair that
+        // Semilla derives takes no node that another part has.
+        let held = if result.derived { outcome.transforms.nodes.contains_key(&edit) } else { outcome.transforms.stated.contains(&edit) };
+        if taken.contains(&edit) || held {
             continue;
         }
         let anchors = [outcome.edits[edit].before.as_ref(), outcome.edits[edit].after.as_ref()];
@@ -1679,8 +1726,21 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, conversions: &B
         taken.extend(result.edits.iter().copied());
         checked.push(result);
     }
-    // [R103.5-1] [R103.5-2] The pairs that Semilla derives alone.
-    let stated: BTreeSet<String> = checked.iter().map(|pair| pair.new.clone()).collect();
+    // [R106.1-1] The statements of phase 1 take their nodes now; the pairs that Semilla derives
+    // alone come in phase 3 (`plan_derived`), after each other statement (design 106).
+    kinds(outcome, &checked, 0);
+    outcome.transforms.types = checked;
+}
+
+/// [R106.1-1] [R103.5-1] [R103.5-2] The pairs of types that Semilla derives alone: phase 3 of a
+/// step (design 106). A type that a statement states, and a node that a statement or another
+/// part took, is no part of such a pair.
+pub(crate) fn plan_derived(input: &StepInput, outcome: &mut StepOutcome) {
+    let mut checked: Vec<Checked> = Vec::new();
+    let mut taken: BTreeSet<usize> = outcome.transforms.types.iter().flat_map(|result| result.edits.iter().copied()).collect();
+    // [R106.2-2] A pair of types that a statement states, also by its old type, gets no field
+    // map from Semilla.
+    let stated: BTreeSet<String> = outcome.transforms.types.iter().filter(|pair| pair.error.is_none()).flat_map(|pair| [pair.new.clone(), pair.old.clone()]).collect();
     for (map, mut result) in derive(input, outcome, &stated) {
         check_pair(input, outcome, &map, &mut result, &taken);
         if result.follows.is_empty() && result.equal.is_empty() {
@@ -1689,8 +1749,22 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, conversions: &B
         taken.extend(result.edits.iter().copied());
         checked.push(result);
     }
-    // The kinds of the nodes of each entry.
-    for (number, result) in checked.iter().enumerate() {
+    let offset = outcome.transforms.types.len();
+    kinds(outcome, &checked, offset);
+    for result in &checked {
+        if let Some(cause) = &result.error
+            && result.derived
+        {
+            outcome.report.notes.push(cause.clone());
+        }
+    }
+    outcome.transforms.types.extend(checked);
+}
+
+/// [R103.4-1] The kinds of the nodes of each entry of a pair of types; `offset` is the number of
+/// the first pair of the list.
+fn kinds(outcome: &mut StepOutcome, checked: &[Checked], offset: usize) {
+    for (number, result) in checked.iter().enumerate().map(|(at, result)| (at + offset, result)) {
         if result.error.is_some() || result.edits.is_empty() {
             continue;
         }
@@ -1708,7 +1782,12 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, conversions: &B
             result.more.len()
         );
         for edit in &result.edits {
-            outcome.transforms.nodes.insert(*edit, NodeKind { kind: EntryKind::TypeChange, syntax_only: false, rule: RULE_ENTRY, check: check.clone(), order: None });
+            let kind = NodeKind { kind: EntryKind::TypeChange, syntax_only: false, rule: RULE_ENTRY, check: check.clone(), order: None };
+            if result.derived {
+                outcome.transforms.nodes.insert(*edit, kind);
+            } else {
+                outcome.transforms.take(*edit, kind);
+            }
         }
         // The facts of the syntax diff whose each node is a node of the pair join into one fact
         // (a join takes a whole fact); a fact with other nodes gives its nodes of the pair in the
@@ -1729,14 +1808,6 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, conversions: &B
             }
         }
     }
-    for result in &checked {
-        if let Some(cause) = &result.error
-            && result.derived
-        {
-            outcome.report.notes.push(cause.clone());
-        }
-    }
-    outcome.transforms.types = checked;
 }
 
 /// The count of each kind of line: `2 maps, 1 new`.
@@ -1931,7 +2002,7 @@ fn derive(input: &StepInput, outcome: &mut StepOutcome, stated: &BTreeSet<String
     let mut candidates: Vec<(String, String, Vec<(String, String)>, Vec<(String, String)>, Vec<String>)> = Vec::new();
     for (old, new) in signature_pairs(outcome) {
         let Some((new_path, new_args)) = type_path(&new) else { continue };
-        if stated.iter().any(|known| type_path(known).is_some_and(|(path, _)| path == new_path)) || !seen.insert(new_path.clone()) {
+        if stated.contains(&old) || stated.iter().any(|known| type_path(known).is_some_and(|(path, _)| path == new_path)) || !seen.insert(new_path.clone()) {
             continue;
         }
         let Some((fields, generics)) = struct_fields(trees[1], &new_path) else { continue };

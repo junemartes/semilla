@@ -134,7 +134,7 @@ impl Case {
                 let (key, value) = line.split_once(": ").ok_or(format!("the line `{line}` has no key"))?;
                 match key {
                     "note" => {}
-                    // A marker of the rule index (design 57.6). The test of `rules.rs` reads it.
+                    // A marker of the rule index (design 57.6): no test reads it now; the line stays.
                     "rule+" | "rule-" => {
                         if value.split_whitespace().next().is_none() || !value.split_whitespace().all(|name| name.starts_with('R') && name.contains('-')) {
                             return Err(format!("the marker `{line}` names no identity of a rule"));

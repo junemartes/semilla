@@ -118,6 +118,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `depot::limit` (src/lib.rs:25): a removed body: `#[removed(depot::limit)] fn limit_removed() -> bool { let old = before::depot::limit(); true }`
     MIR changes with no claim: `depot::uses_limit` (src/lib.rs:26): the full compare: `#[same(depot::uses_limit)] fn uses_limit_same() {}`; a difference: `#[change(depot::uses_limit)] fn uses_limit_change() -> bool { … }` or `#[different(depot::uses_limit)] fn uses_limit_different() -> bool { … }`
+  after the intent file: 4 of 4 changed line(s) (the statements explain 0); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
   changed lines: 4; derived by Semilla: 2 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 4 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 13 in entries (4 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::limit`:

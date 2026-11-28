@@ -57,6 +57,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::next` (src/lib.rs:1): the full compare: `#[same(shop::next)] fn next_same() {}`; a difference: `#[change(shop::next)] fn next_change(o: Option<(u32, u32)>) -> bool { … }` or `#[different(shop::next)] fn next_different() -> bool { … }`
+  after the intent file: 0 of 6 changed line(s) (the statements explain 6); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
   changed lines: 6; derived by Semilla: 0 (0 entries); stated: 6 (form: 6, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 8 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[rewrite] fn some_or_unreachable at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 6 changed line(s): src/lib.rs:2, src/lib.rs:3, src/lib.rs:4, src/lib.rs:-2, src/lib.rs:-3, src/lib.rs:-4

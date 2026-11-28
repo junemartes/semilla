@@ -53,6 +53,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 0 MIR changes with no claim, 1 with a claim that is checked later
       with a claim that is checked later: `depot::Counter::bump` (src/lib.rs:10): claim i2 (`#[new]`): the check of `#[new]` comes in batch 13d
+  after the intent file: 11 of 11 changed line(s) (the statements explain 0); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
   changed lines: 11; derived by Semilla: 11 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 4 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
   i1 `#[new(depot::Counter)] fn counter()` (claimed): stated, not checked; note: it explains no line (each changed line of its anchors has another explanation)
   what each statement proves:

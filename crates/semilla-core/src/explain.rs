@@ -71,11 +71,24 @@ pub struct EntryState {
     /// "stated, not checked".
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub sentence: String,
+    /// [R106.2-3] The statement that names the item of the entry and is false: it covers no
+    /// place, so the entry is a part of the rest that Semilla works on (design 106).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub false_statement: String,
 }
 
 impl EntryState {
     /// The line below an entry: the state, the source, and what Semilla found.
     pub fn line(&self) -> String {
+        let line = self.state_line();
+        match self.state {
+            // [R106.2-3] A false statement covers no place: the entry is what Semilla gives alone.
+            State::Derived | State::Follows if !self.false_statement.is_empty() => format!("{line}; the statement {} that names it is false: its places are a part of the rest (R106.2-3)", self.false_statement),
+            _ => line,
+        }
+    }
+
+    fn state_line(&self) -> String {
         match self.state {
             State::Remaining if !self.sentence.is_empty() => format!("stated by {}, not checked (a sentence on a scope); Semilla alone: {}", self.sentence, self.why),
             State::Remaining => format!("remaining: {}", self.why),
@@ -295,6 +308,27 @@ pub fn coverage_line(step: &StepReport, explained: &Explained) -> String {
         plural(statements.len(), "statement"),
         plural(step.remaining.len(), "hunk"),
     )
+}
+
+/// [R106.1-2] The count of the changed lines that no statement explains: the rest after phase 1
+/// of a step (design 106). Semilla works on these lines only.
+pub fn after_intent(explained: &Explained) -> usize {
+    explained.lines.len() - explained.count(Group::Form) - explained.count(Group::Sentence)
+}
+
+/// [R106.1-2] The line of the phases of a step with statements: `after the intent file: R of T
+/// changed line(s)`, between the statements and what Semilla gives for the rest. A step with no
+/// statement has no line: phase 1 is empty, and the rest is the full diff.
+pub fn after_intent_line(step: &StepReport, explained: &Explained) -> Option<String> {
+    if step.agent_facts.is_empty() && step.intent_claims.is_empty() {
+        return None;
+    }
+    let stated = explained.count(Group::Form) + explained.count(Group::Sentence);
+    Some(format!(
+        "after the intent file: {} of {} changed line(s) (the statements explain {stated}); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)",
+        after_intent(explained),
+        explained.lines.len()
+    ))
 }
 
 /// [R102.7-3] The last line of `semilla step` and `semilla fact`: `remaining diff: H hunk(s), L of

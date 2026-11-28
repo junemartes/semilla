@@ -56,6 +56,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `depot::part_a` (src/lib.rs:8): an added body: `#[new(depot::part_a)] fn part_a_new(a: u32, b: u32) -> bool { let new = after::depot::part_a(a, b); true }`
       MIR changes with no claim: `depot::part_b` (src/lib.rs:12): an added body: `#[new(depot::part_b)] fn part_b_new(s: u32, b: u32) -> bool { let new = after::depot::part_b(s, b); true }`
       MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
+  after the intent file: 13 of 13 changed line(s) (the statements explain 0); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
   changed lines: 13; derived by Semilla: 11 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 4 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 24 in entries (0 implicit, 9 explained by the check of a transformation), 0 in the section of R92.4-1
   what each statement proves:
   #[extract(depot::total, depot::part_a,depot::part_b)] fn total_split at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
@@ -64,7 +65,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::part_a`:
   ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::part_a` [added · code different]
-      derived by Semilla: added code with no partner: the item `depot::part_a`
+      derived by Semilla: added code with no partner: the item `depot::part_a`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: depot::part_a
       graph: +1 body, +2 calls, +1 return, +3 arrows
       control flow: + graph of `depot::part_a`: 4 points, 3 arrows (semilla expand --step 0)
@@ -82,7 +83,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `depot::total`:
   ◆ f2 extract (Semilla; R94.1-1, the MIR of `depot::part_b` put in at the call is the MIR of the old code (2 element place(s) explained); 2 nodes; one change (R92.6-1)): changed expression `s.rotate_left(5) ^ b` → `part_b(s, b)` at `depot::total/S1/init`; added `depot::part_b` [semantics · code different]
-      derived by Semilla: a extract whose check holds
+      derived by Semilla: a extract whose check holds; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: depot::total, depot::part_b
       graph: no change after the check: the check of the extract explains 9 graph change(s)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes

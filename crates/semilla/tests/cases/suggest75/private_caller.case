@@ -52,6 +52,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     ✗ false: i2 `#[same(depot::caller)] fn same_1()`: for x = 1: before returns 3, after returns 4 (suggested test `semilla_test_caller_6ebe60`)
     changed bodies: 0 equal MIR, 0 explained by claims, 0 MIR changes with no claim, 1 MIR changes that the claims on the item do not explain
       not explained by its claims: `depot::step` (src/lib.rs:1): MIR changes
+  after the intent file: 2 of 2 changed line(s) (the statements explain 0); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
   changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[same(depot::step)] fn same_0 at .semilla/intent/step.rs:3 (i1): false; only it explains 0 changed line(s)

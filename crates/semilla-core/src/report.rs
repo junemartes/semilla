@@ -2545,6 +2545,10 @@ impl StepReport {
                 let explained = crate::explain::explain(self);
                 let nodes = map_node_line(map, &self.facts, self.flow.as_ref());
                 let mut line = format!("{}; {}", crate::explain::coverage_line(self, &explained), nodes);
+                // [R106.1-2] The rest after the statements of phase 1 (design 106).
+                if let Some(after) = crate::explain::after_intent_line(self, &explained) {
+                    line = format!("{after}\n{line}");
+                }
                 for sentence in crate::explain::sentence_lines(self, &explained) {
                     line.push_str(&format!("\n  {sentence}"));
                 }

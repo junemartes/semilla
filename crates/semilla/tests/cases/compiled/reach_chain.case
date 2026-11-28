@@ -120,6 +120,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     ✗ false: i3 `#[same(shop::bill)] fn same_2()`: for n = 1: before returns 5, after returns 6 (suggested test `semilla_test_bill_ab52c4`)
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::tier` (src/lib.rs:1): the full compare: `#[same(shop::tier)] fn tier_same() {}`; a difference: `#[change(shop::tier)] fn tier_change(k: u8) -> bool { … }` or `#[different(shop::tier)] fn tier_different() -> bool { … }`
+  after the intent file: 2 of 2 changed line(s) (the statements explain 0); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
   changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[same(shop::cost)] fn same_0 at .semilla/intent/step.rs:3 (i1): false; only it explains 0 changed line(s)

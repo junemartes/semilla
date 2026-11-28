@@ -61,6 +61,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: Semilla shows `depot::fresh` as added: the fact covers no existing code
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::fresh` (src/lib.rs:10): an added body: `#[new(depot::fresh)] fn fresh_new() -> bool { let new = after::depot::fresh(); true }`
+  after the intent file: 1 of 1 changed line(s) (the statements explain 0); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
   changed lines: 1; derived by Semilla: 1 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
   a1 sentence on `fresh`: stated, not checked; note: the sentence explains no line (each changed line of its scope has another explanation, or the scope has no changed line)
   real edits:

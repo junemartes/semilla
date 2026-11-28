@@ -61,6 +61,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
           template: #[same(shop::first)] fn first(r: Result<u32, ()>, mut log_before: u32, mut log_after: u32) -> bool { !(same(&log_before, &log_after)) || { let old = before::shop::first(r, &mut log_before); let new = after::shop::first(r, &mut log_after); new == old && same(&log_before, &log_after) } }
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::first` (src/lib.rs:1): the claim template of the node n2 of the AST map (semilla expand --step 0) [the AST map: 1 node(s) of its item not mapped (complete the intent file)]
+  after the intent file: 9 of 9 changed line(s) (the statements explain 0); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
   changed lines: 9; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 9 (1 hunk); changed nodes: 3 in 3 entries, 2 real edits, 1 not mapped; control-flow changes: 12 in entries (4 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[rewrite] fn ok_or_unreachable at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)

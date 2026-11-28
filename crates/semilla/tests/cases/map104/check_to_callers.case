@@ -70,6 +70,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `depot::one` (src/lib.rs:5): the full compare: `#[same(depot::one)] fn one_same() {}`; a difference: `#[change(depot::one)] fn one_change(x: u32) -> bool { … }` or `#[different(depot::one)] fn one_different() -> bool { … }`
       MIR changes with no claim: `depot::step` (src/lib.rs:1): the full compare: `#[same(depot::step)] fn step_same() {}`; a difference: `#[change(depot::step)] fn step_change(x: u32) -> bool { … }` or `#[different(depot::step)] fn step_different() -> bool { … }`
       MIR changes with no claim: `depot::two` (src/lib.rs:10): the full compare: `#[same(depot::two)] fn two_same() {}`; a difference: `#[change(depot::two)] fn two_change(x: u32) -> bool { … }` or `#[different(depot::two)] fn two_different() -> bool { … }`
+  after the intent file: 1 of 3 changed line(s) (the statements explain 2); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
   changed lines: 3; derived by Semilla: 0 (0 entries); stated: 2 (form: 2, sentence only: 0; 1 statement); remaining: 1 (1 hunk); changed nodes: 3 in 5 entries, 1 real edits, 0 not mapped; control-flow changes: 12 in entries (0 implicit, 8 explained by the check of a transformation), 0 in the section of R92.4-1
   what each statement proves:
   #[extract(depot::step, depot::one,depot::two,depot::three)] fn check_to_callers at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 2 changed line(s): src/lib.rs:6, src/lib.rs:11

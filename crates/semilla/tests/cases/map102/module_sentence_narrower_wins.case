@@ -81,6 +81,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `depot::shop::pick` (src/lib.rs:2): the full compare: `#[same(depot::shop::pick)] fn pick_same() {}`; a difference: `#[change(depot::shop::pick)] fn pick_change(o: Option<u32>) -> bool { … }` or `#[different(depot::shop::pick)] fn pick_different() -> bool { … }`
       MIR changes with no claim: `depot::shop::total` (src/lib.rs:6): the full compare: `#[same(depot::shop::total)] fn total_same() {}`; a difference: `#[change(depot::shop::total)] fn total_change(x: u32) -> bool { … }` or `#[different(depot::shop::total)] fn total_different() -> bool { … }`
+  after the intent file: 0 of 7 changed line(s) (the statements explain 7); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
   changed lines: 7; derived by Semilla: 0 (0 entries); stated: 7 (form: 0, sentence only: 7; 2 statements); remaining: 0 (0 hunks); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 11 in entries (0 implicit), 0 in the section of R92.4-1
   a1 sentence on `depot::shop`: stated, not checked; only it explains 2 changed lines
   a2 sentence on `depot::shop::pick`: stated, not checked; only it explains 5 changed lines

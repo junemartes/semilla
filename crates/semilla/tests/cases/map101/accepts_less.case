@@ -63,6 +63,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::size` (src/lib.rs:5): the full compare: `#[same(shop::size)] fn size_same() {}`; a difference: `#[change(shop::size)] fn size_change(o: Option<u32>) -> bool { … }` or `#[different(shop::size)] fn size_different() -> bool { … }`
+  after the intent file: 0 of 2 changed line(s) (the statements explain 2); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
   changed lines: 2; derived by Semilla: 0 (0 entries); stated: 2 (form: 2, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[rewrite] fn panic_for_none at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 2 changed line(s): src/lib.rs:8, src/lib.rs:-8

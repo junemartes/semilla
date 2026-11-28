@@ -118,6 +118,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `depot::cap` (src/lib.rs:25): no template: the step pairs `depot::limit` with `depot::cap` (a rename or a twin pair), and one scope path names one item in the two versions: claim each version with its own claim
     MIR changes with no claim: `depot::uses_limit` (src/lib.rs:26): the same MIR text; a changed callee: `depot::cap`; the full compare: `#[same(depot::uses_limit)] fn uses_limit_same() {}`; a difference: `#[change(depot::uses_limit)] fn uses_limit_change() -> bool { … }` or `#[different(depot::uses_limit)] fn uses_limit_different() -> bool { … }`
+  after the intent file: 2 of 4 changed line(s) (the statements explain 2); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
   changed lines: 4; derived by Semilla: 2 (1 entry); stated: 2 (form: 2, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 1 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 1 in the section of R92.4-1
   real edits:
   item `depot::cap`:

@@ -106,6 +106,24 @@ pub struct Plan {
     /// the cause.
     #[serde(default)]
     pub possible: BTreeMap<usize, String>,
+    /// [R106.1-1] The nodes that a statement of the agent owns (phase 1 of design 106). A part
+    /// that Semilla derives never takes such a node, and a statement can take a node of a part
+    /// that Semilla derives.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub stated: std::collections::BTreeSet<usize>,
+}
+
+impl Plan {
+    /// [R106.1-1] A statement takes a node: the kind of the node is the kind of the statement,
+    /// and the node leaves each join and each possible move of a part that Semilla derives.
+    pub(crate) fn take(&mut self, edit: usize, kind: NodeKind) {
+        if self.nodes.contains_key(&edit) && !self.stated.contains(&edit) {
+            self.joins.retain(|(a, b)| *a != edit && *b != edit);
+            self.possible.remove(&edit);
+        }
+        self.nodes.insert(edit, kind);
+        self.stated.insert(edit);
+    }
 }
 
 fn kind_of(inline: bool) -> EntryKind {
@@ -234,7 +252,15 @@ pub(crate) fn plan(input: &StepInput, outcome: &StepOutcome) -> Plan {
             }
         }
         for found in chosen {
+            // [R106.1-1] The nodes of a transformation that a statement names are nodes of the
+            // statement (phase 1 of design 106).
+            let stated = anchors.contains(&(found.inline, body.name.clone(), found.callee.clone()));
+            let known: std::collections::BTreeSet<usize> = out.nodes.keys().copied().collect();
             apply(trees, outcome, &nodes, body, diff, found, &mut out);
+            if stated {
+                let new: Vec<usize> = out.nodes.keys().copied().filter(|edit| !known.contains(edit)).collect();
+                out.stated.extend(new);
+            }
         }
         // [R94.5-1] A candidate of an added or a removed callee that the check cannot put in at
         // its call: the note gives the cause.

@@ -1270,11 +1270,90 @@ pub struct Checked {
     /// [R101.7-1] The count of each label of the case table (`1 equal code, 1 undefined on the
     /// two sides`).
     pub counts: String,
+    /// [R106.2-4] The sites that belong to another statement (one place has one statement): the
+    /// site and the cause.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub given: Vec<String>,
 }
 
 impl Default for Checked {
     fn default() -> Checked {
-        Checked { file: String::new(), function: String::new(), scope: None, sites: Vec::new(), error: None, nearest: Vec::new(), kept: Vec::new(), refused: Vec::new(), edits: Vec::new(), cases: Ok(Vec::new()), counts: String::new() }
+        Checked { file: String::new(), function: String::new(), scope: None, sites: Vec::new(), error: None, nearest: Vec::new(), kept: Vec::new(), refused: Vec::new(), edits: Vec::new(), cases: Ok(Vec::new()), counts: String::new(), given: Vec::new() }
+    }
+}
+
+/// [R106.2-4] The owner of a place of two statements: the statement with the narrower scope
+/// (a scope inside the other scope, or a scope against no scope), then the statement with the
+/// larger region (more element places). `None`: the two are equal (an error that names the two).
+fn owner_of(a: &Checked, site_a: &Site, b: &Checked, site_b: &Site) -> Option<(bool, &'static str)> {
+    let inside = |inner: &Option<String>, outer: &Option<String>| match (inner, outer) {
+        (Some(_), None) => true,
+        (Some(inner), Some(outer)) => inner != outer && inner.starts_with(&format!("{outer}::")),
+        _ => false,
+    };
+    if inside(&a.scope, &b.scope) {
+        return Some((true, "the narrower scope"));
+    }
+    if inside(&b.scope, &a.scope) {
+        return Some((false, "the narrower scope"));
+    }
+    let size = |site: &Site| site.places[0].len() + site.places[1].len();
+    match size(site_a).cmp(&size(site_b)) {
+        std::cmp::Ordering::Greater => Some((true, "the larger region")),
+        std::cmp::Ordering::Less => Some((false, "the larger region")),
+        std::cmp::Ordering::Equal => None,
+    }
+}
+
+/// [R106.2-4] One place has one statement (design 106, F2): a site of two statements goes to its
+/// owner (`owner_of`); the other statement keeps the site in its list `given`, and the site
+/// leaves its count. Two statements with the same scope and the same region at one site are an
+/// error of the two. The order of the statements in the file has no effect.
+fn one_owner(checked: &mut [Checked]) {
+    let mut lose: Vec<(usize, usize, String)> = Vec::new();
+    let mut errors: Vec<(usize, String)> = Vec::new();
+    for a in 0..checked.len() {
+        for b in a + 1..checked.len() {
+            if checked[a].error.is_some() || checked[b].error.is_some() {
+                continue;
+            }
+            for (at_a, site_a) in checked[a].sites.iter().enumerate() {
+                for (at_b, site_b) in checked[b].sites.iter().enumerate() {
+                    let meets = site_a.body == site_b.body && (0..2).any(|side| !site_a.places[side].is_disjoint(&site_b.places[side]));
+                    if !meets {
+                        continue;
+                    }
+                    let place = format!("`{}` ({}:{})", site_a.body, site_a.file, site_a.line);
+                    match owner_of(&checked[a], site_a, &checked[b], site_b) {
+                        Some((true, cause)) => lose.push((b, at_b, format!("{place} belongs to `fn {}` ({cause})", checked[a].function))),
+                        Some((false, cause)) => lose.push((a, at_a, format!("{place} belongs to `fn {}` ({cause})", checked[b].function))),
+                        None => {
+                            let text = format!("the site {place} is a site of `fn {}` and `fn {}`, with the same scope and the same region: one place has one statement (R106.2-4)", checked[a].function, checked[b].function);
+                            errors.push((a, text.clone()));
+                            errors.push((b, text));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // A false statement covers no place (R106.2-3): it keeps no site.
+    for (statement, text) in errors {
+        checked[statement].error.get_or_insert(text);
+        checked[statement].sites.clear();
+    }
+    let mut by: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+    for (statement, site, text) in lose {
+        if by.entry(statement).or_default().insert(site) {
+            checked[statement].given.push(text);
+        }
+    }
+    for (statement, sites) in by {
+        let mut at = 0;
+        checked[statement].sites.retain(|_| {
+            at += 1;
+            !sites.contains(&(at - 1))
+        });
     }
 }
 
@@ -1636,13 +1715,17 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, closures: &BTre
         }
         checked.push(result);
     }
+    // [R106.2-4] One place has one statement.
+    one_owner(&mut checked);
     // [R97.3-1] The nodes of the sites of each statement: one entry, one kind for each site.
     let nodes: Vec<usize> = (0..outcome.edits.len()).filter(|index| crate::astmap::is_node(&outcome.edits[*index])).collect();
     for (number, result) in checked.iter_mut().enumerate() {
         let mut edits: Vec<(usize, bool)> = Vec::new();
         for site in &result.sites {
             for edit in &nodes {
-                if outcome.transforms.nodes.contains_key(edit) || edits.iter().any(|(known, _)| known == edit) {
+                // [R106.1-1] A statement can take a node of a part that Semilla derives (phase 1
+                // comes first, design 106); a node of another statement stays with it.
+                if outcome.transforms.stated.contains(edit) || edits.iter().any(|(known, _)| known == edit) {
                     continue;
                 }
                 if !in_body(outcome, *edit, &site.body) {
@@ -1673,7 +1756,7 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, closures: &BTre
                 Err(cause) => format!("; no case table: {cause}"),
             };
             let check = format!("the form of `fn {}` holds at {} site(s): {}{cases}{binding}; {words} (statement {})", result.function, result.sites.len(), list.join(", "), number + 1);
-            outcome.transforms.nodes.insert(*edit, NodeKind { kind, syntax_only: false, rule: RULE_ENTRY, check, order: None });
+            outcome.transforms.take(*edit, NodeKind { kind, syntax_only: false, rule: RULE_ENTRY, check, order: None });
         }
         if let Some((first, _)) = edits.first() {
             for (edit, _) in edits.iter().skip(1) {

@@ -119,6 +119,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       entries, in the list below: f1
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::money::Price::cents` (src/lib.rs:13): the full compare: `#[same(depot::money::Price::cents)] fn cents_same() {}`; a difference: `#[change(depot::money::Price::cents)] fn cents_change(this_before: &before::depot::money::Price, this_after: &after::depot::money::Price) -> bool { … }` or `#[different(depot::money::Price::cents)] fn cents_different() -> bool { … }`
+  after the intent file: 0 of 2 changed line(s) (the statements explain 2); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
   changed lines: 2; derived by Semilla: 0 (0 entries); stated: 2 (form: 0, sentence only: 2; 1 statement); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 6 in entries (6 implicit), 0 in the section of R92.4-1
   a1 sentence on `Price::cents`: stated, not checked; only it explains 2 changed lines
   real edits:

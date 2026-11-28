@@ -51,6 +51,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `depot::a::far` (src/lib.rs:2): a removed body: `#[removed(depot::a::far)] fn far_removed(x: u32) -> bool { let old = before::depot::a::far(x); true }`
       MIR changes with no claim: `depot::b::Far` (src/lib.rs:4): no template: error[S0112]: the scope path `before::depot::b::Far` names no item of the version
+  after the intent file: 10 of 10 changed line(s) (the statements explain 0); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
   changed lines: 10; derived by Semilla: 10 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 10 in entries (4 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[moved(before::depot::a::far, after::depot::b::Far)] fn far_moved at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
@@ -59,14 +60,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::a::far`:
   ◆ f1 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::a::far` (the public API changes: a different crate can no longer use the item) [removed · code different]
-      derived by Semilla: removed code with no partner: the item `depot::a::far`
+      derived by Semilla: removed code with no partner: the item `depot::a::far`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: depot::a::far
       graph: −1 body, −1 overflow check (implicit), −1 return, −1 panic (implicit), −3 arrows (2 implicit)
       control flow: − graph of `depot::a::far`: 4 points, 3 arrows (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   item `depot::b::Far`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only; 2 nodes): added `depot::b::Far` (the public API changes: a different crate can now use the item) [added · code different]
-      derived by Semilla: added code with no partner: the item `depot::b::Far`
+      derived by Semilla: added code with no partner: the item `depot::b::Far`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: depot::b::Far
       graph: +1 body, +1 return, +1 arrow
       control flow: + graph of `depot::b::Far`: 2 points, 1 arrow (semilla expand --step 0)
