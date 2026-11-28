@@ -1,0 +1,99 @@
+note: a pair of code of a call with a unit result, through a re-export and a module named `core` of the crate: the result needs no partner, and the module `core` is not the standard library
+rule+: R103.7-5
+rule+: R103.6-1
+must_match: the form of `fn reserve_on_core` holds at 1 site\(s\)
+option: --intent
+option: .semilla/intent/step.rs
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub mod map {
+    pub mod core {
+        pub struct Core { pub items: Vec<u32> }
+        pub struct RefMut<'a> { pub items: &'a mut Vec<u32> }
+        impl Core {
+            pub fn borrow_mut(&mut self) -> RefMut<'_> { RefMut { items: &mut self.items } }
+        }
+        impl RefMut<'_> {
+            pub fn reserve_entries(&mut self, n: usize) { self.items.reserve(n); }
+        }
+    }
+    pub use self::core::Core;
+}
+pub fn grow(m: &mut map::Core, n: usize) { m.borrow_mut().reserve_entries(n); }
+=== new src/lib.rs
+pub mod map {
+    pub mod core {
+        pub struct Core { pub items: Vec<u32> }
+        pub struct RefMut<'a> { pub items: &'a mut Vec<u32> }
+        impl Core {
+            pub fn borrow_mut(&mut self) -> RefMut<'_> { RefMut { items: &mut self.items } }
+            pub fn reserve_entries(&mut self, n: usize) { self.items.reserve(n); }
+        }
+        impl RefMut<'_> {
+            pub fn reserve_entries(&mut self, n: usize) { self.items.reserve(n); }
+        }
+    }
+    pub use self::core::Core;
+}
+pub fn grow(m: &mut map::Core, n: usize) { m.reserve_entries(n); }
+=== new .semilla/intent/step.rs
+use semilla_intent::prelude::*;
+
+#[rewrite]
+fn reserve_on_core() {
+    (
+        |m: &mut before::shop::map::Core, n: usize| m.borrow_mut().reserve_entries(n),
+        |m: &mut after::shop::map::Core, n: usize| m.reserve_entries(n),
+    )
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 same: rewrite `fn reserve_on_core` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::grow` (src/lib.rs:14))
+      places: shop::grow/S0/recv, shop::map::core::Core::reserve_entries
+      entries, in the list below: f1
+  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  · i1 `#[rewrite()] fn reserve_on_core()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn reserve_on_core in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::grow` (src/lib.rs:14)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
+      MIR changes with no claim: `shop::grow` (src/lib.rs:15): the full compare: `#[same(shop::grow)] fn grow_same() {}`; a difference: `#[change(shop::grow)] fn grow_change(mut m_before: before::shop::map::core::Core, mut m_after: after::shop::map::core::Core, n: usize) -> bool { … }` or `#[different(shop::grow)] fn grow_different() -> bool { … }`
+      MIR changes with no claim: `shop::map::core::Core::reserve_entries` (src/lib.rs:7): an added body: `#[new(shop::map::core::Core::reserve_entries)] fn reserve_entries_new(mut this: after::shop::map::core::Core, n: usize) -> bool { let new = after::shop::map::core::Core::reserve_entries(&mut this, n); true }`
+      MIR changes with no claim: `shop::map::core::RefMut::<'_>::reserve_entries` (no place): no result of the equivalence check; the full compare: `#[same(shop::map::core::RefMut::reserve_entries)] fn reserve_entries_same() {}`; a difference: `#[change(shop::map::core::RefMut::reserve_entries)] fn reserve_entries_change() -> bool { … }` or `#[different(shop::map::core::RefMut::reserve_entries)] fn reserve_entries_different() -> bool { … }`
+  changed lines: 3; derived by Semilla: 0 (0 entries); stated: 3 (form: 3, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 13 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `shop::grow`:
+  ◆ f1 replace (a1; R97.3-1, the form of `fn reserve_on_core` holds at 1 site(s): `shop::grow` (src/lib.rs:14); 1 case(s): 1 changed (form); at the first site the parameter `m` binds to `m`, the parameter `n` binds to `n`; a real edit that the statement states (statement 1); 2 nodes; one change (R92.6-1)): changed expression `m.borrow_mut()` → `m` at `shop::grow/S0/recv`; added `shop::map::core::Core::reserve_entries` (the public API changes: a different crate can now use the item) [semantics · code different]
+      stated by a1: the form holds (`--same 'rewrite `fn reserve_on_core` (the closure form, .semilla/intent/step.rs)'`)
+      case 1 (each input): changed (the result: `RefMut::<'_>::reserve_entries(&mut borrow_mut(&mut (*m)), n)` → `reserve_entries(&mut (*m), n)`; the effects: call `borrow_mut(&mut (*m))`, call `RefMut::<'_>::reserve_entries(&mut borrow_mut(&mut (*m)), n)` → call `reserve_entries(&mut (*m), n)`)
+      affected bodies: shop::grow, shop::map::core::Core::reserve_entries
+      through: `shop::map::core::Core` (1 body)
+      graph: +2 calls, +1 body, +1 return, −2 calls, +4 arrows, −3 arrows; see the case table
+      control flow: + call `Core::reserve_entries` (src/lib.rs:15): return → return
+      control flow: − call `Core::borrow_mut` (src/lib.rs:-14): return → call `RefMut::<'_>::reserve_entries`
+      control flow: − call `RefMut::<'_>::reserve_entries` (src/lib.rs:-14): return → return
+      control flow: … 2 more (semilla expand --step 0)
+      control flow: + graph of `shop::map::core::Core::reserve_entries`: 3 points, 2 arrows (semilla expand --step 0)
+      equivalence: MIR changes
+      ! public API: the compare does not cover the code of a different crate
+  cover: each of the 3 changed line(s) is in a fact
+  control flow: 3 bodies
+    shop::grow (src/lib.rs:15): graph changes: +1 call, −2 calls, +2 arrows, −3 arrows; MIR changes
+    shop::map::core::Core::reserve_entries (src/lib.rs:7): graph added: 3 points, 2 arrows
+    shop::map::core::RefMut::<'_>::reserve_entries (no place): − instance RefMut::<'_>::reserve_entries
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+  note: `shop::grow` → `shop::map::core::Core::reserve_entries` is no extract: the callee cannot go in at the call: the type of the call `for<'a> fn(&'a mut shop::map::core::Core, usize)` is not the signature of the callee `fn(&mut shop::map::core::Core, usize) -> ()` (R94.5-1)
+
+remaining diff: 0 hunk(s), 0 of 3 changed line(s)
+=== positions
+◆ f1 replace (a1; R97.3-1, the form of `fn reserve_on_core` holds at 1 site(s): `shop::grow` (src/lib.rs:14); 1 case(s): 1 changed (form); at the first site the parameter `m` binds to `m`, the parameter `n` binds to `n`; a real edit that the statement states (statement 1); 2 nodes; one change (R92.6-1)): changed expression `m.borrow_mut()` → `m` at `shop::grow/S0/recv`; added `shop::map::core::Core::reserve_entries` (the public API changes: a different crate can now use the item) [semantics · code different]
+    lines: src/lib.rs:7, src/lib.rs:15, src/lib.rs:-14

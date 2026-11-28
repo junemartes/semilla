@@ -923,7 +923,7 @@ pub(crate) fn compiled_claims(check: &crate::intentcrate::Check, sources: &[semi
         return Err(format!("the intent crate has {rustc} error(s) of rustc and {semilla} error(s) of Semilla (`semilla intent check` shows them)"));
     }
     let compiled = &check.compiled;
-    let mut out = semilla_verify::astmap::CompiledClaims { links: compiled.links.iter().map(|link| (link.path.clone(), link.resolved.clone())).collect(), functions: BTreeMap::new(), rewrites: BTreeMap::new(), callees: BTreeMap::new() };
+    let mut out = semilla_verify::astmap::CompiledClaims { links: compiled.links.iter().map(|link| (link.path.clone(), link.resolved.clone())).collect(), ..Default::default() };
     let forms: BTreeMap<&str, Arc<semilla_smt::mir::Ir>> = compiled.records.iter().filter_map(|record| record_form(record).map(|form| (record.name.as_str(), form))).collect();
     let prefix = format!("{}::", semilla_normal::intent::CLAIMS_CRATE);
     for (source, module) in sources.iter().zip(&compiled.modules) {
@@ -970,18 +970,31 @@ pub(crate) fn compiled_claims(check: &crate::intentcrate::Check, sources: &[semi
         // second closure of the function, in the order of the source.
         let (heads, _) = semilla_intent::heads::check(&source.path, &source.text);
         for head in heads.iter().filter(|head| head.closure && head.kind == "rewrite") {
-            let text = |number: usize| compiled.records.iter().find(|record| record.name == format!("{start}{}::{{closure#{number}}}", head.function)).map(|record| record.text.clone());
+            // [R103.6-1] Each item of a tree by the path of its definition (design 103).
+            let text = |number: usize| compiled.records.iter().find(|record| record.name == format!("{start}{}::{{closure#{number}}}", head.function)).map(|record| semilla_verify::typepair::defined_text(&record.text, &record.def_paths));
             if let (Some(old), Some(new)) = (text(0), text(1)) {
                 out.rewrites.insert((source.path.clone(), head.function.clone()), [old, new]);
             }
             // [R101.4-1] The small callees of the two closures, for the case table.
+            // (The callees keep their printed paths: only the case table reads them.)
             for number in 0..2 {
                 let name = format!("{start}{}::{{closure#{number}}}", head.function);
                 for record in compiled.records.iter().filter(|record| record.name == name) {
                     for (path, text) in &record.callee_texts {
                         out.callees.entry(path.clone()).or_insert_with(|| text.clone());
                     }
+                    // [R103.7-2] The count of the fields of each variant, for the drops.
+                    for (variant, count) in &record.variant_fields {
+                        out.variant_fields.insert(variant.clone(), *count);
+                    }
                 }
+            }
+        }
+        // [R103.1-1] The conversion function of each pair of types `#[relation]` (design 103),
+        // with each item of a tree by the path of its definition (R103.6-1).
+        for head in heads.iter().filter(|head| head.conversion) {
+            if let Some(record) = compiled.records.iter().find(|record| record.name == format!("{start}{}", head.function)) {
+                out.conversions.insert((source.path.clone(), head.function.clone()), semilla_verify::typepair::defined_text(&record.text, &record.def_paths));
             }
         }
     }

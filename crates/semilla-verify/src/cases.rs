@@ -63,12 +63,32 @@ pub(crate) struct Path {
 /// The callee texts by the normal key of their path.
 pub(crate) struct Callees {
     texts: BTreeMap<String, String>,
+    /// [R103.7-2] The count of the fields of each variant (a type fact of the driver).
+    variants: BTreeMap<String, usize>,
 }
 
 impl Callees {
     pub(crate) fn new(texts: &BTreeMap<String, String>) -> Callees {
-        Callees { texts: texts.iter().map(|(path, text)| (path_key(path), text.clone())).collect() }
+        Callees { texts: texts.iter().map(|(path, text)| (path_key(path), text.clone())).collect(), variants: BTreeMap::new() }
     }
+
+    /// The callees and the count of the fields of each variant.
+    pub(crate) fn with_variants(texts: &BTreeMap<String, String>, variants: &BTreeMap<String, usize>) -> Callees {
+        Callees { variants: variants.iter().map(|(variant, count)| (crate::rewrites::std_paths(&crate::rewrites::strip_facade(variant)), *count)).collect(), ..Callees::new(texts) }
+    }
+}
+
+/// [R103.7-2] A drop of the one field of a value in a known variant is the drop of the value: the
+/// path decides that the subject is the variant, and the variant has one field (a type fact of
+/// the driver), so the other parts of the value have no drop code. `((r as V).V.0: T)` is `r`.
+fn whole_drop(drop: &str, path: &Path, variants: &BTreeMap<String, usize>) -> String {
+    let Some(rest) = drop.strip_prefix("((") else { return drop.to_string() };
+    let Some((subject, after)) = rest.split_once(" as ") else { return drop.to_string() };
+    let Some((variant, field)) = after.split_once(").") else { return drop.to_string() };
+    let one_field = variants.get(variant) == Some(&1);
+    let chosen = matches!(path.decisions.get(subject), Some(Choice::In(set)) if set.len() == 1 && set.contains(variant));
+    let field_zero = field.strip_prefix(variant).and_then(|rest| rest.strip_prefix(".0: ")).is_some_and(|rest| rest.ends_with(')'));
+    if one_field && chosen && field_zero && !subject.contains('(') { subject.to_string() } else { drop.to_string() }
 }
 
 /// The key of a callee path: the paths of the standard library under one name, with no generic
@@ -640,6 +660,12 @@ pub(crate) fn cases(text: &str, names: &[String], callees: &Callees) -> Result<V
             (path, end)
         })
         .collect();
+    // [R103.7-2] The drops of each path, with the drop of one field in a known variant as the
+    // drop of the value.
+    for (path, _) in out.iter_mut() {
+        let drops: Vec<String> = path.drops.iter().map(|drop| whole_drop(drop, path, &callees.variants)).collect();
+        path.drops = drops;
+    }
     out.sort_by_key(|(path, _)| path.key());
     // Two paths with one key (a decision that is not on a hole and that both paths take): the
     // key says it.
@@ -741,4 +767,26 @@ pub(crate) fn counts(lines: &[Line]) -> String {
 pub(crate) fn line_text(number: usize, line: &Line) -> String {
     let key = if line.key.is_empty() { "each input".to_string() } else { line.key.clone() };
     format!("case {number} ({key}): {} ({})", line.label, line.text)
+}
+
+#[cfg(test)]
+mod tests103 {
+    use super::*;
+
+    // rule+ R103.7-2
+    // rule- R103.7-2
+    #[test]
+    fn a_drop_of_the_one_field_of_a_known_variant_is_the_drop_of_the_value() {
+        let drop = "((r as std::result::Result::Ok).std::result::Result::Ok.0: T)";
+        let mut path = Path::default();
+        assert!(path.decide("r".into(), Choice::In(BTreeSet::from(["std::result::Result::Ok".to_string()])), None));
+        let one: BTreeMap<String, usize> = BTreeMap::from([("std::result::Result::Ok".to_string(), 1), ("std::result::Result::Err".to_string(), 1)]);
+        assert_eq!(whole_drop(drop, &path, &one), "r");
+        // The negative cases: a variant with two fields, a path with no decision, and no type
+        // fact of the driver.
+        let two: BTreeMap<String, usize> = BTreeMap::from([("std::result::Result::Ok".to_string(), 2)]);
+        assert_eq!(whole_drop(drop, &path, &two), drop);
+        assert_eq!(whole_drop(drop, &Path::default(), &one), drop);
+        assert_eq!(whole_drop(drop, &path, &BTreeMap::new()), drop);
+    }
 }

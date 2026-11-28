@@ -32,6 +32,12 @@ pub struct CompiledClaims {
     /// [R101.4-1] The canonical texts of the small callees of the closures of `rewrites`, by the
     /// def path of the callee (design 101): only the case table reads them.
     pub callees: BTreeMap<String, String>,
+    /// [R103.1-1] The conversion function of each pair of types `#[relation]` (design 103), by
+    /// the path of the file and the name of the function: its canonical MIR text.
+    pub conversions: BTreeMap<(String, String), String>,
+    /// [R103.7-2] The count of the fields of each variant of the enums of the closures of
+    /// `rewrites`, by the printed path of the variant: only the case table reads them.
+    pub variant_fields: BTreeMap<String, usize>,
 }
 
 /// [R79.2-1] What one function of the intent crate calls and reads in each version, also through
@@ -160,6 +166,9 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
     // [R97.1-1] The compiled closures of the closure forms of `#[rewrite]` (design 97).
     let mut closures: BTreeMap<(String, String), [String; 2]> = BTreeMap::new();
     let mut callees: BTreeMap<String, String> = BTreeMap::new();
+    let mut conversions: BTreeMap<(String, String), String> = BTreeMap::new();
+    let mut variant_fields: BTreeMap<String, usize> = BTreeMap::new();
+    let mut links: BTreeMap<String, Option<String>> = BTreeMap::new();
     let anchors = if input.step.agent.intent.is_empty() {
         Vec::new()
     } else {
@@ -167,6 +176,9 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
             Some(Ok(data)) => {
                 closures = data.rewrites.clone();
                 callees = data.callees.clone();
+                variant_fields = data.variant_fields.clone();
+                conversions = data.conversions.clone();
+                links = data.links.clone();
                 claim_anchors(input, outcome, &data, &mut map)
             }
             Some(Err(cause)) => {
@@ -206,9 +218,11 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
     // [R97.2-2] The sites of the closure forms of `#[rewrite]`, then [R97.7-1] the groups of
     // the repeated edits (design 97): the kinds of their nodes, before the projection.
     semilla_core::timing::phase(crate::rewrites::PHASE, || {
-        crate::rewrites::plan(input, outcome, &closures, &callees);
+        crate::rewrites::plan(input, outcome, &closures, &crate::cases::Callees::with_variants(&callees, &variant_fields), &links);
         crate::rewrites::groups(input, outcome);
     });
+    // [R103.4-1] The pairs of types (design 103): the kinds of the nodes of their entries.
+    semilla_core::timing::phase(crate::typepair::PHASE, || crate::typepair::plan(input, outcome, &conversions));
     let nodes: Vec<&Edit> = outcome.edits.iter().filter(|edit| is_node(edit)).collect();
     for note in outcome.transforms.notes.clone() {
         if !outcome.report.notes.contains(&note) {
@@ -234,6 +248,8 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
     crate::diffmap::shape(outcome, trees, &mut map, &indices);
     // [R97.4-1] The nodes of each statement `#[rewrite]` make an entry of their own.
     semilla_core::timing::phase(crate::rewrites::PHASE, || crate::rewrites::split_statements(outcome, trees, &mut AstMapRef(&mut map), &indices));
+    // [R103.4-1] The nodes of each pair of types make an entry of their own.
+    semilla_core::timing::phase(crate::typepair::PHASE, || crate::typepair::split_pairs(outcome, trees, &mut AstMapRef(&mut map), &indices));
     let nodes: Vec<&Edit> = outcome.edits.iter().filter(|edit| is_node(edit)).collect();
     let mut not_mapped = BTreeSet::new();
     for (edit, entry) in nodes.iter().zip(&map.entries) {
@@ -261,6 +277,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
         crate::rewrites::open_templates(input, outcome);
         crate::rewrites::attach(outcome);
     });
+    semilla_core::timing::phase(crate::typepair::PHASE, || crate::typepair::attach(outcome));
 }
 
 /// [R79.3-6] An added or a removed container (an impl block, a trait, a module) and a member with

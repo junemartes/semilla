@@ -1,0 +1,122 @@
+note: an element that follows the pair and changes one more value is a real edit of its own
+rule-: R103.3-1
+rule-: R103.4-1
+option: --intent
+option: .semilla/intent/step.rs
+must_match: uses that do more \(R103.3-2\): .*\(one more change\)
+must_match: remaining: [1-9][0-9]* \([1-9][0-9]* hunks?\)
+=== both Cargo.toml
+[package]
+name = "bits"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn advance(b: &mut (u32, usize), by: usize) {
+    let (input, offset) = *b;
+    *b = (input, offset + by);
+}
+
+pub fn offset(b: &(u32, usize)) -> usize {
+    b.1
+}
+=== new src/lib.rs
+pub struct Bits(pub u32, pub usize);
+
+pub fn advance(b: &mut Bits, by: usize) {
+    let Bits(input, offset) = *b;
+    *b = Bits(input, offset + by + 1);
+}
+
+pub fn offset(b: &Bits) -> usize {
+    b.1
+}
+=== new .semilla/intent/step.rs
+use semilla_intent::prelude::*;
+
+#[relation]
+fn bits(old: (u32, usize)) -> after::bits::Bits {
+    after::bits::Bits(old.0, old.1)
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 same: relation `fn bits` (the pair of types, .semilla/intent/step.rs) (holds: `(u32, usize)` → `bits::Bits`, 2 field line(s); 2 node(s) follow in 2 body(ies) (R103.3-1))
+      places: bits::advance/S0/pat, bits::offset/sig/param[b], bits::Bits, bits::Bits.0, bits::Bits.1
+      entries, in the list below: f2
+  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  · i1 `#[relation()] fn bits(old: (u32, usize))` (.semilla/intent/step.rs:3): hint: the pair of types holds (fact a1 of the agent: holds: `(u32, usize)` → `bits::Bits`, 2 field line(s); 2 node(s) follow in 2 body(ies) (R103.3-1)); the form check reads the field table and the code that follows; it proves nothing alone
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
+      MIR changes with no claim: `bits::Bits` (src/lib.rs:1): no template: error[S0112]: the scope path `before::bits::Bits` names no item of the version; candidates: `before::bits::std`
+      MIR changes with no claim: `bits::advance` (src/lib.rs:3): the signature changes (`fn advance (b : & mut (u32 , usize) , by : usize)` → `fn advance (b : & mut Bits , by : usize)`): a difference: `#[change(bits::advance)] fn advance_change() -> bool { … }` or `#[different(bits::advance)] fn advance_different() -> bool { … }`
+      MIR changes with no claim: `bits::offset` (src/lib.rs:8): the signature changes (`fn offset (b : & (u32 , usize)) -> usize` → `fn offset (b : & Bits) -> usize`): a difference: `#[change(bits::offset)] fn offset_change() -> bool { … }` or `#[different(bits::offset)] fn offset_different() -> bool { … }`
+  changed lines: 10; derived by Semilla: 3 (1 entry); stated: 5 (form: 5, sentence only: 0; 1 statement); remaining: 2 (1 hunk); changed nodes: 7 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 9 in entries (6 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `bits::advance`:
+  ◆ f4 replace (Semilla; R90.2-2, 4 changed MIR elements): changed expression `(input, offset + by)` → `Bits(input, offset + by + 1)` at `bits::advance/S1/rhs` [semantics · code different]
+      remaining: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit))
+      affected bodies: bits::advance (with 2 other edits of this body)
+      graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
+      control flow: + check `overflow: offset + by + 1` (src/lib.rs:5): ok → return, fail → panic `overflow`
+      control flow: + panic `overflow` (src/lib.rs:5)
+      control flow: + arrow check `overflow: offset + by` (src/lib.rs:5) → check `overflow: offset + by + 1` (src/lib.rs:5) (ok)
+      control flow: … 1 more (semilla expand --step 0)
+      equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
+  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `bits::advance` `b: &mut (u32, usize)` → `b: &mut Bits` (the public API can change: a different crate can use the item) [declaration · code different]
+      derived by Semilla: a changed declaration; each use whose only change is the counterpart follows it
+      affected bodies: bits::advance (with 2 other edits of this body)
+      through: `bits::advance` (1 body)
+      graph: no graph change of its own
+      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
+      ! public API: the compare does not cover the code of a different crate
+  ◆ f2 type change (a1; R103.4-1, the pair of types `fn bits` holds: `(u32, usize)` → `bits::Bits`; 2 field line(s): 2 maps; 2 node(s) follow in 2 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 2 use(s) that do more (statement 1); 5 nodes; one change (R92.6-1)): changed expression `bits::advance/S0/pat`: `(input , offset)` → `Bits (input , offset)`; changed signature `bits::offset/sig/param[b]`: `b : & (u32 , usize)` → `b : & Bits`; added struct `bits::Bits`: `pub struct Bits(pub u32, pub usize);`; added field `bits::Bits.0`: `pub struct Bits(pub u32, pub usize);`; added field `bits::Bits.1`: `pub struct Bits(pub u32, pub usize);` [declaration · code different]
+      stated by a1: the form holds (`--same 'relation `fn bits` (the pair of types, .semilla/intent/step.rs)'`)
+      field 1 (`bits::Bits.0`): maps `(u32, usize).0`
+      field 2 (`bits::Bits.1`): maps `(u32, usize).1`
+      follows (R103.3-1): 2 node(s) in 2 body(ies): `bits::advance`, `bits::offset`
+      equal code under the map (a guarantee for each body: the table has only "maps" lines): `bits::offset`
+      uses that do more (R103.3-2): f1 (one more change), f4 (one more change)
+      affected bodies: bits::offset, bits::advance, bits::Bits
+      through: `bits::Bits` (1 body), `bits::Bits.1` (1 body), `bits::advance` (1 body), and 1 more
+      graph: +1 body, +1 return, +1 arrow
+      control flow: + graph of `bits::Bits`: 2 points, 1 arrow (semilla expand --step 0)
+      equivalence: MIR changes
+      equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
+  cover: each of the 10 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -3,8 +1,8 @@ `bits::advance`
+  -    *b = (input, offset + by);
+   pub struct Bits(pub u32, pub usize);
+   
+   pub fn advance(b: &mut Bits, by: usize) {
+       let Bits(input, offset) = *b;
+  +    *b = Bits(input, offset + by + 1);
+   }
+   
+   pub fn offset(b: &Bits) -> usize {
+    cause (f4): a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit))
+    nearest statement: a1 `--same 'relation `fn bits` (the pair of types, .semilla/intent/step.rs)'`: the statement has no site at this edit (each site must have exactly the edit of the statement, R97.5-1)
+    to explain it: the check did not decide if the behavior changes: if it changes, --change 'bits::advance=TEXT'; if it does not change, --same 'rewrite ($a, $b) => Bits($a, ($b) + 1)'
+    to explain it: `#[change(bits::advance, reason = "…")] fn advance_sentence() {}` (a sentence: stated, not checked)
+  control flow: 3 bodies
+    bits::Bits (src/lib.rs:1): graph added: 2 points, 1 arrow
+    bits::advance (src/lib.rs:3): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
+    bits::offset (src/lib.rs:8): same graph; no edit in the body; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 1 hunk(s), 2 of 10 changed line(s) (`semilla remaining --step 0` prints it)
+=== positions
+◆ f4 replace (Semilla; R90.2-2, 4 changed MIR elements): changed expression `(input, offset + by)` → `Bits(input, offset + by + 1)` at `bits::advance/S1/rhs` [semantics · code different]
+    lines: src/lib.rs:5, src/lib.rs:-3
+◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `bits::advance` `b: &mut (u32, usize)` → `b: &mut Bits` (the public API can change: a different crate can use the item) [declaration · code different]
+    lines: src/lib.rs:2-3, src/lib.rs:-1
+◆ f2 type change (a1; R103.4-1, the pair of types `fn bits` holds: `(u32, usize)` → `bits::Bits`; 2 field line(s): 2 maps; 2 node(s) follow in 2 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 2 use(s) that do more (statement 1); 5 nodes; one change (R92.6-1)): changed expression `bits::advance/S0/pat`: `(input , offset)` → `Bits (input , offset)`; changed signature `bits::offset/sig/param[b]`: `b : & (u32 , usize)` → `b : & Bits`; added struct `bits::Bits`: `pub struct Bits(pub u32, pub usize);`; added field `bits::Bits.0`: `pub struct Bits(pub u32, pub usize);`; added field `bits::Bits.1`: `pub struct Bits(pub u32, pub usize);` [declaration · code different]
+    lines: src/lib.rs:1, src/lib.rs:4, src/lib.rs:8, src/lib.rs:-2, src/lib.rs:-6

@@ -50,6 +50,8 @@ pub const RULE_TEMPLATE: &str = "R97.8-1";
 pub const RULE_GRAPH: &str = "R101.1-1";
 pub const RULE_REGION: &str = "R101.1-2";
 pub const RULE_TYPE: &str = "R101.2-1";
+pub const RULE_BINDING_TEXT: &str = "R103.7-1";
+pub const RULE_SITE_TYPES: &str = "R103.7-3";
 
 /// The MIR operators whose two operands can swap: the printer gives them an order that does not
 /// read the numbers of the locals (design 47), so the order of a closure text does not give the
@@ -263,7 +265,7 @@ pub(crate) fn locals_in(text: &str) -> Vec<(usize, usize, usize)> {
 }
 
 /// The text with each local renamed by `map`; `None` if a local has no new name.
-fn renamed(text: &str, map: &dyn Fn(usize) -> Option<String>) -> Option<String> {
+pub(crate) fn renamed(text: &str, map: &dyn Fn(usize) -> Option<String>) -> Option<String> {
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
     for (start, end, number) in locals_in(text) {
@@ -1237,6 +1239,10 @@ pub struct Site {
     pub binding: Vec<(String, String)>,
     /// The element places of the site on each side.
     pub places: [BTreeSet<MirPlace>; 2],
+    /// [R103.7-3] The type that each type hole binds to at the site (the name of the hole and
+    /// the type text of the old body).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub types: Vec<(String, String)>,
 }
 
 /// The result of the check of one statement.
@@ -1363,6 +1369,22 @@ fn binding_text(tree: &Workspace, table: &MirTable, side: usize, value: &str) ->
             return format!("`{flat}`");
         }
     }
+    // [R103.7-1] A temporary with no short source text: the source text of the element that
+    // makes its value (80 characters or less, else its start and `…`).
+    if let Some((local, len)) = local_at(value, 0)
+        && len == value.len()
+    {
+        let mir = parse_mir(&table.texts[side]);
+        let write = format!("_{local} = ");
+        if let Some(index) = mir.elements.iter().position(|(text, _)| text.starts_with(&write))
+            && let Some(Some((file, start, end))) = table.ranges[side].get(index).map(|(tokens, _)| tokens.clone())
+            && let Some(text) = tree.rust_files.get(&file).and_then(|text| text.get(start..end))
+        {
+            let flat = semilla_core::text::flat_text(text);
+            let short: String = if flat.chars().count() <= 80 { flat } else { format!("{}…", flat.chars().take(79).collect::<String>()) };
+            return format!("`{short}` ({RULE_BINDING_TEXT})");
+        }
+    }
     format!("`{value}`")
 }
 
@@ -1385,12 +1407,22 @@ fn new_range(table: &MirTable, old: &[usize]) -> Vec<usize> {
 /// old body renamed by the map of the body. `Err`: a local with no partner.
 fn mapped_binding(table: &MirTable, old: &Binding) -> Result<Binding, String> {
     let map: BTreeMap<usize, usize> = table.locals.iter().copied().collect();
+    let old_mir = parse_mir(&table.texts[0]);
     // [R101.2-1] A type hole binds to the same type on the two sides.
     let mut out = Binding { types: old.types.clone(), ..Binding::default() };
     for (hole, value) in &old.values {
         // [R101.3-3] A result kept in its place of the old body binds on the new side to the
         // result of the new code.
         if *hole == 0 && !is_local(value) {
+            continue;
+        }
+        // [R103.7-5] A result of the unit type carries no value: its local needs no partner.
+        if *hole == 0
+            && let Some((local, len)) = local_at(value, 0)
+            && len == value.len()
+            && !map.contains_key(&local)
+            && old_mir.local_type(local) == Some("()")
+        {
             continue;
         }
         let renamed = renamed(value, &|local| map.get(&local).map(|new| format!("_{new}"))).ok_or_else(|| format!("the binding `{value}` names a local of the old body with no partner in the new body ({RULE_TWO_PLACES})"))?;
@@ -1411,12 +1443,12 @@ fn places_of(table: &MirTable, side: usize, elements: &[usize]) -> BTreeSet<MirP
 
 /// The closure forms of `#[rewrite]` of a step: the file, the function, the scope (a record
 /// name), and the closure parameter names.
-fn statements(input: &StepInput) -> Vec<(String, String, Option<String>, Vec<String>)> {
+fn statements(input: &StepInput) -> Vec<(String, String, Option<(String, String)>, Vec<String>)> {
     let mut out = Vec::new();
     for file in &input.step.agent.intent {
         let (heads, _) = semilla_intent::heads::check(&file.path, &file.text);
         for head in heads.iter().filter(|head| head.closure && head.kind == "rewrite") {
-            let scope = head.scope.first().map(|scope| semilla_intent::heads::record_text(scope));
+            let scope = head.scope.first().map(|scope| (scope.trim().to_string(), semilla_intent::heads::record_text(scope)));
             let names = head.closures.first().map(|(names, _)| names.clone()).unwrap_or_default();
             out.push((file.path.clone(), head.function.clone(), scope, names));
         }
@@ -1424,15 +1456,26 @@ fn statements(input: &StepInput) -> Vec<(String, String, Option<String>, Vec<Str
     out
 }
 
+/// [R103.6-2] The record name of the scope of a statement: the item that rustc resolves for the
+/// scope path (its link, design 70 and 78), so a scope with no lifetime or generic arguments
+/// names a body whose record name has them; with no link, the text of the scope.
+fn scope_record(scope: &(String, String), links: &BTreeMap<String, Option<String>>) -> String {
+    match links.get(&scope.0) {
+        Some(Some(resolved)) => strip_facade(resolved),
+        _ => scope.1.clone(),
+    }
+}
+
 /// [R97.2-2] [R97.3-1] [R97.4-1] [R97.5-1] [R97.6-1] The check of each closure form of a step,
 /// and the kinds of the nodes of its sites.
-pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, closures: &BTreeMap<(String, String), [String; 2]>, callee_texts: &BTreeMap<String, String>) {
-    let callees = crate::cases::Callees::new(callee_texts);
+pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, closures: &BTreeMap<(String, String), [String; 2]>, callees: &crate::cases::Callees, links: &BTreeMap<String, Option<String>>) {
+    let callees = callees;
     let trees = [input.before, input.after];
     let mut checked = Vec::new();
     // [R97.8-1] The templates of the ties: the statement, the body, and the template.
     let mut ties: Vec<(String, String, Result<String, String>)> = Vec::new();
     for (file, function, scope, names) in statements(input) {
+        let scope: Option<String> = scope.map(|scope| scope_record(&scope, links));
         let mut result = Checked { file: file.clone(), function: function.clone(), scope: scope.clone(), ..Default::default() };
         let Some(texts) = closures.get(&(file.clone(), function.clone())) else {
             result.error = Some(format!("the intent crate gives no compiled closures for `fn {function}` ({RULE_FORM})"));
@@ -1530,7 +1573,9 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, closures: &BTre
                             // the two bodies.
                             let in_both = |value: &String| locals_in(value).iter().all(|(_, _, local)| partners.contains(local));
                             // (The match keeps each value of the given binding.)
-                            let fits = found.binding.values.iter().all(|(hole, value)| bound.values.contains_key(hole) || in_both(value) || (*hole == 0 && is_local(value) && old.binding.values.get(&0).is_some_and(|known| !is_local(known))));
+                            let fits = found.binding.values.iter().all(|(hole, value)| bound.values.contains_key(hole) || in_both(value) || (*hole == 0 && is_local(value) && old.binding.values.get(&0).is_some_and(|known| !is_local(known)))
+                                // [R103.7-5] A result of the unit type needs no partner.
+                                || (*hole == 0 && local_at(value, 0).is_some_and(|(local, len)| len == value.len() && mirs[1].local_type(local) == Some("()"))));
                             let Ok(checked) = check_found(&mirs[1], &patterns[1], &found) else { continue };
                             found.binding = checked;
                             if fits && !new_found.contains(&found) {
@@ -1570,7 +1615,9 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, closures: &BTre
                 let same = old.elements.len() == new.elements.len() && old.elements.iter().all(|a| new.elements.iter().any(|b| equal_pairs.contains(&(*a, *b))));
                 let places = [places_of(table, 0, &old.elements), places_of(table, 1, &new.elements)];
                 let binding: Vec<(String, String)> = patterns[0].params.keys().filter_map(|hole| Some((names.get(hole - 2).cloned().unwrap_or_else(|| format!("p{}", hole - 1)), binding_text(trees[0], table, 0, old.binding.values.get(hole)?)))).collect();
-                let site = Site { body: body.name.clone(), file: file_at.clone(), line, same, binding, places };
+                // [R103.7-3] The types of the type holes at the site.
+                let types: Vec<(String, String)> = old.binding.types.iter().filter_map(|(hole, ty)| Some((patterns[0].types.get(*hole)?.clone(), ty.clone()))).collect();
+                let site = Site { body: body.name.clone(), file: file_at.clone(), line, same, binding, places, types };
                 if same && !site_has_edit(outcome, trees, &site) {
                     result.kept.push(place);
                     continue;
@@ -2075,6 +2122,12 @@ fn attach_cases(outcome: &mut StepOutcome) {
             Ok(lines) => lines.clone(),
             Err(cause) => vec![format!("no case table: {cause} ({})", crate::cases::RULE_CASES)],
         };
+        // [R103.7-3] The types that the type holes bind to at each site (the table stays one for
+        // each statement).
+        let typed: Vec<String> = statement.sites.iter().filter(|site| !site.types.is_empty()).map(|site| format!("`{}` ({})", site.body, site.types.iter().map(|(hole, ty)| format!("`{hole}` = `{ty}`")).collect::<Vec<_>>().join(", "))).collect();
+        if !typed.is_empty() {
+            fact.cases.push(format!("the types at the sites ({RULE_SITE_TYPES}): {}", typed.join("; ")));
+        }
     }
 }
 

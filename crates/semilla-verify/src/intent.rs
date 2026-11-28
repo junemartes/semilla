@@ -108,6 +108,11 @@ pub fn same_text(claim: &semilla_intent::Claim) -> Option<String> {
     if claim.kind == ClaimKind::Rewrite && claim.func.body.is_some() {
         return Some(format!("rewrite fn {} in {}", claim.func.name, claim.place.file));
     }
+    // [R103.1-1] The pair of types (`#[relation]` with no path, a conversion function): the
+    // fact of the agent names the statement in its file.
+    if is_conversion(claim) {
+        return Some(format!("relation fn {} in {}", claim.func.name, claim.place.file));
+    }
     let [from, to] = claim.targets.as_slice() else { return None };
     Some(match claim.kind {
         ClaimKind::Rename => format!("rename {} {}", from.name(), to.name()),
@@ -119,6 +124,11 @@ pub fn same_text(claim: &semilla_intent::Claim) -> Option<String> {
         ClaimKind::Inlined => format!("inline {} {}", from.name(), to.name()),
         _ => return None,
     })
+}
+
+/// [R103.1-1] True for a pair of types: `#[relation]` with no path and a body (design 103).
+fn is_conversion(claim: &semilla_intent::Claim) -> bool {
+    claim.attribute == RELATION && claim.targets.is_empty() && claim.func.body.is_some()
 }
 
 /// The `--same` facts of the claims of the intent files of a step: the verifier adds them to
@@ -540,6 +550,18 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
                         }
                         // [R80.1-1] A relation of two types is a hint: the claims use it where
                         // the types of the two versions differ, and it explains no body alone.
+                        // [R103.1-1] A pair of types is a statement: its fact of the agent holds or
+                        // is false (design 103).
+                        ClaimKind::Later if is_conversion(claim) => {
+                            let Some(text) = same_text(claim) else { continue };
+                            let fact = outcome.report.agent_facts.iter().find(|fact| fact.kind == "same" && fact.options.iter().any(|option| *option == text));
+                            let (result, detail) = match fact {
+                                Some(fact) if fact.holds => (IntentResult::Hint, format!("the pair of types holds (fact {} of the agent: {}); the form check reads the field table and the code that follows; it proves nothing alone", fact.id, fact.result)),
+                                Some(fact) => (IntentResult::False, format!("the pair of types is false (fact {} of the agent: {})", fact.id, fact.result)),
+                                None => (IntentResult::Claimed, format!("no result of `--same '{text}'`")),
+                            };
+                            line(RELATION, claim.text(), &claim.place, result, detail, options);
+                        }
                         ClaimKind::Later if claim.attribute == RELATION => {
                             line(RELATION, claim.text(), &claim.place, IntentResult::Hint, "a relation of an old type and a new type: each claim uses it where the types of the two versions differ, and each use is checked; it proves nothing alone".into(), options);
                         }

@@ -1,0 +1,104 @@
+note: with no statement, a tuple of two fields of one type that becomes a tuple struct is a tie: no pair, a note, and a template for each candidate
+rule+: R103.5-2
+rule-: R103.5-1
+must_match: is a tie: 2 field maps fit
+must_match: the statement of candidate 1 \(R103.5-2\): template: `#\[relation\] fn pair_relation_1\(old: \(u32, u32\)\) -> after::pairs::Pair \{ after::pairs::Pair\(old.0, old.1\) \}`
+must_match: the statement of candidate 2 \(R103.5-2\): template: `#\[relation\] fn pair_relation_2\(old: \(u32, u32\)\) -> after::pairs::Pair \{ after::pairs::Pair\(old.1, old.0\) \}`
+must_not_match: the pair of types that Semilla derives
+must_match: candidate 1 of the field map of `\(u32, u32\)` → `pairs::Pair`: `#\[relation\] fn pair_relation_1
+=== both Cargo.toml
+[package]
+name = "pairs"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn start(input: u32) -> (u32, u32) {
+    (input, 0)
+}
+
+pub fn second(b: &(u32, u32)) -> u32 {
+    b.1
+}
+=== new src/lib.rs
+pub struct Pair(pub u32, pub u32);
+
+pub fn start(input: u32) -> Pair {
+    Pair(input, 0)
+}
+
+pub fn second(b: &Pair) -> u32 {
+    b.1
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
+    MIR changes with no claim: `pairs::Pair` (src/lib.rs:1): no template: error[S0112]: the scope path `before::pairs::Pair` names no item of the version
+    MIR changes with no claim: `pairs::second` (src/lib.rs:7): the signature changes (`fn second (b : & (u32 , u32)) -> u32` → `fn second (b : & Pair) -> u32`): a difference: `#[change(pairs::second)] fn second_change() -> bool { … }` or `#[different(pairs::second)] fn second_different() -> bool { … }`
+    MIR changes with no claim: `pairs::start` (src/lib.rs:3): the signature changes (`fn start (input : u32) -> (u32 , u32)` → `fn start (input : u32) -> Pair`): `#[same(pairs::start)] fn start(input: u32) -> bool { let old = before::pairs::start(input); let new = after::pairs::start(input); true }`; a difference: `#[change(pairs::start)] fn start_change() -> bool { … }` or `#[different(pairs::start)] fn start_different() -> bool { … }`
+  changed lines: 8; derived by Semilla: 7 (3 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 1 (1 hunk); changed nodes: 6 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `pairs::Pair`:
+  ◆ f4 add (Semilla; R90.2-3, 1 new or changed MIR element; 3 nodes): added `pairs::Pair` (the public API changes: a different crate can now use the item) [added · code different]
+      remaining: a tie: 2 candidates for one pair, and no statement decides it
+      affected bodies: pairs::Pair, pairs::second
+      through: `pairs::Pair` (1 body), `pairs::Pair.1` (1 body), `pairs::second` (1 body)
+      graph: +1 body, +1 return, +1 arrow
+      control flow: + graph of `pairs::Pair`: 2 points, 1 arrow (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  item `pairs::second`:
+  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `pairs::second` `b: &(u32, u32)` → `b: &Pair` (the public API can change: a different crate can use the item) [declaration · code different]
+      derived by Semilla: a changed declaration; each use whose only change is the counterpart follows it
+      affected bodies: pairs::second
+      through: `pairs::second` (1 body)
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes
+      ! public API: the compare does not cover the code of a different crate
+  item `pairs::start`:
+  ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed call: `(input, 0)` → `Pair(input, 0)` at `pairs::start/tail` [semantics · code different]
+      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
+      affected bodies: pairs::start (with 1 other edit of this body)
+      graph: same graph (the edit keeps the control flow)
+      equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
+  ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): return type of `pairs::start` `-> (u32, u32)` → `-> Pair` (the public API can change: a different crate can use the item) [declaration · code different]
+      derived by Semilla: a changed declaration; each use whose only change is the counterpart follows it
+      affected bodies: pairs::start (with 1 other edit of this body)
+      graph: same graph (the edit keeps the control flow)
+      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
+      ! public API: the compare does not cover the code of a different crate
+  cover: each of the 8 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -0,3 +1,4 @@ `pairs::Pair`
+  +pub struct Pair(pub u32, pub u32);
+   
+   pub fn start(input: u32) -> Pair {
+       Pair(input, 0)
+    cause (f4): a tie: 2 candidates for one pair, and no statement decides it
+    to explain it: candidate 1 of the field map of `(u32, u32)` → `pairs::Pair`: `#[relation] fn pair_relation_1(old: (u32, u32)) -> after::pairs::Pair { after::pairs::Pair(old.0, old.1) }`
+    to explain it: candidate 2 of the field map of `(u32, u32)` → `pairs::Pair`: `#[relation] fn pair_relation_2(old: (u32, u32)) -> after::pairs::Pair { after::pairs::Pair(old.1, old.0) }`
+  control flow: 3 bodies
+    pairs::Pair (src/lib.rs:1): graph added: 2 points, 1 arrow
+    pairs::second (src/lib.rs:7): same graph; no edit in the body; MIR changes
+    pairs::start (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+  note: the pair of types `(u32, u32)` → `pairs::Pair` is a tie: 2 field maps fit (two fields of one type); Semilla derives no pair (R103.5-2)
+  note: the pair of types `(u32, u32)` → `pairs::Pair`: the statement of candidate 1 (R103.5-2): template: `#[relation] fn pair_relation_1(old: (u32, u32)) -> after::pairs::Pair { after::pairs::Pair(old.0, old.1) }`
+  note: the pair of types `(u32, u32)` → `pairs::Pair`: the statement of candidate 2 (R103.5-2): template: `#[relation] fn pair_relation_2(old: (u32, u32)) -> after::pairs::Pair { after::pairs::Pair(old.1, old.0) }`
+
+remaining diff: 1 hunk(s), 1 of 8 changed line(s) (`semilla remaining --step 0` prints it)
+=== positions
+◆ f4 add (Semilla; R90.2-3, 1 new or changed MIR element; 3 nodes): added `pairs::Pair` (the public API changes: a different crate can now use the item) [added · code different]
+    lines: src/lib.rs:1
+◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `pairs::second` `b: &(u32, u32)` → `b: &Pair` (the public API can change: a different crate can use the item) [declaration · code different]
+    lines: src/lib.rs:7, src/lib.rs:-5
+◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed call: `(input, 0)` → `Pair(input, 0)` at `pairs::start/tail` [semantics · code different]
+    lines: src/lib.rs:4, src/lib.rs:-2
+◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): return type of `pairs::start` `-> (u32, u32)` → `-> Pair` (the public API can change: a different crate can use the item) [declaration · code different]
+    lines: src/lib.rs:2-3, src/lib.rs:-1

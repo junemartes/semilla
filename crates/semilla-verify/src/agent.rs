@@ -27,6 +27,9 @@ enum Same {
     /// [R97.1-1] `rewrite fn NAME in FILE`: the closure form of `#[rewrite]` of an intent file
     /// (design 97).
     Closure(String, String),
+    /// [R103.1-1] `relation fn NAME in FILE`: the pair of types `#[relation]` of an intent file
+    /// (design 103).
+    Relation(String, String),
     /// [R94.6-1] `extract BODY CALLEE`: a region of the old body `BODY` is the new callee
     /// `CALLEE` (the short form of `#[extract(before::BODY, into = after::CALLEE)]`).
     Extract(String, String),
@@ -121,6 +124,10 @@ fn parse_same(text: &str) -> Result<Same, String> {
             }
             Ok(Same::Rewrite(from, to))
         }
+        "relation" if rest.starts_with("fn ") => {
+            let (name, file) = rest["fn ".len()..].split_once(" in ").ok_or_else(|| format!("`--same '{text}'`: the pair of types is `relation fn NAME in FILE` (a statement of an intent file)"))?;
+            Ok(Same::Relation(name.trim().to_string(), file.trim().to_string()))
+        }
         "extract" => sides(false).map(|(body, callee)| Same::Extract(body, callee)).ok_or_else(|| format!("`--same '{text}'`: write `extract BODY CALLEE` (the old body and the new callee)")),
         "inline" => sides(false).map(|(body, callee)| Same::Inline(body, callee)).ok_or_else(|| format!("`--same '{text}'`: write `inline BODY CALLEE` (the new body and the old callee)")),
         _ => Err(format!("`--same '{text}'`: `{kind}` is not a kind of a `same` fact; {SAME_FORMS}")),
@@ -170,6 +177,24 @@ fn closure_statement(check: &Check, plan: &crate::transforms::Plan, name: &str, 
     let same = if same == 0 { String::new() } else { format!("; {same} with the same compiled code ({})", crate::rewrites::RULE_ENTRY) };
     result.result = format!("holds: the closure pair fits {} site(s), each with one binding ({}): {}{same}{kept}", statement.sites.len(), crate::rewrites::RULE_SITE, sites.join(", "));
     (0..check.units.len()).filter(|unit| check.units[*unit].edit.is_some_and(|edit| statement.edits.contains(&edit))).collect()
+}
+
+/// [R103.1-1] [R103.4-1] The check of a pair of types `#[relation]` (design 103): the statement
+/// holds when Semilla reads its field table and the step has code that names the new type; the
+/// nodes of its entry are below it. A statement with an error is false.
+fn relation_statement(check: &Check, plan: &crate::transforms::Plan, name: &str, file: &str, result: &mut AgentFact) -> Vec<usize> {
+    result.text = format!("relation `fn {name}` (the pair of types, {file})");
+    let Some(pair) = plan.types.iter().find(|pair| pair.function == name && pair.file == file && !pair.derived) else {
+        result.result = format!("false: the intent file `{file}` has no pair of types `fn {name}` ({})", crate::typepair::RULE_FORM);
+        return Vec::new();
+    };
+    if let Some(cause) = &pair.error {
+        result.result = format!("false: {cause}");
+        return Vec::new();
+    }
+    result.holds = true;
+    result.result = format!("holds: `{}` → `{}`, {} field line(s); {} node(s) follow in {} body(ies) ({})", pair.old, pair.new, pair.lines.len(), pair.follows.len(), pair.bodies.len(), crate::typepair::RULE_FOLLOWS);
+    (0..check.units.len()).filter(|unit| check.units[*unit].edit.is_some_and(|edit| pair.edits.contains(&edit))).collect()
 }
 
 /// The text of an option value for a shell: in single quote marks.
@@ -1256,6 +1281,7 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
                 check.rewrite(&from, &to, &mut result)
             }
             Ok(Same::Closure(name, file)) => closure_statement(&check, transforms, &name, &file, &mut result),
+            Ok(Same::Relation(name, file)) => relation_statement(&check, transforms, &name, &file, &mut result),
             Ok(Same::Extract(body, callee)) => transformation(&check, transforms, false, &body, &callee, &mut result),
             Ok(Same::Inline(body, callee)) => transformation(&check, transforms, true, &body, &callee, &mut result),
             Err(error) => {

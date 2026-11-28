@@ -96,6 +96,9 @@ pub struct Plan {
     /// [R97.2-2] [R97.7-1] The statements `#[rewrite]` of the closure form, the groups of the
     /// repeated edits, and the templates of the closure form (design 97).
     pub rewrites: crate::rewrites::Plan,
+    /// [R103.4-1] The pairs of types (design 103): the statements `#[relation]` of the
+    /// conversion form and the pairs that Semilla derives alone.
+    pub types: Vec<crate::typepair::Checked>,
 }
 
 fn kind_of(inline: bool) -> EntryKind {

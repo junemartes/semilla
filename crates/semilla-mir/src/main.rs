@@ -277,6 +277,16 @@ struct BodyRecord {
     /// code reads them. At n0 only.
     #[serde(rename = "ct", skip_serializing_if = "Vec::is_empty")]
     callee_texts: Vec<(String, String)>,
+    /// [R103.6-1] The definition path of each item of a tree that a record of the intent crate
+    /// names by a visible path (a re-export through a facade): the printed path and the path of
+    /// the definition, with the facade (design 103). At n0 only, only in the intent crate.
+    #[serde(rename = "dp", skip_serializing_if = "Vec::is_empty")]
+    def_paths: Vec<(String, String)>,
+    /// [R103.7-2] The count of the fields of each variant of each enum in the types of the
+    /// locals of a closure of the intent crate: the printed path of the variant and the count
+    /// (design 103). At n0 only, only in the intent crate.
+    #[serde(rename = "vf", skip_serializing_if = "Vec::is_empty")]
+    variant_fields: Vec<(String, usize)>,
 }
 
 /// One name of the expanded code, with its count (see `config::NameUse`).
@@ -1007,6 +1017,14 @@ fn collect_bodies(level: Level, target: &str) -> Vec<Line> {
                         if found.name.starts_with(INTENT_CRATE) && found.name.contains("{closure#") {
                             found.callee_texts = guarded(|| callee_texts(body)).unwrap_or_default();
                         }
+                        // [R103.6-1] The definition paths of the items that a record of the
+                        // intent crate names (design 103).
+                        if found.name.starts_with(INTENT_CRATE) {
+                            found.def_paths = guarded(|| def_paths(body)).unwrap_or_default();
+                        }
+                        if found.name.starts_with(INTENT_CRATE) && found.name.contains("{closure#") {
+                            found.variant_fields = guarded(|| variant_fields(body)).unwrap_or_default();
+                        }
                         let reach_started = std::time::Instant::now();
                         found.live_callees = guarded(|| reach::live_callees(item.def_id(), body, &by_def)).flatten();
                         if let Some((sure, ends)) = guarded(|| reach::sure_callees(item.def_id(), body, &by_def)).flatten() {
@@ -1245,6 +1263,8 @@ fn failed_record(name: String, level: Level, target: &str) -> BodyRecord {
         inst: Vec::new(),
         dyn_casts: Vec::new(),
         callee_texts: Vec::new(),
+        def_paths: Vec::new(),
+        variant_fields: Vec::new(),
     }
 }
 
@@ -1256,6 +1276,74 @@ fn failed_record(name: String, level: Level, target: &str) -> BodyRecord {
 /// map from names to positions, and no body text shows it (batch 5e). This text shows it.
 /// The prefix of a record name of the intent crate (design 78).
 const INTENT_CRATE: &str = "semilla_claims::";
+
+/// [R103.6-1] The items of a tree that a body names by a visible path that is not the path of
+/// the definition: the printed path (the visible path through a facade, as the printer of the
+/// canonical text gives it) and the path of the definition with the same facade. The items are
+/// the type constructors and the functions in the types of the locals and of the callees. Only
+/// a path through a facade (`before::`, `after::`) gets an entry: a tree prints its own items
+/// by the path of the definition, so the two texts then name one item by one path.
+fn def_paths(body: &Body) -> Vec<(String, String)> {
+    let mut types: Vec<rustc_public::ty::Ty> = body.locals().iter().map(|local| local.ty).collect();
+    for block in &body.blocks {
+        if let rustc_public::mir::TerminatorKind::Call { func, .. } = &block.terminator.kind
+            && let Ok(ty) = func.ty(body.locals())
+        {
+            types.push(ty);
+        }
+    }
+    rustc_middle::ty::tls::with(|tcx| {
+        let mut out: Vec<(String, String)> = Vec::new();
+        let mut seen: HashSet<rustc_span::def_id::DefId> = HashSet::new();
+        for ty in types {
+            let internal = rustc_public::rustc_internal::internal(tcx, ty);
+            for arg in internal.walk() {
+                let Some(ty) = arg.as_type() else { continue };
+                let def = match ty.kind() {
+                    rustc_middle::ty::Adt(adt, _) => adt.did(),
+                    rustc_middle::ty::FnDef(def, _) | rustc_middle::ty::Foreign(def) => *def,
+                    _ => continue,
+                };
+                if def.is_local() || !seen.insert(def) {
+                    continue;
+                }
+                let printed = rustc_middle::ty::print::with_no_trimmed_paths!(tcx.def_path_str(def));
+                let Some((facade, _)) = printed.split_once("::").filter(|(facade, _)| ["before", "after"].contains(facade)) else { continue };
+                let defined = rustc_middle::ty::print::with_no_visible_paths!(rustc_middle::ty::print::with_no_trimmed_paths!(tcx.def_path_str(def)));
+                let defined = format!("{facade}::{defined}");
+                if defined != printed {
+                    out.push((printed, defined));
+                }
+            }
+        }
+        out.sort();
+        out
+    })
+}
+
+/// [R103.7-2] The count of the fields of each variant of each enum in the types of the locals of
+/// a body: the definition path of the variant and the count.
+fn variant_fields(body: &Body) -> Vec<(String, usize)> {
+    rustc_middle::ty::tls::with(|tcx| {
+        let mut out: Vec<(String, usize)> = Vec::new();
+        let mut seen: HashSet<rustc_span::def_id::DefId> = HashSet::new();
+        for local in body.locals() {
+            let internal = rustc_public::rustc_internal::internal(tcx, local.ty);
+            for arg in internal.walk() {
+                let Some(ty) = arg.as_type() else { continue };
+                let rustc_middle::ty::Adt(adt, _) = ty.kind() else { continue };
+                if !adt.is_enum() || !seen.insert(adt.did()) {
+                    continue;
+                }
+                for variant in adt.variants() {
+                    out.push((rustc_middle::ty::print::with_no_visible_paths!(rustc_middle::ty::print::with_no_trimmed_paths!(tcx.def_path_str(variant.def_id))), variant.fields.len()));
+                }
+            }
+        }
+        out.sort();
+        out
+    })
+}
 
 /// [R101.4-1] The largest callee (blocks) whose text a closure of the intent crate gets.
 const CALLEE_TEXT_BLOCKS: usize = 24;
@@ -1534,6 +1622,8 @@ fn record_with(
         inst: Vec::new(),
         dyn_casts: Vec::new(),
         callee_texts: Vec::new(),
+        def_paths: Vec::new(),
+        variant_fields: Vec::new(),
     };
     parts::add_time(parts::Part::Text, text_started);
     found

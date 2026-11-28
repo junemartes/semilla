@@ -1,10 +1,11 @@
-note: an `if` that only tests the result becomes a new `let` and a call: the drop of a value with a type hole has no element at the site, and the case table shows the changed drop
+note: an `if` that only tests the result becomes a new `let` and a call: the drop of a value with a type hole has no element at the site, and the case table pairs the drop of the value and the drop of its one field in the known variant (R103.7-2)
 rule+: R101.3-2
 rule+: R101.6-1
+rule+: R103.7-2
 option: --intent
 option: .semilla/intent/step.rs
 must_match: the form of `fn err_is_unreachable` holds at 1 site\(s\)
-must_match: case 2 \(`r` is `Ok`\): changed \(the drops
+must_match: case 2 \(`r` is `Ok`\): equal code \(both returns
 === both Cargo.toml
 [package]
 name = "shop"
@@ -59,10 +60,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 5; derived by Semilla: 0 (0 entries); stated: 4 (form: 4, sentence only: 0; 1 statement); remaining: 1 (1 hunk); changed nodes: 3 in 2 entries, 1 real edits, 1 not mapped; control-flow changes: 10 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::check`:
-  ◆ f1 replace (a1; R97.3-1, the form of `fn err_is_unreachable` holds at 1 site(s): `shop::check` (src/lib.rs:2); 2 case(s): 1 undefined on the two sides, 1 changed (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1); 2 nodes; one change (R92.6-1)): deleted statement `if r.is_err() { unsafe { core::hint::unreachable_unchecked() } }` at `shop::check/S0`; added `unsafe` `unsafe { result.unwrap_unchecked() }` at `shop::check/S1` [semantics · code different]
+  ◆ f1 replace (a1; R97.3-1, the form of `fn err_is_unreachable` holds at 1 site(s): `shop::check` (src/lib.rs:2); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1); 2 nodes; one change (R92.6-1)): deleted statement `if r.is_err() { unsafe { core::hint::unreachable_unchecked() } }` at `shop::check/S0`; added `unsafe` `unsafe { result.unwrap_unchecked() }` at `shop::check/S1` [semantics · code different]
       stated by a1: the form holds (`--same 'rewrite `fn err_is_unreachable` (the closure form, .semilla/intent/step.rs)'`)
       case 1 (`r` is `Err`): undefined on the two sides (the two paths end in `unreachable`)
-      case 2 (`r` is `Ok`): changed (the drops: `r` → `((r as Ok).Ok.0: T)`)
+      case 2 (`r` is `Ok`): equal code (both returns `const ()`)
+      the types at the sites (R103.7-3): `shop::check` (`T` = `()`, `E` = `u8`)
       affected bodies: shop::check (with 1 other edit of this body)
       graph: +1 call (`Result::<(), u8>::unwrap_unchecked`), −1 call (`Result::<(), u8>::is_err`), −1 branch (`r.is_err()`), −1 panic, +2 arrows, −4 arrows; see the case table
       control flow: + call `Result::<(), u8>::unwrap_unchecked` (src/lib.rs:3): return → return
@@ -102,7 +104,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 1 hunk(s), 1 of 5 changed line(s) (`semilla remaining --step 0` prints it)
 === positions
-◆ f1 replace (a1; R97.3-1, the form of `fn err_is_unreachable` holds at 1 site(s): `shop::check` (src/lib.rs:2); 2 case(s): 1 undefined on the two sides, 1 changed (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1); 2 nodes; one change (R92.6-1)): deleted statement `if r.is_err() { unsafe { core::hint::unreachable_unchecked() } }` at `shop::check/S0`; added `unsafe` `unsafe { result.unwrap_unchecked() }` at `shop::check/S1` [semantics · code different]
+◆ f1 replace (a1; R97.3-1, the form of `fn err_is_unreachable` holds at 1 site(s): `shop::check` (src/lib.rs:2); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1); 2 nodes; one change (R92.6-1)): deleted statement `if r.is_err() { unsafe { core::hint::unreachable_unchecked() } }` at `shop::check/S0`; added `unsafe` `unsafe { result.unwrap_unchecked() }` at `shop::check/S1` [semantics · code different]
     lines: src/lib.rs:3, src/lib.rs:-2-4
 ◆ f2 not mapped (Semilla; R90.6-1, the alignment gives no unique answer): added `let` `let result = r;` at `shop::check/S0` [semantics · code different]
     lines: src/lib.rs:2
