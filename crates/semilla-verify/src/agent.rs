@@ -1083,6 +1083,18 @@ impl<'a> Check<'a> {
             if let Some(mark) = &target.mark {
                 marks.push(if items.len() == 1 { mark.clone() } else { format!("`{}`: {mark}", plain(query)) });
             }
+            // [R102.6-1] The scope of the sentence: each item in it, and its file.
+            for item in &target.scope {
+                if !result.scope_items.contains(item) {
+                    result.scope_items.push(item.clone());
+                }
+            }
+            if !target.scope.contains(&target.name) && target.file.is_none() && !result.scope_items.contains(&target.name) {
+                result.scope_items.push(target.name.clone());
+            }
+            if let Some(file) = target.file.as_ref().filter(|file| !result.scope_files.contains(file)) {
+                result.scope_files.push(file.clone());
+            }
             let units = self.units_of(&target);
             let behavior: Vec<usize> = units.iter().copied().filter(|&unit| self.facts[self.units[unit].fact].category.can_change_behavior()).collect();
             let sided = |category: Category| units.iter().any(|&unit| self.facts[self.units[unit].fact].category == category);

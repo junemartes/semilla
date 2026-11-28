@@ -53,22 +53,24 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::top` (src/lib.rs:5): the full compare: `#[same(depot::top)] fn top_same() {}`; a difference: `#[change(depot::top)] fn top_change() -> bool { … }` or `#[different(depot::top)] fn top_different() -> bool { … }`
-  changed nodes: 1 in 2 entries; 1 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 30; derived by Semilla: 30 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::top`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::top/tail` [semantics · code different]
-      not stated (src/lib.rs:5, src/lib.rs:-5); to state it: the check did not decide if the behavior changes: if it changes, --change 'depot::top=TEXT'; if it does not change, --same 'rewrite 1 => 2'
+      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
       affected bodies: depot::top
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
   transformations:
   item `depot::list`:
   ◆ f2 move (Semilla; R90.2-5, the pair check holds): source place of `depot::list`: file `src/list.rs` → file `src/list/mod.rs`; 2 of 2 items and 14 lines keep their tokens [move · no code]
+      derived by Semilla: a move whose check holds, with each use
   cover: each of the 30 changed line(s) is in a fact
   control flow: 1 body
     depot::top (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 0 hunk(s), 0 of 30 changed line(s)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::top/tail` [semantics · code different]
     lines: src/lib.rs:5, src/lib.rs:-5

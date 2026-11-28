@@ -1,0 +1,122 @@
+note: one macro call in the body of a new test makes a type, a derive, and a trait impl: the fact of the test is the cause of each generated body, so no body of generated code needs a reason (D7)
+rule+: R102.9-4
+exit: 0
+must_not_match: code that Semilla does not see
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== both src/lib.rs
+pub trait Named {
+    const NAME: &'static str;
+    fn size(&self) -> u32;
+}
+
+#[macro_export]
+macro_rules! make {
+    ($name:ident) => {
+        #[derive(Clone, PartialEq, Eq)]
+        pub struct $name(u32);
+        impl $crate::Named for $name {
+            const NAME: &'static str = stringify!($name);
+            fn size(&self) -> u32 {
+                self.0
+            }
+        }
+    };
+}
+
+pub fn base() -> u32 {
+    1
+}
+
+#[cfg(test)]
+mod tests;
+=== old src/tests.rs
+#[test]
+fn base_is_one() {
+    assert_eq!(crate::base(), 1);
+}
+=== new src/tests.rs
+mod made;
+
+#[test]
+fn base_is_one() {
+    assert_eq!(crate::base(), 1);
+}
+=== new src/tests/made.rs
+use crate::Named;
+
+#[test]
+fn made_type() {
+    crate::make! { Flags }
+    assert!(Flags(3).clone() == Flags(3) && Flags(3).size() == 3 && Flags::NAME == "Flags");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 7 MIR changes with no claim
+    MIR changes with no claim: `<depot::tests::made::made_type::Flags as depot::Named>::size` (src/lib.rs:13): no template: error[S0112]: the scope path `before::depot::tests::made::made_type::Flags::size` names no item of the version; candidates: `before::depot::base`, `before::depot::make`, `before::depot::std`
+    MIR changes with no claim: `<depot::tests::made::made_type::Flags as std::clone::Clone>::clone` (src/lib.rs:9): no template: error[S0112]: the scope path `before::depot::tests::made::made_type::Flags::clone` names no item of the version
+    MIR changes with no claim: `<depot::tests::made::made_type::Flags as std::cmp::Eq>::assert_fields_are_eq` (src/lib.rs:9): no template: error[S0112]: the scope path `before::depot::tests::made::made_type::Flags::assert_fields_are_eq` names no item of the version
+    MIR changes with no claim: `<depot::tests::made::made_type::Flags as std::cmp::PartialEq>::eq` (src/lib.rs:9): no template: error[S0112]: the scope path `before::depot::tests::made::made_type::Flags::eq` names no item of the version
+    MIR changes with no claim: `depot::tests::made::made_type` (src/tests/made.rs:4): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
+    MIR changes with no claim: `depot::tests::made::made_type::Flags` (src/lib.rs:10): no template: `depot::tests::made::made_type::Flags` is no item of the syntax tree and no definition of the name record (a body that the compiler makes)
+    MIR changes with no claim: `depot::tests::made::made_type::{closure#0} #[test]` (src/tests/made.rs:3): the template of `depot::tests::made::made_type` covers its item `depot::tests::made::made_type`
+  changed lines: 9; derived by Semilla: 9 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 3 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 10 in entries (0 implicit), 17 in the section of R92.4-1
+  real edits:
+  item `depot::tests::made`:
+  ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only; 2 nodes): added `depot::tests::made` (makes: `assert_fields_are_eq`, `clone`, `eq`, `size`) [added · code different]
+      derived by Semilla: added code with no partner: the item `depot::tests::made`
+      affected bodies: <depot::tests::made::made_type::Flags as depot::Named>::size, <depot::tests::made::made_type::Flags as std::clone::Clone>::clone, <depot::tests::made::made_type::Flags as std::cmp::Eq>::assert_fields_are_eq, <depot::tests::made::made_type::Flags as std::cmp::PartialEq>::eq, depot::tests::made::made_type, depot::tests::made::made_type::Flags
+      graph: +2 bodys, +2 returns, +2 calls, +4 arrows
+      control flow: + graph of `depot::tests::made::made_type`: 2 points, 1 arrow (semilla expand --step 0)
+      control flow: + graph of `depot::tests::made::made_type::{closure#0} #[test]`: 4 points, 3 arrows (semilla expand --step 0)
+      expansion: `#[test]` at `depot::tests::made::made_type` (src/tests/made.rs:3): expansion added: makes `depot::tests::made::test`, `depot::tests::made::made_type`
+  compiled code that changes with no edit:
+  body `<depot::tests::made::made_type::Flags as depot::Named>::size` (src/lib.rs:13): graph: +1 body, +1 return, +1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f2
+      control flow: + entry (src/tests/made.rs:5): → return
+      control flow: + return (src/tests/made.rs:5)
+  body `<depot::tests::made::made_type::Flags as std::clone::Clone>::clone` (src/lib.rs:9): graph: +1 body, +1 call (`impls::<impl Clone for u32>::clone`), +1 return, +2 arrows (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f2
+      control flow: + entry (src/tests/made.rs:5): → call `impls::<impl Clone for u32>::clone`
+      control flow: + call `impls::<impl Clone for u32>::clone` (src/tests/made.rs:5): return → return
+      control flow: + return (src/tests/made.rs:5)
+  body `<depot::tests::made::made_type::Flags as std::cmp::Eq>::assert_fields_are_eq` (src/lib.rs:9): graph: +1 body, +1 return, +1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f2
+      control flow: + entry (src/tests/made.rs:5): → return
+      control flow: + return (src/tests/made.rs:5)
+  body `<depot::tests::made::made_type::Flags as std::cmp::PartialEq>::eq` (src/lib.rs:9): graph: +1 body, +1 return, +1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f2
+      control flow: + entry (src/tests/made.rs:5): → return
+      control flow: + return (src/tests/made.rs:5)
+  body `depot::tests::made::made_type::Flags` (src/lib.rs:10): graph: +1 body, +1 return, +1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f2
+      control flow: + entry (src/tests/made.rs:5): → return
+      control flow: + return (src/tests/made.rs:5)
+  syntax only:
+  item `depot::tests::made::use#0`:
+  ◆ f1 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `use` line: `use crate::Named;` in `depot::tests::made` [import · code equal]
+      derived by Semilla: syntax only: no MIR element (import)
+  cover: each of the 9 changed line(s) is in a fact
+  control flow: 7 bodies
+    <depot::tests::made::made_type::Flags as depot::Named>::size (src/lib.rs:13): graph added: 2 points, 1 arrow; no edit in the body
+    <depot::tests::made::made_type::Flags as std::clone::Clone>::clone (src/lib.rs:9): graph added: 3 points, 2 arrows; no edit in the body
+    <depot::tests::made::made_type::Flags as std::cmp::Eq>::assert_fields_are_eq (src/lib.rs:9): graph added: 2 points, 1 arrow; no edit in the body
+    <depot::tests::made::made_type::Flags as std::cmp::PartialEq>::eq (src/lib.rs:9): graph added: 2 points, 1 arrow; no edit in the body
+    depot::tests::made::made_type (src/tests/made.rs:4): graph added: 2 points, 1 arrow
+    depot::tests::made::made_type::Flags (src/lib.rs:10): graph added: 2 points, 1 arrow; no edit in the body
+    depot::tests::made::made_type::{closure#0} #[test] (src/tests/made.rs:3): graph added: 4 points, 3 arrows
+  expansions: 1 changed, 3 added, 1 equal
+    `#[test]` at `depot::tests::base_is_one` (src/tests.rs:3): expansion changed: `attribute macro test` (crate core): only the context of the call changes: a value that the macro makes at the call (`#[test]`); the context of the call changes
+    `#[test]` at `depot::tests::made::made_type` (src/tests/made.rs:3): expansion added: `attribute macro test` (crate core): makes `depot::tests::made::test`, `depot::tests::made::made_type`; the step adds the call or its input
+    `crate::make! { Flags }` at `depot::tests::made::made_type/S0` (src/tests/made.rs:5): expansion added: `macro_rules! crate::make` (src/lib.rs:7): 6 line(s) of code; the step adds the call or its input
+    `assert!(Flags(3).clone() == Flags(3) && Flags(3).size() == 3 && Flags::NAME == "Flags")` at `depot::tests::made::made_type/S1` (src/tests/made.rs:6): expansion added: `macro assert` (crate core): 4 line(s) of code; the step adds the call or its input
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 9 changed line(s)
+=== positions
+◆ f2 add (Semilla; R90.2-3, a body of the new MIR only; 2 nodes): added `depot::tests::made` (makes: `assert_fields_are_eq`, `clone`, `eq`, `size`) [added · code different]
+    lines: src/tests.rs:1-2, src/tests/made.rs:3-7
+◆ f1 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `use` line: `use crate::Named;` in `depot::tests::made` [import · code equal]
+    lines: src/tests/made.rs:1-2

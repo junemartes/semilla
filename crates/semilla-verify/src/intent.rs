@@ -263,6 +263,12 @@ pub fn item_ids(files: &[semilla_intent::File]) -> Vec<Vec<Option<String>>> {
 }
 
 /// The claims of a step: the ids and the queries for the oracle.
+/// [R102.6-1] True for a sentence on a scope (design 102): `#[change(SCOPE, reason = "…")]` with
+/// an empty body. Semilla never checks a sentence: it asks the oracle no query for it.
+pub fn is_sentence(claim: &semilla_intent::Claim) -> bool {
+    claim.kind == ClaimKind::Change && claim.func.body.is_none() && claim.options.reason.is_some()
+}
+
 pub fn queries(files: &[semilla_intent::File], dry: bool) -> Vec<Query> {
     let mut out = Vec::new();
     let ids = item_ids(files);
@@ -272,6 +278,7 @@ pub fn queries(files: &[semilla_intent::File], dry: bool) -> Vec<Query> {
             let Some(id) = id else { continue };
             if let Item::Claim(claim) = item
                 && matches!(claim.kind, ClaimKind::Same | ClaimKind::Change | ClaimKind::Different)
+                && !is_sentence(claim)
             {
                 out.push(Query { id: id.clone(), file: shared.clone(), claim: claim.clone(), dry });
             }
@@ -540,6 +547,10 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
                             // [R78.3-5] The batch of draft 3 of the language (the heads), else of 10r1.
                             let batch = None.or_else(|| semilla_intent::heads::KINDS.iter().find(|kind| kind.name == claim.attribute).and_then(|kind| kind.later)).or_else(|| semilla_intent::prelude::CLAIMS.iter().find(|(name, _)| *name == claim.attribute).map(|(_, batch)| *batch)).unwrap_or("later");
                             line(&claim.attribute, claim.text(), &claim.place, IntentResult::Claimed, format!("the check of `#[{}]` comes in batch {batch}", claim.attribute), options);
+                        }
+                        // [R102.6-1] A sentence on a scope: stated, not checked (design 102).
+                        ClaimKind::Change if is_sentence(claim) => {
+                            line(claim.kind.name(), claim.text(), &claim.place, IntentResult::Stated, "a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)".into(), options);
                         }
                         ClaimKind::Same | ClaimKind::Change | ClaimKind::Different => {
                             let at = asked.iter().position(|query| query.id == id);

@@ -39,12 +39,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `<depot::Sq as depot::Sides>::m` (src/lib.rs:11): an added body: `#[new(<depot::Sq as depot::Sides>::m)] fn m_new() -> bool { … }`
-  changed nodes: 1 in 1 entries; 1 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
-  to state them, add these options to the command of the step: --change 'depot::<Sq as Sides>::m=TEXT'
+  changed lines: 4; derived by Semilla: 4 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::<Sq as Sides>::m`:
   ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): `depot::<Sq as Sides>::m` now overrides the default body of `depot::Sides::m`: `pub trait Sides { fn m(&self) -> u32 { 0 } fn n(&self) -> u32; }` → `/// The new doc. /// One more line. #[cfg(all())] fn m(&self) -> u32 { 5 }` [semantics · code different]
-      not stated (src/lib.rs:8-11); to state it: --change 'depot::<Sq as Sides>::m=TEXT'
+      derived by Semilla: added code with no partner: the item `depot::<Sq as Sides>::m`
       affected bodies: depot::<Sq as Sides>::m
       graph: +1 body, +1 return, +1 arrow
       control flow: + graph of `<depot::Sq as depot::Sides>::m`: 2 points, 1 arrow (semilla expand --step 0)
@@ -56,6 +55,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ! spotlight: cfg attribute: depot::<Sq as Sides>::m
 run again: semilla step 'the change' --reason 'depot::<Sq as Sides>::m=<why>'
 === positions
-the step is not accepted; the positions are from: semilla step 'the change' --reason 'depot::<Sq as Sides>::m=the reason of the test' --change 'depot::<Sq as Sides>::m=the text of the test'
-◆ f1 add (a1; R90.2-3, a body of the new MIR only): `depot::<Sq as Sides>::m` now overrides the default body of `depot::Sides::m`: `pub trait Sides { fn m(&self) -> u32 { 0 } fn n(&self) -> u32; }` → `/// The new doc. /// One more line. #[cfg(all())] fn m(&self) -> u32 { 5 }` [semantics · code different]
+the step is not accepted; the positions are from: semilla step 'the change' --reason 'depot::<Sq as Sides>::m=the reason of the test'
+◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): `depot::<Sq as Sides>::m` now overrides the default body of `depot::Sides::m`: `pub trait Sides { fn m(&self) -> u32 { 0 } fn n(&self) -> u32; }` → `/// The new doc. /// One more line. #[cfg(all())] fn m(&self) -> u32 { 5 }` [semantics · code different]
     lines: src/lib.rs:8-11

@@ -424,6 +424,10 @@ pub(crate) fn gate(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut Ste
         }
     }
     order.extend(pending.notes.iter().cloned());
+    // [R102.7-2] The sentence on the item of each entry with a changed line (design 102): the
+    // remaining diff prints it as a statement that explains the entry, so the gate checks it.
+    let sentences = sentence_asks(input, outcome);
+    order.extend(sentences.values().cloned());
     if order.is_empty() {
         apply(outcome, &pending, &BTreeMap::new());
         return;
@@ -467,7 +471,35 @@ pub(crate) fn gate(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut Ste
         };
         result.insert(text.clone(), entry);
     }
+    for (item, template) in sentences {
+        let verdict = match result.get(&template) {
+            Some((text, None)) => Ok(text.clone()),
+            Some((_, Some(cause))) => Err(cause.clone()),
+            None => Err("the gate did not check the sentence".to_string()),
+        };
+        outcome.sentence_templates.insert(item, verdict);
+    }
     apply(outcome, &pending, &result);
+}
+
+/// [R102.7-2] The sentence on the item of each entry with a changed line, by the item: the
+/// statement `#[change(SCOPE, reason = "…")] fn NAME() {}` with the scope path of the name record
+/// (R87.2-1). An item that the language cannot name has no sentence here: the remaining diff
+/// gives the option `--change` for it.
+fn sentence_asks(input: &StepInput, outcome: &StepOutcome) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for fact in &outcome.report.facts {
+        let Some(item) = fact.at.as_ref().map(|at| at.item.clone()) else { continue };
+        if fact.positions.is_empty() || out.contains_key(&item) || !fact.category.can_change_behavior() && !matches!(fact.category, semilla_core::Category::Added | semilla_core::Category::Removed) {
+            continue;
+        }
+        let names = item_names(input.after, &item).or_else(|_| item_names(input.before, &item));
+        let Ok(names) = names else { continue };
+        let name: String = names.scope.rsplit("::").next().unwrap_or("item").chars().filter(|c| c.is_alphanumeric() || *c == '_').collect::<String>().to_lowercase();
+        let name = if name.is_empty() || name.starts_with(|c: char| c.is_ascii_digit()) { "item".to_string() } else { name };
+        out.insert(item, format!("#[change({}, reason = \"…\")] fn {name}_sentence() {{}}", names.scope));
+    }
+    out
 }
 
 /// The first line of a cause, with no back quote at its ends (the line keeps its back quotes

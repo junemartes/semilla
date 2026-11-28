@@ -120,11 +120,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     ✗ false: i3 `#[same(shop::bill)] fn same_2()`: for n = 1: before returns 5, after returns 6 (suggested test `semilla_test_bill_ab52c4`)
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::tier` (src/lib.rs:1): the full compare: `#[same(shop::tier)] fn tier_same() {}`; a difference: `#[change(shop::tier)] fn tier_change(k: u8) -> bool { … }` or `#[different(shop::tier)] fn tier_different() -> bool { … }`
-  changed nodes: 1 in 1 entries; 1 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::tier`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `4` → `5` at `shop::tier/S0/arm[1].body` [semantics · code different]
-      not stated (src/lib.rs:4, src/lib.rs:-4); to state it: the check did not decide if the behavior changes: if it changes, --change 'shop::tier=TEXT'; if it does not change, --same 'rewrite 4 => 5'
+      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
       affected bodies: shop::tier
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
@@ -174,6 +174,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
           }
       }
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-no command can succeed without a code change: fix the cause, then run the step again
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
 === positions
 none: the runner has no accepted step for this case

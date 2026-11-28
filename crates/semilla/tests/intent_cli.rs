@@ -509,8 +509,8 @@ fn a_claim_that_is_not_proved_explains_no_body() {
     assert!(section.contains("changed bodies: 1 equal MIR, 0 explained by claims, 3 MIR changes with no claim, 1 MIR changes that the claims on the item do not explain"), "{section}");
     assert!(section.contains("equal MIR: `shop::report`"), "{section}");
     assert!(section.contains("not explained by its claims: `shop::limit` (src/lib.rs:9): MIR changes"), "{section}");
-    // A claimed claim explains nothing: the item stays in the gap list.
-    assert!(text.contains("--change 'shop::limit=TEXT'"), "{text}");
+    // A claimed claim explains nothing: its lines are "stated, not checked" (design 102).
+    assert!(text.contains("stated, not checked"), "{text}");
     // A step with no intent file has no section of the claims: the map of the AST pass and the
     // coverage of the equal-MIR check only (design 84).
     let (_dir3, repo3) = setup();

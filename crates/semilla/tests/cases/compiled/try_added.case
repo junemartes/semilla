@@ -23,11 +23,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::add` (src/lib.rs:1): the full compare: `#[same(depot::add)] fn add_same() {}`; a difference: `#[change(depot::add)] fn add_change(a: Option<u32>, b: u32) -> bool { … }` or `#[different(depot::add)] fn add_different() -> bool { … }`
-  changed nodes: 1 in 1 entries; 1 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 7 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 7 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::add`:
   ◆ f1 replace (Semilla; R90.2-2, 6 changed MIR elements): changed expression `a.unwrap_or(0)` → `a?` at `depot::add/S0/init` [semantics · code different]
-      not stated (src/lib.rs:2, src/lib.rs:-2); to state it: the check did not decide if the behavior changes: if it changes, --change 'depot::add=TEXT'; if it does not change, --same 'rewrite $a.unwrap_or(0) => $a?'
+      remaining: a new shape of the control flow: 1 point(s) go away and 1 point(s) come in (graph: +1 try (`a?`), −1 call (`Option::<u32>::unwrap_or`), +3 arrows, −2 arrows)
       affected bodies: depot::add
       graph: +1 try (`a?`), −1 call (`Option::<u32>::unwrap_or`), +3 arrows, −2 arrows
       control flow: + try `a?` (src/lib.rs:2): continue → return, exit → return
@@ -36,10 +36,23 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: MIR changes
   cover: each of the 2 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -1,4 +1,4 @@ `depot::add`
+   pub fn add(a: Option<u32>, b: u32) -> Option<u32> {
+  -    let x = a.unwrap_or(0);
+  +    let x = a?;
+       Some(x ^ b)
+   }
+    cause (f1): a new shape of the control flow: 1 point(s) go away and 1 point(s) come in (graph: +1 try (`a?`), −1 call (`Option::<u32>::unwrap_or`), +3 arrows, −2 arrows)
+    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::add=TEXT'; if it does not change, --same 'rewrite $a.unwrap_or(0) => $a?'
+    to explain it: `#[change(depot::add, reason = "…")] fn add_sentence() {}` (a sentence: stated, not checked)
   control flow: 1 body
     depot::add (src/lib.rs:1): graph changes: +1 try, −1 call, +3 arrows, −2 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 1 hunk(s), 2 of 2 changed line(s) (`semilla remaining --step 0` prints it)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 6 changed MIR elements): changed expression `a.unwrap_or(0)` → `a?` at `depot::add/S0/init` [semantics · code different]
     lines: src/lib.rs:2, src/lib.rs:-2

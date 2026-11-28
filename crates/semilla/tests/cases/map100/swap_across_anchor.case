@@ -35,16 +35,16 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::run` (src/lib.rs:4): the full compare: `#[same(depot::run)] fn run_same() {}`; a difference: `#[change(depot::run)] fn run_change(v: u32) -> bool { … }` or `#[different(depot::run)] fn run_different() -> bool { … }`
-  changed nodes: 2 in 2 entries; 2 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 8 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 4; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 4 (1 hunk); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 8 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::run`:
   ◆ f1 reorder, the order can matter (Semilla; R94.4-3, two parts that each can panic: `first(v)` and `second(v)`): moved statement `let n = v ^ 7;` from `depot::run/S1` to `depot::run/S1` [semantics · code different]
-      not stated (src/lib.rs:6-7, src/lib.rs:-5-6); to state it: the check did not decide if the behavior changes: if it changes, --change 'depot::run=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 2 places: f1, f2) (the same line for f2)
+      remaining: a new shape of the control flow: a reorder whose order can matter (two parts that each can panic: `first(v)` and `second(v)`)
       affected bodies: depot::run (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
   ◆ f2 reorder, the order can matter (Semilla; R94.4-3, two parts that each can panic: `first(v)` and `second(v)`): moved statement `let a = first(v);` from `depot::run/S0` to `depot::run/S2` [semantics · code different]
-      not stated (src/lib.rs:6-7, src/lib.rs:-5-6); to state it: the same line as f1
+      remaining: a new shape of the control flow: a reorder whose order can matter (two parts that each can panic: `first(v)` and `second(v)`)
       affected bodies: depot::run (with 1 other edit of this body)
       graph: 2 moved calls, +3 arrows, −3 arrows
       control flow: ~ moved call `first` (src/lib.rs:-5, src/lib.rs:7)
@@ -53,10 +53,28 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 5 more (semilla expand --step 0)
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
   cover: each of the 4 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -2,8 +2,8 @@ `depot::run`
+   pub fn second(n: u32) -> u32 { n * 2 }
+   
+   pub fn run(v: u32) -> u32 {
+  -    let a = first(v);
+  -    let n = v ^ 7;
+       let b = second(v);
+  +    let n = v ^ 7;
+  +    let a = first(v);
+       a + b + n
+   }
+    cause (f1): a new shape of the control flow: a reorder whose order can matter (two parts that each can panic: `first(v)` and `second(v)`)
+    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::run=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 2 places: f1, f2)
+    to explain it: `#[change(depot::run, reason = "…")] fn run_sentence() {}` (a sentence: stated, not checked)
   control flow: 1 body
     depot::run (src/lib.rs:4): graph changes: 2 moved calls, +3 arrows, −3 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 1 hunk(s), 4 of 4 changed line(s) (`semilla remaining --step 0` prints it)
 === positions
 ◆ f1 reorder, the order can matter (Semilla; R94.4-3, two parts that each can panic: `first(v)` and `second(v)`): moved statement `let n = v ^ 7;` from `depot::run/S1` to `depot::run/S1` [semantics · code different]
     lines: src/lib.rs:6-7, src/lib.rs:-5-6

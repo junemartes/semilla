@@ -1,0 +1,74 @@
+note: the same edit with no statement: a call comes in, so the edit stays in the remaining diff
+rule-: R102.2-1
+must_match: remaining: a new shape of the control flow: 1 point\(s\) come in
+must_match: remaining diff: 1 hunk\(s\), 2 of 2 changed line\(s\)
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub fn double(x: u32) -> u32 {
+    x.wrapping_mul(2)
+}
+
+pub fn clamp(x: u32) -> u32 {
+    x.min(100)
+}
+
+pub fn total(x: u32) -> u32 {
+    double(x)
+}
+=== new src/lib.rs
+pub fn double(x: u32) -> u32 {
+    x.wrapping_mul(2)
+}
+
+pub fn clamp(x: u32) -> u32 {
+    x.min(100)
+}
+
+pub fn total(x: u32) -> u32 {
+    double(clamp(x))
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+    MIR changes with no claim: `depot::total` (src/lib.rs:9): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(x: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
+  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 4 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `depot::total`:
+  ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `x` → `clamp(x)` at `depot::total/tail/args[0]` [semantics · code different]
+      remaining: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`clamp`), +2 arrows, −1 arrow)
+      affected bodies: depot::total
+      graph: +1 call (`clamp`), +2 arrows, −1 arrow
+      control flow: + call `clamp` (src/lib.rs:10): return → call `double`
+      control flow: + arrow entry (src/lib.rs:9) → call `clamp` (src/lib.rs:10)
+      control flow: − arrow entry (src/lib.rs:-9) → call `double` (src/lib.rs:-10)
+      equivalence: MIR changes
+  cover: each of the 2 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -7,5 +7,5 @@ `depot::total`
+   }
+   
+   pub fn total(x: u32) -> u32 {
+  -    double(x)
+  +    double(clamp(x))
+   }
+    cause (f1): a new shape of the control flow: 1 point(s) come in (graph: +1 call (`clamp`), +2 arrows, −1 arrow)
+    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::total=TEXT'; if it does not change, --same 'rewrite x => clamp(x)'
+    to explain it: `#[change(depot::total, reason = "…")] fn total_sentence() {}` (a sentence: stated, not checked)
+  control flow: 1 body
+    depot::total (src/lib.rs:9): graph changes: +1 call, +2 arrows, −1 arrow; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 1 hunk(s), 2 of 2 changed line(s) (`semilla remaining --step 0` prints it)
+=== positions
+◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `x` → `clamp(x)` at `depot::total/tail/args[0]` [semantics · code different]
+    lines: src/lib.rs:10, src/lib.rs:-10

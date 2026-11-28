@@ -1,0 +1,125 @@
+note: a sentence on a module and a narrower sentence on one item inside it: the narrowest sentence explains the lines of the item, and the module sentence explains the rest; each line is "stated, not checked"
+rule+: R102.6-1
+rule-: R102.6-1
+option: --intent
+option: .semilla/intent/step.rs
+must_match: \(reason = "the shop picks with a call"\): stated, not checked: a sentence on a scope
+must_match: a1 sentence on `depot::shop`: stated, not checked; only it explains 2 changed lines
+must_match: a2 sentence on `depot::shop::pick`: stated, not checked; only it explains [0-9]+ changed lines
+must_match: remaining diff: 0 hunk\(s\)
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub mod shop {
+    pub fn pick(o: Option<u32>) -> u32 {
+        match o {
+            Some(v) => v,
+            None => 0,
+        }
+    }
+
+    pub fn total(x: u32) -> u32 {
+        double(x)
+    }
+
+    pub fn double(x: u32) -> u32 {
+        x.wrapping_mul(2)
+    }
+
+    pub fn clamp(x: u32) -> u32 {
+        x.min(9)
+    }
+}
+=== new src/lib.rs
+pub mod shop {
+    pub fn pick(o: Option<u32>) -> u32 {
+        o.unwrap_or(0)
+    }
+
+    pub fn total(x: u32) -> u32 {
+        double(clamp(x))
+    }
+
+    pub fn double(x: u32) -> u32 {
+        x.wrapping_mul(2)
+    }
+
+    pub fn clamp(x: u32) -> u32 {
+        x.min(9)
+    }
+}
+=== new .semilla/intent/step.rs
+use semilla_intent::prelude::*;
+
+#[change(depot::shop, reason = "the shop picks with a call")]
+fn shop() {}
+
+#[change(depot::shop::pick, reason = "pick uses `unwrap_or`")]
+fn pick() {}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 change: `depot::shop` "the shop picks with a call" (holds: the behavior of existing code can change in each item; covers 3 fact(s) in 2 item(s) with 7 changed line(s))
+      places: depot::shop::pick/S0, depot::shop::pick/tail, depot::shop::total/tail/args[0]
+      entries, in the list below: f1, f2, f3
+  ✓ a2 change: `depot::shop::pick` "pick uses `unwrap_or`" (holds: the behavior of existing code can change in each item; covers 0 fact(s) in 0 item(s) with 0 changed line(s), and a part of 2 more fact(s))
+      places: depot::shop::pick/S0, depot::shop::pick/tail
+      a part of: f1 (below a different fact of the agent), f2 (below a different fact of the agent)
+  intent (2 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(depot::shop)] fn shop()` (.semilla/intent/step.rs:3) (reason = "the shop picks with a call"): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  · i2 `#[change(depot::shop::pick)] fn pick()` (.semilla/intent/step.rs:6) (reason = "pick uses `unwrap_or`"): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+      MIR changes with no claim: `depot::shop::pick` (src/lib.rs:2): the full compare: `#[same(depot::shop::pick)] fn pick_same() {}`; a difference: `#[change(depot::shop::pick)] fn pick_change(o: Option<u32>) -> bool { … }` or `#[different(depot::shop::pick)] fn pick_different() -> bool { … }`
+      MIR changes with no claim: `depot::shop::total` (src/lib.rs:6): the full compare: `#[same(depot::shop::total)] fn total_same() {}`; a difference: `#[change(depot::shop::total)] fn total_change(x: u32) -> bool { … }` or `#[different(depot::shop::total)] fn total_different() -> bool { … }`
+  changed lines: 7; derived by Semilla: 0 (0 entries); stated: 7 (form: 0, sentence only: 7; 2 statements); remaining: 0 (0 hunks); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 11 in entries (0 implicit), 0 in the section of R92.4-1
+  a1 sentence on `depot::shop`: stated, not checked; only it explains 2 changed lines
+  a2 sentence on `depot::shop::pick`: stated, not checked; only it explains 5 changed lines
+  real edits:
+  item `depot::shop::pick`:
+  ◆ f1 delete (a1, a2, i2; R90.2-3, 7 removed MIR elements): deleted statement `match o { Some(v) => v, None => 0, }` at `depot::shop::pick/S0` [semantics · code different]
+      stated by a2, not checked (a sentence on a scope); Semilla alone: a new shape of the control flow: points go away here (−1 branch (`o`), −3 arrows) and other points come in at the same place (f2: +1 call (`Option::<u32>::unwrap_or`), +2 arrows)
+      affected bodies: depot::shop::pick (with 1 other edit of this body)
+      graph: −1 branch (`o`), −3 arrows
+      control flow: − branch `o` (src/lib.rs:-3): std::option::Option::None → return, std::option::Option::Some → return
+      control flow: − arrow entry (src/lib.rs:-2) → branch `o` (src/lib.rs:-3)
+      equivalence: MIR changes
+  ◆ f2 add (a1, a2, i2; R90.2-3, 1 new MIR element): added statement `o.unwrap_or(0)` at `depot::shop::pick/tail` [semantics · code different]
+      stated by a2, not checked (a sentence on a scope); Semilla alone: a new shape of the control flow: points come in here (+1 call (`Option::<u32>::unwrap_or`), +2 arrows) and other points go away at the same place (f1: −1 branch (`o`), −3 arrows)
+      affected bodies: depot::shop::pick (with 1 other edit of this body)
+      graph: +1 call (`Option::<u32>::unwrap_or`), +2 arrows
+      control flow: + call `Option::<u32>::unwrap_or` (src/lib.rs:3): return → return
+      control flow: + arrow entry (src/lib.rs:2) → call `Option::<u32>::unwrap_or` (src/lib.rs:3)
+      equivalence: MIR changes
+  item `depot::shop::total`:
+  ◆ f3 replace (a1; R90.2-2, 2 changed MIR elements): changed expression `x` → `clamp(x)` at `depot::shop::total/tail/args[0]` [semantics · code different]
+      stated by a1, not checked (a sentence on a scope); Semilla alone: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`clamp`), +2 arrows, −1 arrow)
+      affected bodies: depot::shop::total
+      graph: +1 call (`clamp`), +2 arrows, −1 arrow
+      control flow: + call `clamp` (src/lib.rs:7): return → call `double`
+      control flow: + arrow entry (src/lib.rs:6) → call `clamp` (src/lib.rs:7)
+      control flow: − arrow entry (src/lib.rs:-9) → call `double` (src/lib.rs:-10)
+      equivalence: MIR changes
+  cover: each of the 7 changed line(s) is in a fact
+  control flow: 2 bodies
+    depot::shop::pick (src/lib.rs:2): graph changes: +1 call, −1 branch, +2 arrows, −3 arrows; MIR changes
+    depot::shop::total (src/lib.rs:6): graph changes: +1 call, +2 arrows, −1 arrow; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 7 changed line(s)
+=== positions
+◆ f1 delete (a1, a2, i2; R90.2-3, 7 removed MIR elements): deleted statement `match o { Some(v) => v, None => 0, }` at `depot::shop::pick/S0` [semantics · code different]
+    lines: src/lib.rs:-3-6
+◆ f2 add (a1, a2, i2; R90.2-3, 1 new MIR element): added statement `o.unwrap_or(0)` at `depot::shop::pick/tail` [semantics · code different]
+    lines: src/lib.rs:3
+◆ f3 replace (a1; R90.2-2, 2 changed MIR elements): changed expression `x` → `clamp(x)` at `depot::shop::total/tail/args[0]` [semantics · code different]
+    lines: src/lib.rs:7, src/lib.rs:-10

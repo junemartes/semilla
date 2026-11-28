@@ -209,6 +209,25 @@ enum Command {
         #[arg(long)]
         again: bool,
     },
+    /// [R102.7-4] The remaining diff of a stored step (design 102): the changed lines that
+    /// nothing explains, by file and by item, each hunk with its cause and a statement that
+    /// explains it. No build runs. With `--intent FILE`, the stored step is checked again with
+    /// the intent file (it replaces a stored file with the same path); nothing is stored.
+    #[command(display_order = 3)]
+    Remaining {
+        /// The number of the stored step. The default is the last stored step.
+        #[arg(long)]
+        step: Option<usize>,
+        /// An intent file to check on the stored step (nothing is stored).
+        #[arg(long = "intent")]
+        intent_files: Vec<PathBuf>,
+        /// Also print the one list: each entry with its source and its state.
+        #[arg(long)]
+        full: bool,
+        /// Print the JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// The intent files (design 67): `semilla intent check [FILE]` gives the parse errors, the
     /// reference errors, and the type errors of the claims, with the candidates.
     #[command(display_order = 7)]
@@ -636,7 +655,7 @@ fn command_mode(command: &Command) -> buildcode::Mode {
 /// command that is not an agent command. `status` with no commit shows the session of the agent.
 /// The worker has the mode of its job.
 fn is_reviewer_command(command: &Command) -> bool {
-    !matches!(command, Command::Step { .. } | Command::Fact { .. } | Command::Undo | Command::OldStep { .. } | Command::Check { .. } | Command::Tag { .. } | Command::Replay { .. } | Command::Index | Command::Cache { .. } | Command::Worker | Command::Status { commit: None, .. })
+    !matches!(command, Command::Step { .. } | Command::Fact { .. } | Command::Remaining { .. } | Command::Undo | Command::OldStep { .. } | Command::Check { .. } | Command::Tag { .. } | Command::Replay { .. } | Command::Index | Command::Cache { .. } | Command::Worker | Command::Status { commit: None, .. })
 }
 
 /// The line for the option `--trust-build-code`, which is gone (design 28.3).
@@ -789,6 +808,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
             if !stored {
                 return Ok(ExitCode::from(1));
             }
+        }
+        Command::Remaining { step, intent_files, full, json } => {
+            let intent_files = app.read_intent_files(&intent_files)?;
+            print!("{}", app.remaining(step, &intent_files, full, json)?);
         }
         Command::Undo => println!("{}", app.undo()?),
         Command::OldStep { action: StepAction::Begin { intent } } => println!("{}", app.step_begin(&intent)?),

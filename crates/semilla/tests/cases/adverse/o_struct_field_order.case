@@ -21,14 +21,26 @@ rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
 
-  changed nodes: 1 in 1 entries; 1 real edits (0 stated by the agent); 0 not mapped
+  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped
   real edits:
   item `depot::P`:
   ◆ f1 reorder, the order can matter (Semilla; R94.4-3, a `#[repr]` of the type fixes the layout: the order of the fields is a part of it): member order of `depot::P`: `a, b` → `b, a` [declaration · no compare]
-      not stated (src/lib.rs:4, src/lib.rs:-3); to state it: --change 'depot::P=TEXT'
+      remaining: a new shape of the control flow: a reorder whose order can matter (a `#[repr]` of the type fixes the layout: the order of the fields is a part of it)
       note: no compare: the MIR bodies do not show each effect of a member order
       ✗ spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`#[repr]`): the code that it makes reads the members in order; it needs a reason: --reason 'depot::P=…'
   cover: each of the 2 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -1,5 +1,5 @@ `depot::P.a`
+   #[repr(C)]
+   pub struct P {
+  -    pub a: u8,
+       pub b: u32,
+  +    pub a: u8,
+   }
+    cause (f1): a new shape of the control flow: a reorder whose order can matter (a `#[repr]` of the type fixes the layout: the order of the fields is a part of it)
+    to explain it: `#[change(depot::P, reason = "…")] fn p_sentence() {}` (a sentence: stated, not checked)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 run again: semilla step 'the change' --reason 'depot::P=<why>'
 === positions

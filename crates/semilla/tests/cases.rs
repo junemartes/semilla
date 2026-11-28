@@ -990,8 +990,64 @@ fn templates_of(text: &str) -> Vec<String> {
         if let Some(template) = line.trim_start().strip_prefix("template: #[") {
             add(&format!("#[{template}"));
         }
+        // [R102.7-2] Each statement of the remaining diff that explains a hunk (design 102).
+        if let Some(rest) = line.trim_start().strip_prefix("to explain it: ") {
+            for piece in rest.split('`').filter(|piece| piece.starts_with("#[") && piece.contains("fn ")) {
+                add(piece);
+            }
+        }
     }
     found
+}
+
+/// [R102.8-1] The counts of the coverage line of design 102: `changed lines: T; derived by
+/// Semilla: D (…); stated: S (form: F, sentence only: Q; …); remaining: R (H hunks)`.
+fn line_counts(line: &str) -> Option<[usize; 6]> {
+    let rest = line.trim_start().strip_prefix("changed lines: ")?;
+    let number = |text: &str| text.trim().parse::<usize>().ok();
+    let (total, rest) = rest.split_once("; derived by Semilla: ")?;
+    let (derived, rest) = rest.split_once(" (")?;
+    let (_, rest) = rest.split_once("); stated: ")?;
+    let (stated, rest) = rest.split_once(" (form: ")?;
+    let (form, rest) = rest.split_once(", sentence only: ")?;
+    let (sentence, rest) = rest.split_once("; ")?;
+    let (_, rest) = rest.split_once("); remaining: ")?;
+    let (remaining, rest) = rest.split_once(" (")?;
+    let hunks = rest.split(' ').next()?;
+    Some([number(total)?, number(derived)?, number(stated)?, number(form)?, number(sentence)?, number(remaining)?]).filter(|_| number(hunks).is_some())
+}
+
+/// Property 19 (R102.8-1, R102.7-1, design 102): each changed line is in exactly one group, and
+/// the remaining diff has the remaining lines. The coverage line of the step output has the sum
+/// T = D + S + R and S = F + Q; the last line `remaining diff: H hunk(s), R of T changed line(s)`
+/// has the same counts; `semilla remaining --step 0` prints R lines with the mark `-` or `+` in H
+/// hunks.
+fn partition_problems(work: &mut Work, folder: &Path, output: &str, state: &str) -> Result<Vec<String>, String> {
+    let mut problems = Vec::new();
+    let Some([total, derived, stated, form, sentence, remaining]) = output.lines().find_map(line_counts) else {
+        problems.push(format!("{state}: the step output has no coverage line `changed lines: …`"));
+        return Ok(problems);
+    };
+    if derived + stated + remaining != total || form + sentence != stated {
+        problems.push(format!("{state}: the groups of the changed lines do not sum: {total} changed, {derived} derived, {stated} stated ({form} form, {sentence} sentence), {remaining} remaining"));
+    }
+    let last = output.lines().rev().find_map(|line| line.strip_prefix("remaining diff: "));
+    let Some(last) = last else {
+        problems.push(format!("{state}: the output has no last line `remaining diff: …`"));
+        return Ok(problems);
+    };
+    let words: Vec<&str> = last.split([' ', ',']).filter(|word| !word.is_empty()).collect();
+    let (hunks, lines, all) = (words.first().and_then(|word| word.parse::<usize>().ok()), words.get(2).and_then(|word| word.parse::<usize>().ok()), words.get(4).and_then(|word| word.parse::<usize>().ok()));
+    if lines != Some(remaining) || all != Some(total) {
+        problems.push(format!("{state}: the last line `remaining diff: {last}` does not agree with the coverage line ({remaining} of {total})"));
+    }
+    let run = work.semilla(folder, &["remaining".to_string(), "--step".to_string(), "0".to_string()])?;
+    let marked = run.stdout.lines().filter(|line| (line.starts_with('-') && !line.starts_with("--- ")) || (line.starts_with('+') && !line.starts_with("+++ "))).count();
+    let heads = run.stdout.lines().filter(|line| line.starts_with("@@ ")).count();
+    if marked != remaining || Some(heads) != hunks {
+        problems.push(format!("{state}: `semilla remaining --step 0` has {marked} changed line(s) in {heads} hunk(s); the step has {remaining} in {hunks:?}:\n{}", run.all()));
+    }
+    Ok(problems)
 }
 
 /// Property 16 (R87.6-1, design 87): each template that the step prints passes `semilla intent
@@ -1050,6 +1106,17 @@ static CLOSURE_TEMPLATES: AtomicUsize = AtomicUsize::new(0);
 /// [R90.5-3] The counts of the coverage line of the map of the diff: "changed nodes: N in M
 /// entries; K real edits (S stated by the agent); J not mapped" (design 90).
 fn map_counts(line: &str) -> Option<[usize; 5]> {
+    // [R102.8-1] The coverage line of design 102 has the counts of the map after the counts of the
+    // lines: `changed nodes: N in M entries, K real edits, J not mapped`.
+    if let Some((_, rest)) = line.trim_start().strip_prefix("changed lines: ").and_then(|rest| rest.split_once("; changed nodes: ")) {
+        let rest = rest.split("; control-flow changes: ").next().unwrap_or(rest);
+        let (nodes, rest) = rest.split_once(" in ")?;
+        let (entries, rest) = rest.split_once(" entries, ")?;
+        let (real, rest) = rest.split_once(" real edits, ")?;
+        let open = rest.strip_suffix(" not mapped")?;
+        let number = |text: &str| text.trim().parse::<usize>().ok();
+        return Some([number(nodes)?, number(entries)?, number(real)?, 0, number(open)?]);
+    }
     let rest = line.trim_start().strip_prefix("changed nodes: ")?;
     // [R98.5-1] The control-flow part of the line has its own property (18).
     let rest = rest.split("; control-flow changes: ").next().unwrap_or(rest);
@@ -1066,7 +1133,9 @@ fn map_counts(line: &str) -> Option<[usize; 5]> {
 /// the entries, the implicit ones, the ones that a transformation explains, and the changes in
 /// the section of R92.4-1.
 fn flow_counts(line: &str) -> Option<[usize; 4]> {
-    let rest = line.trim_start().strip_prefix("changed nodes: ")?.split_once("; control-flow changes: ")?.1;
+    let line = line.trim_start();
+    let line = line.strip_prefix("changed lines: ").and_then(|rest| rest.split_once("; changed nodes: ")).map_or(line, |(_, rest)| rest);
+    let rest = line.strip_prefix("changed nodes: ").unwrap_or(line).split_once("; control-flow changes: ")?.1;
     let (entries, rest) = rest.split_once(" in entries (")?;
     let (inner, rest) = rest.split_once("), ")?;
     let implicit = inner.split(' ').next()?;
@@ -1183,7 +1252,7 @@ const ENTRY_KINDS: &[&str] = &["same code", "rename", "move", "replace", "add", 
 fn map_problems(work: &mut Work, folder: &Path, output: &str, state: &str, refactor: bool) -> Result<Vec<String>, String> {
     let mut problems = Vec::new();
     let Some(short) = output.lines().find_map(map_counts) else {
-        problems.push(format!("{state}: the step output has no coverage line `changed nodes: …`"));
+        problems.push(format!("{state}: the step output has no coverage line `changed nodes: …` (or `changed lines: …; changed nodes: …`)"));
         return Ok(problems);
     };
     // Checked: each entry has a kind, a source, and a check: `◆ fN KIND (SOURCE; RULE, …): TEXT`.
@@ -1919,6 +1988,13 @@ fn check(case: &Case) -> Result<Outcome, String> {
         for problem in closure_template_problems(&mut work, &first, &output, state)? {
             work.fail("closure_templates", problem);
         }
+        // Property 19 (R102.8-1, R102.7-1): each changed line is in exactly one group, and the
+        // remaining diff has the remaining lines.
+        if step.code == 0 {
+            for problem in partition_problems(&mut work, &first, &output, state)? {
+                work.fail("partition", problem);
+            }
+        }
     }
 
     // Property 3: a second run in a new copy gives the same result.
@@ -1959,7 +2035,9 @@ fn check(case: &Case) -> Result<Outcome, String> {
     // output (design 58.6), and a fact of the agent changes that order. Thus the comments are
     // not sub lines of the compare of the facts: they have their own compare.
     // [R92.5-1] The line "not stated" of an entry depends on the statements of the agent.
-    let fact_set = |run: &Run| -> BTreeSet<(String, Vec<String>)> { facts(&run.all()).iter().map(|fact| (fact_text(&fact.head), comment_subs(&fact.subs).0.into_iter().filter(|sub| !sub.starts_with("not stated")).collect())).collect() };
+    // [R102.1-1] The state of an entry depends on the statements of the agent too (design 102).
+    let state_line = |sub: &str| ["not stated", "derived by Semilla", "stated by ", "remaining: ", "follows "].iter().any(|head| sub.starts_with(head));
+    let fact_set = |run: &Run| -> BTreeSet<(String, Vec<String>)> { facts(&run.all()).iter().map(|fact| (fact_text(&fact.head), comment_subs(&fact.subs).0.into_iter().filter(|sub| !state_line(sub)).collect())).collect() };
     if case.same_facts && let Some(plain) = &plain {
         let (with, without) = (fact_set(&step), fact_set(plain));
         if step.code == 2 {
@@ -2088,7 +2166,7 @@ fn check(case: &Case) -> Result<Outcome, String> {
         let no_position = tagged_output.lines().any(|line| line.trim().starts_with(NO_POSITION));
         let known: BTreeSet<&str> = output.lines().map(str::trim).collect();
         for line in tagged_output.lines().map(str::trim).filter(|line| !known.contains(line)) {
-            let of_tag = ["tags of the agent (", "tag `whole` (", "tag: `whole`", "tags: `whole`", "facts, in the groups of the tags below: ", NO_POSITION, "run again"].iter().any(|start| line.starts_with(start)) || (line == "not in a tag" && no_position);
+            let of_tag = ["tags of the agent (", "tag `whole` (", "tag: `whole`", "tags: `whole`", "facts, in the groups of the tags below: ", NO_POSITION, "run again", "correct the intent file "].iter().any(|start| line.starts_with(start)) || (line == "not in a tag" && no_position);
             let note = ["in part", "also in this tag", "✗ tag"].iter().any(|note| line.contains(note)) || (line.contains("not in a tag") && !no_position);
             if !of_tag || note {
                 work.fail("tags", format!("a tag gives a new line: {line}"));
@@ -2295,7 +2373,7 @@ fn each_case_gives_its_expected_text_and_keeps_the_properties() {
     let write = std::env::var("SEMILLA_CASES_WRITE").is_ok_and(|value| !value.is_empty() && value != "0");
     let all = load_cases();
     assert!(all.len() >= 354, "the case set has {} cases; it had 354 at its start (design 57.3)", all.len());
-    let cases: Vec<&Case> = all.iter().filter(|case| filter.as_ref().is_none_or(|filter| case.id.contains(filter.as_str()))).collect();
+    let cases: Vec<&Case> = all.iter().filter(|case| filter.as_ref().is_none_or(|filter| filter.split(',').any(|part| case.id.contains(part)))).collect();
     let next = AtomicUsize::new(0);
     let results: Mutex<Vec<(usize, Result<Outcome, String>)>> = Mutex::new(Vec::new());
     let threads = std::thread::available_parallelism().map_or(4, |count| count.get());

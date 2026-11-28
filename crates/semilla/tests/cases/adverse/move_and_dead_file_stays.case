@@ -45,11 +45,11 @@ rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
 
-  changed nodes: 0 in 1 entries; 1 real edits (0 stated by the agent); 0 not mapped
+  changed lines: 14; derived by Semilla: 14 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped
   real edits:
   file `src/list/mod.rs`:
   ◆ f1 add (Semilla; R90.3-2, a file edit (no tree)): src/list/mod.rs: added [file · no code]
-      not stated (src/list/mod.rs:1-14); to state it: --change 'src/list/mod.rs=TEXT'
+      derived by Semilla: added code with no partner: the file `src/list/mod.rs`
       ✗ spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); it needs a reason: --reason 'src/list/mod.rs:=…'
   cover: each of the 14 changed line(s) is in a fact
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

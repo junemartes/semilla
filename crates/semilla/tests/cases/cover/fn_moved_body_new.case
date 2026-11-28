@@ -56,11 +56,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::probe` (src/lib.rs:4): the full compare: `#[same(depot::probe)] fn probe_same() {}`; a difference: `#[change(depot::probe)] fn probe_change() -> bool { … }` or `#[different(depot::probe)] fn probe_different() -> bool { … }`
-  changed nodes: 8 in 6 entries; 3 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 23 in entries (5 implicit), 0 in the section of R92.4-1
+  changed lines: 23; derived by Semilla: 15 (3 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 8 (1 hunk); changed nodes: 8 in 6 entries, 3 real edits, 0 not mapped; control-flow changes: 23 in entries (5 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::probe`:
   ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements; 4 nodes; one change (R92.6-1)): moved statement `result.dirs.push(dir)` from `depot::probe/S1/body/S2` to `depot::probe/S2/body/S1/then/S0` (a pair by similarity (0.89)); added `let` `let d = dir + 1;` at `depot::probe/S2/body/S0`; added `if` `if d > 1 { result.dirs.push(d); }` (each inner statement is a moved statement of the body) at `depot::probe/S2/body/S1`; changed path `dir` → `d` at `depot::probe/S2/body/S1/then/S0/args[0]` [semantics · code different]
-      not stated (src/lib.rs:11-13, src/lib.rs:-18); to state it: the check did not decide if the behavior changes: if it changes, --change 'depot::probe=TEXT'; if it does not change, --same 'rewrite dir => d', and a `--same` fact (rename, move, or rewrite) that explains each other edit (one statement for 7 places: f3, f1, f5)
+      remaining: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), 1 changed condition (`dir == *name` → `d > 1`), +3 arrows (implicit))
       affected bodies: depot::probe (with 5 other edits of this body)
       graph: +1 overflow check (implicit), +1 panic (implicit), 1 changed condition (`dir == *name` → `d > 1`), +3 arrows (implicit)
       control flow: + check `overflow: dir + 1` (src/lib.rs:11): ok → branch `d > 1`, fail → panic `overflow`
@@ -72,7 +72,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       docs of `depot::probe`, no edit in this step (src/lib.rs:3): `/// Finds the things.`
       note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
   ◆ f3 add (Semilla; R90.2-3, 4 new MIR elements): added `if` `if result.file.is_none() { result.file = Some(0); }` at `depot::probe/S1` [semantics · code different]
-      not stated (src/lib.rs:6-9); to state it: the check did not decide if the behavior changes: if it changes, --change 'depot::probe=TEXT'; if it does not change, --same 'rewrite dir => d', and a `--same` fact (rename, move, or rewrite) that explains each other edit (one statement for 7 places: f3, f1, f5)
+      remaining: a new shape of the control flow: the added statement brings `+1 branch (`result.file.is_none()`)`
       affected bodies: depot::probe (with 6 other edits of this body)
       graph: +1 call (`Option::<u32>::is_none`), +1 branch (`result.file.is_none()`), +4 arrows, −1 arrow
       control flow: + call `Option::<u32>::is_none` (src/lib.rs:6): return → branch `result.file.is_none()`
@@ -81,7 +81,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: no result alone (the body has 5 edits; an edit of the fact adds or removes a node); the body: MIR changes
   ◆ f5 delete (Semilla; R90.2-3, 2 removed MIR elements; 2 nodes; one change (R92.6-1)): deleted statement `let names = [1, 2, 3];` at `depot::probe/S1/body/S0`; deleted statement `for name in names.iter() { if dir == *name { result.file = Some(dir); } }` at `depot::probe/S1/body/S1` [semantics · code different]
-      not stated (src/lib.rs:-12-16); to state it: the check did not decide if the behavior changes: if it changes, --change 'depot::probe=TEXT'; if it does not change, --same 'rewrite dir => d', and a `--same` fact (rename, move, or rewrite) that explains each other edit (one statement for 7 places: f3, f1, f5)
+      derived by Semilla: removed code with no partner: a part of `depot::probe`
       affected bodies: depot::probe (with 5 other edits of this body)
       graph: −1 call (`slice::<impl [u32]>::iter`), −1 for (`names.iter()`), +2 arrows, −6 arrows
       control flow: − call `slice::<impl [u32]>::iter` (src/lib.rs:-13): return → for `names.iter()`
@@ -93,21 +93,48 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   compiled code that changes with no edit:
   item `depot::probe`:
   ◆ f9 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::probe` changes with no edit at its place: `dirs()` [indirect · code different]
+      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
       affected bodies: depot::probe
       graph: no graph change of its own
       note: lines 10; the cause: the edits of this body at src/lib.rs:6, src/lib.rs:11, src/lib.rs:-12, src/lib.rs:12, src/lib.rs:-13, src/lib.rs:13 (the step changes no other input of the body)
   transformations:
   file `src/lib.rs`:
   ◆ f10 reorder (Semilla; R94.4-1, the items in another order with equal tokens; the compiled code is the same): layout of `src/lib.rs`: 5 changed lines with equal tokens; 4 changed lines of 2 items with equal tokens at a new place [layout · no code]
+      derived by Semilla: a reorder whose check holds
   syntax only:
   item `depot::probe`:
   ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): removed comment `// an old comment` [docs · no code]
+      derived by Semilla: syntax only: no MIR element (docs)
   cover: each of the 23 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -7,9 +3,15 @@ `depot::probe`
+   /// Finds the things.
+   pub fn probe() -> Found {
+       let mut result = Found { file: None, dirs: Vec::new() };
+  +    if result.file.is_none() {
+  +        result.file = Some(0);
+  +    }
+  +
+       for dir in dirs() {
+  +        let d = dir + 1;
+  +        if d > 1 {
+  +            result.dirs.push(d);
+           }
+  -        result.dirs.push(dir);
+       }
+   
+       result
+    cause (f3, f1): a new shape of the control flow: the added statement brings `+1 branch (`result.file.is_none()`)`; a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), 1 changed condition (`dir == *name` → `d > 1`), +3 arrows (implicit))
+    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::probe=TEXT'; if it does not change, --same 'rewrite dir => d', and a `--same` fact (rename, move, or rewrite) that explains each other edit (one statement for 7 places: f3, f1, f5)
+    to explain it: `#[change(depot::probe, reason = "…")] fn probe_sentence() {}` (a sentence: stated, not checked)
   control flow: 1 body
     depot::probe (src/lib.rs:4): graph changes: +1 branch, +1 call, +1 check, +1 panic, −1 call, −1 for, 1 changed condition, +9 arrows, −7 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   comments: 1 comment(s) of the changed items have no edit in this step
 
+remaining diff: 1 hunk(s), 8 of 23 changed line(s) (`semilla remaining --step 0` prints it)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements; 4 nodes; one change (R92.6-1)): moved statement `result.dirs.push(dir)` from `depot::probe/S1/body/S2` to `depot::probe/S2/body/S1/then/S0` (a pair by similarity (0.89)); added `let` `let d = dir + 1;` at `depot::probe/S2/body/S0`; added `if` `if d > 1 { result.dirs.push(d); }` (each inner statement is a moved statement of the body) at `depot::probe/S2/body/S1`; changed path `dir` → `d` at `depot::probe/S2/body/S1/then/S0/args[0]` [semantics · code different]
     lines: src/lib.rs:11-13, src/lib.rs:-18

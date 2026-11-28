@@ -30,10 +30,11 @@ rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
 
-  changed nodes: 1 in 1 entries; 0 real edits (0 stated by the agent); 0 not mapped
+  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
   syntax only:
   item `depot::sep#1`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::sep#1`: changed `#[cfg(windows)]` → `#[cfg(not(unix))]` [attribute · no compare]
+      derived by Semilla: syntax only: no MIR element (attribute)
       note: no compare: no checked configuration compiles `depot::sep#1`
       ✗ spotlight: a changed `cfg` attribute (`cfg`); it needs a reason: --reason 'depot::sep#1=…'
   cover: each of the 2 changed line(s) is in a fact

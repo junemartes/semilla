@@ -574,7 +574,7 @@ pub fn assign(input: &Input, report: &mut StepReport) {
             continue;
         }
         unknown.insert(description.clone(), report.facts.len());
-        report.facts.push(Fact { kind: None, template: None, cases: Vec::new(), source: Vec::new(), check: String::new(), nodes: Vec::new(), syntax_only: false, not_stated: false, order: None, comments: Vec::new(), positions: Vec::new(), build_code: None, build_code_change: false, causes: Vec::new(), reason_covers: 0, branches: None, through: Default::default(), test: false, unsafe_code: false, other_edits: 0, reason_key: None, reason_item: None,
+        report.facts.push(Fact { kind: None, state: None, template: None, cases: Vec::new(), source: Vec::new(), check: String::new(), nodes: Vec::new(), syntax_only: false, not_stated: false, order: None, comments: Vec::new(), positions: Vec::new(), build_code: None, build_code_change: false, causes: Vec::new(), reason_covers: 0, branches: None, through: Default::default(), test: false, unsafe_code: false, other_edits: 0, reason_key: None, reason_item: None,
             id: format!("f{}", report.facts.len() + 1),
             at: Some(anchor),
             file: body.span.as_ref().map(|(file, _)| file.clone()),
@@ -847,6 +847,15 @@ fn site_call<'a>(input: &'a Input, body: &BodyComparison, name: &str) -> Option<
     Some(ws.items.values().filter(|item| crate::made::is_call(item) && crate::made::in_range(item, (file, *line, *col))).min_by_key(|item| item.line_end - item.line_start))
 }
 
+/// [R102.9-4] The innermost item that holds the place of the macro call of a body (a call in the
+/// body of a function has no call item), from the place of the compiler (D7).
+fn site_holder<'a>(input: &'a Input, body: &BodyComparison, name: &str) -> Option<&'a semilla_syntax::Item> {
+    let (ws, side) = if body.status == BodyStatus::BeforeOnly { (input.before, 0) } else { (input.after, 1) };
+    let made = input.made?;
+    let (file, line, col) = made[side].sites.get(&body.name).or_else(|| made[side].sites.get(name))?;
+    ws.items.values().filter(|item| item.kind != semilla_syntax::ItemKind::Use && crate::made::in_range(item, (file, *line, *col))).min_by_key(|item| item.line_end - item.line_start)
+}
+
 /// Finds the macro that makes a body with no source item, and the fact that is the cause.
 ///
 /// - The span of the body is in the text of a `macro_rules!` definition.
@@ -865,6 +874,13 @@ fn macro_cause(input: &Input, report: &StepReport, body: &BodyComparison, name: 
     // item at this place is the call, with no search for the name in the text.
     let site_call = site_call(input, body, name);
     if let Some(index) = site_call.flatten().and_then(fact_of) {
+        return Some(MacroCause::Call(index, ident.to_string()));
+    }
+    // [R102.9-4] A call in a body (no call item): the bodies that one macro call makes are in the
+    // scope of that call, so the fact of the innermost item that holds the call is the cause (D7).
+    if matches!(site_call, Some(None))
+        && let Some(index) = site_holder(input, body, name).and_then(fact_of)
+    {
         return Some(MacroCause::Call(index, ident.to_string()));
     }
     let definition = ws.items.values().find(|item| is_macro_definition(item) && item.file == *file && (item.line_start..=item.line_end).contains(line))?;
@@ -983,7 +999,7 @@ pub fn source_files(input: &Input, report: &mut StepReport) {
         };
         let anchor = Anchor::item(&name);
         let place = anchor.to_string();
-        report.facts.push(Fact { kind: None, template: None, cases: Vec::new(), source: Vec::new(), check: String::new(), nodes: Vec::new(), syntax_only: false, not_stated: false, order: None, comments: Vec::new(), positions: Vec::new(), build_code: None, build_code_change: false, causes: Vec::new(), reason_covers: 0, branches: None, through: Default::default(), test: false, unsafe_code: false, other_edits: 0, reason_key: None, reason_item: None,
+        report.facts.push(Fact { kind: None, state: None, template: None, cases: Vec::new(), source: Vec::new(), check: String::new(), nodes: Vec::new(), syntax_only: false, not_stated: false, order: None, comments: Vec::new(), positions: Vec::new(), build_code: None, build_code_change: false, causes: Vec::new(), reason_covers: 0, branches: None, through: Default::default(), test: false, unsafe_code: false, other_edits: 0, reason_key: None, reason_item: None,
             id: format!("f{}", report.facts.len() + 1),
             at: Some(anchor),
             file: Some(file.clone()),

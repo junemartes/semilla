@@ -1,0 +1,77 @@
+note: a field gets a new type: a new shape of the data; Semilla does not derive the relation of the old and the new values, so the entry stays in the remaining diff
+rule+: R102.4-6
+must_match: remaining: a new shape of the data
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub struct Cart {
+    pub count: u32,
+}
+
+pub fn count(c: &Cart) -> u64 {
+    u64::from(c.count)
+}
+=== new src/lib.rs
+pub struct Cart {
+    pub count: u64,
+}
+
+pub fn count(c: &Cart) -> u64 {
+    c.count
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+    MIR changes with no claim: `depot::count` (src/lib.rs:5): a type of the signature changes (the type `Cart` changes: `depot::Cart`: `count: u32` → `count: u64`): `#[same(depot::count)] fn count(c_before: &before::depot::Cart, c_after: &after::depot::Cart) -> bool { !(same(c_before, c_after)) || a… (104 characters more; `semilla expand --step 0` shows the full line) … fn count_change() -> bool { … }` or `#[different(depot::count)] fn count_different() -> bool { … }`
+  changed lines: 4; derived by Semilla: 2 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 4 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `depot::Cart.count`:
+  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `depot::Cart.count`: `u32` → `u64` (the public API can change: a different crate can use the item) [declaration · code equal]
+      remaining: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values
+      ! public API: the compare does not cover the code of a different crate
+  item `depot::count`:
+  ◆ f2 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `u64::from(c.count)` at `depot::count/tail` [semantics · code different]
+      derived by Semilla: removed code with no partner: a part of `depot::count`
+      affected bodies: depot::count (with 1 other edit of this body)
+      graph: −1 call (`num::<impl From<u32> for u64>::from`), +1 arrow, −2 arrows
+      control flow: − call `num::<impl From<u32> for u64>::from` (src/lib.rs:-6): return → return
+      control flow: + arrow entry (src/lib.rs:5) → return (src/lib.rs:7)
+      control flow: − arrow entry (src/lib.rs:-5) → call `num::<impl From<u32> for u64>::from` (src/lib.rs:-6)
+      equivalence: MIR changes
+  ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): added statement `c.count` at `depot::count/tail` [semantics · code different]
+      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own)
+      affected bodies: depot::count (with 1 other edit of this body)
+      graph: no graph change of its own
+      equivalence: MIR changes
+  cover: each of the 4 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -1,5 +1,5 @@ `depot::Cart.count`
+   pub struct Cart {
+  -    pub count: u32,
+  +    pub count: u64,
+   }
+   
+   pub fn count(c: &Cart) -> u64 {
+    cause (f1): a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values
+    to explain it: --change 'depot::Cart.count=…' (a sentence: stated, not checked)
+  control flow: 1 body
+    depot::count (src/lib.rs:5): graph changes: −1 call, +1 arrow, −2 arrows; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 1 hunk(s), 2 of 4 changed line(s) (`semilla remaining --step 0` prints it)
+=== positions
+◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `depot::Cart.count`: `u32` → `u64` (the public API can change: a different crate can use the item) [declaration · code equal]
+    lines: src/lib.rs:2, src/lib.rs:-2
+◆ f2 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `u64::from(c.count)` at `depot::count/tail` [semantics · code different]
+    lines: src/lib.rs:-6
+◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): added statement `c.count` at `depot::count/tail` [semantics · code different]
+    lines: src/lib.rs:6

@@ -115,11 +115,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `shop::Cart::level` (shop/src/lib.rs:1): no template: `shop::Cart::level` is no item of the syntax tree, and the name record has 5 definitions with its plain name
-  changed nodes: 1 in 1 entries; 1 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::Cart`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): attributes of `shop::Cart`: changed `#[level(3)]` → `#[level(4)]` [attribute · code different]
-      not stated (shop/src/lib.rs:2, shop/src/lib.rs:-2); to state it: --change 'shop::Cart=TEXT'
+      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
       ! the compiled code changes: shop::Cart::level
       graph: same graph (the edit keeps the control flow)
       expansion: derived `depot::Level` of `shop::Cart`: expansion changed: change condition `3` → `4` at `shop::Cart::level/S0/cond/rhs` [semantics]

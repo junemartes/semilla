@@ -32,21 +32,37 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::f` (src/lib.rs:1): the full compare: `#[same(depot::f)] fn f_same() {}`; a difference: `#[change(depot::f)] fn f_change(x: u32) -> bool { … }` or `#[different(depot::f)] fn f_different() -> bool { … }`
-  changed nodes: 1 in 1 entries; 1 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 2 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 2 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::f`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed pattern `2` → `5` at `depot::f/S0/arm[1].pat` [semantics · code different]
-      not stated (src/lib.rs:4, src/lib.rs:-4); to state it: the check did not decide if the behavior changes: if it changes, --change 'depot::f=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit
+      remaining: a new shape of the control flow: 2 arrow(s) change (graph: +1 arrow, −1 arrow)
       affected bodies: depot::f
       graph: +1 arrow, −1 arrow
       control flow: + arrow branch `x` (src/lib.rs:2) → return (src/lib.rs:7) (5)
       control flow: − arrow branch `x` (src/lib.rs:-2) → return (src/lib.rs:-7) (2)
       equivalence: MIR changes
   cover: each of the 2 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -1,7 +1,7 @@ `depot::f`
+   pub fn f(x: u32) -> u32 {
+       match x {
+           1 => 10,
+  -        2 => 20,
+  +        5 => 20,
+           _ => 0,
+       }
+   }
+    cause (f1): a new shape of the control flow: 2 arrow(s) change (graph: +1 arrow, −1 arrow)
+    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::f=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit
+    to explain it: `#[change(depot::f, reason = "…")] fn f_sentence() {}` (a sentence: stated, not checked)
   control flow: 1 body
     depot::f (src/lib.rs:1): graph changes: +1 arrow, −1 arrow; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 1 hunk(s), 2 of 2 changed line(s) (`semilla remaining --step 0` prints it)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed pattern `2` → `5` at `depot::f/S0/arm[1].pat` [semantics · code different]
     lines: src/lib.rs:4, src/lib.rs:-4

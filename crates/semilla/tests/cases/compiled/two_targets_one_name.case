@@ -77,11 +77,11 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `probe::hash` (benches/probe.rs:1): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed nodes: 1 in 1 entries; 1 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 3; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 3 (1 hunk); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop (bench "probe")::hash`:
   ◆ f1 add (Semilla; R90.2-3, 4 new MIR elements): added early exit `if x == 0 { return 1; }` at `shop (bench "probe")::hash/S0` [semantics · code different]
-      not stated (benches/probe.rs:2-4); to state it: --change 'shop (bench "probe")::hash=TEXT'
+      remaining: a new shape of the control flow: the added statement brings `+1 branch (`x == 0`)`
       affected bodies: shop (bench "probe")::hash
       graph: +1 branch (`x == 0`), +3 arrows, −1 arrow
       control flow: + branch `x == 0` (benches/probe.rs:2): false → call `num::<impl u64>::wrapping_mul`, true → return
@@ -89,12 +89,26 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − arrow entry (benches/probe.rs:-1) → call `num::<impl u64>::wrapping_mul` (benches/probe.rs:-2)
       equivalence: MIR changes
   cover: each of the 3 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/benches/probe.rs
+  +++ b/benches/probe.rs
+  @@ -1,4 +1,7 @@ `shop (bench "probe")::hash`
+   pub fn hash(x: u64) -> u64 {
+  +    if x == 0 {
+  +        return 1;
+  +    }
+       x.wrapping_mul(31) ^ 7
+   }
+   
+    cause (f1): a new shape of the control flow: the added statement brings `+1 branch (`x == 0`)`
+    to explain it: --change 'shop (bench "probe")::hash=…' (a sentence: stated, not checked)
   control flow: 1 body
     probe::hash (benches/probe.rs:1): graph changes: +1 branch, +3 arrows, −1 arrow; MIR changes
   expansions: 1 changed, 3 equal
     `#[test]` at `shop (bench "probe")::bench_hash` (benches/probe.rs:8): expansion changed: `attribute macro test` (crate core): only the context of the call changes: a value that the macro makes at the call (`#[test]`); the context of the call changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 1 hunk(s), 3 of 3 changed line(s) (`semilla remaining --step 0` prints it)
 === positions
 ◆ f1 add (Semilla; R90.2-3, 4 new MIR elements): added early exit `if x == 0 { return 1; }` at `shop (bench "probe")::hash/S0` [semantics · code different]
     lines: benches/probe.rs:2-4

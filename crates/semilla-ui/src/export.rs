@@ -197,7 +197,37 @@ pub fn render_markdown(data: &UiData, full: bool) -> String {
     } else {
         out.push_str("The change tree, the other flow views, and all sources: `semilla review --md FILE --full`.\n");
     }
+    // [R102.7-1] The last part: the remaining diff of each step (design 102).
+    md_remaining(&mut out, &model);
     out
+}
+
+/// [R102.7-1] The remaining diff of each step: the changed lines that nothing explains, as a
+/// normal diff with the cause of each hunk and a statement that explains it (design 102).
+fn md_remaining(out: &mut String, model: &Model) {
+    let steps: Vec<&semilla_core::report::StepReport> = model.report().steps.iter().filter(|step| step.has_states()).collect();
+    if steps.is_empty() {
+        return;
+    }
+    let _ = writeln!(out, "## Remaining diff\n");
+    let _ = writeln!(out, "Nothing explains these lines: no entry that Semilla derives, no statement whose form holds, no entry that they follow, and no sentence of the agent.\n");
+    for step in steps {
+        let explained = semilla_core::explain::explain(step);
+        let _ = writeln!(out, "Step {}: {}\n", step.step, md(&semilla_core::explain::coverage_line(step, &explained)));
+        for line in semilla_core::explain::sentence_lines(step, &explained) {
+            let _ = writeln!(out, "- {}", md_with_code(&line));
+        }
+        if !step.sentences.is_empty() {
+            out.push('\n');
+        }
+        if step.remaining.is_empty() {
+            let _ = writeln!(out, "{}\n", md(&semilla_core::explain::remaining_line(step, &explained)));
+            continue;
+        }
+        let lines = semilla_core::explain::remaining_lines(step, None, "");
+        out.push_str(&fence("diff", &lines[1..].join("\n"), ""));
+        let _ = writeln!(out, "\n{}\n", md(&semilla_core::explain::remaining_line(step, &explained)));
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1648,7 +1678,13 @@ fn md_facts(out: &mut String, model: &Model, steps: &[usize], full: bool) {
         // [R92.8-1] The coverage line of the map of each step (R90.5-3).
         for step in reports.iter().filter(|step| sectioned(&[**step]) && step.tags.is_empty()) {
             if let Some(map) = &step.ast {
-                let _ = writeln!(out, "Step {}: {}\n", step.step, md(&semilla_core::report::map_coverage_line(map, &step.facts, step.flow.as_ref())));
+                // [R102.8-1] The one count of design 102, then the counts of the map.
+                let line = if step.has_states() {
+                    format!("{}; {}", semilla_core::explain::coverage_line(step, &semilla_core::explain::explain(step)), semilla_core::report::map_node_line(map, &step.facts, step.flow.as_ref()))
+                } else {
+                    semilla_core::report::map_coverage_line(map, &step.facts, step.flow.as_ref())
+                };
+                let _ = writeln!(out, "Step {}: {}\n", step.step, md(&line));
             }
         }
     }

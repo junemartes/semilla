@@ -35,24 +35,23 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `depot::part` (src/lib.rs:5): an added body: `#[new(depot::part)] fn part_new(a: u32, b: u32) -> bool { let new = after::depot::part(a, b); true }`
     MIR changes with no claim: `depot::piece` (src/lib.rs:9): an added body: `#[new(depot::piece)] fn piece_new(a: u32, b: u32) -> bool { let new = after::depot::piece(a, b); true }`
     MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-  changed nodes: 4 in 4 entries; 4 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 38 in entries (25 implicit), 0 in the section of R92.4-1
-  to state them, add facts to the stored step (no build check runs again): semilla fact --step 0 --change 'depot::total=TEXT'
+  changed lines: 8; derived by Semilla: 6 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 4 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 38 in entries (25 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::part`:
   ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::part` [added · code different]
-      not stated (src/lib.rs:4-8); to state it: --change 'depot::part=TEXT'
+      derived by Semilla: added code with no partner: the item `depot::part`
       affected bodies: depot::part
       graph: +1 body, +2 overflow checks (implicit), +2 panics (implicit), +1 return, +5 arrows (4 implicit)
       control flow: + graph of `depot::part`: 6 points, 5 arrows (semilla expand --step 0)
   item `depot::piece`:
   ◆ f4 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::piece` [added · code different]
-      not stated (src/lib.rs:9); to state it: --change 'depot::piece=TEXT'
+      derived by Semilla: added code with no partner: the item `depot::piece`
       affected bodies: depot::piece
       graph: +1 body, +2 overflow checks (implicit), +2 panics (implicit), +1 return, +5 arrows (4 implicit)
       control flow: + graph of `depot::piece`: 6 points, 5 arrows (semilla expand --step 0)
   item `depot::total`:
   ◆ f1 delete (Semilla; R90.2-3, 4 removed MIR elements): deleted statement `a * 3 + b` at `depot::total/tail` [semantics · code different]
-      not stated; to state it: --change 'depot::total=TEXT' (one statement for 2 places: f1, f2)
+      remaining: a tie: 2 candidates for one pair, and no statement decides it
       affected bodies: depot::total (with 1 other edit of this body)
       graph: −2 overflow checks (implicit), −2 panics (implicit), −5 arrows (implicit)
       control flow: − check `overflow: a * 3` (src/lib.rs:-2): ok → check `overflow: a * 3 + b`, fail → panic `overflow`
@@ -60,7 +59,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − panic `overflow` (src/lib.rs:-2)
       control flow: … 1 more (semilla expand --step 0)
   ◆ f2 add (Semilla; R90.2-3, 3 new MIR elements): added statement `part(a, b).min(piece(a, b))` at `depot::total/tail` [semantics · code different]
-      not stated (src/lib.rs:2-3); to state it: --change 'depot::total=TEXT' (one statement for 2 places: f1, f2)
+      remaining: a tie: 2 candidates for one pair, and no statement decides it
       affected bodies: depot::total (with 1 other edit of this body)
       graph: +3 calls, +4 arrows
       control flow: + call `part` (src/lib.rs:2): return → call `piece`
@@ -69,6 +68,19 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: MIR changes
   cover: each of the 8 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -1,4 +1,6 @@ `depot::total`
+   pub fn total(a: u32, b: u32) -> u32 {
+  +    part(a, b).min(piece(a, b))
+  +}
+   
+   fn part(a: u32, b: u32) -> u32 {
+       a * 3 + b
+    cause (f2): a tie: 2 candidates for one pair, and no statement decides it
+    to explain it: the region is the callee `depot::part`: `#[extract(before::depot::total, into = after::depot::part)] fn total_into_part() {}`
+    to explain it: the region is the callee `depot::piece`: `#[extract(before::depot::total, into = after::depot::piece)] fn total_into_piece() {}`
   control flow: 3 bodies
     depot::part (src/lib.rs:5): graph added: 6 points, 5 arrows
     depot::piece (src/lib.rs:9): graph added: 6 points, 5 arrows
@@ -78,6 +90,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the statement of the candidate: template: `#[extract(before::depot::total, into = after::depot::part)] fn total_into_part() {}`
   note: the statement of the candidate: template: `#[extract(before::depot::total, into = after::depot::piece)] fn total_into_piece() {}`
 
+remaining diff: 1 hunk(s), 2 of 8 changed line(s) (`semilla remaining --step 0` prints it)
 === positions
 ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::part` [added · code different]
     lines: src/lib.rs:4-8

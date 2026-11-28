@@ -97,11 +97,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::Tool::grow` (src/lib.rs:34): the full compare: `#[same(depot::Tool::grow)] fn grow_same() {}`; a difference: `#[change(depot::Tool::grow)] fn grow_change(mut this_before: before::depot::Tool, mut this_after: after::depot::Tool, by: u32) -> bool { … }` or `#[different(depot::Tool::grow)] fn grow_different() -> bool { … }`
-  changed nodes: 1 in 2 entries; 1 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 7 in entries (7 implicit), 0 in the section of R92.4-1
+  changed lines: 38; derived by Semilla: 10 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 28 (2 hunks); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 7 in entries (7 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::Tool::grow`:
   ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `by` → `by + 1` at `depot::Tool::grow/S0/else/S0/rhs` [semantics · code different]
-      not stated (src/lib.rs:24, src/lib.rs:26-27, src/lib.rs:32-42, src/lib.rs:-2-3, src/lib.rs:-8-19); to state it: the check did not decide if the behavior changes: if it changes, --change 'depot::Tool::grow=TEXT'; if it does not change, --same 'rewrite by => by + 1'
+      remaining: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), 1 changed check (`overflow: self.n += by` → `overflow: self.n += by + 1`, implicit), +3 arrows (implicit), −1 arrow (implicit))
       affected bodies: depot::Tool::grow
       graph: +1 overflow check (implicit), +1 panic (implicit), 1 changed check (`overflow: self.n += by` → `overflow: self.n += by + 1`, implicit), +3 arrows (implicit), −1 arrow (implicit)
       control flow: + check `overflow: by + 1` (src/lib.rs:38): ok → check `overflow: self.n += by + 1`, fail → panic `overflow`
@@ -112,11 +112,63 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   file `src/lib.rs`:
   ◆ f2 reorder (Semilla; R94.4-1, the items in another order with equal tokens; the compiled code is the same): layout of `src/lib.rs`: 8 changed lines with equal tokens; 2 changed lines of 1 item with equal tokens at a new place [layout · no code]
+      derived by Semilla: a reorder whose check holds
   cover: each of the 38 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -2,17 +1,3 @@
+  -
+  -impl Tool {
+  -    }
+  -
+  -    pub fn grow(&mut self, by: u32) -> u32 {
+  -        if by == 0 {
+  -            return self.n;
+  -        } else {
+  -            self.n += by;
+  -        }
+  -        self.n
+  -    }
+  -}
+  -
+   pub fn alpha(v: &[u32]) -> u32 {
+       let mut n = 0;
+       for x in v {
+    cause (f1): a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), 1 changed check (`overflow: self.n += by` → `overflow: self.n += by + 1`, implicit), +3 arrows (implicit), −1 arrow (implicit))
+    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::Tool::grow=TEXT'; if it does not change, --same 'rewrite by => by + 1'
+    to explain it: `#[change(depot::Tool::grow, reason = "…")] fn grow_sentence() {}` (a sentence: stated, not checked)
+  @@ -40,8 +21,22 @@
+       let high = a.max(b);
+       high - low
+   }
+  +
+   pub struct Tool { n: u32 }
+  +
+  +impl Tool {
+       /// The size.
+       #[inline]
+       pub fn size(&self) -> u32 {
+           self.n
+  +    }
+  +
+  +    pub fn grow(&mut self, by: u32) -> u32 {
+  +        if by == 0 {
+  +            return self.n;
+  +        } else {
+  +            self.n += by + 1;
+  +        }
+  +        self.n
+  +    }
+  +}
+    cause (f1): a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), 1 changed check (`overflow: self.n += by` → `overflow: self.n += by + 1`, implicit), +3 arrows (implicit), −1 arrow (implicit))
+    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::Tool::grow=TEXT'; if it does not change, --same 'rewrite by => by + 1'
+    to explain it: `#[change(depot::Tool::grow, reason = "…")] fn grow_sentence() {}` (a sentence: stated, not checked)
   control flow: 1 body
     depot::Tool::grow (src/lib.rs:34): graph changes: +1 check, +1 panic, 1 changed check, +3 arrows, −1 arrow; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 2 hunk(s), 28 of 38 changed line(s) (`semilla remaining --step 0` prints it)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `by` → `by + 1` at `depot::Tool::grow/S0/else/S0/rhs` [semantics · code different]
     lines: src/lib.rs:24, src/lib.rs:26-27, src/lib.rs:32-42, src/lib.rs:-2-3, src/lib.rs:-8-19

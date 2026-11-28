@@ -27,16 +27,30 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed nodes: 0 in 1 entries; 1 real edits (0 stated by the agent); 0 not mapped
-  to state them, add facts to the stored step (no build check runs again): semilla fact --step 0 --change 'depot::a::table!#1=TEXT'
+  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped
   real edits:
   item `depot::a::table!#1`:
   ◆ f1 reorder, the order can matter (Semilla; R94.4-3, the items in another order): moved `depot::a::table!#1` (it can give a macro) past 1 item: `depot::a::table!#0`; a macro has a textual scope: a macro call in these items can have a new meaning [macro · no code]
-      not stated (src/lib.rs:6, src/lib.rs:-5); to state it: --change 'depot::a::table!#1=TEXT'
+      remaining: a new shape of the control flow: a reorder whose order can matter (an item gets a new order to an item that can give a macro: a macro call can get a different definition (design 54.2))
   cover: each of the 2 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -2,6 +2,6 @@ `depot::a::table!#1`
+       ($($n:ident = $v:expr,)*) => { $(pub const $n: u32 = $v;)* };
+   }
+   pub mod a {
+  -    table!(A = 1,);
+       table!(B = 2,);
+  +    table!(A = 1,);
+   }
+    cause (f1): a new shape of the control flow: a reorder whose order can matter (an item gets a new order to an item that can give a macro: a macro call can get a different definition (design 54.2))
+    to explain it: --change 'depot::a::table!#1=TEXT'
+    to explain it: --change 'depot::a::table!#1=…' (a sentence: stated, not checked)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   note: twins: `depot::a::table!#0` of the old tree and `depot::a::table!#1` of the new tree are one pair (a pair by equal tokens); the facts name the pair `depot::a::table!#1`
 
+remaining diff: 1 hunk(s), 2 of 2 changed line(s) (`semilla remaining --step 0` prints it)
 === positions
 ◆ f1 reorder, the order can matter (Semilla; R94.4-3, the items in another order): moved `depot::a::table!#1` (it can give a macro) past 1 item: `depot::a::table!#0`; a macro has a textual scope: a macro call in these items can have a new meaning [macro · no code]
     lines: src/lib.rs:6, src/lib.rs:-5

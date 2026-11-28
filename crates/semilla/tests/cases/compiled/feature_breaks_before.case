@@ -33,15 +33,15 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `shop::price` (src/lib.rs:1): the full compare: `#[same(shop::price)] fn price_same() {}`; a difference: `#[change(shop::price)] fn price_change(n: u32) -> bool { … }` or `#[different(shop::price)] fn price_different() -> bool { … }`
-  changed nodes: 2 in 3 entries; 2 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
+  changed lines: 7; derived by Semilla: 7 (3 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
   real edits:
   file `Cargo.toml`:
   ◆ f2 replace (Semilla; R90.3-2, a file edit (no tree)): Cargo.toml: features.nightly removed ([]) [manifest · no code]
-      not stated (Cargo.toml:-5-7); to state it: --change 'Cargo.toml=TEXT'
+      derived by Semilla: a self-contained edit with no change of the compiled code
       ✗ spotlight: a build setting (profile, patch, features, lints, or a target table); it needs a reason: --reason 'Cargo.toml:features.nightly=…'
   item `shop::price`:
   ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `2` → `1` at `shop::price/tail/rhs` [semantics · code different]
-      not stated (src/lib.rs:2, src/lib.rs:-4); to state it: the check did not decide if the behavior changes: if it changes, --change 'shop::price=TEXT'; if it does not change, --same 'rewrite 2 => 1'
+      derived by Semilla: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: n + 2` → `overflow: n + 1`, implicit))
       affected bodies: shop::price
       graph: same structure: 1 changed check (`overflow: n + 2` → `overflow: n + 1`, implicit)
       control flow: ~ check `overflow: n + 2` → `overflow: n + 1` (src/lib.rs:-4, src/lib.rs:2)
@@ -49,6 +49,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `shop`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `shop`: removed `#![cfg_attr(feature = "nightly", feature(no_such_feature_of_semilla))]` [attribute · code equal]
+      derived by Semilla: syntax only: no MIR element (attribute)
       ✗ spotlight: a changed `cfg` attribute (`cfg_attr`); it needs a reason: --reason 'shop=…'
   cover: each of the 7 changed line(s) is in a fact
   control flow: 1 body

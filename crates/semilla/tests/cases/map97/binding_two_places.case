@@ -53,11 +53,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     ✗ false: i1 `#[rewrite()] fn count()`: the check of `--same 'rewrite fn count in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site: no changed body of the scope has the old closure body with a binding whose new code is the new closure body (R97.5-1); the nearest candidates: `shop::pick` (src/lib.rs:7): the old closure fits; at the aligned place of the new body 0 of 1 element(s) of the new closure fit; the element that differs: the body has `_3 = ((*_2).shop::Cart.count: usize)`, the closure has `_0 = ((*_2).shop::Cart.count: usize)` (R97.2-3))
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::pick` (src/lib.rs:6): the full compare: `#[same(shop::pick)] fn pick_same() {}`; a difference: `#[change(shop::pick)] fn pick_change(x_before: &before::shop::Cart, x_after: &after::shop::Cart, y_before: &before::shop::Cart, y_after: &after::shop::Cart) -> bool { … }` or `#[different(shop::pick)] fn pick_different() -> bool { … }`
-  changed nodes: 1 in 1 entries; 1 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 5 in entries (1 implicit), 0 in the section of R92.4-1
+  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (1 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::pick`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `x.items.len()` → `y.count` at `shop::pick/tail/lhs` [semantics · code different]
-      not stated (src/lib.rs:7, src/lib.rs:-7); to state it: the check did not decide if the behavior changes: if it changes, --change 'shop::pick=TEXT'; if it does not change, --same 'rewrite x.items.len() => y.count'
+      remaining: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`Vec::<u32>::len`), 1 changed check (`overflow: x.items.len() + y.count` → `overflow: y.count + y.count`, implicit), +1 arrow, −2 arrows)
       affected bodies: shop::pick
       graph: −1 call (`Vec::<u32>::len`), 1 changed check (`overflow: x.items.len() + y.count` → `overflow: y.count + y.count`, implicit), +1 arrow, −2 arrows
       control flow: − call `Vec::<u32>::len` (src/lib.rs:-7): return → check `overflow: x.items.len() + y.count`
@@ -66,9 +66,22 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: MIR changes
   cover: each of the 2 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -4,5 +4,5 @@ `shop::pick`
+   }
+   
+   pub fn pick(x: &Cart, y: &Cart) -> usize {
+  -    x.items.len() + y.count
+  +    y.count + y.count
+   }
+    cause (f1): a new shape of the control flow: 1 point(s) go away (graph: −1 call (`Vec::<u32>::len`), 1 changed check (`overflow: x.items.len() + y.count` → `overflow: y.count + y.count`, implicit), +1 arrow, −2 arrows)
+    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::pick=TEXT'; if it does not change, --same 'rewrite x.items.len() => y.count'
+    to explain it: `#[change(shop::pick, reason = "…")] fn pick_sentence() {}` (a sentence: stated, not checked)
   control flow: 1 body
     shop::pick (src/lib.rs:6): graph changes: −1 call, 1 changed check, +1 arrow, −2 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-no command can succeed without a code change: fix the cause, then run the step again
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
 === positions
 none: the runner has no accepted step for this case

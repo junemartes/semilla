@@ -33,11 +33,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::run` (src/lib.rs:4): the full compare: `#[same(depot::run)] fn run_same() {}`; a difference: `#[change(depot::run)] fn run_change(v: u32) -> bool { … }` or `#[different(depot::run)] fn run_different() -> bool { … }`
-  changed nodes: 1 in 1 entries; 1 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 6 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 6 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::run`:
   ◆ f1 reorder, the order can matter (Semilla; R94.4-3, two parts that each can panic: `log(v)` and `count(v)`): moved statement `let a = log(v);` from `depot::run/S0` to `depot::run/S1` [semantics · code different]
-      not stated (src/lib.rs:6, src/lib.rs:-5); to state it: the check did not decide if the behavior changes: if it changes, --change 'depot::run=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit
+      remaining: a new shape of the control flow: a reorder whose order can matter (two parts that each can panic: `log(v)` and `count(v)`)
       affected bodies: depot::run
       graph: +3 arrows, −3 arrows
       control flow: + arrow entry (src/lib.rs:4) → call `count` (src/lib.rs:5)
@@ -46,10 +46,26 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 3 more (semilla expand --step 0)
       equivalence: MIR changes
   cover: each of the 2 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -2,7 +2,7 @@ `depot::run`
+   pub fn count(n: u32) -> u32 { n * 2 }
+   
+   pub fn run(v: u32) -> u32 {
+  -    let a = log(v);
+       let b = count(v);
+  +    let a = log(v);
+       a + b
+   }
+    cause (f1): a new shape of the control flow: a reorder whose order can matter (two parts that each can panic: `log(v)` and `count(v)`)
+    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::run=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit
+    to explain it: `#[change(depot::run, reason = "…")] fn run_sentence() {}` (a sentence: stated, not checked)
   control flow: 1 body
     depot::run (src/lib.rs:4): graph changes: +3 arrows, −3 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 1 hunk(s), 2 of 2 changed line(s) (`semilla remaining --step 0` prints it)
 === positions
 ◆ f1 reorder, the order can matter (Semilla; R94.4-3, two parts that each can panic: `log(v)` and `count(v)`): moved statement `let a = log(v);` from `depot::run/S0` to `depot::run/S1` [semantics · code different]
     lines: src/lib.rs:6, src/lib.rs:-5

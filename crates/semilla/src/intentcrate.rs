@@ -152,10 +152,60 @@ fn finish(oracle: &crate::oracle::NormalOracle, made: &Pair, heads: Vec<(String,
     let _span = semilla_core::tasks::span("the compile of the intent crate");
     let mut compiled = compile(prepared, &sources, &oracle.repo.root)?;
     clean_panic(&mut compiled, &heads, &sources, &|sources| compile(prepared, sources, &oracle.repo.root).ok());
+    qualified_links(&mut compiled, &heads);
     let mut findings = findings;
     findings.extend(link_findings(&compiled, &heads));
     let build = made.build;
     Ok(Check { compiled, heads, findings, cold: prepared.made, build: if build.as_millis() > 50 { build } else { Duration::ZERO }, took: made.checking.elapsed(), second: made.second })
+}
+
+/// [R102.9-1] The one resolution of a qualified scope path `<T as Trait>::item` (D2): the link of
+/// the attribute is `V::T::item`, and rustc resolves the type and the trait apart; the item of
+/// the path is the candidate of the type (`Link::also`) whose impl names the trait that rustc
+/// resolved for the trait path of the scope. So `semilla intent check`, `semilla step`, and
+/// `semilla fact` read the same definition for the path.
+pub(crate) fn qualified_links(compiled: &mut semilla_normal::intent::Compiled, heads: &[(String, Vec<semilla_intent::heads::Head>)]) {
+    for (_, list) in heads {
+        for head in list {
+            for (index, scope) in head.scope.iter().enumerate() {
+                let Some(wanted) = qualified_trait(scope) else { continue };
+                // The trait as rustc resolved it (a link of the trait path), else as written.
+                let written: String = wanted.chars().filter(|c| !c.is_whitespace()).collect();
+                let resolved = compiled.links.iter().find(|link| link.path == written).and_then(|link| link.resolved.clone()).unwrap_or(written.clone());
+                for path in semilla_intent::heads::head_links(head, index, scope) {
+                    let Some(link) = compiled.links.iter_mut().find(|link| link.path == path) else { continue };
+                    let candidates: Vec<String> = link.resolved.iter().chain(&link.also).cloned().collect();
+                    if let Some(found) = candidates.iter().find(|name| impl_trait(name).is_some_and(|name| same_trait(&name, &resolved) || same_trait(&name, &written))) {
+                        link.resolved = Some(found.clone());
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The trait of a qualified scope path `<T as Trait>::item`, as written.
+fn qualified_trait(scope: &str) -> Option<String> {
+    let inner = scope.trim().strip_prefix('<')?;
+    let (head, _) = inner.rsplit_once(">::")?;
+    let (_, trait_path) = head.split_once(" as ")?;
+    Some(trait_path.split('<').next().unwrap_or(trait_path).trim().to_string())
+}
+
+/// The trait of the impl of a record name `<T as Trait>::item` (with a facade or none).
+pub(crate) fn impl_trait(name: &str) -> Option<String> {
+    let start = name.find('<')?;
+    let (head, _) = name[start + 1..].rsplit_once(">::")?;
+    let (_, trait_path) = head.rsplit_once(" as ")?;
+    Some(trait_path.split('<').next().unwrap_or(trait_path).trim().to_string())
+}
+
+/// True if two trait paths name one trait: equal paths, or equal paths after the first segment
+/// (a trait of the standard library has a path in `core`, `alloc`, and `std`: one definition,
+/// design 68.9).
+pub(crate) fn same_trait(a: &str, b: &str) -> bool {
+    let tail = |path: &str| path.split_once("::").map(|(_, rest)| rest.to_string()).unwrap_or_else(|| path.to_string());
+    a == b || (a.contains("::") && b.contains("::") && tail(a) == tail(b))
 }
 
 /// The work of [`Pair`].
@@ -360,5 +410,20 @@ mod tests {
         let mut compiled = fake(&clean);
         clean_panic(&mut compiled, &heads, &clean, &|sources| Some(fake(sources)));
         assert!(compiled.diagnostics.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod tests102 {
+    use super::*;
+
+    // rule- R102.9-1
+    #[test]
+    fn same_trait_names_one_trait_and_not_another() {
+        assert!(same_trait("core::fmt::Display", "std::fmt::Display"));
+        assert!(!same_trait("core::fmt::Debug", "std::fmt::Display"));
+        assert_eq!(impl_trait("after::<shop::E as core::fmt::Debug>::fmt").as_deref(), Some("core::fmt::Debug"));
+        assert_eq!(qualified_trait("<shop::E as core::fmt::Display>::fmt").as_deref(), Some("core::fmt::Display"));
+        assert_eq!(qualified_trait("shop::E::fmt"), None);
     }
 }

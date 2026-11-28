@@ -74,14 +74,29 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     ✗ false: i2 `#[same(shop::food_bill)] fn same_1()`: for n = 1: before returns 5, after returns 6 (suggested test `semilla_test_food_bill_3f08e7`)
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `<shop::Food as shop::Tax>::rate` (src/lib.rs:8): the full compare: `#[same(<shop::Food as shop::Tax>::rate)] fn rate_same() {}`; a difference: `#[change(<shop::Food as shop::Tax>::rate)] fn rate_change() -> bool { … }` or `#[different(<shop::Food as shop::Tax>::rate)] fn rate_different() -> bool { … }`
-  changed nodes: 1 in 1 entries; 1 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::<Food as Tax>::rate`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `5` → `6` at `shop::<Food as Tax>::rate/tail` [semantics · code different]
-      not stated (src/lib.rs:9, src/lib.rs:-9); to state it: the check did not decide if the behavior changes: if it changes, --change 'shop::<Food as Tax>::rate=TEXT'; if it does not change, --same 'rewrite 5 => 6'
+      remaining: no graph data: Semilla is not sure that the edit keeps the shape of the control flow
       affected bodies: shop::<Food as Tax>::rate
       equivalence: MIR changes
   cover: each of the 2 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -6,7 +6,7 @@ `shop::<Food as Tax>::rate`
+   
+   impl Tax for Food {
+       fn rate(&self) -> u32 {
+  -        5
+  +        6
+       }
+   }
+   
+    cause (f1): no graph data: Semilla is not sure that the edit keeps the shape of the control flow
+    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::<Food as Tax>::rate=TEXT'; if it does not change, --same 'rewrite 5 => 6'
+    to explain it: `#[change(<shop::Food as shop::Tax>::rate, reason = "…")] fn rate_sentence() {}` (a sentence: stated, not checked)
   control flow: 1 body
     <shop::Food as shop::Tax>::rate (src/lib.rs:8): same graph (the edit keeps the control flow); MIR changes
   suggested tests: 1 (design 75: each one passes on the old code and fails on the new code; Semilla does not run them)
@@ -99,6 +114,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
           }
       }
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-no command can succeed without a code change: fix the cause, then run the step again
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
 === positions
 none: the runner has no accepted step for this case

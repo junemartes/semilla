@@ -573,7 +573,7 @@ fn the_coverage_line_of_the_map_replaces_the_ast_line_and_the_node_lines_follow_
     let lines = intent::semantic_lines(&run.outcome.report, Some(10));
     assert!(!lines.iter().any(|line| line.contains("AST changes")), "{lines:#?}");
     let gap = run.outcome.report.gap_lines(Some(10));
-    assert!(gap[0].trim_start().starts_with("changed nodes: "), "{gap:#?}");
+    assert!(gap[0].trim_start().starts_with("changed lines: ") && gap[0].contains("; changed nodes: "), "{gap:#?}");
     // A node that is not mapped is no reject: the step passes with J > 0.
     assert!(run.map().entries.iter().any(open));
     run.outcome.report.intent_claims.retain(|claim| claim.result != IntentResult::Claimed);
@@ -596,7 +596,7 @@ fn a_step_with_no_intent_file_has_the_coverage_line_and_the_full_text_lists_each
     let run = run79(&files(&lib(OLD)), &files(&lib(NEW)), None, None, false);
     let short = intent::semantic_lines(&run.outcome.report, Some(10));
     assert!(!short.iter().any(|line| line.contains("AST changes")), "{short:#?}");
-    assert!(run.outcome.report.gap_lines(Some(10))[0].trim_start().starts_with("changed nodes: "));
+    assert!(run.outcome.report.gap_lines(Some(10))[0].trim_start().starts_with("changed lines: ") && run.outcome.report.gap_lines(Some(10))[0].contains("; changed nodes: "));
     // The full text lists each node with its number.
     let full = intent::semantic_lines(&run.outcome.report, None);
     assert_eq!(full.iter().filter(|line| line.trim_start().starts_with('n')).count(), run.map().nodes, "{full:#?}");

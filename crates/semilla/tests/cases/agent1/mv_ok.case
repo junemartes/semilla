@@ -59,19 +59,23 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ✓ a1 same: move idle conf::idle (holds: Semilla derives the move from the syntax tree)
       places: depot::idle, depot::conf::idle
       entries, in the list below: f1, f3
-  changed nodes: 1 in 3 entries; 0 real edits (0 stated by the agent); 0 not mapped
+  changed lines: 6; derived by Semilla: 1 (1 entry); stated: 5 (form: 5, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 1 in 3 entries, 0 real edits, 0 not mapped
   compiled code that changes with no edit:
   item `depot::conf::idle`:
   ◆ f3 move (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::idle` is now `depot::conf::idle` (a `pub use` line can keep the old path) [move · no code]
+      stated by a1: the form holds (`--same 'move idle conf::idle'`)
   transformations:
   item `depot::idle`:
   ◆ f1 move (a1; R90.2-5, the pair check holds): moved `depot::idle` → `depot::conf::idle` [move · code equal]
+      stated by a1: the form holds (`--same 'move idle conf::idle'`)
   syntax only:
   item `depot::use#0`:
   ◆ f2 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; its names reach other modules: `depot::conf::idle` (the name record)): added `use` line: `pub use conf::idle;` in `depot`: added the public name `depot::idle` (`depot::conf::idle`) [import · code equal]
+      derived by Semilla: syntax only: no MIR element (import)
   cover: each of the 6 changed line(s) is in a fact
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+remaining diff: 0 hunk(s), 0 of 6 changed line(s)
 === positions
 ◆ f3 move (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::idle` is now `depot::conf::idle` (a `pub use` line can keep the old path) [move · no code]
     no position
