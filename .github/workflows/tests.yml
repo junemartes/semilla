@@ -1,0 +1,58 @@
+# The test suite of the workspace, for each pull request and for each push to main.
+#
+# A pull request run tests the merge of the branch with main. So it is the test of the tree
+# that the merge gives, also when main changed after the branch started.
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A new push to the same branch stops the older run.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  test:
+    # Ubuntu 24.04 has glibc 2.39, which the pinned Z3 release needs.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      # The crate of the database makes its bindings with bindgen, which needs libclang.
+      - name: Install the system packages
+        run: sudo apt-get update && sudo apt-get install --yes libclang-dev
+
+      # rust-toolchain.toml gives the pinned nightly and its components.
+      - name: Install the pinned tool chain
+        run: rustup toolchain install
+
+      - name: Restore the cargo cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+
+      - name: Install Z3
+        run: scripts/fetch-z3.sh
+
+      - name: Build
+        run: cargo build --workspace --locked
+
+      # SEMILLA_MIR_DRIVER is not set: the tests use the driver that the build made.
+      - name: Test
+        run: cargo test --workspace --no-fail-fast --locked
