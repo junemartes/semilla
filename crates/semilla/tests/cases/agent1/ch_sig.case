@@ -61,7 +61,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       entries, in the list below: f1
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::wrap2` (src/lib.rs:10): the signature changes (`fn wrap2 (x : u32) -> u32` → `fn wrap2 (x : u32 , _y : u32) -> u32`): `#[same(depot::wrap2)] fn wrap2(x: u32, _y: u32) -> bool { after::depot::wrap2(x, _y) == before::depot::wrap2(x) }`; a difference: `#[change(depot::wrap2)] fn wrap2_change() -> bool { … }` or `#[different(depot::wrap2)] fn wrap2_different() -> bool { … }`
-  after the intent file: 2 of 2 changed line(s) (the statements explain 0); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
+  phases: the statements explain 0 of 2 changed line(s); Semilla gives the other 2 below, under the maps of the statements that hold (R106.1-2)
   changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   a1 sentence on `wrap2`: stated, not checked; note: the sentence explains no line (each changed line of its scope has another explanation, or the scope has no changed line)
   real edits:

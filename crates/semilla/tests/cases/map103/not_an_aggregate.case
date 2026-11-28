@@ -53,7 +53,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     ✗ false: i1 `#[relation()] fn pos(old: before::shop::Pos)`: the pair of types is false (fact a1 of the agent: false: the result of the conversion is not a value of `shop::Pos` made at its place (`_0 = const fn(u32) -> shop::Pos {shop::Pos::new}((_1.shop::Pos.line: u32))`): Semilla reads the fields of a struct or a variant expression (R103.2-1))
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::Pos::new` (src/lib.rs:4): an added body: `#[new(shop::Pos::new)] fn new_new(row: u32) -> bool { let new = after::shop::Pos::new(row); true }`
-  after the intent file: 10 of 10 changed line(s) (the statements explain 0); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
+  phases: the statements explain 0 of 10 changed line(s); Semilla gives the other 10 below, under the maps of the statements that hold (R106.1-2)
   changed lines: 10; derived by Semilla: 10 (3 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 4 entries, 2 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[relation] fn pos at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)

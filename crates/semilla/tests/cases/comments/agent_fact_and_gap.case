@@ -44,7 +44,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `shop::count` (src/lib.rs:6): the full compare: `#[same(shop::count)] fn count_same() {}`; a difference: `#[change(shop::count)] fn count_change(x: u32) -> bool { … }` or `#[different(shop::count)] fn count_different() -> bool { … }`
     MIR changes with no claim: `shop::price` (src/lib.rs:2): the full compare: `#[same(shop::price)] fn price_same() {}`; a difference: `#[change(shop::price)] fn price_change(x: u32) -> bool { … }` or `#[different(shop::price)] fn price_different() -> bool { … }`
-  after the intent file: 4 of 4 changed line(s) (the statements explain 0); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
+  phases: the statements explain 0 of 4 changed line(s); Semilla gives the other 4 below, under the maps of the statements that hold (R106.1-2)
   changed lines: 4; derived by Semilla: 4 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 2 in entries (2 implicit), 0 in the section of R92.4-1
   a1 sentence on `shop::price`: stated, not checked; note: the sentence explains no line (each changed line of its scope has another explanation, or the scope has no changed line)
   real edits:

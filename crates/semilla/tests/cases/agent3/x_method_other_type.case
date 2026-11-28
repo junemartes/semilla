@@ -127,7 +127,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `depot::money::<impl depot::stock::Bin>::cents` (src/lib.rs:14): no template: the step pairs `depot::money::Price::cents` with `depot::stock::Bin::cents` (a rename or a twin pair), and one scope path names one item in the two versions: claim each version with its own claim
     MIR changes with no claim: `depot::money::Price::cents` (src/lib.rs:13): a removed body: `#[removed(depot::money::Price::cents)] fn cents_removed(this: &before::depot::money::Price) -> bool { let old = before::depot::money::Price::cents(this); true }`
-  after the intent file: 3 of 3 changed line(s) (the statements explain 0); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
+  phases: the statements explain 0 of 3 changed line(s); Semilla gives the other 3 below, under the maps of the statements that hold (R106.1-2)
   changed lines: 3; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 3 (1 hunk); changed nodes: 2 in 5 entries, 2 real edits, 0 not mapped; control-flow changes: 6 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::money::impl super::stock::Bin`:

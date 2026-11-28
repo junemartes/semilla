@@ -316,18 +316,21 @@ pub fn after_intent(explained: &Explained) -> usize {
     explained.lines.len() - explained.count(Group::Form) - explained.count(Group::Sentence)
 }
 
-/// [R106.1-2] The line of the phases of a step with statements: `after the intent file: R of T
-/// changed line(s)`, between the statements and what Semilla gives for the rest. A step with no
+/// [R106.1-2] The line of the phases of a step with statements: `phases: the statements explain S
+/// of T changed line(s); Semilla gives the other R below`, between the statements and what Semilla gives for the rest. A step with no
 /// statement has no line: phase 1 is empty, and the rest is the full diff.
 pub fn after_intent_line(step: &StepReport, explained: &Explained) -> Option<String> {
     if step.agent_facts.is_empty() && step.intent_claims.is_empty() {
         return None;
     }
     let stated = explained.count(Group::Form) + explained.count(Group::Sentence);
+    // The words differ from the last line of the blocks of design 105 (`remaining lines: …
+    // after the file`): this line counts the lines that no statement explains, not the lines
+    // that nothing explains.
     Some(format!(
-        "after the intent file: {} of {} changed line(s) (the statements explain {stated}); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)",
-        after_intent(explained),
-        explained.lines.len()
+        "phases: the statements explain {stated} of {} changed line(s); Semilla gives the other {} below, under the maps of the statements that hold (R106.1-2)",
+        explained.lines.len(),
+        after_intent(explained)
     ))
 }
 

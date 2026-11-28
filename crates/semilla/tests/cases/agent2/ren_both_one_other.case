@@ -124,7 +124,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 1 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::start` (src/lib.rs:24): the signature changes (`fn start () -> Mode` → `fn start () -> State`): `#[same(depot::start)] fn start() -> bool { let old = before::depot::start(); let new = after::depot::start(); true }`; a difference: `#[change(depot::start)] fn start_change() -> bool { … }` or `#[different(depot::start)] fn start_different() -> bool { … }`
     equal MIR: `depot::mode_name` (src/lib.rs:23)
-  after the intent file: 2 of 6 changed line(s) (the statements explain 4); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
+  phases: the statements explain 4 of 6 changed line(s); Semilla gives the other 2 below, under the maps of the statements that hold (R106.1-2)
   changed lines: 6; derived by Semilla: 2 (1 entry); stated: 4 (form: 4, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 1 in 5 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 4 in the section of R92.4-1
   real edits:
   item `depot::start`:

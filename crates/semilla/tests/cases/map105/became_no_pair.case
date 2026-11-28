@@ -57,6 +57,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     ✗ false: i1 `#[rename(shop::two, shop::eins)] fn names__became_1()`: the check of `--same 'rename shop::two shop::eins'` fails (fact a1 of the agent: false: Semilla derives no rename `shop::two` → `shop::eins` from the syntax tree)
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::uno` (src/lib.rs:1): an added body: `#[new(shop::uno)] fn uno_new(x: u32) -> bool { let new = after::shop::uno(x); true }`
+  phases: the statements explain 0 of 8 changed line(s); Semilla gives the other 8 below, under the maps of the statements that hold (R106.1-2)
   changed lines: 8; derived by Semilla: 8 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   s.became at .semilla/intent/step.rs:3 (group `names`, a1): false; only it explains 0 changed line(s)
@@ -73,7 +74,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   compiled code that changes with no edit:
   item `shop::eins`:
   ◆ f3 rename (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `shop::one` is now `shop::eins` (a different crate can no longer use the old path) [rename · no code]
-      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1); the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
   transformations:
   item `shop::one`:
   ◆ f1 rename (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): renamed `shop::one` → `shop::eins` [rename · code equal]

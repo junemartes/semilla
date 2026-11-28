@@ -127,7 +127,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       Semilla sees: f4 public API: `depot::Mode::Idle` is now `depot::State::Rest` (a different crate can no longer use the old path) [rename]
   changed bodies: 1 equal MIR, 0 explained by claims, 0 MIR changes with no claim
     equal MIR: `depot::mode_name` (src/lib.rs:23)
-  after the intent file: 0 of 6 changed line(s) (the statements explain 6); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
+  phases: the statements explain 6 of 6 changed line(s); Semilla gives the other 0 below, under the maps of the statements that hold (R106.1-2)
   changed lines: 6; derived by Semilla: 0 (0 entries); stated: 6 (form: 6, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 0 in 4 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 4 in the section of R92.4-1
   compiled code that changes with no edit:
   item `depot::State::Rest`:

@@ -117,7 +117,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 1 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::b` (src/lib.rs:31): a type of the signature changes (the type `Cart` changes: `depot::Cart`: − `total: u32`, + `sum: u32`): `#[same(depot::b)] fn b(c_before: &before::depot::Cart, c_after: &after::depot::Cart) -> bool { !(same(c_before, c_after)) || after::depot::b(c_after) == before::depot::b(c_before) }`; a difference: `#[change(depot::b)] fn b_change() -> bool { … }` or `#[different(depot::b)] fn b_different() -> bool { … }`
     equal MIR: `depot::a` (src/lib.rs:30)
-  after the intent file: 2 of 6 changed line(s) (the statements explain 4); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
+  phases: the statements explain 4 of 6 changed line(s); Semilla gives the other 2 below, under the maps of the statements that hold (R106.1-2)
   changed lines: 6; derived by Semilla: 2 (1 entry); stated: 4 (form: 4, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 1 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 1 in the section of R92.4-1
   real edits:
   item `depot::b`:

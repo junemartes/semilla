@@ -1,5 +1,5 @@
 note: a step with no statement has no line of the rest: phase 1 is empty, and the rest is the full diff
-must_not_match: after the intent file
+must_not_match: phases: the statements explain
 === both Cargo.toml
 [package]
 name = "shop"

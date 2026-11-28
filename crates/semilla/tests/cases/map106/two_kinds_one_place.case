@@ -1,0 +1,94 @@
+note: a pair of types and a pair of code with no scope fit one place (`p.line` → `p.row`): the two statements have the same scope and the same region there, so they are an error that names the two
+known_failure: agent_facts: the error of two statements of two kinds at one place (R106.2-5) keeps the matcher from the fields of the stated pair of types (R106.2-2): the step does not run again with no such statement, so the field rename of the matcher is missing (a known defect of design 106)
+exit: 1
+option: --intent
+option: .semilla/intent/step.rs
+must_match: is a place of `fn row` and of `fn pos`, with the same scope and the same region: one place has one statement \(R106.2-5\)
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub struct Pos { pub line: u32, pub col: u32 }
+
+pub fn line(p: &Pos) -> u32 {
+    p.line
+}
+
+pub fn col(p: &Pos) -> u32 {
+    p.col + 1
+}
+=== new src/lib.rs
+pub struct Pos { pub row: u32, pub col: u32 }
+
+pub fn line(p: &Pos) -> u32 {
+    p.row
+}
+
+pub fn col(p: &Pos) -> u32 {
+    p.col + 1
+}
+=== new .semilla/intent/step.rs
+use semilla_intent::prelude::*;
+
+#[relation]
+fn pos(old: before::shop::Pos) -> after::shop::Pos {
+    after::shop::Pos { row: old.line, col: old.col }
+}
+
+#[rewrite]
+fn row() {
+    (|p: &before::shop::Pos| p.line, |p: &after::shop::Pos| p.row)
+}
+=== expected
+exit: 1
+rejected: step 0 "the change" is not stored
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  ✗ fact a1 of the agent is false: `--same 'relation fn pos in .semilla/intent/step.rs'`
+  ✗ fact a2 of the agent is false: `--same 'rewrite fn row in .semilla/intent/step.rs'`
+  ✗ the intent claim i1 `#[relation()] fn pos(old: before::shop::Pos)` (.semilla/intent/step.rs:3): false: the pair of types is false (fact a1 of the agent: false: the place in `shop::line` is a place of `fn row` and of `fn pos`, with the same scope and the same region: one place has one statement (R106.2-5))
+  ✗ the intent claim i2 `#[rewrite()] fn row()` (.semilla/intent/step.rs:8): false: the check of `--same 'rewrite fn row in .semilla/intent/step.rs'` fails (fact a2 of the agent: false: the place in `shop::line` is a place of `fn row` and of `fn pos`, with the same scope and the same region: one place has one statement (R106.2-5))
+
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✗ a1 same: relation `fn pos` (the pair of types, .semilla/intent/step.rs) (false: the place in `shop::line` is a place of `fn row` and of `fn pos`, with the same scope and the same region: one place has one statement (R106.2-5))
+  ✗ a2 same: rewrite `fn row` (the closure form, .semilla/intent/step.rs) (false: the place in `shop::line` is a place of `fn row` and of `fn pos`, with the same scope and the same region: one place has one statement (R106.2-5))
+  intent (0 claim(s), 2 hint(s); a claim is a proof only if it is proved):
+  ✗ i1 `#[relation()] fn pos(old: before::shop::Pos)` (.semilla/intent/step.rs:3): false: the pair of types is false (fact a1 of the agent: false: the place in `shop::line` is a place of `fn row` and of `fn pos`, with the same scope and the same region: one place has one statement (R106.2-5))
+      the input is an exact input of the two versions: correct the claim or the code
+  ✗ i2 `#[rewrite()] fn row()` (.semilla/intent/step.rs:8): false: the check of `--same 'rewrite fn row in .semilla/intent/step.rs'` fails (fact a2 of the agent: false: the place in `shop::line` is a place of `fn row` and of `fn pos`, with the same scope and the same region: one place has one statement (R106.2-5))
+      the input is an exact input of the two versions: correct the claim or the code
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    ✗ false: i1 `#[relation()] fn pos(old: before::shop::Pos)`: the pair of types is false (fact a1 of the agent: false: the place in `shop::line` is a place of `fn row` and of `fn pos`, with the same scope and the same region: one place has one statement (R106.2-5))
+    ✗ false: i2 `#[rewrite()] fn row()`: the check of `--same 'rewrite fn row in .semilla/intent/step.rs'` fails (fact a2 of the agent: false: the place in `shop::line` is a place of `fn row` and of `fn pos`, with the same scope and the same region: one place has one statement (R106.2-5))
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `shop::line` (src/lib.rs:3): a type of the signature changes (the type `Pos` changes: `shop::Pos`: − `line: u32`, + `row: u32`): `#[same(shop::line)] fn line(p_before: &before::shop::Pos, p_after: &after::shop::Pos) -> bool { !(same(p_before, p_after)) || after::shop::line(p_after) == before::shop::line(p_before) }`; a difference: `#[change(shop::line)] fn line_change() -> bool { … }` or `#[different(shop::line)] fn line_different() -> bool { … }`
+  phases: the statements explain 0 of 4 changed line(s); Semilla gives the other 4 below, under the maps of the statements that hold (R106.1-2)
+  changed lines: 4; derived by Semilla: 4 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 4 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  #[relation] fn pos at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
+  cause: the place in `shop::line` is a place of `fn row` and of `fn pos`, with the same scope and the same region: one place has one statement (R106.2-5)
+  #[rewrite] fn row at .semilla/intent/step.rs:8 (a2): false; only it explains 0 changed line(s)
+  cause: the place in `shop::line` is a place of `fn row` and of `fn pos`, with the same scope and the same region: one place has one statement (R106.2-5)
+  remaining lines: 0 of 4 changed line(s) after the file
+  real edits:
+  item `shop::Pos`:
+  ◆ f1 type change (Semilla; R103.4-1, the pair of types that Semilla derives (`shop::Pos` (a new shape of one type)) holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 1 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (R103.5-1); 4 nodes; one change (R92.6-1)): changed members `shop::Pos`: `line\ncol` → `row\ncol`; removed field `shop::Pos.line`: `pub struct Pos { pub line: u32, pub col: u32 }`; changed statement `shop::line/tail`: `p . line` → `p . row`; added field `shop::Pos.row`: `pub struct Pos { pub row: u32, pub col: u32 }` [removed · code different]
+      derived by Semilla: a pair of types that Semilla derives (`shop::Pos` → `shop::Pos`): each node follows the field map (R103.5-1)
+      field 1 (`shop::Pos.col`): maps `shop::Pos.col`
+      field 2 (`shop::Pos.row`): maps `shop::Pos.line`
+      follows (R103.3-1): 1 node(s) in 1 body(ies): `shop::line`
+      equal code under the map (a guarantee for each body: the table has only "maps" lines): `shop::line`
+      affected bodies: shop::line
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes
+  cover: each of the 4 changed line(s) is in a fact
+  control flow: 1 body
+    shop::line (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
+=== positions
+none: the runner has no accepted step for this case

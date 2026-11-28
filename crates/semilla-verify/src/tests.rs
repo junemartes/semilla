@@ -9260,7 +9260,7 @@ fn the_gap_list_groups_equal_edits_and_gives_the_option_that_covers_them() {
     assert!(full.accepted() && full.gaps.is_empty() && full.gap_line().is_some_and(|line| line.starts_with("remaining diff: ")), "{:#?}", full.gap_line());
     // [R90.5-3] The coverage line replaces the line "not stated: 0 item(s)".
     // [R106.1-2] The line of the phases comes first for a step with a statement (design 106).
-    assert!(full.gap_lines(None)[0].starts_with("  after the intent file: ") && full.gap_lines(None)[1].starts_with("  changed lines: "), "{:?}", full.gap_lines(None));
+    assert!(full.gap_lines(None)[0].starts_with("  phases: the statements explain ") && full.gap_lines(None)[1].starts_with("  changed lines: "), "{:?}", full.gap_lines(None));
     // Negative: a step with no fact of the agent and with no gap has no count line.
     let plain = run_agent(AGENT_BASE, AGENT_BASE, &[], &[]);
     assert!(plain.gap_line().is_none() && plain.gap_lines(None).is_empty());

@@ -574,7 +574,7 @@ fn the_coverage_line_of_the_map_replaces_the_ast_line_and_the_node_lines_follow_
     assert!(!lines.iter().any(|line| line.contains("AST changes")), "{lines:#?}");
     let gap = run.outcome.report.gap_lines(Some(10));
     // [R106.1-2] A step with a statement has the line of the phases first (design 106).
-    assert!(gap[0].trim_start().starts_with("after the intent file: "), "{gap:#?}");
+    assert!(gap[0].trim_start().starts_with("phases: the statements explain "), "{gap:#?}");
     assert!(gap[1].trim_start().starts_with("changed lines: ") && gap[1].contains("; changed nodes: "), "{gap:#?}");
     // A node that is not mapped is no reject: the step passes with J > 0.
     assert!(run.map().entries.iter().any(open));

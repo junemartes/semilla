@@ -74,7 +74,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     ✗ false: i2 `#[same(shop::food_bill)] fn same_1()`: for n = 1: before returns 5, after returns 6 (suggested test `semilla_test_food_bill_3f08e7`)
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `<shop::Food as shop::Tax>::rate` (src/lib.rs:8): the full compare: `#[same(<shop::Food as shop::Tax>::rate)] fn rate_same() {}`; a difference: `#[change(<shop::Food as shop::Tax>::rate)] fn rate_change() -> bool { … }` or `#[different(<shop::Food as shop::Tax>::rate)] fn rate_different() -> bool { … }`
-  after the intent file: 2 of 2 changed line(s) (the statements explain 0); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
+  phases: the statements explain 0 of 2 changed line(s); Semilla gives the other 2 below, under the maps of the statements that hold (R106.1-2)
   changed lines: 2; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[same(shop::charge)] fn same_0 at .semilla/intent/step.rs:3 (i1): the form holds; only it explains 0 changed line(s)

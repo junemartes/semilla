@@ -43,6 +43,9 @@ pub const RULE_ENTRY: &str = "R103.4-1";
 pub const RULE_ALONE: &str = "R103.5-1";
 pub const RULE_TIE: &str = "R103.5-2";
 pub const RULE_IDENTITY: &str = "R103.6-1";
+pub const RULE_BORROW: &str = "R106.3-2";
+pub const RULE_DIRECTION: &str = "R106.3-3";
+pub const RULE_SAME_ITEM: &str = "R106.3-4";
 
 /// The most fields of a pair that Semilla derives alone, and the most templates of a tie.
 const MOST_DERIVED_FIELDS: usize = 16;
@@ -388,7 +391,8 @@ impl Line {
     /// The text of the line in the entry: `field 1 (`bits::Bits.0`): maps `.0``.
     pub fn text(&self, number: usize) -> String {
         match self.kind.as_str() {
-            "maps" => format!("field {number} (`{}`): maps `{}`", self.new, self.old),
+            "maps" if self.detail.is_empty() => format!("field {number} (`{}`): maps `{}`", self.new, self.old),
+            "maps" => format!("field {number} (`{}`): maps `{}`, {}", self.new, self.old, self.detail),
             "dropped" => format!("field {number} (`{}` of the old type): dropped ({})", self.old, self.detail),
             kind => format!("field {number} (`{}`): {kind} ({})", self.new, self.detail),
         }
@@ -401,6 +405,9 @@ impl Line {
 struct Chain {
     new: Vec<Proj>,
     old: Vec<Proj>,
+    /// [R106.3-2] The new field is a reference to the old field: a place of the new code must
+    /// read it through the reference (a dereference after it).
+    borrow: bool,
 }
 
 /// The type map and the field map of a pair (the inverse direction: the new code in the old
@@ -425,6 +432,9 @@ pub(crate) struct TypeMap {
     old_fields: BTreeMap<String, Vec<String>>,
     /// The new variant of each old variant, for the aggregates.
     pub lines: Vec<Line>,
+    /// [R106.3-3] The statement gives the conversion from the new value to the old value: the
+    /// check reads the old code in the new names.
+    pub(crate) reversed: bool,
 }
 
 impl TypeMap {
@@ -484,12 +494,89 @@ fn reads(value: &str, defs: &BTreeMap<usize, (usize, String)>, depth: usize, out
 /// The class of the operand of a new field.
 enum Class {
     Maps(Vec<Proj>),
+    /// [R106.3-2] A borrow of a part of the old value (`&mut old.f`): the field maps through
+    /// the borrow.
+    Borrow(Vec<Proj>),
     Nested(Agg),
     New(String),
     Computed(String),
 }
 
+/// [R106.3-2] The old place that an operand borrows: `&mut P` or `&shared P` of a place of `_1`, also
+/// through locals and reborrows (`_3 = &mut (*_2)`, `_2 = &mut (_1.f: T)`).
+fn borrow_of(operand: &str, defs: &BTreeMap<usize, (usize, String)>, depth: usize) -> Option<Vec<Proj>> {
+    if depth > 16 {
+        return None;
+    }
+    let operand = bare(operand);
+    if let Some(inner) = operand.strip_prefix("&mut ").or_else(|| operand.strip_prefix("&shared ")) {
+        let (place, len) = parse_place(inner)?;
+        if len != inner.len() {
+            return None;
+        }
+        if place.root == 1 {
+            return (!place.projs.is_empty()).then_some(place.projs);
+        }
+        if place.projs == [Proj::Deref] {
+            let (_, def) = defs.get(&place.root)?;
+            return borrow_of(def, defs, depth + 1);
+        }
+        return None;
+    }
+    // [R106.3-4] `same_item(V)` of the prelude: the same type in the other version.
+    if let Some(at) = operand.find("same_item::<")
+        && operand.starts_with("const ")
+        && let Some(close) = closing(operand, at + "same_item::".len())
+    {
+        let args = split_top(&operand[at + "same_item::<".len()..close]);
+        let call = operand[close..].find("}(").map(|open| close + open + 1)?;
+        let end = closing(operand, call)?;
+        let [from, to] = args.as_slice() else { return None };
+        if strip_facade(from) != strip_facade(to) {
+            return None;
+        }
+        SAME_ITEMS.with(|list| list.borrow_mut().push(strip_facade(to)));
+        return borrow_of(&operand[call + 1..end], defs, depth + 1);
+    }
+    let (place, len) = parse_place(operand)?;
+    if len != operand.len() || !place.projs.is_empty() || place.root == 1 {
+        return None;
+    }
+    let (_, def) = defs.get(&place.root)?;
+    borrow_of(def, defs, depth + 1)
+}
+
+thread_local! {
+    /// [R106.3-4] The type texts that `same_item` gives in the table that the thread reads.
+    static SAME_ITEMS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// [R106.3-4] True if the step does not change the declaration of a type text in the two trees:
+/// each item whose name is a word of the text, or a word of the text of such an item (to a depth
+/// of 8), has the same token text in the two trees. A name of no item (a type of another crate,
+/// a type parameter) adds nothing.
+fn same_declarations(text: &str, trees: [&Workspace; 2]) -> Result<(), String> {
+    let words = |text: &str| -> Vec<String> { text.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|word| word.chars().next().is_some_and(char::is_uppercase)).map(str::to_string).collect() };
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut todo: Vec<(String, usize)> = words(text).into_iter().map(|word| (word, 0)).collect();
+    while let Some((word, depth)) = todo.pop() {
+        if depth > 8 || !seen.insert(word.clone()) {
+            continue;
+        }
+        for (path, item) in trees[0].items.iter().filter(|(path, item)| path.rsplit("::").next() == Some(word.as_str()) && matches!(item.kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Type)) {
+            match trees[1].items.get(path) {
+                Some(other) if other.text == item.text => todo.extend(words(&item.text).into_iter().map(|word| (word, depth + 1))),
+                _ => return Err(format!("`same_item` of `{text}`: the step changes the declaration of `{path}` ({RULE_SAME_ITEM})")),
+            }
+        }
+    }
+    Ok(())
+}
+
 fn classify(operand: &str, defs: &BTreeMap<usize, (usize, String)>, depth: usize) -> Class {
+    if let Some(projs) = borrow_of(operand, defs, 0) {
+        return Class::Borrow(projs);
+    }
     let operand = bare(operand);
     if let Some(constant) = operand.strip_prefix("const ") {
         let constant = strip_facade(constant);
@@ -614,6 +701,35 @@ fn tree_fields(tree: &Workspace, path: &str) -> Option<BTreeMap<String, Vec<Stri
 /// [R103.2-1] The field table and the map of a conversion function (its canonical MIR text,
 /// with each item by the path of its definition).
 pub(crate) fn read_table(text: &str, trees: [&Workspace; 2]) -> Result<TypeMap, String> {
+    // [R106.3-3] A conversion in the direction that the code allows: from a reference to a value
+    // of the new tree to a value of the old tree (the old value holds references to the parts of
+    // the new value). The parameter is the place that the old value views: the table reads it as
+    // a value (`(*_1)` is `_1`), with the two trees in the other order.
+    let mir = parse_mir(text);
+    let param = mir.locals.get(&1).cloned().unwrap_or_default();
+    if mir.args == 1 && param.starts_with('&') && param.contains("after::") && !mir.ret.trim_start().starts_with('&') && mir.ret.contains("before::") {
+        let plain = param.trim_start_matches('&').trim_start().trim_start_matches("mut ").to_string();
+        let viewed = text.replacen(&format!("_1: {param}"), &format!("_1: {plain}"), 1).replace("(*_1)", "_1");
+        let mut map = read_forward(&viewed, [trees[1], trees[0]])?;
+        map.reversed = true;
+        return Ok(map);
+    }
+    read_forward(text, trees)
+}
+
+/// [R103.2-1] The field table of a conversion from the old value to the new value.
+fn read_forward(text: &str, trees: [&Workspace; 2]) -> Result<TypeMap, String> {
+    SAME_ITEMS.with(|list| list.borrow_mut().clear());
+    let map = read_fields(text, trees)?;
+    let same: Vec<String> = SAME_ITEMS.with(|list| std::mem::take(&mut *list.borrow_mut()));
+    for ty in same {
+        same_declarations(&ty, trees)?;
+    }
+    Ok(map)
+}
+
+/// The field table of a conversion (`read_forward`).
+fn read_fields(text: &str, trees: [&Workspace; 2]) -> Result<TypeMap, String> {
     let mir = parse_mir(text);
     if mir.args != 1 {
         return Err(format!("the conversion has {} parameter(s): it has one, the old value ({RULE_FORM})", mir.args));
@@ -695,7 +811,22 @@ pub(crate) fn read_table(text: &str, trees: [&Workspace; 2]) -> Result<TypeMap, 
                         } else {
                             mapped_old.insert(old_projs.clone());
                             lines.push((chain.clone(), Line { new: shown, old: old_text(&old, &old_projs), kind: "maps".into(), detail: String::new() }));
-                            map.chains.push(Chain { new: chain, old: old_projs });
+                            map.chains.push(Chain { new: chain, old: old_projs, borrow: false });
+                        }
+                    }
+                    Class::Borrow(old_projs) => {
+                        // [R106.3-2] A field that is a reference to an old field maps through the
+                        // borrow; a second reference to the same old field is an alias: no map.
+                        let old_projs = strip_projs(&old_projs);
+                        let overlap = mapped_old.iter().any(|known| known.starts_with(&old_projs) || old_projs.starts_with(known));
+                        if overlap || old_projs.is_empty() || matches!(old_projs.first(), Some(Proj::Down(_))) {
+                            all = false;
+                            let detail = if overlap { format!("a second reference to `{}`: an alias", old_text(&old, &old_projs)) } else { "a reference to the whole old value".to_string() };
+                            lines.push((chain, Line { new: shown, old: String::new(), kind: "computed".into(), detail }));
+                        } else {
+                            mapped_old.insert(old_projs.clone());
+                            lines.push((chain.clone(), Line { new: shown, old: old_text(&old, &old_projs), kind: "maps".into(), detail: format!("through a borrow ({RULE_BORROW})") }));
+                            map.chains.push(Chain { new: chain, old: old_projs, borrow: true });
                         }
                     }
                     Class::New(detail) => {
@@ -939,6 +1070,29 @@ impl TypeMap {
             // The longest chain that the projections start with.
             let fits = |chain: &[Proj]| chain.len() <= place.projs.len() - at && chain.iter().zip(&place.projs[at..]).all(|(a, b)| same_step(a, b));
             if let Some(chain) = self.chains.iter().filter(|chain| fits(&chain.new)).max_by_key(|chain| chain.new.len()) {
+                // [R106.3-2] A reference field maps only through the reference: the step after it
+                // is a dereference. A read of the reference itself is a second path to the old
+                // field (an alias): no map.
+                if chain.borrow {
+                    if place.projs.get(at + chain.new.len()) != Some(&Proj::Deref) {
+                        return Err(Miss::Other);
+                    }
+                    // The type of the old field is the type behind the reference, as the printer of
+                    // the body gives it.
+                    let behind = match place.projs.get(at + chain.new.len() - 1) {
+                        Some(Proj::Field(_, ty)) => ty.strip_prefix("&mut ").or_else(|| ty.strip_prefix('&')).map(|ty| self.types_back(ty)),
+                        _ => None,
+                    };
+                    let count = chain.old.len();
+                    for (index, step) in chain.old.iter().enumerate() {
+                        out.projs.push(match (step, &behind) {
+                            (Proj::Field(name, _), Some(ty)) if index + 1 == count => Proj::Field(name.clone(), ty.clone()),
+                            (other, _) => other.clone(),
+                        });
+                    }
+                    at += chain.new.len() + 1;
+                    continue;
+                }
                 let last_ty = match place.projs.get(at + chain.new.len() - 1) {
                     Some(Proj::Field(_, ty)) => self.types_back(ty),
                     _ => String::new(),
@@ -1131,9 +1285,12 @@ fn same_step(a: &Proj, b: &Proj) -> bool {
 
 /// The elements of a text after the fold of each aggregate into its one use in the next
 /// element of its block, with the original elements of each one.
-fn fold(mir: &Mir) -> (Vec<String>, Vec<Vec<usize>>) {
+fn fold(mir: &Mir, refs: bool) -> (Vec<String>, Vec<Vec<usize>>) {
     let mut texts: Vec<Option<String>> = mir.elements.iter().map(|(text, _)| Some(text.clone())).collect();
     let mut origin: Vec<Vec<usize>> = (0..texts.len()).map(|index| vec![index]).collect();
+    if refs {
+        fold_references(mir, &mut texts, &mut origin);
+    }
     let mut uses: BTreeMap<usize, usize> = BTreeMap::new();
     for (text, _) in &mir.elements {
         for (_, _, local) in locals_in(text) {
@@ -1239,6 +1396,94 @@ fn fold(mir: &Mir) -> (Vec<String>, Vec<Vec<usize>>) {
     (out, out_origin)
 }
 
+/// [R106.3-2] A copy of a reference field into a local whose each use is a dereference goes into
+/// its uses: `_3 = no_retag ((*_1).View.items: &mut T)` and `&mut (*_3)` give
+/// `&mut (*((*_1).View.items: &mut T))`. The fold needs a body that cannot change the field
+/// between the copy and a use: the field is never a written place or a borrowed place, and the
+/// root of the place is read only through its fields (no reborrow of the whole value, no copy of
+/// the root). Each other case keeps the local: a second path to the field (an alias) is not
+/// equal to an access of the field.
+fn fold_references(mir: &Mir, texts: &mut [Option<String>], origin: &mut [Vec<usize>]) {
+    let all: Vec<String> = mir.elements.iter().map(|(text, _)| text.clone()).collect();
+    // A reborrow of a new borrow: `_a = &mut P` and `_b = &mut (*_a)` (the one use of `_a`) give
+    // `_b = &mut P` (the same place and the same kind of borrow).
+    let mut uses: BTreeMap<usize, usize> = BTreeMap::new();
+    for text in &all {
+        for (_, _, local) in locals_in(text) {
+            *uses.entry(local).or_default() += 1;
+        }
+    }
+    for (index, text) in all.iter().enumerate() {
+        let Some((place, len)) = parse_place(text) else { continue };
+        if !place.projs.is_empty() || place.root <= mir.args || uses.get(&place.root) != Some(&2) {
+            continue;
+        }
+        let Some(value) = text[len..].strip_prefix(" = ") else { continue };
+        let Some(kind) = ["&mut ", "&shared "].into_iter().find(|kind| value.starts_with(kind)) else { continue };
+        let reborrow = format!("{kind}(*_{})", place.root);
+        let Some(at) = all.iter().position(|other| other.ends_with(&reborrow) && other.contains(" = ") && other.split(" = ").nth(1) == Some(reborrow.as_str())) else { continue };
+        if let Some(target) = texts[at].clone() {
+            texts[at] = Some(target.replace(&reborrow, value));
+            let from = std::mem::take(&mut origin[index]);
+            origin[at].extend(from);
+            texts[index] = None;
+        }
+    }
+    let all: Vec<String> = texts.iter().map(|text| text.clone().unwrap_or_default()).collect();
+    for (index, text) in all.iter().enumerate() {
+        let Some((place, len)) = parse_place(text) else { continue };
+        if !place.projs.is_empty() || place.root <= mir.args {
+            continue;
+        }
+        let Some(value) = text[len..].strip_prefix(" = ") else { continue };
+        let source = value.strip_prefix("no_retag ").or_else(|| value.strip_prefix("copy ")).or_else(|| value.strip_prefix("move ")).unwrap_or("");
+        let Some((field, field_len)) = parse_place(source) else { continue };
+        if field_len != source.len() || !matches!(field.projs.last(), Some(Proj::Field(..))) || field.projs.iter().any(|proj| matches!(proj, Proj::Down(_))) {
+            continue;
+        }
+        let local = format!("_{}", place.root);
+        let deref = format!("(*{local})");
+        let root = format!("_{}", field.root);
+        let root_deref = format!("(*{root})");
+        // Each use of the local is a dereference, in the block of the copy and after it.
+        let block = mir.elements[index].1;
+        let Some(order) = mir.blocks.get(&block) else { continue };
+        let Some(from) = order.iter().position(|at| *at == index) else { continue };
+        let users: Vec<usize> = all.iter().enumerate().filter(|(at, other)| *at != index && locals_in(other).iter().any(|(_, _, number)| *number == place.root)).map(|(at, _)| at).collect();
+        let uses_ok = !users.is_empty()
+            && users.iter().all(|at| order[from + 1..].contains(at))
+            && users.iter().all(|at| locals_in(&all[*at]).iter().filter(|(_, _, number)| *number == place.root).all(|(start, end, _)| all[*at][..*start].ends_with("(*") && all[*at][*end..].starts_with(')')));
+        // Between the copy and its last use nothing can change the field: no write of the field,
+        // no borrow of the whole root value (a call ends a block, so no call is between them).
+        let last = users.iter().filter_map(|at| order.iter().position(|known| known == at)).max().unwrap_or(from);
+        let between_ok = order[from + 1..last].iter().all(|at| {
+            let other = &all[*at];
+            !other.starts_with(&format!("{source} = ")) && !other.contains(&format!("&mut {root_deref}")) && !other.contains(&format!("&shared {root_deref}")) && !other.contains(&format!("&mut {source}"))
+        });
+        let field_ok = between_ok && root_deref.len() > 2;
+        if !uses_ok || !field_ok {
+            continue;
+        }
+        let mut used = false;
+        for (at, slot) in texts.iter_mut().enumerate() {
+            if at == index {
+                continue;
+            }
+            if let Some(other) = slot
+                && other.contains(&deref)
+            {
+                *other = other.replace(&deref, &format!("(*{source})"));
+                origin[at].push(index);
+                used = true;
+            }
+        }
+        if used {
+            texts[index] = None;
+            origin[index].clear();
+        }
+    }
+}
+
 /// The most cells of the table of the common subsequence of one body pair (design 40.3 has the
 /// same limit).
 const MOST_CELLS: usize = 4_000_000;
@@ -1310,12 +1555,33 @@ impl BodyCheck {
 /// names, the fold of each aggregate into its one use, and the compare with the old element of
 /// the alignment under a map of the locals.
 pub(crate) fn check_body(map: &TypeMap, table: &MirTable) -> BodyCheck {
+    // [R106.3-3] A conversion from the new value to the old value: the old code in the new names,
+    // so the check reads the table with the two sides in the other order.
+    if map.reversed {
+        let swapped = MirTable {
+            texts: [table.texts[1].clone(), table.texts[0].clone()],
+            ranges: [table.ranges[1].clone(), table.ranges[0].clone()],
+            pairs: table.pairs.iter().map(|(a, b, same)| (*b, *a, *same)).collect(),
+            locals: table.locals.iter().map(|(a, b)| (*b, *a)).collect(),
+            decls: [table.decls[1].clone(), table.decls[0].clone()],
+            same: [table.same[1].clone(), table.same[0].clone()],
+            moved: table.moved.iter().map(|(a, b)| (*b, *a)).collect(),
+        };
+        let forward = TypeMap { reversed: false, ..map.clone() };
+        let mut found = check_body(&forward, &swapped);
+        found.equal.swap(0, 1);
+        found.differ.swap(0, 1);
+        // A line of the table names an element of the old side here: no use of a new element.
+        found.lines.clear();
+        return found;
+    }
     let mirs = [parse_mir(&table.texts[0]), parse_mir(&table.texts[1])];
     let mut result = BodyCheck { mentions: table.texts[1].contains(&map.new_path), ..BodyCheck::default() };
     if !result.mentions {
         return result;
     }
-    let sides = [fold(&mirs[0]), fold(&mirs[1])];
+    let refs = map.chains.iter().any(|chain| chain.borrow);
+    let sides = [fold(&mirs[0], refs), fold(&mirs[1], refs)];
     let back: Vec<Result<String, Miss>> = sides[1].0.iter().map(|text| map.back(text)).collect();
     let at = |side: usize| -> BTreeMap<usize, usize> { sides[side].1.iter().enumerate().flat_map(|(folded, from)| from.iter().map(move |index| (*index, folded))).collect() };
     let at = [at(0), at(1)];
@@ -1463,12 +1729,30 @@ pub struct Checked {
     pub more: Vec<(usize, usize)>,
     /// True for a pair that Semilla derives alone.
     pub derived: bool,
+    /// [R106.3-3] True if the statement gives the conversion from the new value to the old value.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub reversed: bool,
+    /// [R106.2-5] True if the error is a place of two statements of two kinds: the check of the
+    /// statement itself holds, so the step does not run again with no statement in the matcher.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub two_owners: bool,
 }
 
 impl Checked {
     /// The text of the fact of the agent.
     pub fn text(&self) -> String {
         format!("relation `fn {}` (the pair of types, {})", self.function, self.file)
+    }
+
+    /// [R106.3-1] The pair holds and each line of its table is "maps": its "equal code under the
+    /// map" is a guarantee.
+    pub(crate) fn guarantee(&self) -> bool {
+        self.error.is_none() && self.all_maps()
+    }
+
+    /// The name of the pair for the reader of another entry.
+    pub(crate) fn label(&self) -> String {
+        self.name()
     }
 
     fn all_maps(&self) -> bool {
@@ -1485,6 +1769,9 @@ impl Checked {
 
     /// The two types for the reader: `OLD` → `NEW`, or `TYPE` (a new shape) for one path.
     fn shown(&self) -> String {
+        if self.reversed {
+            return format!("`{}` → `{}` (the statement gives the conversion from the new value to the old value, {RULE_DIRECTION})", self.old, self.new);
+        }
         if self.old == self.new { format!("`{}` (a new shape of one type)", self.new) } else { format!("`{}` → `{}`", self.old, self.new) }
     }
 
@@ -1519,19 +1806,25 @@ pub(crate) fn stated_type_paths(input: &StepInput) -> Vec<(String, String)> {
     for file in &input.step.agent.intent {
         let (heads, _) = semilla_intent::heads::check(&file.path, &file.text);
         for head in heads.iter().filter(|head| head.conversion) {
-            let old = head.signature.first().map(|(_, ty)| path_of(ty)).unwrap_or_default();
+            let param = head.signature.first().map(|(_, ty)| ty.clone()).unwrap_or_default();
+            let old = path_of(param.trim_start_matches('&').trim_start().trim_start_matches("mut "));
             // The result type: the text after `->` of the function, up to its body or a `where`.
             let start = file.text.lines().take(head.line.saturating_sub(1)).map(|line| line.len() + 1).sum::<usize>().min(file.text.len());
             let rest = &file.text[start..];
-            let new = rest
+            let result = rest
                 .find(&format!("fn {}", head.function))
                 .and_then(|at| rest[at..].find("->").map(|arrow| at + arrow + 2))
                 .map(|from| {
                     let tail = &rest[from..];
                     let end = [tail.find('{'), tail.find(" where")].into_iter().flatten().min().unwrap_or(tail.len());
-                    path_of(&tail[..end])
+                    tail[..end].to_string()
                 })
                 .unwrap_or_default();
+            let new = path_of(&result);
+            // [R106.3-3] A conversion from the new value to the old value: the result is the old
+            // type.
+            let reversed = param.contains("after::") && result.contains("before::");
+            let (old, new) = if reversed { (new, old) } else { (old, new) };
             if !old.is_empty() || !new.is_empty() {
                 out.push((old, new));
             }
@@ -1576,8 +1869,15 @@ fn part_of_type(path: &str, ty: &str) -> bool {
 fn check_pair(input: &StepInput, outcome: &StepOutcome, map: &TypeMap, result: &mut Checked, taken: &BTreeSet<usize>) {
     let trees = [input.before, input.after];
     let (old, new) = map.types();
-    result.old = old.clone();
-    result.new = new.clone();
+    // [R106.3-3] The map of a conversion from the new value to the old value reads the new type
+    // as its "old" side: the entry names the type of the old tree first.
+    if map.reversed {
+        result.old = new.clone();
+        result.new = old.clone();
+    } else {
+        result.old = old.clone();
+        result.new = new.clone();
+    }
     result.lines = map.lines.clone();
     let old_path = type_path(&old).map(|(path, _)| path).unwrap_or_default();
     // [R103.3-1] Each table of a body pair: an element follows when it follows in each table
@@ -1596,7 +1896,9 @@ fn check_pair(input: &StepInput, outcome: &StepOutcome, map: &TypeMap, result: &
     for edit in nodes {
         // [R106.1-1] A statement can take a node of a part that Semilla derives; a pair that
         // Semilla derives takes no node that another part has.
-        let held = if result.derived { outcome.transforms.nodes.contains_key(&edit) } else { outcome.transforms.stated.contains(&edit) };
+        // [R106.2-5] A node of another statement stays in the check of a statement: the plan
+        // decides the owner of the place (`one_owner_of_kinds`).
+        let held = if result.derived { outcome.transforms.nodes.contains_key(&edit) } else { false };
         if taken.contains(&edit) || held {
             continue;
         }
@@ -1712,7 +2014,9 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, conversions: &B
         };
         match read_table(text, trees) {
             Ok(map) => {
+                result.reversed = map.reversed;
                 check_pair(input, outcome, &map, &mut result, &taken);
+                one_owner_of_kinds(outcome, &mut result);
                 // A pair whose declaration has an edit holds also when another rule explains each
                 // use (a field rename of the rename map, R90.8-1).
                 let of_pair = |item: &str| part_of_type(item, &result.new_path()) || part_of_type(item, &result.old_path());
@@ -1807,6 +2111,44 @@ fn kinds(outcome: &mut StepOutcome, checked: &[Checked], offset: usize) {
                 outcome.transforms.joins.push((*edit, *first));
             }
         }
+    }
+}
+
+/// [R106.2-5] One place has one statement, also for two kinds of statements: a node of a pair of
+/// types that a map of code or a pair of code took. A map of code names its functions, and a
+/// pair of code with a scope names its body: each is a narrower scope than a pair of types (the
+/// step), so it keeps the node, and the node leaves the pair of types. A pair of code with no
+/// scope and a pair of types have the same scope and the same region at the node: an error of
+/// the two statements, which then cover no place.
+fn one_owner_of_kinds(outcome: &mut StepOutcome, result: &mut Checked) {
+    let held: Vec<usize> = result.edits.iter().copied().filter(|edit| outcome.transforms.stated.contains(edit)).collect();
+    if held.is_empty() {
+        return;
+    }
+    let place = |edit: usize| outcome.edits[edit].after.as_ref().or(outcome.edits[edit].before.as_ref()).map(|anchor| format!("in `{}`", anchor.item)).unwrap_or_default();
+    for edit in held {
+        result.edits.retain(|known| *known != edit);
+        result.follows.retain(|known| *known != edit);
+        result.more.retain(|(known, _)| *known != edit);
+        let tie = outcome.transforms.rewrites.statements.iter().position(|statement| statement.scope.is_none() && statement.error.is_none() && statement.edits.contains(&edit));
+        let Some(at) = tie else { continue };
+        let text = format!("the place {} is a place of `fn {}` and of `fn {}`, with the same scope and the same region: one place has one statement (R106.2-5)", place(edit), outcome.transforms.rewrites.statements[at].function, result.function);
+        result.error.get_or_insert(text.clone());
+        result.two_owners = true;
+        let statement = &mut outcome.transforms.rewrites.statements[at];
+        statement.error.get_or_insert(text);
+        statement.sites.clear();
+        let released = std::mem::take(&mut statement.edits);
+        for node in released {
+            outcome.transforms.nodes.remove(&node);
+            outcome.transforms.stated.remove(&node);
+            outcome.transforms.joins.retain(|(a, b)| *a != node && *b != node);
+        }
+    }
+    if result.error.is_some() {
+        result.edits.clear();
+        result.follows.clear();
+        result.more.clear();
     }
 }
 
@@ -2101,7 +2443,7 @@ fn typemap(old: &str, new: &str, new_path: &str, generics: &[String], fields: &[
     sorted.sort();
     for (new_field, old_field) in sorted {
         let old_name = if tuple { old_field.clone() } else { format!("{old_path}.{old_field}") };
-        map.chains.push(Chain { new: vec![Proj::Field(format!("{new_path}.{new_field}"), String::new())], old: vec![Proj::Field(old_name.clone(), String::new())] });
+        map.chains.push(Chain { new: vec![Proj::Field(format!("{new_path}.{new_field}"), String::new())], old: vec![Proj::Field(old_name.clone(), String::new())], borrow: false });
         map.lines.push(Line { new: format!("{new_path}.{new_field}"), old: if tuple { format!("{old}.{old_field}") } else { old_name }, kind: "maps".into(), detail: String::new() });
     }
     let mut names: Vec<String> = fields.iter().map(|(_, old_field)| if tuple { old_field.clone() } else { format!("{old_path}.{old_field}") }).collect();
@@ -2131,3 +2473,70 @@ fn template(input: &StepInput, old: &str, new: &str, new_path: &str, generics: &
 #[cfg(test)]
 #[path = "tests103.rs"]
 mod tests103;
+
+#[cfg(test)]
+mod tests106 {
+    use super::*;
+
+    fn body(lines: &[&str]) -> Mir {
+        let mut text = String::from("fn _(_1: &mut shop::View<'_>) -> () {\n    let _0: ();\n    let _3: &mut std::vec::Vec<u32>;\n    let _4: &mut std::vec::Vec<u32>;\n    bb0: {\n");
+        for line in lines {
+            text.push_str(&format!("        {line};\n"));
+        }
+        text.push_str("        return;\n    }\n}\n");
+        parse_mir(&text)
+    }
+
+    #[test]
+    fn a_copy_of_a_reference_field_goes_into_its_uses_and_a_second_path_stays() {
+        // R106.3-2 (positive): the copy of the reference and its dereference are one access.
+        let mir = body(&["_3 = no_retag ((*_1).shop::View.items: &mut std::vec::Vec<u32>)", "_4 = &mut (*_3)"]);
+        let (texts, _) = fold(&mir, true);
+        assert!(texts.iter().any(|text| text == "_4 = &mut (*((*_1).shop::View.items: &mut std::vec::Vec<u32>))"), "{texts:?}");
+        // Negative: with no map of a borrow, no fold.
+        let (plain, _) = fold(&mir, false);
+        assert!(plain.iter().any(|text| text.starts_with("_3 = no_retag")), "{plain:?}");
+        // Negative: a use of the reference itself (a second path to the field) keeps the copy.
+        let alias = body(&["_3 = no_retag ((*_1).shop::View.items: &mut std::vec::Vec<u32>)", "_4 = move _3"]);
+        let (texts, _) = fold(&alias, true);
+        assert!(texts.iter().any(|text| text.starts_with("_3 = no_retag")), "{texts:?}");
+        // Negative: a write of the field between the copy and the use keeps the copy.
+        let write = body(&["_3 = no_retag ((*_1).shop::View.items: &mut std::vec::Vec<u32>)", "((*_1).shop::View.items: &mut std::vec::Vec<u32>) = move _4", "_4 = &mut (*_3)"]);
+        let (texts, _) = fold(&write, true);
+        assert!(texts.iter().any(|text| text.starts_with("_3 = no_retag")), "{texts:?}");
+    }
+
+    #[test]
+    fn a_borrow_of_a_field_of_the_old_value_is_a_line_through_the_borrow() {
+        let mut defs = BTreeMap::new();
+        defs.insert(2, (0, "&mut (_1.shop::Core.items: std::vec::Vec<u32>)".to_string()));
+        defs.insert(3, (1, "&mut (*_2)".to_string()));
+        // R106.3-2 (positive): a reborrow of a borrow of a field.
+        assert_eq!(borrow_of("_3", &defs, 0), Some(vec![Proj::Field("shop::Core.items".into(), "std::vec::Vec<u32>".into())]));
+        // Negative: a copy of the field is no borrow; a borrow of the whole old value has no field.
+        assert_eq!(borrow_of("copy (_1.shop::Core.items: std::vec::Vec<u32>)", &defs, 0), None);
+        assert_eq!(borrow_of("&mut _1", &defs, 0), None);
+        // R106.3-4: `same_item` of one type in the two versions passes the borrow; two types do not.
+        defs.insert(4, (2, "const fn(&mut after::shop::List) -> &mut before::shop::List {semilla_intent::same_item::<&mut after::shop::List, &mut before::shop::List>}(move _3)".to_string()));
+        defs.insert(5, (3, "const fn(&mut after::shop::List) -> &mut before::shop::Other {semilla_intent::same_item::<&mut after::shop::List, &mut before::shop::Other>}(move _3)".to_string()));
+        assert!(borrow_of("_4", &defs, 0).is_some());
+        assert_eq!(borrow_of("_5", &defs, 0), None);
+    }
+
+    #[test]
+    fn a_reference_field_maps_only_through_the_reference() {
+        let map = TypeMap {
+            new_path: "shop::View".into(),
+            new_args: vec!["'_".into()],
+            old: "shop::Core".into(),
+            chains: vec![Chain { new: vec![Proj::Field("shop::View.items".into(), String::new())], old: vec![Proj::Field("shop::Core.items".into(), "std::vec::Vec<u32>".into())], borrow: true }],
+            ..TypeMap::default()
+        };
+        // R106.3-2 (positive): the dereference of the reference field is the field.
+        let (place, _) = parse_place("(*((*_1).shop::View.items: &mut std::vec::Vec<u32>))").unwrap();
+        assert_eq!(map.place_back(&place).map(|place| print_place(&place)), Ok("((*_1).shop::Core.items: std::vec::Vec<u32>)".to_string()));
+        // Negative: a read of the reference itself is a second path (an alias): no map.
+        let (alias, _) = parse_place("((*_1).shop::View.items: &mut std::vec::Vec<u32>)").unwrap();
+        assert!(map.place_back(&alias).is_err());
+    }
+}

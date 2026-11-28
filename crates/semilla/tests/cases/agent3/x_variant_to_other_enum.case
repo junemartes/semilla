@@ -119,7 +119,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `depot::mode_name` (src/lib.rs:24): a type of the signature changes (the type `Mode` changes: `depot::Mode`: `enum Mode { }` → `enum Mode { }`): `#[same(depot::mode_name)] fn mode_name(m_before: &before::depot::Mode, m_after: &after::depot::Mode) -> bool { !(same(m_bef… (147 characters more; `semilla expand --step 0` shows the full line) …e_change() -> bool { … }` or `#[different(depot::mode_name)] fn mode_name_different() -> bool { … }`
     MIR changes with no claim: `depot::start` (src/lib.rs:25): the signature changes (`fn start () -> Mode` → `fn start () -> Other`): `#[same(depot::start)] fn start() -> bool { let old = before::depot::start(); let new = after::depot::start(); true }`; a difference: `#[change(depot::start)] fn start_change() -> bool { … }` or `#[different(depot::start)] fn start_different() -> bool { … }`
-  after the intent file: 7 of 7 changed line(s) (the statements explain 0); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
+  phases: the statements explain 0 of 7 changed line(s); Semilla gives the other 7 below, under the maps of the statements that hold (R106.1-2)
   changed lines: 7; derived by Semilla: 3 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 4 (1 hunk); changed nodes: 7 in 5 entries, 4 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::Mode::Idle`:

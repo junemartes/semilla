@@ -1186,7 +1186,7 @@ fn verify_step_records<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, e
     methods::apply(input, bodies, &mut outcome);
     semilla_core::timing::phase(remaining::PHASE, || remaining::apply(input, &mut outcome));
     // [R106.2-3] The caller runs the step again when a false pair of types took candidates.
-    let again = owned && outcome.transforms.types.iter().any(|pair| !pair.derived && pair.error.is_some());
+    let again = owned && outcome.transforms.types.iter().any(|pair| !pair.derived && pair.error.is_some() && !pair.two_owners);
     (outcome, again)
 }
 

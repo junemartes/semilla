@@ -507,12 +507,28 @@ Each entry has one source (`Semilla`, or a statement `aN`, `iN`) and one state, 
 
 The coverage line puts each changed line in exactly one group: `changed lines: T; derived by Semilla: D (E entries); stated: S (form: F, sentence only: Q; N statements); remaining: R (H hunks)`, then the counts of the map of the diff (`changed nodes: …`). `semilla step` and `semilla fact` end with the line `remaining diff: H hunk(s), R of T changed line(s)`.
 
-**The order of a step** (design 106). Semilla reads your statements first and checks them. Each statement that holds owns its places: Semilla derives no entry, no pair, and no field map of its own there. Then Semilla works only on the rest of the diff, under the maps of your statements. A step with a statement has the line `after the intent file: R of T changed line(s) (the statements explain S)` before the coverage line: R is the rest that Semilla gives. Some effects:
+**The order of a step** (design 106). Semilla reads your statements first and checks them. Each statement that holds owns its places: Semilla derives no entry, no pair, and no field map of its own there. Then Semilla works only on the rest of the diff, under the maps of your statements. A step with a statement has the line `phases: the statements explain S of T changed line(s); Semilla gives the other R below` before the coverage line: R is the rest that Semilla gives. Some effects:
 
 - A stated pair of items wins over the pair that Semilla prefers. The other item is an added or a removed item.
 - A stated `#[relation]` owns the fields and the variants of its two types: Semilla pairs no field of them by name. Each use follows your field table, or it is a use that does more.
 - A false statement covers no place. Each entry of its items that Semilla derives says so: `the statement aN that names it is false: its places are a part of the rest`.
 - One place has one statement. When two `#[rewrite]` statements fit one site, the statement with the narrower scope owns it, then the statement with the larger region. The other statement lists the site as "belongs to another statement". Two statements with the same scope and the same region at one site are an error of the two.
+
+**A view type that goes away** (design 106, part 2). When the old code has a helper type that holds references to the fields of a second type, and its methods move to the second type, no function makes the new value from the old value. Give the conversion in the other direction, from a reference to the new value to the old value, and state the moves:
+
+```rust
+#[relation]
+fn view<'a>(new: &'a mut after::shop::Core) -> before::shop::View<'a> {
+    before::shop::View { items: &mut new.items, count: &mut new.count }
+}
+
+#[moved(before::shop::View::push_item, after::shop::Core::push_item)]
+fn push_moved() {}
+```
+
+In the method form: `fn view<'a>(s: &mut Step) { s.reshaped(|new: &'a mut after::shop::Core| before::shop::View { items: &mut new.items, count: &mut new.count }, "…"); s.became(before::shop::View::push_item, after::shop::Core::push_item, "…"); }` (the lifetime is a generic parameter of the group).
+
+Each field line says "maps, through a borrow". A moved method whose only difference is the access through the reference is "equal code under the maps": Semilla checks each pair of items, each pair of code, and each pair of types under all the maps of your statements together. When rustc refuses a field type because it names a type of the crate (`before::…::Bucket` against `after::…::Bucket`), write `same_item(&mut new.entries)`: Semilla accepts it when the two types have one path and the step does not change their declarations.
 
 **`semilla remaining [--step N] [--intent FILE] [--full] [--json]`** prints the remaining diff of a stored step: by file and by item, as a normal diff with three lines of context. An explained line of the new tree is a line of context; an explained line of the old tree does not show (the explained edits are in place, so the old side of a header counts the lines of the old tree after them). Each hunk has its cause, the nearest statement with the cause of its miss, and the statements that explain it (`to explain it: …`). `--intent FILE` checks a new intent file on the stored step: no build, nothing stored. `--full` adds the one list: each entry with its source and its state. `--json` and the MCP tool `remaining` (arguments `step`, `intent`) give the same data. The review (`semilla review --md`) shows the remaining diff of each step as its last part.
 

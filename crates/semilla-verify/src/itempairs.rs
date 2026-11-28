@@ -21,6 +21,8 @@ pub const PHASE: &str = "the pairs of items (design 104)";
 
 pub const RULE_GATE: &str = "R104.1-2";
 pub const RULE_IMPL: &str = "R104.3-3";
+/// [R106.3-1] All maps together (design 106).
+pub const RULE_MAPS: &str = "R106.3-1";
 pub const RULE_STATE: &str = "R104.1-3";
 
 /// True if `path` is `root` or an item in it.
@@ -68,10 +70,21 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
                 BodyStatus::BeforeOnly | BodyStatus::AfterOnly => alone.push(body.name.clone()),
             }
         }
+        // [R106.3-1] All maps together: a body of the pair whose compiled code differs under the
+        // name map and is equal under the name map and a pair of types that holds with only
+        // "maps" lines is equal code under the maps (a guarantee: the bodies are compared).
+        let typed: Vec<&crate::typepair::Checked> = outcome.transforms.types.iter().filter(|pair| pair.guarantee()).collect();
+        let under_types: Vec<String> = differ.iter().filter(|body| typed.iter().any(|pair| pair.equal.contains(body))).cloned().collect();
+        let by: Vec<String> = typed.iter().filter(|pair| under_types.iter().any(|body| pair.equal.contains(body))).map(|pair| pair.label()).collect();
+        differ.retain(|body| !under_types.contains(body));
+        let maps_text = if under_types.is_empty() { String::new() } else { format!(" and {}", by.join(", ")) };
         // Each other entry of an item of the pair: an edit under the name map.
         // A line of the public API of the pair (R92.4-1) is a part of the pair, not a difference.
         let inside = |other: &Fact| other.id != fact.id && other.part != "identity" && !matches!(other.category, Category::Move | Category::Rename) && other.at.as_ref().is_some_and(|at| under(&at.item, &new) || under(&at.item, &old));
-        let mut others: Vec<String> = outcome.report.facts.iter().filter(|other| inside(other)).map(|other| other.id.clone()).collect();
+        // [R106.3-1] When each body of the pair is equal code under the maps, a change of the
+        // compiled code with no edit at its place (R92.4-1) is the change that the maps explain.
+        let explained = |other: &Fact| differ.is_empty() && !under_types.is_empty() && other.no_edit();
+        let mut others: Vec<String> = outcome.report.facts.iter().filter(|other| inside(other) && !explained(other)).map(|other| other.id.clone()).collect();
         // [R104.1-2] The new gate: the attribute edits of an owner of the new or the old path.
         let gate = outcome.pair_gates.iter().find(|(from, to, _)| *from == old && *to == new).map(|(_, _, text)| text.clone());
         let mut gate_text = String::new();
@@ -94,9 +107,15 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
             let list: Vec<String> = alone.iter().take(3).map(|name| format!("`{name}`")).collect();
             format!("not compared ({RULE_STATE}): the compare has {} body(ies) of the pair on one side only ({}), so the pair gives no guarantee of the compiled code", alone.len(), list.join(", "))
         } else if differ.is_empty() && others.is_empty() && gate.is_none() {
-            if compared == 0 { format!("equal code ({RULE_STATE}): no other difference, and the pair has no compiled body") } else { format!("equal code ({RULE_STATE}): the compiled code of {compared} body(ies) is equal under the name map") }
+            if compared == 0 {
+                format!("equal code ({RULE_STATE}): no other difference, and the pair has no compiled body")
+            } else if under_types.is_empty() {
+                format!("equal code ({RULE_STATE}): the compiled code of {compared} body(ies) is equal under the name map")
+            } else {
+                format!("equal code under the maps ({RULE_STATE}, {RULE_MAPS}): the compiled code of {compared} body(ies) is equal under the name map{maps_text}")
+            }
         } else {
-            let code = if differ.is_empty() { format!("the compiled code of {compared} body(ies) is equal under the name map") } else { format!("the compiled code of {} of {compared} body(ies) differs under the name map", differ.len()) };
+            let code = if differ.is_empty() { format!("the compiled code of {compared} body(ies) is equal under the name map{maps_text}") } else if under_types.is_empty() { format!("the compiled code of {} of {compared} body(ies) differs under the name map", differ.len()) } else { format!("the compiled code of {} of {compared} body(ies) differs under the name map{maps_text}", differ.len()) };
             if others.is_empty() && gate.is_some() { format!("a pair with a new gate and no other entry ({RULE_STATE}); {code}") } else if others.is_empty() { format!("a pair with no other entry ({RULE_STATE}); {code}") } else { format!("a pair with {} other entries ({RULE_STATE}): {}; {code}", others.len(), others.join(", ")) }
         };
         updates.push((index, format!("{state}{gate_text}")));

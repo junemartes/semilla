@@ -51,8 +51,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `depot::part_a` (src/lib.rs:5): an added body: `#[new(depot::part_a)] fn part_a_new(a: u32) -> bool { let new = after::depot::part_a(a); true }`
       MIR changes with no claim: `depot::part_b` (src/lib.rs:9): an added body: `#[new(depot::part_b)] fn part_b_new(b: u32) -> bool { let new = after::depot::part_b(b); true }`
       MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-  after the intent file: 10 of 10 changed line(s) (the statements explain 0); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
+  phases: the statements explain 0 of 10 changed line(s); Semilla gives the other 10 below, under the maps of the statements that hold (R106.1-2)
   changed lines: 10; derived by Semilla: 8 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 4 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 18 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  #[extract(depot::total, depot::part_a,depot::part_b)] fn total_split at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
+  cause: the check of the extract does not hold (R94.6-1): no call of `depot::part_a,depot::part_b` in the new body of `depot::total` is new code of the step; the map check (R104.4-1): the map check finds no moved code: no element of the old `depot::total` into the new `depot::part_a`, `depot::part_b` is equal under the maps (R104.4-1)
+  remaining lines: 2 of 10 changed line(s) after the file
   real edits:
   item `depot::part_a`:
   ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::part_a` [added · code different]

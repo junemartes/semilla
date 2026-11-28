@@ -56,7 +56,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `shop::Kind::Other` (src/lib.rs:2): the full compare: `#[same(shop::Kind::Other)] fn other_same() {}`; a difference: `#[change(shop::Kind::Other)] fn other_change() -> bool { … }` or `#[different(shop::Kind::Other)] fn other_different() -> bool { … }`
       MIR changes with no claim: `shop::err` (src/lib.rs:8): the full compare: `#[same(shop::err)] fn err_same() {}`; a difference: `#[change(shop::err)] fn err_change(input: &str, bounds: core::ops::Range<usize>) -> bool { … }` or `#[different(shop::err)] fn err_different() -> bool { … }`
-  after the intent file: 2 of 4 changed line(s) (the statements explain 2); Semilla gives the rest below, under the maps of the statements that hold (R106.1-2)
+  phases: the statements explain 2 of 4 changed line(s); Semilla gives the other 2 below, under the maps of the statements that hold (R106.1-2)
   changed lines: 4; derived by Semilla: 0 (0 entries); stated: 2 (form: 2, sentence only: 0; 1 statement); remaining: 2 (1 hunk); changed nodes: 4 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 2 in entries (1 implicit), 3 in the section of R92.4-1
   what each statement proves:
   #[rewrite(shop::err)] fn bounds_len at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 2 changed line(s): src/lib.rs:9, src/lib.rs:-9

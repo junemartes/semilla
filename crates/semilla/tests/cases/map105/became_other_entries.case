@@ -49,6 +49,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::b::scale` (src/lib.rs:4): no template: the step pairs `shop::a::scale` with `shop::b::scale` (a rename or a twin pair), and one scope path names one item in the two versions: claim each version with its own claim
+  phases: the statements explain 6 of 8 changed line(s); Semilla gives the other 2 below, under the maps of the statements that hold (R106.1-2)
   changed lines: 8; derived by Semilla: 2 (1 entry); stated: 6 (form: 6, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 1 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   s.became at .semilla/intent/step.rs:3 (group `moved`, a1): the form holds; only it explains 6 changed line(s): src/lib.rs:1, src/lib.rs:2, src/lib.rs:3, src/lib.rs:-1, src/lib.rs:-7, src/lib.rs:-8
