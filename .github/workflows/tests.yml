@@ -52,10 +52,15 @@ jobs:
 
       # The end-to-end tests make commits and git notes in temporary repositories. Git refuses
       # the two when it has no author identity.
-      - name: Set a git identity
+      # Git also gets no background maintenance: after a commit, a new git starts a maintenance
+      # process that makes a lock file in `.git` for a short time. A test that copies the
+      # repository at that moment fails with "No such file or directory".
+      - name: Set a git identity, and stop the background maintenance of git
         run: |
           git config --global user.name "semilla CI"
           git config --global user.email "ci@semilla.invalid"
+          git config --global maintenance.auto false
+          git config --global gc.auto 0
 
       - name: Build
         run: cargo build --workspace --locked
