@@ -1,0 +1,84 @@
+note: a field gets a new name: the field accesses and the struct expressions follow the pair
+rule+: R103.3-1
+option: --intent
+option: .semilla/intent/step.rs
+must_match: ✓ a1 same: relation `fn pos` .*holds: `shop::Pos` → `shop::Pos`, 2 field line
+must_match: renamed `shop::Pos.line` → `shop::Pos.row`
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub struct Pos { pub line: u32, pub col: u32 }
+
+pub fn make(line: u32) -> Pos {
+    Pos { line, col: 0 }
+}
+
+pub fn line(p: &Pos) -> u32 {
+    p.line
+}
+=== new src/lib.rs
+pub struct Pos { pub row: u32, pub col: u32 }
+
+pub fn make(line: u32) -> Pos {
+    Pos { row: line, col: 0 }
+}
+
+pub fn line(p: &Pos) -> u32 {
+    p.row
+}
+=== new .semilla/intent/step.rs
+use semilla_intent::prelude::*;
+
+#[relation]
+fn pos(old: before::shop::Pos) -> after::shop::Pos {
+    after::shop::Pos { row: old.line, col: old.col }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 same: relation `fn pos` (the pair of types, .semilla/intent/step.rs) (holds: `shop::Pos` → `shop::Pos`, 2 field line(s); 0 node(s) follow in 0 body(ies) (R103.3-1))
+  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  · i1 `#[relation()] fn pos(old: before::shop::Pos)` (.semilla/intent/step.rs:3): hint: the pair of types holds (fact a1 of the agent: holds: `shop::Pos` → `shop::Pos`, 2 field line(s); 0 node(s) follow in 0 body(ies) (R103.3-1)); the form check reads the field table and the code that follows; it proves nothing alone
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: no changed body
+  changed lines: 6; derived by Semilla: 5 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 1 (1 hunk); changed nodes: 0 in 2 entries, 0 real edits, 0 not mapped
+  compiled code that changes with no edit:
+  item `shop::Pos.row`:
+  ◆ f2 rename (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `shop::Pos.line` is now `shop::Pos.row` (a different crate can no longer use the old path) [rename · no code]
+      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+  transformations:
+  item `shop::Pos.line`:
+  ◆ f1 rename (Semilla; R90.2-5, the pair check holds): renamed `shop::Pos.line` → `shop::Pos.row` [rename · code equal]
+      derived by Semilla: a rename whose check holds, with each use
+      note: 1 site(s) by name (the syntax tree does not give the type of the receiver or the target of the path)
+  ! cover: 1 of the 6 changed line(s) are in no fact (a defect of Semilla: read these lines in the diff)
+  ! changed lines with no fact: src/lib.rs:4
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -2,6 +1,7 @@ `shop::make`
+   pub struct Pos { pub row: u32, pub col: u32 }
+   
+   pub fn make(line: u32) -> Pos {
+  +    Pos { row: line, col: 0 }
+   }
+   
+   pub fn line(p: &Pos) -> u32 {
+    cause: no entry of the step has these lines (a defect of Semilla: the cover check of design 55.4)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 1 hunk(s), 1 of 6 changed line(s) (`semilla remaining --step 0` prints it)
+=== positions
+◆ f2 rename (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `shop::Pos.line` is now `shop::Pos.row` (a different crate can no longer use the old path) [rename · no code]
+    no position
+◆ f1 rename (Semilla; R90.2-5, the pair check holds): renamed `shop::Pos.line` → `shop::Pos.row` [rename · code equal]
+    lines: src/lib.rs:1, src/lib.rs:8, src/lib.rs:-1, src/lib.rs:-4, src/lib.rs:-8

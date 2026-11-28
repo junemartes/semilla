@@ -66,6 +66,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 replace (a1; R97.3-1, the form of `fn owned` holds at 2 site(s): `shop::a` (src/lib.rs:7), `shop::b` (src/lib.rs:11); 1 case(s): 1 changed (form); at the first site the parameter `x` binds to `x`; a real edit that the statement states (statement 1); 2 nodes): 2 site(s): changed method_call: `x.clone()` → `x.to_owned()` [semantics · code different]
       stated by a1: the form holds (`--same 'rewrite `fn owned` (the closure form, .semilla/intent/step.rs)'`)
       case 1 (each input): changed (the result: `<T as Clone>::clone(&shared (*x))` → `<T as ToOwned>::to_owned(&shared (*x))`; the effects: call `<T as Clone>::clone(&shared (*x))` → call `<T as ToOwned>::to_owned(&shared (*x))`)
+      the types at the sites (R103.7-3): `shop::a` (`T` = `shop::Item`); `shop::b` (`T` = `shop::Other`)
       in: shop::a, shop::b
       affected bodies: shop::a, shop::b
       graph: same structure: 2 changed call targets; see the case table

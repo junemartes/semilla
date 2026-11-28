@@ -63,6 +63,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       stated by a1: the form holds (`--same 'rewrite `fn ok_or_unreachable` (the closure form, .semilla/intent/step.rs)'`)
       case 1 (`r` is `Err`): undefined on the two sides (the two paths end in `unreachable`)
       case 2 (`r` is `Ok`): equal code (both returns `((r as Ok).Ok.0: T)`)
+      the types at the sites (R103.7-3): `shop::first` (`T` = `u32`, `E` = `()`)
       affected bodies: shop::first (with 1 other edit of this body)
       graph: +1 call (`Result::<u32, ()>::unwrap_unchecked`), −1 branch (`r`), −1 panic, +2 arrows, −3 arrows; see the case table
       control flow: + call `Result::<u32, ()>::unwrap_unchecked` (src/lib.rs:2): return → check `overflow: v * n`

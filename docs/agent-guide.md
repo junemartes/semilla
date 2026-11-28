@@ -413,6 +413,40 @@ fn ok_or_unreachable<T, E>() {
 - The text form accepts `=>` inside the pattern: `--same 'rewrite match $a { Some(v) => v, None => 0 } => $a.unwrap_or(0)'`.
 - A template of Semilla for a group in a generic body has a type hole for each generic parameter (`fn first_rewrite<T>()`); a template that needs a bound is `no template: CAUSE`.
 
+**A pair of types** (design 103). When a type gets a new shape (a tuple becomes a struct, a field gets a new name, a field moves into a nested struct, a variant gets a field), write one conversion function: `#[relation]` with no path, one parameter (the old value), and a result (the new value). Rustc compiles it against the two versions. A generic parameter is a hole for a type. A real example (a parser crate: the bit stream `(I, usize)` becomes the type `Bits<I>` at about 75 changed lines):
+
+```rust
+#[relation]
+fn bits<I>(old: (I, usize)) -> after::winnow::binary::bits::Bits<I> {
+    after::winnow::binary::bits::Bits(old.0, old.1)
+}
+```
+
+- Semilla reads the field table from the compiled code: one line for each field of the two types. `maps` (the new field is one old field), `new` (a constant or a value that reads no part of the old value, for example `Default::default()`), `computed` (more code, or more than one old field), `dropped` (the conversion does not read the old field). The result must be a struct or variant expression (`after::T { … }`, `after::T(…)`, one for each arm of a `match` on the old value); a call of a constructor function gives no table, and the statement is false.
+- Each element of a changed body whose only change is the map follows the pair: the type name, a field access, a constructor, a pattern that takes the value apart, a reference to the value, and a type in a signature or in a local. Semilla reads the new compiled code in the old names and compares it with the old compiled code. A caller with no edit that passes the value is a body with equal code under the map. A bound or a `where` clause follows when its text changes only by the map and the compiled signature follows.
+- One entry for the pair: its declaration, the nodes that follow, the field table, and the bodies:
+
+```text
+◆ f1 type change (a1; R103.4-1, the pair of types `fn bits` holds: `(u32, usize)` → `bits::Bits`; 2 field line(s): 2 maps; 6 node(s) follow in 4 body(ies); equal code under the map: 4 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 9 nodes)
+    field 1 (`bits::Bits.0`): maps `(u32, usize).0`
+    field 2 (`bits::Bits.1`): maps `(u32, usize).1`
+    follows (R103.3-1): 6 node(s) in 4 body(ies): `bits::advance`, `bits::offset`, `bits::run`, `bits::start`
+    equal code under the map (a guarantee for each body: the table has only "maps" lines): `bits::advance`, …
+```
+
+- A use of a `new`, `computed`, or `dropped` field, and an element that follows and does one more thing, keep their own entries; the entry of the pair names them: `uses that do more (R103.3-2): f4 (one more change), f5 (uses field 3)`.
+- What the check guarantees: with only `maps` lines, "equal code under the map" is a guarantee for each body that it lists (its compiled code is the old code under the map). With another line, the result is a fact of the form ("form: the table has lines that are not "maps""): the reviewer reads the table and the uses. The check proves no method of a type whose data changes (that is a claim of design 82), and it does not pair the bodies of a trait impl of the old type with the impl of the new type: they stay "delete" and "add".
+- With no statement, Semilla derives the pair alone when exactly one map fits: a tuple that becomes a tuple struct of the same field types. Two fields of one type are a tie: a note with one template for each candidate (copy one). A field with a new name and the same type is a rename of the step (no statement).
+- The fact line is `✓ a1 same: relation `fn bits` (the pair of types, FILE) (holds: …)`, and its short form is `--same 'relation fn bits in FILE'`. The claim form `#[relation(before::T, after::T)] fn r(a: &before::T, b: &after::T) -> bool` (below) stays for the proofs; `#[relation]` with no path and one parameter is the pair of types (S0115 for another form).
+
+**The changes of the pair of code** (design 103):
+
+- A path of a statement names the item that rustc resolves: a re-export (`after::shop::Core` for `shop::inner::Core`), a `use` alias of the intent file, and a path with or without arguments are one item. Two items with the same last name in two modules stay two items.
+- A scope (`#[rewrite(after::shop::View::size)]`) names the body that rustc resolves, also when its record name has a lifetime parameter (`shop::View::<'a>::size`).
+- The binding of a temporary shows the source text that makes its value, not a MIR local (`_10`).
+- A drop of the one field of a value in a known variant is the drop of the value (`r` and `(r as Ok).0` when `r` is `Ok`), so such a case can be `equal code`.
+- The case table has one more line: `the types at the sites (R103.7-3): `shop::first` (`T` = `u32`, …); …`.
+
 Each option of a command is a short form of a statement and has the same check: `--same 'rename A B'` is `#[rename(before::A, after::B)]`, `--same 'move A B'` is `#[moved(before::A, after::B)]`, `--same 'rewrite FROM => TO'` is `#[rewrite("FROM", "TO")]`, `--same 'extract BODY CALLEE'` is `#[extract(before::BODY, into = after::CALLEE)]`, `--same 'inline BODY CALLEE'` is `#[inlined(after::BODY, from = before::CALLEE)]`, and `--change 'A,B=TEXT'` is `#[change(A, B, reason = "TEXT")]`.
 
 **The paths.** Rustc resolves each path of a scope, also through a re-export: `shop::Cart::total` (a method), `<shop::Money as core::fmt::Display>::fmt` (a method of a trait impl: the method of that trait). `semilla intent check FILE`, `semilla step`, and `semilla fact` resolve a path in the same way. A path with no definition is the error S0112 with the nearest names.

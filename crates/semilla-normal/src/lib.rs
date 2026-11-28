@@ -197,6 +197,15 @@ pub struct BodyRecord {
     /// def path of each callee and its text (design 101; only at N0, only in the intent crate).
     #[serde(rename = "ct", default, skip_serializing_if = "Vec::is_empty")]
     pub callee_texts: Vec<(String, String)>,
+    /// [R103.6-1] The printed path and the path of the definition of each item of a tree that a
+    /// record of the intent crate names by a visible path (design 103; only at N0, only in the
+    /// intent crate).
+    #[serde(rename = "dp", default, skip_serializing_if = "Vec::is_empty")]
+    pub def_paths: Vec<(String, String)>,
+    /// [R103.7-2] The count of the fields of each variant of each enum in the types of the
+    /// locals of a closure of the intent crate (design 103; only at N0, only in the intent crate).
+    #[serde(rename = "vf", default, skip_serializing_if = "Vec::is_empty")]
+    pub variant_fields: Vec<(String, usize)>,
     /// The build settings of the unit of the record with no feature (R61.16-2): the `cfg`
     /// names of its unit record that do not start with `feature=`, joined. Two units of one
     /// target name (a library that cargo builds with `panic="unwind"` and with
@@ -1896,6 +1905,8 @@ fn element_diff(before: &impl Groups, after: &impl Groups, name: &str) -> Option
             a.values().copied().zip(b.values().copied()).collect()
         } else if old.elements.len() == 1 && new.elements.len() == 1 {
             old.elements.keys().zip(new.elements.keys()).collect()
+        } else if let Some(pairs) = fewest_pairs(old, new) {
+            pairs
         } else {
             return None;
         }
@@ -1914,6 +1925,63 @@ fn element_diff(before: &impl Groups, after: &impl Groups, name: &str) -> Option
         }
     }
     Some(out)
+}
+
+/// [R103.7-4] The target pairs of the element compare of a body with two targets of one name
+/// without the hash on a side (two units of a library with other features, R61.16-2). Each name
+/// has the same count of targets on the two sides (at most 3), and each target has one text.
+/// The pairs are the one-to-one map of the targets of each name whose compares have the fewest
+/// elements that differ; a second map with the same count is a tie, and then no pair (the order
+/// of the record files gives no result, R61.16-2).
+fn fewest_pairs<'a>(old: &'a Group, new: &'a Group) -> Option<Vec<(&'a String, &'a String)>> {
+    fn by_stem(group: &Group) -> Option<BTreeMap<&str, Vec<(&String, &String)>>> {
+        let mut out: BTreeMap<&str, Vec<(&String, &String)>> = BTreeMap::new();
+        for target in group.elements.keys() {
+            let [text] = group.texts.get(target)?.iter().collect::<Vec<_>>()[..] else { return None };
+            out.entry(target_stem(target)).or_default().push((target, text));
+        }
+        Some(out)
+    }
+    let (a, b) = (by_stem(old)?, by_stem(new)?);
+    if !a.keys().eq(b.keys()) {
+        return None;
+    }
+    let mut out = Vec::new();
+    for (xs, ys) in a.values().zip(b.values()) {
+        if xs.len() != ys.len() || xs.len() > 3 {
+            return None;
+        }
+        // The count of the elements that differ for each pair of targets.
+        let cost = |x: &(&String, &String), y: &(&String, &String)| -> Option<usize> {
+            if x.1 == y.1 {
+                return Some(0);
+            }
+            let first = |group: &Group, target: &String| group.elements.get(target).and_then(|list| list.first().cloned().flatten());
+            let (p, q) = (first(old, x.0)?, first(new, y.0)?);
+            let diff = elements::diff_cached((x.1, &p), (y.1, &q))?;
+            Some(diff.old.len() + diff.new.len() + usize::from(diff.other))
+        };
+        let costs: Vec<Vec<Option<usize>>> = xs.iter().map(|x| ys.iter().map(|y| cost(x, y)).collect()).collect();
+        let order = fewest_order(&costs)?;
+        out.extend(order.iter().enumerate().map(|(i, j)| (xs[i].0, ys[*j].0)));
+    }
+    Some(out)
+}
+
+/// [R103.7-4] The one-to-one map of at most 3 targets with the fewest elements that differ (the
+/// cost of each pair, `None`: no compare); `None` for a tie of two maps or no map.
+fn fewest_order(costs: &[Vec<Option<usize>>]) -> Option<Vec<usize>> {
+    let orders: Vec<Vec<usize>> = match costs.len() {
+        1 => vec![vec![0]],
+        2 => vec![vec![0, 1], vec![1, 0]],
+        3 => vec![vec![0, 1, 2], vec![0, 2, 1], vec![1, 0, 2], vec![1, 2, 0], vec![2, 0, 1], vec![2, 1, 0]],
+        _ => return None,
+    };
+    let totals: Vec<(usize, &Vec<usize>)> = orders.iter().filter_map(|order| Some((order.iter().enumerate().map(|(i, j)| costs.get(i)?.get(*j).copied().flatten()).sum::<Option<usize>>()?, order))).collect();
+    let best = totals.iter().map(|(total, _)| *total).min()?;
+    let chosen: Vec<&Vec<usize>> = totals.iter().filter(|(total, _)| *total == best).map(|(_, order)| *order).collect();
+    // A tie of two maps: no result (the order of the record files gives no result).
+    (chosen.len() == 1).then(|| chosen[0].clone())
 }
 
 /// The graphs of a body on the two sides (design 60), for each pair of targets. The targets

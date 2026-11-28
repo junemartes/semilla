@@ -175,6 +175,21 @@ fn ties(report: &StepReport) -> Vec<Tie> {
                 tie.candidates.push(candidate(&format!("the region is the callee `{callee}`"), statement));
             }
             out.push(tie);
+        } else if let Some(head) = note.strip_suffix(&format!(" (two fields of one type); Semilla derives no pair ({})", crate::typepair::RULE_TIE)).and_then(|rest| rest.split_once(" is a tie: ").map(|(head, _)| head)) {
+            // [R103.5-2] A tie of a pair of types: each candidate with its `#[relation]`.
+            let parts = quoted(head);
+            let [old, new] = parts.as_slice() else { continue };
+            let mut tie = Tie::default();
+            tie.items.insert(new.split('<').next().unwrap_or(new).to_string());
+            for number in 1.. {
+                let marker = format!("the pair of types `{old}` → `{new}`: the statement of candidate {number} (");
+                if !notes.iter().any(|other| other.starts_with(&marker)) {
+                    break;
+                }
+                let statement = template_of(&|other| other.starts_with(&marker));
+                tie.candidates.push(candidate(&format!("candidate {number} of the field map of `{old}` → `{new}`"), statement));
+            }
+            out.push(tie);
         } else if note.contains(": a tie of ") && note.contains("bindings of the closure pair") {
             let parts = quoted(note);
             let (Some(statement), Some(item)) = (parts.first(), parts.get(1)) else { continue };
@@ -396,6 +411,15 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome) {
     let map = outcome.report.ast.clone();
     let node = |number: usize| map.as_ref().and_then(|map| map.entries.get(number.wrapping_sub(1)));
     let sentences = outcome.sentence_templates.clone();
+    // [R103.5-1] The entries of the pairs of types that Semilla derives alone (design 103): each
+    // node of such an entry follows the field map, so Semilla explains it.
+    let derived_pairs: BTreeMap<usize, String> = outcome
+        .transforms
+        .types
+        .iter()
+        .filter(|pair| pair.derived && pair.error.is_none())
+        .flat_map(|pair| pair.edits.iter().filter_map(|edit| outcome.fact_of.get(*edit).copied().flatten()).map(move |fact| (fact, format!("a pair of types that Semilla derives (`{}` → `{}`): each node follows the field map ({})", pair.old, pair.new, crate::typepair::RULE_ALONE))))
+        .collect();
     let mut found: Vec<EntryState> = Vec::with_capacity(outcome.report.facts.len());
     for (index, fact) in outcome.report.facts.iter().enumerate() {
         let Some(kind) = fact.kind else {
@@ -408,6 +432,8 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome) {
         let tie = item.as_ref().and_then(|item| ties.iter().find(|tie| tie.items.contains(item)));
         let mut state = if let Some((id, why)) = form_source(fact, &outcome.report) {
             EntryState { state: State::Form, by: id, why, ..Default::default() }
+        } else if let Some(why) = derived_pairs.get(&index) {
+            derived(why.clone())
         } else if let Some(tie) = tie.filter(|_| kind != EntryKind::SameCode && !fact.syntax_only) {
             // [R102.4-2] A tie: each candidate with its statement.
             EntryState { state: State::Remaining, by: "Semilla".into(), why: format!("a tie: {} candidates for one pair, and no statement decides it", tie.candidates.len()), hints: tie.candidates.clone(), ..Default::default() }

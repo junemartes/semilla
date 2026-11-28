@@ -48,6 +48,7 @@ pub mod rewrites;
 pub mod cases;
 pub mod remaining;
 pub mod transforms;
+pub mod typepair;
 pub use opaque::{KnownTrait, KNOWN_TRAITS};
 mod srcconfig;
 mod uncompiled;

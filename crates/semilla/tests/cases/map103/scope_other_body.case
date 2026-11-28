@@ -1,0 +1,113 @@
+note: a statement with a scope fits only the body of its scope: the other body keeps its own entry
+rule-: R103.6-2
+option: --intent
+option: .semilla/intent/step.rs
+must_match: the form of `fn count_chars` holds at 1 site\(s\): `shop::other`
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub struct View<'a> {
+    pub text: &'a str,
+}
+
+impl<'a> View<'a> {
+    pub fn size(&self) -> usize {
+        self.text.len()
+    }
+}
+
+pub fn other(text: &str) -> usize {
+    text.len()
+}
+=== new src/lib.rs
+pub struct View<'a> {
+    pub text: &'a str,
+}
+
+impl<'a> View<'a> {
+    pub fn size(&self) -> usize {
+        self.text.chars().count()
+    }
+}
+
+pub fn other(text: &str) -> usize {
+    text.chars().count()
+}
+=== new .semilla/intent/step.rs
+use semilla_intent::prelude::*;
+
+#[rewrite(after::shop::other)]
+fn count_chars() {
+    (|s: &str| s.len(), |s: &str| s.chars().count())
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 same: rewrite `fn count_chars` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::other` (src/lib.rs:12))
+      places: shop::other/tail
+      entries, in the list below: f2
+  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  · i1 `#[rewrite(shop::other)] fn count_chars()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn count_chars in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::other` (src/lib.rs:12)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+      MIR changes with no claim: `shop::View::<'a>::size` (src/lib.rs:6): the full compare: `#[same(shop::View::size)] fn size_same() {}`; a difference: `#[change(shop::View::size)] fn size_change() -> bool { … }` or `#[different(shop::View::size)] fn size_different() -> bool { … }`
+      MIR changes with no claim: `shop::other` (src/lib.rs:11): the full compare: `#[same(shop::other)] fn other_same() {}`; a difference: `#[change(shop::other)] fn other_change(text: &str) -> bool { … }` or `#[different(shop::other)] fn other_different() -> bool { … }`
+  changed lines: 4; derived by Semilla: 0 (0 entries); stated: 2 (form: 2, sentence only: 0; 1 statement); remaining: 2 (1 hunk); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 10 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `shop::View::size`:
+  ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed method_call: `self.text.len()` → `self.text.chars().count()` at `shop::View::size/tail` [semantics · code different]
+      remaining: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`str::<impl str>::chars`), 1 changed call target (`str::<impl str>::len` → `<Chars<'_> as Iterator>::count`), +2 arrows, −1 arrow)
+      affected bodies: shop::View::size
+      graph: +1 call (`str::<impl str>::chars`), 1 changed call target (`str::<impl str>::len` → `<Chars<'_> as Iterator>::count`), +2 arrows, −1 arrow
+      control flow: + call `str::<impl str>::chars` (src/lib.rs:7): return → call `<Chars<'_> as Iterator>::count`
+      control flow: ~ call `str::<impl str>::len` → `<Chars<'_> as Iterator>::count` (src/lib.rs:-7, src/lib.rs:7)
+      control flow: + arrow entry (src/lib.rs:6) → call `str::<impl str>::chars` (src/lib.rs:7)
+      control flow: … 1 more (semilla expand --step 0)
+      equivalence: MIR changes
+  item `shop::other`:
+  ◆ f2 replace (a1; R97.3-1, the form of `fn count_chars` holds at 1 site(s): `shop::other` (src/lib.rs:12); 1 case(s): 1 changed (form); at the first site the parameter `s` binds to `text`; a real edit that the statement states (statement 1)): changed method_call: `text.len()` → `text.chars().count()` at `shop::other/tail` [semantics · code different]
+      stated by a1: the form holds (`--same 'rewrite `fn count_chars` (the closure form, .semilla/intent/step.rs)'`)
+      case 1 (each input): changed (the result: `PtrMetadata(&shared (*s) as &[u8] (Transmute))` → `<Chars<'_> as Iterator>::count(adt Chars::<'_> fields {Chars.iter: adt Iter::<'_, u8> fields {Iter._marker: const PhantomData<&u8>, Iter.end_or_len: Offset(&raw Const (*s) as &[u8] (Transmute) as NonNull<[u8]> (Transmute) as *mut [u8] (Transmute) as *mut u8 (PtrToPtr) as NonNull<u8> (Transmute) as *mut u8 (Transmute), PtrMetadata(&shared (*s) as &[u8] (Transmute))) as *const u8 (PtrToPtr), Iter.ptr: &raw Const (*s) as &[u8] (Transmute) as NonNull<[u8]> (Transmute) as *mut [u8] (Transmute) as *mut u8 (PtrToPtr) as NonNull<u8> (Transmute)}})`; the effects: none → call `<Chars<'_> as Iterator>::count(adt Chars::<'_> fields {Chars.iter: adt Iter::<'_, u8> fields {Iter._marker: const PhantomData<&u8>, Iter.end_or_len: Offset(&raw Const (*s) as &[u8] (Transmute) as NonNull<[u8]> (Transmute) as *mut [u8] (Transmute) as *mut u8 (PtrToPtr) as NonNull<u8> (Transmute) as *mut u8 (Transmute), PtrMetadata(&shared (*s) as &[u8] (Transmute))) as *const u8 (PtrToPtr), Iter.ptr: &raw Const (*s) as &[u8] (Transmute) as NonNull<[u8]> (Transmute) as *mut [u8] (Transmute) as *mut u8 (PtrToPtr) as NonNull<u8> (Transmute)}})`)
+      affected bodies: shop::other
+      graph: +1 call (`str::<impl str>::chars`), 1 changed call target (`str::<impl str>::len` → `<Chars<'_> as Iterator>::count`), +2 arrows, −1 arrow; see the case table
+      control flow: + call `str::<impl str>::chars` (src/lib.rs:12): return → call `<Chars<'_> as Iterator>::count`
+      control flow: ~ call `str::<impl str>::len` → `<Chars<'_> as Iterator>::count` (src/lib.rs:-12, src/lib.rs:12)
+      control flow: + arrow entry (src/lib.rs:11) → call `str::<impl str>::chars` (src/lib.rs:12)
+      control flow: … 1 more (semilla expand --step 0)
+      equivalence: MIR changes
+  cover: each of the 4 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -4,7 +4,7 @@ `shop::View::size`
+   
+   impl<'a> View<'a> {
+       pub fn size(&self) -> usize {
+  -        self.text.len()
+  +        self.text.chars().count()
+       }
+   }
+   
+    cause (f1): a new shape of the control flow: 1 point(s) come in (graph: +1 call (`str::<impl str>::chars`), 1 changed call target (`str::<impl str>::len` → `<Chars<'_> as Iterator>::count`), +2 arrows, −1 arrow)
+    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::View::size=TEXT'; if it does not change, --same 'rewrite $a.len() => $a.chars().count()'
+    to explain it: `#[change(shop::View::size, reason = "…")] fn size_sentence() {}` (a sentence: stated, not checked)
+  control flow: 2 bodies
+    shop::View::<'a>::size (src/lib.rs:6): graph changes: +1 call, 1 changed call target, +2 arrows, −1 arrow; MIR changes
+    shop::other (src/lib.rs:11): graph changes: +1 call, 1 changed call target, +2 arrows, −1 arrow; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 1 hunk(s), 2 of 4 changed line(s) (`semilla remaining --step 0` prints it)
+=== positions
+◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed method_call: `self.text.len()` → `self.text.chars().count()` at `shop::View::size/tail` [semantics · code different]
+    lines: src/lib.rs:7, src/lib.rs:-7
+◆ f2 replace (a1; R97.3-1, the form of `fn count_chars` holds at 1 site(s): `shop::other` (src/lib.rs:12); 1 case(s): 1 changed (form); at the first site the parameter `s` binds to `text`; a real edit that the statement states (statement 1)): changed method_call: `text.len()` → `text.chars().count()` at `shop::other/tail` [semantics · code different]
+    lines: src/lib.rs:12, src/lib.rs:-12

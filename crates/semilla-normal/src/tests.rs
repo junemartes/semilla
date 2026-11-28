@@ -39,6 +39,8 @@ fn record(name: &str, level: &str, text: &str, callees: &[&str]) -> BodyRecord {
         inst: Vec::new(),
         dyn_casts: Vec::new(),
         callee_texts: Vec::new(),
+        def_paths: Vec::new(),
+        variant_fields: Vec::new(),
         unit: String::new(),
         known: Default::default(),
     }
@@ -1023,4 +1025,17 @@ fn a_wrong_digest_in_the_index_gives_another_compare() {
     wrong.known = index::Known::index(std::sync::Arc::new(index::TextFacts::of("fn f() -> u32 { 2 }", &wrong.shape)));
     let by_wrong = compare(&group_levels(vec![wrong]), &group_levels(vec![indexed(plain())]), &BTreeMap::new(), &[]);
     assert_ne!(full, by_wrong);
+}
+
+// rule+ R103.7-4
+// rule- R103.7-4
+#[test]
+fn two_units_of_one_target_pair_by_the_fewest_elements_that_differ() {
+    // The library with the `std` feature and with no feature: each unit of the old tree pairs
+    // with the unit of the new tree whose compare has the fewest elements that differ.
+    assert_eq!(fewest_order(&[vec![Some(9), Some(2)], vec![Some(1), Some(8)]]), Some(vec![1, 0]));
+    assert_eq!(fewest_order(&[vec![Some(0), Some(5)], vec![Some(5), Some(0)]]), Some(vec![0, 1]));
+    // The negative cases: two maps with the same count are a tie; a pair with no compare.
+    assert_eq!(fewest_order(&[vec![Some(1), Some(1)], vec![Some(1), Some(1)]]), None);
+    assert_eq!(fewest_order(&[vec![None, None], vec![Some(1), Some(1)]]), None);
 }

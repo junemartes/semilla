@@ -92,6 +92,7 @@ pub const CODES: &[Code] = &[
     Code { code: "S0121", title: "an internal error of the compiler for a claim", long: "The compile of the intent crate stopped with an internal error of the compiler (a panic). Semilla gives the claim whose compile alone stops the compiler, and it does not show the text of the panic. Write the claim in another form (for example the scope path with no generic arguments), or remove it.\n\nThe line:\n\n    error[S0121]: the compiler stopped with an internal error at the claim `fn get_same`" },
     Code { code: "S0120", title: "an anchor of a claim that does not fit the syntax tree", long: "The step checks the anchors of each claim against the syntax trees of the two versions (the AST pass, design 79): the item that rustc resolves for the scope must have a node in the tree of its version, and its kind must fit the claim. `#[new(ITEM)]` needs an item that the step adds; `#[removed(ITEM)]` an item that the step removes; `#[same]`, `#[change]`, and `#[different]` one kind of item in the two versions; `#[relation(before::T, after::T)]` two types. The step shows the error at the place of the scope path, with the expected kind, and the claim is an error.\n\nWrong (the step does not add `shop::parse`):\n\n    #[new(shop::parse)]\n    fn parse_new(x: u32) -> bool { after::shop::parse(x) }\n\nRight:\n\n    #[change(shop::parse)]\n    fn parse_new(x: u32) -> bool { after::shop::parse(x) || !before::shop::parse(x) }" },
     Code { code: "S0114", title: "a closure form of `rewrite` that Semilla cannot read", long: "The closure form of `rewrite` (design 97) has at most one scope path (the body; no path: each changed body), no parameter, and a body that is one tuple of two closures: the old code and the new code. The two closures have the same count of parameters, and each parameter has a type. A parameter is a hole of the pattern: it binds to one place or one operand of the body. A closure reads only its parameters (no capture) and calls no item of the intent file.\n\nRight:\n\n    #[rewrite(shop::Cart::total)]\n    fn count() {\n        (|c: &before::shop::Cart| c.items.len(), |c: &after::shop::Cart| c.count)\n    }\n\nWrong (one closure, a `let` before the closures, or two counts of parameters):\n\n    #[rewrite(shop::Cart::total)]\n    fn count() {\n        (|c: &before::shop::Cart| c.items.len(), |c: &after::shop::Cart, n: usize| c.count + n)\n    }\n" },
+    Code { code: "S0115", title: "a pair of types that Semilla cannot read", long: "The pair of types (design 103) is `#[relation]` with no path: a conversion function with one parameter, the old value, and a result, the new value. Rustc compiles it in the intent crate. A generic parameter of the function is a hole for a type. Semilla reads the field table from its compiled code.\n\nRight:\n\n    #[relation]\n    fn bits<I>(old: (I, usize)) -> after::shop::Bits<I> {\n        after::shop::Bits(old.0, old.1)\n    }\n\nWrong (two parameters: the claim form of design 82 has two paths and returns `bool`):\n\n    #[relation]\n    fn bits(old: (u32, usize), new: after::shop::Bits) -> after::shop::Bits { … }" },
     Code { code: "S0111", title: "a hint with a body", long: "`rename`, `moved`, and `rewrite` are hints for the pairing of the old and the new code: the function has an empty body.\n\nRight:\n\n    #[rename(shop::total, shop::sum)]\n    fn renamed() {}" },
 ];
 
@@ -145,6 +146,9 @@ pub struct Head {
     /// [R102.6-1] True for a sentence on a scope: `#[change(SCOPE, reason = "…")]` with an empty
     /// body (design 102). Semilla never checks a sentence.
     pub sentence: bool,
+    /// [R103.1-1] True for the pair of types: `#[relation]` with no path, a conversion function
+    /// from the old value to the new value (design 103).
+    pub conversion: bool,
 }
 
 struct Lines {
@@ -200,7 +204,7 @@ pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
             let attr_name = path.syntax().text().to_string();
             let attr_name = attr_name.rsplit("::").next().unwrap_or("").to_string();
             let Some(kind) = KINDS.iter().find(|kind| kind.name == attr_name) else { continue };
-            let mut head = Head { function: name.clone(), kind: kind.name.to_string(), scope: Vec::new(), scope_at: Vec::new(), cfg: None, reason: None, except: Vec::new(), empty_body: body_empty, params, signature: signature.clone(), closure: false, closures: Vec::new(), sentence: false, line: lines.at(text, usize::from(attr.syntax().text_range().start())).0, later: kind.later.map(str::to_string) };
+            let mut head = Head { function: name.clone(), kind: kind.name.to_string(), scope: Vec::new(), scope_at: Vec::new(), cfg: None, reason: None, except: Vec::new(), empty_body: body_empty, params, signature: signature.clone(), closure: false, closures: Vec::new(), sentence: false, conversion: false, line: lines.at(text, usize::from(attr.syntax().text_range().start())).0, later: kind.later.map(str::to_string) };
             let args = attr.syntax().descendants().find_map(ast::TokenTree::cast).map(|tree| arguments(&tree)).unwrap_or_default();
             for (arg, range) in &args {
                 match arg.split_once('=').map(|(key, value)| (key.trim(), value.trim())) {
@@ -281,8 +285,25 @@ pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
                     add("S0114", true, function.body().map(|body| body.syntax().text_range()).unwrap_or(attr_range), message, None);
                 }
             }
+            // [R103.1-1] The pair of types (design 103): `#[relation]` with no path is a
+            // conversion function with one parameter (the old value) and a result (the new
+            // value). The claim form of design 82 has two paths.
+            let conversion = kind.name == "relation" && head.scope.is_empty() && !body_empty;
+            if conversion {
+                head.conversion = true;
+                let returns = function.ret_type().and_then(|ret| ret.ty()).map(|ty| ty.syntax().text().to_string());
+                let message = match (params, returns.as_deref()) {
+                    (_, None) => Some(format!("the pair of types `fn {name}` has no result: write `-> after::TYPE` (the new value)")),
+                    (_, Some("bool")) => Some(format!("the pair of types `fn {name}` returns `bool`: a conversion returns the new value (`-> after::TYPE`); the claim form of design 82 is `#[relation(before::T, after::T)]`")),
+                    (1, _) => None,
+                    (count, _) => Some(format!("the pair of types `fn {name}` has {count} parameter(s): it has one, the old value (`old: before::TYPE`)")),
+                };
+                if let Some(message) = message {
+                    add("S0115", true, function.name().map(|name| name.syntax().text_range()).unwrap_or(attr_range), message, None);
+                }
+            }
             match kind.scope {
-                _ if closure_form => {}
+                _ if closure_form || conversion => {}
                 Scope::Items if head.scope.is_empty() => add("S0102", true, attr_range, format!("`#[{}]` names no scope: give an item, for example `#[{}(shop::parse)]`", kind.name, kind.name), None),
                 Scope::Two if head.scope.len() != 2 => add("S0103", true, attr_range, format!("`#[{}]` has {} path(s); it needs two: `#[{}(OLD, NEW)]`", kind.name, head.scope.len(), kind.name), None),
                 _ => {}
@@ -300,7 +321,7 @@ pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
                 Body::Empty if !body_empty && !closure_form => add("S0111", true, function.name().map(|name| name.syntax().text_range()).unwrap_or(attr_range), format!("`#[{}]` is a hint: `fn {name}()` has an empty body", kind.name), None),
                 _ => {}
             }
-            if !body_empty && kind.body != Body::Empty && !returns_bool {
+            if !body_empty && kind.body != Body::Empty && !returns_bool && !conversion {
                 // The fix: `-> bool` after the parameter list.
                 let fix = match (function.ret_type(), function.param_list()) {
                     (None, Some(list)) => Some((usize::from(list.syntax().text_range().end()), usize::from(list.syntax().text_range().end()), " -> bool".to_string())),
@@ -617,6 +638,26 @@ pub fn record_text(scope: &str) -> String {
     text
 }
 
+/// [R103.8-1] The value of a plain string literal (`"a \" b"` is `a " b`); `None` for each other
+/// text.
+pub fn string_value(text: &str) -> Option<String> {
+    let inner = text.trim().strip_prefix('"')?.strip_suffix('"')?;
+    let mut out = String::with_capacity(inner.len());
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => match chars.next()? {
+                'n' => out.push('\n'),
+                't' => out.push('\t'),
+                other => out.push(other),
+            },
+            '"' => return None,
+            other => out.push(other),
+        }
+    }
+    Some(out)
+}
+
 /// [R80.3-1] True for a scope of more than one item: `impl TYPE`, `impl TRAIT for TYPE`, a glob
 /// `MODULE::*`, or `callers(ITEM)` (the forms of the language, not names).
 pub fn is_wide(scope: &str) -> bool {
@@ -658,7 +699,9 @@ pub fn as_file(path: &str, text: &str) -> crate::File {
         let func = crate::Func { name: head.function.clone(), params, ret: None, body, place: place.clone() };
         let options = crate::Options { cfg: head.cfg.clone(), reason: head.reason.clone(), except: head.except.clone() };
         let attribute = head.kind.clone();
-        let targets: Vec<crate::Target> = head.scope.iter().map(|scope| crate::Target::Text(record_text(scope), place.clone())).collect();
+        // [R103.8-1] A string literal of the text form (`#[rewrite("FROM", "TO")]`) is its value,
+        // not its source text with the quotes.
+        let targets: Vec<crate::Target> = head.scope.iter().map(|scope| crate::Target::Text(string_value(scope).unwrap_or_else(|| record_text(scope)), place.clone())).collect();
         if matches!(kind, crate::ClaimKind::Rename | crate::ClaimKind::Moved | crate::ClaimKind::Rewrite | crate::ClaimKind::Extract | crate::ClaimKind::Inlined) || kind == crate::ClaimKind::Later {
             file.items.push(crate::Item::Claim(crate::Claim { kind, attribute, targets, options, func, place }));
         } else {
@@ -691,5 +734,24 @@ mod file_tests {
         let claims: Vec<(crate::ClaimKind, String)> = file.claims().map(|claim| (claim.kind, claim.targets[0].text())).collect();
         assert_eq!(claims, [(crate::ClaimKind::Same, "shop::Counter::get".into()), (crate::ClaimKind::Same, "<shop::S as shop::T>::m".into()), (crate::ClaimKind::Same, "impl shop::Cart".into())]);
         assert!(matches!(file.items[0], crate::Item::Intent(ref text, _) if text == "x"));
+    }
+}
+
+#[cfg(test)]
+mod tests103 {
+    use super::*;
+
+    // rule+ R103.8-1
+    // rule- R103.8-1
+    #[test]
+    fn the_text_form_of_a_rewrite_reads_the_value_of_its_strings() {
+        let text = "use semilla_intent::prelude::*;\n\n#[rewrite(\"ErrorKind::ParseOther\", \"ErrorKind::ParseOther(\\\"failed\\\")\")]\nfn other() {}\n";
+        let file = as_file("f.rs", text);
+        let claim = file.claims().next().unwrap();
+        let names: Vec<String> = claim.targets.iter().map(|target| target.name()).collect();
+        assert_eq!(names, ["ErrorKind::ParseOther", "ErrorKind::ParseOther(\"failed\")"]);
+        // The negative cases: a path is not a string, and a text with an inner quote is no value.
+        assert_eq!(string_value("before::shop::f"), None);
+        assert_eq!(string_value("\"a\" + \"b\""), None);
     }
 }

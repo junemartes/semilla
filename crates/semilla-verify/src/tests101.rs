@@ -438,3 +438,24 @@ fn the_text_form_splits_at_the_arrow_outside_the_brackets() {
     // Negative: an arrow only inside brackets is no split.
     assert!(crate::agent::split_arrow("match $a { Some(v) => v }").is_none());
 }
+
+// rule+ R103.7-1
+// rule- R103.7-1
+#[test]
+fn the_binding_of_a_temporary_shows_the_text_that_makes_it() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("Cargo.toml"), "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n").unwrap();
+    std::fs::create_dir_all(dir.path().join("src")).unwrap();
+    let source = "pub fn f(a: u32, b: u32) -> u32 {\n    g(a.wrapping_add(b))\n}\npub fn g(x: u32) -> u32 {\n    x\n}\n";
+    std::fs::write(dir.path().join("src/lib.rs"), source).unwrap();
+    let tree = Workspace::load(dir.path()).unwrap();
+    let start = source.find("a.wrapping_add(b)").unwrap();
+    let place = ("src/lib.rs".to_string(), start, start + "a.wrapping_add(b)".len());
+    let text = "fn _(_1: u32, _2: u32) -> u32 {\n    let _0: u32;\n    let _3: u32;\n    bb0: {\n        _3 = const fn(u32, u32) -> u32 {core::num::<impl u32>::wrapping_add}(_1, _2) -> [return: bb1, unwind continue];\n    }\n    bb1: {\n        _0 = const fn(u32) -> u32 {shop::g}(_3) -> [return: bb2, unwind continue];\n    }\n    bb2: {\n        return;\n    }\n}\n";
+    let mut table = MirTable { texts: [text.to_string(), text.to_string()], ..MirTable::default() };
+    table.ranges[0] = vec![(Some(place.clone()), None), (None, None), (None, None)];
+    table.decls[0] = vec![(0, None), (1, None), (1, None), (3, None)];
+    assert_eq!(binding_text(&tree, &table, 0, "_3"), "`a.wrapping_add(b)` (R103.7-1)");
+    // The negative case: a local with no element that makes it keeps its MIR text.
+    assert_eq!(binding_text(&tree, &table, 0, "_9"), "`_9`");
+}

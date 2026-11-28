@@ -1,0 +1,109 @@
+note: a `#[relation]` with no path and two parameters is no pair of types: error S0115
+rule-: R103.1-1
+option: --intent
+option: .semilla/intent/step.rs
+must_match: error\[S0115\]: the pair of types `fn bits` has 2 parameter
+exit: 1
+=== both Cargo.toml
+[package]
+name = "bits"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn start(input: u32) -> (u32, usize) {
+    (input, 0)
+}
+
+pub fn offset(b: &(u32, usize)) -> usize {
+    b.1
+}
+
+pub fn advance(b: &mut (u32, usize), by: usize) {
+    let (input, offset) = *b;
+    *b = (input, offset + by);
+}
+
+pub fn run(input: u32) -> usize {
+    let mut b = start(input);
+    advance(&mut b, 3);
+    offset(&b)
+}
+=== new src/lib.rs
+pub struct Bits(pub u32, pub usize);
+
+pub fn start(input: u32) -> Bits {
+    Bits(input, 0)
+}
+
+pub fn offset(b: &Bits) -> usize {
+    b.1
+}
+
+pub fn advance(b: &mut Bits, by: usize) {
+    let Bits(input, offset) = *b;
+    *b = Bits(input, offset + by);
+}
+
+pub fn run(input: u32) -> usize {
+    let mut b = start(input);
+    advance(&mut b, 3);
+    offset(&b)
+}
+=== new .semilla/intent/step.rs
+use semilla_intent::prelude::*;
+
+#[relation]
+fn bits(old: (u32, usize), more: u8) -> after::bits::Bits {
+    after::bits::Bits(old.0, old.1 + more as usize)
+}
+=== expected
+exit: 1
+rejected: step 0 "the change" is not stored
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  ✗ fact a1 of the agent is false: `--same 'relation fn bits in .semilla/intent/step.rs'`
+  ✗ the intent claim i1 `#[relation()] fn bits(old: (u32, usize), more: u8)` (.semilla/intent/step.rs:3): false: the pair of types is false (fact a1 of the agent: false: the intent crate gives no compiled conversion for `fn bits` (R103.1-1); error[S0115]: the pair of types `fn bits` has 2 parameter(s): it has one, the old value (`old: before::TYPE`))
+
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✗ a1 same: relation `fn bits` (the pair of types, .semilla/intent/step.rs) (false: the intent crate gives no compiled conversion for `fn bits` (R103.1-1); error[S0115]: the pair of types `fn bits` has 2 parameter(s): it has one, the old value (`old: before::TYPE`))
+  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  ✗ i1 `#[relation()] fn bits(old: (u32, usize), more: u8)` (.semilla/intent/step.rs:3): false: the pair of types is false (fact a1 of the agent: false: the intent crate gives no compiled conversion for `fn bits` (R103.1-1); error[S0115]: the pair of types `fn bits` has 2 parameter(s): it has one, the old value (`old: before::TYPE`))
+      the input is an exact input of the two versions: correct the claim or the code
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    ✗ false: i1 `#[relation()] fn bits(old: (u32, usize), more: u8)`: the pair of types is false (fact a1 of the agent: false: the intent crate gives no compiled conversion for `fn bits` (R103.1-1); error[S0115]: the pair of types `fn bits` has 2 parameter(s): it has one, the old value (`old: before::TYPE`))
+      note: the claims give no anchor: the intent crate has 0 error(s) of rustc and 1 error(s) of Semilla (`semilla intent check` shows them)
+    changed bodies: 0 equal MIR, 0 explained by claims, 5 MIR changes with no claim
+      MIR changes with no claim: `bits::Bits` (src/lib.rs:1): no template: error[S0112]: the scope path `before::bits::Bits` names no item of the version; candidates: `before::bits::std`
+      MIR changes with no claim: `bits::advance` (src/lib.rs:11): the signature changes (`fn advance (b : & mut (u32 , usize) , by : usize)` → `fn advance (b : & mut Bits , by : usize)`): a difference: `#[change(bits::advance)] fn advance_change() -> bool { … }` or `#[different(bits::advance)] fn advance_different() -> bool { … }`
+      MIR changes with no claim: `bits::offset` (src/lib.rs:7): the signature changes (`fn offset (b : & (u32 , usize)) -> usize` → `fn offset (b : & Bits) -> usize`): a difference: `#[change(bits::offset)] fn offset_change() -> bool { … }` or `#[different(bits::offset)] fn offset_different() -> bool { … }`
+      MIR changes with no claim: `bits::run` (src/lib.rs:16): the full compare: `#[same(bits::run)] fn run_same() {}`; a difference: `#[change(bits::run)] fn run_change(input: u32) -> bool { … }` or `#[different(bits::run)] fn run_different() -> bool { … }`
+      MIR changes with no claim: `bits::start` (src/lib.rs:3): the signature changes (`fn start (input : u32) -> (u32 , usize)` → `fn start (input : u32) -> Bits`): `#[same(bits::start)] fn start(input: u32) -> bool { let old = before::bits::start(input); let new = after::bits::start(input); true }`; a difference: `#[change(bits::start)] fn start_change() -> bool { … }` or `#[different(bits::start)] fn start_different() -> bool { … }`
+  changed lines: 14; derived by Semilla: 14 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 9 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `bits::advance`:
+  ◆ f1 type change (Semilla; R103.4-1, the pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`) holds: `(u32, usize)` → `bits::Bits`; 2 field line(s): 2 maps; 6 node(s) follow in 4 body(ies); equal code under the map: 4 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (R103.5-1); 9 nodes; one change (R92.6-1)): changed signature `bits::advance/sig/param[b]`: `b : & mut (u32 , usize)` → `b : & mut Bits`; changed expression `bits::advance/S0/pat`: `(input , offset)` → `Bits (input , offset)`; changed expression `bits::advance/S1/rhs`: `(input , offset + by)` → `Bits (input , offset + by)`; changed signature `bits::offset/sig/param[b]`: `b : & (u32 , usize)` → `b : & Bits`; changed signature `bits::start/sig/ret`: `-> (u32 , usize)` → `-> Bits`; changed statement `bits::start/tail`: `(input , 0)` → `Bits (input , 0)`; added struct `bits::Bits`: `pub struct Bits(pub u32, pub usize);`; added field `bits::Bits.0`: `pub struct Bits(pub u32, pub usize);`; added field `bits::Bits.1`: `pub struct Bits(pub u32, pub usize);` [declaration · code different]
+      derived by Semilla: a pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`): each node follows the field map (R103.5-1)
+      field 1 (`bits::Bits.0`): maps `(u32, usize).0`
+      field 2 (`bits::Bits.1`): maps `(u32, usize).1`
+      follows (R103.3-1): 6 node(s) in 4 body(ies): `bits::advance`, `bits::offset`, `bits::run`, `bits::start`
+      equal code under the map (a guarantee for each body: the table has only "maps" lines): `bits::advance`, `bits::offset`, `bits::run`, `bits::start`
+      affected bodies: bits::advance, bits::run, bits::offset, bits::start, bits::Bits
+      through: `bits::Bits` (2 bodies), `bits::Bits.1` (1 body), `bits::advance` (2 bodies), and 2 more
+      graph: +1 body, +1 return, +1 arrow
+      control flow: + graph of `bits::Bits`: 2 points, 1 arrow (semilla expand --step 0)
+      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
+      equivalence: MIR changes
+      equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
+  cover: each of the 14 changed line(s) is in a fact
+  control flow: 5 bodies
+    bits::Bits (src/lib.rs:1): graph added: 2 points, 1 arrow
+    bits::advance (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes
+    bits::offset (src/lib.rs:7): same graph; no edit in the body; MIR changes
+    bits::run (src/lib.rs:16): same graph; no edit in the body; MIR changes
+    bits::start (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
+=== positions
+none: the runner has no accepted step for this case

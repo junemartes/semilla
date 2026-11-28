@@ -1,0 +1,85 @@
+note: a conversion whose result is a call is no field table: the statement is false and the step is rejected
+rule-: R103.2-1
+option: --intent
+option: .semilla/intent/step.rs
+must_match: ✗ a1 same: relation `fn pos`
+must_match: is not a value of `shop::Pos` made at its place
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub struct Pos { pub line: u32 }
+
+pub fn line(p: &Pos) -> u32 {
+    p.line
+}
+=== new src/lib.rs
+pub struct Pos { pub row: u32 }
+
+impl Pos {
+    pub fn new(row: u32) -> Pos {
+        Pos { row }
+    }
+}
+
+pub fn line(p: &Pos) -> u32 {
+    p.row
+}
+=== new .semilla/intent/step.rs
+use semilla_intent::prelude::*;
+
+#[relation]
+fn pos(old: before::shop::Pos) -> after::shop::Pos {
+    after::shop::Pos::new(old.line)
+}
+=== expected
+exit: 1
+rejected: step 0 "the change" is not stored
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  ✗ fact a1 of the agent is false: `--same 'relation fn pos in .semilla/intent/step.rs'`
+  ✗ the intent claim i1 `#[relation()] fn pos(old: before::shop::Pos)` (.semilla/intent/step.rs:3): false: the pair of types is false (fact a1 of the agent: false: the result of the conversion is not a value of `shop::Pos` made at its place (`_0 = const fn(u32) -> shop::Pos {shop::Pos::new}((_1.shop::Pos.line: u32))`): Semilla reads the fields of a struct or a variant expression (R103.2-1))
+
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✗ a1 same: relation `fn pos` (the pair of types, .semilla/intent/step.rs) (false: the result of the conversion is not a value of `shop::Pos` made at its place (`_0 = const fn(u32) -> shop::Pos {shop::Pos::new}((_1.shop::Pos.line: u32))`): Semilla reads the fields of a struct or a variant expression (R103.2-1))
+  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  ✗ i1 `#[relation()] fn pos(old: before::shop::Pos)` (.semilla/intent/step.rs:3): false: the pair of types is false (fact a1 of the agent: false: the result of the conversion is not a value of `shop::Pos` made at its place (`_0 = const fn(u32) -> shop::Pos {shop::Pos::new}((_1.shop::Pos.line: u32))`): Semilla reads the fields of a struct or a variant expression (R103.2-1))
+      the input is an exact input of the two versions: correct the claim or the code
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    ✗ false: i1 `#[relation()] fn pos(old: before::shop::Pos)`: the pair of types is false (fact a1 of the agent: false: the result of the conversion is not a value of `shop::Pos` made at its place (`_0 = const fn(u32) -> shop::Pos {shop::Pos::new}((_1.shop::Pos.line: u32))`): Semilla reads the fields of a struct or a variant expression (R103.2-1))
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `shop::Pos::new` (src/lib.rs:4): an added body: `#[new(shop::Pos::new)] fn new_new(row: u32) -> bool { let new = after::shop::Pos::new(row); true }`
+  changed lines: 10; derived by Semilla: 10 (3 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 4 entries, 2 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `shop::Pos::new`:
+  ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::Pos::new` (the public API changes: a different crate can now use the item) [added · code different]
+      derived by Semilla: added code with no partner: the item `shop::Pos::new`
+      affected bodies: shop::Pos::new
+      graph: +1 body, +1 return, +1 arrow
+      control flow: + graph of `shop::Pos::new`: 2 points, 1 arrow (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  item `shop::impl Pos`:
+  ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::impl Pos` with: `fn new` [added · code different]
+      derived by Semilla: added code with no partner: the item `shop::impl Pos`
+      affected bodies: shop::Pos::new
+      graph: no graph change of its own
+  compiled code that changes with no edit:
+  item `shop::Pos.row`:
+  ◆ f4 rename (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `shop::Pos.line` is now `shop::Pos.row` (a different crate can no longer use the old path) [rename · no code]
+      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+  transformations:
+  item `shop::Pos.line`:
+  ◆ f1 rename (Semilla; R90.2-5, the pair check holds): renamed `shop::Pos.line` → `shop::Pos.row` [rename · code equal]
+      derived by Semilla: a rename whose check holds, with each use
+      note: 1 site(s) by name (the syntax tree does not give the type of the receiver or the target of the path)
+  cover: each of the 10 changed line(s) is in a fact
+  control flow: 1 body
+    shop::Pos::new (src/lib.rs:4): graph added: 2 points, 1 arrow
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
+=== positions
+none: the runner has no accepted step for this case
