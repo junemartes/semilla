@@ -1,0 +1,76 @@
+note: two functions go and their code comes into the one caller (a merge): the statement `#[inlined]` with a list holds
+rule+: R104.4-1
+rule+: R104.5-1
+refactor: yes
+option: --intent
+option: .semilla/intent/step.rs
+must_match: ✓ a1 same: inline `depot::total` from `depot::part_a`, `depot::part_b` \(holds: the map check finds
+must_match: ◆ f[0-9]+ inline \(a1; R104.4-1
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub fn total(a: u32, b: u32) -> u32 {
+    let s = part_a(a, b);
+    let t = part_b(s, b);
+    t.wrapping_add(1)
+}
+
+fn part_a(a: u32, b: u32) -> u32 {
+    a.wrapping_mul(3).wrapping_add(b)
+}
+
+fn part_b(s: u32, b: u32) -> u32 {
+    s.rotate_left(5) ^ b
+}
+=== new src/lib.rs
+pub fn total(a: u32, b: u32) -> u32 {
+    let s = a.wrapping_mul(3).wrapping_add(b);
+    let t = s.rotate_left(5) ^ b;
+    t.wrapping_add(1)
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+use semilla_intent::prelude::*;
+
+#[inlined(after::depot::total, from = [before::depot::part_a, before::depot::part_b])]
+fn total_merged() {}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 same: inline `depot::total` from `depot::part_a`, `depot::part_b` (holds: the map check finds 4 element place(s) of moved code (equal under the maps) (R104.4-1))
+      places: depot::part_a, depot::part_b, depot::total/S0/init, depot::total/S1/init
+      entries, in the list below: f1
+  intent (1 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[inlined(depot::total, depot::part_a,depot::part_b)] fn total_merged()` (.semilla/intent/step.rs:3): hint: the check of `--same 'inline depot::total depot::part_a,depot::part_b'` holds (fact a1 of the agent: holds: the map check finds 4 element place(s) of moved code (equal under the maps) (R104.4-1)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
+      MIR changes with no claim: `depot::part_a` (src/lib.rs:7): a removed body: `#[removed(depot::part_a)] fn part_a_removed(a: u32, b: u32) -> bool { let old = before::depot::part_a(a, b); true }`
+      MIR changes with no claim: `depot::part_b` (src/lib.rs:11): a removed body: `#[removed(depot::part_b)] fn part_b_removed(s: u32, b: u32) -> bool { let old = before::depot::part_b(s, b); true }`
+      MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
+  changed lines: 12; derived by Semilla: 0 (0 entries); stated: 12 (form: 12, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 4 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 24 in entries (0 implicit, 24 explained by the check of a transformation), 0 in the section of R92.4-1
+  transformations:
+  item `depot::part_a`:
+  ◆ f1 inline (a1; R104.4-1, the map of code of the new `depot::total` with the code of the old `depot::part_a`, `depot::part_b` (R104.6-1): 4 element place(s) are moved code (equal under the maps); the check put in 2 call(s): `depot::part_a` in the old `depot::total`, line 2, `depot::part_b` in the old `depot::total`, line 3; 4 nodes; one change (R92.6-1)): removed `depot::part_a`; removed `depot::part_b`; changed expression `part_a(a, b)` → `a.wrapping_mul(3).wrapping_add(b)` at `depot::total/S0/init`; changed expression `part_b(s, b)` → `s.rotate_left(5) ^ b` at `depot::total/S1/init` [removed · code different]
+      stated by a1: the form holds (`--same 'inline `depot::total` from `depot::part_a`, `depot::part_b`'`)
+      affected bodies: depot::part_a, depot::part_b, depot::total
+      graph: no change after the check: the check of the inline explains 24 graph change(s)
+      equivalence: MIR changes alone; the body: MIR changes
+  cover: each of the 12 changed line(s) is in a fact
+  control flow: 3 bodies
+    depot::part_a (src/lib.rs:7): graph removed: 4 points, 3 arrows; explained by f1 (7 graph changes)
+    depot::part_b (src/lib.rs:11): graph removed: 3 points, 2 arrows; explained by f1 (5 graph changes)
+    depot::total (src/lib.rs:1): graph changes: explained by f1 (12 graph changes); MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 12 changed line(s)
+=== positions
+◆ f1 inline (a1; R104.4-1, the map of code of the new `depot::total` with the code of the old `depot::part_a`, `depot::part_b` (R104.6-1): 4 element place(s) are moved code (equal under the maps); the check put in 2 call(s): `depot::part_a` in the old `depot::total`, line 2, `depot::part_b` in the old `depot::total`, line 3; 4 nodes; one change (R92.6-1)): removed `depot::part_a`; removed `depot::part_b`; changed expression `part_a(a, b)` → `a.wrapping_mul(3).wrapping_add(b)` at `depot::total/S0/init`; changed expression `part_b(s, b)` → `s.rotate_left(5) ^ b` at `depot::total/S1/init` [removed · code different]
+    lines: src/lib.rs:2-3, src/lib.rs:-2-3, src/lib.rs:-6-13

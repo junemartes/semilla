@@ -149,6 +149,9 @@ pub struct Head {
     /// [R103.1-1] True for the pair of types: `#[relation]` with no path, a conversion function
     /// from the old value to the new value (design 103).
     pub conversion: bool,
+    /// [R104.5-1] The count of the paths of the first argument of `extract` and `inlined` (a list
+    /// `[A, B]` has two); the other paths of the scope are the paths of `into` or `from`.
+    pub first: usize,
 }
 
 struct Lines {
@@ -204,7 +207,7 @@ pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
             let attr_name = path.syntax().text().to_string();
             let attr_name = attr_name.rsplit("::").next().unwrap_or("").to_string();
             let Some(kind) = KINDS.iter().find(|kind| kind.name == attr_name) else { continue };
-            let mut head = Head { function: name.clone(), kind: kind.name.to_string(), scope: Vec::new(), scope_at: Vec::new(), cfg: None, reason: None, except: Vec::new(), empty_body: body_empty, params, signature: signature.clone(), closure: false, closures: Vec::new(), sentence: false, conversion: false, line: lines.at(text, usize::from(attr.syntax().text_range().start())).0, later: kind.later.map(str::to_string) };
+            let mut head = Head { function: name.clone(), kind: kind.name.to_string(), scope: Vec::new(), scope_at: Vec::new(), cfg: None, reason: None, except: Vec::new(), empty_body: body_empty, params, signature: signature.clone(), closure: false, closures: Vec::new(), sentence: false, first: 0, conversion: false, line: lines.at(text, usize::from(attr.syntax().text_range().start())).0, later: kind.later.map(str::to_string) };
             let args = attr.syntax().descendants().find_map(ast::TokenTree::cast).map(|tree| arguments(&tree)).unwrap_or_default();
             for (arg, range) in &args {
                 match arg.split_once('=').map(|(key, value)| (key.trim(), value.trim())) {
@@ -231,17 +234,17 @@ pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
                             "at" if kind.name == "loop_relation" => {}
                             // [R94.6-1] The second path of `extract` (`into = …`) and of
                             // `inlined` (`from = …`) is a part of the scope.
-                            "into" if kind.name == "extract" => {
+                            "into" | "from" if (kind.name == "extract" && key == "into") || (kind.name == "inlined" && key == "from") => {
                                 let at = usize::from(range.start()) + arg.len() - arg.trim_start_matches(|c: char| c != '=').len() + 1;
                                 let (line, column) = lines.at(text, at);
-                                head.scope.push(value.to_string());
-                                head.scope_at.push((line, column, at, usize::from(range.end())));
-                            }
-                            "from" if kind.name == "inlined" => {
-                                let at = usize::from(range.start()) + arg.len() - arg.trim_start_matches(|c: char| c != '=').len() + 1;
-                                let (line, column) = lines.at(text, at);
-                                head.scope.push(value.to_string());
-                                head.scope_at.push((line, column, at, usize::from(range.end())));
+                                if head.first == 0 {
+                                    head.first = head.scope.len();
+                                }
+                                // [R104.5-1] A list of paths: `into = [after::B, after::C]`.
+                                for part in path_list(value) {
+                                    head.scope.push(part);
+                                    head.scope_at.push((line, column, at, usize::from(range.end())));
+                                }
                             }
                             other => {
                                 let best = OPTIONS.iter().min_by_key(|option| crate::distance_of(other, option)).copied().unwrap_or("reason");
@@ -252,8 +255,12 @@ pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
                     _ => {
                         let (start, end) = (usize::from(range.start()), usize::from(range.end()));
                         let (line, column) = lines.at(text, start);
-                        head.scope.push(arg.clone());
-                        head.scope_at.push((line, column, start, end));
+                        // [R104.5-1] The first argument of `extract` and `inlined` can be a list.
+                        let parts = if matches!(kind.name, "extract" | "inlined") { path_list(arg) } else { vec![arg.clone()] };
+                        for part in parts {
+                            head.scope.push(part);
+                            head.scope_at.push((line, column, start, end));
+                        }
                     }
                 }
             }
@@ -305,6 +312,8 @@ pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
             match kind.scope {
                 _ if closure_form || conversion => {}
                 Scope::Items if head.scope.is_empty() => add("S0102", true, attr_range, format!("`#[{}]` names no scope: give an item, for example `#[{}(shop::parse)]`", kind.name, kind.name), None),
+                Scope::Two if matches!(kind.name, "extract" | "inlined") && (head.first == 0 || head.scope.len() <= head.first) => add("S0103", true, attr_range, format!("`#[{}]` needs a first path (or a list `[A, B]`) and `{}` with a path (or a list)", kind.name, if kind.name == "extract" { "into = …" } else { "from = …" }), None),
+                Scope::Two if matches!(kind.name, "extract" | "inlined") => {}
                 Scope::Two if head.scope.len() != 2 => add("S0103", true, attr_range, format!("`#[{}]` has {} path(s); it needs two: `#[{}(OLD, NEW)]`", kind.name, head.scope.len(), kind.name), None),
                 _ => {}
             }
@@ -699,9 +708,13 @@ pub fn as_file(path: &str, text: &str) -> crate::File {
         let func = crate::Func { name: head.function.clone(), params, ret: None, body, place: place.clone() };
         let options = crate::Options { cfg: head.cfg.clone(), reason: head.reason.clone(), except: head.except.clone() };
         let attribute = head.kind.clone();
-        // [R103.8-1] A string literal of the text form (`#[rewrite("FROM", "TO")]`) is its value,
-        // not its source text with the quotes.
-        let targets: Vec<crate::Target> = head.scope.iter().map(|scope| crate::Target::Text(string_value(scope).unwrap_or_else(|| record_text(scope)), place.clone())).collect();
+        let mut targets: Vec<crate::Target> = head.scope.iter().map(|scope| crate::Target::Text(string_value(scope).unwrap_or_else(|| record_text(scope)), place.clone())).collect();
+        // [R104.5-1] `extract` and `inlined` have two targets: each one is a list of paths with
+        // a comma between them (one path is a list of one).
+        if matches!(kind, crate::ClaimKind::Extract | crate::ClaimKind::Inlined) && head.first > 0 && head.scope.len() > head.first {
+            let join = |list: &[String]| list.iter().map(|scope| record_text(scope)).collect::<Vec<_>>().join(",");
+            targets = vec![crate::Target::Text(join(&head.scope[..head.first]), place.clone()), crate::Target::Text(join(&head.scope[head.first..]), place.clone())];
+        }
         if matches!(kind, crate::ClaimKind::Rename | crate::ClaimKind::Moved | crate::ClaimKind::Rewrite | crate::ClaimKind::Extract | crate::ClaimKind::Inlined) || kind == crate::ClaimKind::Later {
             file.items.push(crate::Item::Claim(crate::Claim { kind, attribute, targets, options, func, place }));
         } else {
@@ -754,4 +767,32 @@ mod tests103 {
         assert_eq!(string_value("before::shop::f"), None);
         assert_eq!(string_value("\"a\" + \"b\""), None);
     }
+}
+
+/// [R104.5-1] The paths of a list `[A, B]` (a comma at depth 0 of the brackets), or the one path
+/// of a text with no list.
+fn path_list(value: &str) -> Vec<String> {
+    let value = value.trim();
+    let Some(inner) = value.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) else { return vec![value.to_string()] };
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut current = String::new();
+    for c in inner.chars() {
+        match c {
+            '<' | '(' | '[' => depth += 1,
+            '>' | ')' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(current.trim().to_string());
+                current.clear();
+                continue;
+            }
+            _ => {}
+        }
+        current.push(c);
+    }
+    if !current.trim().is_empty() {
+        out.push(current.trim().to_string());
+    }
+    out.retain(|part| !part.is_empty());
+    out
 }

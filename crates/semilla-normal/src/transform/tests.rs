@@ -329,3 +329,20 @@ fn a_plain_diff_has_a_table_and_a_keyed_diff_has_none() {
     merged.merge(other);
     assert!(merged.table.is_none());
 }
+
+// rule+ R104.7-1
+// rule- R104.7-1
+#[test]
+fn a_region_that_moves_between_two_bodies_matches_under_one_map_of_the_locals() {
+    let form = |text: &str, locals: &[usize]| (Some(Place { file: "src/lib.rs".into(), start: text.len(), end: text.len() + 1 }), text.to_string(), locals.to_vec());
+    let old = vec![form("_? = copy ((*_?).0: u32)", &[3, 1]), form("_? = Mul(move _?, const 3_u32)", &[2, 3])];
+    let new = vec![form("_? = copy ((*_?).0: u32)", &[5, 1]), form("_? = Mul(move _?, const 3_u32)", &[4, 5])];
+    let (old_places, new_places) = crate::transform::cross_match(&old, 1, &new, 1).expect("a match");
+    assert_eq!((old_places.len(), new_places.len()), (2, 2));
+    // The same forms, but the data flow differs (no one map of the locals).
+    let other = vec![form("_? = copy ((*_?).0: u32)", &[5, 1]), form("_? = Mul(move _?, const 3_u32)", &[4, 6])];
+    assert!(crate::transform::cross_match(&old, 1, &other, 1).is_none());
+    // An argument maps only to the argument with the same number.
+    let swapped = vec![form("_? = copy ((*_?).0: u32)", &[5, 2]), form("_? = Mul(move _?, const 3_u32)", &[4, 5])];
+    assert!(crate::transform::cross_match(&old, 1, &swapped, 1).is_none());
+}

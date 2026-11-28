@@ -197,7 +197,7 @@ fn mapped(elements: Vec<crate::flow::Element>, level: Option<String>) -> (StepOu
 
 /// An outcome with no data.
 fn verify_empty() -> StepOutcome {
-    StepOutcome { report: Default::default(), edits: Vec::new(), owners: Vec::new(), fact_of: Vec::new(), renames: Default::default(), bodies: Vec::new(), identity_reason: None, stated_causes: Default::default(), selections: Vec::new(), node_pairs: Default::default(), verdicts: Default::default(), intent_answers: None, explained: Default::default(), not_mapped: Default::default(), templates: Default::default(), transforms: Default::default(), flow_changes: Vec::new(), sentence_templates: Default::default(), edit_lines: Default::default() }
+    StepOutcome { report: Default::default(), edits: Vec::new(), owners: Vec::new(), fact_of: Vec::new(), renames: Default::default(), bodies: Vec::new(), identity_reason: None, stated_causes: Default::default(), selections: Vec::new(), node_pairs: Default::default(), verdicts: Default::default(), intent_answers: None, explained: Default::default(), not_mapped: Default::default(), templates: Default::default(), transforms: Default::default(), flow_changes: Vec::new(), sentence_templates: Default::default(), edit_lines: Default::default(), pair_gates: Vec::new() }
 }
 
 fn apply(outcome: &mut StepOutcome) {

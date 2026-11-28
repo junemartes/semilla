@@ -197,13 +197,14 @@ pub fn option_statement(kind: &str, text: &str) -> Option<String> {
                     format!("#[rewrite({}, {})]", quoted(from.trim()), quoted(to.trim()))
                 }
                 // [R94.6-1] The short forms of the statements of design 94.
+                // [R104.5-1] A list `A,B` is the list form `[before::A, before::B]`.
                 "extract" => {
                     let (body, callee) = rest.trim().split_once(' ')?;
-                    format!("#[extract(before::{}, into = after::{})]", body.trim(), callee.trim())
+                    format!("#[extract({}, into = {})]", crate::transforms::list_text("before", body.trim()), crate::transforms::list_text("after", callee.trim()))
                 }
                 "inline" => {
                     let (body, callee) = rest.trim().split_once(' ')?;
-                    format!("#[inlined(after::{}, from = before::{})]", body.trim(), callee.trim())
+                    format!("#[inlined({}, from = {})]", crate::transforms::list_text("after", body.trim()), crate::transforms::list_text("before", callee.trim()))
                 }
                 _ => return None,
             }

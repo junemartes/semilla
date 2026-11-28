@@ -2497,3 +2497,208 @@ pub fn permutation_with(old: (&str, &RecordElements), new: (&str, &RecordElement
 
 #[cfg(test)]
 mod tests;
+
+// ---------------------------------------------------------------------------------------------
+// [R104.4-1] The map of code across functions (design 104): N bodies into M bodies.
+
+/// The most calls that the map check puts in for one root body on one side (Decided by Claude).
+pub const MOST_MAP_CALLS: usize = 16;
+
+/// [R104.4-1] One body of a side of a map: its name, its canonical text, and its ranges.
+#[derive(Clone, Copy)]
+pub struct MapBody<'a> {
+    pub name: &'a str,
+    pub text: &'a str,
+    pub record: &'a RecordElements,
+}
+
+/// [R104.4-1] The result of the map check of one root body (a body of the set on the two sides
+/// that a member outside it can call): each call of an inner member put in, on each side, then
+/// one alignment of the two texts.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MapRoot {
+    pub name: String,
+    /// The calls that the check put in on each side: the callee and the place of the call.
+    pub calls: [Vec<(String, Option<Place>)>; 2],
+    /// The token place of each element of each text with the callees in it.
+    pub places: [Vec<Place>; 2],
+    /// The elements that differ after the check: old (0) and new (1).
+    pub left: [Vec<Element>; 2],
+    /// The element places that are equal and that come from a callee on one side at least.
+    pub moved: usize,
+    /// The element places that are equal.
+    pub equal: usize,
+    /// [R104.4-3] Why the check cannot decide: the result is "not checked".
+    pub refused: Option<String>,
+    /// True if the alignment has a difference with no element (a part with no source place).
+    pub other: bool,
+    /// [R104.7-1] The elements that differ, in the order of the text, each with its form (the
+    /// text with no number of a local or a block) and the numbers of its locals in order.
+    pub forms: [Vec<(Option<Place>, String, Vec<usize>)>; 2],
+    /// The count of the arguments of the body on each side.
+    pub args: [usize; 2],
+}
+
+/// [R104.7-1] The form of an element text: each local `_N` is `_?` and each block `bbN` is `bb?`,
+/// with the numbers of its locals in order.
+fn element_form(text: &str) -> (String, Vec<usize>) {
+    let mut out = String::new();
+    let mut locals = Vec::new();
+    let mut at = 0;
+    for (start, end, number) in numbers(text) {
+        out.push_str(&text[at..start]);
+        match number {
+            Num::Local(local) => {
+                out.push_str("_?");
+                locals.push(local);
+            }
+            Num::Block(_) => out.push_str("bb?"),
+        }
+        at = end;
+    }
+    out.push_str(&text[at..]);
+    (out, locals)
+}
+
+/// [R104.4-1] Puts each call of an inner member (that `lookup` gives) in at its call, until no
+/// such call is left: the text, its record, and the calls that the check put in. `Err`: the
+/// cause why the check cannot put a callee in (the conditions of R94.5-1).
+fn put_in_members<'a>(root: MapBody<'a>, lookup: &dyn Fn(&str) -> Option<(MapBody<'a>, Target)>) -> Result<(Text, RecordElements, Vec<(String, Option<Place>)>), String> {
+    let mut text = parse_text(root.text, root.record).ok_or_else(|| format!("a text of `{}` that the check does not read", root.name))?;
+    let mut record = root.record.clone();
+    let mut calls = Vec::new();
+    loop {
+        let mut found: Option<((usize, usize), MapBody<'a>, Target)> = None;
+        'search: for (block, (_, list)) in text.blocks.iter().enumerate() {
+            for (index, element) in list.iter().enumerate() {
+                for path in called_paths(&element.text) {
+                    if let Some((body, target)) = lookup(path) {
+                        found = Some(((block, index), body, target));
+                        break 'search;
+                    }
+                }
+            }
+        }
+        let Some((at, body, target)) = found else { break };
+        if body.name == root.name {
+            return Err(format!("`{}` calls itself: a recursive callee gives no check", root.name));
+        }
+        if calls.len() >= MOST_MAP_CALLS {
+            return Err(format!("more than {MOST_MAP_CALLS} calls of the members in `{}`", root.name));
+        }
+        let callee = parse_text(body.text, body.record).ok_or_else(|| format!("a text of `{}` that the check does not read", body.name))?;
+        let place = text.blocks[at.0].1[at.1].tokens.clone();
+        let inlined = inline((&text, &record), at, (&callee, body.record), &target, root.name).map_err(|cause| format!("`{}` cannot go in at its call in `{}`: {cause}", body.name, root.name))?;
+        record = inlined.text.record(&inlined.files, &inlined.table, record.o, record.v.min(body.record.v), record.c, &inlined.declarations);
+        text = inlined.text;
+        canonical_symmetric(&mut text);
+        calls.push((body.name.to_string(), place));
+    }
+    Ok((text, record, calls))
+}
+
+/// [R104.4-1] [R104.4-2] [R104.4-3] The map check of one root body: each inner member of a side
+/// goes in at each of its calls in the text of the root on that side, then the two texts align
+/// (`elements::diff_keyed`). An element that is equal on the two sides is equal under the maps
+/// of the alignment; each other element is an element that differs (a real edit).
+pub fn map_root<'a>(old: MapBody<'a>, new: MapBody<'a>, lookup: [&dyn Fn(&str) -> Option<(MapBody<'a>, Target)>; 2]) -> MapRoot {
+    let mut out = MapRoot { name: new.name.to_string(), ..Default::default() };
+    let sides = match (put_in_members(old, lookup[0]), put_in_members(new, lookup[1])) {
+        (Ok(a), Ok(b)) => [a, b],
+        (Err(cause), _) | (_, Err(cause)) => {
+            out.refused = Some(cause);
+            return out;
+        }
+    };
+    if sides.iter().any(|(text, _, _)| text.elements().count() > MOST_ELEMENTS) {
+        out.refused = Some(format!("a body with more than {MOST_ELEMENTS} elements"));
+        return out;
+    }
+    let printed = [sides[0].0.print(), sides[1].0.print()];
+    let keys = [order_keys(&sides[0].0), order_keys(&sides[1].0)];
+    let Some(diff) = elements::diff_keyed((&printed[0], &sides[0].1), (&printed[1], &sides[1].1), [Some(&keys[0]), Some(&keys[1])]) else {
+        out.refused = Some("the alignment has no data for the texts with the callees".into());
+        return out;
+    };
+    let left = [places(&diff.old), places(&diff.new)];
+    for side in 0..2 {
+        let text = &sides[side].0;
+        let mut seen: BTreeSet<(Option<Place>, Option<Place>)> = BTreeSet::new();
+        for element in text.elements() {
+            let key = (element.tokens.clone(), element.call.clone());
+            if (key.0.is_none() && key.1.is_none()) || !seen.insert(key.clone()) {
+                continue;
+            }
+            if let Some(tokens) = &element.tokens {
+                out.places[side].push(tokens.clone());
+            }
+            if !left[side].contains(&key) {
+                out.equal += 1;
+                if element.callee {
+                    out.moved += 1;
+                }
+            }
+        }
+        out.calls[side] = sides[side].2.clone();
+        out.args[side] = text.args();
+        for element in text.printed() {
+            let key = (element.tokens.clone(), element.call.clone());
+            if left[side].contains(&key) && element.tokens.is_some() {
+                let (form, locals) = element_form(&element.text);
+                out.forms[side].push((element.tokens.clone(), form, locals));
+            }
+        }
+    }
+    out.other = diff.other;
+    out.left = [diff.old, diff.new];
+    out
+}
+
+/// [R104.7-1] The elements of a removed region of one root (old side) that are equal to the
+/// elements of an added region of another root (new side) under one map of the locals: the
+/// longest common run of forms, then one map of the locals that is one to one (an argument maps
+/// to the argument with the same number). The old and the new places of the matched elements.
+pub fn cross_match(old: &[(Option<Place>, String, Vec<usize>)], old_args: usize, new: &[(Option<Place>, String, Vec<usize>)], new_args: usize) -> Option<(Vec<Place>, Vec<Place>)> {
+    if old.is_empty() || new.is_empty() || old.len() * new.len() > MOST_PAIRS {
+        return None;
+    }
+    // The longest common subsequence of the forms.
+    let (n, m) = (old.len(), new.len());
+    let mut table = vec![vec![0u32; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            table[i][j] = if old[i].1 == new[j].1 { table[i + 1][j + 1] + 1 } else { table[i + 1][j].max(table[i][j + 1]) };
+        }
+    }
+    let (mut i, mut j) = (0, 0);
+    let mut pairs = Vec::new();
+    while i < n && j < m {
+        if old[i].1 == new[j].1 {
+            pairs.push((i, j));
+            i += 1;
+            j += 1;
+        } else if table[i + 1][j] >= table[i][j + 1] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    if pairs.is_empty() {
+        return None;
+    }
+    let mut forward: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut back: BTreeMap<usize, usize> = BTreeMap::new();
+    for (a, b) in &pairs {
+        for (x, y) in old[*a].2.iter().zip(&new[*b].2) {
+            let argument = (*x <= old_args && *x > 0) || (*y <= new_args && *y > 0);
+            if argument && x != y {
+                return None;
+            }
+            if *forward.entry(*x).or_insert(*y) != *y || *back.entry(*y).or_insert(*x) != *x {
+                return None;
+            }
+        }
+    }
+    let places = |list: &[(Option<Place>, String, Vec<usize>)], index: &mut dyn Iterator<Item = usize>| -> Vec<Place> { index.filter_map(|at| list[at].0.clone()).collect() };
+    Some((places(old, &mut pairs.iter().map(|(a, _)| *a)), places(new, &mut pairs.iter().map(|(_, b)| *b))))
+}

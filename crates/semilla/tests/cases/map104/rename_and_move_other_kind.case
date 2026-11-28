@@ -1,0 +1,77 @@
+note: a statement `#[moved]` with a new name and a new place is false when the two items have different kinds
+rule-: R104.1-1
+option: --intent
+option: .semilla/intent/step.rs
+must_match: ✗ a1 same: move depot::a::far depot::b::Far
+must_match: is a function and `depot::b::Far` is a struct
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub mod a {
+    pub fn far(x: u32) -> u32 {
+        x + 7
+    }
+}
+
+pub mod b {}
+=== new src/lib.rs
+pub mod a {}
+
+pub mod b {
+    pub struct Far(pub u32);
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+use semilla_intent::prelude::*;
+
+#[moved(before::depot::a::far, after::depot::b::Far)]
+fn far_moved() {}
+=== expected
+exit: 1
+rejected: step 0 "the change" is not stored
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  ✗ fact a1 of the agent is false: `--same 'move depot::a::far depot::b::Far'`
+  ✗ the intent claim i1 `#[moved(before::depot::a::far, after::depot::b::Far)] fn far_moved()` (.semilla/intent/step.rs:3): false: the check of `--same 'move depot::a::far depot::b::Far'` fails (fact a1 of the agent: false: Semilla derives no move `depot::a::far` → `depot::b::Far` from the syntax tree)
+
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✗ a1 same: move depot::a::far depot::b::Far (false: Semilla derives no move `depot::a::far` → `depot::b::Far` from the syntax tree)
+      the stated pair is no fact: `depot::a::far` is a function and `depot::b::Far` is a struct
+      Semilla sees: f1 removed `depot::a::far` (the public API changes: a different crate can no longer use the item) [removed]
+      Semilla sees: f2 added `depot::b::Far` (the public API changes: a different crate can now use the item) [added]
+  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  ✗ i1 `#[moved(before::depot::a::far, after::depot::b::Far)] fn far_moved()` (.semilla/intent/step.rs:3): false: the check of `--same 'move depot::a::far depot::b::Far'` fails (fact a1 of the agent: false: Semilla derives no move `depot::a::far` → `depot::b::Far` from the syntax tree)
+      the input is an exact input of the two versions: correct the claim or the code
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    ✗ false: i1 `#[moved(before::depot::a::far, after::depot::b::Far)] fn far_moved()`: the check of `--same 'move depot::a::far depot::b::Far'` fails (fact a1 of the agent: false: Semilla derives no move `depot::a::far` → `depot::b::Far` from the syntax tree)
+    changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+      MIR changes with no claim: `depot::a::far` (src/lib.rs:2): a removed body: `#[removed(depot::a::far)] fn far_removed(x: u32) -> bool { let old = before::depot::a::far(x); true }`
+      MIR changes with no claim: `depot::b::Far` (src/lib.rs:4): no template: error[S0112]: the scope path `before::depot::b::Far` names no item of the version
+  changed lines: 10; derived by Semilla: 10 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 10 in entries (4 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `depot::a::far`:
+  ◆ f1 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::a::far` (the public API changes: a different crate can no longer use the item) [removed · code different]
+      derived by Semilla: removed code with no partner: the item `depot::a::far`
+      affected bodies: depot::a::far
+      graph: −1 body, −1 overflow check (implicit), −1 return, −1 panic (implicit), −3 arrows (2 implicit)
+      control flow: − graph of `depot::a::far`: 4 points, 3 arrows (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  item `depot::b::Far`:
+  ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only; 2 nodes): added `depot::b::Far` (the public API changes: a different crate can now use the item) [added · code different]
+      derived by Semilla: added code with no partner: the item `depot::b::Far`
+      affected bodies: depot::b::Far
+      graph: +1 body, +1 return, +1 arrow
+      control flow: + graph of `depot::b::Far`: 2 points, 1 arrow (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  cover: each of the 10 changed line(s) is in a fact
+  control flow: 2 bodies
+    depot::a::far (src/lib.rs:2): graph removed: 4 points, 3 arrows
+    depot::b::Far (src/lib.rs:4): graph added: 2 points, 1 arrow
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
+=== positions
+none: the runner has no accepted step for this case

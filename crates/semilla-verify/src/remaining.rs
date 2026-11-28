@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use semilla_core::explain::{EntryState, Explained, Group, RemainingHunk, Sentence, State};
 use semilla_core::{AstState, Category, Compare, EntryKind, Fact, IntentResult, Position, StepReport};
-use semilla_syntax::{EditKind, ItemKind, Workspace};
+use semilla_syntax::{ItemKind, Workspace};
 
 use crate::{StepInput, StepOutcome};
 
@@ -34,10 +34,6 @@ pub const LOW_SHARE: (usize, usize) = (1, 2);
 /// [R102.4-3] The least count of points of a body pair for the rule of the low confidence: a
 /// small body with a few new points is a usual edit.
 pub const LOW_POINTS: usize = 8;
-
-/// [R102.4-4] The least length (in characters of the token text) of a removed region and an
-/// added region for a possible move across methods.
-const MOVE_TEXT: usize = 12;
 
 /// The count of the lines of context of a hunk of the remaining diff.
 const CONTEXT: usize = 3;
@@ -250,37 +246,14 @@ fn swaps(report: &StepReport) -> BTreeMap<usize, String> {
 }
 
 fn moves(outcome: &StepOutcome) -> BTreeMap<usize, String> {
+    // [R104.7-2] The check of a possible move across methods is the map check of design 104
+    // (`codemap::derive_moves`), not a compare of the token texts: each node that it is not sure
+    // of has its cause.
     let facts = &outcome.report.facts;
-    let mut removed: Vec<(usize, String, String)> = Vec::new();
-    let mut added: Vec<(usize, String, String)> = Vec::new();
-    for (index, edit) in outcome.edits.iter().enumerate() {
-        let Some(fact) = outcome.fact_of.get(index).copied().flatten().filter(|fact| *fact < facts.len()) else { continue };
-        // A statement of a body: an anchor with a path in the item.
-        match edit.kind {
-            EditKind::Deleted => {
-                let (Some(anchor), Some(text)) = (edit.before.as_ref(), edit.text_before.as_ref()) else { continue };
-                if !anchor.path.is_empty() && text.len() >= MOVE_TEXT {
-                    removed.push((fact, anchor.item.clone(), text.split_whitespace().collect::<Vec<_>>().join(" ")));
-                }
-            }
-            EditKind::Inserted => {
-                let (Some(anchor), Some(text)) = (edit.after.as_ref(), edit.text_after.as_ref()) else { continue };
-                if !anchor.path.is_empty() && text.len() >= MOVE_TEXT {
-                    added.push((fact, anchor.item.clone(), text.split_whitespace().collect::<Vec<_>>().join(" ")));
-                }
-            }
-            _ => {}
-        }
-    }
-    let renames = &outcome.renames.items;
     let mut out = BTreeMap::new();
-    for (old_fact, old_item, text) in &removed {
-        for (new_fact, new_item, other) in &added {
-            let same_body = renames.get(old_item).unwrap_or(old_item) == new_item;
-            if text == other && !same_body && old_fact != new_fact {
-                out.entry(*old_fact).or_insert_with(|| format!("a possible move of code across methods: the removed region of `{old_item}` is equal to an added region of `{new_item}` ({}); Semilla cannot check it alone", facts[*new_fact].id));
-                out.entry(*new_fact).or_insert_with(|| format!("a possible move of code across methods: the added region of `{new_item}` is equal to a removed region of `{old_item}` ({}); Semilla cannot check it alone", facts[*old_fact].id));
-            }
+    for (edit, cause) in &outcome.transforms.possible {
+        if let Some(fact) = outcome.fact_of.get(*edit).copied().flatten().filter(|fact| *fact < facts.len()) {
+            out.entry(fact).or_insert_with(|| cause.clone());
         }
     }
     out
@@ -451,7 +424,13 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome) {
         } else if kind == EntryKind::SameCode {
             derived("same code".into())
         } else if matches!(kind, EntryKind::Rename | EntryKind::Move) {
-            derived(format!("a {} whose check holds, with each use", kind.name()))
+            // [R104.3-4] A pair that Semilla derives alone names the command that refuses it.
+            let paths: Vec<&str> = fact.description.split('`').skip(1).step_by(2).collect();
+            let refuse = match (fact.part.as_str(), fact.source.is_empty(), paths.as_slice()) {
+                ("identity", true, [old, new, ..]) => format!("; to refuse it: `semilla pair refuse {old} {new} --reason '…'` ({})", crate::identity::RULE_REFUSED),
+                _ => String::new(),
+            };
+            derived(format!("a {} whose check holds, with each use{refuse}", kind.name()))
         } else if fact.syntax_only && (matches!(fact.category, Category::Semantics | Category::Text) || (fact.category == Category::Macro && kind == EntryKind::Replace)) {
             // [R102.4-3] Code with no MIR element (code that no checked configuration compiles, a
             // changed macro definition): Semilla has no compiled code to check its shape.
@@ -466,7 +445,13 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome) {
                 derived(format!("syntax only: no MIR element ({})", fact.category.name()))
             }
         } else if let Some(cause) = moves.get(&index) {
-            remaining(cause.clone())
+            // [R104.7-2] The hint: the statement of the map, after the gate of R87.1-1.
+            let mut state = remaining(cause.clone());
+            let names: Vec<&str> = cause.split('`').skip(1).step_by(2).collect();
+            if let Some(template) = outcome.report.notes.iter().filter(|note| note.starts_with("the statement of the candidate") && note.contains("template: `") && names.iter().all(|name| note.contains(name))).find_map(|note| note.split_once("template: `").and_then(|(_, rest)| rest.rsplit_once('`')).map(|(text, _)| text.to_string())) {
+                state.hints.push(format!("the map of code: `{template}`"));
+            }
+            state
         } else if kind == EntryKind::TypeChange && data_shape(fact, trees) {
             // [R102.4-6] A new shape of the data (a field, a variant, the members of a type, a type
             // alias): the agent states it (draft 5: `#[relation]`). (Decided by Claude.)
@@ -813,7 +798,7 @@ mod tests {
 
     fn outcome(facts: Vec<Fact>, flow: FlowReport) -> StepOutcome {
         let report = StepReport { facts, flow: Some(flow), ..Default::default() };
-        StepOutcome { report, edits: Vec::new(), owners: Vec::new(), fact_of: Vec::new(), renames: Default::default(), bodies: Vec::new(), identity_reason: None, stated_causes: Default::default(), selections: Vec::new(), node_pairs: Default::default(), verdicts: Default::default(), intent_answers: None, explained: Default::default(), not_mapped: Default::default(), templates: Default::default(), transforms: Default::default(), flow_changes: Vec::new(), sentence_templates: Default::default(), edit_lines: Default::default() }
+        StepOutcome { report, edits: Vec::new(), owners: Vec::new(), fact_of: Vec::new(), renames: Default::default(), bodies: Vec::new(), identity_reason: None, stated_causes: Default::default(), selections: Vec::new(), node_pairs: Default::default(), verdicts: Default::default(), intent_answers: None, explained: Default::default(), not_mapped: Default::default(), templates: Default::default(), transforms: Default::default(), flow_changes: Vec::new(), sentence_templates: Default::default(), edit_lines: Default::default(), pair_gates: Vec::new() }
     }
 
     fn entry(id: &str, kind: EntryKind, body: &str) -> Fact {

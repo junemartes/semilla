@@ -30,6 +30,12 @@ use semilla_syntax::{EditKind, ItemKind, Workspace};
 
 use crate::{BodyOracle, ExprOracle, StepInput, StepOutcome};
 
+/// [R104.3-4] The rule of a refusal of the agent.
+pub const RULE_REFUSED: &str = "R104.3-4";
+
+/// [R104.3-2] The rule of a tie of the candidates that need to be the one candidate.
+pub const RULE_LIMITED_TIE: &str = "R104.3-2";
+
 /// The most entities of one kind in one owner for the search.
 pub const MAX_GROUP: usize = 4;
 
@@ -197,21 +203,26 @@ fn similarity(a: &semilla_syntax::Item, b: &semilla_syntax::Item) -> f64 {
     2.0 * previous[y.len()] as f64 / (x.len() + y.len()) as f64
 }
 
+/// The most pairs of a removed and an added item of one kind that the search for a rename plus a
+/// move reads (Decided by Claude: the similar score reads the tokens of each pair).
+const MAX_RENAME_MOVE: usize = 400;
+
 /// The candidate pairs of a step, and the notes for the limits.
 pub fn candidates(before: &Workspace, after: &Workspace) -> (Vec<Candidate>, Vec<String>) {
-    candidates_without(before, after, &[])
+    let (found, notes, _) = candidates_without(before, after, &[]);
+    (found, notes)
 }
 
 /// The candidate pairs with no item of a stated pair (design 54.11): a stated pair makes the
 /// search smaller. The limits of the search apply to the items that are left.
-fn candidates_without(before: &Workspace, after: &Workspace, stated: &[Candidate]) -> (Vec<Candidate>, Vec<String>) {
+fn candidates_without(before: &Workspace, after: &Workspace, stated: &[Candidate]) -> (Vec<Candidate>, Vec<String>, Vec<Vec<Candidate>>) {
     let none = BTreeSet::new();
     let mut removed = only_in(before, after, &none);
     removed.retain(|(path, _)| !stated.iter().any(|pair| pair.old == *path));
     let free = |list: &mut Vec<(&str, ItemKind)>| list.retain(|(path, _)| !stated.iter().any(|pair| pair.new == *path));
     let mut added = only_in(after, before, &none);
     free(&mut added);
-    let first = pairs_of(before, after, &removed, &added);
+    let first = pairs_and_ties(before, after, &removed, &added);
     // A new module that is not the new side of a pair: its items can be moved items (batch 5x,
     // part B). The check of the step decides if the module is a part of the move.
     let open: BTreeSet<&str> = added.iter().filter(|(path, kind)| *kind == ItemKind::Mod && !first.0.iter().any(|pair| pair.new == *path)).map(|(path, _)| *path).collect();
@@ -220,11 +231,19 @@ fn candidates_without(before: &Workspace, after: &Workspace, stated: &[Candidate
     }
     let mut added = only_in(after, before, &open);
     free(&mut added);
-    pairs_of(before, after, &removed, &added)
+    pairs_and_ties(before, after, &removed, &added)
 }
 
 /// The pairs of the removed and the added entities, and the notes for the limits.
-fn pairs_of(before: &Workspace, after: &Workspace, removed: &[(&str, ItemKind)], added: &[(&str, ItemKind)]) -> (Vec<Candidate>, Vec<String>) {
+///
+/// [R104.3-1] A candidate is a removed item and an added item of one kind with similar texts: a
+/// rename (one owner, a new name), a move (a new owner, one name), or a rename plus a move (a new
+/// owner and a new name: draft 5, M1). Above the limit of a group (more than [`MAX_GROUP`] of one
+/// kind in one owner), and for a rename plus a move, a candidate stays only when it is the one
+/// candidate of each of its two items: Semilla derives such a pair alone. [R104.3-2] Two or more
+/// such candidates of one item are a tie: no pair, a note, and a template of each candidate.
+/// The third list has the ties of the candidates that need to be the one candidate of their items.
+fn pairs_and_ties(before: &Workspace, after: &Workspace, removed: &[(&str, ItemKind)], added: &[(&str, ItemKind)]) -> (Vec<Candidate>, Vec<String>, Vec<Vec<Candidate>>) {
     let mut groups: BTreeMap<(&str, &str), (usize, usize)> = BTreeMap::new();
     for (path, kind) in removed {
         groups.entry((kind_name(*kind), owner(path))).or_default().0 += 1;
@@ -232,17 +251,20 @@ fn pairs_of(before: &Workspace, after: &Workspace, removed: &[(&str, ItemKind)],
     for (path, kind) in added {
         groups.entry((kind_name(*kind), owner(path))).or_default().1 += 1;
     }
-    let mut notes = BTreeSet::new();
-    let mut too_many = |kind: ItemKind, path: &str| {
+    let over = |kind: ItemKind, path: &str| {
         let (r, a) = groups.get(&(kind_name(kind), owner(path))).copied().unwrap_or_default();
-        let over = r > MAX_GROUP || a > MAX_GROUP;
-        if over {
-            let place = if owner(path).is_empty() { "the crate root".to_string() } else { format!("`{}`", owner(path)) };
-            notes.insert(format!("{r} removed and {a} added {}(s) in {place}: Semilla derives no rename or move above {MAX_GROUP}, so the items show as removed and added", kind_name(kind)));
-        }
-        over
+        r > MAX_GROUP || a > MAX_GROUP
     };
-    let mut found = Vec::new();
+    let mut kinds: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+    for (_, kind) in removed {
+        kinds.entry(kind_name(*kind)).or_default().0 += 1;
+    }
+    for (_, kind) in added {
+        kinds.entry(kind_name(*kind)).or_default().1 += 1;
+    }
+    let mut notes = BTreeSet::new();
+    // (the candidate, true if it must be the one candidate of its two items)
+    let mut all: Vec<(Candidate, bool)> = Vec::new();
     for (old, old_kind) in removed {
         for (new, new_kind) in added {
             if old_kind != new_kind {
@@ -253,14 +275,29 @@ fn pairs_of(before: &Workspace, after: &Workspace, removed: &[(&str, ItemKind)],
             if old.contains('<') || new.contains('<') {
                 continue;
             }
-            let op = if owner(old) == owner(new) && name(old) != name(new) {
-                "rename"
-            } else if owner(old) != owner(new) && name(old) == name(new) && !matches!(old_kind, ItemKind::Field | ItemKind::Variant) {
-                "move-item"
+            let field = matches!(old_kind, ItemKind::Field | ItemKind::Variant);
+            let (op, both) = if owner(old) == owner(new) && name(old) != name(new) {
+                ("rename", false)
+            } else if owner(old) != owner(new) && name(old) == name(new) && !field {
+                ("move-item", false)
+            } else if owner(old) != owner(new) && name(old) != name(new) && !field && matches!(old_kind, ItemKind::Fn | ItemKind::Const | ItemKind::Static) {
+                // [R104.3-1] A rename plus a move: a function, a constant, or a static. (Decided by
+                // Claude: a type with a new name and a new place changes each use, and a module is
+                // a place; the agent states such a pair.)
+                let (r, a) = kinds.get(kind_name(*old_kind)).copied().unwrap_or_default();
+                if r * a > MAX_RENAME_MOVE {
+                    notes.insert(format!("{r} removed and {a} added {}(s): Semilla reads no rename plus a move above {MAX_RENAME_MOVE} pairs", kind_name(*old_kind)));
+                    continue;
+                }
+                ("move-item", true)
             } else {
                 continue;
             };
-            if too_many(*old_kind, old) | too_many(*new_kind, new) {
+            let limited = both || over(*old_kind, old) || over(*new_kind, new);
+            // Above the limit of a group, the search reads at most `MAX_RENAME_MOVE` pairs of the
+            // group (the similar score reads the tokens of each pair).
+            let size = |path: &str, kind: ItemKind| groups.get(&(kind_name(kind), owner(path))).map_or(0, |(r, a)| r * a);
+            if !both && limited && (size(old, *old_kind) > MAX_RENAME_MOVE || size(new, *new_kind) > MAX_RENAME_MOVE) {
                 continue;
             }
             // A rename or a move keeps the text, except for the name. A removed item and an added
@@ -268,10 +305,53 @@ fn pairs_of(before: &Workspace, after: &Workspace, removed: &[(&str, ItemKind)],
             if similarity(&before.items[*old], &after.items[*new]) < crate::PAIR_THRESHOLD {
                 continue;
             }
-            found.push(Candidate { old: old.to_string(), new: new.to_string(), op });
+            all.push((Candidate { old: old.to_string(), new: new.to_string(), op }, limited));
         }
     }
-    (found, notes.into_iter().collect())
+    let mut found = Vec::new();
+    let mut ties: Vec<Vec<Candidate>> = Vec::new();
+    // An item with a candidate of the usual search (a rename or a move under the limit) gets
+    // its pair from the one map: a candidate that must be the one candidate is no candidate then.
+    let usual: BTreeSet<&str> = all.iter().filter(|(_, limited)| !limited).flat_map(|(pair, _)| [pair.old.as_str(), pair.new.as_str()]).collect();
+    let all: Vec<(Candidate, bool)> = all.iter().filter(|(pair, limited)| !limited || !(usual.contains(pair.old.as_str()) || usual.contains(pair.new.as_str()))).cloned().collect();
+    for (pair, limited) in &all {
+        if !limited {
+            found.push(pair.clone());
+            continue;
+        }
+        let rivals: Vec<Candidate> = all.iter().filter(|(other, _)| other != pair && (other.old == pair.old || other.new == pair.new)).map(|(other, _)| other.clone()).collect();
+        if rivals.is_empty() {
+            found.push(pair.clone());
+            continue;
+        }
+        let mut group: Vec<Candidate> = std::iter::once(pair.clone()).chain(rivals).collect();
+        group.sort();
+        match ties.iter_mut().find(|known| known.iter().any(|known| group.contains(known))) {
+            Some(known) => {
+                for pair in group {
+                    if !known.contains(&pair) {
+                        known.push(pair);
+                    }
+                }
+                known.sort();
+            }
+            None => ties.push(group),
+        }
+    }
+    // The candidates of a tie are no candidates of the one map.
+    found.retain(|pair| !ties.iter().flatten().any(|tied| tied.old == pair.old || tied.new == pair.new));
+    for (kind, path) in removed.iter().map(|(path, kind)| (*kind, *path)).chain(added.iter().map(|(path, kind)| (*kind, *path))) {
+        if over(kind, path) {
+            let (r, a) = groups.get(&(kind_name(kind), owner(path))).copied().unwrap_or_default();
+            let place = if owner(path).is_empty() { "the crate root".to_string() } else { format!("`{}`", owner(path)) };
+            if r * a > MAX_RENAME_MOVE {
+                notes.insert(format!("{r} removed and {a} added {}(s) in {place}: Semilla derives no rename or move above {MAX_GROUP}, so the items show as removed and added", kind_name(kind)));
+            } else {
+                notes.insert(format!("{r} removed and {a} added {}(s) in {place}: above {MAX_GROUP}, Semilla derives a rename or a move only for an item with one candidate", kind_name(kind)));
+            }
+        }
+    }
+    (found, notes.into_iter().collect(), ties)
 }
 
 /// [R90.8-1] The names of the uses that the step changes (`a::two` → `a::dos`: (`two`, `dos`)): a
@@ -426,7 +506,20 @@ pub(crate) fn plan(input: &StepInput) -> Plan {
     // The order of the options is not important: the pairs have the order of their paths.
     stated.sort_by(|a, b| (&a.1.old, &a.1.new).cmp(&(&b.1.old, &b.1.new)));
     let hints: Vec<Candidate> = stated.iter().map(|(_, pair)| pair.clone()).collect();
-    let (pairs, mut notes) = candidates_without(input.before, input.after, &hints);
+    let (mut pairs, mut notes, mut limited_ties) = candidates_without(input.before, input.after, &hints);
+    // [R104.3-4] A pair that the agent refused (`semilla pair refuse`) is no candidate: the two
+    // items stay a removal and an addition, with the reason of the agent.
+    for refusal in &input.step.agent.refusals {
+        let refused = |pair: &Candidate| pair.old == refusal.old && pair.new == refusal.new;
+        if pairs.iter().any(refused) || limited_ties.iter().flatten().any(refused) {
+            notes.push(format!("`{}` → `{}` show(s) as removed and added: the agent refused: \"{}\" ({RULE_REFUSED})", refusal.old, refusal.new, refusal.reason));
+        }
+        pairs.retain(|pair| !refused(pair));
+        for tie in &mut limited_ties {
+            tie.retain(|pair| !refused(pair));
+        }
+        limited_ties.retain(|tie| tie.len() > 1);
+    }
     // [R90.8-1] A use that follows a pair is an anchor of the one map: the paths that the syntax
     // diff of the step changes (no rename map).
     let follows = if pairs.is_empty() { BTreeSet::new() } else { followed_names(&semilla_syntax::diff(input.before, input.after, &Default::default())) };
@@ -438,6 +531,13 @@ pub(crate) fn plan(input: &StepInput) -> Plan {
     order.sort_by_key(|(_, pair)| depth(&pair.old));
     for (option, pair) in order {
         let all: Vec<Candidate> = map.iter().chain(options.keys()).cloned().collect();
+        // [R104.1-1] A rename whose owner gets no new path from a pair is a rename plus a move:
+        // the new name and the new place are one difference inside the pair (draft 5, M1).
+        let mut pair = pair.clone();
+        if pair.op == "rename" && mapped(&all, owner(&pair.old)) != owner(&pair.new) && !matches!(input.before.items.get(&pair.old).map(|item| item.kind), Some(ItemKind::Field | ItemKind::Variant)) {
+            pair.op = "move-item";
+        }
+        let pair = &pair;
         let cause = if let Some(other) = all.iter().find(|other| other.old == pair.old || other.new == pair.new) {
             Some(format!("Semilla derives `{}` → `{}`, and an item is in one pair only", other.old, other.new))
         } else if pair.op == "rename" && mapped(&all, owner(&pair.old)) != owner(&pair.new) {
@@ -457,21 +557,10 @@ pub(crate) fn plan(input: &StepInput) -> Plan {
         }
     }
     map.extend(options.keys().cloned());
-    // [R92.2-2] The check of the trees of each pair: a pair that does not pass stays "delete"
-    // and "add", and it changes no other pair.
-    let mut stopped: Vec<(Candidate, String)> = Vec::new();
-    map.retain(|pair| match tree_cause(input, pair) {
-        Some(cause) => {
-            match options.get(pair) {
-                Some(option) => {
-                    causes.insert(*option, format!("the check of the pair does not pass: {cause}"));
-                }
-                None => stopped.push((pair.clone(), cause)),
-            }
-            false
-        }
-        None => true,
-    });
+    // [R104.1-2] A pair whose `cfg` conditions on the path change is a pair: the new gate is a
+    // difference inside the pair, an entry of its own (the attribute edit that makes it). Before
+    // design 104 the check of the trees refused the pair (R92.2-2).
+    let mut gates: Vec<(String, String, String)> = map.iter().filter_map(|pair| tree_cause(input, pair).map(|text| (pair.old.clone(), pair.new.clone(), text))).collect();
     // The children of each pair (batch 9b2, F2): one map of the matcher for each round.
     let mut owners: BTreeMap<Candidate, Candidate> = BTreeMap::new();
     loop {
@@ -481,7 +570,7 @@ pub(crate) fn plan(input: &StepInput) -> Plan {
         }
         let (child, child_ties) = one_map(input.before, input.after, &pairs, &follows);
         ties.extend(child_ties);
-        let child: Vec<Candidate> = child.into_iter().filter(|pair| tree_cause(input, pair).is_none()).collect();
+        gates.extend(child.iter().filter_map(|pair| tree_cause(input, pair).map(|text| (pair.old.clone(), pair.new.clone(), text))));
         if child.is_empty() {
             break;
         }
@@ -499,13 +588,11 @@ pub(crate) fn plan(input: &StepInput) -> Plan {
         notes.push(format!("{} show(s) as removed and added: a tie of the one map (candidates with an equal score), and no anchor (a hint, a use that follows a pair) decides it; Semilla does not use the source order", pair_text(tie)));
         templates.extend(tie.iter().cloned());
     }
-    // [R90.8-3] A pair that the check of the trees stops: the cause and the template.
-    for (pair, cause) in &stopped {
-        let what = if pair.op == "move-item" { "move" } else { "rename" };
-        notes.push(format!("{} show(s) as removed and added: Semilla does not derive the {what} ({cause})", pair_text(std::slice::from_ref(pair))));
-        templates.push(pair.clone());
+    for tie in &limited_ties {
+        notes.push(format!("{} show(s) as removed and added: a tie of the one map ({} candidates, and a rename plus a move or a pair above the limit of a group needs the one candidate, {RULE_LIMITED_TIE})", pair_text(tie), tie.len()));
+        templates.extend(tie.iter().cloned());
     }
-    Plan { map, own, options, owners, notes, templates, causes, candidates: !pairs.is_empty() }
+    Plan { map, own, options, owners, notes, templates, causes, candidates: !pairs.is_empty() || !limited_ties.is_empty(), gates }
 }
 
 /// [R92.2-1] The pairs of a step before its check (see [`plan`]).
@@ -527,11 +614,14 @@ pub(crate) struct Plan {
     causes: BTreeMap<usize, String>,
     /// True if the step has a candidate pair.
     candidates: bool,
+    /// [R104.1-2] The pairs whose `cfg` conditions on the path change, with the text.
+    gates: Vec<(String, String, String)>,
 }
 
-/// [R92.2-2] The check of a pair that reads only the two trees: the cause if it does not pass.
-/// A move keeps the `cfg` conditions on the path of the item (batch 5x, part B): a module with a
-/// different condition puts the item in a different set of builds.
+/// [R104.1-2] The `cfg` conditions on the path of a moved item: the text of the change, if they
+/// change. A module with a different condition puts the item in a different set of builds. Since
+/// design 104 this is a difference inside the pair (an entry of its own), not a refusal of the
+/// pair (R92.2-2).
 fn tree_cause(input: &StepInput, pair: &Candidate) -> Option<String> {
     if pair.op != "move-item" {
         return None;
@@ -541,7 +631,7 @@ fn tree_cause(input: &StepInput, pair: &Candidate) -> Option<String> {
         return None;
     }
     let list = |conditions: &BTreeSet<String>| if conditions.is_empty() { "none".to_string() } else { conditions.iter().map(|text| format!("`{text}`")).collect::<Vec<_>>().join(", ") };
-    Some(format!("the move of `{}` changes the `cfg` conditions on its path (before: {}; after: {}): the item is not in the same builds", pair.old, list(&old_conditions), list(&new_conditions)))
+    Some(format!("the `cfg` conditions on the path change (before: {}; after: {}): the item is not in the same builds", list(&old_conditions), list(&new_conditions)))
 }
 
 /// [R92.2-1] The check of the step with the claims of the pairs of a plan: one run of the core
@@ -559,9 +649,10 @@ pub(crate) fn first_run<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, 
 /// pair: one more run with the pairs that pass gives the result (it checks no pair a second
 /// time). A child of a pair that does not pass does not pass.
 pub(crate) fn settle<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, exprs: &dyn ExprOracle, plan: Plan, claims: Vec<Claim>, first: StepOutcome, bases: &crate::joint::OpaqueBases<'a>) -> StepOutcome {
-    let Plan { map, own, options, owners, mut notes, mut templates, mut causes, candidates } = plan;
+    let Plan { map, own, options, owners, mut notes, mut templates, mut causes, candidates, gates } = plan;
     let finish = |mut outcome: StepOutcome, notes: Vec<String>, templates: &[Candidate], causes: BTreeMap<usize, String>| {
         outcome.report.identity_candidates |= candidates;
+        outcome.pair_gates = gates.clone();
         for note in notes {
             if !outcome.report.notes.contains(&note) {
                 outcome.report.notes.push(note);

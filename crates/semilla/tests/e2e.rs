@@ -625,8 +625,11 @@ fn plan_draft_covers_every_change() {
     run(repo, &["replay", "abort"], 0);
 }
 
-/// A pair that Semilla does not derive (a new name in a new module) gives a pair warning, and a
-/// refusal from `pair refuse` stays across applies.
+/// [R104.3-4] Semilla derives a rename plus a move with one candidate (design 104), and its entry
+/// names the command that refuses it; a refusal from `pair refuse` stops the pair and stays
+/// across applies.
+// rule+ R104.3-4
+// rule- R104.3-4
 #[test]
 fn a_pair_refusal_stays_across_applies() {
     let status = Command::new("cargo").current_dir(workspace_root()).args(["build", "-q", "-p", "semilla-mir"]).status().unwrap();
@@ -646,15 +649,18 @@ fn a_pair_refusal_stays_across_applies() {
     git(repo, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "rework"]);
     run(repo, &["replay", "begin", "--commit", "HEAD"], 0);
     run(repo, &["replay", "plan"], 0);
-    // Semilla does not derive this pair, so phase 1 gives the warning with the cause.
-    let out = run(repo, &["replay", "apply"], 0);
-    assert!(out.contains("! pair: `ledger::money::fmt_cents` (removed) and `ledger::text::format_cents` (added) are 100% similar"), "{out}");
+    // [R104.3-1] Design 104: a rename plus a move of a function with one candidate is a pair that
+    // Semilla derives (before design 104 the step gave the warning "the name and the module are
+    // new"). The refusal of the agent still stops the pair.
     let out = run(repo, &["replay", "apply", "--full"], 0);
-    assert!(out.contains("! pair: `ledger::money::fmt_cents` (removed)") && out.contains("add it to `refusals`"), "{out}");
-    assert!(out.contains("the name and the module are new: Semilla derives a rename in the same module, or a move with the same name"), "{out}");
+    assert!(out.contains("moved `ledger::money::fmt_cents` → `ledger::text::format_cents`"), "{out}");
+    // [R104.3-4] The entry of the derived pair names the command that refuses it. A stored
+    // refusal stops the pair: the two items are a removal and an addition again, with the reason.
+    assert!(out.contains("to refuse it: `semilla pair refuse ledger::money::fmt_cents ledger::text::format_cents --reason '…'`"), "{out}");
     run(repo, &["pair", "refuse", "ledger::money::fmt_cents", "ledger::text::format_cents", "--reason", "a new output contract"], 0);
     let out = run(repo, &["replay", "apply", "--full"], 0);
     assert!(out.contains("the agent refused: \"a new output contract\""), "{out}");
+    assert!(!out.contains("moved `ledger::money::fmt_cents` → `ledger::text::format_cents`"), "{out}");
     run(repo, &["replay", "abort"], 0);
 }
 
@@ -1399,7 +1405,7 @@ fn a_rename_and_a_move_need_no_claim() {
     write(repo, "crates/shop-core/src/lib.rs", &core);
     write(repo, "crates/shop-app/src/main.rs", &app);
     let renamed = run(repo, &["step", "rename balance to cents"], 0);
-    assert!(renamed.starts_with("accepted: step 0") && renamed.contains("renamed `shop_core::Account.balance` → `shop_core::Account.cents` [rename · code different]\n      derived by Semilla: a rename whose check holds, with each use\n      ! the compiled code changes: <shop_core::Account as std::fmt::Debug>::fmt"), "{renamed}");
+    assert!(renamed.starts_with("accepted: step 0") && renamed.contains("renamed `shop_core::Account.balance` → `shop_core::Account.cents` [rename · code different]\n      derived by Semilla: a rename whose check holds, with each use; to refuse it: `semilla pair refuse shop_core::Account.balance shop_core::Account.cents --reason '…'` (R104.3-4)\n      ! the compiled code changes: <shop_core::Account as std::fmt::Debug>::fmt"), "{renamed}");
     // The field is a part of the public API: the rename gets one more fact (batch 5x,
     // round 3).
     assert!(renamed.contains("public API: `shop_core::Account.balance` is now `shop_core::Account.cents` (a different crate can no longer use the old path) [rename · no code]"), "{renamed}");

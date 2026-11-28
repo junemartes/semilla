@@ -265,6 +265,10 @@ impl semilla_verify::BodyOracle for Guard<'_> {
         if self.off(step) { None } else { self.inner.check_templates(step, asks) }
     }
 
+    fn code_maps(&self, step: &Step, renames: &BTreeMap<String, String>, queries: &[semilla_verify::MapQuery]) -> Option<Vec<semilla_verify::MapAnswer>> {
+        if self.off(step) { None } else { self.inner.code_maps(step, renames, queries) }
+    }
+
     fn equivalence_budget(&self, step: &Step) -> Option<String> {
         if self.off(step) { None } else { self.inner.equivalence_budget(step) }
     }

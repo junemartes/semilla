@@ -66,7 +66,7 @@ pub struct Step {
     pub build_check: Option<BuildCheck>,
     /// The facts of the agent (design 54), as the agent gave them. Each check of the step
     /// checks them again. A stored step with no field is a step with no agent fact.
-    #[serde(default, skip_serializing_if = "AgentFacts::is_empty")]
+    #[serde(default, skip_serializing_if = "AgentFacts::is_unset")]
     pub agent: AgentFacts,
     /// The tags of the agent (design 55.3): each `--tag` text `PLACE[,PLACE]=NAME`, in the order
     /// of the command. A tag is not a fact. A stored step with no field has no tag.
@@ -101,6 +101,11 @@ pub struct AgentFacts {
     /// changed is stale.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub intent_reads: Vec<String>,
+    /// [R104.3-4] The pair refusals of the change set (`semilla pair refuse`) when the step is
+    /// checked: a refused pair is no pair that Semilla derives. Empty in a stored step with no
+    /// refusal.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refusals: Vec<PairRefusal>,
 }
 
 /// An intent file of a step (design 67): the path as the agent gave it, and the text.
@@ -113,6 +118,12 @@ pub struct IntentFile {
 impl AgentFacts {
     pub fn is_empty(&self) -> bool {
         self.same.is_empty() && self.change.is_empty() && self.intent.is_empty()
+    }
+
+    /// [R104.3-4] True if the serde form has no field: no fact and no refusal (a refusal is an
+    /// input of the check, so the key of a stored result has it).
+    pub fn is_unset(&self) -> bool {
+        self.is_empty() && self.refusals.is_empty()
     }
 
     /// The options of a command that gives these facts: `--same 'TEXT'`, `--change 'TEXT'`, and
@@ -391,7 +402,7 @@ pub struct FailedConfig {
 
 /// The agent's refusal of a pair warning: the removed item and the added item are really two
 /// different items.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PairRefusal {
     pub old: String,
     pub new: String,

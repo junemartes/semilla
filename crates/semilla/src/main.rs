@@ -116,8 +116,9 @@ enum Command {
         /// `move FROM TO`, `rewrite FROM => TO` (a pattern of the syntax tree; `$name` is a
         /// variable for one expression), `extract BODY CALLEE` (a region of the old body is the
         /// new callee), or `inline BODY CALLEE` (the new body has the code of the old callee;
-        /// design 94: Semilla puts the MIR of the callee in at the call). A false fact rejects
-        /// the step.
+        /// design 94: Semilla puts the MIR of the callee in at the call). Design 104: a side of
+        /// `extract` and `inline` can be a list `A,B` (a map of code across functions). A false
+        /// fact rejects the step.
         #[arg(long = "same")]
         same: Vec<String>,
         /// A fact of the agent: the behavior of existing code changes on purpose.

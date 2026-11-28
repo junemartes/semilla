@@ -150,6 +150,14 @@ fn transformation(check: &Check, plan: &crate::transforms::Plan, inline: bool, b
         return Vec::new();
     };
     result.holds = true;
+    // [R104.6-1] A statement of a map of code across functions (design 104).
+    if let Some(map) = plan.maps.iter().find(|map| (map.inline, &map.body, &map.callee) == (inline, &key.1, &key.2) && map.source.is_empty()) {
+        let _ = map;
+        result.text = format!("{word} `{}` {} `{}`", body.replace(',', "`, `"), if inline { "from" } else { "into" }, callee.replace(',', "`, `"));
+        let left = if applied.left == 0 { String::new() } else { format!("; {} element place(s) differ: real edits inside the map ({})", applied.left, crate::codemap::RULE_INSIDE) };
+        result.result = format!("holds: the map check finds {} element place(s) of moved code (equal under the maps){left} ({})", applied.explained, crate::codemap::RULE_MAP);
+        return (0..check.units.len()).filter(|unit| check.units[*unit].edit.is_some_and(|edit| applied.edits.contains(&edit))).collect();
+    }
     let left = if applied.left == 0 { String::new() } else { format!("; {} element place(s) differ: a real edit of its own", applied.left) };
     result.result = format!("holds: the MIR of `{callee}` put in at the call explains {} element place(s) of the {} body{left} ({})", applied.explained, if inline { "new" } else { "old" }, crate::transforms::RULE_STATEMENT);
     (0..check.units.len()).filter(|unit| check.units[*unit].edit.is_some_and(|edit| applied.edits.contains(&edit))).collect()
@@ -1215,8 +1223,8 @@ pub(crate) fn stated_pairs(input: &StepInput) -> (Vec<(usize, Candidate)>, BTree
             Some(format!("the rename rule has no pair for an `impl` block, a method of a trait impl, a macro, or a `use` line (`{old_path}`): state the rename or the move of the type, the trait, or the trait method"))
         } else if op == "rename" && name(old_path) == name(&new_path) {
             Some(format!("the two items have the name `{}`: a rename gives a new name. For a new module, write `--same 'move {old} {new}'`", name(old_path)))
-        } else if op == "move-item" && name(old_path) != name(&new_path) {
-            Some(format!("a move keeps the name (`{}` is not `{}`). For a new name in the same owner, write `--same 'rename {old} {new}'`", name(old_path), name(&new_path)))
+        // [R104.1-1] A move with a new name is a rename plus a move: one pair, and the new name
+        // with the new place is a difference inside it (draft 5, M1).
         } else if op == "move-item" && (owner(old_path) == owner(&new_path) || matches!(old_item.kind, ItemKind::Field | ItemKind::Variant)) {
             Some("a move gives a new module, and a field or a variant has no move".to_string())
         } else {

@@ -28,6 +28,8 @@ pub mod flowalign;
 pub mod flowmap;
 pub mod hints;
 pub mod identity;
+pub mod itempairs;
+pub mod codemap;
 pub mod intent;
 mod inner;
 pub mod organize;
@@ -308,6 +310,44 @@ pub struct MirTransform {
     /// [R95.3-1] [R95.4-1] [R95.5-1] [R95.5-2] [R95.6-1] The rules of design 95 that the check
     /// used, the most specific first, each with a short text.
     pub via: Vec<(String, String)>,
+}
+
+/// [R104.4-1] The two sets of a statement of a map of code across functions (design 104): the
+/// item paths of the old bodies and of the new bodies, and the members of each side that are
+/// roots in any case (a public item).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MapQuery {
+    pub old: Vec<String>,
+    pub new: Vec<String>,
+    pub roots: [Vec<String>; 2],
+}
+
+/// [R104.4-1] The map check of one root body of a set (design 104).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MapRootAnswer {
+    pub name: String,
+    /// The calls that the check put in on each side: the callee and the place of the call.
+    pub calls: [Vec<(String, Option<MirPlace>)>; 2],
+    /// The token place of each element of each text with the callees in it.
+    pub places: [Vec<MirPlace>; 2],
+    /// The elements that differ after the check: old (0) and new (1).
+    pub left: [Vec<MirElement>; 2],
+    pub moved: usize,
+    pub equal: usize,
+    /// [R104.4-3] Why the check cannot decide.
+    pub refused: Option<String>,
+}
+
+/// [R104.4-1] The map check of one set (design 104).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MapAnswer {
+    pub roots: Vec<MapRootAnswer>,
+    pub inner: [Vec<String>; 2],
+    pub alone: [Vec<String>; 2],
+    pub missing: Vec<String>,
+    /// [R104.7-1] Code that moves between two roots: the old root, the new root, the old places,
+    /// and the new places.
+    pub crossed: Vec<(String, String, Vec<MirPlace>, Vec<MirPlace>)>,
 }
 
 /// [R94.4-2] A new order of the same parts of a body pair (design 94).
@@ -729,6 +769,12 @@ pub trait BodyOracle {
     /// units of the expansion records. Records of an earlier driver with no name record give the
     /// cause (R70.1-1); an oracle with no data (a virtual crate of an expansion compare, a
     /// configuration that does not build) gives neither.
+    /// [R104.4-1] The map check of each set of a statement of a map of code across functions
+    /// (design 104), with the rename map of the compare. `None`: the oracle has no compiled code.
+    fn code_maps(&self, _step: &Step, _renames: &BTreeMap<String, String>, _queries: &[MapQuery]) -> Option<Vec<MapAnswer>> {
+        None
+    }
+
     fn names(&self, step: &Step) -> NameState {
         let Some(units) = self.expansions(step) else {
             return NameState::None;
@@ -918,6 +964,10 @@ pub struct StepOutcome {
     /// gives each fact the lines of its edits. Data of the check only.
     #[serde(skip)]
     pub edit_lines: remaining::EditLines,
+    /// [R104.1-2] The pairs of items whose `cfg` conditions on the path change: the old path, the
+    /// new path, and the text of the change. Data of the check only.
+    #[serde(skip)]
+    pub pair_gates: Vec<(String, String, String)>,
 }
 
 impl StepOutcome {
@@ -1060,6 +1110,8 @@ fn verify_step_records<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, e
         // [R98.2-1] Each graph change goes to one entry of the complete map (design 98).
         semilla_core::timing::phase(flowmap::PHASE, || flowmap::apply(input, &mut plain));
         semilla_core::timing::phase("the comments of the facts", || comments::apply(input, &mut plain));
+        semilla_core::timing::phase(itempairs::PHASE, || itempairs::impl_moves(input, &mut plain));
+        codemap::finish(&mut plain);
         // [R102.1-1] The state of each entry and the remaining diff (design 102).
         semilla_core::timing::phase(remaining::PHASE, || remaining::apply(input, &mut plain));
         return plain;
@@ -1093,6 +1145,13 @@ fn verify_step_records<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, e
     // [R98.2-1] Each graph change goes to one entry of the complete map (design 98).
     semilla_core::timing::phase(flowmap::PHASE, || flowmap::apply(input, &mut outcome));
     semilla_core::timing::phase("the comments of the facts", || comments::apply(input, &mut outcome));
+    // [R104.1-3] The state of each pair of items, [R104.6-1] the links of each map of code
+    // (design 104).
+    semilla_core::timing::phase(itempairs::PHASE, || {
+        itempairs::apply(input, &mut outcome);
+        itempairs::impl_moves(input, &mut outcome);
+    });
+    codemap::finish(&mut outcome);
     // [R102.1-1] The state of each entry and the remaining diff (design 102).
     semilla_core::timing::phase(remaining::PHASE, || remaining::apply(input, &mut outcome));
     outcome
@@ -2271,7 +2330,7 @@ pub(crate) fn verify_core<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle
     // to `facts`. The report shows each distinct error one time, complete.
     let mut seen = std::collections::BTreeSet::new();
     report.errors.retain(|error| seen.insert(error.clone()));
-    StepOutcome { report, edits, owners, fact_of, renames, bodies, identity_reason, stated_causes: BTreeMap::new(), selections, node_pairs: body_maps.pairs, verdicts: BTreeMap::new(), intent_answers: None, explained: BTreeSet::new(), not_mapped: BTreeSet::new(), templates: Default::default(), transforms: Default::default(), flow_changes: Vec::new(), sentence_templates: BTreeMap::new(), edit_lines: Default::default() }
+    StepOutcome { report, edits, owners, fact_of, renames, bodies, identity_reason, stated_causes: BTreeMap::new(), selections, node_pairs: body_maps.pairs, verdicts: BTreeMap::new(), intent_answers: None, explained: BTreeSet::new(), not_mapped: BTreeSet::new(), templates: Default::default(), transforms: Default::default(), flow_changes: Vec::new(), sentence_templates: BTreeMap::new(), edit_lines: Default::default(), pair_gates: Vec::new() }
 }
 
 /// Sets the compare result of each fact (design 35, "Decided by Claude").
@@ -3789,6 +3848,16 @@ pub fn verify_changeset_shared(
     let mut pending_pairs: BTreeSet<(String, String)> = BTreeSet::new();
     let mut previous_tree = set.base_tree.clone();
     for step in &set.steps {
+        // [R104.3-4] The refusals of the change set go with the step to its check.
+        let refused_step;
+        let step = if set.pair_refusals.is_empty() {
+            step
+        } else {
+            let mut copy = step.clone();
+            copy.agent.refusals = set.pair_refusals.clone();
+            refused_step = copy;
+            &refused_step
+        };
         if step.tree_before != previous_tree {
             report.organization.push(format!("step {} does not start at the tree where the previous step ends", step.index));
         }
@@ -3858,7 +3927,7 @@ pub fn verify_changeset_shared(
             }
             Err(error) => {
                 let step_report = StepReport { step: step.index, intent: step.intent.clone(), errors: vec![format!("{error:#}")], ..Default::default() };
-                outcomes.push(StepOutcome { report: step_report, edits: Vec::new(), owners: Vec::new(), fact_of: Vec::new(), renames: Default::default(), bodies: Vec::new(), selections: Vec::new(), identity_reason: None, stated_causes: BTreeMap::new(), node_pairs: BTreeMap::new(), verdicts: BTreeMap::new(), intent_answers: None, explained: BTreeSet::new(), not_mapped: BTreeSet::new(), templates: Default::default(), transforms: Default::default(), flow_changes: Vec::new(), sentence_templates: BTreeMap::new(), edit_lines: Default::default() });
+                outcomes.push(StepOutcome { report: step_report, edits: Vec::new(), owners: Vec::new(), fact_of: Vec::new(), renames: Default::default(), bodies: Vec::new(), selections: Vec::new(), identity_reason: None, stated_causes: BTreeMap::new(), node_pairs: BTreeMap::new(), verdicts: BTreeMap::new(), intent_answers: None, explained: BTreeSet::new(), not_mapped: BTreeSet::new(), templates: Default::default(), transforms: Default::default(), flow_changes: Vec::new(), sentence_templates: BTreeMap::new(), edit_lines: Default::default(), pair_gates: Vec::new() });
             }
         }
     }
@@ -3957,3 +4026,5 @@ mod tests94;
 mod tests98;
 #[cfg(test)]
 mod tests99;
+#[cfg(test)]
+mod tests104;
