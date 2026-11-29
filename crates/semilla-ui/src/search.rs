@@ -12,15 +12,18 @@
 //!
 //! All the terms of a query must match (AND). `path:` takes the rest of the query.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde::Serialize;
 
 use semilla_core::view::Status;
 use semilla_core::{Category, Compare};
 
-use crate::ctx::{Ctx, contains, item_of, last_segment};
-use crate::graph;
+use crate::ctx::{Ctx, item_of, last_segment};
+
+mod run;
+
+pub use run::search;
 
 /// The maximum number of results.
 pub const MAX_RESULTS: usize = 100;
@@ -399,195 +402,6 @@ fn has_try(text: &str) -> bool {
         index += 1;
     }
     false
-}
-
-/// Runs a query.
-pub fn search(ctx: &Ctx, text: &str) -> SearchResult {
-    let mut query = parse(text);
-    let mut paths = Vec::new();
-    let mut truncated = false;
-
-    // Resolve the graph terms first.
-    let mut allowed: Option<BTreeSet<String>> = None;
-    let restrict = |set: BTreeSet<String>, allowed: &mut Option<BTreeSet<String>>| {
-        *allowed = Some(match allowed.take() {
-            Some(old) => old.intersection(&set).cloned().collect(),
-            None => set,
-        });
-    };
-    let only_paths = !query.terms.is_empty() && query.terms.iter().all(|term| matches!(term, Term::Path { .. }));
-    for term in query.terms.clone() {
-        let (callers, symbol) = match term {
-            Term::Callers(symbol) => (true, symbol),
-            Term::Callees(symbol) => (false, symbol),
-            Term::Path { from, to } => {
-                match (graph::resolve(ctx, &from), graph::resolve(ctx, &to)) {
-                    (Some(from), Some(to)) => {
-                        let (found, cut) = graph::call_paths(ctx, &from, &to);
-                        paths.extend(found);
-                        truncated |= cut;
-                    }
-                    (from_id, _) => {
-                        let missing = if from_id.is_none() { from } else { to };
-                        query.errors.push(format!("unknown symbol `{missing}`"));
-                    }
-                }
-                continue;
-            }
-            _ => continue,
-        };
-        if let Some(id) = graph::resolve(ctx, &symbol) {
-            let map = if callers { &ctx.callers } else { &ctx.callees };
-            let set = map.get(&id).cloned().unwrap_or_default().into_iter().collect();
-            restrict(set, &mut allowed);
-        } else {
-            query.errors.push(format!("unknown symbol `{symbol}`"));
-            restrict(BTreeSet::new(), &mut allowed);
-        }
-    }
-
-    let mut hits = Vec::new();
-    if !only_paths && !query.terms.is_empty() {
-        let claims: Vec<(String, String, usize, Option<Category>)> = ctx
-            .all_claims()
-            .filter_map(|(step, claim)| {
-                claim
-                    .at
-                    .as_ref()
-                    .map(|at| (claim.id.clone(), at.to_string(), step.index, ctx.claim_category(claim)))
-            })
-            .collect();
-        for entity in entities(ctx).into_values() {
-            if let Some(allowed) = &allowed
-                && !allowed.contains(&entity.id)
-            {
-                continue;
-            }
-            let mut entity_claims: Vec<String> = entity.tree_claims.clone();
-            let mut categories: Vec<Option<Category>> = entity.category.into_iter().map(Some).collect();
-            let mut steps = BTreeSet::new();
-            for (id, anchor, step, category) in &claims {
-                if contains(&entity.id, anchor) || entity_claims.contains(id) {
-                    if !entity_claims.contains(id) {
-                        entity_claims.push(id.clone());
-                    }
-                    categories.push(*category);
-                    steps.insert(*step);
-                }
-            }
-            for id in &entity.tree_claims {
-                if let Some(step) = ctx.claim_step.get(id) {
-                    steps.insert(*step);
-                }
-            }
-            let mut score = 0;
-            let mut matched = Vec::new();
-            let mut ok = true;
-            for term in &query.terms {
-                let pass = match term {
-                    Term::Fuzzy(word) => {
-                        let value = if entity.id.contains('/') { 0 } else { fuzzy_score(word, &entity.id) };
-                        score += value;
-                        if value > 0 {
-                            matched.push("name".to_string());
-                        }
-                        value > 0
-                    }
-                    Term::Text(needle) => {
-                        let needle = needle.to_lowercase();
-                        let mut found = false;
-                        for label in &entity.labels {
-                            if label.to_lowercase().contains(&needle) {
-                                found = true;
-                                matched.push("label".to_string());
-                                break;
-                            }
-                        }
-                        if let Some(pair) = ctx.data.sources.get(&entity.id) {
-                            for (name, text) in [("source before", &pair.before), ("source after", &pair.after)] {
-                                if text.as_deref().is_some_and(|text| text.to_lowercase().contains(&needle)) {
-                                    found = true;
-                                    matched.push(name.to_string());
-                                }
-                            }
-                        }
-                        if found {
-                            score += 40;
-                        }
-                        found
-                    }
-                    Term::Changed(kind) => {
-                        let is_changed = changed(entity.status) || !entity_claims.is_empty();
-                        is_changed && kind.as_deref().is_none_or(|kind| kind_matches(kind, &entity.kind))
-                    }
-                    Term::Category(category) => categories.contains(&Some(*category)),
-                    Term::Compare(compare) => entity.compare == Some(*compare),
-                    Term::Step(step) => steps.contains(step),
-                    Term::Group(group) => steps
-                        .iter()
-                        .any(|step| ctx.step_group.get(step).is_some_and(|owner| owner.eq_ignore_ascii_case(group))),
-                    Term::Kind(kind) => {
-                        let badge = match kind {
-                            SiteKind::Panic => "never",
-                            SiteKind::Unsafe => "unsafe",
-                            SiteKind::Err => "err",
-                        };
-
-                        entity.badges.iter().any(|known| known == badge)
-                            || site_text(ctx, &entity).iter().any(|(name, text)| {
-                                let hit = has_site(*kind, text);
-                                if hit {
-                                    matched.push(name.to_string());
-                                }
-                                hit
-                            })
-                    }
-                    Term::Callers(_) | Term::Callees(_) => {
-                        matched.push("graph".to_string());
-                        true
-                    }
-                    Term::Path { .. } => true,
-                };
-                if !pass {
-                    ok = false;
-                    break;
-                }
-            }
-            if !ok {
-                continue;
-            }
-            matched.dedup();
-            hits.push(Hit {
-                flow: ctx.flow_function(&entity.id),
-                id: entity.id,
-                label: entity.label,
-                kind: entity.kind,
-                status: entity.status,
-                category: entity.category,
-                compare: entity.compare,
-                build_code: entity.build_code,
-                claims: entity_claims,
-                score,
-                matched,
-            });
-        }
-    }
-    hits.sort_by(|a, b| {
-        b.score
-            .cmp(&a.score)
-            .then(changed(b.status).cmp(&changed(a.status)))
-            .then(kind_rank(&a.kind).cmp(&kind_rank(&b.kind)))
-            .then(a.id.cmp(&b.id))
-    });
-    let total = hits.len();
-    hits.truncate(MAX_RESULTS);
-    SearchResult {
-        query,
-        total,
-        results: hits,
-        paths,
-        truncated: truncated || total > MAX_RESULTS,
-    }
 }
 
 fn kind_matches(wanted: &str, kind: &str) -> bool {

@@ -43,23 +43,159 @@ pub struct Ctx {
     pub tree_index: HashMap<String, Vec<usize>>,
 }
 
+/// The subgroups with their IDs. Each claim goes into its first subgroup. Claims without a
+/// subgroup go into a synthetic subgroup of their group.
+#[derive(Default)]
+struct SubgroupIndex {
+    subgroups: Vec<SubgroupRef>,
+    claim_subgroup: HashMap<String, String>,
+    used: HashSet<String>,
+}
+
+impl SubgroupIndex {
+    /// Marks `id` as used. A `~` follows an ID that is in use until the ID is new.
+    fn unique(&mut self, mut id: String) -> String {
+        while self.used.contains(&id) {
+            id.push('~');
+        }
+        self.used.insert(id.clone());
+        id
+    }
+
+    /// The subgroups of the change set.
+    fn stored(&mut self, stored: &[Subgroup]) {
+        let mut counters: HashMap<String, usize> = HashMap::new();
+        for subgroup in stored {
+            let counter = counters.entry(subgroup.group.clone()).or_insert(0);
+            let fallback = format!("{}:{}", subgroup.group, counter);
+            *counter += 1;
+            // The ID of the data, if it has one. Old data has no ID: then `<group>:<n>`.
+            // A second subgroup with the same ID also gets the fallback.
+            let id = if subgroup.id.is_empty() || self.used.contains(&subgroup.id) {
+                fallback
+            } else {
+                subgroup.id.clone()
+            };
+            let id = self.unique(id);
+            for claim in &subgroup.claims {
+                self.claim_subgroup.entry(claim.clone()).or_insert_with(|| id.clone());
+            }
+            self.subgroups.push(SubgroupRef {
+                id,
+                subgroup: subgroup.clone(),
+                synthetic: false,
+            });
+        }
+    }
+
+    /// A synthetic subgroup for the claims of each group with no subgroup.
+    fn loose(&mut self, data: &UiData, groups: &[Group]) {
+        for group in groups {
+            let loose: Vec<String> = group
+                .steps
+                .iter()
+                .filter_map(|index| data.changeset.steps.iter().find(|step| step.index == *index))
+                .flat_map(|step| step.claims.iter())
+                .filter(|claim| !self.claim_subgroup.contains_key(&claim.id))
+                .map(|claim| claim.id.clone())
+                .collect();
+            if loose.is_empty() {
+                continue;
+            }
+            let id = self.unique(format!("{}:loose", group.id));
+            for claim in &loose {
+                self.claim_subgroup.insert(claim.clone(), id.clone());
+            }
+            self.subgroups.push(SubgroupRef {
+                id: id.clone(),
+                subgroup: Subgroup {
+                    id,
+                    group: group.id.clone(),
+                    role: Role::Custom,
+                    title: "Claims without a subgroup".to_string(),
+                    why: String::new(),
+                    claims: loose,
+                    edited: false,
+                    new_claims: Vec::new(),
+                },
+                synthetic: true,
+            });
+        }
+    }
+}
+
 impl Ctx {
     #[must_use]
     pub fn new(data: UiData) -> Ctx {
+        let results = Self::claim_results(&data);
+        let claim_step = Self::claim_steps(&data);
+        let (groups, step_group, synthetic_groups) = Self::grouped(&data);
+        let mut index = SubgroupIndex::default();
+        index.stored(&data.changeset.subgroups);
+        index.loose(&data, &groups);
+        let SubgroupIndex {
+            subgroups, claim_subgroup, ..
+        } = index;
+        let graph_index = data
+            .graph
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(index, node)| (node.id.clone(), index))
+            .collect();
+        let (callee_map, callers) = Self::call_maps(&data);
+
+        let mut tree_index = HashMap::new();
+        index_tree(&data.tree, &mut Vec::new(), &mut tree_index);
+
+        let mut ctx = Ctx {
+            data,
+            groups,
+            synthetic_groups,
+            subgroups,
+            results,
+            claim_step,
+            step_group,
+            claim_subgroup,
+            claim_hashes: HashMap::new(),
+            graph_index,
+            callees: callee_map,
+            callers,
+            tree_index,
+        };
+        let hashes = ctx
+            .all_claims()
+            .map(|(_, claim)| (claim.id.clone(), review::claim_hash(&ctx, claim)))
+            .collect();
+        ctx.claim_hashes = hashes;
+        ctx
+    }
+
+    /// The result of each claim. A later result of the same claim replaces an earlier one.
+    fn claim_results(data: &UiData) -> HashMap<String, ClaimResult> {
         let mut results = HashMap::new();
         for step in &data.report.steps {
             for result in &step.claims {
                 results.insert(result.claim.clone(), result.clone());
             }
         }
+        results
+    }
+
+    /// The step of each claim.
+    fn claim_steps(data: &UiData) -> HashMap<String, usize> {
         let mut claim_step = HashMap::new();
         for step in &data.changeset.steps {
             for claim in &step.claims {
                 claim_step.insert(claim.id.clone(), step.index);
             }
         }
+        claim_step
+    }
 
-        // Groups. Steps without a group go into a synthetic group.
+    /// The groups, the group of each step, and the synthetic groups. Steps without a group go
+    /// into a synthetic group.
+    fn grouped(data: &UiData) -> (Vec<Group>, HashMap<usize, String>, Vec<String>) {
         let mut groups = data.changeset.groups.clone();
         let mut step_group = HashMap::new();
         for group in &groups {
@@ -88,80 +224,11 @@ impl Ctx {
             });
             synthetic_groups.push(UNGROUPED.to_string());
         }
+        (groups, step_group, synthetic_groups)
+    }
 
-        // Subgroups. Each claim goes into its first subgroup. Claims without a subgroup go
-        // into a synthetic subgroup of their group.
-        let mut subgroups = Vec::new();
-        let mut claim_subgroup = HashMap::new();
-        let mut counters: HashMap<String, usize> = HashMap::new();
-        let mut used: HashSet<String> = HashSet::new();
-        for subgroup in &data.changeset.subgroups {
-            let counter = counters.entry(subgroup.group.clone()).or_insert(0);
-            let fallback = format!("{}:{}", subgroup.group, counter);
-            *counter += 1;
-            // The ID of the data, if it has one. Old data has no ID: then `<group>:<n>`.
-            // A second subgroup with the same ID also gets the fallback.
-            let mut id = if subgroup.id.is_empty() || used.contains(&subgroup.id) {
-                fallback
-            } else {
-                subgroup.id.clone()
-            };
-            while used.contains(&id) {
-                id.push('~');
-            }
-            used.insert(id.clone());
-            for claim in &subgroup.claims {
-                claim_subgroup.entry(claim.clone()).or_insert_with(|| id.clone());
-            }
-            subgroups.push(SubgroupRef {
-                id,
-                subgroup: subgroup.clone(),
-                synthetic: false,
-            });
-        }
-        for group in &groups {
-            let loose: Vec<String> = group
-                .steps
-                .iter()
-                .filter_map(|index| data.changeset.steps.iter().find(|step| step.index == *index))
-                .flat_map(|step| step.claims.iter())
-                .filter(|claim| !claim_subgroup.contains_key(&claim.id))
-                .map(|claim| claim.id.clone())
-                .collect();
-            if loose.is_empty() {
-                continue;
-            }
-            let mut id = format!("{}:loose", group.id);
-            while used.contains(&id) {
-                id.push('~');
-            }
-            used.insert(id.clone());
-            for claim in &loose {
-                claim_subgroup.insert(claim.clone(), id.clone());
-            }
-            subgroups.push(SubgroupRef {
-                id: id.clone(),
-                subgroup: Subgroup {
-                    id,
-                    group: group.id.clone(),
-                    role: Role::Custom,
-                    title: "Claims without a subgroup".to_string(),
-                    why: String::new(),
-                    claims: loose,
-                    edited: false,
-                    new_claims: Vec::new(),
-                },
-                synthetic: true,
-            });
-        }
-
-        let graph_index = data
-            .graph
-            .nodes
-            .iter()
-            .enumerate()
-            .map(|(index, node)| (node.id.clone(), index))
-            .collect();
+    /// The call edges: caller -> callees, and callee -> callers.
+    fn call_maps(data: &UiData) -> (BTreeMap<String, Vec<String>>, BTreeMap<String, Vec<String>>) {
         let mut callee_map: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let mut callers: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for edge in data.graph.edges.iter().filter(|edge| edge.kind == GraphEdgeKind::Call) {
@@ -174,31 +241,7 @@ impl Ctx {
                 into.push(edge.from.clone());
             }
         }
-
-        let mut tree_index = HashMap::new();
-        index_tree(&data.tree, &mut Vec::new(), &mut tree_index);
-
-        let mut ctx = Ctx {
-            data,
-            groups,
-            synthetic_groups,
-            subgroups,
-            results,
-            claim_step,
-            step_group,
-            claim_subgroup,
-            claim_hashes: HashMap::new(),
-            graph_index,
-            callees: callee_map,
-            callers,
-            tree_index,
-        };
-        let hashes = ctx
-            .all_claims()
-            .map(|(_, claim)| (claim.id.clone(), review::claim_hash(&ctx, claim)))
-            .collect();
-        ctx.claim_hashes = hashes;
-        ctx
+        (callee_map, callers)
     }
 
     /// All claims with their steps, in step order.

@@ -27,6 +27,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::elements::{self, Element, ElementDiff, OrderKey, Place, RecordElements};
 
+mod symmetric;
+
+use symmetric::canonical_symmetric;
+
 /// The kind of a transformation of a body (design 94).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1759,124 +1763,6 @@ fn closure_cleanup(text: &mut Text) {
         }
         if !changed {
             break;
-        }
-    }
-}
-
-/// [R95.6-1] The order of the two operands of each symmetric operation of a text after an inline,
-/// by the rule of the printer of the driver (design 47, G1; `semilla-mir`, `print.rs`): for two
-/// operands of an integer, `bool`, or `char` type, the operand with the smaller key goes first;
-/// the key is the text with a mark in place of each local, then the numbers of the locals in the
-/// order of their first use (the blocks in a depth-first walk from the entry, the first successor
-/// first; the arguments and the return local keep their numbers). The inline gives the locals of
-/// the callee new numbers, so the order of the callee text can differ from the order that the
-/// driver gives the same code. A symmetric operation has the same value in each order.
-fn canonical_symmetric(text: &mut Text) {
-    let Some(entry) = text.blocks.first().map(|(number, _)| *number) else {
-        return;
-    };
-    let by_number: BTreeMap<usize, usize> = text.blocks.iter().enumerate().map(|(at, (number, _))| (*number, at)).collect();
-    let mut order = Vec::new();
-    let mut seen = BTreeSet::new();
-    let mut stack = vec![entry];
-    while let Some(block) = stack.pop() {
-        if !seen.insert(block) {
-            continue;
-        }
-        order.push(block);
-        let Some(at) = by_number.get(&block) else { continue };
-        let successors: Vec<usize> = text.blocks[*at].1.last().map_or_default(|last| {
-            numbers(&last.text)
-                .into_iter()
-                .filter_map(|(_, _, number)| match number {
-                    Num::Block(next) => Some(next),
-                    Num::Local(_) => None,
-                })
-                .collect()
-        });
-        for next in successors.into_iter().rev() {
-            if !seen.contains(&next) {
-                stack.push(next);
-            }
-        }
-    }
-    let mut rank: BTreeMap<usize, usize> = (0..=text.args()).map(|local| (local, local)).collect();
-    for block in &order {
-        let Some(at) = by_number.get(block) else { continue };
-        for element in &text.blocks[*at].1 {
-            // A call visits its operands before its destination.
-            let (head, tail) = match element.text.split_once(" = const ") {
-                Some((head, tail)) if element.text.contains("-> [return: ") => (tail, head),
-                _ => (element.text.as_str(), ""),
-            };
-            for part in [head, tail] {
-                for (_, _, number) in numbers(part) {
-                    if let Num::Local(local) = number {
-                        let next = rank.len();
-                        rank.entry(local).or_insert(next);
-                    }
-                }
-            }
-        }
-    }
-    // The integers, `bool`, and `char`: a primitive type that is not `str` and not a float.
-    let exact = |ty: &str| PRIMITIVES.contains(&ty) && ty != "str" && !ty.starts_with('f');
-    let types: BTreeMap<usize, String> = text
-        .locals
-        .clone()
-        .into_iter()
-        .chain(text.arg_types.iter().enumerate().map(|(index, ty)| (index + 1, ty.clone())))
-        .collect();
-    let operand_type = |operand: &str| -> Option<String> {
-        if let Some(local) = plain_local(operand) {
-            return types.get(&local).cloned();
-        }
-        if let Some(rest) = operand.strip_prefix("const ") {
-            return rest.split_once(" = ").map(|(ty, _)| ty.to_string());
-        }
-        place_local(operand)?;
-        operand.strip_suffix(')')?.rsplit_once(": ").map(|(_, ty)| ty.to_string())
-    };
-    let key = |operand: &str| -> (String, Vec<usize>) {
-        let mut shape = String::new();
-        let mut list = Vec::new();
-        let mut at = 0;
-        for (start, end, number) in numbers(operand) {
-            shape.push_str(&operand[at..start]);
-            match number {
-                Num::Local(local) => {
-                    shape.push_str("_#");
-                    list.push(rank.get(&local).copied().unwrap_or(usize::MAX));
-                }
-                Num::Block(_) => shape.push_str(&operand[start..end]),
-            }
-            at = end;
-        }
-        shape.push_str(&operand[at..]);
-        (shape, list)
-    };
-    for (_, list) in &mut text.blocks {
-        for element in list.iter_mut() {
-            let mut out = element.text.clone();
-            for op in elements::SYMMETRIC {
-                let mut from = 0;
-                while let Some(found) = out[from..].find(op) {
-                    let at = from + found;
-                    from = at + op.len();
-                    if at > 0 && out[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
-                        continue;
-                    }
-                    let open = at + op.len() - 1;
-                    let Some(close) = matching(&out, open) else { continue };
-                    let parts = split_list(&out[open + 1..close]);
-                    let [a, b] = parts.as_slice() else { continue };
-                    let both = operand_type(a).zip(operand_type(b)).is_some_and(|(x, y)| exact(&x) && exact(&y));
-                    if both && key(a) > key(b) {
-                        out = format!("{}{b}, {a}{}", &out[..=open], &out[close..]);
-                    }
-                }
-            }
-            element.text = out;
         }
     }
 }
