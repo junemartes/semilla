@@ -1,9 +1,10 @@
-note: a generic group with a type hole and its bound
+note: a generic group with a type hole and its bound. Also the checks of the removed twin `map105/other_calls_not_decided`: two sides that call other functions: the judgment is "not decided", with the two calls
 rule+: R105.3-9
 option: --intent
 option: .semilla/intent/step.rs
 must_match: a1\): the form holds
 must_match: fits 1 site\(s\)
+must_match: judgment: not decided: the form cannot decide; the old code calls `clone`, and the new code calls `to_owned`
 === both Cargo.toml
 [package]
 name = "shop"

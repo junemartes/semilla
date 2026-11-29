@@ -1,9 +1,10 @@
-note: a region of a body becomes a new private function, and the body calls it: one entry "extract" with the call and the callee
+note: a region of a body becomes a new private function, and the body calls it: one entry "extract" with the call and the callee. Also the checks of the removed twin `map100/extract_leaves_check`: design 100 (R100.3-1, R100.9-1): the elements of `a * 3 + b` that the check of the extract explains leave the region, so the check of `s + 1` pairs with its own old check; the step line of the body names the extract entry and lists no change in a second form
 rule+: R94.1-1
 refactor: yes
 must_match: ◆ f\d+ extract \(Semilla; R94\.1-1
 rule-: R94.1-2
 must_not_match: R94\.1-2
+must_match: depot::total \(src/lib.rs:1\): graph changes: explained by f1
 === both Cargo.toml
 [package]
 name = "depot"
