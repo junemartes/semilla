@@ -13378,3 +13378,16 @@ The parent waits for the start signal with a limit of 60 seconds (`poll` on the 
 - The launcher is a second program to install beside `semilla`, as the driver is.
 - A wait for a build program, for `git`, or for the build lock of another Semilla process has no time limit.
 - A signal during the wait for the start starts the limit again.
+
+## 109. The case set: 18 cases that test removed behavior are gone
+
+An audit of the 980 cases of the case set found 18 cases whose notes and checks belong to behavior that later designs removed. The user approved their removal. The case set has 962 cases after it. Sections of this document that are older than this one still name these cases: those names are history.
+
+1. **Fifteen cases of the solver on a body with no claim** (`compiled/equiv_demorgan`, `equiv_inline_fn`, `equiv_extract_fn`, `equiv_option`, `equiv_loop`, `equiv_mut_ref`, `equiv_std_helpers`, `equiv_constant_fold`, and `compiled/loop_extract_var`, `loop_init_changed`, `loop_no_map`, `loop_entry_paths`, `loop_while_counter`, `loop_for_range`, `loop_swap`). Design 84 (R84.2-3) gives no result of the solver for a body with no claim, so these cases can no longer show "equivalent (proved by SMT)". The solver keeps its tests at the level of the engine (`tests/equiv.rs`, `tests/effects.rs`; design 84.8).
+2. **`compiled/expand_condition_hint`.** Its note asks for an effect hint (`narrow`, `widen`); design 84.8 removed these hints. The rest of the case has the shape of `compiled/expand_operator`.
+3. **`expand_default/macro_changed`.** It checks the line "expansions: not read" of the default mode (R65.8-1, R65.8-2); design 83 removed that mode and the line.
+4. **`names70/second_build_stable`.** It checks the second build of the records (R70.3-1); design 83 removed that build.
+
+**Kept on purpose.** The cases that design 84 names as soundness tests of the equal-MIR check (`compiled/equiv_demorgan_bug`, `equiv_const_item`, `equiv_extract_var`, `reach_inlined_local`, `const_value_reader`, `closures_kept`), the cases whose `different:` line runs the property "a real difference never gets the word equivalent" (`compiled/equiv_cancel`, `equiv_extract_fn_bug`, `equiv_extract_var_bug`), and `compiled/reach_fold`, `reach_limit`, `equiv_call_order`, `equiv_wrapping` stay.
+
+**Limits.** Seven pairs of cases with the same input and the same expected text stay; their removal needs a merge of their check lines first. A test of the solver at the level of a step needs a claim (`#[same(ITEM)]`) in the intent file of the case: no case of the set does this for the fifteen bodies of point 1.
