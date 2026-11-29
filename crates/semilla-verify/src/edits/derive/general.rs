@@ -6,6 +6,8 @@ use semilla_core::{Anchor, Category, Claim, Fact};
 use semilla_syntax::tree::one_line;
 use semilla_syntax::{Edit, EditKind};
 
+use crate::ExprOracle;
+
 use super::super::{
     category, condition, different_entities, fact_base, inserted, local_const_change, local_member_order, moved_text, operand_note, short,
     short_pair, stale_site, words,
@@ -20,7 +22,7 @@ struct Explained {
     description: String,
 }
 
-impl Derive<'_, '_> {
+impl<E: ExprOracle + ?Sized> Derive<'_, '_, E> {
     /// The fact of each free edit that no phase before took.
     pub(super) fn other_edits(&mut self) {
         let edits = self.edits;

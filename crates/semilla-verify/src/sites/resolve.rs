@@ -13,7 +13,7 @@ use super::{Bound, Class, NameKind, Rule, Scope, bound, is_method, name_of, of_k
 type Decision = (Option<String>, Vec<usize>, bool);
 
 /// The count of each key of the places of an item, for the words `wanted`.
-fn key_counts(item: &Item, wanted: &dyn Fn(&str) -> bool) -> BTreeMap<String, usize> {
+fn key_counts(item: &Item, wanted: &impl Fn(&str) -> bool) -> BTreeMap<String, usize> {
     let mut out = BTreeMap::new();
     for (text, _) in texts(item) {
         for place in places(text, wanted) {

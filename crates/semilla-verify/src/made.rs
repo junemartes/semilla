@@ -202,27 +202,27 @@ fn shown(item: &MadeItem) -> Option<Shown> {
         None => String::new(),
         Some(other) => format!("{} ", tidy(&TokenStream::from_node(other.syntax()))),
     };
-    let name = |node: &dyn HasName| node.name().map_or_default(|name| name.text().to_string());
+    let name = |name: Option<ast::Name>| name.map_or_default(|name| name.text().to_string());
     let attrs_of = |node: &SyntaxNode| semilla_syntax::load::attribute_texts(node);
     let mut implicit = None;
     let mut inner_attrs: Vec<(String, String)> = Vec::new();
     let label = match &parsed {
-        ast::Item::Fn(value) if item.test => name(value),
-        ast::Item::Fn(value) if !item.owner.is_empty() => format!("{}fn {}::{}", vis(value.visibility()), item.owner, name(value)),
-        ast::Item::Fn(value) => format!("{}fn {}", vis(value.visibility()), name(value)),
+        ast::Item::Fn(value) if item.test => name(value.name()),
+        ast::Item::Fn(value) if !item.owner.is_empty() => format!("{}fn {}::{}", vis(value.visibility()), item.owner, name(value.name())),
+        ast::Item::Fn(value) => format!("{}fn {}", vis(value.visibility()), name(value.name())),
         ast::Item::Impl(value) => impl_label(value, &mut implicit, &mut inner_attrs)?,
-        ast::Item::Struct(value) => format!("{}struct {}", vis(value.visibility()), name(value)),
-        ast::Item::Enum(value) => format!("{}enum {}", vis(value.visibility()), name(value)),
-        ast::Item::Union(value) => format!("{}union {}", vis(value.visibility()), name(value)),
-        ast::Item::Trait(value) => format!("{}trait {}", vis(value.visibility()), name(value)),
-        ast::Item::TypeAlias(value) => format!("{}type {}", vis(value.visibility()), name(value)),
+        ast::Item::Struct(value) => format!("{}struct {}", vis(value.visibility()), name(value.name())),
+        ast::Item::Enum(value) => format!("{}enum {}", vis(value.visibility()), name(value.name())),
+        ast::Item::Union(value) => format!("{}union {}", vis(value.visibility()), name(value.name())),
+        ast::Item::Trait(value) => format!("{}trait {}", vis(value.visibility()), name(value.name())),
+        ast::Item::TypeAlias(value) => format!("{}type {}", vis(value.visibility()), name(value.name())),
         ast::Item::Const(value) => format!(
             "{}const {}",
             vis(value.visibility()),
             value.name().map_or_else(|| "_".into(), |name| name.text().to_string())
         ),
-        ast::Item::Static(value) => format!("{}static {}", vis(value.visibility()), name(value)),
-        ast::Item::Module(value) => format!("{}mod {}", vis(value.visibility()), name(value)),
+        ast::Item::Static(value) => format!("{}static {}", vis(value.visibility()), name(value.name())),
+        ast::Item::Module(value) => format!("{}mod {}", vis(value.visibility()), name(value.name())),
         ast::Item::Use(value) => format!(
             "{}use {}",
             vis(value.visibility()),
@@ -236,7 +236,7 @@ fn shown(item: &MadeItem) -> Option<Shown> {
                 .and_then(|text| text.value().ok().map(std::borrow::Cow::into_owned));
             format!("extern {} block", abi.unwrap_or_else(|| "C".into()))
         }
-        ast::Item::MacroRules(value) => format!("macro_rules! {}", name(value)),
+        ast::Item::MacroRules(value) => format!("macro_rules! {}", name(value.name())),
         _ => return None,
     };
     let attrs = attrs_of(parsed.syntax());

@@ -223,7 +223,7 @@ struct Group {
 
 impl Pairs {
     /// The group of a comment.
-    fn group(&self, side: usize, key: &UnitKey, part_count: &dyn Fn(usize, &UnitKey) -> usize) -> Group {
+    fn group(&self, side: usize, key: &UnitKey, part_count: &impl Fn(usize, &UnitKey) -> usize) -> Group {
         let mut group = Group {
             units: [Vec::new(), Vec::new()],
             full: true,

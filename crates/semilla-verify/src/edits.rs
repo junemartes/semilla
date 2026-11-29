@@ -16,6 +16,7 @@ use semilla_core::{Anchor, Category, Compare, Fact};
 use semilla_syntax::tree::one_line;
 use semilla_syntax::{Edit, EditKind, Workspace};
 
+use crate::ExprOracle;
 use crate::checks::Context;
 
 mod derive;
@@ -298,7 +299,7 @@ fn category(op_category: Option<Category>) -> Category {
 }
 
 /// Derives the edit facts. Sets `fact_of` for each edit that a new fact owns.
-pub fn derive(context: &Context, owners: &[Option<usize>], fact_of: &mut [Option<usize>], facts: &mut Vec<Fact>) {
+pub fn derive(context: &Context<'_, impl ExprOracle + ?Sized>, owners: &[Option<usize>], fact_of: &mut [Option<usize>], facts: &mut Vec<Fact>) {
     derive::Derive::new(context, owners, fact_of, facts).run();
 }
 
@@ -311,7 +312,7 @@ fn in_module(item: &str) -> String {
 /// The kind words of the two entities with the path `item`, if the path names an entity of a
 /// different kind on each side (design 37.1): a trait and a struct, a method of a trait and a
 /// method of an inherent impl. `None` for a `use` line, for a macro, and for one entity.
-fn different_entities(context: &Context, item: &str) -> Option<(String, String)> {
+fn different_entities(context: &Context<'_, impl ExprOracle + ?Sized>, item: &str) -> Option<(String, String)> {
     use semilla_syntax::ItemKind;
     let (old, new) = (context.before.items.get(item)?, context.after.items.get(item)?);
     if [old.kind, new.kind]
@@ -411,7 +412,7 @@ fn local_member_order(edit: &Edit, function: &str) -> Option<(String, Option<Str
                 members.into_iter().map(|(_, text)| text).collect::<Vec<_>>().join(" , ")
             )
         };
-        let attrs = |item: &dyn HasAttrs| item.attrs_with_doc().map(|attr| compare(&attr)).collect::<Vec<_>>().join(" ");
+        let attrs = |list: ast::AstChildren<ast::AnyAttr>| list.map(|attr| compare(&attr)).collect::<Vec<_>>().join(" ");
         match semilla_syntax::rs::parse_item(text.as_deref()?)? {
             ast::Item::Enum(item) => {
                 let list = item.variant_list()?;
@@ -427,7 +428,7 @@ fn local_member_order(edit: &Edit, function: &str) -> Option<(String, Option<Str
                     item.name()?.text().to_string(),
                     true,
                     names,
-                    attrs(&item),
+                    attrs(item.attrs_with_doc()),
                     sorted(item.syntax(), list.syntax(), members),
                 ))
             }
@@ -447,7 +448,7 @@ fn local_member_order(edit: &Edit, function: &str) -> Option<(String, Option<Str
                     item.name()?.text().to_string(),
                     false,
                     names,
-                    attrs(&item),
+                    attrs(item.attrs_with_doc()),
                     sorted(item.syntax(), list.syntax(), members),
                 ))
             }

@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use semilla_core::{Anchor, Claim, ClaimStatus, Segment};
 use semilla_syntax::Node;
 
+use crate::ExprOracle;
 use crate::checks::{Context, Outcome};
 
 pub(crate) const META: &str = "__semilla_meta_";
@@ -105,7 +106,7 @@ fn to_anchor(item: &str, path: &[String]) -> Anchor {
     text.parse().unwrap_or_else(|_| Anchor::item(item))
 }
 
-pub fn check(context: &Context, claim: &Claim) -> Outcome {
+pub fn check(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let (Some(from), Some(to)) = (claim.arg_str("from"), claim.arg_str("to")) else {
         return outcome(
             ClaimStatus::Malformed {

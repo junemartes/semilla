@@ -649,7 +649,7 @@ struct Call<'a> {
 /// The calls of a unit for the pair (R72.1-1, part e): each outer call, and each call in an
 /// expansion whose tokens have a place in a file (an attribute macro can give an item with a
 /// derive to the compiler: the derive is then a call in the expansion). In source order.
-fn calls<'a>(list: &'a [Expansion], index: &semilla_syntax::ItemIndex, map: &dyn Fn(&str) -> String) -> Vec<Call<'a>> {
+fn calls<'a>(list: &'a [Expansion], index: &semilla_syntax::ItemIndex, map: &impl Fn(&str) -> String) -> Vec<Call<'a>> {
     let mut found: Vec<Call<'a>> = list
         .iter()
         .filter(|expansion| expansion.outer.is_none() || !expansion.file.is_empty())
@@ -695,7 +695,7 @@ fn calls<'a>(list: &'a [Expansion], index: &semilla_syntax::ItemIndex, map: &dyn
 fn pair_sites<'a>(
     units: [&'a [ExpansionUnit]; 2],
     trees: [&Workspace; 2],
-    map: &dyn Fn(&str) -> String,
+    map: &impl Fn(&str) -> String,
     keep_equal: bool,
 ) -> (Vec<Site<'a>>, Vec<Site<'a>>) {
     let [old_units, new_units] = units;
@@ -839,7 +839,7 @@ pub struct Link {
 
 /// The changed expansions of a step (R63.9-5), for the owner pass: only a pair of two calls
 /// with two different texts. An added or a removed call is an edit of the call or of its item.
-pub fn links(step: &Step, trees: [&Workspace; 2], bodies: &dyn crate::BodyOracle, renames: &BTreeMap<String, String>) -> Vec<Link> {
+pub fn links(step: &Step, trees: [&Workspace; 2], bodies: &(impl crate::BodyOracle + ?Sized), renames: &BTreeMap<String, String>) -> Vec<Link> {
     let Some(units) = bodies.expansions(step) else { return Vec::new() };
     let [old_units, new_units] = &*units;
     let map = |path: &str| renames.get(path).cloned().unwrap_or_else(|| path.to_string());
@@ -877,7 +877,7 @@ pub fn links(step: &Step, trees: [&Workspace; 2], bodies: &dyn crate::BodyOracle
 }
 
 /// Adds the facts of the expanded code to a step (R63.2-1 to R63.3-5).
-pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, exprs: &dyn ExprOracle, outcome: &mut StepOutcome) {
+pub(crate) fn apply(input: &StepInput, bodies: &(impl crate::BodyOracle + ?Sized), exprs: &dyn ExprOracle, outcome: &mut StepOutcome) {
     let Some(units) = bodies.expansions(input.step) else {
         return;
     };

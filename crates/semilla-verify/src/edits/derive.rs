@@ -11,6 +11,7 @@ use semilla_syntax::tree::one_line;
 use semilla_syntax::{Edit, EditKind, Refactor};
 
 use super::{fact_base, in_module, names_text, push, short, sides_text, use_prefix};
+use crate::ExprOracle;
 use crate::checks::Context;
 
 mod general;
@@ -19,8 +20,8 @@ mod general;
 type VariableKey = (String, bool, String);
 
 /// The state of one derive: the inputs, and the facts with the owner of each edit.
-pub(super) struct Derive<'c, 'a> {
-    context: &'c Context<'a>,
+pub(super) struct Derive<'c, 'a, E: ExprOracle + ?Sized> {
+    context: &'c Context<'a, E>,
     edits: &'a [Edit],
     owners: &'c [Option<usize>],
     fact_of: &'c mut [Option<usize>],
@@ -39,8 +40,8 @@ fn line_text(edit: &Edit) -> String {
         .to_string()
 }
 
-impl<'c, 'a> Derive<'c, 'a> {
-    pub(super) fn new(context: &'c Context<'a>, owners: &'c [Option<usize>], fact_of: &'c mut [Option<usize>], facts: &'c mut Vec<Fact>) -> Self {
+impl<'c, 'a, E: ExprOracle + ?Sized> Derive<'c, 'a, E> {
+    pub(super) fn new(context: &'c Context<'a, E>, owners: &'c [Option<usize>], fact_of: &'c mut [Option<usize>], facts: &'c mut Vec<Fact>) -> Self {
         Self {
             context,
             edits: context.edits,
