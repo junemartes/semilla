@@ -78,12 +78,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::show` (src/lib.rs:20): the full compare: `#[same(depot::show)] fn show_same() {}`; a difference: `#[change(depot::show)] fn show_change(c_before: &before::depot::Cart, c_after: &after::depot::Cart) -> bool { … }` or `#[different(depot::show)] fn show_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 3 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 12 in entries (12 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 12 in entries (12 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::show`:
-  ◆ f2 replace (Semilla; R90.2-2, 7 changed MIR elements; 2 nodes; one change (R92.6-1)): changed expression `c.total` → `c.total + 1` at `depot::show/tail/args[1]`; changed expression `c.items.len()` → `c.items.len() * 2` at `depot::show/tail/args[2]` [semantics · code different]
+  ◆ f2 replace (Semilla; R90.2-2, 7 changed MIR elements; the compiled code of this entry and of f3 shares a changed MIR element (R106.12-1)): changed expression `c.total` → `c.total + 1` at `depot::show/tail/args[1]` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 4 point(s) come in (graph: +2 overflow checks (implicit), +2 panics (implicit), +6 arrows (implicit), −2 arrows (implicit)); to confirm it: `s.changed(after::depot::show, "");`
-      affected bodies: depot::show
+      affected bodies: depot::show (with 1 other edit of this body)
       graph: +2 overflow checks (implicit), +2 panics (implicit), +6 arrows (implicit), −2 arrows (implicit)
       control flow: + check `overflow: c.total + 1` (src/lib.rs:22): ok → call `Vec::<u32>::len`, fail → panic `overflow`
       control flow: + panic `overflow` (src/lib.rs:22)
@@ -92,6 +92,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes alone; the body: MIR changes
       expansion: `format!("{} {}", c.total + 1, c.items.len() * 2)` at `depot::show/tail` (src/lib.rs:22): expansion changed: changed expression `c.total` → `c.total + 1` at `expansion/args[0]/body/tail/args[0]/args[1]` [semantics]; changed expression `c.items.len()` → `c.items.len() * 2` at `expansion/args[0]/body/tail/args[0]/args[2]` [semantics] (also the change of f3)
       comment above line 22, changed in this step: see f1
+  ◆ f3 replace (Semilla; R90.2-2, 7 changed MIR elements; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed expression `c.items.len()` → `c.items.len() * 2` at `depot::show/tail/args[2]` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::depot::show, "");`
+      affected bodies: depot::show (with 1 other edit of this body)
+      graph: no graph change of its own
+      equivalence: MIR changes alone; the body: MIR changes
   syntax only:
   item `depot::show`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed comment `// the text of the cart` → `// the full text of the cart` [docs · no code]
@@ -105,7 +110,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
-◆ f2 replace (Semilla; R90.2-2, 7 changed MIR elements; 2 nodes; one change (R92.6-1)): changed expression `c.total` → `c.total + 1` at `depot::show/tail/args[1]`; changed expression `c.items.len()` → `c.items.len() * 2` at `depot::show/tail/args[2]` [semantics · code different]
+◆ f2 replace (Semilla; R90.2-2, 7 changed MIR elements; the compiled code of this entry and of f3 shares a changed MIR element (R106.12-1)): changed expression `c.total` → `c.total + 1` at `depot::show/tail/args[1]` [semantics · code different]
+    lines: src/lib.rs:22, src/lib.rs:-22
+◆ f3 replace (Semilla; R90.2-2, 7 changed MIR elements; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed expression `c.items.len()` → `c.items.len() * 2` at `depot::show/tail/args[2]` [semantics · code different]
     lines: src/lib.rs:22, src/lib.rs:-22
 ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed comment `// the text of the cart` → `// the full text of the cart` [docs · no code]
     lines: src/lib.rs:21, src/lib.rs:-21

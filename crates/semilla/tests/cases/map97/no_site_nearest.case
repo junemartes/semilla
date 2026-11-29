@@ -68,17 +68,17 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `shop::Cart::total` (src/lib.rs:7): the full compare: `#[same(shop::Cart::total)] fn total_same() {}`; a difference: `#[change(shop::Cart::total)] fn total_change(this_before: &before::shop::Cart, this_after: &after::shop::Cart) -> bool { … }` or `#[different(shop::Cart::total)] fn total_different() -> bool { … }`
       MIR changes with no claim: `shop::Cart::twice` (src/lib.rs:11): the full compare: `#[same(shop::Cart::twice)] fn twice_same() {}`; a difference: `#[change(shop::Cart::twice)] fn twice_change(this_before: &before::shop::Cart, this_after: &after::shop::Cart) -> bool { … }` or `#[different(shop::Cart::twice)] fn twice_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 3 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 10 in entries (2 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 10 in entries (2 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[rewrite(shop::Cart::total)] fn count at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
   cause: no site: no changed body of the scope has the old closure body with a binding whose new code is the new closure body (R97.5-1); the nearest candidates: `shop::Cart::total` (src/lib.rs:8): the old closure fits; at the aligned place of the new body 1 of 4 element(s) of the new closure fit; the element that differs: the body has `_3 = CheckedAdd(_2, const usize = 2)`, the closure has `_4 = CheckedAdd(_3, const usize = 1)` (R97.2-3)
   no proposal: 0 of 4 changed line(s) after the file
   real edits:
   item `shop::Cart::total`:
-  ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements; 3 nodes; one change (R92.6-1)): 2 site(s): changed expression `self.items.len()` → `self.count`; changed literal `1` → `2` at `shop::Cart::total/tail/rhs` [semantics · code different]
+  ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements; 2 nodes; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): 2 site(s): changed expression `self.items.len()` → `self.count` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away (graph: −2 calls, 2 changed checks (implicit), +2 arrows, −4 arrows); to confirm it: `#[change(shop::Cart::total, reason = "")] fn total_sentence() {}`
       in: shop::Cart::total, shop::Cart::twice
-      affected bodies: shop::Cart::total, shop::Cart::twice
+      affected bodies: shop::Cart::total, shop::Cart::twice (with 1 other edit of this body)
       graph: −2 calls, 2 changed checks (implicit), +2 arrows, −4 arrows
       control flow: − call `Vec::<u32>::len` (src/lib.rs:-8): return → check `overflow: self.items.len() + 1`
       control flow: ~ check `overflow: self.items.len() + 1` → `overflow: self.count + 2` (src/lib.rs:-8, src/lib.rs:8)
@@ -86,6 +86,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 5 more (semilla expand --step 0)
       equivalence: `shop::Cart::total`: MIR changes alone; the body: MIR changes
       equivalence: `shop::Cart::twice`: MIR changes
+  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f1 shares a changed MIR element (R106.12-1)): changed literal `1` → `2` at `shop::Cart::total/tail/rhs` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `#[change(shop::Cart::total, reason = "")] fn total_sentence() {}`
+      affected bodies: shop::Cart::total (with 1 other edit of this body)
+      graph: no graph change of its own
       equivalence: MIR changes alone; the body: MIR changes
   cover: each of the 4 changed line(s) is in a fact
   control flow: 2 bodies

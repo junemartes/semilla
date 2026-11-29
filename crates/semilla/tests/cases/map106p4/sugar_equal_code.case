@@ -1,0 +1,82 @@
+note: R106.12-2, positive: sugar (a method call becomes a call by the path of the method), a new `let` for a value, and a block around a value; each entry is the syntax edit, and its compiled code is equal
+must_match: ◆ f\d+ same code \(Semilla; R90\.2-1, equal MIR\): changed call: `items\.len\(\)` → `Vec::len\(items\)`
+must_match: ◆ f\d+ same code \(Semilla; R90\.2-1, equal MIR\): added `block_expr` `\{ items\.first\(\) \}`
+must_match: ◆ f\d+ extract \(Semilla; R94\.3-1, equal MIR after the normal form[^\n]*\): extracted variable `twice`
+must_match: changed nodes: 5 in 4 entries, 0 real edits, 0 not mapped
+must_not_match: split by kind \(R92\.7-1\)
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub fn size(items: &Vec<u32>) -> usize {
+    items.len()
+}
+
+pub fn total(a: u32, b: u32) -> u32 {
+    a.wrapping_mul(2).wrapping_add(b)
+}
+
+pub fn first(items: &[u32]) -> Option<&u32> {
+    items.first()
+}
+=== new src/lib.rs
+pub fn size(items: &Vec<u32>) -> usize {
+    Vec::len(items)
+}
+
+pub fn total(a: u32, b: u32) -> u32 {
+    let twice = a.wrapping_mul(2);
+    twice.wrapping_add(b)
+}
+
+pub fn first(items: &[u32]) -> Option<&u32> {
+    {
+        items.first()
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 3 equal MIR, 0 explained by claims, 0 MIR changes with no claim
+    equal MIR: `depot::first` (src/lib.rs:10)
+    equal MIR: `depot::size` (src/lib.rs:1)
+    equal MIR: `depot::total` (src/lib.rs:5)
+  changed lines: 9; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 9; guaranteed by Semilla: 6 (2 entries); proposed by Semilla: 3 (1 statement); no proposal: 0 (0 hunks); changed nodes: 5 in 4 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  transformations:
+  item `depot::first`:
+  ◆ f1 same code (Semilla; R90.2-1, equal MIR): moved statement `items.first()` from `depot::first/tail` to `depot::first/S0/body/tail` [semantics · code equal]
+      guaranteed by Semilla: same code
+      equivalence: no result alone (the body has 2 edits); the body: equivalent (proved by equal MIR)
+  ◆ f3 same code (Semilla; R90.2-1, equal MIR): added `block_expr` `{ items.first() }` (each inner statement is a moved statement of the body) at `depot::first/S0` [semantics · code equal]
+      guaranteed by Semilla: same code
+      equivalence: no result alone (the body has 2 edits); the body: equivalent (proved by equal MIR)
+  item `depot::size`:
+  ◆ f4 same code (Semilla; R90.2-1, equal MIR): changed call: `items.len()` → `Vec::len(items)` at `depot::size/tail` [semantics · code equal]
+      guaranteed by Semilla: same code
+      equivalence: equivalent (proved by equal MIR)
+  item `depot::total`:
+  ◆ f2 extract (Semilla; R94.3-1, equal MIR after the normal form (the copy and move chains of a local); 2 nodes): extracted variable `twice` = `a.wrapping_mul(2)` (1 use) at `depot::total/S0` [move · code equal]
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed("depot::total", "");`
+      equivalence: equivalent (proved by equal MIR)
+  cover: each of the 9 changed line(s) is in a fact
+  control flow: 3 bodies
+    depot::first (src/lib.rs:10): same graph (the edit keeps the control flow); equivalent (proved by equal MIR)
+    depot::size (src/lib.rs:1): same graph (the edit keeps the control flow); equivalent (proved by equal MIR)
+    depot::total (src/lib.rs:5): same graph (the edit keeps the control flow); equivalent (proved by equal MIR)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no proposal; 3 proposed by Semilla (1 statement)
+=== positions
+◆ f1 same code (Semilla; R90.2-1, equal MIR): moved statement `items.first()` from `depot::first/tail` to `depot::first/S0/body/tail` [semantics · code equal]
+    lines: src/lib.rs:11-13, src/lib.rs:-10
+◆ f3 same code (Semilla; R90.2-1, equal MIR): added `block_expr` `{ items.first() }` (each inner statement is a moved statement of the body) at `depot::first/S0` [semantics · code equal]
+    lines: src/lib.rs:11-13
+◆ f4 same code (Semilla; R90.2-1, equal MIR): changed call: `items.len()` → `Vec::len(items)` at `depot::size/tail` [semantics · code equal]
+    lines: src/lib.rs:2, src/lib.rs:-2
+◆ f2 extract (Semilla; R94.3-1, equal MIR after the normal form (the copy and move chains of a local); 2 nodes): extracted variable `twice` = `a.wrapping_mul(2)` (1 use) at `depot::total/S0` [move · code equal]
+    lines: src/lib.rs:6-7, src/lib.rs:-6

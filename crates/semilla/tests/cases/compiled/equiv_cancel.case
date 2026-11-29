@@ -23,12 +23,17 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `shop::mask` (src/lib.rs:1): the full compare: `#[same(shop::mask)] fn mask_same() {}`; a difference: `#[change(shop::mask)] fn mask_change(x: u32) -> bool { … }` or `#[different(shop::mask)] fn mask_different() -> bool { … }`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::mask`:
-  ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements; 2 nodes; one change (R92.6-1)): changed literal `5` → `6` at `shop::mask/tail/lhs/rhs`; changed literal `3` → `0` at `shop::mask/tail/rhs` [semantics · code different]
+  ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed literal `5` → `6` at `shop::mask/tail/lhs/rhs` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::mask, "");`
-      affected bodies: shop::mask
+      affected bodies: shop::mask (with 1 other edit of this body)
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes alone; the body: MIR changes
+  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f1 shares a changed MIR element (R106.12-1)): changed literal `3` → `0` at `shop::mask/tail/rhs` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::mask, "");`
+      affected bodies: shop::mask (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes alone; the body: MIR changes
   cover: each of the 2 changed line(s) is in a fact
@@ -38,5 +43,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
-◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements; 2 nodes; one change (R92.6-1)): changed literal `5` → `6` at `shop::mask/tail/lhs/rhs`; changed literal `3` → `0` at `shop::mask/tail/rhs` [semantics · code different]
+◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed literal `5` → `6` at `shop::mask/tail/lhs/rhs` [semantics · code different]
+    lines: src/lib.rs:2, src/lib.rs:-2
+◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f1 shares a changed MIR element (R106.12-1)): changed literal `3` → `0` at `shop::mask/tail/rhs` [semantics · code different]
     lines: src/lib.rs:2, src/lib.rs:-2

@@ -60,16 +60,21 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       no edit of the step has the old form or the new form; the old tree has the form `wrap($a)` at 1 place(s)
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::both` (src/lib.rs:8): the full compare: `#[same(depot::both)] fn both_same() {}`; a difference: `#[change(depot::both)] fn both_change(c_before: &before::depot::Cart, c_after: &after::depot::Cart, d_before: &before::depot::Cart, d_after: &after::depot::Cart) -> bool { … }` or `#[different(depot::both)] fn both_different() -> bool { … }`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (2 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 3 in entries (2 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::both`:
-  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element; 2 nodes; one change (R92.6-1)): changed path `wrap` → `wrap2` at `depot::both/tail/lhs/callee`; changed literal `1` → `2` at `depot::both/tail/lhs/args[0]/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 2 changed checks (implicit), 1 changed call target (`wrap` → `wrap2`)); to confirm it: `s.changed(after::depot::both, "");`
-      affected bodies: depot::both
-      graph: same structure: 2 changed checks (implicit), 1 changed call target (`wrap` → `wrap2`)
-      control flow: ~ check `overflow: c.total + 1` → `overflow: c.total + 2` (src/lib.rs:-8, src/lib.rs:8)
+  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed path `wrap` → `wrap2` at `depot::both/tail/lhs/callee` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`wrap` → `wrap2`), 1 changed check (`overflow: wrap(c.total + 1) + d.total` → `overflow: wrap2(c.total + 2) + d.total`, implicit)); to confirm it: `s.changed(after::depot::both, "");`
+      affected bodies: depot::both (with 1 other edit of this body)
+      graph: same structure: 1 changed call target (`wrap` → `wrap2`), 1 changed check (`overflow: wrap(c.total + 1) + d.total` → `overflow: wrap2(c.total + 2) + d.total`, implicit)
       control flow: ~ call `wrap` → `wrap2` (src/lib.rs:-8, src/lib.rs:8)
       control flow: ~ check `overflow: wrap(c.total + 1) + d.total` → `overflow: wrap2(c.total + 2) + d.total` (src/lib.rs:-8, src/lib.rs:8)
+      equivalence: MIR changes alone; the body: MIR changes
+  ◆ f2 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f1 shares a changed MIR element (R106.12-1)): changed literal `1` → `2` at `depot::both/tail/lhs/args[0]/rhs` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: c.total + 1` → `overflow: c.total + 2`, implicit)); to confirm it: `s.changed(after::depot::both, "");`
+      affected bodies: depot::both (with 1 other edit of this body)
+      graph: same structure: 1 changed check (`overflow: c.total + 1` → `overflow: c.total + 2`, implicit)
+      control flow: ~ check `overflow: c.total + 1` → `overflow: c.total + 2` (src/lib.rs:-8, src/lib.rs:8)
       equivalence: MIR changes alone; the body: MIR changes
   cover: each of the 2 changed line(s) is in a fact
   control flow: 1 body
@@ -79,5 +84,7 @@ correct each false fact and run the step again. Or run the step with no false fa
 run again (without the false fact): semilla step 'the change'
 === positions
 the step is not accepted; the positions are from: semilla step 'the change'
-◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element; 2 nodes; one change (R92.6-1)): changed path `wrap` → `wrap2` at `depot::both/tail/lhs/callee`; changed literal `1` → `2` at `depot::both/tail/lhs/args[0]/rhs` [semantics · code different]
+◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed path `wrap` → `wrap2` at `depot::both/tail/lhs/callee` [semantics · code different]
+    lines: src/lib.rs:8, src/lib.rs:-8
+◆ f2 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f1 shares a changed MIR element (R106.12-1)): changed literal `1` → `2` at `depot::both/tail/lhs/args[0]/rhs` [semantics · code different]
     lines: src/lib.rs:8, src/lib.rs:-8

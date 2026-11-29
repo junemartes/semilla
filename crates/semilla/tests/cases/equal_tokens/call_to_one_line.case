@@ -24,7 +24,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::pad` (src/lib.rs:1): the full compare: `#[same(depot::pad)] fn pad_same() {}`; a difference: `#[change(depot::pad)] fn pad_change(mut f_before: Vec<u32>, mut f_after: Vec<u32>, a: u32, b: u32) -> bool { … }` or `#[different(depot::pad)] fn pad_different() -> bool { … }`
-  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (3 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 6 in entries (6 implicit), 0 in the section of R92.4-1
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (3 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 6 in entries (6 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::pad`:
   ◆ f1 add (Semilla; R90.2-3, 2 new MIR elements): added `let` `let c = a + b;` at `depot::pad/S0` [semantics · code different]
@@ -36,9 +36,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + arrow entry (src/lib.rs:1) → check `overflow: a + b` (src/lib.rs:2)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: no result alone (the body has 4 edits; an edit of the fact adds or removes a node); the body: MIR changes
-  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element; 2 nodes; one change (R92.6-1)): changed literal `0` → `1` at `depot::pad/S0/args[0]/start`; changed literal `1` → `2` at `depot::pad/S0/args[0]/end` [semantics · code different]
+  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f3 shares a changed MIR element (R106.12-1)): changed literal `0` → `1` at `depot::pad/S0/args[0]/start` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::depot::pad, "");`
-      affected bodies: depot::pad (with 2 other edits of this body)
+      affected bodies: depot::pad (with 3 other edits of this body)
+      graph: no graph change of its own
+      equivalence: MIR changes alone; the body: MIR changes
+  ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed literal `1` → `2` at `depot::pad/S0/args[0]/end` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::depot::pad, "");`
+      affected bodies: depot::pad (with 3 other edits of this body)
       graph: no graph change of its own
       equivalence: MIR changes alone; the body: MIR changes
   ◆ f4 replace (Semilla; R90.2-2, 1 changed MIR element): changed path `a` → `c` at `depot::pad/S0/args[1]/elems[0]` [semantics · code different]
@@ -55,7 +60,9 @@ remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed b
 === positions
 ◆ f1 add (Semilla; R90.2-3, 2 new MIR elements): added `let` `let c = a + b;` at `depot::pad/S0` [semantics · code different]
     lines: src/lib.rs:2
-◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element; 2 nodes; one change (R92.6-1)): changed literal `0` → `1` at `depot::pad/S0/args[0]/start`; changed literal `1` → `2` at `depot::pad/S0/args[0]/end` [semantics · code different]
+◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f3 shares a changed MIR element (R106.12-1)): changed literal `0` → `1` at `depot::pad/S0/args[0]/start` [semantics · code different]
     lines: src/lib.rs:3, src/lib.rs:-2-3
+◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed literal `1` → `2` at `depot::pad/S0/args[0]/end` [semantics · code different]
+    lines: src/lib.rs:3, src/lib.rs:-3
 ◆ f4 replace (Semilla; R90.2-2, 1 changed MIR element): changed path `a` → `c` at `depot::pad/S0/args[1]/elems[0]` [semantics · code different]
     lines: src/lib.rs:3, src/lib.rs:-4-5

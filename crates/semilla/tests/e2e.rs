@@ -1034,18 +1034,17 @@ fn equal_code_under_a_chosen_pair_and_a_doc_test_are_proposals() {
     );
     write(repo, "crates/shop-core/src/tags.rs", tag);
     let out = run(repo, &["step", "move the tag"], 0);
-    // Positive: the equal methods of the moved impl blocks and the doc test are proposals.
+    // Positive: the equal methods of the moved impl blocks and the doc test are proposals. The
+    // methods are nodes of the entry of the added module (the fact of the syntax diff, R106.12-2):
+    // their equal compiled code is a label of the entry, not an entry of its own.
     let entry = |head: &str| {
         let at = out.find(head).unwrap_or_else(|| panic!("{head}\n{out}"));
         out[at..].lines().nth(1).unwrap_or_default().to_string()
     };
-    let methods =
-        entry("same code (Semilla; R90.2-1, equal MIR; 2 nodes; split by kind (R92.7-1)): added fn `shop_core::tags::<Tag as crate::Show>::show#0`");
+    let methods = entry("3 nodes; the nodes of other kinds: n7 n8 same code (R106.12-2)): added `shop_core::tags`");
     assert!(
-        methods.starts_with("      proposed by Semilla, not confirmed by the agent: same code under a pairing of items that Semilla chose")
-            && methods.contains(
-                "; pair chosen by Semilla: `shop_core::tags::<Tag as crate::Show>::show#0` and its partner in the other tree (by similarity)"
-            ),
+        methods.starts_with("      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop_core::tags`")
+            && !out.contains("split by kind (R92.7-1)"),
         "{out}"
     );
     let doc = entry("doc test of `shop_core::double` changed [docs · no compare]");

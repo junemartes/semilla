@@ -13943,7 +13943,6 @@ fn an_element_that_a_move_takes_by_its_region_never_makes_a_different_edit_code_
     );
 }
 
-// rule+ R92.6-1
 #[test]
 fn a_change_inside_a_moved_statement_owns_its_elements() {
     // Design 41.6 and 41.7, rule 1: the element of `a + 2` goes to the move and to the literal.
@@ -13951,17 +13950,28 @@ fn a_change_inside_a_moved_statement_owns_its_elements() {
     let after = refactor_body("    let q = b + 2;\n    let p = a + 2;\n    p + q\n");
     let body = changed_body("demo::f", vec![element_at(&before, "a + 1")], vec![element_at(&after, "a + 2")]);
     let report = run_elements(&before, &after, Vec::new(), &ElementBodies(vec![body]));
-    // [R92.6-1] The moved statement and the literal in it own one element: one change, one fact
-    // (design 92; the move has an edit, so it is no refactoring of design 41.7).
-    let one = report
-        .facts
-        .iter()
-        .find(|fact| fact.description.contains("changed literal `1` → `2`") && fact.description.starts_with("moved statement `let p = a + 1;`"))
-        .unwrap_or_else(|| panic!("{:#?}", report.facts));
+    // [R106.12-1] The moved statement and the literal in it own one element: two entries of the
+    // syntax diff, each with the label that names the other (design 106; the move has an edit,
+    // so it is no refactoring of design 41.7).
+    let find = |start: &str| {
+        report
+            .facts
+            .iter()
+            .find(|fact| fact.description.starts_with(start))
+            .unwrap_or_else(|| panic!("{:#?}", report.facts))
+    };
+    let (moved, literal) = (find("moved statement `let p = a + 1;`"), find("changed literal `1` → `2`"));
     assert!(
-        one.compare == Compare::CodeDifferent && one.category == Category::Semantics && one.check.contains("one change (R92.6-1)"),
-        "{one:#?}"
+        literal.compare == Compare::CodeDifferent && literal.category == Category::Semantics,
+        "{literal:#?}"
     );
+    for (fact, other) in [(moved, literal), (literal, moved)] {
+        let label = format!(
+            "the compiled code of this entry and of {} shares a changed MIR element (R106.12-1)",
+            other.id
+        );
+        assert!(fact.check.contains(&label) && !fact.check.contains("R92.6-1)"), "{fact:#?}");
+    }
 }
 
 #[test]

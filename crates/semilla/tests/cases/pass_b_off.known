@@ -7,7 +7,6 @@ agent1/ren_enum_and_variant  # count, owner, entries
 agent1/ren_ok  # count, owner, entries
 agent1/ren_plus_edit  # count, owner, entries
 agent1/ren_variant  # count, owner, entries
-agent1/rw_var_changed  # entries
 agent2/ren_both  # count, owner, entries
 agent2/ren_both_false  # count, owner, entries
 agent2/ren_both_false2  # count, owner, entries
@@ -22,18 +21,11 @@ agent3/x_field  # count, owner, entries
 agent3/x_move_false  # count, owner, entries
 agent3/x_two_new  # count, owner, entries
 compiled/closure_call  # entries
-compiled/equiv_cancel  # entries
 compiled/equiv_extract_fn  # entries
 compiled/equiv_extract_fn_bug  # entries
 compiled/equiv_quote  # owner, entries, remaining
 compiled/expand_attr_one_owner  # owner, entries, remaining
-compiled/expand_std_record  # entries
-compiled/loop_for_range  # entries
 compiled/reach_closure  # owner
-cover/file_to_mod_rs_edit  # entries
-cover/fn_moved_body_new  # entries
-equal_tokens/call_to_one_line  # entries
-map100/const_block_order  # entries
 map100/extract_leaves_check  # entries
 map101/arm_with_more_edit  # owner, entries, remaining
 map101/if_err_to_call  # owner, entries, remaining
@@ -101,7 +93,6 @@ map106p4/pass_a_entry_from_compiled_code  # entries
 map107/count_line  # owner
 map107/feature_forms  # owner, entries
 map107/statement_numbers  # owner
-map92/one_change_two_nodes  # entries
 map94/extract_closure  # entries
 map94/extract_fn  # entries
 map94/extract_method  # entries
@@ -122,24 +113,17 @@ map95/region_extract_reorder  # entries
 map95/result_in_place  # entries
 map95/trait_object_call  # owner, entries, remaining
 map95/written_parameter  # entries
-map97/no_site_nearest  # entries
 map97/repeated_edit  # entries
 map97/scope_keeps_other_nodes  # entries
 map97/scope_no_old_form  # entries
 map97/tie_two_bindings  # remaining
-map98/closure_shift  # entries
 map98/extract_branch  # entries
 map98/extract_branch_edit  # entries
 names70/pub_use_through_use_name  # entries
-r68/u10_move_with_change_and_row_in_place  # entries
 r68/u4_pub_use_same_type  # entries
 r68/u9_std_core_impl  # count, owner, entries
 r71/g7_added_deleted_statement_in_full  # entries
-r72/g2_arm_identity_over_similarity  # entries
-r72/g2_arm_moves_and_changes  # entries
 rules/each_option_in_one_command  # count, owner, entries
-rules/local_rename_fold  # entries
-rules/macro_argument_and_comment  # entries
 suggest75/confirmed  # owner
 suggest75/mut_write  # owner
 suggest75/own_debug  # owner
