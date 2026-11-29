@@ -19,6 +19,30 @@
 //!    statement, the block "what it proves" (see below). Correct a false statement, add a
 //!    statement for each hunk of the remaining diff that is part of your intent, and run again.
 //! 5. Stop when the remaining diff is empty.
+//! 6. Store the final file on the stored step: `semilla fact --step N --intent
+//!    .semilla/intent/step.rs` (no new build). It stores the file only when no statement is
+//!    false; with a false statement it stores nothing (exit code 1), and the stored step keeps its
+//!    earlier file. `semilla remaining --intent FILE` never stores the file.
+//!
+//! The exit codes: `semilla remaining --intent FILE` gives 0 when no statement of the file is
+//! false, and 1 when a statement is false (the last line lists the place of each false
+//! statement). `semilla step --intent FILE` makes a new step from the changes since the last
+//! stored step: with a false statement it gives 1 and stores no step (the stored steps stay as
+//! they were, and the working tree keeps its changes). With no change since the last stored step
+//! it is an error (exit code 2): use `semilla fact`. Do not run `semilla undo` and then `semilla
+//! step` to store a file: with a false statement no step is stored at the end (the undo removed
+//! the step, and the rejected step stores nothing).
+//!
+//! The build configurations: the file compiles against a checked configuration of the step,
+//! with its features. An item behind a feature (`#[cfg(feature = "extra")]`) has a path only when
+//! the step checks that feature: give `--features extra` to `semilla step` (the stored step keeps
+//! it, and `semilla remaining` uses it). A path to an item that no checked configuration compiles
+//! is an error of rustc with the note "no checked configuration of the step compiles this item
+//! (the feature `extra`); `--features extra` on `semilla step` checks it".
+//!
+//! A spotlight (a change that Semilla does not check, such as a build setting) needs a reason as
+//! an option of the command: `--reason 'KEY=TEXT'`, with the key that the output prints after
+//! "it needs a reason:". No statement of the file gives a reason.
 //!
 //! A body holds only these calls. An `if`, a loop, a `let`, a call of a helper, or a macro is an
 //! error (`S0140`): Semilla reads this file and does not run it.
@@ -73,10 +97,15 @@
 //! - Each path starts with its version: `after::` for an item of the new tree and `before::` for
 //!   an item of the old tree. A path with no version is the error `S0146`. An item that changes
 //!   in its place has the same path in the two trees: write `after::`.
+//! - The first part after `before::` or `after::` is the crate name (the name of the library
+//!   with `_` in place of `-`), not `crate`: `after::my_shop::total` for the package `my-shop`.
+//! - A type parameter of an item is a hole of the group, also when it has a default
+//!   (`struct Map<K, V, S = RandomState>` is `after::shop::Map::<K, V, S>` with
+//!   `fn g<K, V, S>(s: &mut Step)`).
 //! - Write the definition path of an item: the path of the module where the item is defined. A
 //!   path through a re-export names the same item: Semilla reads the definition that rustc
 //!   resolves, and the output names the item by its definition path.
-//! - A private item, an item behind a feature of the build, and a method of a trait impl
+//! - A private item, an item behind a feature that the step checks, and a method of a trait impl
 //!   (`<after::shop::Cart as core::fmt::Display>::fmt`) are paths as each other item.
 //! - An argument that is not an item (`s.became(1, 2, …)`) is the error `S0142`.
 //! - An error of rustc in the file (a missing bound, a wrong type) makes each statement that
@@ -90,7 +119,7 @@
 //! ```text
 //! what each statement proves:
 //!   s.rewritten at .semilla/intent/step.rs:10 (group `clamp_first`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:14, src/lib.rs:-14
-//!     check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::total` (src/lib.rs:14); at the first site the parameter `x` binds to `x`; case table: 1 changed
+//!     check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::total` (src/lib.rs:-14); at the first site the parameter `x` binds to `x`; case table: 1 changed
 //!     judgment: different: case 1 (each input): changed (the result: `double(x)` → `double(clamp(x))`)
 //!   s.became at .semilla/intent/step.rs:18 (group `names`, a2): false; only it explains 0 changed line(s)
 //!     cause: Semilla derives no rename `shop::sum` → `shop::summe` from the syntax tree
@@ -100,7 +129,9 @@
 //!
 //! - The first line: the statement (`s.METHOD` and its group, or the attribute as the file
 //!   writes it), its place, its number in the step (`a1` or `i1`), the result of its form check,
-//!   and the changed lines that only this statement explains.
+//!   and the changed lines that only this statement explains. The number is the order of the
+//!   statement in the files (`a1` is the first statement that is not the intent), the same in
+//!   each part of the output and in each run of the same file.
 //! - The result of the form check: `the form holds` (the sites fit, the pair holds, the thing is
 //!   present); `stated` (a sentence: Semilla has no form check for it); `false` (the form does
 //!   not hold: no site, not a pair, not present); `not checked` (the file has a compiler error
@@ -110,14 +141,20 @@
 //!   `equal code` (the compiled code was compared and is equal under the maps: each case is
 //!   "equal code" or "undefined on the two sides"); `different: …` (each case that differs for
 //!   sure: a case with no partner, "accepts more", "accepts less", another constant or place, an
-//!   exit of another kind); `not decided: …` (the cause, for example "the two sides call A and
-//!   B", or "a sentence has no form check"). A judgment never makes a statement false.
+//!   exit of another kind); `not decided: …` (the cause, for example "the old code calls `A`, and
+//!   the new code calls `B`, `C`", or "a sentence has no form check"). A judgment never makes a
+//!   statement false.
 //! - `check:` gives each site with its file and line, the binding of the holes at the first site,
 //!   the pair, and the case table in short form; `cause:` gives the cause of a false statement
 //!   and the nearest candidate. Read the sites: a site that you did not intend shows here.
 //! - "Only it explains" counts the changed lines that this statement explains and nothing else
 //!   explains (`src/lib.rs:14` is line 14 of the new tree, `src/lib.rs:-14` is line 14 of the old
-//!   tree). A statement that explains 0 lines is not an error: Semilla derives those lines alone.
+//!   tree; each place of the old tree has the `-` sign). A statement that explains 0 lines is not
+//!   an error: Semilla derives those lines alone. The count line counts each statement of the
+//!   file and says how many explain no line.
+//! - The hints of the remaining diff and of the step are calls of this form
+//!   (`s.changed(after::shop::total, "…");`, or a string for a thing that has no simple path):
+//!   copy one into a group and write the reason in place of `…`.
 //! - After a compiler error, the output prints each message of rustc (the code, the place in
 //!   your file, the text, the help) above the blocks.
 //! - The last lines: the remaining diff before and after the file, and the count line.
@@ -339,6 +376,15 @@ impl Step {
     /// **What the output shows.** The pair, its kind, the judgment, and the lines that only this
     /// statement explains (the old item, the new item, and each use).
     ///
+    /// **When it holds.** The two items have the same kind (a function and a function, a type and
+    /// a type), and one of these is true: the two declarations are similar (70 % of their tokens
+    /// or more, with the name of each as one token), or a reference follows the pair (a use of the
+    /// old name is now a use of the new name, or a `use` line or a path changes only its name).
+    /// Else the statement is `false` with the cause "no reference follows the move, and the
+    /// declarations are not similar. A stated move needs one of the two". A function that becomes
+    /// a method with a new body is often no pair: state its new body with [`Step::changed`] on
+    /// the old and the new item.
+    ///
     /// Use it only where Semilla does not find the pair alone: a tie (the remaining diff lists
     /// each candidate), or a pair with low confidence.
     ///
@@ -376,6 +422,14 @@ impl Step {
     ///
     /// **What the output shows.** The count of the moved element places, the result, the judgment,
     /// and the lines that only this statement explains.
+    ///
+    /// **When it holds.** Each path of the two tuples names a function body of its tree (`old`:
+    /// `before::`, `new`: `after::`), the shape is one of the shapes above, and the map check
+    /// finds moved code: at least one element of the old bodies is equal to an element of the new
+    /// bodies when each inner function goes in at its calls. A body that only calls through
+    /// another path (for example `x.inner().f()` that becomes `x.f()`) has no equal element: the
+    /// statement is `false` with the cause "the map check finds no moved code: no element of … is
+    /// equal under the maps". State such a change with [`Step::rewritten`] or [`Step::changed`].
     ///
     /// Semilla finds most extracts and inlines alone. Use this statement for a tie, or to give
     /// the reason.
@@ -432,6 +486,16 @@ impl Step {
     /// sure), or `not decided` (for example: the two sides call two other functions). A closure calls the items of its version: `before::` in `old`,
     /// `after::` in `new`. Two closures can have no parameter (a pair of code with no hole).
     ///
+    /// **What does not change the fit.** The names of the parameters and of the bindings in a
+    /// closure (Semilla compares the compiled code, where a name is only a place), and an outer
+    /// `unsafe` block around the code (the compiled code is the same).
+    ///
+    /// **The limit of a closure.** An operation whose two operands can change their order (`+`,
+    /// `*`, `&`, `|`, `^`, `==`, `!=`) gives two forms when one operand is a hole. A closure can
+    /// have at most 4 such operations with a hole; with more, the statement is `false` with the
+    /// cause "the closure has more than 4 symmetric operations". Split such code into two
+    /// statements, or put a constant in place of a hole.
+    ///
     /// **What the output shows.** Each site with its binding, the case table in short form, the
     /// result, the judgment, and the lines that only this statement explains.
     ///
@@ -459,16 +523,36 @@ impl Step {
     /// ```
     /// # extern crate semilla_intent_prelude as semilla_intent;
     /// # use semilla_intent::prelude::*;
-    /// /// Replace each `unreachable_unchecked` pattern by `unwrap_unchecked`.
-    /// fn ok_or_unreachable<T, E>(s: &mut Step) {
+    /// /// A missing value gives the default value of its type.
+    /// fn or_default<T: Default>(s: &mut Step) {
     ///     s.rewritten(
-    ///         |r: Result<T, E>| match r {
-    ///             Ok(v) => v,
-    ///             Err(_) => unsafe { core::hint::unreachable_unchecked() },
+    ///         |o: Option<T>| match o {
+    ///             Some(v) => v,
+    ///             None => T::default(),
     ///         },
-    ///         |r: Result<T, E>| unsafe { r.unwrap_unchecked() },
-    ///         "The `Err` arm cannot occur. `unwrap_unchecked` says the same.",
+    ///         |o: Option<T>| o.unwrap_or_default(),
+    ///         "`unwrap_or_default` says the same in one call.",
     ///     );
+    /// }
+    /// # fn main() {}
+    /// ```
+    ///
+    /// A path of an item behind a feature that the step checks (`semilla step … --features
+    /// fast`):
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// # mod before { pub mod shop { pub mod fast { pub fn sum(a: u32, b: u32) -> u32 { a.wrapping_add(b) } } } }
+    /// # mod after { pub mod shop { pub mod fast { pub fn sum(a: u32, b: u32) -> u32 { a.saturating_add(b) } } } }
+    /// /// The fast sum stops at the largest value.
+    /// fn fast_sum(s: &mut Step) {
+    ///     s.rewritten(
+    ///         |a: u32, b: u32| a.wrapping_add(b),
+    ///         |a: u32, b: u32| a.saturating_add(b),
+    ///         "A sum that overflows gives `u32::MAX`, not a small value.",
+    ///     );
+    ///     s.changed(after::shop::fast::sum, "The sum saturates.");
     /// }
     /// # fn main() {}
     /// ```
@@ -612,7 +696,7 @@ impl Step {
     /// /// The old API goes.
     /// fn cleanup(s: &mut Step) {
     ///     s.removed(before::shop::legacy, "No caller uses it.");
-    ///     s.removed("Cargo.toml: dependencies.atomic", "No code uses this dependency.");
+    ///     s.removed("Cargo.toml: dependencies.colors", "No code uses this dependency.");
     /// }
     /// # fn main() {}
     /// ```

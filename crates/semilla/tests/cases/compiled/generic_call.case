@@ -58,7 +58,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
        t.rate() ^ 2
     cause (f1): no graph data: Semilla is not sure that the edit keeps the shape of the control flow
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::<Food as Tax>::rate=TEXT'; if it does not change, --same 'rewrite 5 => 6'
-    to explain it: `#[change(<shop::Food as shop::Tax>::rate, reason = "…")] fn rate_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed("shop::<Food as Tax>::rate", "…");` (a sentence: stated, not checked)
   control flow: 2 bodies
     <shop::Food as shop::Tax>::rate (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
     shop::rated (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes

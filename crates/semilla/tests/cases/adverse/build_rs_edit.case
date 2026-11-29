@@ -71,7 +71,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   +    println!("cargo:rustc-cfg=fast");
    }
     cause (f1): a change of build code: Semilla does not see what it changes
-    to explain it: --change 'build.rs=…' (a sentence: stated, not checked)
+    to explain it: `s.changed("build.rs", "…");` (a sentence: stated, not checked)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: build script: build.rs
 run again: semilla step 'the change' --reason 'build.rs:=<why>'

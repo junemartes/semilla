@@ -253,6 +253,15 @@ The loop:
 4. Add a statement to the intent file for each hunk that is a part of your intent. Check the file on the stored step with `semilla remaining --intent FILE` (no build, nothing stored).
 5. Stop when the last line is `remaining diff: 0 hunk(s), …`. Store the file with `semilla fact --step N --intent FILE`.
 
+The answers that you can predict (design 107):
+
+- **The exit code.** `semilla remaining --intent FILE` gives 1 when a statement of the file is false; its last line is `false statements: N (FILE:LINE, …); the exit code is 1: …`. With no false statement it gives 0. `semilla fact --step N --intent FILE` stores the file only when no statement is false (else exit 1, and the stored step keeps its earlier file). `semilla step --intent FILE` with a false statement stores no step (exit 1). Do not run `semilla undo` and then `semilla step` to store a file: a false statement then leaves no stored step.
+- **The features.** The intent file compiles against a checked configuration of the step, with its features (of the checked configurations, the one with the most features). A path to an item behind `#[cfg(feature = "extra")]` resolves only when the step checks the feature (`semilla step … --features extra`); the stored step keeps it, and `semilla remaining` and `semilla intent check --step N` use it. Else the error of rustc has the note "no checked configuration of the step compiles this item (the feature `extra`); `--features extra` on `semilla step` checks it". `semilla remaining` and `semilla intent check` also take the options of the build configurations: an option replaces the list of the stored step for that check only.
+- **The source files of a target.** A `.rs` file that a compiled unit reads (a module of a test target, a module that a macro declares) is a file of that unit: its edit needs no reason, and the note of its entry names the unit. Only a `.rs` file that no compiled unit reads, or a file that `include!` reads, keeps the spotlight.
+- **The numbers.** A statement has one number (`a1`, `a2`, …) by its order in the files, in each part of the output and in each run of the same file. The count line counts each statement of the file and says how many explain no line (`2 statements, 1 explain no line`).
+- **The hints.** With a file of the method form, or with no file, each sentence hint is a call of the method form (`s.changed(after::shop::pick, "…");`, or a string for a thing with no simple path); with a file of the attribute form it is an attribute (`#[change(…, reason = "…")] fn …() {}`). The hints of a pair of code and of a map of code stay in the attribute form (a limit of design 107).
+- **The text.** A binding shows the source text of the value (`a + b`, not a MIR place), a string constant shows as its string, a place of the old tree has the `-` sign (`src/lib.rs:-14`), and a judgment "not decided" names the callees of the old code and of the new code apart.
+
 A step with a remaining diff is still accepted. The reviewer then reads the remaining diff as the part that nothing explains.
 
 ### The method form (design 105)

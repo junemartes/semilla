@@ -102,7 +102,11 @@ impl NormalOracle {
         step: &Step,
         sources: &[semilla_normal::intent::Source],
     ) -> Arc<std::result::Result<crate::intentcrate::Check, String>> {
-        let texts: String = sources.iter().map(|source| format!("{}\n{}\n", source.path, source.text)).collect();
+        // [R107.1-1] The key has the configuration of the intent crate.
+        let config = crate::intentcrate::intent_configuration(self, step).name();
+        let texts: String = std::iter::once(format!("{config}\n"))
+            .chain(sources.iter().map(|source| format!("{}\n{}\n", source.path, source.text)))
+            .collect();
         let key = (
             step.tree_before.clone(),
             step.tree_after.clone(),
@@ -116,8 +120,7 @@ impl NormalOracle {
                 return found.clone();
             }
             let found = Arc::new(
-                crate::intentcrate::check_shared(self, &step.tree_before, &step.tree_after, sources)
-                    .map_err(|error| format!("the intent crate does not compile: {error:#}")),
+                crate::intentcrate::check_shared(self, step, sources).map_err(|error| format!("the intent crate does not compile: {error:#}")),
             );
             self.added
                 .lock()

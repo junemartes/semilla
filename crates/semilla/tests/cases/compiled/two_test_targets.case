@@ -99,7 +99,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    one
   +two
     cause (f1): no graph data: Semilla is not sure that the edit keeps the shape of the control flow
-    to explain it: --change 'testdata/regression.txt=…' (a sentence: stated, not checked)
+    to explain it: `s.changed("testdata/regression.txt", "…");` (a sentence: stated, not checked)
   control flow: 4 bodies
     integration::suite (lexer-core/tests/lib.rs:1): same graph; no edit in the body; MIR changes
     integration::suite (tests/lib.rs:1): same graph; no edit in the body; MIR changes

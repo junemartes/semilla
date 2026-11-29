@@ -74,7 +74,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   +    pub a: u8,
    }
     cause (f1): a new shape of the control flow: a reorder whose order can matter (the MIR of 1 body(ies) reads the order of the fields: `shop::Item::rows`)
-    to explain it: --change 'shop::Item=…' (a sentence: stated, not checked)
+    to explain it: `s.changed("shop::Item", "…");` (a sentence: stated, not checked)
   control flow: 1 body
     shop::Item::rows (shop/src/lib.rs:1): same graph; no edit in the body; MIR changes
   expansions: 1 changed, 1 equal

@@ -79,7 +79,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    
    pub fn extra() -> u32 { 5 }
     cause (f1): no graph data: Semilla is not sure that the edit keeps the shape of the control flow
-    to explain it: --change 'depot (test "a")::common::setup=…' (a sentence: stated, not checked)
+    to explain it: `s.changed("depot (test \"a\")::common::setup", "…");` (a sentence: stated, not checked)
   control flow: 2 bodies
     a::common::setup (tests/common/mod.rs:1): same graph (the edit keeps the control flow); MIR changes
     b::common::setup (tests/common/mod.rs:1): same graph (the edit keeps the control flow); MIR changes

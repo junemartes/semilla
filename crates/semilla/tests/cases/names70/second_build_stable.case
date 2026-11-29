@@ -83,7 +83,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    
        pub(crate) fn make() -> Block {
     cause (f1): a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values
-    to explain it: --change 'shop::a::Block.y=…' (a sentence: stated, not checked)
+    to explain it: `s.changed("shop::a::Block.y", "…");` (a sentence: stated, not checked)
   control flow: 2 bodies
     shop::a::make (src/lib.rs:6): same graph; no edit in the body; MIR changes
     shop::make (src/lib.rs:18): same graph; no edit in the body; MIR changes

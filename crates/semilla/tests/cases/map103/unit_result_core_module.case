@@ -59,11 +59,11 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 same: rewrite `fn reserve_on_core` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::grow` (src/lib.rs:14))
+  ✓ a1 same: rewrite `fn reserve_on_core` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::grow` (src/lib.rs:-14))
       places: shop::grow/S0/recv, shop::map::core::Core::reserve_entries
       entries, in the list below: f1
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[rewrite()] fn reserve_on_core()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn reserve_on_core in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::grow` (src/lib.rs:14)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  · i1 `#[rewrite()] fn reserve_on_core()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn reserve_on_core in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::grow` (src/lib.rs:-14)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
       MIR changes with no claim: `shop::grow` (src/lib.rs:15): the full compare: `#[same(shop::grow)] fn grow_same() {}`; a difference: `#[change(shop::grow)] fn grow_change(mut m_before: before::shop::map::core::Core, mut m_after: after::shop::map::core::Core, n: usize) -> bool { … }` or `#[different(shop::grow)] fn grow_different() -> bool { … }`
@@ -73,8 +73,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 3; derived by Semilla: 0 (0 entries); stated: 3 (form: 3, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 13 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[rewrite] fn reserve_on_core at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 3 changed line(s): src/lib.rs:7, src/lib.rs:15, src/lib.rs:-14
-  check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::grow` (src/lib.rs:14); at the first site the parameter `m` binds to `m`, the parameter `n` binds to `n`; case table: 1 changed
-  judgment: not decided: the form cannot decide; the two sides call `RefMut::reserve_entries`, `borrow_mut` and `reserve_entries` (f1: case 1)
+  check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::grow` (src/lib.rs:-14); at the first site the parameter `m` binds to `m`, the parameter `n` binds to `n`; case table: 1 changed
+  judgment: not decided: the form cannot decide; the old code calls `RefMut::reserve_entries`, `borrow_mut`, and the new code calls `reserve_entries` (f1: case 1)
   remaining lines: 0 of 3 changed line(s) after the file
   real edits:
   item `shop::grow`:

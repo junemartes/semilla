@@ -59,7 +59,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    
    fn keep(x: usize) -> usize {
     cause (f1): a new shape of the control flow: a inline whose order can matter (the place where the value is evaluated moves: two parts that each can panic: `v.len() + a as usize` and `v.push(1)`)
-    to explain it: --change 'depot::total=…' (a sentence: stated, not checked)
+    to explain it: `s.changed("depot::total", "…");` (a sentence: stated, not checked)
   control flow: 1 body
     depot::total (src/lib.rs:1): graph changes: 2 moved calls, +3 arrows, −3 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

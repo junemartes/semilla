@@ -36,19 +36,22 @@ impl Check {
 /// [R78.3-6] The file that names the pair folder of two trees for a warm check: the key has the
 /// two trees and each build setting that is not in a tree (the outer cargo configuration, the
 /// toolchain, the driver, the sandbox).
-fn fast_file(cache_root: &std::path::Path, before: &str, after: &str) -> Option<std::path::PathBuf> {
+///
+/// [R107.1-1] The key also has the list of the configurations of the check: a check with
+/// another list uses another build.
+fn fast_file(cache_root: &std::path::Path, before: &str, after: &str, list: &str) -> Option<std::path::PathBuf> {
     let driver = semilla_normal::cargo::find_driver().ok()?;
     let settings = semilla_normal::cargo::settings_key(cache_root, Some(&driver));
-    let key = format!("{:016x}", fnv(format!("{before}\n{after}\n{settings}").as_bytes()));
+    let key = format!("{:016x}", fnv(format!("{before}\n{after}\n{settings}\n{list}").as_bytes()));
     Some(cache_root.join("intent").join(format!("fast-{key}")))
 }
 
 /// [R78.3-6] A warm check: the pair folder of an earlier check of the same two trees, with no
 /// build code test and no build. `None`: no such folder.
-pub(crate) fn check_fast(cache_root: &std::path::Path, root: &std::path::Path, before: &str, after: &str, files: &[Source]) -> Result<Option<Check>> {
+pub(crate) fn check_fast(cache_root: &std::path::Path, root: &std::path::Path, step: &semilla_core::Step, files: &[Source]) -> Result<Option<Check>> {
     let files = &full_texts(files);
     let started = Instant::now();
-    let Some(fast) = fast_file(cache_root, before, after) else {
+    let Some(fast) = fast_file(cache_root, &step.tree_before, &step.tree_after, &list_key(step)) else {
         return Ok(None);
     };
     let Ok(folder) = std::fs::read_to_string(&fast) else { return Ok(None) };
@@ -59,6 +62,7 @@ pub(crate) fn check_fast(cache_root: &std::path::Path, root: &std::path::Path, b
     let sources = compile_sources(files, &heads, &findings);
     let mut compiled = compile(&prepared, &sources, root)?;
     clean_panic(&mut compiled, &heads, &sources, &|sources| compile(&prepared, sources, root).ok());
+    gated_notes(&mut compiled);
     findings.extend(link_findings(&compiled, &heads));
     generated_places(&mut compiled, &mut findings, files);
     Ok(Some(Check {
@@ -184,10 +188,12 @@ fn heads_of(files: &[Source]) -> (Vec<(String, Vec<semilla_intent::heads::Head>)
 /// [R78.3-1] Checks the intent files against two trees: the builds of the trees (from the
 /// cache, or one N0 build each), the facades (one time for each pair), the compile of the
 /// intent crate by rustc, then the meaning of each attribute.
-pub(crate) fn check(oracle: &crate::oracle::NormalOracle, before: &str, after: &str, files: &[Source]) -> Result<Check> {
+pub(crate) fn check(oracle: &crate::oracle::NormalOracle, step: &semilla_core::Step, files: &[Source]) -> Result<Check> {
     let files = &full_texts(files);
     let (heads, findings) = heads_of(files);
-    let made = pair(oracle, before, after)?;
+    let started = Instant::now();
+    let config = intent_configuration(oracle, step);
+    let made = pair(oracle, step, &config, started)?;
     finish(oracle, &made, heads, findings, files)
 }
 
@@ -208,10 +214,9 @@ pub(crate) struct Pair {
 static PAIRS: semilla_core::tasks::Keyed<String, std::sync::Arc<Pair>> = semilla_core::tasks::Keyed::new();
 
 /// [R96.4-1] The key of the pair of two trees: the cache folder of the N0 build of each one.
-fn pair_key(oracle: &crate::oracle::NormalOracle, before: &str, after: &str) -> Result<String> {
-    let config = semilla_normal::Configuration::DEV;
+fn pair_key(oracle: &crate::oracle::NormalOracle, before: &str, after: &str, config: &semilla_normal::Configuration) -> Result<String> {
     let folder = |tree: &str| -> Result<String> {
-        let cache = oracle.cache_folder(tree, "n0", &config)?.1;
+        let cache = oracle.cache_folder(tree, "n0", config)?.1;
         let time = std::fs::metadata(cache.join(".complete"))
             .and_then(|meta| meta.modified())
             .map(|time| format!("{time:?}"))
@@ -224,16 +229,99 @@ fn pair_key(oracle: &crate::oracle::NormalOracle, before: &str, after: &str) -> 
 /// [R96.4-1] The pair of two trees, made one time in this process: a second reader waits for
 /// the first one. A failed pair keeps no result (the next reader tries again, as each check
 /// did before).
-pub(crate) fn shared_pair(oracle: &crate::oracle::NormalOracle, before: &str, after: &str) -> Result<std::sync::Arc<Pair>> {
-    let key = pair_key(oracle, before, after)?;
-    PAIRS.get_or_run(&key, || pair(oracle, before, after).map(std::sync::Arc::new))
+pub(crate) fn shared_pair(oracle: &crate::oracle::NormalOracle, step: &semilla_core::Step) -> Result<std::sync::Arc<Pair>> {
+    let started = Instant::now();
+    let config = intent_configuration(oracle, step);
+    let key = pair_key(oracle, &step.tree_before, &step.tree_after, &config)?;
+    PAIRS.get_or_run(&key, || pair(oracle, step, &config, started).map(std::sync::Arc::new))
+}
+
+/// [R107.1-1] The build configuration of the intent crate of a step: a checked configuration of
+/// the step, so that a path of the intent file resolves only to an item that a checked
+/// configuration compiles. Of the checked configurations, the one whose member units of the
+/// tree after the step have the most features (the data of cargo); on a tie, the first one of
+/// the list (`dev` before `release`). With no checked configuration (a build error), `dev`, as
+/// before: the build gives the error.
+pub(crate) fn intent_configuration(oracle: &crate::oracle::NormalOracle, step: &semilla_core::Step) -> semilla_normal::Configuration {
+    let Ok(checked) = oracle.checked(step) else {
+        return semilla_normal::Configuration::DEV;
+    };
+    let features = |config: &semilla_normal::Configuration| -> usize {
+        let Ok((_, cache, _, _)) = oracle.cache_folder(&step.tree_after, "n0", config) else {
+            return 0;
+        };
+        read_libraries(&cache)
+            .map(|found| found.members.iter().map(|member| member.features.len()).sum())
+            .unwrap_or(0)
+    };
+    choose_configuration(&checked, features)
+}
+
+/// [R107.1-1] The configuration with the most features; on a tie, the first one. An empty list
+/// gives `dev`.
+fn choose_configuration(
+    checked: &[semilla_normal::Configuration],
+    features: impl Fn(&semilla_normal::Configuration) -> usize,
+) -> semilla_normal::Configuration {
+    let mut best: Option<(&semilla_normal::Configuration, usize)> = None;
+    for config in checked {
+        let count = features(config);
+        if best.is_none_or(|(_, most)| count > most) {
+            best = Some((config, count));
+        }
+    }
+    best.map(|(config, _)| config.clone()).unwrap_or(semilla_normal::Configuration::DEV)
+}
+
+/// [R107.1-1] The text of the list of the configurations of a step for the key of a warm check.
+fn list_key(step: &semilla_core::Step) -> String {
+    serde_json::to_string(&step.configurations).unwrap_or_default()
+}
+
+/// [R107.1-2] A path to an item that the configuration of the intent crate does not compile:
+/// rustc says that the item is "gated behind the `F` feature". The message gets a note with
+/// the option that checks the feature, so the writer knows the next command.
+fn gated_notes(compiled: &mut Compiled) {
+    for diagnostic in compiled.diagnostics.iter_mut().filter(|d| d.level == "error") {
+        let features = gated_features(&diagnostic.rendered);
+        if features.is_empty() || diagnostic.rendered.contains(GATED_NOTE) {
+            continue;
+        }
+        let options: Vec<String> = features.iter().map(|name| format!("`--features {name}`")).collect();
+        diagnostic.rendered = format!(
+            "{}\n  = note: {GATED_NOTE} (the feature {}); {} on `semilla step` checks it, and the intent file then names the item",
+            diagnostic.rendered.trim_end(),
+            features.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", "),
+            options.join(" or ")
+        );
+    }
+}
+
+/// The start of the note of [`gated_notes`].
+const GATED_NOTE: &str = "no checked configuration of the step compiles this item";
+
+/// The features of the notes of rustc "the item is gated behind the `F` feature", in order.
+fn gated_features(rendered: &str) -> Vec<String> {
+    const START: &str = "gated behind the `";
+    let mut found = Vec::new();
+    let mut rest = rendered;
+    while let Some(at) = rest.find(START) {
+        rest = &rest[at + START.len()..];
+        let Some(end) = rest.find('`') else { break };
+        let name = rest[..end].to_string();
+        if rest[end..].starts_with("` feature") && !found.contains(&name) {
+            found.push(name);
+        }
+        rest = &rest[end..];
+    }
+    found
 }
 
 /// [R96.4-1] [`check`] with the pair of this process ([`shared_pair`]).
-pub(crate) fn check_shared(oracle: &crate::oracle::NormalOracle, before: &str, after: &str, files: &[Source]) -> Result<Check> {
+pub(crate) fn check_shared(oracle: &crate::oracle::NormalOracle, step: &semilla_core::Step, files: &[Source]) -> Result<Check> {
     let files = &full_texts(files);
     let (heads, findings) = heads_of(files);
-    let made = shared_pair(oracle, before, after)?;
+    let made = shared_pair(oracle, step)?;
     finish(oracle, &made, heads, findings, files)
 }
 
@@ -253,6 +341,7 @@ fn finish(
     clean_panic(&mut compiled, &heads, &sources, &|sources| {
         compile(prepared, sources, &oracle.repo.root).ok()
     });
+    gated_notes(&mut compiled);
     qualified_links(&mut compiled, &heads);
     let mut findings = findings;
     findings.extend(link_findings(&compiled, &heads));
@@ -333,9 +422,12 @@ pub(crate) fn same_trait(a: &str, b: &str) -> bool {
 }
 
 /// The work of [`Pair`].
-fn pair(oracle: &crate::oracle::NormalOracle, before: &str, after: &str) -> Result<Pair> {
-    let started = Instant::now();
-    let config = semilla_normal::Configuration::DEV;
+///
+/// `started`: the start of the choice of the configuration (its builds are a part of the time
+/// of the builds).
+fn pair(oracle: &crate::oracle::NormalOracle, step: &semilla_core::Step, config: &semilla_normal::Configuration, started: Instant) -> Result<Pair> {
+    let (before, after) = (step.tree_before.as_str(), step.tree_after.as_str());
+    let config = config.clone();
     let mut libraries = Vec::new();
     let builds_span = semilla_core::tasks::span("the builds of the pair of the intent check");
     let mut keys = String::new();
@@ -380,19 +472,32 @@ fn pair(oracle: &crate::oracle::NormalOracle, before: &str, after: &str) -> Resu
         let base = root.join("build");
         let driver = semilla_normal::cargo::find_driver()?;
         let settings = semilla_normal::cargo::settings_key(&base, Some(&driver));
-        let second_key = format!("{:016x}", fnv(format!("{before}\n{}\n{settings}", names.join(",")).as_bytes()));
+        // [R107.1-1] The key has the configuration: the build selects its features.
+        let second_key = format!(
+            "{:016x}",
+            fnv(format!(
+                "{before}\n{}\n{settings}{}",
+                names.join(","),
+                if config == semilla_normal::Configuration::DEV {
+                    String::new()
+                } else {
+                    format!("\n{}", config.name())
+                }
+            )
+            .as_bytes())
+        );
         // One build folder serves one build at a time: the lock of the builds of the step.
         std::fs::create_dir_all(&base)?;
         let lock = std::fs::File::create(base.join(format!("{name}.lock")))?;
         lock.lock()?;
         let folder = oracle.repo.cache_dir().join("intent").join(format!("before-{second_key}"));
         let found = if folder.join(".complete").exists() {
-            semilla_normal::intent::second_build(&oracle.repo.cache_dir(), &second_key, &base.join(&name), &names)
+            semilla_normal::intent::second_build(&oracle.repo.cache_dir(), &second_key, &base.join(&name), &names, &config)
         } else {
             oracle
                 .repo
                 .checkout_build(&base.join(&name), before)
-                .and_then(|()| semilla_normal::intent::second_build(&oracle.repo.cache_dir(), &second_key, &base.join(&name), &names))
+                .and_then(|()| semilla_normal::intent::second_build(&oracle.repo.cache_dir(), &second_key, &base.join(&name), &names, &config))
         };
         lock.unlock()?;
         let (libraries, built) = found?;
@@ -402,7 +507,7 @@ fn pair(oracle: &crate::oracle::NormalOracle, before: &str, after: &str) -> Resu
     let facades_span = semilla_core::tasks::span("the facades of the intent check");
     let prepared = prepare(&oracle.repo.cache_dir(), &key, &libraries[0], &libraries[1], renamed.as_ref())?;
     drop(facades_span);
-    if let Some(fast) = fast_file(&oracle.repo.cache_dir(), before, after) {
+    if let Some(fast) = fast_file(&oracle.repo.cache_dir(), before, after, &list_key(step)) {
         let _ = std::fs::write(fast, prepared.folder.display().to_string());
     }
     Ok(Pair {
@@ -719,5 +824,55 @@ mod tests105 {
             "{}",
             compiled.diagnostics[1].rendered
         );
+    }
+}
+
+#[cfg(test)]
+mod tests107 {
+    use super::*;
+    use semilla_normal::cargo::{Configuration, Features};
+
+    #[test]
+    fn the_intent_crate_takes_the_checked_configuration_with_the_most_features() {
+        let dev = Configuration::DEV;
+        let extra = Configuration::new(false, Features::Listed(vec!["extra".into()]));
+        let release = Configuration::new(true, Features::Listed(vec!["extra".into()]));
+        let count = |config: &Configuration| if config.features == Features::Default { 1 } else { 2 };
+        assert_eq!(choose_configuration(&[dev.clone(), extra.clone(), release], count), extra);
+        // Negative: a tie keeps the first one, and an empty list gives `dev`.
+        assert_eq!(
+            choose_configuration(&[dev.clone(), Configuration::new(true, Features::Default)], count),
+            dev
+        );
+        assert_eq!(choose_configuration(&[], count), dev);
+    }
+
+    #[test]
+    fn a_path_to_a_gated_item_gets_the_option_that_checks_its_feature() {
+        let rendered = "error[E0425]: cannot find value `extra` in crate `shop`\n  |\nnote: found an item that was configured out\n1 | #[cfg(feature = \"extra\")]\n  |       ----------------- the item is gated behind the `extra` feature";
+        assert_eq!(gated_features(rendered), ["extra"]);
+        let mut compiled = Compiled {
+            diagnostics: vec![semilla_normal::intent::Diagnostic {
+                level: "error".into(),
+                code: Some("E0425".into()),
+                message: "cannot find value".into(),
+                file: None,
+                line: 1,
+                column: 1,
+                rendered: rendered.into(),
+                fixes: Vec::new(),
+            }],
+            ..Default::default()
+        };
+        gated_notes(&mut compiled);
+        assert!(
+            compiled.diagnostics[0]
+                .rendered
+                .ends_with("`--features extra` on `semilla step` checks it, and the intent file then names the item"),
+            "{}",
+            compiled.diagnostics[0].rendered
+        );
+        // Negative: another error gets no note.
+        assert!(gated_features("error[E0425]: cannot find value `x` in this scope").is_empty());
     }
 }

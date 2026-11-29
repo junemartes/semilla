@@ -76,7 +76,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    
    pub fn bill(n: u32) -> u32 { charge(&Item::default(), n) }
     cause (f1): a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values
-    to explain it: `#[change(shop::Item, reason = "…")] fn item_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed("shop::Item", "…");` (a sentence: stated, not checked)
   control flow: 2 bodies
     shop::bill (src/lib.rs:15): graph changes: +1 call, −1 call, 1 changed call target, +2 arrows, −2 arrows; no edit in the body; MIR changes
     shop::charge (no place): instance charge::<shop::Fuel>: call `<T as shop::Tax>::rate` resolves to `<shop::Fuel as shop::Tax>::rate` (before: the instance charge::<shop::Food>)

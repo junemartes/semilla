@@ -47,7 +47,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     ✗ false: i1 `#[relation()] fn pos(old: &before::shop::Pos)`: the pair of types is false (fact a1 of the agent: false: the old value `&shop::Pos` is a reference: the conversion takes the old value (R103.1-1))
     changed bodies: no changed body
   phases: the statements explain 0 of 4 changed line(s); Semilla gives the other 4 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 4; derived by Semilla: 4 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 0 in 2 entries, 0 real edits, 0 not mapped
+  changed lines: 4; derived by Semilla: 4 (1 entry); stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); remaining: 0 (0 hunks); changed nodes: 0 in 2 entries, 0 real edits, 0 not mapped
   what each statement proves:
   #[relation] fn pos at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
   cause: the old value `&shop::Pos` is a reference: the conversion takes the old value (R103.1-1)

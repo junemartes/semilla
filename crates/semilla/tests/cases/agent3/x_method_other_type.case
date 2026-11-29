@@ -172,7 +172,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    pub mod stock {
     cause (f2): a new shape of the control flow: the added statement brings `−1 return`
     to explain it: --change 'depot::money::super::stock::Bin::cents=TEXT'
-    to explain it: --change 'depot::money::super::stock::Bin::cents=…' (a sentence: stated, not checked)
+    to explain it: `s.changed("depot::money::super::stock::Bin::cents", "…");` (a sentence: stated, not checked)
   control flow: 2 bodies
     depot::money::<impl depot::stock::Bin>::cents (src/lib.rs:14): graph added: 2 points, 1 arrow
     depot::money::Price::cents (src/lib.rs:13): graph removed: 2 points, 1 arrow

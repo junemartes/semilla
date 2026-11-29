@@ -1801,6 +1801,20 @@ pub(crate) fn verify_core<'a>(
         own = joint::OpaqueBases::new(input.before, input.after).with_store(bodies.phase_store(input.step));
         &own
     };
+    // [R107.2-1] The units of each side with the files that they read (the compiler).
+    let unit_files: [Vec<(String, BTreeSet<String>)>; 2] = {
+        let truths = bodies.truths(step).unwrap_or_default();
+        let units = |side: usize| -> Vec<(String, BTreeSet<String>)> {
+            truths
+                .get(side)
+                .into_iter()
+                .flatten()
+                .filter(|config| config.known)
+                .flat_map(|config| config.units.iter().map(|unit| (unit.target.clone(), unit.files.clone())))
+                .collect()
+        };
+        [units(0), units(1)]
+    };
     let read_files: Vec<BTreeSet<String>> = bodies
         .truths(step)
         .unwrap_or_default()
@@ -2068,6 +2082,8 @@ pub(crate) fn verify_core<'a>(
         derive_edits,
     );
     report.facts = derived.facts;
+    // [R107.2-1] A `.rs` file that a compiled unit reads is a file of that unit (the compiler).
+    files::compiled_files(&mut report.facts, input.before, input.after, &unit_files);
     let mut fact_of = derived.fact_of;
     if derive_edits {
         edits::derive(&context, &owners, &mut fact_of, &mut report.facts);
@@ -2315,6 +2331,7 @@ pub(crate) fn verify_core<'a>(
     };
     owners::assign(&owner_input, &mut report);
     owners::source_files(&owner_input, &mut report);
+    files::compiled_files(&mut report.facts, input.before, input.after, &unit_files);
     // A file that a crate reads at build time is a build input, also when its name is on the file
     // allow list (brief 5f, A6). With a changed body, the fact has its affected bodies. With no changed body, the effect is outside the bodies that Semilla
     // compares (docs, doc tests, attributes, code that no checked configuration compiles), so the

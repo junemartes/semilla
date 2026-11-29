@@ -82,7 +82,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   -pub fn first(v: &[u32]) -> u32 { v[0] }
     cause (f3): a new shape of the control flow: 3 point(s) come in (graph: +1 call (`slice::<impl [u32]>::len`), +1 overflow check (implicit), +1 panic (implicit), 1 changed check (`bounds: v[0]` → `bounds: v[v.len() - 1]`, implicit), +4 arrows (2 implicit), −1 arrow)
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::list::last=TEXT'; if it does not change, --same 'rewrite 0 => v.len() - 1'
-    to explain it: --change 'depot::list::last=…' (a sentence: stated, not checked)
+    to explain it: `s.changed("depot::list::last", "…");` (a sentence: stated, not checked)
   --- a/src/list/mod.rs
   +++ b/src/list/mod.rs
   @@ -0,3 +10,4 @@ `depot::list::last`
@@ -92,7 +92,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   +pub fn last(v: &[u32]) -> u32 { v[v.len() - 1] }
     cause (f3): a new shape of the control flow: 3 point(s) come in (graph: +1 call (`slice::<impl [u32]>::len`), +1 overflow check (implicit), +1 panic (implicit), 1 changed check (`bounds: v[0]` → `bounds: v[v.len() - 1]`, implicit), +4 arrows (2 implicit), −1 arrow)
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::list::last=TEXT'; if it does not change, --same 'rewrite 0 => v.len() - 1'
-    to explain it: --change 'depot::list::last=…' (a sentence: stated, not checked)
+    to explain it: `s.changed("depot::list::last", "…");` (a sentence: stated, not checked)
   control flow: 1 body
     depot::list::last (src/list/mod.rs:13): graph changes: +1 call, +1 check, +1 panic, 1 changed check, +4 arrows, −1 arrow; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

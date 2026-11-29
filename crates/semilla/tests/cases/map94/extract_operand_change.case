@@ -65,7 +65,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    }
     cause (f2): a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), 1 changed check (`overflow: a * 3` → `overflow: s + 1`, implicit), +2 arrows (implicit))
     to explain it: --change 'depot::total=TEXT' (one statement for 2 places: f1, f2)
-    to explain it: `#[change(depot::total, reason = "…")] fn total_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed(after::depot::total, "…");` (a sentence: stated, not checked)
   control flow: 2 bodies
     depot::part (src/lib.rs:6): graph added: +1 overflow check (implicit), +1 panic (implicit), +2 arrows (implicit); explained by f1 (7 graph changes)
     depot::total (src/lib.rs:1): graph changes: 1 changed check (`overflow: a * 3` → `overflow: s + 1`, implicit); explained by f1 (14 graph changes); MIR changes

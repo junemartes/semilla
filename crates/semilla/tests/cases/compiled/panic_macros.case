@@ -90,13 +90,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   +pub fn d(x: u32) -> u32 { if x > 9 { todo!() } x ^ 4 }
     cause (f1, f2, f3, f4): a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`, `+1 panic (`panic!("too big")``; a new shape of the control flow: the added statement brings `+1 branch (`assert_eq!(x`, `+1 panic (`assert_eq!(x`; a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`, `+1 panic (`unreachable!()``; a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`, `+1 panic (`todo!()``
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::a=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit
-    to explain it: `#[change(shop::a, reason = "…")] fn a_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed(after::shop::a, "…");` (a sentence: stated, not checked)
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::b=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit
-    to explain it: `#[change(shop::b, reason = "…")] fn b_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed(after::shop::b, "…");` (a sentence: stated, not checked)
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::c=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit
-    to explain it: `#[change(shop::c, reason = "…")] fn c_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed(after::shop::c, "…");` (a sentence: stated, not checked)
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::d=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit
-    to explain it: `#[change(shop::d, reason = "…")] fn d_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed(after::shop::d, "…");` (a sentence: stated, not checked)
   control flow: 4 bodies
     shop::a (src/lib.rs:1): graph changes: +1 branch, +1 panic, +3 arrows, −1 arrow; MIR changes
     shop::b (src/lib.rs:2): graph changes: +1 branch, +1 panic, +3 arrows, −1 arrow; MIR changes

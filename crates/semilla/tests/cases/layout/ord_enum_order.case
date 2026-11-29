@@ -78,7 +78,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    pub fn total(a: bool, b: &bool, v: &[u32]) -> u32 {
        let mut n = 0;
     cause (f1): a new shape of the control flow: a reorder whose order can matter (the MIR of 2 body(ies) reads the order of the variants: `<depot::Level as std::cmp::PartialEq>::eq`, `<depot::Level as std::cmp::PartialOrd>::partial_cmp`)
-    to explain it: `#[change(depot::Level, reason = "…")] fn level_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed("depot::Level", "…");` (a sentence: stated, not checked)
   control flow: 2 bodies
     <depot::Level as std::cmp::PartialEq>::eq (src/lib.rs:3): same graph; no edit in the body; MIR changes
     <depot::Level as std::cmp::PartialOrd>::partial_cmp (src/lib.rs:3): same graph; no edit in the body; MIR changes

@@ -81,7 +81,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
        for x in v { n += x; }
     cause (f1): a new shape of the control flow: 1 point(s) go away and 1 point(s) come in (graph: +1 branch (`a`), −1 call (`<bool as BitAnd<&bool>>::bitand`), 1 changed condition (`a & &*b` → `*b`), +3 arrows, −2 arrows)
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::total=TEXT'; if it does not change, --same 'rewrite $a & &$b => $a && $b'
-    to explain it: `#[change(depot::total, reason = "…")] fn total_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed(after::depot::total, "…");` (a sentence: stated, not checked)
   control flow: 1 body
     depot::total (src/lib.rs:6): graph changes: +1 branch, −1 call, 1 changed condition, +3 arrows, −2 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

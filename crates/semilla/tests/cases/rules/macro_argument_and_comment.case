@@ -112,7 +112,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
        // the same text
     cause (f2): a new shape of the control flow: 4 point(s) come in (graph: +2 overflow checks (implicit), +2 panics (implicit), +6 arrows (implicit), −2 arrows (implicit))
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::show=TEXT'; if it does not change, --same 'rewrite $a.total => $a.total + 1' --same 'rewrite $a.len() => $a.len() * 2' (one statement for 2 places: f2)
-    to explain it: `#[change(depot::show, reason = "…")] fn show_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed(after::depot::show, "…");` (a sentence: stated, not checked)
   control flow: 1 body
     depot::show (src/lib.rs:20): graph changes: +2 checks, +2 panics, +6 arrows, −2 arrows; MIR changes
   expansions: 1 changed, 3 equal

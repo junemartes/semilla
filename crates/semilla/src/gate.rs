@@ -126,7 +126,7 @@ impl NormalOracle {
             path: FILE.into(),
             text: file_text(&texts),
         }];
-        let check = match crate::intentcrate::check_shared(self, &step.tree_before, &step.tree_after, &sources) {
+        let check = match crate::intentcrate::check_shared(self, step, &sources) {
             Ok(check) => check,
             Err(error) => {
                 // [R87.1-1] The check stops before the templates (for example the facade of a tree

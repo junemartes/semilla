@@ -218,7 +218,10 @@ enum Command {
     /// [R102.7-4] The remaining diff of a stored step (design 102): the changed lines that
     /// nothing explains, by file and by item, each hunk with its cause and a statement that
     /// explains it. No build runs. With `--intent FILE`, the stored step is checked again with
-    /// the intent file (it replaces a stored file with the same path); nothing is stored.
+    /// the intent file (it replaces a stored file with the same path); nothing is stored. The
+    /// check uses the build configurations of the stored step; an option of the build
+    /// configurations (`--features a`) replaces them for this check only (then a build can run).
+    /// The exit code is 1 if a statement of the file is false.
     #[command(display_order = 3)]
     Remaining {
         /// The number of the stored step. The default is the last stored step.
@@ -484,7 +487,10 @@ enum IntentAction {
     /// the meaning of the attributes. The default files: each `.rs` file of
     /// `.semilla/intent/`. The default step: the working tree against `HEAD`. The command
     /// builds the two trees only if the cache has no build of them. It runs no claim check:
-    /// `semilla step --intent FILE` gives the results.
+    /// `semilla step --intent FILE` gives the results. The intent crate compiles against a
+    /// checked build configuration: of the stored step with `--step N`, else of the options of
+    /// the build configurations (`--features a`; the default is `dev`). An option of the list
+    /// replaces the list of a stored step for this check only.
     Check {
         /// The intent files.
         files: Vec<PathBuf>,
@@ -788,6 +794,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
     match (&cli.command, list) {
         (_, None) => {}
         (Command::Step { .. } | Command::OldStep { .. } | Command::Replay { .. } | Command::Tag { .. }, Some(list)) => app.new_list = list,
+        // [R107.1-3] `remaining` checks the stored step with the list of the option for this
+        // check only, as `status` does; with no option it uses the list of the stored step.
         (
             Command::Status { .. }
             | Command::Review { .. }
@@ -796,7 +804,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             | Command::Load { .. }
             | Command::Expand { .. }
             | Command::Intent { .. }
-            | Command::Check { .. },
+            | Command::Check { .. }
+            | Command::Remaining { .. },
             Some(list),
         ) => configs::set_override(Some(list)),
         (_, Some(_)) => anyhow::bail!("{}", configs::form_error("this command takes no option of the build configurations")),
@@ -938,7 +947,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
             json,
         } => {
             let intent_files = app.read_intent_files(&intent_files)?;
-            print!("{}", app.remaining(step, &intent_files, full, json)?);
+            let (text, wrong) = app.remaining(step, &intent_files, full, json)?;
+            print!("{text}");
+            // [R107.6-1] A false statement of the file gives the exit code 1.
+            if wrong {
+                return Ok(ExitCode::from(1));
+            }
         }
         Command::Undo => println!("{}", app.undo()?),
         Command::OldStep {

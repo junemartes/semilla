@@ -1323,7 +1323,17 @@ fn template_problems(work: &mut Work, folder: &Path, state: &str) -> Result<Vec<
         found.iter().map(|template| template.replace('…', "true")).collect::<Vec<_>>().join("\n")
     );
     std::fs::write(&file, &text).map_err(|error| error.to_string())?;
-    let check = work.semilla(folder, &["intent".to_string(), "check".to_string(), file.display().to_string()])?;
+    // [R107.1-1] The templates of step 0 compile against the configurations of step 0.
+    let check = work.semilla(
+        folder,
+        &[
+            "intent".to_string(),
+            "check".to_string(),
+            file.display().to_string(),
+            "--step".to_string(),
+            "0".to_string(),
+        ],
+    )?;
     if check.code != 0 {
         return Ok(vec![format!(
             "{state}: the {} template(s) of the step do not pass `semilla intent check`:\n{}\n{}",
@@ -1360,7 +1370,9 @@ fn closure_templates_of(text: &str) -> Vec<String> {
 
 /// Property 17 (R97.8-1, design 97): each template of the closure form that the step output
 /// prints passes `semilla intent check` as it is (no text changes), all in one intent file.
-fn closure_template_problems(work: &mut Work, folder: &Path, output: &str, state: &str) -> Result<Vec<String>, String> {
+///
+/// [R107.1-1] After a stored step, the check compiles against the configurations of step 0.
+fn closure_template_problems(work: &mut Work, folder: &Path, output: &str, state: &str, stored: bool) -> Result<Vec<String>, String> {
     let found = closure_templates_of(output);
     if found.is_empty() {
         return Ok(Vec::new());
@@ -1369,7 +1381,11 @@ fn closure_template_problems(work: &mut Work, folder: &Path, output: &str, state
     let file = folder.join("closures.rs");
     let text = format!("use semilla_intent::prelude::*;\n\n{}\n", found.join("\n"));
     std::fs::write(&file, &text).map_err(|error| error.to_string())?;
-    let check = work.semilla(folder, &["intent".to_string(), "check".to_string(), file.display().to_string()])?;
+    let mut args = vec!["intent".to_string(), "check".to_string(), file.display().to_string()];
+    if stored {
+        args.extend(["--step".to_string(), "0".to_string()]);
+    }
+    let check = work.semilla(folder, &args)?;
     if check.code != 0 {
         return Ok(vec![format!(
             "{state}: the {} template(s) of the closure form do not pass `semilla intent check` as they are:\n{}\n{}",
@@ -1385,6 +1401,65 @@ fn closure_template_problems(work: &mut Work, folder: &Path, output: &str, state
     }
     Ok(Vec::new())
 }
+
+/// [R107.4-1] Property 17 for the method form: each call of the method form that the output
+/// prints as a hint (`to explain it: `s.changed(…)``) passes `semilla intent check` as it is, all
+/// in one group of one intent file.
+fn method_hint_problems(work: &mut Work, folder: &Path, output: &str, state: &str, stored: bool) -> Result<Vec<String>, String> {
+    let mut found: Vec<String> = Vec::new();
+    for line in output.lines() {
+        let Some(rest) = line.trim_start().strip_prefix("to explain it: `s.") else {
+            continue;
+        };
+        let Some((call, _)) = rest.split_once("` (") else { continue };
+        let call = format!("s.{call}");
+        if !found.contains(&call) {
+            found.push(call);
+        }
+    }
+    if found.is_empty() {
+        return Ok(Vec::new());
+    }
+    let file = folder.join("method_hints.rs");
+    let text = format!(
+        "/// The hints of the step.\nfn hints(s: &mut Step) {{\n{}\n}}\n",
+        found.iter().map(|call| format!("    {call}")).collect::<Vec<_>>().join("\n")
+    );
+    std::fs::write(&file, &text).map_err(|error| error.to_string())?;
+    let mut args = vec!["intent".to_string(), "check".to_string(), file.display().to_string()];
+    if stored {
+        args.extend(["--step".to_string(), "0".to_string()]);
+    }
+    let check = work.semilla(folder, &args)?;
+    // An intent crate that Semilla cannot make for the trees (the facade of a tree does not
+    // compile: a defect of BASE with a proc-macro member) checks no hint: the count says so.
+    if check.code != 0 && check.all().contains("the compile of the facade") {
+        METHOD_HINTS_NO_FACADE.fetch_add(found.len(), Ordering::SeqCst);
+        return Ok(Vec::new());
+    }
+    METHOD_HINTS.fetch_add(found.len(), Ordering::SeqCst);
+    if check.code != 0 {
+        return Ok(vec![format!(
+            "{state}: the {} hint(s) of the method form do not pass `semilla intent check` as they are:\n{}\n{}",
+            found.len(),
+            text,
+            check
+                .all()
+                .lines()
+                .filter(|line| line.starts_with("error") || line.contains("-->"))
+                .take(12)
+                .collect::<Vec<_>>()
+                .join("\n")
+        )]);
+    }
+    Ok(Vec::new())
+}
+
+/// The count of the hints of the method form that property 17 checked.
+static METHOD_HINTS: AtomicUsize = AtomicUsize::new(0);
+
+/// The count of the hints of the method form whose trees have no intent crate (no facade).
+static METHOD_HINTS_NO_FACADE: AtomicUsize = AtomicUsize::new(0);
 
 /// The count of the templates of the closure form that property 17 checked.
 static CLOSURE_TEMPLATES: AtomicUsize = AtomicUsize::new(0);
@@ -2498,8 +2573,11 @@ fn check(case: &Case) -> Result<Outcome, String> {
             }
         }
         // Property 17 (R97.8-1): each template of the closure form passes the check as it is.
-        for problem in closure_template_problems(&mut work, &first, &output, state)? {
+        for problem in closure_template_problems(&mut work, &first, &output, state, step.code == 0)? {
             work.fail("closure_templates", problem);
+        }
+        for problem in method_hint_problems(&mut work, &first, &output, state, step.code == 0)? {
+            work.fail("templates", problem);
         }
         // Property 19 (R102.8-1, R102.7-1): each changed line is in exactly one group, and the
         // remaining diff has the remaining lines.
@@ -3220,6 +3298,11 @@ fn each_case_gives_its_expected_text_and_keeps_the_properties() {
     println!(
         "property 17 (the closure templates, R97.8-1): {} template(s) checked as they are",
         CLOSURE_TEMPLATES.load(Ordering::SeqCst)
+    );
+    println!(
+        "property 17 (the hints of the method form, R107.4-1): {} hint(s) checked as they are, {} with no intent crate of the trees (the facade does not compile)",
+        METHOD_HINTS.load(Ordering::SeqCst),
+        METHOD_HINTS_NO_FACADE.load(Ordering::SeqCst)
     );
     assert!(
         problems.is_empty(),

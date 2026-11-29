@@ -99,7 +99,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    pub fn fee(x: u32) -> u32 {
     cause (f2): a new shape of the control flow: 1 point(s) go away (graph: −1 call (`max::<u32>`), 1 changed check (`overflow: max(min(x, 100), 1) + x / 10` → `overflow: min(x, 100) + x / 10`, implicit), +1 arrow, −2 arrows)
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::price=TEXT'; if it does not change, --same 'rewrite max($a, 1) => min(x, 100)', and a `--same` fact (rename, move, or rewrite) that explains each other edit (one statement for 2 places: f2, f3)
-    to explain it: `#[change(shop::price, reason = "…")] fn price_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed(after::shop::price, "…");` (a sentence: stated, not checked)
   control flow: 3 bodies
     shop::fee (src/lib.rs:8): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `shop::fee::part`)
     shop::fee::part fn part(x: u32) -> u32 { x / 5 } (src/lib.rs:10): same graph (the edit keeps the control flow); MIR changes

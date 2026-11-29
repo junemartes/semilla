@@ -361,6 +361,28 @@ pub fn coverage_line(step: &StepReport, explained: &Explained) -> String {
             statements.push(id);
         }
     }
+    // [R107.3-2] With the statements of an intent file, the count is each statement of the file
+    // (not the intent) and each other source that explains a line; a statement that explains no
+    // line is in the count, and the line says how many explain no line.
+    let listed: Vec<&crate::report::MethodStatement> = step.method_calls.iter().filter(|statement| statement.result != "shown").collect();
+    let (count, silent) = if listed.is_empty() {
+        (statements.len(), 0)
+    } else {
+        let others = statements
+            .iter()
+            .filter(|id| !listed.iter().any(|statement| statement.id == **id))
+            .count();
+        let silent = listed
+            .iter()
+            .filter(|statement| statement.id.is_empty() || !statements.contains(&statement.id))
+            .count();
+        (listed.len() + others, silent)
+    };
+    let silent = if silent == 0 {
+        String::new()
+    } else {
+        format!(", {silent} explain no line")
+    };
     let follows = explained.follows();
     let follows = if follows == 0 {
         String::new()
@@ -368,10 +390,10 @@ pub fn coverage_line(step: &StepReport, explained: &Explained) -> String {
         format!(", {follows} follow other entries")
     };
     format!(
-        "changed lines: {total}; derived by Semilla: {derived} ({}{follows}); stated: {} (form: {form}, sentence only: {sentence}; {}); remaining: {remaining} ({})",
+        "changed lines: {total}; derived by Semilla: {derived} ({}{follows}); stated: {} (form: {form}, sentence only: {sentence}; {}{silent}); remaining: {remaining} ({})",
         plural(entries, "entry").replace("entrys", "entries"),
         form + sentence,
-        plural(statements.len(), "statement"),
+        plural(count, "statement"),
         plural(step.remaining.len(), "hunk"),
     )
 }

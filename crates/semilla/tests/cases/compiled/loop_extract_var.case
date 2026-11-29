@@ -61,7 +61,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
        }
        sum
     cause (f1): a new shape of the control flow: 1 point(s) go away (graph: −1 call (`num::<impl u32>::wrapping_mul`), +1 arrow, −2 arrows)
-    to explain it: --change 'shop::total=…' (a sentence: stated, not checked)
+    to explain it: `s.changed("shop::total", "…");` (a sentence: stated, not checked)
   control flow: 1 body
     shop::total (src/lib.rs:1): graph changes: −1 call, +1 arrow, −2 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

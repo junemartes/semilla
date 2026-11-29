@@ -91,7 +91,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    pub fn limit() -> u32 { 10 }
     cause (f1): a new shape of the control flow: 1 point(s) come in (graph: +1 call (`Cart::total`), 2 changed checks (implicit), +2 arrows, −1 arrow)
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::both=TEXT'; if it does not change, --same 'rewrite c.total => d.total()'
-    to explain it: `#[change(depot::both, reason = "…")] fn both_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed(after::depot::both, "…");` (a sentence: stated, not checked)
   control flow: 1 body
     depot::both (src/lib.rs:8): graph changes: +1 call, 2 changed checks, +2 arrows, −1 arrow; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

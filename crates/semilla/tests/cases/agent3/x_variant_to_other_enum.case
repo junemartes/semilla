@@ -172,9 +172,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    pub fn limit() -> u32 { 10 }
    pub fn uses_limit() -> u32 { limit() + limit() }
     cause (f1, f3): a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; a new shape of the control flow: the removed statement takes `−1 branch (`m`)`
-    to explain it: --change 'depot::Mode::Idle=…' (a sentence: stated, not checked)
+    to explain it: `s.changed("depot::Mode::Idle", "…");` (a sentence: stated, not checked)
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::mode_name=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit
-    to explain it: `#[change(depot::mode_name, reason = "…")] fn mode_name_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed(after::depot::mode_name, "…");` (a sentence: stated, not checked)
   control flow: 2 bodies
     depot::mode_name (src/lib.rs:24): graph changes: −1 branch, +1 arrow, −3 arrows; MIR changes
     depot::start (src/lib.rs:25): same graph (the edit keeps the control flow); MIR changes

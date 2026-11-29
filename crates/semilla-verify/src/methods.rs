@@ -98,6 +98,42 @@ fn fact_texts(call: &Call, file: &semilla_intent::File) -> Vec<String> {
     out
 }
 
+/// [R107.3-1] The fact texts of each statement of the intent files, in the order of the files
+/// and of the statements in each file (the order of `statements_of`).
+pub(crate) fn statement_texts(intent: &[semilla_core::IntentFile]) -> Vec<Vec<String>> {
+    let mut out = Vec::new();
+    for file in intent {
+        let parsed = semilla_intent::heads::as_file(&file.path, &semilla_intent::methods::full_text(&file.path, &file.text));
+        for (call, _) in statements_of(file) {
+            if call.kind != "intent" && call.error.is_none() {
+                out.push(fact_texts(&call, &parsed));
+            }
+        }
+    }
+    out
+}
+
+/// [R107.3-1] True if a fact of the agent is the fact of a statement with these fact texts (the
+/// match of `apply`).
+pub(crate) fn is_fact_of(fact: &semilla_core::report::AgentFact, texts: &[String]) -> bool {
+    fact.options
+        .iter()
+        .any(|option| texts.iter().any(|text| text.split_whitespace().eq(option.split_whitespace())))
+        || texts.iter().any(|text| text.split_whitespace().eq(fact.text.split_whitespace()))
+}
+
+/// [R107.3-1] The order of the numbers of the facts of the agent: the facts of the statements of
+/// the intent files first, in the order of the statements in the files; then each other fact
+/// (an option of the command) in its order. The result has the index of each fact in the order
+/// of its number.
+pub(crate) fn number_order(facts: &[&semilla_core::report::AgentFact], intent: &[semilla_core::IntentFile]) -> Vec<usize> {
+    let statements = statement_texts(intent);
+    let rank = |fact: &semilla_core::report::AgentFact| statements.iter().position(|texts| is_fact_of(fact, texts)).unwrap_or(usize::MAX);
+    let mut order: Vec<usize> = (0..facts.len()).collect();
+    order.sort_by_key(|&index| (rank(facts[index]), index));
+    order
+}
+
 /// [R105.3-8] True if the thing of a string is present in a tree: a file, a manifest key
 /// (`FILE: TABLE.KEY`), or an item path of the syntax tree (a module, an impl block, a test).
 fn present(tree: &Workspace, text: &str) -> bool {
@@ -182,9 +218,13 @@ fn case_class(label: &str, text: &str) -> Option<Result<(), String>> {
     let inner = text.split_once(" (").map(|(_, rest)| rest.trim_end_matches(')')).unwrap_or(text);
     let mut sure = false;
     let mut calls: Option<(Vec<String>, Vec<String>)> = None;
+    let mut drops: Option<String> = None;
     for part in inner.split("; the ") {
         let part = part.trim_start_matches("the ");
         let Some((name, sides)) = part.split_once(": ") else { continue };
+        if name == "drops" {
+            drops = Some(sides.to_string());
+        }
         let Some((old, new)) = sides.split_once(" → ") else { continue };
         match name {
             "end" => sure = true,
@@ -208,12 +248,17 @@ fn case_class(label: &str, text: &str) -> Option<Result<(), String>> {
     };
     match (sure, calls) {
         (true, _) => Some(Ok(())),
+        // [R107.5-4] The callees of each side apart: the old code, then the new code.
         (false, Some((old, new))) => Some(Err(format!(
-            "the form cannot decide; the two sides call {} and {}",
+            "the form cannot decide; the old code calls {}, and the new code calls {}",
             list(&old),
             list(&new)
         ))),
-        (false, None) => Some(Err("the form cannot decide; only the drops differ".into())),
+        // [R107.5-4] The drops of the two sides: the value and the two drop places.
+        (false, None) => Some(Err(match drops {
+            Some(drops) => format!("the form cannot decide; only the drops differ (the drops: {drops})"),
+            None => "the form cannot decide; only the drops differ".into(),
+        })),
     }
 }
 
@@ -532,12 +577,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, outcome: 
                 continue;
             }
             let texts = fact_texts(call, &parsed);
-            let agent = report.agent_facts.iter().position(|fact| {
-                fact.options
-                    .iter()
-                    .any(|option| texts.iter().any(|text| text.split_whitespace().eq(option.split_whitespace())))
-                    || texts.iter().any(|text| text.split_whitespace().eq(fact.text.split_whitespace()))
-            });
+            let agent = report.agent_facts.iter().position(|fact| is_fact_of(fact, &texts));
             entry.id = agent
                 .map(|at| report.agent_facts[at].id.clone())
                 .or_else(|| claim.map(|at| report.intent_claims[at].id.clone()))
@@ -747,6 +787,12 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, outcome: 
             found.push(entry);
         }
     }
+    // [R107.5-3] A constant string shows as its string in the block (a text of the output only:
+    // the judgment comes from the case table before this step).
+    for entry in &mut found {
+        entry.judgment = crate::cases::string_constants(&entry.judgment);
+        entry.check = crate::cases::string_constants(&entry.check);
+    }
     report.method_calls = found;
 }
 
@@ -799,16 +845,26 @@ mod tests {
     fn a_case_with_other_calls_is_not_decided_and_a_case_with_other_values_is_a_difference() {
         let calls = "changed (the result: `RefMut::<'_, K, V>::reserve_entries(&mut IndexMapCore::<K, V>::borrow_mut(&mut (*m)), n)` → `IndexMapCore::<K, V>::reserve_entries(&mut (*m), n)`)";
         let found = case_class("changed", calls).unwrap().unwrap_err();
+        // [R107.5-4] The callees of the two sides apart.
         assert!(
-            found.contains("`RefMut::reserve_entries`, `IndexMapCore::borrow_mut` and `IndexMapCore::reserve_entries`"),
+            found.contains(
+                "the old code calls `RefMut::reserve_entries`, `IndexMapCore::borrow_mut`, and the new code calls `IndexMapCore::reserve_entries`"
+            ),
             "{found}"
         );
-        assert!(case_class("changed", "changed (the drops: none → `const u32 = 0`)").unwrap().is_err());
+        assert_eq!(
+            case_class("changed", "changed (the drops: none → `const u32 = 0`)"),
+            Some(Err(
+                "the form cannot decide; only the drops differ (the drops: none → `const u32 = 0`)".into()
+            ))
+        );
         let clone = "changed (the result: `<T as Clone>::clone(&shared (*x))` → `<T as ToOwned>::to_owned(&shared (*x))`; the effects: call `<T as Clone>::clone(&shared (*x))` → call `<T as ToOwned>::to_owned(&shared (*x))`)";
         assert_eq!(callees("`<T as Clone>::clone(&shared (*x))`"), ["clone"]);
         assert_eq!(
             case_class("changed", clone),
-            Some(Err("the form cannot decide; the two sides call `clone` and `to_owned`".into()))
+            Some(Err(
+                "the form cannot decide; the old code calls `clone`, and the new code calls `to_owned`".into()
+            ))
         );
         // Negative: the same calls with another value, an end of another kind, and a case with no
         // partner are differences for sure.
@@ -819,5 +875,37 @@ mod tests {
         assert_eq!(case_class("changed", "changed (the end: returns `x` → a panic (`fail()`))"), Some(Ok(())));
         assert_eq!(case_class("new", "new (after: returns `x`)"), Some(Ok(())));
         assert_eq!(case_class("equal code", "equal code (both returns `x`)"), None);
+    }
+}
+
+#[cfg(test)]
+mod tests107 {
+    use super::*;
+
+    #[test]
+    fn the_number_of_a_fact_of_the_agent_is_the_order_of_its_statement_in_the_file() {
+        let text = "/// Two.\nfn g(s: &mut Step) {\n    s.changed(after::shop::pick, \"Pick.\");\n    s.rewritten(|x: u32| before::shop::f(x), |x: u32| after::shop::g(x), \"Clamp.\");\n}\n";
+        let file = semilla_core::IntentFile {
+            path: "step.rs".into(),
+            text: semilla_intent::methods::full_text("step.rs", text),
+        };
+        let texts = statement_texts(std::slice::from_ref(&file));
+        assert_eq!(texts.len(), 2, "{texts:?}");
+        // The check order: the `same` facts first, then the `change` facts, then an option.
+        let rewrite = semilla_core::report::AgentFact {
+            options: vec![texts[1][0].clone()],
+            ..Default::default()
+        };
+        let change = semilla_core::report::AgentFact {
+            options: vec![texts[0][0].clone()],
+            ..Default::default()
+        };
+        let option = semilla_core::report::AgentFact {
+            options: vec!["rename a b".into()],
+            ..Default::default()
+        };
+        assert_eq!(number_order(&[&rewrite, &change, &option], std::slice::from_ref(&file)), [1, 0, 2]);
+        // Negative: with no intent file the order of the check stays.
+        assert_eq!(number_order(&[&rewrite, &change, &option], &[]), [0, 1, 2]);
     }
 }

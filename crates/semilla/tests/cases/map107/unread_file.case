@@ -1,0 +1,55 @@
+note: design 107 (R107.2-1): a `.rs` file that no compiled unit reads keeps its spotlight and needs a reason
+exit: 1
+must_match: no target of a member package names
+must_not_match: a source file of the compiled unit
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== both src/lib.rs
+pub fn double(x: u32) -> u32 {
+    x.wrapping_mul(2)
+}
+=== both tests/suite/main.rs
+macro_rules! modules {
+    ($($name:ident),*) => { $(mod $name;)* };
+}
+
+modules!(alpha);
+=== both tests/suite/alpha.rs
+#[test]
+fn two() {
+    assert_eq!(shop::double(1), 2);
+}
+=== old tests/suite/gamma.rs
+#[test]
+fn four() {
+    assert_eq!(shop::double(2), 4);
+}
+=== new tests/suite/gamma.rs
+#[test]
+fn six() {
+    assert_eq!(shop::double(3), 6);
+}
+=== expected
+exit: 1
+rejected: step 0 "the change" is not stored
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+
+  changed lines: 4; derived by Semilla: 4 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped
+  real edits:
+  file `tests/suite/gamma.rs`:
+  ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): tests/suite/gamma.rs: changed [file · no code]
+      derived by Semilla: a self-contained edit with no change of the compiled code
+      ✗ spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); it needs a reason: --reason 'tests/suite/gamma.rs:=…'
+  cover: each of the 4 changed line(s) is in a fact
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+run again: semilla step 'the change' --reason 'tests/suite/gamma.rs:=<why>'
+=== positions
+the step is not accepted; the positions are from: semilla step 'the change' --reason 'tests/suite/gamma.rs:=the reason of the test'
+◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): tests/suite/gamma.rs: changed [file · no code]
+    lines: tests/suite/gamma.rs:2-3, tests/suite/gamma.rs:-2-3

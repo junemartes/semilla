@@ -92,6 +92,31 @@ pub struct RejectedStep {
 
 /// [R102.7-4] The JSON of `semilla remaining --json` and of the MCP tool `remaining` (design 102):
 /// the counts of the groups, the sentences, the state of each entry, and the remaining hunks.
+/// [R107.6-1] The start of the last line of `semilla remaining --intent FILE` with a false
+/// statement.
+pub(crate) const FALSE_LINE: &str = "false statements: ";
+
+/// [R107.6-1] The last line of `semilla remaining --intent FILE` when a statement of the file is
+/// false: the count and the places. `None`: no file, or no false statement.
+pub(crate) fn false_line(report: &semilla_core::report::StepReport, intent: &[semilla_core::IntentFile]) -> Option<String> {
+    if intent.is_empty() {
+        return None;
+    }
+    let found: Vec<String> = report
+        .method_calls
+        .iter()
+        .filter(|statement| statement.result == "false" && intent.iter().any(|file| file.path == statement.file))
+        .map(|statement| format!("{}:{}", statement.file, statement.line))
+        .collect();
+    (!found.is_empty()).then(|| {
+        format!(
+            "{FALSE_LINE}{} ({}); the exit code is 1: correct each one, then run the command again",
+            found.len(),
+            found.join(", ")
+        )
+    })
+}
+
 pub fn remaining_json(report: &semilla_core::report::StepReport) -> serde_json::Value {
     use semilla_core::explain::Group;
     let explained = semilla_core::explain::explain(report);
@@ -2757,13 +2782,21 @@ impl App {
     /// the remaining diff of a stored step, with no new build. With `--intent`, the step is
     /// checked again with the intent files (a file with the path of a stored file replaces it);
     /// nothing is stored. `--full` adds the one list: each entry with its source and its state.
-    pub fn remaining(&mut self, step: Option<usize>, intent: &[semilla_core::IntentFile], full: bool, json: bool) -> Result<String> {
+    /// [R107.6-1] The output ends with the line of [`false_line`] when a statement of the given
+    /// intent files is false; the flag is then true.
+    pub fn remaining(&mut self, step: Option<usize>, intent: &[semilla_core::IntentFile], full: bool, json: bool) -> Result<(String, bool)> {
         // [R105.6-1] The remaining count of the stored step before the file (its stored record).
         let mut before: Option<usize> = None;
         let report = if intent.is_empty() {
             let (one, _) = self.named_step(step, None)?;
             let named = one.steps[0].clone();
-            match self.printed(&named) {
+            // [R107.1-3] An option of the list checks the step again with its configurations.
+            let printed = if crate::configs::override_list().is_some() {
+                None
+            } else {
+                self.printed(&named)
+            };
+            match printed {
                 Some(printed) => printed.report,
                 None => {
                     let code = BuildCode {
@@ -2801,7 +2834,16 @@ impl App {
             result?.report.steps.into_iter().next().context("the check gives no step")?
         };
         if json {
-            return Ok(format!("{}\n", serde_json::to_string_pretty(&remaining_json(&report))?));
+            let mut value = remaining_json(&report);
+            // [R107.6-1] The places of the false statements of the file (the exit code is 1).
+            let wrong: Vec<String> = report
+                .method_calls
+                .iter()
+                .filter(|statement| statement.result == "false" && intent.iter().any(|file| file.path == statement.file))
+                .map(|statement| format!("{}:{}", statement.file, statement.line))
+                .collect();
+            value["false_statements"] = serde_json::json!(wrong);
+            return Ok((format!("{}\n", serde_json::to_string_pretty(&value)?), !wrong.is_empty()));
         }
         let mut text = String::new();
         let explained = semilla_core::explain::explain(&report);
@@ -2844,7 +2886,12 @@ impl App {
             );
         }
         put_line(&mut text, &semilla_core::explain::remaining_line(&report, &explained));
-        Ok(text)
+        // [R107.6-1] A false statement of the file: the last line says so (exit code 1).
+        let wrong = false_line(&report, intent);
+        if let Some(line) = &wrong {
+            put_line(&mut text, line);
+        }
+        Ok((text, wrong.is_some()))
     }
 
     /// The file of the record of the text that a command printed for a step (R76.1-1). The key
@@ -2931,14 +2978,36 @@ impl App {
             paths = found;
         }
         let files = self.read_intent_files(&paths)?;
-        let (before, after) = match step {
+        // [R107.1-1] The step of the check: a stored step keeps its list of configurations (an
+        // option of the list replaces it for this check only); the working tree against `HEAD`
+        // has the list of the options.
+        let step = match step {
             Some(index) => {
-                let set = self.current_changeset()?;
+                let set = crate::configs::listed(&self.current_changeset()?);
                 let step = set.steps.get(index).with_context(|| format!("the session has no step {index}"))?;
-                (step.tree_before.clone(), step.tree_after.clone())
+                Step {
+                    build_check: None,
+                    ..step.clone()
+                }
             }
-            None => (self.repo.commit_tree("HEAD")?, self.repo.write_tree()?),
+            None => {
+                let (before, after) = (self.repo.commit_tree("HEAD")?, self.repo.write_tree()?);
+                Step {
+                    index: 0,
+                    intent: "intent check".into(),
+                    claims: Vec::new(),
+                    tree_before: before,
+                    tree_after: after,
+                    reasons: Default::default(),
+                    syntax_only: false,
+                    build_check: None,
+                    agent: Default::default(),
+                    tags: Vec::new(),
+                    configurations: self.request_list(),
+                }
+            }
         };
+        let (before, after) = (step.tree_before.clone(), step.tree_after.clone());
         let sources: Vec<semilla_normal::intent::Source> = files
             .iter()
             .map(|file| semilla_normal::intent::Source {
@@ -2947,26 +3016,13 @@ impl App {
             })
             .collect();
         // [R78.3-6] A warm check: the facades of the same two trees, no build code test.
-        let check = match crate::intentcrate::check_fast(&self.repo.cache_dir(), &self.repo.root, &before, &after, &sources)? {
+        let check = match crate::intentcrate::check_fast(&self.repo.cache_dir(), &self.repo.root, &step, &sources)? {
             Some(check) => check,
             None => {
-                let step = Step {
-                    index: 0,
-                    intent: "intent check".into(),
-                    claims: Vec::new(),
-                    tree_before: before.clone(),
-                    tree_after: after.clone(),
-                    reasons: Default::default(),
-                    syntax_only: false,
-                    build_check: None,
-                    agent: Default::default(),
-                    tags: Vec::new(),
-                    configurations: self.request_list(),
-                };
                 let set = ChangeSet {
                     base_tree: before.clone(),
                     head_tree: after.clone(),
-                    steps: vec![step],
+                    steps: vec![step.clone()],
                     ..Default::default()
                 };
                 let code = self.build_code(&set)?;
@@ -2978,7 +3034,7 @@ impl App {
                     added: Default::default(),
                     after_commit: false,
                 };
-                crate::intentcrate::check(&oracle, &before, &after, &sources)?
+                crate::intentcrate::check(&oracle, &step, &sources)?
             }
         };
         let (rustc_errors, semilla_errors) = check.errors();

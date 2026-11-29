@@ -1583,44 +1583,91 @@ fn line_at(tree: &Workspace, table: &MirTable, side: usize, elements: &[usize]) 
 fn binding_text(tree: &Workspace, table: &MirTable, side: usize, value: &str) -> String {
     if let Some((local, len)) = local_at(value, 0)
         && len == value.len()
-        && let Some((kind, Some((file, start, end)))) = table.decls[side].get(local)
+        && let Some((text, rule)) = local_text(tree, table, side, local)
+    {
+        return if rule {
+            format!("`{text}` ({RULE_BINDING_TEXT})")
+        } else {
+            format!("`{text}`")
+        };
+    }
+    // [R107.5-1] A field of a local (`(_21.0: usize)`, a MIR place): the source text of the
+    // value. The first field of a checked operation (`CheckedAdd`) is the result of the
+    // expression that makes the local; each other field is the source text of the local with the
+    // field (`pair.0`).
+    if let Some((local, field)) = field_place(value) {
+        let mir = parse_mir(&table.texts[side]);
+        let write = format!("_{local} = ");
+        let checked = mir
+            .elements
+            .iter()
+            .any(|(text, _)| text.starts_with(&write) && (text.contains("WithOverflow(") || text[write.len()..].starts_with("Checked")));
+        if field == "0"
+            && checked
+            && let Some((text, _)) = local_text(tree, table, side, local)
+        {
+            return format!("`{text}`");
+        }
+        if let Some((text, _)) = local_text(tree, table, side, local) {
+            let base = if text.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.') {
+                text
+            } else {
+                format!("({text})")
+            };
+            return format!("`{base}.{field}`");
+        }
+    }
+    format!("`{value}`")
+}
+
+/// [R107.5-1] A field place of a local in the text of MIR: `(_21.0: usize)` gives `(21, "0")`.
+fn field_place(value: &str) -> Option<(usize, String)> {
+    let inner = value.strip_prefix('(')?.strip_suffix(')')?;
+    let (place, _) = inner.split_once(": ")?;
+    let (local, field) = place.strip_prefix('_')?.split_once('.')?;
+    let local: usize = local.parse().ok()?;
+    (!field.is_empty() && field.chars().all(|c| c.is_ascii_digit())).then(|| (local, field.to_string()))
+}
+
+/// The source text of the MIR element at `index` (80 characters or less, else its start and `…`).
+fn element_text(tree: &Workspace, table: &MirTable, side: usize, index: usize) -> Option<String> {
+    let Some(Some((file, start, end))) = table.ranges[side].get(index).map(|(tokens, _)| tokens.clone()) else {
+        return None;
+    };
+    let text = tree.rust_files.get(&file).and_then(|text| text.get(start..end))?;
+    let flat = semilla_core::text::flat_text(text);
+    Some(if flat.chars().count() <= 80 {
+        flat
+    } else {
+        format!("{}…", flat.chars().take(79).collect::<String>())
+    })
+}
+
+/// The source text of a local and true if it is the text of the element that makes its value
+/// (R103.7-1): a variable or a parameter by its declaration; a temporary by the expression that
+/// makes it (80 characters or less), else by the element that writes it.
+fn local_text(tree: &Workspace, table: &MirTable, side: usize, local: usize) -> Option<(String, bool)> {
+    if let Some((kind, Some((file, start, end)))) = table.decls[side].get(local)
         && (*kind == 1 || *kind == 2)
         && let Some(text) = tree.rust_files.get(file).and_then(|text| text.get(*start..*end))
     {
-        return format!("`{}`", text.trim_start_matches('&').trim_start_matches("mut ").trim());
+        return Some((text.trim_start_matches('&').trim_start_matches("mut ").trim().to_string(), false));
     }
     // [R101.7-1] A temporary: the source text of the expression that makes it.
-    if let Some((local, len)) = local_at(value, 0)
-        && len == value.len()
-        && let Some((3, Some((file, start, end)))) = table.decls[side].get(local)
+    if let Some((3, Some((file, start, end)))) = table.decls[side].get(local)
         && let Some(text) = tree.rust_files.get(file).and_then(|text| text.get(*start..*end))
     {
         let flat = semilla_core::text::flat_text(text);
         if flat.chars().count() <= 80 {
-            return format!("`{flat}`");
+            return Some((flat, false));
         }
     }
     // [R103.7-1] A temporary with no short source text: the source text of the element that
     // makes its value (80 characters or less, else its start and `…`).
-    if let Some((local, len)) = local_at(value, 0)
-        && len == value.len()
-    {
-        let mir = parse_mir(&table.texts[side]);
-        let write = format!("_{local} = ");
-        if let Some(index) = mir.elements.iter().position(|(text, _)| text.starts_with(&write))
-            && let Some(Some((file, start, end))) = table.ranges[side].get(index).map(|(tokens, _)| tokens.clone())
-            && let Some(text) = tree.rust_files.get(&file).and_then(|text| text.get(start..end))
-        {
-            let flat = semilla_core::text::flat_text(text);
-            let short: String = if flat.chars().count() <= 80 {
-                flat
-            } else {
-                format!("{}…", flat.chars().take(79).collect::<String>())
-            };
-            return format!("`{short}` ({RULE_BINDING_TEXT})");
-        }
-    }
-    format!("`{value}`")
+    let mir = parse_mir(&table.texts[side]);
+    let write = format!("_{local} = ");
+    let index = mir.elements.iter().position(|(text, _)| text.starts_with(&write))?;
+    element_text(tree, table, side, index).map(|text| (text, true))
 }
 
 /// The old range and the new range of the aligned region of a run of old elements: the new
@@ -2724,3 +2771,17 @@ mod tests;
 #[cfg(test)]
 #[path = "tests101.rs"]
 mod tests101;
+
+#[cfg(test)]
+mod tests107 {
+    use super::*;
+
+    #[test]
+    fn a_field_place_of_a_local_is_read_from_the_mir_text() {
+        assert_eq!(field_place("(_21.0: usize)"), Some((21, "0".to_string())));
+        // Negative: a plain local and another projection are no field place.
+        assert_eq!(field_place("_21"), None);
+        assert_eq!(field_place("(*_3)"), None);
+        assert_eq!(field_place("((_5 as Some).0: u32)"), None);
+    }
+}

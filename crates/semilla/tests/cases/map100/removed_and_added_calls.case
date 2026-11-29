@@ -81,7 +81,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    }
     cause (f2, f3): a new shape of the control flow: 1 point(s) go away and 1 point(s) come in (graph: +1 call (`tick`), −1 call (`ping`), +2 arrows, −2 arrows); a new shape of the control flow: 1 point(s) go away and 1 point(s) come in (graph: +1 call (`tock`), −1 call (`pong`), +1 arrow, −1 arrow)
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::run=TEXT'; if it does not change, --same 'rewrite ping => tick' --same 'rewrite pong => tock' --same 'rewrite a ^ b => c | d' (one statement for 3 places: f2, f3, f4)
-    to explain it: `#[change(depot::run, reason = "…")] fn run_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed(after::depot::run, "…");` (a sentence: stated, not checked)
   control flow: 1 body
     depot::run (src/lib.rs:6): graph changes: +2 calls, −2 calls, +3 arrows, −3 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

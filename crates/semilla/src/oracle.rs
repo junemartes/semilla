@@ -1319,11 +1319,12 @@ impl NormalOracle {
             checked
         });
         let Ok(checked) = checked else { return };
-        let dev = Configuration::DEV;
+        // [R107.1-1] The pair of the intent check builds on the configuration of the intent crate.
+        let chosen = crate::intentcrate::intent_configuration(self, step);
         let built = |tree: &str| {
             crate::git::is_empty_tree(tree)
                 || self
-                    .cache_folder(tree, "n0", &dev)
+                    .cache_folder(tree, "n0", &chosen)
                     .is_ok_and(|(_, cache, _, _)| crate::recstore::store().is_complete(&cache))
         };
         let intent = !step.agent.intent.is_empty() && built(&step.tree_before) && built(&step.tree_after);
@@ -1338,7 +1339,7 @@ impl NormalOracle {
                     semilla_core::tasks::delay("the pair of the intent check");
                     let pair = {
                         let _span = semilla_core::tasks::span("the pair of the intent check");
-                        crate::intentcrate::shared_pair(self, &step.tree_before, &step.tree_after)
+                        crate::intentcrate::shared_pair(self, step)
                     };
                     if pair.is_ok() {
                         semilla_core::tasks::delay("the early compile of the intent files");
@@ -3741,7 +3742,7 @@ impl NormalOracle {
     /// The configurations of the default list that Semilla checks in a step: each configuration
     /// that builds before the step. The call builds the N0 records, and keeps the list for the
     /// output.
-    fn checked(&self, step: &Step) -> Result<Vec<Configuration>> {
+    pub(crate) fn checked(&self, step: &Step) -> Result<Vec<Configuration>> {
         // [R96.1-2] The builds of a step run one time: a second reader (the check of the step
         // and the task of its builds) waits for the first one, then takes the memo.
         let waits = self.added.lock().unwrap_or_else(|error| error.into_inner()).waits.clone();

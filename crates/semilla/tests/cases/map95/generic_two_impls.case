@@ -109,7 +109,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     cause (f1): not mapped: the alignment gives no unique answer (R90.6-1)
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::total=TEXT'; if it does not change, --same 'rewrite u => f' --same 'rewrite f.rate() => taxed(u)' (one statement for 2 places: f1, f2)
     to explain it: `#[same(depot::total)] fn total(f_before: &before::depot::Food, f_after: &after::depot::Food, u_before: &before::depot::Fuel, u_after: &after::depot::Fuel) -> bool { !(same(f_before, f_after) && same(u_before, u_after)) || after::depot::total(f_after, u_after) == before::depot::total(f_before, u_before) }`
-    to explain it: `#[change(depot::total, reason = "…")] fn total_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed(after::depot::total, "…");` (a sentence: stated, not checked)
   control flow: 3 bodies
     depot::taxed (src/lib.rs:25): graph added: 3 points, 2 arrows
     depot::total (src/lib.rs:20): same structure: 1 changed call target; MIR changes

@@ -83,9 +83,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    }
     cause (f1, f2): a new shape of the control flow: 1 point(s) go away (graph: −1 call (`Vec::<u32>::len`), 1 changed check (`overflow: c.items.len() + 1` → `overflow: c.count + 1`, implicit), +1 arrow, −2 arrows); a new shape of the control flow: 1 point(s) go away (graph: −1 call (`Vec::<u32>::capacity`), 1 changed check (`overflow: other.items.capacity() * 2` → `overflow: other.count * 2`, implicit), +1 arrow, −2 arrows)
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::first=TEXT'; if it does not change, --same 'rewrite $a.items.len() => $a.count'
-    to explain it: `#[change(shop::first, reason = "…")] fn first_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed(after::shop::first, "…");` (a sentence: stated, not checked)
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::second=TEXT'; if it does not change, --same 'rewrite $a.items.capacity() => $a.count'
-    to explain it: `#[change(shop::second, reason = "…")] fn second_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed(after::shop::second, "…");` (a sentence: stated, not checked)
   control flow: 2 bodies
     shop::first (src/lib.rs:6): graph changes: −1 call, 1 changed check, +1 arrow, −2 arrows; MIR changes
     shop::second (src/lib.rs:10): graph changes: −1 call, 1 changed check, +1 arrow, −2 arrows; MIR changes

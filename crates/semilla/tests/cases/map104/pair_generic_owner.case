@@ -76,8 +76,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    
    impl<T> Core<T> {
     cause (f2, f3): a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values
-    to explain it: --change 'depot::Core=…' (a sentence: stated, not checked)
-    to explain it: --change 'depot::Core.v=…' (a sentence: stated, not checked)
+    to explain it: `s.changed("depot::Core", "…");` (a sentence: stated, not checked)
+    to explain it: `s.changed("depot::Core.v", "…");` (a sentence: stated, not checked)
   control flow: 1 body
     depot::Core::<T>::size (src/lib.rs:6): same graph; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

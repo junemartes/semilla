@@ -106,7 +106,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   -    let k = n + 40;
     cause (f2): a new shape of the control flow: 6 point(s) come in (graph: +1 body, +2 overflow checks (implicit), +2 panics (implicit), +1 return, +5 arrows (4 implicit))
     to explain it: --change 'depot::list::extra=TEXT'
-    to explain it: --change 'depot::list::extra=…' (a sentence: stated, not checked)
+    to explain it: `s.changed("depot::list::extra", "…");` (a sentence: stated, not checked)
   --- a/src/list.rs
   +++ b/src/list.rs
   @@ -14,5 +14,6 @@ `depot::list::extra`
@@ -118,7 +118,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    }
     cause (f2): a new shape of the control flow: 6 point(s) come in (graph: +1 body, +2 overflow checks (implicit), +2 panics (implicit), +1 return, +5 arrows (4 implicit))
     to explain it: --change 'depot::list::extra=TEXT'
-    to explain it: --change 'depot::list::extra=…' (a sentence: stated, not checked)
+    to explain it: `s.changed("depot::list::extra", "…");` (a sentence: stated, not checked)
   control flow: 1 body
     depot::list::extra (src/list.rs:16): graph added: 6 points, 5 arrows (in dev; 1 more result(s) in other configurations: semilla expand --step 0)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

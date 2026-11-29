@@ -55,7 +55,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
        s
     cause (f1): a new shape of the control flow: 1 point(s) come in (graph: +1 call (`<Iter<'_, u32> as Iterator>::rev (trait default)`), 1 changed `for` point (`v.iter()` → `v.iter().rev()`), +2 arrows, −1 arrow)
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::sum=TEXT'; if it does not change, --same 'rewrite $a.iter() => $a.iter().rev()'
-    to explain it: `#[change(depot::sum, reason = "…")] fn sum_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed(after::depot::sum, "…");` (a sentence: stated, not checked)
   control flow: 1 body
     depot::sum (src/lib.rs:1): graph changes: +1 call, 1 changed `for` point, +2 arrows, −1 arrow; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

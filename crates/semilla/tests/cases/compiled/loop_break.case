@@ -66,7 +66,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
        i
     cause (f1): a new shape of the control flow: the added statement brings `+1 branch (`v[i] == 9`)`
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::find=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit
-    to explain it: `#[change(depot::find, reason = "…")] fn find_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed(after::depot::find, "…");` (a sentence: stated, not checked)
   control flow: 1 body
     depot::find (src/lib.rs:1): graph changes: +1 branch, +1 check, +1 panic, +5 arrows, −1 arrow; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

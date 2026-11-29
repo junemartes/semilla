@@ -62,7 +62,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   +pub fn all() -> u32 { talk(&Dog).wrapping_add(talk(&Cat)) }
     cause (f1): a new shape of the control flow: 2 point(s) come in (graph: +2 calls, +3 arrows, −1 arrow)
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::all=TEXT'; if it does not change, --same 'rewrite $a($b) => $a($b).wrapping_add($a(&Cat))'
-    to explain it: `#[change(shop::all, reason = "…")] fn all_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed(after::shop::all, "…");` (a sentence: stated, not checked)
   control flow: 2 bodies
     shop::all (src/lib.rs:11): graph changes: +2 calls, +3 arrows, −1 arrow; MIR changes
     dyn shop::Speak (no place): the candidates of a call through `dyn shop::Speak`: +`shop::Cat`

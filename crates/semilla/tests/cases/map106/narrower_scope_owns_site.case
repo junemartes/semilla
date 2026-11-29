@@ -55,15 +55,15 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 same: rewrite `fn everywhere` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::second` (src/lib.rs:11); 1 site(s) belong to another statement (R106.2-4): `shop::first` (src/lib.rs:7) belongs to `fn in_first` (the narrower scope))
+  ✓ a1 same: rewrite `fn everywhere` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::second` (src/lib.rs:-11); 1 site(s) belong to another statement (R106.2-4): `shop::first` (src/lib.rs:7) belongs to `fn in_first` (the narrower scope))
       places: shop::second/tail/lhs
       entries, in the list below: f2
-  ✓ a2 same: rewrite `fn in_first` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::first` (src/lib.rs:7))
+  ✓ a2 same: rewrite `fn in_first` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::first` (src/lib.rs:-7))
       places: shop::first/tail/lhs
       entries, in the list below: f1
   intent (0 claim(s), 2 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[rewrite()] fn everywhere()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn everywhere in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::second` (src/lib.rs:11); 1 site(s) belong to another statement (R106.2-4): `shop::first` (src/lib.rs:7) belongs to `fn in_first` (the narrower scope)); a hint pairs the old and the new code and explains no body: a claim states the behavior
-  · i2 `#[rewrite(shop::first)] fn in_first()` (.semilla/intent/step.rs:8): hint: the check of `--same 'rewrite fn in_first in .semilla/intent/step.rs'` holds (fact a2 of the agent: holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::first` (src/lib.rs:7)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  · i1 `#[rewrite()] fn everywhere()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn everywhere in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::second` (src/lib.rs:-11); 1 site(s) belong to another statement (R106.2-4): `shop::first` (src/lib.rs:7) belongs to `fn in_first` (the narrower scope)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  · i2 `#[rewrite(shop::first)] fn in_first()` (.semilla/intent/step.rs:8): hint: the check of `--same 'rewrite fn in_first in .semilla/intent/step.rs'` holds (fact a2 of the agent: holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::first` (src/lib.rs:-7)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `shop::first` (src/lib.rs:6): the full compare: `#[same(shop::first)] fn first_same() {}`; a difference: `#[change(shop::first)] fn first_change(c_before: &before::shop::Cart, c_after: &after::shop::Cart) -> bool { … }` or `#[different(shop::first)] fn first_different() -> bool { … }`
@@ -72,10 +72,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 4; derived by Semilla: 0 (0 entries); stated: 4 (form: 4, sentence only: 0; 2 statements); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 10 in entries (2 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[rewrite] fn everywhere at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 2 changed line(s): src/lib.rs:11, src/lib.rs:-11
-  check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::second` (src/lib.rs:11); 1 site(s) belong to another statement (R106.2-4): `shop::first` (src/lib.rs:7) belongs to `fn in_first` (the narrower scope); at the first site the parameter `c` binds to `c`; case table: 1 changed
+  check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::second` (src/lib.rs:-11); 1 site(s) belong to another statement (R106.2-4): `shop::first` (src/lib.rs:7) belongs to `fn in_first` (the narrower scope); at the first site the parameter `c` binds to `c`; case table: 1 changed
   judgment: different: f2: case 1 (each input): changed (the result: `(((*c).Cart.items: Vec<u32>).Vec.len: usize)` → `((*c).Cart.count: usize)`; the effects: assume(Le((((*c).Cart.items: Vec<u32>).Vec.len: usize), const usize = unevaluated MAX_SLICE_LEN::<T> @MAX_SLICE_LEN)) → none)
   #[rewrite(shop::first)] fn in_first at .semilla/intent/step.rs:8 (a2): the form holds; only it explains 2 changed line(s): src/lib.rs:7, src/lib.rs:-7
-  check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::first` (src/lib.rs:7); at the first site the parameter `c` binds to `c`; case table: 1 changed
+  check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::first` (src/lib.rs:-7); at the first site the parameter `c` binds to `c`; case table: 1 changed
   judgment: different: f1: case 1 (each input): changed (the result: `(((*c).Cart.items: Vec<u32>).Vec.len: usize)` → `((*c).Cart.count: usize)`; the effects: assume(Le((((*c).Cart.items: Vec<u32>).Vec.len: usize), const usize = unevaluated MAX_SLICE_LEN::<T> @MAX_SLICE_LEN)) → none)
   remaining lines: 0 of 4 changed line(s) after the file
   real edits:

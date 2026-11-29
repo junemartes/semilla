@@ -56,7 +56,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    }
     cause (f2, f1): a body that Semilla pairs with low confidence: 5 of the 9 control-flow points of `depot::size` have no pair (the limit: more than 1 of 2)
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::size=TEXT'; if it does not change, --same 'rewrite n => n + text.len()', and a `--same` fact (rename, move, or rewrite) that explains each other edit (one statement for 2 places: f1, f2)
-    to explain it: `#[change(depot::size, reason = "…")] fn size_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed(after::depot::size, "…");` (a sentence: stated, not checked)
   control flow: 1 body
     depot::size (src/lib.rs:1): graph changes: +2 calls, +1 check, +1 drop, +1 panic, +6 arrows, −1 arrow; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

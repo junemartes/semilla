@@ -32,11 +32,11 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 same: rewrite `fn open` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 2 site(s), each with one binding (R97.2-2): `shop::a` (src/lib.rs:2), `shop::b` (src/lib.rs:3))
+  ✓ a1 same: rewrite `fn open` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 2 site(s), each with one binding (R97.2-2): `shop::a` (src/lib.rs:-2), `shop::b` (src/lib.rs:-3))
       places: shop::a/S0/else/tail/args[0], shop::b/S0/else/tail/args[0]
       entries, in the list below: f3
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[rewrite()] fn open()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn open in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 2 site(s), each with one binding (R97.2-2): `shop::a` (src/lib.rs:2), `shop::b` (src/lib.rs:3)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  · i1 `#[rewrite()] fn open()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn open in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 2 site(s), each with one binding (R97.2-2): `shop::a` (src/lib.rs:-2), `shop::b` (src/lib.rs:-3)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
       MIR changes with no claim: `shop::Ev::Open` (src/lib.rs:1): the full compare: `#[same(shop::Ev::Open)] fn open_same() {}`; a difference: `#[change(shop::Ev::Open)] fn open_change() -> bool { … }` or `#[different(shop::Ev::Open)] fn open_different() -> bool { … }`
@@ -46,8 +46,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 6; derived by Semilla: 0 (0 entries); stated: 4 (form: 4, sentence only: 0; 1 statement); remaining: 2 (1 hunk); changed nodes: 5 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 3 in the section of R92.4-1
   what each statement proves:
   #[rewrite] fn open at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 4 changed line(s): src/lib.rs:2, src/lib.rs:3, src/lib.rs:-2, src/lib.rs:-3
-  check: the closure pair fits 2 site(s), each with one binding (R97.2-2): `shop::a` (src/lib.rs:2), `shop::b` (src/lib.rs:3); case table: 1 changed
-  judgment: different: f3: case 1 (each input): changed (the result: `adt Ev variant Open fields {}` → `adt Ev variant Open fields {Open.0: const &str = [00000000000000000500000000000000 @0=memory [736d616c6c] align 1 Not] align 8 Mut}`)
+  check: the closure pair fits 2 site(s), each with one binding (R97.2-2): `shop::a` (src/lib.rs:-2), `shop::b` (src/lib.rs:-3); case table: 1 changed
+  judgment: different: f3: case 1 (each input): changed (the result: `adt Ev variant Open fields {}` → `adt Ev variant Open fields {Open.0: "small"}`)
   remaining lines: 2 of 6 changed line(s) after the file
   real edits:
   item `shop::Ev::Open`:
@@ -63,7 +63,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   item `shop::a`:
   ◆ f3 replace (a1; R97.3-1, the form of `fn open` holds at 2 site(s): `shop::a` (src/lib.rs:2), `shop::b` (src/lib.rs:3); 1 case(s): 1 changed (form); a real edit that the statement states (statement 1); 2 nodes): 2 site(s): changed expression `Ev::Open` → `Ev::Open("small")` [semantics · code different]
       stated by a1: the form holds (`--same 'rewrite `fn open` (the closure form, .semilla/intent/step.rs)'`)
-      case 1 (each input): changed (the result: `adt Ev variant Open fields {}` → `adt Ev variant Open fields {Open.0: const &str = [00000000000000000500000000000000 @0=memory [736d616c6c] align 1 Not] align 8 Mut}`)
+      case 1 (each input): changed (the result: `adt Ev variant Open fields {}` → `adt Ev variant Open fields {Open.0: "small"}`)
       in: shop::a, shop::b
       affected bodies: shop::a, shop::b
       graph: same graph (the edit keeps the control flow)
