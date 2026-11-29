@@ -22,11 +22,11 @@ Before you open a pull request, or push a branch that a pull request will use:
 4. Say in the pull request which rules the change touched and how.
 
 The CI runs the tests and the same style checks on each pull request and on each push to
-`main`. The `test` job must be green before a merge. The `style` job is red until the style
+`main`. The `test` job and the four `cases` jobs must be green before a merge. The `style` job is red until the style
 pass is complete; after that, a pull request that fails it is not ready.
 
 ## Version control
 
 This repository uses jj. There is no branch protection on `main`, so CI does not block
-a merge. Wait for a green `test` job before you merge. Commits are immutable after push;
+a merge. Wait for a green `test` job and green `cases` jobs before you merge. Commits are immutable after push;
 use a new commit to fix a pushed change.
