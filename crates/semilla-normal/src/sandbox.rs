@@ -16,14 +16,17 @@
 //! network limit uses a seccomp filter. The two need no special right. Each process that the
 //! build starts has the same limits, and a process cannot remove them.
 //!
-//! The sandbox has no effect on Semilla: it starts in the child process, before `cargo` starts.
+//! The sandbox has no effect on Semilla: it starts in the launcher process (see [`Launcher`]), before `cargo` starts.
 //! The state of the sandbox is a property of the machine and of `SEMILLA_NO_SANDBOX`. A limit
 //! that the machine cannot give is missing for each build of the process, and each result names
 //! each missing limit. A sandbox that the machine can give, and that fails to start, stops the
 //! build: a build never runs with fewer limits than [`missing`] says.
 
+mod launch;
+
+use launch::Plan;
+pub use launch::{BuildCommand, Launcher};
 use std::path::PathBuf;
-use std::process::Command;
 
 /// One protection of the sandbox.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -179,14 +182,25 @@ pub const SYSTEM_READ: [&str; 9] = [
 ];
 
 impl Sandbox {
-    /// Puts the sandbox on a command: each limit that [`missing`] does not name. An error means
-    /// that a limit cannot start. The caller must not run the command then.
+    /// The command that runs `program` in the sandbox: each limit that [`missing`] does not
+    /// name. The command starts the launcher (see [`Launcher`]), and the launcher starts
+    /// `program`. An error means that a limit cannot start or that no launcher exists.
     ///
     /// # Errors
-    /// Returns the cause when a limit cannot start.
-    pub fn apply(&self, command: &mut Command) -> Result<(), String> {
+    /// Returns the cause when a limit cannot start or when no launcher is found.
+    pub fn command(&self, program: impl AsRef<std::ffi::OsStr>) -> Result<BuildCommand, String> {
         let missing = missing().map_or_default(|missing| missing.limits);
-        imp::apply(self, command, !missing.contains(&Limit::Write), !missing.contains(&Limit::Network))
+        let landlock = if missing.contains(&Limit::Write) {
+            None
+        } else {
+            Some(imp::landlock(self)?)
+        };
+        let filter = !missing.contains(&Limit::Network);
+        if filter {
+            imp::filter_support()?;
+        }
+        let plan = Plan { landlock, filter };
+        Ok(BuildCommand::new(&Launcher::find()?, &plan, program.as_ref()))
     }
 }
 
@@ -202,11 +216,10 @@ pub fn build_path(toolchain_bin: &std::path::Path) -> std::ffi::OsString {
 #[cfg(target_os = "linux")]
 mod imp {
     use super::Sandbox;
+    use super::launch::{Landlock, Rule};
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::process::CommandExt;
     use std::path::Path;
-    use std::process::Command;
 
     // The access rights of Landlock for files (linux/landlock.h).
     const EXECUTE: u64 = 1 << 0;
@@ -274,82 +287,162 @@ mod imp {
         Ok(version)
     }
 
-    fn add_rule(ruleset: &OwnedFd, path: &Path, access: u64) -> Result<(), String> {
-        let text = std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(|_| format!("the path {} has a NUL byte", path.display()))?;
-        // SAFETY: `text` is a valid C string. The call opens the path and reads no file data.
-        let fd = unsafe { libc::open(text.as_ptr(), libc::O_PATH | libc::O_CLOEXEC) };
-        if fd < 0 {
-            return Err(format!(
-                "the sandbox cannot open {} ({})",
-                path.display(),
-                std::io::Error::last_os_error()
-            ));
-        }
-        // SAFETY: `fd` is a new descriptor that this function owns.
-        let parent = unsafe { OwnedFd::from_raw_fd(fd) };
-        let rule = PathBeneathAttr {
-            allowed_access: access,
-            parent_fd: parent.as_raw_fd(),
-        };
-        // SAFETY: `rule` lives until the call returns, and the kernel reads only its bytes.
-        let result = unsafe { libc::syscall(libc::SYS_landlock_add_rule, ruleset.as_raw_fd(), RULE_PATH_BENEATH, &raw const rule, 0u32) };
-        if result < 0 {
-            return Err(format!(
-                "the sandbox cannot add the rule for {} ({})",
-                path.display(),
-                std::io::Error::last_os_error()
-            ));
-        }
-        Ok(())
-    }
-
-    /// The Landlock rule set of a sandbox: the write limit and the read limit.
-    fn ruleset(sandbox: &Sandbox) -> Result<OwnedFd, String> {
+    /// The rules of the write limit and the read limit of a sandbox. The function makes each
+    /// folder of the write list. A path of the read list that does not exist needs no rule.
+    pub(super) fn landlock(sandbox: &Sandbox) -> Result<Landlock, String> {
         // Landlock version 4 (Linux 6.7) can stop TCP: the rule set handles `bind` and `connect`,
         // and it has no rule for a port, so each TCP `bind` and each TCP `connect` fails. This is
         // a second barrier. The seccomp filter is the network limit.
         let net = if abi()? >= 4 { NET_BIND_TCP | NET_CONNECT_TCP } else { 0 };
-        let attr = RulesetAttr {
-            handled_access_fs: ALL_WRITES | ALL_READS,
-            handled_access_net: net,
+        let rule = |access: u64, path: &Path| Rule {
+            access,
+            path: path.to_path_buf(),
         };
-        // SAFETY: `attr` lives until the call returns, and the size is the size of the struct.
-        let fd = unsafe {
-            libc::syscall(
-                libc::SYS_landlock_create_ruleset,
-                &raw const attr,
-                std::mem::size_of::<RulesetAttr>(),
-                0u32,
-            )
-        };
-        if fd < 0 {
-            return Err(format!(
-                "the kernel cannot make a Landlock rule set ({})",
-                std::io::Error::last_os_error()
-            ));
-        }
-        let fd = i32::try_from(fd).expect("a file descriptor fits in i32");
-        // SAFETY: `fd` is a new descriptor that this function owns.
-        let ruleset = unsafe { OwnedFd::from_raw_fd(fd) };
-        for folder in &sandbox.folders {
-            std::fs::create_dir_all(folder).map_err(|error| format!("the sandbox cannot make {} ({error})", folder.display()))?;
-            add_rule(&ruleset, folder, ALL_WRITES | ALL_READS)?;
-        }
-        for file in sandbox.files.iter().filter(|file| file.is_file()) {
-            add_rule(&ruleset, file, FILE_WRITES | FILE_READS)?;
-        }
+        let folders = sandbox
+            .folders
+            .iter()
+            .map(|folder| {
+                std::fs::create_dir_all(folder).map_err(|error| format!("the sandbox cannot make {} ({error})", folder.display()))?;
+                Ok(rule(ALL_WRITES | ALL_READS, folder))
+            })
+            .collect::<Result<Vec<Rule>, String>>()?;
+        let files = sandbox
+            .files
+            .iter()
+            .filter(|file| file.is_file())
+            .map(|file| rule(FILE_WRITES | FILE_READS, file));
         // A program writes its unused output to `/dev/null`.
-        add_rule(&ruleset, Path::new("/dev/null"), FILE_WRITES | READ_FILE)?;
+        let null = rule(FILE_WRITES | READ_FILE, Path::new("/dev/null"));
         let system = super::SYSTEM_READ.iter().map(|path| Path::new(*path));
-        for path in sandbox.read.iter().map(std::path::PathBuf::as_path).chain(system) {
-            // The rule is for the real file. A path that does not exist needs no rule.
-            match std::fs::metadata(path) {
-                Ok(meta) if meta.is_dir() => add_rule(&ruleset, path, ALL_READS)?,
-                Ok(_) => add_rule(&ruleset, path, FILE_READS)?,
-                Err(_) => {}
+        // The rule is for the real file.
+        let read = sandbox.read.iter().map(std::path::PathBuf::as_path).chain(system).filter_map(|path| {
+            std::fs::metadata(path)
+                .ok()
+                .map(|meta| rule(if meta.is_dir() { ALL_READS } else { FILE_READS }, path))
+        });
+        Ok(Landlock {
+            net,
+            rules: folders.into_iter().chain(files).chain([null]).chain(read).collect(),
+        })
+    }
+
+    /// A Landlock rule set of the launcher.
+    pub(super) struct Ruleset(OwnedFd);
+
+    impl Ruleset {
+        /// The rule set with each rule of `landlock`.
+        pub(super) fn make(landlock: &Landlock) -> Result<Ruleset, String> {
+            let attr = RulesetAttr {
+                handled_access_fs: ALL_WRITES | ALL_READS,
+                handled_access_net: landlock.net,
+            };
+            // SAFETY: `attr` lives until the call returns, and the size is the size of the struct.
+            let fd = unsafe {
+                libc::syscall(
+                    libc::SYS_landlock_create_ruleset,
+                    &raw const attr,
+                    std::mem::size_of::<RulesetAttr>(),
+                    0u32,
+                )
+            };
+            if fd < 0 {
+                return Err(format!(
+                    "the kernel cannot make a Landlock rule set ({})",
+                    std::io::Error::last_os_error()
+                ));
             }
+            let fd = i32::try_from(fd).expect("a file descriptor fits in i32");
+            // SAFETY: `fd` is a new descriptor that this function owns.
+            let ruleset = Ruleset(unsafe { OwnedFd::from_raw_fd(fd) });
+            landlock.rules.iter().try_for_each(|rule| ruleset.add(rule))?;
+            Ok(ruleset)
         }
-        Ok(ruleset)
+
+        fn add(&self, rule: &Rule) -> Result<(), String> {
+            let path = &rule.path;
+            let text = std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(|_| format!("the path {} has a NUL byte", path.display()))?;
+            // SAFETY: `text` is a valid C string. The call opens the path and reads no file data.
+            let fd = unsafe { libc::open(text.as_ptr(), libc::O_PATH | libc::O_CLOEXEC) };
+            if fd < 0 {
+                return Err(format!(
+                    "the sandbox cannot open {} ({})",
+                    path.display(),
+                    std::io::Error::last_os_error()
+                ));
+            }
+            // SAFETY: `fd` is a new descriptor that this function owns.
+            let parent = unsafe { OwnedFd::from_raw_fd(fd) };
+            let attr = PathBeneathAttr {
+                allowed_access: rule.access,
+                parent_fd: parent.as_raw_fd(),
+            };
+            // SAFETY: `attr` lives until the call returns, and the kernel reads only its bytes.
+            let result = unsafe { libc::syscall(libc::SYS_landlock_add_rule, self.0.as_raw_fd(), RULE_PATH_BENEATH, &raw const attr, 0u32) };
+            if result < 0 {
+                return Err(format!(
+                    "the sandbox cannot add the rule for {} ({})",
+                    path.display(),
+                    std::io::Error::last_os_error()
+                ));
+            }
+            Ok(())
+        }
+
+        /// Puts this process in the rule set. Each process that it starts stays in it.
+        pub(super) fn restrict(&self) -> Result<(), String> {
+            // SAFETY: the call reads no memory. The descriptor is a rule set of this process.
+            let result = unsafe { libc::syscall(libc::SYS_landlock_restrict_self, self.0.as_raw_fd(), 0u32) };
+            check(result, "start the Landlock rule set")
+        }
+    }
+
+    /// The error of a set-up call that gives a negative result.
+    fn check(result: impl Into<i64>, what: &str) -> Result<(), String> {
+        if result.into() < 0 {
+            return Err(format!("the sandbox cannot {what} ({})", std::io::Error::last_os_error()));
+        }
+        Ok(())
+    }
+
+    /// No program of this process gets new privileges (a set-user-ID program runs with the
+    /// rights of the user). Landlock and seccomp need this for a process with no special right.
+    pub(super) fn no_new_privileges() -> Result<(), String> {
+        // SAFETY: the call changes a flag of this process and reads no memory.
+        check(unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) }, "set no new privileges")
+    }
+
+    /// Each open file except the three standard ones closes at the `exec`: the build gets no open
+    /// file of Semilla, and an open socket of Semilla would pass the filter. The call needs Linux
+    /// 5.11, which is older than each kernel with the Landlock version of the sandbox.
+    pub(super) fn close_files() -> Result<(), String> {
+        // SAFETY: the call sets a flag on the descriptors of this process and reads no memory.
+        check(
+            unsafe { libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, CLOSE_RANGE_CLOEXEC) },
+            "close the open files",
+        )
+    }
+
+    /// Installs the seccomp filter of the network limit on this process.
+    pub(super) fn install_filter() -> Result<(), String> {
+        let filter = filter();
+        // The kernel takes the length of the filter program as a `c_ushort`.
+        let program = Program {
+            len: libc::c_ushort::try_from(filter.len()).expect("the filter program has fewer than 65536 instructions"),
+            filter: filter.as_ptr(),
+        };
+        // SAFETY: `program` and `filter` live until the call returns. The kernel copies the program.
+        check(
+            unsafe { libc::prctl(libc::PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &raw const program, 0, 0) },
+            "install the seccomp filter",
+        )
+    }
+
+    /// The start signal of the launcher: `null` replaces the start pipe on the standard input, so
+    /// the parent sees no reader of the pipe.
+    pub(super) fn start_signal(null: &std::fs::File) -> Result<(), String> {
+        // SAFETY: the two descriptors are open: `null` is a file of this function's caller, and
+        // the standard input is the start pipe.
+        check(unsafe { libc::dup2(null.as_raw_fd(), libc::STDIN_FILENO) }, "give the start signal")
     }
 
     // The seccomp filter (linux/seccomp.h, linux/filter.h, linux/audit.h).
@@ -519,74 +612,52 @@ mod imp {
         });
         program
     }
-
-    pub(super) fn apply(sandbox: &Sandbox, command: &mut Command, files: bool, network: bool) -> Result<(), String> {
-        let ruleset = if files { Some(ruleset(sandbox)?) } else { None };
-        let filter = if network {
-            filter_support()?;
-            Some(filter())
-        } else {
-            None
-        };
-        if ruleset.is_none() && filter.is_none() {
-            return Ok(());
-        }
-        // The kernel takes the length of the filter program as a `c_ushort`.
-        let filter_len = filter.as_ref().map_or(0, |filter| {
-            libc::c_ushort::try_from(filter.len()).expect("the filter program has fewer than 65536 instructions")
-        });
-        // SAFETY: the function runs in the child process between `fork` and `exec`. It makes only
-        // system calls, and it uses no lock and no memory allocation: the rule set and the
-        // filter program are ready before the `fork`.
-        unsafe {
-            command.pre_exec(move || {
-                if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                if let Some(ruleset) = &ruleset
-                    && libc::syscall(libc::SYS_landlock_restrict_self, ruleset.as_raw_fd(), 0u32) != 0
-                {
-                    return Err(std::io::Error::last_os_error());
-                }
-                if let Some(filter) = &filter {
-                    // The build gets no open file of Semilla except the three standard ones: an
-                    // open socket of the parent process would pass the filter. The flag closes
-                    // each file at the `exec`. The call needs Linux 5.11, which is older than
-                    // each kernel with the Landlock version of the sandbox.
-                    if libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, CLOSE_RANGE_CLOEXEC) != 0 {
-                        return Err(std::io::Error::last_os_error());
-                    }
-                    let program = Program {
-                        len: filter_len,
-                        filter: filter.as_ptr(),
-                    };
-                    if libc::prctl(libc::PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &raw const program, 0, 0) != 0 {
-                        return Err(std::io::Error::last_os_error());
-                    }
-                }
-                Ok(())
-            });
-        }
-        Ok(())
-    }
 }
 
 #[cfg(target_os = "linux")]
 mod group {
+    use std::os::fd::AsRawFd;
     use std::os::unix::process::CommandExt;
     use std::process::Command;
 
+    /// The build gets its own process group, so `wait_and_stop` can stop the whole group with
+    /// one signal. The spawn sets the group: it needs no code in the child.
     pub(super) fn start(command: &mut Command) {
-        // The build gets its own process group, so `stop` can stop the whole group with one
-        // signal. `PR_SET_PDEATHSIG` stops `cargo` if the Semilla thread stops first.
         command.process_group(0);
-        // SAFETY: the function runs in the child process between `fork` and `exec`, and it makes
-        // one system call.
+    }
+
+    /// The launcher part of the group: `PR_SET_PDEATHSIG` stops the build if the Semilla thread
+    /// that starts it stops first.
+    pub(super) fn enter() {
+        // SAFETY: the call changes a flag of this process and reads no memory.
         unsafe {
-            command.pre_exec(|| {
-                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0);
-                Ok(())
-            });
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0);
+        }
+    }
+
+    /// Waits until the launcher gives the start signal (the start pipe has no reader), or until
+    /// `limit` ends. True for the start signal.
+    pub(super) fn wait_start(pipe: &std::process::ChildStdin, limit: std::time::Duration) -> bool {
+        let millis = libc::c_int::try_from(limit.as_millis()).unwrap_or(libc::c_int::MAX);
+        let mut poll = libc::pollfd {
+            fd: pipe.as_raw_fd(),
+            events: 0,
+            revents: 0,
+        };
+        // SAFETY: `poll` is one valid entry for the call. With no event asked, the call returns at
+        // `POLLERR` (the pipe has no reader) or at the time limit. A signal starts the wait again.
+        let mut once = || unsafe { libc::poll(&raw mut poll, 1, millis) };
+        std::iter::repeat_with(&mut once)
+            .find(|&result| result >= 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR))
+            .is_some_and(|result| result > 0)
+    }
+
+    /// Stops each process of the group of `leader`.
+    pub(super) fn stop(leader: u32) {
+        let group = libc::pid_t::try_from(leader).expect("a process id fits in pid_t");
+        // SAFETY: `kill` with a negative number sends the signal to each process of the group.
+        unsafe {
+            libc::kill(-group, libc::SIGKILL);
         }
     }
 
@@ -594,11 +665,8 @@ mod group {
     /// leader stays in the process table until the caller reads its state, so no new process
     /// can get the number of the group before the signal.
     pub(super) fn wait_and_stop(leader: u32) {
-        let group = libc::pid_t::try_from(leader).expect("a process id fits in pid_t");
         // SAFETY: `waitid` with `WNOWAIT` reads the state of the child of this process and does
-        // not remove it. `kill` with a negative number sends the signal to each process of the
-        // group: `cargo`, each `rustc`, each build script, and each child of them. The seccomp
-        // filter stops `setsid` and `setpgid`, so no process of the build leaves the group.
+        // not remove it.
         unsafe {
             let mut info: libc::siginfo_t = std::mem::zeroed();
             while libc::waitid(libc::P_PID, leader as libc::id_t, &raw mut info, libc::WEXITED | libc::WNOWAIT) != 0 {
@@ -606,8 +674,11 @@ mod group {
                     break;
                 }
             }
-            libc::kill(-group, libc::SIGKILL);
         }
+        // The signal goes to `cargo`, each `rustc`, each build script, and each child of them.
+        // The seccomp filter stops `setsid` and `setpgid`, so no process of the build leaves the
+        // group.
+        stop(leader);
     }
 }
 
@@ -615,7 +686,55 @@ mod group {
 mod group {
     pub fn start(_command: &mut std::process::Command) {}
 
+    pub fn enter() {}
+
+    pub fn wait_start(_pipe: &std::process::ChildStdin, _limit: std::time::Duration) -> bool {
+        true
+    }
+
+    pub fn stop(_leader: u32) {}
+
     pub fn wait_and_stop(_leader: u32) {}
+}
+
+impl BuildCommand {
+    /// Starts the launcher in its own process group. The standard input of the launcher is the
+    /// start pipe, and the standard output and the standard error are pipes.
+    fn spawn_group(&mut self) -> std::io::Result<std::process::Child> {
+        group::start(self);
+        self.stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+    }
+
+    /// Waits for the start signal of the launcher. At the time limit, the function stops the
+    /// group, and the error names the program.
+    fn wait_start(&self, child: &mut std::process::Child) -> std::io::Result<()> {
+        let pipe = child.stdin.take().expect("the start pipe is piped");
+        if group::wait_start(&pipe, self.start_limit) {
+            return Ok(());
+        }
+        group::stop(child.id());
+        Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            format!(
+                "{} did not start in {} seconds: the launcher {} did not end the set-up of the build",
+                std::path::Path::new(&self.program).display(),
+                self.start_limit.as_secs(),
+                launch::NAME
+            ),
+        ))
+    }
+}
+
+/// The output of a build, or the error of a launcher that cannot start the program.
+fn launched(output: std::process::Output) -> std::io::Result<std::process::Output> {
+    let text = String::from_utf8_lossy(&output.stderr);
+    match text.strip_prefix(launch::PREFIX) {
+        Some(cause) if output.status.code() == Some(launch::FAILED) => Err(std::io::Error::other(cause.trim_end().to_string())),
+        _ => Ok(output),
+    }
 }
 
 /// Runs a build command to its end, and then stops each process that the build left (batch 5v,
@@ -627,35 +746,10 @@ mod group {
 /// leaves the group continues, and the output names the missing limit.
 ///
 /// # Errors
-/// Returns the error of the operating system when the command cannot start or its output cannot be read.
-pub fn run_and_stop(command: &mut Command) -> std::io::Result<std::process::Output> {
-    use std::io::Read;
-    group::start(command);
-    let mut child = command
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()?;
-    // A process of the build can hold the output pipes after `cargo` ends. So two threads read
-    // the pipes, and this thread waits only for `cargo`.
-    let reader = |pipe: Option<Box<dyn Read + Send>>| {
-        std::thread::spawn(move || {
-            let mut data = Vec::new();
-            if let Some(mut pipe) = pipe {
-                let _ = pipe.read_to_end(&mut data);
-            }
-            data
-        })
-    };
-    let stdout = reader(child.stdout.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>));
-    let stderr = reader(child.stderr.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>));
-    group::wait_and_stop(child.id());
-    let status = child.wait()?;
-    Ok(std::process::Output {
-        status,
-        stdout: stdout.join().unwrap_or_default(),
-        stderr: stderr.join().unwrap_or_default(),
-    })
+/// Returns the error of the operating system when the command cannot start or its output cannot
+/// be read, the error of the launcher, and the error of a start that does not end in the limit.
+pub fn run_and_stop(command: &mut BuildCommand) -> std::io::Result<std::process::Output> {
+    run_and_stop_lines(command, &|_| {})
 }
 
 /// [R96.2-1] [`run_and_stop`], and each full line of the standard output goes to `line` when the
@@ -664,18 +758,14 @@ pub fn run_and_stop(command: &mut Command) -> std::io::Result<std::process::Outp
 ///
 /// # Errors
 /// Returns the errors of [`run_and_stop`].
-pub fn run_and_stop_lines(command: &mut Command, line: &(dyn Fn(&str) + Sync)) -> std::io::Result<std::process::Output> {
+pub fn run_and_stop_lines(command: &mut BuildCommand, line: &(dyn Fn(&str) + Sync)) -> std::io::Result<std::process::Output> {
     use std::io::{BufRead, Read};
-    group::start(command);
-    let mut child = command
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()?;
+    let mut child = command.spawn_group()?;
     let (out, err) = (child.stdout.take(), child.stderr.take());
     std::thread::scope(|scope| {
-        // As in `run_and_stop`: two threads read the pipes, and this thread waits only for the
-        // program, then stops each process that it left.
+        // A process of the build can hold the output pipes after `cargo` ends. So two threads read
+        // the pipes, and this thread waits only for the program, then stops each process that it
+        // left.
         let stdout = scope.spawn(move || {
             let mut data = Vec::new();
             if let Some(pipe) = out {
@@ -701,20 +791,23 @@ pub fn run_and_stop_lines(command: &mut Command, line: &(dyn Fn(&str) + Sync)) -
             }
             data
         });
+        let started = command.wait_start(&mut child);
         group::wait_and_stop(child.id());
         let status = child.wait()?;
-        Ok(std::process::Output {
+        let output = std::process::Output {
             status,
             stdout: stdout.join().unwrap_or_default(),
             stderr: stderr.join().unwrap_or_default(),
-        })
+        };
+        started?;
+        launched(output)
     })
 }
 
 #[cfg(not(target_os = "linux"))]
 mod imp {
     use super::Sandbox;
-    use std::process::Command;
+    use super::launch::Landlock;
 
     pub fn abi() -> Result<i64, String> {
         Err("Semilla has a sandbox only on Linux (Landlock and seccomp)".into())
@@ -724,10 +817,17 @@ mod imp {
         Err("Semilla has a sandbox only on Linux (Landlock and seccomp)".into())
     }
 
-    pub fn apply(_sandbox: &Sandbox, _command: &mut Command, files: bool, network: bool) -> Result<(), String> {
-        if files || network { abi().map(|_| ()) } else { Ok(()) }
+    pub fn landlock(_sandbox: &Sandbox) -> Result<Landlock, String> {
+        abi().map(|_| Landlock::default())
+    }
+
+    pub fn start_signal(_null: &std::fs::File) -> Result<(), String> {
+        Ok(())
     }
 }
+
+#[cfg(all(test, target_os = "linux"))]
+mod start_tests;
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
@@ -745,9 +845,8 @@ mod tests {
     }
 
     fn shell(dir: &std::path::Path, script: &str, sandbox: &Sandbox) -> std::process::Output {
-        let mut command = Command::new("/bin/sh");
+        let mut command = sandbox.command("/bin/sh").unwrap();
         command.arg("-c").arg(script).current_dir(dir).env_clear().env("PATH", "/usr/bin:/bin");
-        sandbox.apply(&mut command).unwrap();
         run_and_stop(&mut command).unwrap()
     }
 
@@ -826,7 +925,13 @@ mod tests {
             can("ls /usr/bin"),
         ]
         .join("; ");
-        let mut command = Command::new("/bin/sh");
+        let mut command = Sandbox {
+            folders: vec![write.clone()],
+            files: Vec::new(),
+            read: vec![open.clone(), closed.join("one.txt"), closed.join("missing.txt")],
+        }
+        .command("/bin/sh")
+        .unwrap();
         command
             .arg("-c")
             .arg(script)
@@ -835,13 +940,6 @@ mod tests {
             .env("PATH", "/usr/bin:/bin");
         // The home folder of the user of the test: the test checks only if a list of it works.
         command.env("HOME_FOLDER", std::env::var_os("HOME").unwrap_or_else(|| "/root".into()));
-        Sandbox {
-            folders: vec![write.clone()],
-            files: Vec::new(),
-            read: vec![open.clone(), closed.join("one.txt"), closed.join("missing.txt")],
-        }
-        .apply(&mut command)
-        .unwrap();
         let output = run_and_stop(&mut command).unwrap();
         let text = String::from_utf8_lossy(&output.stdout);
         let answers: Vec<&str> = text.lines().collect();
@@ -928,15 +1026,14 @@ except OSError as error:
             &dir.path().join("socket"),
             &name,
         );
-        let mut command = Command::new(python);
-        command.arg("-I").arg("-c").arg(script).current_dir(dir.path()).env_clear();
-        Sandbox {
+        let mut command = Sandbox {
             folders: Vec::new(),
             files: Vec::new(),
             read: vec![dir.path().to_path_buf()],
         }
-        .apply(&mut command)
+        .command(python)
         .unwrap();
+        command.arg("-I").arg("-c").arg(script).current_dir(dir.path()).env_clear();
         let output = run_and_stop(&mut command).unwrap();
         let text = String::from_utf8_lossy(&output.stdout);
         let eperm = libc::EPERM;
@@ -995,7 +1092,15 @@ except OSError as error:
             });
         }
         let exe = std::env::current_exe().unwrap();
-        let mut command = Command::new(&exe);
+        let folder = exe.parent().unwrap().to_path_buf();
+        let read: Vec<PathBuf> = std::env::var_os("LD_LIBRARY_PATH").map_or_default(|paths| std::env::split_paths(&paths).collect());
+        let mut command = Sandbox {
+            folders: Vec::new(),
+            files: Vec::new(),
+            read: read.into_iter().chain([folder]).collect(),
+        }
+        .command(&exe)
+        .unwrap();
         command
             .args([
                 "--exact",
@@ -1003,15 +1108,6 @@ except OSError as error:
                 "--nocapture",
             ])
             .env("SEMILLA_TEST_INT80", "1");
-        let folder = exe.parent().unwrap().to_path_buf();
-        let read: Vec<PathBuf> = std::env::var_os("LD_LIBRARY_PATH").map_or_default(|paths| std::env::split_paths(&paths).collect());
-        Sandbox {
-            folders: Vec::new(),
-            files: Vec::new(),
-            read: read.into_iter().chain([folder]).collect(),
-        }
-        .apply(&mut command)
-        .unwrap();
         let output = run_and_stop(&mut command).unwrap();
         assert_eq!(
             output.status.code(),

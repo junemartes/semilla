@@ -45,20 +45,18 @@ pub fn find_driver() -> Result<PathBuf> {
         }
         bail!("SEMILLA_MIR_DRIVER is {}, but that file does not exist", path.display());
     }
-    let mut candidates = Vec::new();
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(dir) = exe.parent()
-    {
-        candidates.push(dir.join(NAME));
-        if let Some(up) = dir.parent() {
-            candidates.push(up.join(NAME));
-        }
-    }
-    candidates.push(semilla_workspace().join("target/debug").join(NAME));
-    candidates
-        .into_iter()
+    beside_this_program(NAME).context("cannot find semilla-mir-driver. Run `cargo build -p semilla-mir`, or set SEMILLA_MIR_DRIVER")
+}
+
+/// The program `name` of Semilla: next to the current executable (or one folder up, for test
+/// binaries in `target/debug/deps`), else in `target/debug` of the semilla workspace.
+pub(crate) fn beside_this_program(name: &str) -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok();
+    let dir = exe.as_deref().and_then(Path::parent);
+    let near = dir.into_iter().chain(dir.and_then(Path::parent)).map(Path::to_path_buf);
+    near.chain([semilla_workspace().join("target/debug")])
+        .map(|folder| folder.join(name))
         .find(|path| path.is_file())
-        .context("cannot find semilla-mir-driver. Run `cargo build -p semilla-mir`, or set SEMILLA_MIR_DRIVER")
 }
 
 /// The cargo home folder of the builds: `CARGO_HOME` if it is an absolute path, else
@@ -938,16 +936,6 @@ pub fn intent_second_build(workspace: &Path, target_dir: &Path, names: &[String]
     let temporary = target_dir.join("tmp");
     std::fs::create_dir_all(&temporary)?;
     CARGO_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let mut command = Command::new(root.join("bin/cargo"));
-    command.args(["check", "--workspace", "--quiet", "--offline", "--message-format=json"]);
-    command.args(config.cargo_args());
-    command.arg("--target-dir").arg(&target_dir).current_dir(workspace);
-    build_environment(&mut command, &root, Some(&temporary));
-    command
-        .env("RUSTC_WORKSPACE_WRAPPER", &driver)
-        .env("SEMILLA_INTENT_METADATA", "semilla-intent-before")
-        .env("SEMILLA_INTENT_RENAME", names.join(","))
-        .env("RUSTC_ICE", "0");
     let workspace_real = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
     let mut read = read_list(&workspace_real, &root);
     read.push(driver.clone());
@@ -960,9 +948,18 @@ pub fn intent_second_build(workspace: &Path, target_dir: &Path, names: &[String]
     if !lock.exists() && std::fs::write(&lock, "").is_ok() {
         sandbox.files.push(lock);
     }
-    sandbox
-        .apply(&mut command)
+    let mut command = sandbox
+        .command(root.join("bin/cargo"))
         .map_err(|cause| anyhow::anyhow!("cannot start the sandbox for the second build: {cause}"))?;
+    command.args(["check", "--workspace", "--quiet", "--offline", "--message-format=json"]);
+    command.args(config.cargo_args());
+    command.arg("--target-dir").arg(&target_dir).current_dir(workspace);
+    build_environment(&mut command, &root, Some(&temporary));
+    command
+        .env("RUSTC_WORKSPACE_WRAPPER", &driver)
+        .env("SEMILLA_INTENT_METADATA", "semilla-intent-before")
+        .env("SEMILLA_INTENT_RENAME", names.join(","))
+        .env("RUSTC_ICE", "0");
     let output = crate::sandbox::run_and_stop(&mut command).context("cannot run cargo")?;
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     if !output.status.success() {
@@ -1242,7 +1239,15 @@ fn metadata_command(workspace: &Path, graph: Graph, sandbox: &crate::sandbox::Sa
 /// As [`metadata_command`], with the cargo of the toolchain folder `root`.
 fn metadata_command_with(root: &Path, workspace: &Path, graph: Graph, sandbox: &crate::sandbox::Sandbox) -> Result<serde_json::Value> {
     CARGO_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let mut command = Command::new(root.join("bin/cargo"));
+    let workspace_real = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
+    let sandbox = crate::sandbox::Sandbox {
+        folders: sandbox.folders.clone(),
+        files: sandbox.files.clone(),
+        read: read_list(&workspace_real, root),
+    };
+    let mut command = sandbox
+        .command(root.join("bin/cargo"))
+        .map_err(|cause| anyhow::anyhow!("cannot start the sandbox for `cargo metadata`: {cause}"))?;
     command.arg("metadata");
     match graph {
         Graph::NoDeps => drop(command.arg("--no-deps")),
@@ -1252,15 +1257,6 @@ fn metadata_command_with(root: &Path, workspace: &Path, graph: Graph, sandbox: &
     command.args(["--offline", "--format-version", "1"]).current_dir(workspace);
     // A new environment (batch 5v, part A): no variable of the Semilla command goes to cargo.
     build_environment(&mut command, root, None);
-    let workspace_real = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
-    let sandbox = crate::sandbox::Sandbox {
-        folders: sandbox.folders.clone(),
-        files: sandbox.files.clone(),
-        read: read_list(&workspace_real, root),
-    };
-    sandbox
-        .apply(&mut command)
-        .map_err(|cause| anyhow::anyhow!("cannot start the sandbox for `cargo metadata`: {cause}"))?;
     let output = crate::sandbox::run_and_stop(&mut command).context("cannot run cargo")?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1607,18 +1603,6 @@ pub fn build_check(workspace: &Path, target_dir: &Path, toolchain: &CheckToolcha
     let temporary = target_dir.join("tmp");
     std::fs::create_dir_all(&temporary).with_context(|| format!("cannot create {}", temporary.display()))?;
     CARGO_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let mut command = Command::new(root.join("bin/cargo"));
-    command.args([
-        "check",
-        "--workspace",
-        "--quiet",
-        "--offline",
-        "--all-targets",
-        "--keep-going",
-        "--message-format=json",
-    ]);
-    command.arg("--target-dir").arg(&target_dir).current_dir(workspace);
-    build_environment(&mut command, &root, Some(&temporary));
     // The sandbox of a check build (design 27): the build writes only its target folder.
     let workspace_real = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
     let mut sandbox = crate::sandbox::Sandbox {
@@ -1631,9 +1615,20 @@ pub fn build_check(workspace: &Path, target_dir: &Path, toolchain: &CheckToolcha
     if !lock.exists() && std::fs::write(&lock, "").is_ok() {
         sandbox.files.push(lock);
     }
-    sandbox
-        .apply(&mut command)
+    let mut command = sandbox
+        .command(root.join("bin/cargo"))
         .map_err(|cause| anyhow::anyhow!("cannot start the sandbox for the build check: {cause}"))?;
+    command.args([
+        "check",
+        "--workspace",
+        "--quiet",
+        "--offline",
+        "--all-targets",
+        "--keep-going",
+        "--message-format=json",
+    ]);
+    command.arg("--target-dir").arg(&target_dir).current_dir(workspace);
+    build_environment(&mut command, &root, Some(&temporary));
     let output = crate::sandbox::run_and_stop(&mut command).with_context(|| format!("cannot run {}", root.join("bin/cargo").display()))?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     if output.status.success() {
@@ -1931,9 +1926,9 @@ fn run_check_once(run: CheckRun<'_>, forms: bool) -> Result<String> {
     let root = toolchain_root()?;
     let folders = check_build::Folders::create(run.out, run.target_dir)?;
     CARGO_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let mut command = folders.command(run, &root, &driver, forms);
+    let mut command = folders.sandbox(run.workspace, &root, &driver)?;
+    folders.command(&mut command, run, &root, &driver, forms);
     let timing_file = folders.timing_file(&mut command);
-    folders.sandbox(&mut command, run.workspace, &root, &driver)?;
     // The build runs to its end. Then Semilla stops each process that the build left.
     let started = std::time::SystemTime::now();
     let output = match run.listener {

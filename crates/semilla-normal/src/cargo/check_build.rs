@@ -34,8 +34,7 @@ impl Folders {
     }
 
     /// The cargo command of the check build with its arguments and its environment.
-    pub(super) fn command(&self, run: CheckRun<'_>, root: &Path, driver: &Path, forms: bool) -> Command {
-        let mut command = Command::new(root.join("bin/cargo"));
+    pub(super) fn command(&self, command: &mut Command, run: CheckRun<'_>, root: &Path, driver: &Path, forms: bool) {
         // `--offline`: the check build does not download (the sandbox stops the network). Without the
         // flag, cargo tries to update the registry for a tree with no lock file (a library that
         // ignores `Cargo.lock`), and the build fails. With the flag, cargo uses the packages in the
@@ -50,7 +49,7 @@ impl Folders {
         command.arg("--target-dir").arg(&self.target_dir).current_dir(run.workspace);
         // A new environment: no variable of the Semilla command goes to the build. So the records
         // of a tree depend only on the tree and on the settings in `settings_key`.
-        build_environment(&mut command, root, Some(&self.temporary));
+        build_environment(command, root, Some(&self.temporary));
         command
             .env("RUSTC_WORKSPACE_WRAPPER", driver)
             .env("SEMILLA_MIR_LEVEL", run.level)
@@ -73,7 +72,6 @@ impl Folders {
         if let Some(file) = known_keys_file(&self.target_dir).filter(|_| run.level == "n0") {
             command.env(KNOWN_ENV, file);
         }
-        command
     }
 
     /// [R91.5-1] With the timing lines on, the driver writes one timing line for each member
@@ -94,7 +92,7 @@ impl Folders {
     /// They write only the cargo target folder and the records folder. They read only these
     /// folders, the build folder, the toolchain, the cargo registry, the system folders, and the
     /// driver. They make no socket.
-    pub(super) fn sandbox(&self, command: &mut Command, workspace: &Path, root: &Path, driver: &Path) -> Result<()> {
+    pub(super) fn sandbox(&self, workspace: &Path, root: &Path, driver: &Path) -> Result<crate::sandbox::BuildCommand> {
         let workspace_real = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
         let mut read = read_list(&workspace_real, root);
         read.push(driver.to_path_buf());
@@ -110,7 +108,7 @@ impl Folders {
             sandbox.files.push(lock);
         }
         sandbox
-            .apply(command)
+            .command(root.join("bin/cargo"))
             .map_err(|cause| anyhow::anyhow!("cannot start the sandbox for the check build: {cause}"))
     }
 
