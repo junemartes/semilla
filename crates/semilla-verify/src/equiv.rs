@@ -998,37 +998,9 @@ fn variant(input: &crate::StepInput, outcome: &crate::StepOutcome, fact: usize, 
     }
     // A fact with only rename sites: the full rename in the old body.
     if !own_other {
-        let item = check
-            .old_item
-            .as_ref()
-            .and_then(|item| before.items.get(item))
-            .ok_or_else(|| "the old item has no body".to_string())?;
-        let body = item.body.as_ref().ok_or_else(|| "the old item has no body".to_string())?;
-        let text = before.rust_files.get(&item.file).ok_or_else(|| "the old file has no text".to_string())?;
-        let (start, end) = body.span;
-        let mut piece = text
-            .get(start..end)
-            .ok_or_else(|| "a range outside the old file".to_string())?
-            .to_string();
-        for (from, to) in &own_renames {
-            piece = replace_word(&piece, from, to);
-        }
-        let mut full = text.clone();
-        full.replace_range(start..end, &piece);
-        return Ok(BTreeMap::from([(item.file.clone(), full)]));
+        return full_rename(before, check, &own_renames);
     }
-    // The outermost edits of the fact.
-    own.sort_by_key(|(file, old, _)| (file.clone(), old.0, std::cmp::Reverse(old.1)));
-    let mut kept: EditRanges = Vec::new();
-    for edit in own {
-        if kept
-            .last()
-            .is_some_and(|last| last.0 == edit.0 && last.1.0 <= edit.1.0 && edit.1.1 <= last.1.1)
-        {
-            continue;
-        }
-        kept.push(edit);
-    }
+    let kept = outermost(own);
     let mut files: BTreeMap<String, String> = BTreeMap::new();
     for (file, old, new) in kept.iter().rev() {
         let old_text = files
@@ -1073,6 +1045,44 @@ fn variant(input: &crate::StepInput, outcome: &crate::StepOutcome, fact: usize, 
         files.insert(file.clone(), text);
     }
     Ok(files)
+}
+
+/// The variant of a fact with only rename sites: the full rename in the old body.
+fn full_rename(before: &Workspace, check: &BodyCheck, own_renames: &BTreeSet<(String, String)>) -> Result<BTreeMap<String, String>, String> {
+    let item = check
+        .old_item
+        .as_ref()
+        .and_then(|item| before.items.get(item))
+        .ok_or_else(|| "the old item has no body".to_string())?;
+    let body = item.body.as_ref().ok_or_else(|| "the old item has no body".to_string())?;
+    let text = before.rust_files.get(&item.file).ok_or_else(|| "the old file has no text".to_string())?;
+    let (start, end) = body.span;
+    let mut piece = text
+        .get(start..end)
+        .ok_or_else(|| "a range outside the old file".to_string())?
+        .to_string();
+    for (from, to) in own_renames {
+        piece = replace_word(&piece, from, to);
+    }
+    let mut full = text.clone();
+    full.replace_range(start..end, &piece);
+    Ok(BTreeMap::from([(item.file.clone(), full)]))
+}
+
+/// The outermost edits of a fact: an edit inside an other edit of the list goes out.
+fn outermost(mut own: EditRanges) -> EditRanges {
+    own.sort_by_key(|(file, old, _)| (file.clone(), old.0, std::cmp::Reverse(old.1)));
+    let mut kept: EditRanges = Vec::new();
+    for edit in own {
+        if kept
+            .last()
+            .is_some_and(|last| last.0 == edit.0 && last.1.0 <= edit.1.0 && edit.1.1 <= last.1.1)
+        {
+            continue;
+        }
+        kept.push(edit);
+    }
+    kept
 }
 
 #[cfg(test)]

@@ -2874,149 +2874,160 @@ type EndsOf<'a> = BTreeMap<(&'a str, &'a str), Vec<&'a BTreeMap<String, Vec<Stri
 /// `rule` true (a `#[should_panic]` test), a panic is an end too: no call and no assert can
 /// run before the sure call. `cause` gets the first cause that stops a sure call.
 fn sure_call(facts: &BTreeMap<String, crate::ItemFacts>, test: &str, target: &str, rule: Option<bool>, cause: &mut Option<String>) -> bool {
-    // The first end of the process that the function `name` can get to: the call and the
-    // function that has it.
-    fn can_end<'a>(named: &BTreeMap<&'a str, Vec<&'a Ends>>, name: &'a str, seen: &mut BTreeSet<&'a str>) -> Option<(String, String)> {
-        if !seen.insert(name) {
-            return None;
-        }
-        let maps = named.get(name)?;
-        if let Some(end) = maps.iter().find_map(|map| map.get("ends").and_then(|list| list.first())) {
-            return Some((end.clone(), name.to_string()));
-        }
-        maps.iter()
-            .flat_map(|map| map.get("calls").into_iter().flatten())
-            .find_map(|callee| can_end(named, callee, seen))
-    }
-    struct Walk<'a> {
-        bodies: BTreeMap<(&'a str, &'a str), Vec<&'a [String]>>,
-        items: BTreeMap<&'a str, &'a str>,
-        targets: BTreeMap<&'a str, BTreeSet<&'a str>>,
-        target: &'a str,
-        open: BTreeSet<(&'a str, &'a str)>,
-        rule: Option<bool>,
-        ends: EndsOf<'a>,
-        named: BTreeMap<&'a str, Vec<&'a BTreeMap<String, Vec<String>>>>,
-        cause: Option<String>,
-    }
-    impl<'a> Walk<'a> {
-        /// The cause, if the body `at` can end the run before its sure call of `callee`.
-        fn early_end(&self, at: (&'a str, &'a str), callee: &'a str) -> Option<String> {
-            let panic_end = self.rule?;
-            let maps = self.ends.get(&at).cloned().unwrap_or_default();
-            for map in &maps {
-                for entry in map.get(&format!("before {callee}")).into_iter().flatten() {
-                    if let Some(end) = entry.strip_prefix("end ") {
-                        return Some(format!("the test can end the process before the call: `{end}` in `{}`", at.1));
-                    }
-                    if entry != callee
-                        && let Some((end, function)) = can_end(&self.named, entry, &mut BTreeSet::new())
-                    {
-                        return Some(format!("the test can end the process before the call: `{end}` in `{function}`"));
-                    }
-                }
-            }
-            if panic_end
-                && (maps.is_empty()
-                    || !maps
-                        .iter()
-                        .all(|map| map.get("first").is_some_and(|list| list.iter().any(|name| name == callee))))
-            {
-                return Some(format!(
-                    "the test has `#[should_panic]`, and a panic can end the test before the call (`{}` has a call or a check before its call of `{callee}`)",
-                    at.1
-                ));
-            }
-            None
-        }
-
-        fn sure(&mut self, at: (&'a str, &'a str)) -> bool {
-            // A cycle of calls gives no proof.
-            if !self.open.insert(at) {
-                return false;
-            }
-            let lists = self.bodies.get(&at).cloned().unwrap_or_default();
-            let callees: Vec<&'a str> = match lists.split_first() {
-                Some((first, rest)) => first
-                    .iter()
-                    .filter(|callee| rest.iter().all(|list| list.contains(callee)))
-                    .map(String::as_str)
-                    .collect(),
-                None => Vec::new(),
-            };
-            let mut found = false;
-            for callee in callees {
-                if callee == self.target || self.items.get(callee) == Some(&self.target) {
-                    found = true;
-                } else if self.bodies.contains_key(&(at.0, callee)) {
-                    found = self.sure((at.0, callee));
-                } else {
-                    // A function of a different target: each body with the name.
-                    let others: Vec<&'a str> = self.targets.get(callee).into_iter().flatten().copied().collect();
-                    found = !others.is_empty() && others.into_iter().all(|other| self.sure((other, callee)));
-                }
-                if found {
-                    // 5y, A4: the call is sure only if no end of the run is before it.
-                    match self.early_end(at, callee) {
-                        Some(problem) => {
-                            self.cause.get_or_insert(problem);
-                            found = false;
-                        }
-                        None => break,
-                    }
-                }
-            }
-            self.open.remove(&at);
-            found
-        }
-    }
-    type Ends = BTreeMap<String, Vec<String>>;
-    let top = |item: &str, name: &str| {
-        facts
-            .get(item)
-            .is_some_and(|f| !f.sure.iter().any(|(other, _, _)| name.starts_with(&format!("{other}::"))))
-    };
-    let mut ends: BTreeMap<(&str, &str), Vec<&Ends>> = BTreeMap::new();
-    let mut named: BTreeMap<&str, Vec<&Ends>> = BTreeMap::new();
-    for found in facts.values() {
-        for ((name, target, _), map) in found.sure.iter().zip(&found.ends) {
-            ends.entry((target.as_str(), name.as_str())).or_default().push(map);
-            named.entry(name.as_str()).or_default().push(map);
-        }
-    }
-    let mut bodies: BTreeMap<(&str, &str), Vec<&[String]>> = BTreeMap::new();
-    let mut items: BTreeMap<&str, &str> = BTreeMap::new();
-    let mut targets: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    for (item, found) in facts {
-        for (name, target, sure) in &found.sure {
-            bodies.entry((target.as_str(), name.as_str())).or_default().push(sure.as_slice());
-            targets.entry(name.as_str()).or_default().insert(target.as_str());
-            if top(item, name) {
-                items.insert(name.as_str(), item.as_str());
-            }
-        }
-    }
+    let mut walk = Walk::new(facts, target, rule);
     let Some(start) = facts.get(test) else { return false };
     let starts: Vec<(&str, &str)> = start
         .sure
         .iter()
-        .filter(|(name, _, _)| top(test, name))
+        .filter(|(name, _, _)| is_top(facts, test, name))
         .map(|(name, target, _)| (target.as_str(), name.as_str()))
         .collect();
-    let mut walk = Walk {
-        bodies,
-        items,
-        targets,
-        target,
-        open: BTreeSet::new(),
-        rule,
-        ends,
-        named,
-        cause: None,
-    };
     let sure = !starts.is_empty() && starts.into_iter().all(|at| walk.sure(at));
     *cause = walk.cause;
     sure
+}
+
+type Ends = BTreeMap<String, Vec<String>>;
+
+/// True if the body `name` of the item `item` is not a body inside a different sure body of
+/// the item.
+fn is_top(facts: &BTreeMap<String, crate::ItemFacts>, item: &str, name: &str) -> bool {
+    facts
+        .get(item)
+        .is_some_and(|f| !f.sure.iter().any(|(other, _, _)| name.starts_with(&format!("{other}::"))))
+}
+
+// The first end of the process that the function `name` can get to: the call and the
+// function that has it.
+fn can_end<'a>(named: &BTreeMap<&'a str, Vec<&'a Ends>>, name: &'a str, seen: &mut BTreeSet<&'a str>) -> Option<(String, String)> {
+    if !seen.insert(name) {
+        return None;
+    }
+    let maps = named.get(name)?;
+    if let Some(end) = maps.iter().find_map(|map| map.get("ends").and_then(|list| list.first())) {
+        return Some((end.clone(), name.to_string()));
+    }
+    maps.iter()
+        .flat_map(|map| map.get("calls").into_iter().flatten())
+        .find_map(|callee| can_end(named, callee, seen))
+}
+/// The walk of the sure calls from a test to its target.
+struct Walk<'a> {
+    bodies: BTreeMap<(&'a str, &'a str), Vec<&'a [String]>>,
+    items: BTreeMap<&'a str, &'a str>,
+    targets: BTreeMap<&'a str, BTreeSet<&'a str>>,
+    target: &'a str,
+    open: BTreeSet<(&'a str, &'a str)>,
+    rule: Option<bool>,
+    ends: EndsOf<'a>,
+    named: BTreeMap<&'a str, Vec<&'a BTreeMap<String, Vec<String>>>>,
+    cause: Option<String>,
+}
+impl<'a> Walk<'a> {
+    /// The walk with the indexes of the sure call lists of `facts`.
+    fn new(facts: &'a BTreeMap<String, crate::ItemFacts>, target: &'a str, rule: Option<bool>) -> Self {
+        let mut ends: BTreeMap<(&str, &str), Vec<&Ends>> = BTreeMap::new();
+        let mut named: BTreeMap<&str, Vec<&Ends>> = BTreeMap::new();
+        for found in facts.values() {
+            for ((name, target, _), map) in found.sure.iter().zip(&found.ends) {
+                ends.entry((target.as_str(), name.as_str())).or_default().push(map);
+                named.entry(name.as_str()).or_default().push(map);
+            }
+        }
+        let mut bodies: BTreeMap<(&str, &str), Vec<&[String]>> = BTreeMap::new();
+        let mut items: BTreeMap<&str, &str> = BTreeMap::new();
+        let mut targets: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for (item, found) in facts {
+            for (name, target, sure) in &found.sure {
+                bodies.entry((target.as_str(), name.as_str())).or_default().push(sure.as_slice());
+                targets.entry(name.as_str()).or_default().insert(target.as_str());
+                if is_top(facts, item, name) {
+                    items.insert(name.as_str(), item.as_str());
+                }
+            }
+        }
+        Walk {
+            bodies,
+            items,
+            targets,
+            target,
+            open: BTreeSet::new(),
+            rule,
+            ends,
+            named,
+            cause: None,
+        }
+    }
+
+    /// The cause, if the body `at` can end the run before its sure call of `callee`.
+    fn early_end(&self, at: (&'a str, &'a str), callee: &'a str) -> Option<String> {
+        let panic_end = self.rule?;
+        let maps = self.ends.get(&at).cloned().unwrap_or_default();
+        for map in &maps {
+            for entry in map.get(&format!("before {callee}")).into_iter().flatten() {
+                if let Some(end) = entry.strip_prefix("end ") {
+                    return Some(format!("the test can end the process before the call: `{end}` in `{}`", at.1));
+                }
+                if entry != callee
+                    && let Some((end, function)) = can_end(&self.named, entry, &mut BTreeSet::new())
+                {
+                    return Some(format!("the test can end the process before the call: `{end}` in `{function}`"));
+                }
+            }
+        }
+        if panic_end
+            && (maps.is_empty()
+                || !maps
+                    .iter()
+                    .all(|map| map.get("first").is_some_and(|list| list.iter().any(|name| name == callee))))
+        {
+            return Some(format!(
+                "the test has `#[should_panic]`, and a panic can end the test before the call (`{}` has a call or a check before its call of `{callee}`)",
+                at.1
+            ));
+        }
+        None
+    }
+
+    fn sure(&mut self, at: (&'a str, &'a str)) -> bool {
+        // A cycle of calls gives no proof.
+        if !self.open.insert(at) {
+            return false;
+        }
+        let lists = self.bodies.get(&at).cloned().unwrap_or_default();
+        let callees: Vec<&'a str> = match lists.split_first() {
+            Some((first, rest)) => first
+                .iter()
+                .filter(|callee| rest.iter().all(|list| list.contains(callee)))
+                .map(String::as_str)
+                .collect(),
+            None => Vec::new(),
+        };
+        let mut found = false;
+        for callee in callees {
+            if callee == self.target || self.items.get(callee) == Some(&self.target) {
+                found = true;
+            } else if self.bodies.contains_key(&(at.0, callee)) {
+                found = self.sure((at.0, callee));
+            } else {
+                // A function of a different target: each body with the name.
+                let others: Vec<&'a str> = self.targets.get(callee).into_iter().flatten().copied().collect();
+                found = !others.is_empty() && others.into_iter().all(|other| self.sure((other, callee)));
+            }
+            if found {
+                // 5y, A4: the call is sure only if no end of the run is before it.
+                match self.early_end(at, callee) {
+                    Some(problem) => {
+                        self.cause.get_or_insert(problem);
+                        found = false;
+                    }
+                    None => break,
+                }
+            }
+        }
+        self.open.remove(&at);
+        found
+    }
 }
 
 /// The property claims (design section 21.4): facts about the code after the step.

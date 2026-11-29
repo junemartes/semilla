@@ -701,35 +701,6 @@ fn pair_sites<'a>(
     let same = |path: &str| path.to_string();
     let mut sites: Vec<Site> = Vec::new();
     let mut equal: Vec<Site> = Vec::new();
-    let push = |list: &mut Vec<Site<'a>>,
-                old: Option<&'a Expansion>,
-                new: Option<&'a Expansion>,
-                at: [Option<semilla_core::Anchor>; 2],
-                unit: &ExpansionUnit,
-                join: bool,
-                key: Option<Key>| {
-        let found = if join {
-            list.iter_mut()
-                .find(|site| site.old.map(|e| &e.text) == old.map(|e| &e.text) && site.new.map(|e| &e.text) == new.map(|e| &e.text) && site.at == at)
-        } else {
-            None
-        };
-        match found {
-            Some(site) => {
-                if !site.configs.contains(&unit.config) {
-                    site.configs.push(unit.config.clone());
-                }
-            }
-            None => list.push(Site {
-                old,
-                new,
-                at,
-                crate_name: unit.crate_name().to_string(),
-                configs: vec![unit.config.clone()],
-                key,
-            }),
-        }
-    };
     // The files with the same text in the two trees.
     let unchanged: BTreeSet<&str> = trees[0]
         .rust_files
@@ -743,49 +714,7 @@ fn pair_sites<'a>(
         let unit = b.map(|b| &new_units[b]).or(a.map(|a| &old_units[a])).expect("a pair has a unit");
         let old_calls = a.map_or_default(|a| calls(&old_units[a].list, &index[0], map));
         let new_calls = b.map_or_default(|b| calls(&new_units[b].list, &index[1], &same));
-        let thing = |call: &Call| {
-            let e = call.expansion;
-            let identity = if !e.file.is_empty() && unchanged.contains(e.file.as_str()) {
-                format!("place\u{0}{}\u{0}{}\u{0}{}\u{0}{}\u{0}{}", e.file, e.line, e.col, e.name, e.kind)
-            } else {
-                format!("item\u{0}{}\u{0}{}\u{0}{}", call.owner, macro_identity(e), e.kind)
-            };
-            Thing {
-                group: String::new(),
-                identity: Some(identity),
-                content: Some(format!("{}\u{0}{}\u{0}{}", call.owner, e.kind, e.call)),
-            }
-        };
-        let (old_things, new_things): (Vec<Thing>, Vec<Thing>) = (old_calls.iter().map(thing).collect(), new_calls.iter().map(thing).collect());
-        let (old_tokens, new_tokens): (Vec<Vec<String>>, Vec<Vec<String>>) = (
-            old_calls.iter().map(|call| call_tokens(&call.expansion.call)).collect(),
-            new_calls.iter().map(|call| call_tokens(&call.expansion.call)).collect(),
-        );
-        let similarity = |x: usize, y: usize| {
-            let (o, n) = (&old_calls[x], &new_calls[y]);
-            if o.owner != n.owner || o.expansion.kind != n.expansion.kind || o.nested || n.nested {
-                return 0.0;
-            }
-            semilla_core::matcher::token_similarity(&old_tokens[x], &new_tokens[y])
-        };
-        let ladder = Ladder {
-            similarity: &similarity,
-            threshold: CALL_THRESHOLD,
-            in_order: None,
-        };
-        let found = semilla_core::matcher::pair(&old_things, &new_things, &ladder);
-        let mut partner: Vec<Option<(usize, Key)>> = vec![None; new_calls.len()];
-        let mut used = vec![false; old_calls.len()];
-        for pair in &found {
-            partner[pair.new] = Some((pair.old, pair.key));
-            used[pair.old] = true;
-        }
-        let mut pairs: Vec<(Option<usize>, Option<usize>, Option<Key>)> = partner
-            .into_iter()
-            .enumerate()
-            .map(|(index, found)| (found.map(|(at, _)| at), Some(index), found.map(|(_, key)| key)))
-            .collect();
-        pairs.extend(used.iter().enumerate().filter(|(_, used)| !**used).map(|(at, _)| (Some(at), None, None)));
+        let pairs = pair_calls(&old_calls, &new_calls, &unchanged);
         for (x, y, key) in pairs {
             let old = x.map(|x| &old_calls[x]);
             let new = y.map(|y| &new_calls[y]);
@@ -798,13 +727,95 @@ fn pair_sites<'a>(
             if let (Some(o), Some(n)) = (old, new)
                 && o.text == n.text
             {
-                push(&mut equal, old, new, at, unit, keep_equal, key);
+                push_site(&mut equal, [old, new], at, unit, keep_equal, key);
                 continue;
             }
-            push(&mut sites, old, new, at, unit, true, key);
+            push_site(&mut sites, [old, new], at, unit, true, key);
         }
     }
     (sites, equal)
+}
+
+/// Add the site of one call pair to `list`. With `join`, a site with the same two texts and the
+/// same anchors takes the configuration of `unit` instead.
+fn push_site<'a>(
+    list: &mut Vec<Site<'a>>,
+    [old, new]: [Option<&'a Expansion>; 2],
+    at: [Option<semilla_core::Anchor>; 2],
+    unit: &ExpansionUnit,
+    join: bool,
+    key: Option<Key>,
+) {
+    let found = if join {
+        list.iter_mut()
+            .find(|site| site.old.map(|e| &e.text) == old.map(|e| &e.text) && site.new.map(|e| &e.text) == new.map(|e| &e.text) && site.at == at)
+    } else {
+        None
+    };
+    match found {
+        Some(site) => {
+            if !site.configs.contains(&unit.config) {
+                site.configs.push(unit.config.clone());
+            }
+        }
+        None => list.push(Site {
+            old,
+            new,
+            at,
+            crate_name: unit.crate_name().to_string(),
+            configs: vec![unit.config.clone()],
+            key,
+        }),
+    }
+}
+
+/// The pairs of the calls of one unit pair, by the matcher ladder of [`pair_sites`]: first each
+/// new call with its old partner or none, then each old call with no partner.
+fn pair_calls(old_calls: &[Call], new_calls: &[Call], unchanged: &BTreeSet<&str>) -> Vec<(Option<usize>, Option<usize>, Option<Key>)> {
+    let thing = |call: &Call| {
+        let e = call.expansion;
+        let identity = if !e.file.is_empty() && unchanged.contains(e.file.as_str()) {
+            format!("place\u{0}{}\u{0}{}\u{0}{}\u{0}{}\u{0}{}", e.file, e.line, e.col, e.name, e.kind)
+        } else {
+            format!("item\u{0}{}\u{0}{}\u{0}{}", call.owner, macro_identity(e), e.kind)
+        };
+        Thing {
+            group: String::new(),
+            identity: Some(identity),
+            content: Some(format!("{}\u{0}{}\u{0}{}", call.owner, e.kind, e.call)),
+        }
+    };
+    let (old_things, new_things): (Vec<Thing>, Vec<Thing>) = (old_calls.iter().map(thing).collect(), new_calls.iter().map(thing).collect());
+    let (old_tokens, new_tokens): (Vec<Vec<String>>, Vec<Vec<String>>) = (
+        old_calls.iter().map(|call| call_tokens(&call.expansion.call)).collect(),
+        new_calls.iter().map(|call| call_tokens(&call.expansion.call)).collect(),
+    );
+    let similarity = |x: usize, y: usize| {
+        let (o, n) = (&old_calls[x], &new_calls[y]);
+        if o.owner != n.owner || o.expansion.kind != n.expansion.kind || o.nested || n.nested {
+            return 0.0;
+        }
+        semilla_core::matcher::token_similarity(&old_tokens[x], &new_tokens[y])
+    };
+    let ladder = Ladder {
+        similarity: &similarity,
+        threshold: CALL_THRESHOLD,
+        in_order: None,
+    };
+    let found = semilla_core::matcher::pair(&old_things, &new_things, &ladder);
+    let mut partner: Vec<Option<(usize, Key)>> = vec![None; new_calls.len()];
+    let mut used = vec![false; old_calls.len()];
+    for pair in &found {
+        partner[pair.new] = Some((pair.old, pair.key));
+        used[pair.old] = true;
+    }
+    let mut pairs: Vec<(Option<usize>, Option<usize>, Option<Key>)> = partner
+        .into_iter()
+        .enumerate()
+        .map(|(index, found)| (found.map(|(at, _)| at), Some(index), found.map(|(_, key)| key)))
+        .collect();
+    pairs.extend(used.iter().enumerate().filter(|(_, used)| !**used).map(|(at, _)| (Some(at), None, None)));
+    pairs
 }
 
 /// A changed expansion for the owner pass (R63.9-5): the items that hold the call on each side,

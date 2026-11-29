@@ -1665,15 +1665,7 @@ pub(crate) fn attribute_change(edit: &Edit) -> AttributeChange {
     let (old_compare, new_compare) = (compare(&edit.text_before), compare(&edit.text_after));
     let (old_shown, new_shown) = (shown(&edit.source_before, &old_compare), shown(&edit.source_after, &new_compare));
     // 1. The attributes that only one side has, in the order of the text.
-    let mut used = vec![false; new_compare.len()];
-    let mut old_only: Vec<usize> = Vec::new();
-    for (index, text) in old_compare.iter().enumerate() {
-        match (0..new_compare.len()).find(|&at| !used[at] && new_compare[at] == *text) {
-            Some(at) => used[at] = true,
-            None => old_only.push(index),
-        }
-    }
-    let mut new_only: Vec<usize> = (0..new_compare.len()).filter(|&at| !used[at]).collect();
+    let (mut old_only, mut new_only) = one_side_attributes(&old_compare, &new_compare);
     let (old_metas, new_metas): (Vec<Option<Meta>>, Vec<Option<Meta>>) = (
         old_compare.iter().map(|text| attribute_meta(text)).collect(),
         new_compare.iter().map(|text| attribute_meta(text)).collect(),
@@ -1694,16 +1686,8 @@ pub(crate) fn attribute_change(edit: &Edit) -> AttributeChange {
     let mut parts: Vec<String> = Vec::new();
     // 2. The short form of the plain `derive` attributes.
     let (added, removed) = list_sides(&entries(&old_metas, &old_only, true), &entries(&new_metas, &new_only, true));
-    let names = |list: &[(String, String)]| list.iter().map(|(_, name)| name.as_str()).collect::<Vec<_>>().join(", ");
     if !added.is_empty() || !removed.is_empty() {
-        let mut short = Vec::new();
-        if !added.is_empty() {
-            short.push(format!("derive added: {}", names(&added)));
-        }
-        if !removed.is_empty() {
-            short.push(format!("derive removed: {}", names(&removed)));
-        }
-        parts.push(short.join("; "));
+        parts.push(derive_short(&added, &removed).join("; "));
         let plain = |metas: &[Option<Meta>], index: usize| metas[index].as_ref().is_some_and(|meta| meta.path == "derive");
         old_only.retain(|&index| !plain(&old_metas, index));
         new_only.retain(|&index| !plain(&new_metas, index));
@@ -1719,24 +1703,8 @@ pub(crate) fn attribute_change(edit: &Edit) -> AttributeChange {
             Some(at) => {
                 let other = new_only.remove(at);
                 // A `cfg_attr` pair that differs only in its derive lists has the short form too.
-                let (added, removed) = match (&old_metas[index], &new_metas[other]) {
-                    (Some(old), Some(new)) if old.path == "cfg_attr" && no_derive(old).is_some() && no_derive(old) == no_derive(new) => {
-                        let list = |meta: &Meta| {
-                            let mut out = Vec::new();
-                            derive_entries(meta, "", &mut out);
-                            out
-                        };
-                        list_sides(&list(old), &list(new))
-                    }
-                    _ => Default::default(),
-                };
-                let mut short = Vec::new();
-                if !added.is_empty() {
-                    short.push(format!("derive added: {}", names(&added)));
-                }
-                if !removed.is_empty() {
-                    short.push(format!("derive removed: {}", names(&removed)));
-                }
+                let (added, removed) = cfg_attr_derive_sides(old_metas[index].as_ref(), new_metas[other].as_ref());
+                let short = derive_short(&added, &removed);
                 if short.is_empty() {
                     entries.push(format!("changed {}", crate::edits::sides_text(&old_shown[index], &new_shown[other])));
                 } else {
@@ -1770,6 +1738,54 @@ pub(crate) fn attribute_change(edit: &Edit) -> AttributeChange {
     AttributeChange {
         text: parts.join("; "),
         derive,
+    }
+}
+
+/// The attributes that only one side has (rule 1 of [`attribute_change`]): the indexes of the old
+/// side and of the new side, in the order of the text. Each old attribute takes the first equal
+/// new attribute that is not used.
+fn one_side_attributes(old_compare: &[String], new_compare: &[String]) -> (Vec<usize>, Vec<usize>) {
+    let mut used = vec![false; new_compare.len()];
+    let mut old_only: Vec<usize> = Vec::new();
+    for (index, text) in old_compare.iter().enumerate() {
+        match (0..new_compare.len()).find(|&at| !used[at] && new_compare[at] == *text) {
+            Some(at) => used[at] = true,
+            None => old_only.push(index),
+        }
+    }
+    let new_only: Vec<usize> = (0..new_compare.len()).filter(|&at| !used[at]).collect();
+    (old_only, new_only)
+}
+
+/// The short form of a derive change: the added traits, then the removed traits.
+fn derive_short(added: &[(String, String)], removed: &[(String, String)]) -> Vec<String> {
+    let names = |list: &[(String, String)]| list.iter().map(|(_, name)| name.as_str()).collect::<Vec<_>>().join(", ");
+    let mut short = Vec::new();
+    if !added.is_empty() {
+        short.push(format!("derive added: {}", names(added)));
+    }
+    if !removed.is_empty() {
+        short.push(format!("derive removed: {}", names(removed)));
+    }
+    short
+}
+
+/// The added and the removed derive entries: each entry is the `cfg` condition and the trait.
+type DeriveSides = (Vec<(String, String)>, Vec<(String, String)>);
+
+/// The added and the removed derive entries of a `cfg_attr` pair that differs only in its derive
+/// lists. Each other pair has none.
+fn cfg_attr_derive_sides(old: Option<&Meta>, new: Option<&Meta>) -> DeriveSides {
+    match (old, new) {
+        (Some(old), Some(new)) if old.path == "cfg_attr" && no_derive(old).is_some() && no_derive(old) == no_derive(new) => {
+            let list = |meta: &Meta| {
+                let mut out = Vec::new();
+                derive_entries(meta, "", &mut out);
+                out
+            };
+            list_sides(&list(old), &list(new))
+        }
+        _ => Default::default(),
     }
 }
 
@@ -2718,32 +2734,10 @@ fn spotlight(
             return Some("a changed `unsafe` or `extern` qualifier".into());
         }
     }
-    if part == "member order" {
-        // A cast (`as`) reads the discriminant value of the enum (batch 5e). The MIR facts of the
-        // "after" bodies give the casts.
-        let mut readers: Vec<&String> = callees
-            .into_iter()
-            .flatten()
-            .filter(|(_, facts)| facts.casts.contains(&anchor.item))
-            .map(|(item, _)| item)
-            .collect();
-        readers.sort();
-        if let Some(first) = readers.first() {
-            let more = if readers.len() > 1 {
-                format!(" and {} more", readers.len() - 1)
-            } else {
-                String::new()
-            };
-            return Some(format!(
-                "an order change in an enum whose discriminant value a cast (`as`) reads (in `{first}`{more})"
-            ));
-        }
-        // R65.3-3: a derive, an attribute macro, or `#[repr]` reads the order. The cast text
-        // above is more exact, so it comes first.
-        let item = after.items.get(&anchor.item).or_else(|| before.items.get(&anchor.item));
-        if let Some(why) = item.and_then(|item| order_reader(&item.attrs.join(" "))) {
-            return Some(why);
-        }
+    if part == "member order"
+        && let Some(why) = member_order_spotlight(anchor, before, after, callees)
+    {
+        return Some(why);
     }
     if part == "trait impl added"
         && let Some((ty, trait_name)) = replaced_derive(&anchor.item, before, after)
@@ -2766,56 +2760,10 @@ fn spotlight(
             ));
         }
     }
-    if part == "attribute" {
-        // R65.9-2: an attribute macro that moves across a derive changes the input of the
-        // derive. A new order of the derives only changes no derived impl (the decision of the
-        // user, 2026-11-25), so it has no spotlight.
-        // The text of the move goes before the text of each other changed attribute.
-        let called = crate::records::inert_attributes(
-            [before, after],
-            [
-                edits.first().and_then(|edit| edit.before.as_ref()),
-                edits.first().and_then(|edit| edit.after.as_ref()),
-            ],
-        );
-        let moved = edits.iter().find_map(|edit| attribute_macro_moves(edit.text_before.as_deref().unwrap_or(""), edit.text_after.as_deref().unwrap_or(""), called.as_ref())).map(|(name, derive)| {
-            format!("an attribute macro moves across a derive (`#[{name}]`, `{derive}`): the macro gets the item before the derive or after it, so the input of the derive can change")
-        });
-        let with_move = |text: String| {
-            Some(match &moved {
-                Some(moved) => format!("{moved}; {text}"),
-                None => text,
-            })
-        };
-        // An allow list (invariant I3): each attribute that is not known as harmless needs a
-        // reason. A deny list misses the next attribute.
-        let changed: Vec<String> = edits
-            .iter()
-            .flat_map(|edit| changed_attributes(edit))
-            .filter(|name| !no_spotlight_attribute(name) && !is_lint_tool(name))
-            .collect();
-        if !changed.is_empty() {
-            let mut names = changed.clone();
-            names.sort();
-            names.dedup();
-            let cfg = names.iter().any(|name| name == "cfg" || name == "cfg_attr");
-            let text = names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
-            if names.iter().any(|name| name == "doc(test)") {
-                return with_move(if names.len() == 1 {
-                    DOC_TEST_SPOTLIGHT.to_string()
-                } else {
-                    format!("{DOC_TEST_SPOTLIGHT}; more changed attributes: {text}")
-                });
-            }
-            return with_move(if cfg {
-                format!("a changed `cfg` attribute ({text})")
-            } else {
-                format!("a changed attribute that can change the behavior: {text}")
-            });
-        }
-        if moved.is_some() {
-            return moved;
-        }
+    if part == "attribute"
+        && let Some(why) = attribute_spotlight(edits, before, after)
+    {
+        return Some(why);
     }
     // A fact in a function that no checked configuration compiles.
     if body_index.available {
@@ -2828,4 +2776,91 @@ fn spotlight(
         }
     }
     None
+}
+
+/// The spotlight of a new order of the members of an enum: a cast or an attribute reads the order.
+fn member_order_spotlight(
+    anchor: &Anchor,
+    before: &Workspace,
+    after: &Workspace,
+    callees: Option<&BTreeMap<String, crate::ItemFacts>>,
+) -> Option<String> {
+    // A cast (`as`) reads the discriminant value of the enum (batch 5e). The MIR facts of the
+    // "after" bodies give the casts.
+    let mut readers: Vec<&String> = callees
+        .into_iter()
+        .flatten()
+        .filter(|(_, facts)| facts.casts.contains(&anchor.item))
+        .map(|(item, _)| item)
+        .collect();
+    readers.sort();
+    if let Some(first) = readers.first() {
+        let more = if readers.len() > 1 {
+            format!(" and {} more", readers.len() - 1)
+        } else {
+            String::new()
+        };
+        return Some(format!(
+            "an order change in an enum whose discriminant value a cast (`as`) reads (in `{first}`{more})"
+        ));
+    }
+    // R65.3-3: a derive, an attribute macro, or `#[repr]` reads the order. The cast text
+    // above is more exact, so it comes first.
+    let item = after.items.get(&anchor.item).or_else(|| before.items.get(&anchor.item));
+    if let Some(why) = item.and_then(|item| order_reader(&item.attrs.join(" "))) {
+        return Some(why);
+    }
+    None
+}
+
+/// The spotlight of a changed attribute: an attribute macro that moves across a derive, or a
+/// changed attribute that is not known as harmless.
+fn attribute_spotlight(edits: &[&Edit], before: &Workspace, after: &Workspace) -> Option<String> {
+    // R65.9-2: an attribute macro that moves across a derive changes the input of the
+    // derive. A new order of the derives only changes no derived impl (the decision of the
+    // user, 2026-11-25), so it has no spotlight.
+    // The text of the move goes before the text of each other changed attribute.
+    let called = crate::records::inert_attributes(
+        [before, after],
+        [
+            edits.first().and_then(|edit| edit.before.as_ref()),
+            edits.first().and_then(|edit| edit.after.as_ref()),
+        ],
+    );
+    let moved = edits.iter().find_map(|edit| attribute_macro_moves(edit.text_before.as_deref().unwrap_or(""), edit.text_after.as_deref().unwrap_or(""), called.as_ref())).map(|(name, derive)| {
+        format!("an attribute macro moves across a derive (`#[{name}]`, `{derive}`): the macro gets the item before the derive or after it, so the input of the derive can change")
+    });
+    let with_move = |text: String| {
+        Some(match &moved {
+            Some(moved) => format!("{moved}; {text}"),
+            None => text,
+        })
+    };
+    // An allow list (invariant I3): each attribute that is not known as harmless needs a
+    // reason. A deny list misses the next attribute.
+    let changed: Vec<String> = edits
+        .iter()
+        .flat_map(|edit| changed_attributes(edit))
+        .filter(|name| !no_spotlight_attribute(name) && !is_lint_tool(name))
+        .collect();
+    if !changed.is_empty() {
+        let mut names = changed.clone();
+        names.sort();
+        names.dedup();
+        let cfg = names.iter().any(|name| name == "cfg" || name == "cfg_attr");
+        let text = names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
+        if names.iter().any(|name| name == "doc(test)") {
+            return with_move(if names.len() == 1 {
+                DOC_TEST_SPOTLIGHT.to_string()
+            } else {
+                format!("{DOC_TEST_SPOTLIGHT}; more changed attributes: {text}")
+            });
+        }
+        return with_move(if cfg {
+            format!("a changed `cfg` attribute ({text})")
+        } else {
+            format!("a changed attribute that can change the behavior: {text}")
+        });
+    }
+    moved
 }

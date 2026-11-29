@@ -197,6 +197,19 @@ impl Ownership {
 type ResolvedOwners = Vec<(usize, Vec<(bool, BTreeSet<usize>, Vec<usize>)>)>;
 
 /// The edits of each pair of MIR places.
+/// The file of the item of an edit on the side `side`: the item of `anchor`, else of the other
+/// side of the edit.
+fn edit_file(sides: [&Workspace; 2], edit: &Edit, anchor: Option<&semilla_core::Anchor>, side: usize) -> Option<String> {
+    anchor
+        .or(edit.before.as_ref())
+        .or(edit.after.as_ref())
+        .and_then(|anchor| sides[side].items.get(&anchor.item))
+        .map(|item| item.file.clone())
+}
+
+/// The links of each side by node text: the edits and their symbols.
+type LinkedAt = [BTreeMap<String, BTreeMap<usize, BTreeSet<String>>>; 2];
+
 type ByPlace<'a> = BTreeMap<(usize, Option<&'a MirPlace>, Option<&'a MirPlace>), Vec<usize>>;
 
 impl<'a> MirMap<'a> {
@@ -208,6 +221,26 @@ impl<'a> MirMap<'a> {
     /// local): such an edit in a statement does not stop the region of a move (design 41.7).
     pub fn with_refactoring(before: &'a Workspace, after: &'a Workspace, edits: &[Edit], refactoring: &BTreeSet<usize>) -> MirMap<'a> {
         let sides = [before, after];
+        let mut places = Self::edit_places(sides, edits);
+        Self::add_passed_places(&mut places, sides, edits, refactoring);
+        MirMap {
+            sides,
+            trees: [BTreeMap::new(), BTreeMap::new()],
+            places,
+            errors: 0,
+            examples: Vec::new(),
+            counts: semilla_core::report::MirMapCounts::default(),
+            owning: BTreeSet::new(),
+            idle_equal: BTreeSet::new(),
+            idle_doubt: BTreeSet::new(),
+            links: None,
+            found: std::collections::HashMap::default(),
+        }
+    }
+
+    /// The places of the edits on each side, by file: the node of each edit, the whole item of an
+    /// added, a removed, or a whole-value item, and each attribute of a changed attribute list.
+    fn edit_places(sides: [&'a Workspace; 2], edits: &[Edit]) -> [BTreeMap<String, Vec<EditPlace>>; 2] {
         let mut places: [BTreeMap<String, Vec<EditPlace>>; 2] = [BTreeMap::new(), BTreeMap::new()];
         for (index, edit) in edits.iter().enumerate() {
             if matches!(
@@ -261,6 +294,17 @@ impl<'a> MirMap<'a> {
                 });
             }
         }
+        places
+    }
+
+    /// Add the places of the statements that a move passes over, with no other edit in them
+    /// (design 41.7), and the places of the arms of an arm refactoring.
+    fn add_passed_places(
+        places: &mut [BTreeMap<String, Vec<EditPlace>>; 2],
+        sides: [&'a Workspace; 2],
+        edits: &[Edit],
+        refactoring: &BTreeSet<usize>,
+    ) {
         // The statements that a move passes over, with no other edit in them (design 41.7). The
         // `let` of an extracted or an inlined variable: the statements after it in its block.
         for (index, edit) in edits.iter().enumerate() {
@@ -272,13 +316,7 @@ impl<'a> MirMap<'a> {
                 // passes over are as the statements that a move passes over.
                 Some(semilla_syntax::Refactor::Arm { region, passed }) => {
                     for (side, anchor) in [&edit.before, &edit.after].into_iter().enumerate() {
-                        let Some(file) = anchor
-                            .as_ref()
-                            .or(edit.before.as_ref())
-                            .or(edit.after.as_ref())
-                            .and_then(|anchor| sides[side].items.get(&anchor.item))
-                            .map(|item| item.file.clone())
-                        else {
+                        let Some(file) = edit_file(sides, edit, anchor.as_ref(), side) else {
                             continue;
                         };
                         for &(start, end) in &region[side] {
@@ -296,13 +334,7 @@ impl<'a> MirMap<'a> {
                 _ => continue,
             };
             for (side, anchor) in [&edit.before, &edit.after].into_iter().enumerate() {
-                let Some(file) = anchor
-                    .as_ref()
-                    .or(edit.before.as_ref())
-                    .or(edit.after.as_ref())
-                    .and_then(|anchor| sides[side].items.get(&anchor.item))
-                    .map(|item| item.file.clone())
-                else {
+                let Some(file) = edit_file(sides, edit, anchor.as_ref(), side) else {
                     continue;
                 };
                 let list = places[side].entry(file).or_default();
@@ -321,19 +353,6 @@ impl<'a> MirMap<'a> {
                     }
                 }
             }
-        }
-        MirMap {
-            sides,
-            trees: [BTreeMap::new(), BTreeMap::new()],
-            places,
-            errors: 0,
-            examples: Vec::new(),
-            counts: semilla_core::report::MirMapCounts::default(),
-            owning: BTreeSet::new(),
-            idle_equal: BTreeSet::new(),
-            idle_doubt: BTreeSet::new(),
-            links: None,
-            found: std::collections::HashMap::default(),
         }
     }
 
@@ -509,81 +528,7 @@ impl<'a> MirMap<'a> {
         let mut items: Vec<Item> = Vec::new();
         for (side, elements) in [&diff.old, &diff.new].into_iter().enumerate() {
             for element in elements {
-                // The place of the element in the body: its tokens if they are in the body
-                // (a macro input), else the outermost macro call.
-                let inside = |tokens: &MirPlace, call: &MirPlace| tokens.0 == call.0 && call.1 <= tokens.1 && tokens.2 <= call.2;
-                let (own, definition) = match (&element.tokens, &element.call) {
-                    (Some(tokens), Some(call)) if !inside(tokens, call) => (Some(call), Some(tokens)),
-                    (Some(tokens), _) => (Some(tokens), None),
-                    (None, Some(call)) => (Some(call), None),
-                    (None, None) => (None, None),
-                };
-                let node = own.and_then(|place| self.node(side, place));
-                let first = node
-                    .as_ref()
-                    .and_then(|node| self.owner_place(side, node))
-                    .map(|place| (place.edit, place.wide));
-                let mut owners: Vec<usize> = first.map(|(edit, _)| edit).into_iter().collect();
-                // A move owns the elements of its statement, and each change inside the node of
-                // the element owns them too (design 41.7).
-                if let (Some((edit, true)), Some(node)) = (first, &node) {
-                    owners.extend(self.inner(side, node).into_iter().filter(|inner| *inner != edit));
-                }
-                let mut cause = (!owners.is_empty()).then_some(Cause::Rule1);
-                // A glue element (a `goto`, a `return`, a `drop`) whose node is a block or the
-                // body follows a change at a different place: rule 1b does not give it to the
-                // edits of the block.
-                let glue = owners.is_empty() && element.glue && node.as_ref().is_none_or(|node| !node.block_free);
-                // Rule 1b: a node that contains edits (a call with a changed argument, a block
-                // with a deleted statement): each edit in the node owns the element.
-                if owners.is_empty()
-                    && !glue
-                    && let Some(node) = &node
-                {
-                    owners = self.inner(side, node);
-                    cause = (!owners.is_empty()).then_some(Cause::Rule1b);
-                }
-                // A jump with no value (a `goto`, a `return`) and no owner has no value of the
-                // source: only a dependence or the jump rule (fix round 2) follow.
-                let jump = owners.is_empty() && element.jump;
-                // Rule 2: the tokens of the element are at the place of an edit (a `macro_rules`
-                // body, a field of a type that a derive reads). Since design 44, each edit counts:
-                // the element comes from the text of the edit.
-                let mut at_edit = first.is_some();
-                if owners.is_empty()
-                    && !jump
-                    && let Some(place) = definition
-                    && let Some(found) = self.node(side, place)
-                {
-                    owners.extend(self.owner(side, &found));
-                    at_edit |= !owners.is_empty();
-                    cause = cause.or((!owners.is_empty()).then_some(Cause::Rule1));
-                }
-                // A statement that a move passes over (design 41.7). The region is a local cause
-                // (fix round 1 of 45): a link or a dependence adds a cause to such an element, and
-                // never removes the move.
-                let region = if owners.is_empty() && !jump {
-                    node.as_ref().and_then(|node| self.jump_owner(side, node))
-                } else {
-                    None
-                };
-                if let Some(edit) = region {
-                    owners.push(edit);
-                    cause = Some(Cause::Region);
-                    out.by_region = true;
-                }
-                out.positional.extend(owners.iter().copied());
-                items.push(Item {
-                    side,
-                    element: element.clone(),
-                    node,
-                    owners: owners.into_iter().collect(),
-                    cause,
-                    at_edit,
-                    jump,
-                    glue,
-                    region,
-                });
+                items.push(self.local_item(side, element, &mut out));
             }
         }
         // Pass 2 (design 44): the links. A link adds a cause to a changed element that the two
@@ -593,42 +538,7 @@ impl<'a> MirMap<'a> {
         // that a changed element of the other side names too: a symbol of the new code inside
         // it (`s.v` in `s.v + 1`) is no cause of the element. A jump with no owner takes no
         // link. A drop takes the link of a changed `Drop` impl (design 45: the cause of a scope).
-        let linkable = |item: &Item| !(item.owners.is_empty() && item.jump);
-        let named: [BTreeSet<String>; 2] = [0, 1].map(|side| {
-            items
-                .iter()
-                .filter(|item| item.side == side && linkable(item))
-                .flat_map(|item| item.element.symbols.iter().map(|symbol| symbol.path.clone()))
-                .collect()
-        });
-        // The links of each side by node text, for the counterpart rule.
-        let mut linked_at: [BTreeMap<String, BTreeMap<usize, BTreeSet<String>>>; 2] = [BTreeMap::new(), BTreeMap::new()];
-        if let Some(links) = self.links {
-            for item in items.iter_mut().filter(|item| !item.at_edit && linkable(item)) {
-                let mut kept = item.element.clone();
-                if !item.owners.is_empty() {
-                    kept.symbols.retain(|symbol| named[1 - item.side].contains(&symbol.path));
-                }
-                let found = links.element(item.side, &kept, diff.evaluated);
-                if found.is_empty() {
-                    continue;
-                }
-                out.linked += 1;
-                item.cause = item.cause.or(Some(Cause::Link));
-                for (edit, symbols) in found {
-                    if let Some(node) = &item.node {
-                        linked_at[item.side]
-                            .entry(bare(&node.text).to_string())
-                            .or_default()
-                            .entry(edit)
-                            .or_default()
-                            .extend(symbols.iter().cloned());
-                    }
-                    item.owners.insert(edit);
-                    out.through.entry(edit).or_default().extend(symbols);
-                }
-            }
-        }
+        let linked_at = self.add_links(&mut items, diff, &mut out);
         // Pass 3 (design 45): the dependence. An element with no cause of rules 1, 1b, 2, or a
         // link takes the causes of its sources (the changed locals and cleanup blocks that
         // explain its whole difference, `elements.rs`), to a fixed point. An element of a region
@@ -709,6 +619,128 @@ impl<'a> MirMap<'a> {
             }
         }
         out
+    }
+
+    /// Pass 1 of [`Self::own`] for one element: the causes by place (rules 1, 1b, and 2), and
+    /// the data of the kept rules.
+    fn local_item(&mut self, side: usize, element: &MirElement, out: &mut Ownership) -> Item {
+        // The place of the element in the body: its tokens if they are in the body
+        // (a macro input), else the outermost macro call.
+        let inside = |tokens: &MirPlace, call: &MirPlace| tokens.0 == call.0 && call.1 <= tokens.1 && tokens.2 <= call.2;
+        let (own, definition) = match (&element.tokens, &element.call) {
+            (Some(tokens), Some(call)) if !inside(tokens, call) => (Some(call), Some(tokens)),
+            (Some(tokens), _) => (Some(tokens), None),
+            (None, Some(call)) => (Some(call), None),
+            (None, None) => (None, None),
+        };
+        let node = own.and_then(|place| self.node(side, place));
+        let first = node
+            .as_ref()
+            .and_then(|node| self.owner_place(side, node))
+            .map(|place| (place.edit, place.wide));
+        let mut owners: Vec<usize> = first.map(|(edit, _)| edit).into_iter().collect();
+        // A move owns the elements of its statement, and each change inside the node of
+        // the element owns them too (design 41.7).
+        if let (Some((edit, true)), Some(node)) = (first, &node) {
+            owners.extend(self.inner(side, node).into_iter().filter(|inner| *inner != edit));
+        }
+        let mut cause = (!owners.is_empty()).then_some(Cause::Rule1);
+        // A glue element (a `goto`, a `return`, a `drop`) whose node is a block or the
+        // body follows a change at a different place: rule 1b does not give it to the
+        // edits of the block.
+        let glue = owners.is_empty() && element.glue && node.as_ref().is_none_or(|node| !node.block_free);
+        // Rule 1b: a node that contains edits (a call with a changed argument, a block
+        // with a deleted statement): each edit in the node owns the element.
+        if owners.is_empty()
+            && !glue
+            && let Some(node) = &node
+        {
+            owners = self.inner(side, node);
+            cause = (!owners.is_empty()).then_some(Cause::Rule1b);
+        }
+        // A jump with no value (a `goto`, a `return`) and no owner has no value of the
+        // source: only a dependence or the jump rule (fix round 2) follow.
+        let jump = owners.is_empty() && element.jump;
+        // Rule 2: the tokens of the element are at the place of an edit (a `macro_rules`
+        // body, a field of a type that a derive reads). Since design 44, each edit counts:
+        // the element comes from the text of the edit.
+        let mut at_edit = first.is_some();
+        if owners.is_empty()
+            && !jump
+            && let Some(place) = definition
+            && let Some(found) = self.node(side, place)
+        {
+            owners.extend(self.owner(side, &found));
+            at_edit |= !owners.is_empty();
+            cause = cause.or((!owners.is_empty()).then_some(Cause::Rule1));
+        }
+        // A statement that a move passes over (design 41.7). The region is a local cause
+        // (fix round 1 of 45): a link or a dependence adds a cause to such an element, and
+        // never removes the move.
+        let region = if owners.is_empty() && !jump {
+            node.as_ref().and_then(|node| self.jump_owner(side, node))
+        } else {
+            None
+        };
+        if let Some(edit) = region {
+            owners.push(edit);
+            cause = Some(Cause::Region);
+            out.by_region = true;
+        }
+        out.positional.extend(owners.iter().copied());
+        Item {
+            side,
+            element: element.clone(),
+            node,
+            owners: owners.into_iter().collect(),
+            cause,
+            at_edit,
+            jump,
+            glue,
+            region,
+        }
+    }
+
+    /// Pass 2 of [`Self::own`]: the links. It gives the links of each side by node text, for
+    /// the counterpart rule.
+    fn add_links(&self, items: &mut [Item], diff: &MirDiff, out: &mut Ownership) -> LinkedAt {
+        let linkable = |item: &Item| !(item.owners.is_empty() && item.jump);
+        let named: [BTreeSet<String>; 2] = [0, 1].map(|side| {
+            items
+                .iter()
+                .filter(|item| item.side == side && linkable(item))
+                .flat_map(|item| item.element.symbols.iter().map(|symbol| symbol.path.clone()))
+                .collect()
+        });
+        // The links of each side by node text, for the counterpart rule.
+        let mut linked_at: [BTreeMap<String, BTreeMap<usize, BTreeSet<String>>>; 2] = [BTreeMap::new(), BTreeMap::new()];
+        if let Some(links) = self.links {
+            for item in items.iter_mut().filter(|item| !item.at_edit && linkable(item)) {
+                let mut kept = item.element.clone();
+                if !item.owners.is_empty() {
+                    kept.symbols.retain(|symbol| named[1 - item.side].contains(&symbol.path));
+                }
+                let found = links.element(item.side, &kept, diff.evaluated);
+                if found.is_empty() {
+                    continue;
+                }
+                out.linked += 1;
+                item.cause = item.cause.or(Some(Cause::Link));
+                for (edit, symbols) in found {
+                    if let Some(node) = &item.node {
+                        linked_at[item.side]
+                            .entry(bare(&node.text).to_string())
+                            .or_default()
+                            .entry(edit)
+                            .or_default()
+                            .extend(symbols.iter().cloned());
+                    }
+                    item.owners.insert(edit);
+                    out.through.entry(edit).or_default().extend(symbols);
+                }
+            }
+        }
+        linked_at
     }
 
     /// The dependence (design 45): each element with no cause and with sources takes the causes

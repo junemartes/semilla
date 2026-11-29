@@ -1389,33 +1389,56 @@ pub fn fold_macro_renames(facts: &mut Vec<Fact>, fact_of: &mut [Option<usize>], 
             continue;
         }
         let (old_name, new_name) = (name(&old.1), name(&new.1));
-        // The call sites: an edit fact of a macro call whose two sides differ only in the name.
-        // A cut of a side is only in a part that is equal on the two sides (`short_texts`).
-        let is_site = |fact: &Fact| -> bool {
-            let Some(at) = fact
-                .at
-                .as_ref()
-                .filter(|_| fact.part == "edit" && !fact.spotlight && fact.reason.is_none() && fact.note.is_none() && fact.sites.is_empty())
-            else {
-                return false;
-            };
-            let Some(sides) = fact
-                .description
-                .strip_suffix(&format!(" at `{at}`"))
-                .and_then(|text| text.strip_prefix("changed macro: `"))
-                .and_then(|text| text.strip_suffix('`'))
-            else {
-                return false;
-            };
-            let parts: Vec<&str> = sides.split("` → `").collect();
-            // Design 38.1: a cut text is not enough. The full texts must differ only in the name.
-            let full = fact.content.as_deref().is_none_or(|content| {
-                let lines: Vec<&str> = content.lines().collect();
-                matches!(lines[..], [old, new] if old.strip_prefix("- ").zip(new.strip_prefix("+ ")).is_some_and(|(old, new)| rename_word(old, &old_name, &new_name) == new))
-            });
-            full && parts.len() == 2 && parts[0].contains(&format!("{old_name}!")) && rename_word(parts[0], &old_name, &new_name) == parts[1]
+        let rename = MacroRename { old_name, new_name };
+        let sites: Vec<usize> = (0..facts.len()).filter(|index| !drop[*index] && rename.is_site(&facts[*index])).collect();
+        rename.fold_sites(facts, old.0, &sites, (&old.1, &new.1));
+        for other in sites.into_iter().chain([new.0]) {
+            target[other] = old.0;
+            drop[other] = true;
+        }
+    }
+    drop_facts(facts, fact_of, &target, &drop);
+}
+
+/// The two names of one renamed `macro_rules` macro.
+struct MacroRename {
+    old_name: String,
+    new_name: String,
+}
+
+impl MacroRename {
+    /// A call site is an edit fact of a macro call whose two sides differ only in the name.
+    /// A cut of a side is only in a part that is equal on the two sides (`short_texts`).
+    fn is_site(&self, fact: &Fact) -> bool {
+        let (old_name, new_name) = (self.old_name.as_str(), self.new_name.as_str());
+        let Some(at) = fact
+            .at
+            .as_ref()
+            .filter(|_| fact.part == "edit" && !fact.spotlight && fact.reason.is_none() && fact.note.is_none() && fact.sites.is_empty())
+        else {
+            return false;
         };
-        let sites: Vec<usize> = (0..facts.len()).filter(|index| !drop[*index] && is_site(&facts[*index])).collect();
+        let Some(sides) = fact
+            .description
+            .strip_suffix(&format!(" at `{at}`"))
+            .and_then(|text| text.strip_prefix("changed macro: `"))
+            .and_then(|text| text.strip_suffix('`'))
+        else {
+            return false;
+        };
+        let parts: Vec<&str> = sides.split("` → `").collect();
+        // Design 38.1: a cut text is not enough. The full texts must differ only in the name.
+        let full = fact.content.as_deref().is_none_or(|content| {
+            let lines: Vec<&str> = content.lines().collect();
+            matches!(lines[..], [old, new] if old.strip_prefix("- ").zip(new.strip_prefix("+ ")).is_some_and(|(old, new)| rename_word(old, old_name, new_name) == new))
+        });
+        full && parts.len() == 2 && parts[0].contains(&format!("{old_name}!")) && rename_word(parts[0], old_name, new_name) == parts[1]
+    }
+
+    /// Fold the call site facts `sites` into the fact `target`, the definition of the old name.
+    /// The compare result of the fold is the worst result of the sites.
+    fn fold_sites(&self, facts: &mut [Fact], target: usize, sites: &[usize], (old_path, new_path): (&str, &str)) {
+        let (old_name, new_name) = (self.old_name.as_str(), self.new_name.as_str());
         let level = |compare: Compare| match compare {
             Compare::NoCode => 0,
             Compare::CodeEqual => 1,
@@ -1437,8 +1460,8 @@ pub fn fold_macro_renames(facts: &mut Vec<Fact>, fact_of: &mut [Option<usize>], 
         equal_sites.dedup();
         let unsafe_code = sites.iter().any(|index| facts[*index].unsafe_code);
         let build_code = sites.iter().find_map(|index| facts[*index].build_code);
-        let fact = &mut facts[old.0];
-        fact.description = format!("renamed macro `{}` → `{}`", old.1, new.1);
+        let fact = &mut facts[target];
+        fact.description = format!("renamed macro `{old_path}` → `{new_path}`");
         fact.category = Category::Rename;
         fact.compare = compare;
         fact.part = "macro rename".into();
@@ -1452,12 +1475,7 @@ pub fn fold_macro_renames(facts: &mut Vec<Fact>, fact_of: &mut [Option<usize>], 
         fact.equal_sites = equal_sites;
         fact.unsafe_code |= unsafe_code;
         fact.build_code = fact.build_code.or(build_code);
-        for other in sites.into_iter().chain([new.0]) {
-            target[other] = old.0;
-            drop[other] = true;
-        }
     }
-    drop_facts(facts, fact_of, &target, &drop);
 }
 
 /// Folds equal facts into one fact (design 24.2, the short output). Two edit facts fold when they
