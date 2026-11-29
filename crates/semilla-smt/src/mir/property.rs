@@ -806,26 +806,10 @@ fn related_in(
         millis: started.elapsed().as_millis(),
         steps: 0,
     };
-    let (Some(old_ir), Some(new_ir)) = ((old.workspace)(old_item), (new.workspace)(new_item)) else {
-        return done(
-            ClaimVerdict::Claimed {
-                cause: "the item has no form in each version".into(),
-            },
-            Vec::new(),
-            0,
-        );
+    let (old_ir, new_ir) = match item_forms((old_item, new_item), old, new) {
+        Ok(forms) => forms,
+        Err(cause) => return done(ClaimVerdict::Claimed { cause }, Vec::new(), 0),
     };
-    for ir in [&old_ir, &new_ir] {
-        if let Some(cause) = &ir.u {
-            return done(
-                ClaimVerdict::Claimed {
-                    cause: format!("Semilla has no form of the item ({cause})"),
-                },
-                Vec::new(),
-                0,
-            );
-        }
-    }
     // The forms of the trees with the prefixes (the rules of `run_claim_in`).
     let cache: RefCell<BTreeMap<String, Option<Arc<Ir>>>> = RefCell::new(BTreeMap::new());
     let workspace = |name: &str| -> Option<Arc<Ir>> {
@@ -840,13 +824,7 @@ fn related_in(
         cache.borrow_mut().insert(name.to_string(), form.clone());
         form
     };
-    let mut std: BTreeMap<String, Arc<Ir>> = own_std.clone();
-    for (prefix, version) in [(BEFORE, old), (AFTER, new)] {
-        for (key, form) in version.std {
-            std.insert(format!("{prefix}{key}"), Arc::new(prefixed(form, prefix)));
-            std.entry(key.clone()).or_insert_with(|| form.clone());
-        }
-    }
+    let std = prefixed_std(own_std, old, new);
     let changed = |name: &str| match record_name(name) {
         (BEFORE, rest) => (old.changed)(rest),
         (AFTER, rest) => (new.changed)(rest),
@@ -877,21 +855,95 @@ fn related_in(
     };
     let names = (format!("{BEFORE}{old_item}"), format!("{AFTER}{new_item}"));
     let mut queries = 0;
-    let (mut verdict, mut inlined) = related_once(solver, &old_side, &new_side, &step, false, None, &names, &mut queries);
-    let mut inline_all = false;
-    // [R67.3-1] The second try inlines each callee with a form.
-    if matches!(&verdict, ClaimVerdict::Claimed { cause } if !crate::budget::is_stop(cause)) {
-        let second = related_once(solver, &old_side, &new_side, &step, true, None, &names, &mut queries);
-        if !matches!(second.0, ClaimVerdict::Claimed { .. }) {
-            (verdict, inlined) = second;
-            inline_all = true;
+    let related = Related {
+        solver,
+        old: &old_side,
+        new: &new_side,
+        step: &step,
+        names: &names,
+    };
+    let verdict = related.verdict(&mut queries);
+    let depends = if matches!(verdict, ClaimVerdict::Proved { .. }) {
+        vec![names.0.clone(), names.1.clone()]
+    } else {
+        Vec::new()
+    };
+    done(verdict, depends, queries)
+}
+
+/// The forms of the two items, or the cause why Semilla has no form of one of them.
+fn item_forms((old_item, new_item): (&str, &str), old: &Version, new: &Version) -> Result<(Arc<Ir>, Arc<Ir>), String> {
+    let (Some(old_ir), Some(new_ir)) = ((old.workspace)(old_item), (new.workspace)(new_item)) else {
+        return Err("the item has no form in each version".into());
+    };
+    for ir in [&old_ir, &new_ir] {
+        if let Some(cause) = &ir.u {
+            return Err(format!("Semilla has no form of the item ({cause})"));
         }
     }
-    // [R80.1-5] A relation never makes a proof by itself: the proof must fail for a free result
-    // of each version.
-    if let ClaimVerdict::Proved { method } = verdict.clone() {
-        for (old_side_free, name) in [(true, &names.0), (false, &names.1)] {
-            let (found, _) = related_once(solver, &old_side, &new_side, &step, inline_all, Some(old_side_free), &names, &mut queries);
+    Ok((old_ir, new_ir))
+}
+
+/// The small callees of the standard library: the own forms, then the forms of each version
+/// with its prefix, and the forms of each version without a prefix where no form is there.
+fn prefixed_std(own_std: &BTreeMap<String, Arc<Ir>>, old: &Version, new: &Version) -> BTreeMap<String, Arc<Ir>> {
+    let mut std: BTreeMap<String, Arc<Ir>> = own_std.clone();
+    for (prefix, version) in [(BEFORE, old), (AFTER, new)] {
+        for (key, form) in version.std {
+            std.insert(format!("{prefix}{key}"), Arc::new(prefixed(form, prefix)));
+            std.entry(key.clone()).or_insert_with(|| form.clone());
+        }
+    }
+    std
+}
+
+/// The two sides of a relation check, the step, and the names of the two items.
+struct Related<'a> {
+    solver: &'a Solver,
+    old: &'a Side<'a>,
+    new: &'a Side<'a>,
+    step: &'a Step<'a>,
+    names: &'a (String, String),
+}
+
+impl Related<'_> {
+    /// The verdict of the relation: the first try, the second try, and the check for a free
+    /// result of each version.
+    fn verdict(&self, queries: &mut usize) -> ClaimVerdict {
+        let (mut verdict, _) = related_once(self.solver, self.old, self.new, self.step, false, None, self.names, queries);
+        let mut inline_all = false;
+        // [R67.3-1] The second try inlines each callee with a form.
+        if matches!(&verdict, ClaimVerdict::Claimed { cause } if !crate::budget::is_stop(cause)) {
+            let second = related_once(self.solver, self.old, self.new, self.step, true, None, self.names, queries);
+            if !matches!(second.0, ClaimVerdict::Claimed { .. }) {
+                verdict = second.0;
+                inline_all = true;
+            }
+        }
+        // [R80.1-5] A relation never makes a proof by itself: the proof must fail for a free result
+        // of each version.
+        if let ClaimVerdict::Proved { method } = verdict.clone()
+            && let Some(cause) = self.free_result_cause(&method, inline_all, queries)
+        {
+            verdict = ClaimVerdict::Claimed { cause };
+        }
+        verdict
+    }
+
+    /// The cause why a proof by `method` does not hold: the check is also true, or gives no
+    /// result, for a free result of one version. `None` if the proof holds.
+    fn free_result_cause(&self, method: &str, inline_all: bool, queries: &mut usize) -> Option<String> {
+        for (old_side_free, name) in [(true, &self.names.0), (false, &self.names.1)] {
+            let (found, _) = related_once(
+                self.solver,
+                self.old,
+                self.new,
+                self.step,
+                inline_all,
+                Some(old_side_free),
+                self.names,
+                queries,
+            );
             let cause = match found {
                 ClaimVerdict::False { .. } => continue,
                 ClaimVerdict::Claimed { cause } if cause.starts_with(NO_EXACT) => continue,
@@ -900,17 +952,10 @@ fn related_in(
                 ),
                 ClaimVerdict::Claimed { cause } => format!("the check that the proof depends on `{name}` gives no result: {cause}"),
             };
-            verdict = ClaimVerdict::Claimed { cause };
-            break;
+            return Some(cause);
         }
+        None
     }
-    let _ = inlined;
-    let depends = if matches!(verdict, ClaimVerdict::Proved { .. }) {
-        vec![names.0.clone(), names.1.clone()]
-    } else {
-        Vec::new()
-    };
-    done(verdict, depends, queries)
 }
 
 /// True if a value has a reference to one of the slots.

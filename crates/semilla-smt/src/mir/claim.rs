@@ -126,25 +126,90 @@ pub fn check_claim(
 }
 
 fn check_claim_in(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: &Tree, step: &Step, options: ClaimOptions) -> ClaimCheck {
-    let started = Instant::now();
-    let mut queries = 0;
-    let mut first = attempt(solver, file, claim, old, new, step, options, false, &mut queries);
-    let mut inline_all = false;
-    // [R67.3-1] The second try inlines each callee with a form, as the equivalence check does.
-    if !options.dry && first.errors.is_empty() && matches!(&first.verdict, ClaimVerdict::Claimed { cause } if !crate::budget::is_stop(cause)) {
-        let second = attempt(solver, file, claim, old, new, step, options, true, &mut queries);
-        if !matches!(second.verdict, ClaimVerdict::Claimed { .. }) {
-            first = second;
-            inline_all = true;
+    ClaimRun {
+        solver,
+        file,
+        claim,
+        old,
+        new,
+        step,
+        options,
+    }
+    .check()
+}
+
+impl ClaimRun<'_> {
+    /// The check of the claim: the runs, the checks that the proof depends on each version of
+    /// the item, and the dependence set of the proof.
+    fn check(&self) -> ClaimCheck {
+        let started = Instant::now();
+        let mut queries = 0;
+        let mut first = self.attempt(false, &mut queries, None);
+        let mut inline_all = false;
+        // [R67.3-1] The second try inlines each callee with a form, as the equivalence check does.
+        if !self.options.dry && first.errors.is_empty() && matches!(&first.verdict, ClaimVerdict::Claimed { cause } if !crate::budget::is_stop(cause))
+        {
+            let second = self.attempt(true, &mut queries, None);
+            if !matches!(second.verdict, ClaimVerdict::Claimed { .. }) {
+                first = second;
+                inline_all = true;
+            }
+        }
+        if matches!(first.verdict, ClaimVerdict::Proved { .. })
+            && let Some(cause) = self.missing_version_cause(&first)
+        {
+            first.verdict = ClaimVerdict::Claimed { cause };
+        }
+        if matches!(first.verdict, ClaimVerdict::Proved { .. })
+            && let Some(cause) = self.free_version_cause(&first, inline_all, &mut queries)
+        {
+            first.verdict = ClaimVerdict::Claimed { cause };
+        }
+        let depends = if matches!(first.verdict, ClaimVerdict::Proved { .. }) && !self.options.dry {
+            self.depends(&first, inline_all, &mut queries)
+        } else {
+            Vec::new()
+        };
+        ClaimCheck {
+            verdict: first.verdict,
+            errors: first.errors,
+            reads: first.reads.into_iter().collect(),
+            depends,
+            queries,
+            millis: started.elapsed().as_millis(),
+            steps: 0,
         }
     }
-    // [R69.4-1] A proof of a claim on an item depends on the two versions of the item: the
-    // claim calls `before::ITEM` and `after::ITEM`, in its body or in a relation that it calls.
-    // Else the result is "claimed" with the cause.
-    if matches!(first.verdict, ClaimVerdict::Proved { .. }) {
-        let ev = Eval::new(file, old, new, step, options, false);
-        let (old_name, new_name) = ev.item_versions(claim);
-        let item = claim.targets.first().map_or_default(Target::text);
+
+    /// The names of the two versions of the item of the claim.
+    fn item_versions(&self) -> (Option<String>, Option<String>) {
+        Eval::new(self.file, self.old, self.new, self.step, self.options, false).item_versions(self.claim)
+    }
+
+    /// The text of the item of the claim.
+    fn item(&self) -> String {
+        self.claim.targets.first().map_or_default(Target::text)
+    }
+
+    /// The text of the item of the claim with no version prefix.
+    fn bare_item(&self) -> String {
+        self.item().trim_start_matches("before::").trim_start_matches("after::").to_string()
+    }
+
+    /// The method of a proved verdict.
+    fn method(first: &Attempt) -> String {
+        match &first.verdict {
+            ClaimVerdict::Proved { method } => method.clone(),
+            _ => String::new(),
+        }
+    }
+
+    /// [R69.4-1] A proof of a claim on an item depends on the two versions of the item: the
+    /// claim calls `before::ITEM` and `after::ITEM`, in its body or in a relation that it calls.
+    /// Else the result is "claimed" with this cause.
+    fn missing_version_cause(&self, first: &Attempt) -> Option<String> {
+        let (old_name, new_name) = self.item_versions();
+        let item = self.item();
         let missing: Vec<String> = [(Version::Before, old_name), (Version::After, new_name)]
             .into_iter()
             .filter(|(version, name)| name.as_ref().is_none_or(|name| !first.reads.contains(&(*version, name.clone()))))
@@ -156,39 +221,30 @@ fn check_claim_in(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: 
                 )
             })
             .collect();
-        if !missing.is_empty() {
-            let method = match &first.verdict {
-                ClaimVerdict::Proved { method } => method.clone(),
-                _ => String::new(),
-            };
-            first.verdict = ClaimVerdict::Claimed {
-                cause: format!(
-                    "the claim does not call {}: a proof of a claim on `{item}` needs the two versions of the item (the body alone is true by {method})",
-                    missing.join(" and ")
-                ),
-            };
+        if missing.is_empty() {
+            return None;
         }
+        let method = Self::method(first);
+        Some(format!(
+            "the claim does not call {}: a proof of a claim on `{item}` needs the two versions of the item (the body alone is true by {method})",
+            missing.join(" and ")
+        ))
     }
-    // [R74.2-1] The truth of a proof must depend on each version of its item. The first fast
-    // step is R69.4-1 above (a version that the claim does not call). Then, for each version,
-    // the check runs the claim again with a free result for each call of that version of the
-    // item (also a call in a callee): the returned value and the effect are free values. If the
-    // claim is still proved, it is true for any result of that version.
-    if matches!(first.verdict, ClaimVerdict::Proved { .. }) {
-        let ev = Eval::new(file, old, new, step, options, false);
-        let (old_name, new_name) = ev.item_versions(claim);
-        let item = claim.targets.first().map_or_default(Target::text);
-        let item = item.trim_start_matches("before::").trim_start_matches("after::").to_string();
+
+    /// [R74.2-1] The truth of a proof must depend on each version of its item. The first fast
+    /// step is R69.4-1 (a version that the claim does not call). Then, for each version, the
+    /// check runs the claim again with a free result for each call of that version of the item
+    /// (also a call in a callee): the returned value and the effect are free values. If the
+    /// claim is still proved, it is true for any result of that version, and the result is
+    /// "claimed" with this cause.
+    fn free_version_cause(&self, first: &Attempt, inline_all: bool, queries: &mut usize) -> Option<String> {
+        let (old_name, new_name) = self.item_versions();
+        let item = self.bare_item();
         for (version, name) in [(Version::Before, old_name), (Version::After, new_name)] {
             let Some(name) = name else { continue };
             let free = Some((version, name.clone(), item.clone()));
-            let found = with_free(version == Version::Before, &name, || {
-                attempt_with(solver, file, claim, old, new, step, options, inline_all, &mut queries, free)
-            });
-            let method = match &first.verdict {
-                ClaimVerdict::Proved { method } => method.clone(),
-                _ => String::new(),
-            };
+            let found = with_free(version == Version::Before, &name, || self.attempt(inline_all, queries, free));
+            let method = Self::method(first);
             let cause = match &found.verdict {
                 // An input where the claim fails for a result of the version: it depends on it.
                 ClaimVerdict::False { .. } => continue,
@@ -203,20 +259,20 @@ fn check_claim_in(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: 
                     version.prefix()
                 ),
             };
-            first.verdict = ClaimVerdict::Claimed { cause };
-            break;
+            return Some(cause);
         }
+        None
     }
-    // [R77.1-1] The dependence set of a proof: the two versions of the item (R74.2-1 shows that
-    // the proof depends on each), and each other changed body that the proof reads or inlines
-    // and whose free result (the check of R74.2-1) makes the claim fail. A body whose check gives
-    // no answer is not in the set: the safe side, it stays "not explained".
-    let mut depends: Vec<(Version, String)> = Vec::new();
-    if matches!(first.verdict, ClaimVerdict::Proved { .. }) && !options.dry {
-        let ev = Eval::new(file, old, new, step, options, false);
-        let (old_name, new_name) = ev.item_versions(claim);
-        let item = claim.targets.first().map_or_default(Target::text);
-        let item = item.trim_start_matches("before::").trim_start_matches("after::").to_string();
+
+    /// [R77.1-1] The dependence set of a proof: the two versions of the item (R74.2-1 shows that
+    /// the proof depends on each), and each other changed body that the proof reads or inlines
+    /// and whose free result (the check of R74.2-1) makes the claim fail. A body whose check
+    /// gives no answer is not in the set: the safe side, it stays "not explained".
+    fn depends(&self, first: &Attempt, inline_all: bool, queries: &mut usize) -> Vec<(Version, String)> {
+        let ev = Eval::new(self.file, self.old, self.new, self.step, self.options, false);
+        let (old_name, new_name) = ev.item_versions(self.claim);
+        let item = self.bare_item();
+        let mut depends: Vec<(Version, String)> = Vec::new();
         for (version, name) in [(Version::Before, old_name), (Version::After, new_name)] {
             if let Some(name) = name {
                 depends.push((version, name));
@@ -229,15 +285,13 @@ fn check_claim_in(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: 
             .flat_map(|name| [(Version::Before, name.clone()), (Version::After, name.clone())]);
         for (version, name) in first.reads.iter().cloned().chain(inlined) {
             let key = (version, name.clone());
-            if (step.changed)(&name) && (ev.tree(version).workspace)(&name).is_some() && !depends.contains(&key) && !candidates.contains(&key) {
+            if (self.step.changed)(&name) && (ev.tree(version).workspace)(&name).is_some() && !depends.contains(&key) && !candidates.contains(&key) {
                 candidates.push(key);
             }
         }
         for (version, name) in candidates.into_iter().take(MAX_DEPENDENCE) {
             let free = Some((version, name.clone(), item.clone()));
-            let found = with_free(version == Version::Before, &name, || {
-                attempt_with(solver, file, claim, old, new, step, options, inline_all, &mut queries, free)
-            });
+            let found = with_free(version == Version::Before, &name, || self.attempt(inline_all, queries, free));
             let uses = match &found.verdict {
                 ClaimVerdict::False { .. } => true,
                 ClaimVerdict::Claimed { cause } => cause == NO_EXACT,
@@ -247,15 +301,7 @@ fn check_claim_in(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: 
                 depends.push((version, name));
             }
         }
-    }
-    ClaimCheck {
-        verdict: first.verdict,
-        errors: first.errors,
-        reads: first.reads.into_iter().collect(),
-        depends,
-        queries,
-        millis: started.elapsed().as_millis(),
-        steps: 0,
+        depends
     }
 }
 
@@ -290,55 +336,52 @@ struct Attempt {
     inlined: BTreeSet<String>,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn attempt(
-    solver: &Solver,
-    file: &File,
-    claim: &Claim,
-    old: &Tree,
-    new: &Tree,
-    step: &Step,
+/// One check of a claim: the claim, its file, the two trees, and the step.
+struct ClaimRun<'a> {
+    solver: &'a Solver,
+    file: &'a File,
+    claim: &'a Claim,
+    old: &'a Tree<'a>,
+    new: &'a Tree<'a>,
+    step: &'a Step<'a>,
     options: ClaimOptions,
-    inline_all: bool,
-    queries: &mut usize,
-) -> Attempt {
-    attempt_with(solver, file, claim, old, new, step, options, inline_all, queries, None)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn attempt_with(
-    solver: &Solver,
-    file: &File,
-    claim: &Claim,
-    old: &Tree,
-    new: &Tree,
-    step: &Step,
-    options: ClaimOptions,
-    inline_all: bool,
-    queries: &mut usize,
-    free: Option<(Version, String, String)>,
-) -> Attempt {
-    let mut ev = Eval::new(file, old, new, step, options, inline_all);
-    ev.free = free;
-    let verdict = match ev.claim(solver, claim, queries) {
-        Ok(verdict) => verdict,
-        Err(Fail::Error(error)) => {
-            return Attempt {
-                verdict: ClaimVerdict::Claimed {
-                    cause: format!("an error of the claim: {}", error.message),
-                },
-                errors: vec![error],
-                reads: ev.reads,
-                inlined: ev.inlined,
-            };
+impl ClaimRun<'_> {
+    /// One run of the claim. `free`: the version and the body whose calls return a free value,
+    /// and the item of the claim.
+    fn attempt(&self, inline_all: bool, queries: &mut usize, free: Option<(Version, String, String)>) -> Attempt {
+        let ClaimRun {
+            solver,
+            file,
+            claim,
+            old,
+            new,
+            step,
+            options,
+        } = *self;
+        let mut ev = Eval::new(file, old, new, step, options, inline_all);
+        ev.free = free;
+        let verdict = match ev.claim(solver, claim, queries) {
+            Ok(verdict) => verdict,
+            Err(Fail::Error(error)) => {
+                return Attempt {
+                    verdict: ClaimVerdict::Claimed {
+                        cause: format!("an error of the claim: {}", error.message),
+                    },
+                    errors: vec![error],
+                    reads: ev.reads,
+                    inlined: ev.inlined,
+                };
+            }
+            Err(Fail::Claimed(cause)) => ClaimVerdict::Claimed { cause },
+        };
+        Attempt {
+            verdict,
+            errors: Vec::new(),
+            reads: ev.reads,
+            inlined: ev.inlined,
         }
-        Err(Fail::Claimed(cause)) => ClaimVerdict::Claimed { cause },
-    };
-    Attempt {
-        verdict,
-        errors: Vec::new(),
-        reads: ev.reads,
-        inlined: ev.inlined,
     }
 }
 
@@ -2871,119 +2914,138 @@ impl<'a, 'b> Eval<'a, 'b> {
     }
 
     fn prelude(&mut self, e: &Expr, name: &str, args: &[Expr], world: &World) -> Result<Branches, Fail> {
-        let closure = |arg: &Expr| -> Result<Expr, Fail> {
-            match &arg.kind {
-                ExprKind::Closure(body) => Ok((**body).clone()),
-                _ => Err(fail(&arg.place, format!("`{name}` takes a closure with no parameter: `{name}(|| …)`"))),
-            }
-        };
         let bool_ty = self.bool_ty();
         match name {
-            "panics" | "returns" | "panics_with" => {
-                let body = closure(&args[0])?;
-                if name == "panics_with" && !matches!(&args[1].kind, ExprKind::Lit(Lit::Str(_))) {
-                    return Err(fail(&args[1].place, "`panics_with` takes a text literal as its second argument"));
-                }
-                let branches = self.eval(&body, world.clone(), None)?;
-                let mut out = Vec::new();
-                for (mut next, outcome) in branches {
-                    // The values of the closure stay in the closure.
-                    next.env.clone_from(&world.env);
-                    let value = match (&outcome, name) {
-                        (Out::Abort(_), _) => {
-                            out.push((next, outcome));
-                            continue;
-                        }
-                        (Out::Val(_), "returns") | (Out::Panic { .. }, "panics") => t("true"),
-                        (Out::Val(_), _) | (Out::Panic { .. }, "returns") => t("false"),
-                        // [R69.3-1] A message of literal pieces is a value: `panics_with`
-                        // compares its text.
-                        (Out::Panic { msg: Some(text), .. }, _) => {
-                            let wanted = match &args[1].kind {
-                                ExprKind::Lit(Lit::Str(wanted)) => wanted.clone(),
-                                _ => String::new(),
-                            };
-                            t(if *text == wanted { "true" } else { "false" })
-                        }
-                        // [R67.3-6] Another panic message is outside the model: an unknown
-                        // value, so the claim is never proved on a path that panics and never
-                        // false there.
-                        (Out::Panic { .. }, _) => {
-                            let symbol = format!("|pm{}|", self.fresh);
-                            self.fresh += 1;
-                            self.decls.declare(&symbol, format!("(declare-const {symbol} Bool)"));
-                            tx(symbol, false)
-                        }
-                    };
-                    out.push((next, Self::val(V::Bool(value), bool_ty.clone(), None)));
-                }
-                Ok(out)
-            }
-            "same_outcome" => {
-                let (a, b) = (closure(&args[0])?, closure(&args[1])?);
-                let start = world.effects.len();
-                let first = self.eval(&a, world.clone(), None)?;
-                let mut out = Vec::new();
-                for (left_world, left) in first {
-                    let mut from = world.clone();
-                    from.pc.clone_from(&left_world.pc);
-                    from.slots.clone_from(&left_world.slots);
-                    from.types.clone_from(&left_world.types);
-                    from.shown.clone_from(&left_world.shown);
-                    let want = match &left {
-                        Out::Val(value) => Some(value.ty.clone()),
-                        _ => None,
-                    };
-                    for (right_world, right) in self.eval(&b, from, want.as_ref())? {
-                        let as_path = |outcome: &Out, effects: &[Effect]| -> PathOut {
-                            let exit = match outcome {
-                                Out::Val(value) => Exit::Return(value.v.clone()),
-                                Out::Panic { kind, args, msg, .. } => Exit::Panic {
-                                    kind: kind.clone(),
-                                    args: if self.options.except_panic_message { Vec::new() } else { args.clone() },
-                                    msg: msg.clone(),
-                                },
-                                Out::Abort(_) => Exit::Abort,
-                            };
-                            PathOut {
-                                pc: t("true"),
-                                effects: effects.to_vec(),
-                                trace: Vec::new(),
-                                calls: Vec::new(),
-                                exit,
-                                after: Vec::new(),
-                                cut: None,
-                            }
-                        };
-                        if let (Out::Val(x), Out::Val(y)) = (&left, &right)
-                            && !same_type(&x.ty, &y.ty, 0, &|text: &str| text.to_string())
-                            && !same_type(&x.ty, &y.ty, 0, self.old.rename)
-                        {
-                            return Err(fail(
-                                &e.place,
-                                format!(
-                                    "the two closures of `same_outcome` have the types `{}` and `{}`",
-                                    ty_text(&x.ty),
-                                    ty_text(&y.ty)
-                                ),
-                            ));
-                        }
-                        let d = outcome_differs(
-                            &as_path(&left, &left_world.effects[start.min(left_world.effects.len())..]),
-                            &as_path(&right, &right_world.effects[start.min(right_world.effects.len())..]),
-                        );
-                        let mut next = right_world.clone();
-                        next.env.clone_from(&world.env);
-                        next.effects.clone_from(&world.effects);
-                        out.push((next, Self::val(V::Bool(not(&d)), bool_ty.clone(), None)));
-                    }
-                    if out.len() > MAX_CLAIM_PATHS {
-                        return Err(Fail::Claimed(format!("more than {MAX_CLAIM_PATHS} paths")));
-                    }
-                }
-                Ok(out)
-            }
+            "panics" | "returns" | "panics_with" => self.outcome_test(name, args, world, &bool_ty),
+            "same_outcome" => self.same_outcome(e, args, world, &bool_ty),
             _ => Err(Fail::Claimed(format!("`{name}` is outside the language of this batch"))),
+        }
+    }
+
+    /// The body of a closure with no parameter, the argument of the prelude function `name`.
+    fn closure_body(name: &str, arg: &Expr) -> Result<Expr, Fail> {
+        match &arg.kind {
+            ExprKind::Closure(body) => Ok((**body).clone()),
+            _ => Err(fail(&arg.place, format!("`{name}` takes a closure with no parameter: `{name}(|| …)`"))),
+        }
+    }
+
+    /// `panics`, `returns`, and `panics_with`: a `bool` for each branch of the closure.
+    fn outcome_test(&mut self, name: &str, args: &[Expr], world: &World, bool_ty: &Ty) -> Result<Branches, Fail> {
+        let body = Self::closure_body(name, &args[0])?;
+        if name == "panics_with" && !matches!(&args[1].kind, ExprKind::Lit(Lit::Str(_))) {
+            return Err(fail(&args[1].place, "`panics_with` takes a text literal as its second argument"));
+        }
+        let branches = self.eval(&body, world.clone(), None)?;
+        let mut out = Vec::new();
+        for (mut next, outcome) in branches {
+            // The values of the closure stay in the closure.
+            next.env.clone_from(&world.env);
+            match self.outcome_value(&outcome, name, args) {
+                None => out.push((next, outcome)),
+                Some(value) => out.push((next, Self::val(V::Bool(value), bool_ty.clone(), None))),
+            }
+        }
+        Ok(out)
+    }
+
+    /// The `bool` term of `name` for one outcome of the closure. `None` for an abort: the
+    /// outcome stays.
+    fn outcome_value(&mut self, outcome: &Out, name: &str, args: &[Expr]) -> Option<T> {
+        Some(match (outcome, name) {
+            (Out::Abort(_), _) => return None,
+            (Out::Val(_), "returns") | (Out::Panic { .. }, "panics") => t("true"),
+            (Out::Val(_), _) | (Out::Panic { .. }, "returns") => t("false"),
+            // [R69.3-1] A message of literal pieces is a value: `panics_with`
+            // compares its text.
+            (Out::Panic { msg: Some(text), .. }, _) => {
+                let wanted = match &args[1].kind {
+                    ExprKind::Lit(Lit::Str(wanted)) => wanted.clone(),
+                    _ => String::new(),
+                };
+                t(if *text == wanted { "true" } else { "false" })
+            }
+            // [R67.3-6] Another panic message is outside the model: an unknown
+            // value, so the claim is never proved on a path that panics and never
+            // false there.
+            (Out::Panic { .. }, _) => {
+                let symbol = format!("|pm{}|", self.fresh);
+                self.fresh += 1;
+                self.decls.declare(&symbol, format!("(declare-const {symbol} Bool)"));
+                tx(symbol, false)
+            }
+        })
+    }
+
+    /// `same_outcome`: a `bool` for each pair of a branch of the first closure and a branch
+    /// of the second closure that follows it.
+    fn same_outcome(&mut self, e: &Expr, args: &[Expr], world: &World, bool_ty: &Ty) -> Result<Branches, Fail> {
+        let (a, b) = (
+            Self::closure_body("same_outcome", &args[0])?,
+            Self::closure_body("same_outcome", &args[1])?,
+        );
+        let start = world.effects.len();
+        let first = self.eval(&a, world.clone(), None)?;
+        let mut out = Vec::new();
+        for (left_world, left) in first {
+            let mut from = world.clone();
+            from.pc.clone_from(&left_world.pc);
+            from.slots.clone_from(&left_world.slots);
+            from.types.clone_from(&left_world.types);
+            from.shown.clone_from(&left_world.shown);
+            let want = match &left {
+                Out::Val(value) => Some(value.ty.clone()),
+                _ => None,
+            };
+            for (right_world, right) in self.eval(&b, from, want.as_ref())? {
+                if let (Out::Val(x), Out::Val(y)) = (&left, &right)
+                    && !same_type(&x.ty, &y.ty, 0, &|text: &str| text.to_string())
+                    && !same_type(&x.ty, &y.ty, 0, self.old.rename)
+                {
+                    return Err(fail(
+                        &e.place,
+                        format!(
+                            "the two closures of `same_outcome` have the types `{}` and `{}`",
+                            ty_text(&x.ty),
+                            ty_text(&y.ty)
+                        ),
+                    ));
+                }
+                let d = outcome_differs(
+                    &self.path_out(&left, &left_world.effects[start.min(left_world.effects.len())..]),
+                    &self.path_out(&right, &right_world.effects[start.min(right_world.effects.len())..]),
+                );
+                let mut next = right_world.clone();
+                next.env.clone_from(&world.env);
+                next.effects.clone_from(&world.effects);
+                out.push((next, Self::val(V::Bool(not(&d)), bool_ty.clone(), None)));
+            }
+            if out.len() > MAX_CLAIM_PATHS {
+                return Err(Fail::Claimed(format!("more than {MAX_CLAIM_PATHS} paths")));
+            }
+        }
+        Ok(out)
+    }
+
+    /// One outcome of a closure of `same_outcome` as a path of a body, for the compare.
+    fn path_out(&self, outcome: &Out, effects: &[Effect]) -> PathOut {
+        let exit = match outcome {
+            Out::Val(value) => Exit::Return(value.v.clone()),
+            Out::Panic { kind, args, msg, .. } => Exit::Panic {
+                kind: kind.clone(),
+                args: if self.options.except_panic_message { Vec::new() } else { args.clone() },
+                msg: msg.clone(),
+            },
+            Out::Abort(_) => Exit::Abort,
+        };
+        PathOut {
+            pc: t("true"),
+            effects: effects.to_vec(),
+            trace: Vec::new(),
+            calls: Vec::new(),
+            exit,
+            after: Vec::new(),
+            cut: None,
         }
     }
 }
