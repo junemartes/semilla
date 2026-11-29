@@ -24,6 +24,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
+use rustc_hir::def::{DefKind, Namespace, Res};
 use rustc_middle::middle::resolve::ModChild;
 use rustc_middle::ty::{self, TyCtxt};
 use rustc_span::def_id::{CrateNum, DefId, ModId};
@@ -355,142 +356,182 @@ fn members(tcx: TyCtxt<'_>, def_id: DefId) -> Vec<Member> {
 /// resolution of the resolver of rustc; for a path whose last part is an associated item, the
 /// item of that name of the resolved type (its inherent impls, its trait impls) or trait.
 pub(crate) fn links(tcx: TyCtxt<'_>) -> Vec<Link> {
-    use rustc_hir::def::{DefKind, Namespace, Res};
     if FOLDERS.get().is_none() {
         return Vec::new();
     }
-    let name_of = |def_id: DefId| callee_name(tcx, def_id).unwrap_or_else(|| tcx.def_path_str(def_id));
     let mut found = Vec::new();
     // The modules with doc links only (the query has no value for another module).
     for map in tcx.resolutions(()).doc_link_resolutions.values() {
-        let get = |path: &str, ns: Namespace| -> Option<DefId> {
-            match map.get(&(rustc_span::Symbol::intern(path), ns)) {
-                Some(Some(Res::Def(_, def_id))) => Some(*def_id),
-                _ => None,
-            }
-        };
+        let links = LinkMap { tcx, map };
         // [R80.3-1] The scope paths of the two versions, and a trait path of a scope
         // `impl TRAIT for …` (a path of the intent file).
-        let is_trait = |path: &str| get(path, Namespace::TypeNS).is_some_and(|def_id| matches!(tcx.def_kind(def_id), DefKind::Trait));
         let paths: std::collections::BTreeSet<String> = map
             .keys()
             .map(|(path, _)| path.to_string())
-            .filter(|path| path.starts_with("before::") || path.starts_with("after::") || is_trait(path))
+            .filter(|path| path.starts_with("before::") || path.starts_with("after::") || links.is_trait(path))
             .collect();
-        for path in paths {
-            let direct = get(&path, Namespace::ValueNS)
-                .or_else(|| get(&path, Namespace::TypeNS))
-                .or_else(|| get(&path, Namespace::MacroNS));
-            if let Some(def_id) = direct {
-                found.push(Link {
-                    path,
-                    resolved: Some(name_of(def_id)),
-                    near: Vec::new(),
-                    members: members(tcx, def_id),
-                    also: Vec::new(),
-                });
-                continue;
-            }
-            // A type-relative path: the last part is an item of the resolved type or trait.
-            let Some((prefix, last)) = path.rsplit_once("::") else { continue };
-            let Some(owner) = get(prefix, Namespace::TypeNS) else {
-                // The names of the deepest module that resolves, for the candidates.
-                let mut near = Vec::new();
-                let mut part = prefix;
-                while let Some((up, _)) = part.rsplit_once("::") {
-                    if let Some(module) = get(up, Namespace::TypeNS).filter(|def_id| matches!(tcx.def_kind(*def_id), DefKind::Mod)) {
-                        near = tcx.module_children(module).iter().map(|child| format!("{up}::{}", child.ident)).collect();
-                        break;
-                    }
-                    part = up;
-                }
-                if near.is_empty()
-                    && let Some(module) = get(prefix, Namespace::TypeNS)
-                {
-                    near = tcx
-                        .module_children(module)
-                        .iter()
-                        .map(|child| format!("{prefix}::{}", child.ident))
-                        .collect();
-                }
-                found.push(Link {
-                    path,
-                    resolved: None,
-                    near,
-                    members: Vec::new(),
-                    also: Vec::new(),
-                });
-                continue;
-            };
-            if matches!(tcx.def_kind(owner), DefKind::Mod) {
-                let near = tcx
-                    .module_children(owner)
-                    .iter()
-                    .map(|child| format!("{prefix}::{}", child.ident))
-                    .collect();
-                found.push(Link {
-                    path,
-                    resolved: None,
-                    near,
-                    members: Vec::new(),
-                    also: Vec::new(),
-                });
-                continue;
-            }
-            let symbol = rustc_span::Symbol::intern(last);
-            let mut owners: Vec<DefId> = Vec::new();
-            match tcx.def_kind(owner) {
-                DefKind::Trait => owners.push(owner),
-                DefKind::Struct | DefKind::Enum | DefKind::Union => {
-                    owners.extend(tcx.inherent_impls(owner).iter().copied());
-                    for &impl_id in tcx.trait_impls_in_crate(owner.krate) {
-                        let self_ty = tcx.type_of(impl_id).instantiate_identity().skip_norm_wip();
-                        if self_ty.ty_adt_def().is_some_and(|adt| adt.did() == owner) {
-                            owners.push(impl_id);
-                        }
-                    }
-                }
-                _ => {}
-            }
-            let item = owners.iter().find_map(|owner| {
-                tcx.associated_items(*owner)
-                    .filter_by_name_unhygienic(symbol)
-                    .next()
-                    .map(|item| item.def_id)
+        found.extend(paths.into_iter().filter_map(|path| links.link(path)));
+    }
+    found
+}
+
+/// The doc links of one module.
+struct LinkMap<'m, 'tcx> {
+    tcx: TyCtxt<'tcx>,
+    map: &'m rustc_middle::middle::resolve::DocLinkResMap,
+}
+
+impl LinkMap<'_, '_> {
+    fn get(&self, path: &str, ns: Namespace) -> Option<DefId> {
+        match self.map.get(&(rustc_span::Symbol::intern(path), ns)) {
+            Some(Some(Res::Def(_, def_id))) => Some(*def_id),
+            _ => None,
+        }
+    }
+
+    fn is_trait(&self, path: &str) -> bool {
+        self.get(path, Namespace::TypeNS)
+            .is_some_and(|def_id| matches!(self.tcx.def_kind(def_id), DefKind::Trait))
+    }
+
+    fn name_of(&self, def_id: DefId) -> String {
+        callee_name(self.tcx, def_id).unwrap_or_else(|| self.tcx.def_path_str(def_id))
+    }
+
+    /// The definition of one path. No link for a path with one part that does not resolve.
+    fn link(&self, path: String) -> Option<Link> {
+        let tcx = self.tcx;
+        let direct = self
+            .get(&path, Namespace::ValueNS)
+            .or_else(|| self.get(&path, Namespace::TypeNS))
+            .or_else(|| self.get(&path, Namespace::MacroNS));
+        if let Some(def_id) = direct {
+            return Some(Link {
+                path,
+                resolved: Some(self.name_of(def_id)),
+                near: Vec::new(),
+                members: members(tcx, def_id),
+                also: Vec::new(),
             });
-            let near = if item.is_none() {
-                owners
-                    .iter()
-                    .flat_map(|owner| {
-                        tcx.associated_items(*owner)
-                            .in_definition_order()
-                            .map(|item| format!("{prefix}::{}", item.name()))
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            };
-            let also: Vec<String> = owners
+        }
+        // A type-relative path: the last part is an item of the resolved type or trait.
+        let (prefix, last) = path.rsplit_once("::")?;
+        let Some(owner) = self.get(prefix, Namespace::TypeNS) else {
+            let near = self.near_module(prefix);
+            return Some(Link {
+                path,
+                resolved: None,
+                near,
+                members: Vec::new(),
+                also: Vec::new(),
+            });
+        };
+        if matches!(tcx.def_kind(owner), DefKind::Mod) {
+            let near = tcx
+                .module_children(owner)
+                .iter()
+                .map(|child| format!("{prefix}::{}", child.ident))
+                .collect();
+            return Some(Link {
+                path,
+                resolved: None,
+                near,
+                members: Vec::new(),
+                also: Vec::new(),
+            });
+        }
+        Some(self.item_link(&path, prefix, last, owner))
+    }
+
+    /// The names of the deepest module that resolves, for the candidates.
+    fn near_module(&self, prefix: &str) -> Vec<String> {
+        let tcx = self.tcx;
+        let mut near = Vec::new();
+        let mut part = prefix;
+        while let Some((up, _)) = part.rsplit_once("::") {
+            if let Some(module) = self
+                .get(up, Namespace::TypeNS)
+                .filter(|def_id| matches!(tcx.def_kind(*def_id), DefKind::Mod))
+            {
+                near = tcx.module_children(module).iter().map(|child| format!("{up}::{}", child.ident)).collect();
+                break;
+            }
+            part = up;
+        }
+        if near.is_empty()
+            && let Some(module) = self.get(prefix, Namespace::TypeNS)
+        {
+            near = tcx
+                .module_children(module)
+                .iter()
+                .map(|child| format!("{prefix}::{}", child.ident))
+                .collect();
+        }
+        near
+    }
+
+    /// The impls or the trait that hold the associated items of a type or a trait.
+    fn owners(&self, owner: DefId) -> Vec<DefId> {
+        let tcx = self.tcx;
+        let mut owners: Vec<DefId> = Vec::new();
+        match tcx.def_kind(owner) {
+            DefKind::Trait => owners.push(owner),
+            DefKind::Struct | DefKind::Enum | DefKind::Union => {
+                owners.extend(tcx.inherent_impls(owner).iter().copied());
+                for &impl_id in tcx.trait_impls_in_crate(owner.krate) {
+                    let self_ty = tcx.type_of(impl_id).instantiate_identity().skip_norm_wip();
+                    if self_ty.ty_adt_def().is_some_and(|adt| adt.did() == owner) {
+                        owners.push(impl_id);
+                    }
+                }
+            }
+            _ => {}
+        }
+        owners
+    }
+
+    /// The link of the associated item `last` of the type or the trait `owner`.
+    fn item_link(&self, path: &str, prefix: &str, last: &str, owner: DefId) -> Link {
+        let tcx = self.tcx;
+        let symbol = rustc_span::Symbol::intern(last);
+        let owners = self.owners(owner);
+        let item = owners.iter().find_map(|owner| {
+            tcx.associated_items(*owner)
+                .filter_by_name_unhygienic(symbol)
+                .next()
+                .map(|item| item.def_id)
+        });
+        let near = if item.is_none() {
+            owners
                 .iter()
                 .flat_map(|owner| {
                     tcx.associated_items(*owner)
-                        .filter_by_name_unhygienic(symbol)
-                        .map(|item| item.def_id)
-                        .collect::<Vec<_>>()
+                        .in_definition_order()
+                        .map(|item| format!("{prefix}::{}", item.name()))
                 })
-                .map(name_of)
-                .collect();
-            let also = if also.len() > 1 { also } else { Vec::new() };
-            found.push(Link {
-                path,
-                resolved: item.map(name_of),
-                near,
-                members: Vec::new(),
-                also,
-            });
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let also: Vec<String> = owners
+            .iter()
+            .flat_map(|owner| {
+                tcx.associated_items(*owner)
+                    .filter_by_name_unhygienic(symbol)
+                    .map(|item| item.def_id)
+                    .collect::<Vec<_>>()
+            })
+            .map(|def_id| self.name_of(def_id))
+            .collect();
+        let also = if also.len() > 1 { also } else { Vec::new() };
+        Link {
+            path: path.to_string(),
+            resolved: item.map(|def_id| self.name_of(def_id)),
+            near,
+            members: Vec::new(),
+            also,
         }
     }
-    found
 }
 
 /// [R78.1-3] Writes the definitions of the scope paths as one JSON line on the error output

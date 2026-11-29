@@ -62,8 +62,8 @@ use std::collections::HashMap;
 
 use rustc_public::abi::VariantsShape;
 use rustc_public::mir::{
-    AggregateKind, AssertMessage, BinOp, Body, Local, NonDivergingIntrinsic, Operand, Place, ProjectionElem, Rvalue, StatementKind, TerminatorKind,
-    UnOp, UnwindAction,
+    AggregateKind, AssertMessage, BinOp, Body, Local, NonDivergingIntrinsic, Operand, Place, ProjectionElem, Rvalue, StatementKind, SwitchTargets,
+    TerminatorKind, UnOp, UnwindAction,
 };
 use rustc_public::ty::{AdtKind, RigidTy, Ty, TyKind, VariantIdx};
 use rustc_public_bridge::IndexedVal;
@@ -365,6 +365,100 @@ impl<'a> Builder<'a> {
         self.app("local", vec![name])
     }
 
+    /// The outcome term of a `switchInt` terminator.
+    fn switch(&mut self, discr: &Operand, targets: &SwitchTargets, env: Env) -> Result<Id> {
+        let mut env = env;
+        let value = self.operand(discr, &mut env)?;
+        let ty = discr.ty(self.body.locals()).map_err(|_| Unsupported)?;
+        let branches: Vec<(u128, usize)> = targets.branches().collect();
+        if let Some(number) = self.constant_value(value, ty) {
+            // Rule 8.
+            self.rules.insert("constant-switch");
+            let target = branches
+                .iter()
+                .find(|(branch, _)| *branch == number)
+                .map_or(targets.otherwise(), |(_, target)| *target);
+            return self.block(target, env);
+        }
+        if ty.kind().is_bool() && branches.len() == 1 && branches[0].0 == 0 {
+            // `switchInt(c) -> [0: else, otherwise: then]`.
+            if let Some(known) = self.known(&env, value) {
+                // Rule 1: the condition has a known value on this path.
+                self.rules.insert("path-fact");
+                let target = if known { targets.otherwise() } else { branches[0].1 };
+                return self.block(target, env);
+            }
+            let then_env = self.with_fact(&env, value, true);
+            let else_env = self.with_fact(&env, value, false);
+            let then_outcome = self.block(targets.otherwise(), then_env)?;
+            let else_outcome = self.block(branches[0].1, else_env)?;
+            return Ok(self.nodes.add(Node::Ite(value, then_outcome, else_outcome)));
+        }
+        let mut branches = branches;
+        let labels = self.switch_labels(discr, &mut branches);
+        let conditions = self.switch_conditions(value, ty, &branches, &labels);
+        let mut otherwise_env = env.clone();
+        for &condition in &conditions {
+            otherwise_env = self.with_fact(&otherwise_env, condition, false);
+        }
+        let mut outcome = self.block(targets.otherwise(), otherwise_env)?;
+        for (position, (_, target)) in branches.iter().enumerate().rev() {
+            let mut branch_env = env.clone();
+            for &earlier in &conditions[..position] {
+                branch_env = self.with_fact(&branch_env, earlier, false);
+            }
+            branch_env = self.with_fact(&branch_env, conditions[position], true);
+            let branch = self.block(*target, branch_env)?;
+            outcome = self.nodes.add(Node::Ite(conditions[position], branch, outcome));
+        }
+        Ok(outcome)
+    }
+
+    /// The labels of the branches of a switch on a discriminant. A switch on a discriminant
+    /// tests the variants by name (see `print.rs`), in the order of the names: then the
+    /// branches get the order of the names. Other switches get no labels.
+    fn switch_labels(&self, discr: &Operand, branches: &mut [(u128, usize)]) -> Vec<String> {
+        let names = match discr {
+            Operand::Copy(place) | Operand::Move(place) if place.projection.is_empty() => match self.printer.discriminant_use(place.local) {
+                Some(DiscriminantUse::Switch(table)) => Some(table.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let mut labels: Vec<String> = Vec::new();
+        if let Some(table) = &names {
+            let name = |number: u128| table.iter().find(|(v, _)| *v == number).map(|(_, path)| path.clone());
+            if branches.iter().all(|(number, _)| name(*number).is_some()) {
+                branches.sort_by_key(|(number, _)| name(*number));
+                labels = branches.iter().map(|(number, _)| format!("variant {}", name(*number).unwrap())).collect();
+            }
+        }
+        labels
+    }
+
+    /// The test of each branch of a general switch. The values are different, so the order
+    /// of the tests does not change the result.
+    fn switch_conditions(&mut self, value: Id, ty: Ty, branches: &[(u128, usize)], labels: &[String]) -> Vec<Id> {
+        let integer = is_integer(ty);
+        let mut conditions = Vec::new();
+        for (position, (number, _)) in branches.iter().enumerate() {
+            let condition = if let Some(label) = labels.get(position) {
+                let variant = self.leaf(label.clone());
+                self.app("is-variant", vec![value, variant])
+            } else {
+                let ty_text = self.printer.ty(ty);
+                let constant = self.leaf(format!("const {ty_text} = {number}"));
+                if integer {
+                    self.nodes.add(Node::Cmp("eq", value, constant))
+                } else {
+                    self.app("switch-eq", vec![value, constant])
+                }
+            };
+            conditions.push(condition);
+        }
+        conditions
+    }
+
     /// Returns the outcome term of the path that starts at a block.
     fn block(&mut self, index: usize, mut env: Env) -> Result<Id> {
         self.steps += 1;
@@ -378,86 +472,7 @@ impl<'a> Builder<'a> {
         let span = block.terminator.source_info.span;
         match &block.terminator.kind {
             TerminatorKind::Goto { target } => self.block(*target, env),
-            TerminatorKind::SwitchInt { discr, targets } => {
-                let value = self.operand(discr, &mut env)?;
-                let ty = discr.ty(self.body.locals()).map_err(|_| Unsupported)?;
-                let branches: Vec<(u128, usize)> = targets.branches().collect();
-                if let Some(number) = self.constant_value(value, ty) {
-                    // Rule 8.
-                    self.rules.insert("constant-switch");
-                    let target = branches
-                        .iter()
-                        .find(|(branch, _)| *branch == number)
-                        .map_or(targets.otherwise(), |(_, target)| *target);
-                    return self.block(target, env);
-                }
-                if ty.kind().is_bool() && branches.len() == 1 && branches[0].0 == 0 {
-                    // `switchInt(c) -> [0: else, otherwise: then]`.
-                    if let Some(known) = self.known(&env, value) {
-                        // Rule 1: the condition has a known value on this path.
-                        self.rules.insert("path-fact");
-                        let target = if known { targets.otherwise() } else { branches[0].1 };
-                        return self.block(target, env);
-                    }
-                    let then_env = self.with_fact(&env, value, true);
-                    let else_env = self.with_fact(&env, value, false);
-                    let then_outcome = self.block(targets.otherwise(), then_env)?;
-                    let else_outcome = self.block(branches[0].1, else_env)?;
-                    return Ok(self.nodes.add(Node::Ite(value, then_outcome, else_outcome)));
-                }
-                // The general case: test each value in turn. The values are different, so the
-                // order of the tests does not change the result.
-                let integer = is_integer(ty);
-                // A switch on a discriminant tests the variants by name (see `print.rs`), in the
-                // order of the names.
-                let names = match discr {
-                    Operand::Copy(place) | Operand::Move(place) if place.projection.is_empty() => match self.printer.discriminant_use(place.local) {
-                        Some(DiscriminantUse::Switch(table)) => Some(table.clone()),
-                        _ => None,
-                    },
-                    _ => None,
-                };
-                let mut branches: Vec<(u128, usize)> = branches;
-                let mut labels: Vec<String> = Vec::new();
-                if let Some(table) = &names {
-                    let name = |number: u128| table.iter().find(|(v, _)| *v == number).map(|(_, path)| path.clone());
-                    if branches.iter().all(|(number, _)| name(*number).is_some()) {
-                        branches.sort_by_key(|(number, _)| name(*number));
-                        labels = branches.iter().map(|(number, _)| format!("variant {}", name(*number).unwrap())).collect();
-                    }
-                }
-                let mut conditions = Vec::new();
-                for (position, (number, _)) in branches.iter().enumerate() {
-                    let condition = if let Some(label) = labels.get(position) {
-                        let variant = self.leaf(label.clone());
-                        self.app("is-variant", vec![value, variant])
-                    } else {
-                        let ty_text = self.printer.ty(ty);
-                        let constant = self.leaf(format!("const {ty_text} = {number}"));
-                        if integer {
-                            self.nodes.add(Node::Cmp("eq", value, constant))
-                        } else {
-                            self.app("switch-eq", vec![value, constant])
-                        }
-                    };
-                    conditions.push(condition);
-                }
-                let mut otherwise_env = env.clone();
-                for &condition in &conditions {
-                    otherwise_env = self.with_fact(&otherwise_env, condition, false);
-                }
-                let mut outcome = self.block(targets.otherwise(), otherwise_env)?;
-                for (position, (_, target)) in branches.iter().enumerate().rev() {
-                    let mut branch_env = env.clone();
-                    for &earlier in &conditions[..position] {
-                        branch_env = self.with_fact(&branch_env, earlier, false);
-                    }
-                    branch_env = self.with_fact(&branch_env, conditions[position], true);
-                    let branch = self.block(*target, branch_env)?;
-                    outcome = self.nodes.add(Node::Ite(conditions[position], branch, outcome));
-                }
-                Ok(outcome)
-            }
+            TerminatorKind::SwitchInt { discr, targets } => self.switch(discr, targets, env),
             TerminatorKind::Resume => Ok(self.app("resume", vec![env.state])),
             TerminatorKind::Abort => Ok(self.app("abort", vec![env.state])),
             TerminatorKind::Unreachable => Ok(self.leaf("unreachable")),
@@ -659,6 +674,42 @@ impl<'a> Builder<'a> {
         }
     }
 
+    fn aggregate(&mut self, kind: &AggregateKind, operands: &[Operand], env: &mut Env) -> Result<Id> {
+        let mut values = Vec::new();
+        for operand in operands {
+            values.push(self.operand(operand, env)?);
+        }
+        // An ADT aggregate: the operands in the order of the field names (see `print.rs`).
+        // `values` stays in the order of the fields, for rule 3.
+        let head = self.printer.aggregate_kind(kind);
+        let (name, children) = match aggregate_fields(kind, values.len()) {
+            Some(names) => {
+                let mut pairs: Vec<(String, Id)> = names.into_iter().zip(values.iter().copied()).collect();
+                pairs.sort();
+                let list: Vec<&str> = pairs.iter().map(|(name, _)| name.as_str()).collect();
+                (
+                    format!("aggregate {head} fields [{}]", list.join(", ")),
+                    pairs.iter().map(|(_, id)| *id).collect(),
+                )
+            }
+            None => (format!("aggregate {head}"), values.clone()),
+        };
+        let id = self.app(name, children);
+        let info = match kind {
+            AggregateKind::Tuple | AggregateKind::Closure(..) => Some(AggregateInfo::Fields(values)),
+            AggregateKind::Adt(def, variant, _, _, None) => match def.kind() {
+                AdtKind::Struct => Some(AggregateInfo::Fields(values)),
+                AdtKind::Enum => Some(AggregateInfo::Variant(variant.to_index(), values)),
+                AdtKind::Union => None,
+            },
+            _ => None,
+        };
+        if let Some(info) = info {
+            self.aggregates.insert(id, info);
+        }
+        Ok(id)
+    }
+
     fn rvalue(&mut self, rvalue: &Rvalue, env: &mut Env) -> Result<Id> {
         Ok(match rvalue {
             Rvalue::Use(operand, _) => self.operand(operand, env)?,
@@ -728,41 +779,7 @@ impl<'a> Builder<'a> {
                 let name = self.discriminant_name(ty, None);
                 self.app(name, vec![value])
             }
-            Rvalue::Aggregate(kind, operands) => {
-                let mut values = Vec::new();
-                for operand in operands {
-                    values.push(self.operand(operand, env)?);
-                }
-                // An ADT aggregate: the operands in the order of the field names (see `print.rs`).
-                // `values` stays in the order of the fields, for rule 3.
-                let head = self.printer.aggregate_kind(kind);
-                let (name, children) = match aggregate_fields(kind, values.len()) {
-                    Some(names) => {
-                        let mut pairs: Vec<(String, Id)> = names.into_iter().zip(values.iter().copied()).collect();
-                        pairs.sort();
-                        let list: Vec<&str> = pairs.iter().map(|(name, _)| name.as_str()).collect();
-                        (
-                            format!("aggregate {head} fields [{}]", list.join(", ")),
-                            pairs.iter().map(|(_, id)| *id).collect(),
-                        )
-                    }
-                    None => (format!("aggregate {head}"), values.clone()),
-                };
-                let id = self.app(name, children);
-                let info = match kind {
-                    AggregateKind::Tuple | AggregateKind::Closure(..) => Some(AggregateInfo::Fields(values)),
-                    AggregateKind::Adt(def, variant, _, _, None) => match def.kind() {
-                        AdtKind::Struct => Some(AggregateInfo::Fields(values)),
-                        AdtKind::Enum => Some(AggregateInfo::Variant(variant.to_index(), values)),
-                        AdtKind::Union => None,
-                    },
-                    _ => None,
-                };
-                if let Some(info) = info {
-                    self.aggregates.insert(id, info);
-                }
-                id
-            }
+            Rvalue::Aggregate(kind, operands) => self.aggregate(kind, operands, env)?,
             Rvalue::Repeat(operand, count) => {
                 let value = self.operand(operand, env)?;
                 let count = self.printer.ty_const(count);

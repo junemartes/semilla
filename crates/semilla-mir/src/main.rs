@@ -1081,7 +1081,7 @@ fn collect_bodies(level: Level, target: &str) -> Vec<Line> {
                         return Some(Line::Pointer(key.clone()));
                     }
                     let early_names = early;
-                    let mut found = record_with(name.clone(), body, level, target, &[], &generics, Some(item.def_id()), None);
+                    let mut found = record(name.clone(), body, level, target, &[], &generics, Some(item.def_id()));
                     if level == Level::N0 {
                         parts::timed(parts::Part::Reach, || add_reach(&mut found, *item, body));
                         parts::timed(parts::Part::Forms, || add_forms(&mut found, *item, body));
@@ -1535,21 +1535,6 @@ fn item_body(item: CrateItem) -> Option<Body> {
     item.body()
 }
 
-/// Builds the record of a body. The term comes from the first body of `term_tries` that is
-/// loop-free and gives a term (each one has the same behavior as `body`). Without tries, the
-/// term comes from `body`.
-fn record(
-    name: String,
-    body: &Body,
-    level: Level,
-    target: &str,
-    term_tries: &[Body],
-    generics: &str,
-    item: Option<rustc_public::DefId>,
-) -> BodyRecord {
-    record_with(name, body, level, target, term_tries, generics, item, None)
-}
-
 /// [R93.3-1] The places of a body: its canonical body (with the old number of each local), the
 /// source ranges of its elements, its span, and its macro call. They are parts of the key of
 /// the record, so the driver makes them before the print.
@@ -1659,28 +1644,10 @@ fn to_json<T: serde::Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_default()
 }
 
-/// [`record`] with the places of the body, if the driver made them before.
-#[allow(clippy::too_many_arguments)]
-fn record_with(
-    name: String,
-    body: &Body,
-    level: Level,
-    target: &str,
-    term_tries: &[Body],
-    generics: &str,
-    item: Option<rustc_public::DefId>,
-    places_before: Option<Places>,
-) -> BodyRecord {
-    let Places {
-        canonical,
-        order,
-        elements,
-        span,
-        site,
-    } = places_before.unwrap_or_else(|| places(body, level, item));
-    let text_started = std::time::Instant::now();
-    let mut printed = normalize::canonical_text(&canonical);
-    // The generic parameters go on the first line (the signature).
+/// The canonical text of a body, with the generic parameters on the first line (the
+/// signature), and the lines of the pattern constants that are not configuration-free.
+fn record_text(canonical: &Body, body: &Body, generics: &str) -> (normalize::Canonical, Vec<String>) {
+    let mut printed = normalize::canonical_text(canonical);
     if !generics.is_empty()
         && let Some(end) = printed.text.find(" {\n")
     {
@@ -1693,6 +1660,63 @@ fn record_with(
         printed.text.push_str(line);
         printed.text.push('\n');
     }
+    (printed, patterns)
+}
+
+/// The term of the first body of `term_tries` that is loop-free and gives a term.
+fn first_term(term_tries: &[Body], generics: &str) -> Option<String> {
+    let mut found = None;
+    let mut previous: Option<String> = None;
+    for candidate in term_tries {
+        let canonical = normalize::canonical_body(candidate);
+        if !normalize::is_loop_free(&canonical) {
+            continue;
+        }
+        // The same body as the try before has the same (missing) term.
+        let text = normalize::canonical_text(&canonical).text;
+        if previous.as_ref() == Some(&text) {
+            continue;
+        }
+        previous = Some(text);
+        found = body_term(&canonical, generics);
+        if found.is_some() {
+            break;
+        }
+    }
+    found
+}
+
+/// The callees of the text, then each other callee that the compiler resolves.
+fn record_callees(mut callees: Vec<String>, canonical: &Body) -> Vec<String> {
+    for callee in guarded(|| resolved_callees(canonical)).unwrap_or_default() {
+        if !callees.contains(&callee) {
+            callees.push(callee);
+        }
+    }
+    callees
+}
+
+/// Builds the record of a body. The term comes from the first body of `term_tries` that is
+/// loop-free and gives a term (each one has the same behavior as `body`). Without tries, the
+/// term comes from `body`.
+fn record(
+    name: String,
+    body: &Body,
+    level: Level,
+    target: &str,
+    term_tries: &[Body],
+    generics: &str,
+    item: Option<rustc_public::DefId>,
+) -> BodyRecord {
+    let Places {
+        canonical,
+        order,
+        elements,
+        span,
+        site,
+    } = places(body, level, item);
+    let text_started = std::time::Instant::now();
+    let (printed, patterns) = record_text(&canonical, body, generics);
     let loop_free = normalize::is_loop_free(&canonical);
     // No level uses an N0 term, so the driver does not build it.
     let term = if level == Level::N0 || !patterns.is_empty() {
@@ -1700,25 +1724,7 @@ fn record_with(
     } else if term_tries.is_empty() {
         loop_free.then(|| body_term(&canonical, generics)).flatten()
     } else {
-        let mut found = None;
-        let mut previous: Option<String> = None;
-        for candidate in term_tries {
-            let canonical = normalize::canonical_body(candidate);
-            if !normalize::is_loop_free(&canonical) {
-                continue;
-            }
-            // The same body as the try before has the same (missing) term.
-            let text = normalize::canonical_text(&canonical).text;
-            if previous.as_ref() == Some(&text) {
-                continue;
-            }
-            previous = Some(text);
-            found = body_term(&canonical, generics);
-            if found.is_some() {
-                break;
-            }
-        }
-        found
+        first_term(term_tries, generics)
     };
     let value = item.is_some_and(|def| matches!(CrateItem(def).kind(), rustc_public::ItemKind::Const | rustc_public::ItemKind::Static));
     parts::add(parts::Part::Text, text_started);
@@ -1736,15 +1742,7 @@ fn record_with(
         level: level.name(),
         text: printed.text,
         shape: normalize::shape(&canonical),
-        callees: {
-            let mut callees = printed.callees;
-            for callee in guarded(|| resolved_callees(&canonical)).unwrap_or_default() {
-                if !callees.contains(&callee) {
-                    callees.push(callee);
-                }
-            }
-            callees
-        },
+        callees: record_callees(printed.callees, &canonical),
         loop_free,
         term,
         span,
