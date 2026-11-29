@@ -315,7 +315,7 @@ enum Wait {
 ///
 /// # Panics
 /// Does not panic: the guard of the `=` token makes sure that the wait list is not empty.
-pub fn places(text: &str, wanted: &dyn Fn(&str) -> bool) -> Vec<Place> {
+pub fn places<F: Fn(&str) -> bool + ?Sized>(text: &str, wanted: &F) -> Vec<Place> {
     let lexed = Lexed {
         tokens: lex(text).into_iter().filter(|token| token.kind != Kind::Comment).collect(),
     };

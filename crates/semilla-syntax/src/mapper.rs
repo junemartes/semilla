@@ -291,7 +291,7 @@ fn inner_blocks<'a>(node: &'a Node, path: &[String], rel: &mut Vec<String>, owne
 
 /// The header of a node: its text without the statements of its blocks. The parts have spaces
 /// around them, so a token replacement works on the header too.
-fn header(node: &Node, text: &dyn Fn(&str) -> String) -> String {
+fn header<F: Fn(&str) -> String>(node: &Node, text: &F) -> String {
     if node.kind == "block" {
         return "{▫}".into();
     }
@@ -331,7 +331,7 @@ pub(crate) fn shell(node: &Node) -> String {
 }
 
 /// The words of a header: the kind and the texts of the parts that have no block.
-fn header_words(node: &Node, text: &dyn Fn(&str) -> String) -> String {
+fn header_words<F: Fn(&str) -> String>(node: &Node, text: &F) -> String {
     if node.kind == "block" {
         return String::new();
     }
@@ -418,7 +418,7 @@ type Candidate = (String, String, bool);
 /// statements of the blocks. The tokens inside a replaced sub-expression are replaced tokens.
 /// Exceptions: a use of an extract or inline candidate (`E` and `v`) and a consistent rename of a
 /// local (`old_text` applies it) count as equal.
-fn matched(old: &Node, new: &Node, old_text: &dyn Fn(&str) -> String, variables: &[Candidate]) -> usize {
+fn matched<F: Fn(&str) -> String>(old: &Node, new: &Node, old_text: &F, variables: &[Candidate]) -> usize {
     if old.kind == "block" || new.kind == "block" {
         return 0;
     }
@@ -456,7 +456,7 @@ fn matched(old: &Node, new: &Node, old_text: &dyn Fn(&str) -> String, variables:
 
 /// The structural score of a node pair: the share of the tokens that need no replacement (0 to
 /// 1), without the statements of the blocks.
-fn structural(old: &Node, new: &Node, old_text: &dyn Fn(&str) -> String, variables: &[Candidate]) -> f64 {
+fn structural<F: Fn(&str) -> String>(old: &Node, new: &Node, old_text: &F, variables: &[Candidate]) -> f64 {
     let longest = size(old).max(size(new));
     if longest == 0 {
         1.0
@@ -501,9 +501,9 @@ pub(crate) fn at(node: &Node) -> *const Node {
     std::ptr::from_ref::<Node>(node)
 }
 
-struct Mapper<'a, 'f> {
+struct Mapper<'a, 'f, F> {
     /// The old text of a node with the renames of the claims and the local renames.
-    old_text: &'f dyn Fn(&str) -> String,
+    old_text: &'f F,
     old: Vec<Stmt<'a>>,
     new: Vec<Stmt<'a>>,
     pair_old: Vec<Option<usize>>,
@@ -516,7 +516,7 @@ struct Mapper<'a, 'f> {
     weak: HashMap<usize, f64>,
 }
 
-impl Mapper<'_, '_> {
+impl<F: Fn(&str) -> String> Mapper<'_, '_, F> {
     fn map(&mut self, o: usize, n: usize) {
         self.pair_old[o] = Some(n);
         self.pair_new[n] = Some(o);
@@ -843,7 +843,7 @@ fn simple_let(node: &Node) -> Option<(String, &Node)> {
 
 /// Maps the statements of two bodies. `old_text` applies the renames of the claims to an old
 /// text. `None` if the body is above the limit of [`MAX_SCORED`].
-pub(crate) fn map_body<'a>(old_body: &'a Node, new_body: &'a Node, old_text: &dyn Fn(&str) -> String) -> Option<BodyMap<'a>> {
+pub(crate) fn map_body<'a, F: Fn(&str) -> String>(old_body: &'a Node, new_body: &'a Node, old_text: &F) -> Option<BodyMap<'a>> {
     let mut old = collect(old_body);
     let mut new = collect(new_body);
     let mut budget = MAX_SCORED;
@@ -935,7 +935,7 @@ pub(crate) fn map_body<'a>(old_body: &'a Node, new_body: &'a Node, old_text: &dy
 }
 
 /// The uses of a variable in a statement pair, without the statements of the inner blocks.
-fn shallow_uses(old: &Node, new: &Node, old_text: &dyn Fn(&str) -> String, variable: &Variable) -> usize {
+fn shallow_uses<F: Fn(&str) -> String>(old: &Node, new: &Node, old_text: &F, variable: &Variable) -> usize {
     if old.kind == "block" || new.kind == "block" {
         return 0;
     }

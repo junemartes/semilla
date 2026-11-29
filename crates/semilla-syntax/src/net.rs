@@ -358,12 +358,12 @@ fn general(
     let same = crate::diff::lcs(old_mid, new_mid, |a, b| a == b);
     // The text of a parameter order edit has only the names: the edit has the full signature.
     let order = pair_edits.iter().any(|edit| edit.node_before == Some("params"));
-    let covered = |tokens: &[Token], (from, to): (usize, usize), item: &Item, text_of: &dyn Fn(&Edit) -> Option<&String>| {
+    let covered = |tokens: &[Token], (from, to): (usize, usize), item: &Item, is_new: bool| {
         let run = compact(&join(&tokens[head + from..head + to]));
         // A plain comment is no token: only an attribute line of a comment edit is text of the
         // item. (`#[doc(hidden)]` is an attribute edit since batch 6b, part 1.)
         let text = |edit: &Edit| -> Option<String> {
-            let text = text_of(edit)?;
+            let text = if is_new { edit.text_after.as_ref() } else { edit.text_before.as_ref() }?;
             Some(if edit.kind == EditKind::Comment {
                 text.lines().filter(|line| line.starts_with('#')).collect::<Vec<_>>().join("\n")
             } else {
@@ -378,10 +378,10 @@ fn general(
     };
     let old_open = runs(old_mid.len(), same.iter().map(|(a, _)| *a).collect())
         .into_iter()
-        .any(|run| !covered(&old, run, before, &|edit| edit.text_before.as_ref()));
+        .any(|run| !covered(&old, run, before, false));
     let new_open = runs(new_mid.len(), same.iter().map(|(_, b)| *b).collect())
         .into_iter()
-        .any(|run| !covered(&new, run, after, &|edit| edit.text_after.as_ref()));
+        .any(|run| !covered(&new, run, after, true));
     if !old_open && !new_open {
         return None;
     }
