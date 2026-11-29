@@ -368,59 +368,115 @@ fn reachable_blocks(blocks: &[BasicBlock]) -> Vec<bool> {
 /// place, and `(*r)` names the same place. Then the assignments to `r` have no use, and the
 /// rule removes them.
 fn forward_references(blocks: &mut [BasicBlock], arg_count: usize, local_count: usize) {
-    struct Rewrite<'a>(&'a [Option<Place>]);
-    impl MutMirVisitor for Rewrite<'_> {
-        fn visit_place(&mut self, place: &mut Place, ptx: PlaceContext, location: Location) {
-            if let Some(source) = &self.0[place.local]
-                && place.projection.first() == Some(&ProjectionElem::Deref)
-            {
-                let mut projection = source.projection.clone();
-                projection.extend(place.projection.drain(1..));
-                *place = Place {
-                    local: source.local,
-                    projection,
-                };
-            }
-            self.super_place(place, ptx, location);
-        }
-    }
-    #[derive(Clone, Default)]
-    struct Uses {
-        /// The borrowed place of the assignments `r = &P`.
-        source: Option<Place>,
-        /// A use that is not a deref, or two different borrowed places.
-        bad: bool,
-    }
-    struct Scan<'a>(&'a mut [Uses]);
-    impl MirVisitor for Scan<'_> {
-        fn visit_place(&mut self, place: &Place, _ptx: PlaceContext, _location: Location) {
-            if place.projection.first() != Some(&ProjectionElem::Deref) {
-                self.0[place.local].bad = true;
-            }
-            for elem in &place.projection {
-                if let ProjectionElem::Index(local) = elem {
-                    self.0[*local].bad = true;
-                }
-            }
-        }
-        fn visit_local(&mut self, local: &Local, _ptx: PlaceContext, _location: Location) {
-            // A use outside a place (the return of `_0`).
-            self.0[*local].bad = true;
-        }
-    }
-    let simple = |place: &Place| {
-        place
-            .projection
-            .iter()
-            .all(|elem| matches!(elem, ProjectionElem::Field(..) | ProjectionElem::Downcast(_)))
+    let mut uses = ReferenceUses {
+        uses: vec![Uses::default(); local_count],
+        arg_count,
     };
-
-    let mut uses = vec![Uses::default(); local_count];
     for block in blocks.iter() {
+        uses.note_block(block);
+    }
+    let forward = uses.forwards();
+    if forward.iter().all(Option::is_none) {
+        return;
+    }
+    for block in blocks.iter_mut() {
+        Rewrite(&forward).rewrite_block(block);
+    }
+}
+
+/// The rewrite of rule 3d: the borrowed place of each forwarded reference local.
+struct Rewrite<'a>(&'a [Option<Place>]);
+
+impl MutMirVisitor for Rewrite<'_> {
+    fn visit_place(&mut self, place: &mut Place, ptx: PlaceContext, location: Location) {
+        if let Some(source) = &self.0[place.local]
+            && place.projection.first() == Some(&ProjectionElem::Deref)
+        {
+            let mut projection = source.projection.clone();
+            projection.extend(place.projection.drain(1..));
+            *place = Place {
+                local: source.local,
+                projection,
+            };
+        }
+        self.super_place(place, ptx, location);
+    }
+}
+
+impl Rewrite<'_> {
+    /// Removes the assignments of the forwarded locals, and rewrites each deref of them.
+    fn rewrite_block(&mut self, block: &mut BasicBlock) {
+        let forward = self.0;
+        block.statements.retain(|statement| {
+            !matches!(&statement.kind, StatementKind::Assign(target, Rvalue::Ref(..))
+                if target.projection.is_empty() && forward[target.local].is_some())
+        });
+        for statement in &mut block.statements {
+            let mut single = BasicBlock {
+                statements: vec![statement.clone()],
+                terminator: Terminator {
+                    kind: TerminatorKind::Unreachable,
+                    source_info: statement.source_info.clone(),
+                },
+            };
+            self.visit_basic_block(&mut single);
+            *statement = single.statements.pop().expect("one statement");
+        }
+        let mut single = BasicBlock {
+            statements: Vec::new(),
+            terminator: block.terminator.clone(),
+        };
+        self.visit_basic_block(&mut single);
+        block.terminator = single.terminator;
+    }
+}
+
+#[derive(Clone, Default)]
+struct Uses {
+    /// The borrowed place of the assignments `r = &P`.
+    source: Option<Place>,
+    /// A use that is not a deref, or two different borrowed places.
+    bad: bool,
+}
+
+struct Scan<'a>(&'a mut [Uses]);
+
+impl MirVisitor for Scan<'_> {
+    fn visit_place(&mut self, place: &Place, _ptx: PlaceContext, _location: Location) {
+        if place.projection.first() != Some(&ProjectionElem::Deref) {
+            self.0[place.local].bad = true;
+        }
+        for elem in &place.projection {
+            if let ProjectionElem::Index(local) = elem {
+                self.0[*local].bad = true;
+            }
+        }
+    }
+    fn visit_local(&mut self, local: &Local, _ptx: PlaceContext, _location: Location) {
+        // A use outside a place (the return of `_0`).
+        self.0[*local].bad = true;
+    }
+}
+
+/// The scan of rule 3d: the uses of each local of a body.
+struct ReferenceUses {
+    uses: Vec<Uses>,
+    arg_count: usize,
+}
+
+impl ReferenceUses {
+    fn note_block(&mut self, block: &BasicBlock) {
+        let simple = |place: &Place| {
+            place
+                .projection
+                .iter()
+                .all(|elem| matches!(elem, ProjectionElem::Field(..) | ProjectionElem::Downcast(_)))
+        };
+        let uses = &mut self.uses;
         for statement in &block.statements {
             if let StatementKind::Assign(target, Rvalue::Ref(_, _, source)) = &statement.kind
                 && target.projection.is_empty()
-                && target.local > arg_count
+                && target.local > self.arg_count
                 && simple(source)
                 && source.local != target.local
             {
@@ -440,42 +496,18 @@ fn forward_references(blocks: &mut [BasicBlock], arg_count: usize, local_count: 
                     source_info: statement.source_info.clone(),
                 },
             };
-            Scan(&mut uses).visit_basic_block(&single);
+            Scan(uses).visit_basic_block(&single);
         }
         let single = BasicBlock {
             statements: Vec::new(),
             terminator: block.terminator.clone(),
         };
-        Scan(&mut uses).visit_basic_block(&single);
-    }
-    let forward: Vec<Option<Place>> = uses.into_iter().map(|entry| if entry.bad { None } else { entry.source }).collect();
-    if forward.iter().all(Option::is_none) {
-        return;
+        Scan(uses).visit_basic_block(&single);
     }
 
-    for block in blocks.iter_mut() {
-        block.statements.retain(|statement| {
-            !matches!(&statement.kind, StatementKind::Assign(target, Rvalue::Ref(..))
-                if target.projection.is_empty() && forward[target.local].is_some())
-        });
-        let mut rewrite = Rewrite(&forward);
-        for statement in &mut block.statements {
-            let mut single = BasicBlock {
-                statements: vec![statement.clone()],
-                terminator: Terminator {
-                    kind: TerminatorKind::Unreachable,
-                    source_info: statement.source_info.clone(),
-                },
-            };
-            rewrite.visit_basic_block(&mut single);
-            *statement = single.statements.pop().expect("one statement");
-        }
-        let mut single = BasicBlock {
-            statements: Vec::new(),
-            terminator: block.terminator.clone(),
-        };
-        rewrite.visit_basic_block(&mut single);
-        block.terminator = single.terminator;
+    /// The borrowed place of each local that rule 3d forwards.
+    fn forwards(self) -> Vec<Option<Place>> {
+        self.uses.into_iter().map(|entry| if entry.bad { None } else { entry.source }).collect()
     }
 }
 

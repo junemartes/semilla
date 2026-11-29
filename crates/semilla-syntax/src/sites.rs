@@ -6,6 +6,10 @@
 //! word in a literal, in a comment, or in a lifetime has no place. The site table of
 //! [`crate::Renames`] has the key of each place that is a site of a rename.
 
+mod scan;
+
+use scan::{Lexed, Nesting, joined};
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
     Word,
@@ -114,56 +118,15 @@ fn lex(text: &str) -> Vec<Token<'_>> {
             i = text[i..].find('\n').map_or(len, |at| i + at);
             kind = Kind::Comment;
         } else if rest.starts_with(b"/*") {
-            let mut depth = 0usize;
-            while i < len {
-                if bytes[i..].starts_with(b"/*") {
-                    depth += 1;
-                    i += 2;
-                } else if bytes[i..].starts_with(b"*/") {
-                    depth -= 1;
-                    i += 2;
-                    if depth == 0 {
-                        break;
-                    }
-                } else {
-                    i += 1;
-                }
-            }
+            i = block_comment_end(bytes, i);
             kind = Kind::Comment;
         } else if byte == b'"' {
             i = quoted_end(bytes, i, b'"');
             kind = Kind::Literal;
         } else if byte == b'\'' {
-            // A character literal (`'x'`, `'\n'`). Each other `'` starts a lifetime or a label.
-            let width = match bytes.get(i + 1) {
-                Some(b) if *b >= 0xF0 => 4,
-                Some(b) if *b >= 0xE0 => 3,
-                Some(b) if *b >= 0xC0 => 2,
-                _ => 1,
-            };
-            if bytes.get(i + 1) == Some(&b'\\') {
-                i = quoted_end(bytes, i, b'\'');
-                kind = Kind::Literal;
-            } else if bytes.get(i + 1 + width) == Some(&b'\'') {
-                i += 2 + width;
-                kind = Kind::Literal;
-            } else {
-                i += 1;
-                while i < len && word_byte(bytes[i]) {
-                    i += 1;
-                }
-                kind = Kind::Lifetime;
-            }
+            (i, kind) = quote_end(bytes, i);
         } else if byte.is_ascii_digit() {
-            while i < len && word_byte(bytes[i]) {
-                i += 1;
-            }
-            if i + 1 < len && bytes[i] == b'.' && bytes[i + 1].is_ascii_digit() {
-                i += 1;
-                while i < len && word_byte(bytes[i]) {
-                    i += 1;
-                }
-            }
+            i = number_end(bytes, i);
             kind = Kind::Literal;
         } else if word_byte(byte) {
             while i < len && word_byte(bytes[i]) {
@@ -221,6 +184,66 @@ fn lex(text: &str) -> Vec<Token<'_>> {
         });
     }
     out
+}
+
+/// The end of a block comment that starts at `i`. A block comment can hold other block
+/// comments.
+fn block_comment_end(bytes: &[u8], mut i: usize) -> usize {
+    let len = bytes.len();
+    let mut depth = 0usize;
+    while i < len {
+        if bytes[i..].starts_with(b"/*") {
+            depth += 1;
+            i += 2;
+        } else if bytes[i..].starts_with(b"*/") {
+            depth -= 1;
+            i += 2;
+            if depth == 0 {
+                break;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    i
+}
+
+/// The end and the kind of the token at a `'` at `i`. A character literal (`'x'`, `'\n'`)
+/// is a literal. Each other `'` starts a lifetime or a label.
+fn quote_end(bytes: &[u8], mut i: usize) -> (usize, Kind) {
+    let len = bytes.len();
+    let width = match bytes.get(i + 1) {
+        Some(b) if *b >= 0xF0 => 4,
+        Some(b) if *b >= 0xE0 => 3,
+        Some(b) if *b >= 0xC0 => 2,
+        _ => 1,
+    };
+    if bytes.get(i + 1) == Some(&b'\\') {
+        (quoted_end(bytes, i, b'\''), Kind::Literal)
+    } else if bytes.get(i + 1 + width) == Some(&b'\'') {
+        (i + 2 + width, Kind::Literal)
+    } else {
+        i += 1;
+        while i < len && word_byte(bytes[i]) {
+            i += 1;
+        }
+        (i, Kind::Lifetime)
+    }
+}
+
+/// The end of a number literal that starts at `i`, with its fraction part.
+fn number_end(bytes: &[u8], mut i: usize) -> usize {
+    let len = bytes.len();
+    while i < len && word_byte(bytes[i]) {
+        i += 1;
+    }
+    if i + 1 < len && bytes[i] == b'.' && bytes[i + 1].is_ascii_digit() {
+        i += 1;
+        while i < len && word_byte(bytes[i]) {
+            i += 1;
+        }
+    }
+    i
 }
 
 fn keyword(word: &str) -> bool {
@@ -293,136 +316,25 @@ enum Wait {
 /// # Panics
 /// Does not panic: the guard of the `=` token makes sure that the wait list is not empty.
 pub fn places(text: &str, wanted: &dyn Fn(&str) -> bool) -> Vec<Place> {
-    let tokens: Vec<Token> = lex(text).into_iter().filter(|token| token.kind != Kind::Comment).collect();
+    let lexed = Lexed {
+        tokens: lex(text).into_iter().filter(|token| token.kind != Kind::Comment).collect(),
+    };
+    let tokens = &lexed.tokens;
     if !tokens.iter().any(|token| token.kind == Kind::Word && wanted(token.text)) {
         return Vec::new();
     }
-    let word = |index: Option<usize>| {
-        index
-            .and_then(|index| tokens.get(index))
-            .filter(|token| token.kind == Kind::Word)
-            .map(|token| token.text)
-    };
-    let punct = |index: Option<usize>, text: &str| {
-        index
-            .and_then(|index| tokens.get(index))
-            .is_some_and(|token| token.kind == Kind::Punct && token.text == text)
-    };
-    // The segments of the path before the token `index` (`a :: b ::` gives `a::b`). `None`: the
-    // text before `::` is not a plain path (`<T as Tr> ::`, `Vec :: <u8> ::`).
-    let qualifier = |index: usize| -> Option<String> {
-        let mut segments: Vec<&str> = Vec::new();
-        let mut at = index;
-        while punct(at.checked_sub(1), "::") {
-            match at.checked_sub(2).map(|before| tokens[before]) {
-                Some(token) if token.kind == Kind::Word => segments.push(token.text),
-                Some(token) if token.kind == Kind::Punct && token.text == ">" => return None,
-                _ => {
-                    segments.push(ROOT);
-                    break;
-                }
-            }
-            at -= 2;
-        }
-        segments.reverse();
-        Some(segments.join("::"))
-    };
+    let word = |index: Option<usize>| lexed.word(index);
+    let punct = |index: Option<usize>, text: &str| lexed.punct(index, text);
+    let qualifier = |index: usize| lexed.qualifier(index);
     let mut out = Vec::new();
-    let mut stack: Vec<Frame> = Vec::new();
-    let mut waits: Vec<(usize, Wait)> = Vec::new();
-    // A `use` line: the depth of its start, and the prefix of each open group.
-    let mut use_line: Option<(usize, Vec<String>)> = None;
+    let mut nesting = Nesting::default();
     for (index, token) in tokens.iter().enumerate() {
         let before = index.checked_sub(1);
-        let depth = stack.len();
-        let wait_here = |waits: &[(usize, Wait)]| waits.last().copied().filter(|(at, _)| *at == depth).map(|(_, wait)| wait);
         match token.kind {
-            Kind::Punct => match token.text {
-                "{" | "(" | "[" => {
-                    let inherited = stack.last().is_some_and(|frame| frame.opaque);
-                    // `name ! (…)`: the input of a macro call. `macro_rules ! name { … }`: rules.
-                    let call = punct(before, "!").then(|| word(index.checked_sub(2))).flatten();
-                    let rules = punct(index.checked_sub(2), "!") && word(index.checked_sub(3)) == Some("macro_rules");
-                    let opaque = inherited || rules || call.is_some_and(|name| !semilla_core::names::has_expressions(name));
-                    if token.text == "{"
-                        && !opaque
-                        && call.is_none()
-                        && let Some((_, prefixes)) = use_line.as_mut()
-                    {
-                        // A group of a `use` line: the names of the group follow its prefix.
-                        let outer = prefixes.last().cloned().unwrap_or_default();
-                        let inner = qualifier(index).unwrap_or_default();
-                        prefixes.push(if outer.is_empty() || inner.is_empty() {
-                            format!("{outer}{inner}")
-                        } else {
-                            format!("{outer}::{inner}")
-                        });
-                        stack.push(Frame {
-                            literal: false,
-                            owner: None,
-                            opaque,
-                        });
-                        continue;
-                    }
-                    let mut literal = false;
-                    if token.text == "{" && call.is_none() {
-                        let named = word(before).is_some_and(|word| !keyword(word) || word == "Self") || punct(before, ">");
-                        literal = match wait_here(&waits) {
-                            Some(Wait::Pattern) | None => named,
-                            Some(Wait::Condition | Wait::Header) => {
-                                waits.pop();
-                                false
-                            }
-                        };
-                    }
-                    // The path of the literal: the word before `{` with its qualifier.
-                    let owner = match (literal, before, word(before)) {
-                        (true, Some(at), Some(last)) => {
-                            qualifier(at).map(|path| if path.is_empty() { last.to_string() } else { format!("{path}::{last}") })
-                        }
-                        _ => None,
-                    };
-                    stack.push(Frame { literal, owner, opaque });
-                }
-                "}" | ")" | "]" => {
-                    stack.pop();
-                    waits.retain(|(at, _)| *at <= stack.len());
-                    if token.text == "}"
-                        && let Some((_, prefixes)) = use_line.as_mut()
-                        && prefixes.len() > 1
-                    {
-                        prefixes.pop();
-                    }
-                }
-                ";" => {
-                    waits.retain(|(at, _)| *at < depth);
-                    if use_line.as_ref().is_some_and(|(at, _)| *at == depth) {
-                        use_line = None;
-                    }
-                }
-                "=" if wait_here(&waits) == Some(Wait::Pattern) => waits.last_mut().unwrap().1 = Wait::Condition,
-                // The guard of a match arm ends at `=>`.
-                "=>" if wait_here(&waits) == Some(Wait::Condition) => {
-                    waits.pop();
-                }
-                _ => {}
-            },
+            Kind::Punct => nesting.punct(&lexed, index, token),
             Kind::Word => {
-                let opaque = stack.last().is_some_and(|frame| frame.opaque);
-                match token.text {
-                    "if" | "while" | "match" => waits.push((depth, Wait::Condition)),
-                    // `impl Trait for Type` and `for <'a>` are not loops.
-                    "for" if wait_here(&waits) != Some(Wait::Header) && !punct(Some(index + 1), "<") => waits.push((depth, Wait::Pattern)),
-                    "let" if wait_here(&waits) == Some(Wait::Condition) => waits.last_mut().unwrap().1 = Wait::Pattern,
-                    "in" if wait_here(&waits) == Some(Wait::Pattern) => waits.last_mut().unwrap().1 = Wait::Condition,
-                    "fn" | "impl" | "trait" | "struct" | "enum" | "mod" | "union"
-                        if !opaque && word(Some(index + 1)).is_some() || token.text == "impl" =>
-                    {
-                        waits.push((depth, Wait::Header));
-                    }
-                    "use" if !opaque && use_line.is_none() => use_line = Some((depth, vec![String::new()])),
-                    _ => {}
-                }
+                let opaque = nesting.stack.last().is_some_and(|frame| frame.opaque);
+                nesting.word(&lexed, index, token, opaque);
                 if keyword(token.text) || !wanted(token.text) {
                     continue;
                 }
@@ -441,24 +353,22 @@ pub fn places(text: &str, wanted: &dyn Fn(&str) -> bool) -> Vec<Place> {
                     PlaceKind::Decl
                 } else if punct(next, "!") && ["(", "[", "{"].iter().any(|open| punct(Some(index + 2), open)) {
                     PlaceKind::MacroName
-                } else if let Some((_, prefixes)) = use_line.as_ref().filter(|_| !opaque) {
+                } else if let Some((_, prefixes)) = nesting.use_line.as_ref().filter(|_| !opaque) {
                     if previous == Some("as") {
                         PlaceKind::Alias
                     } else {
                         let outer = prefixes.last().cloned().unwrap_or_default();
-                        let inner = qualifier(index).unwrap_or_default();
-                        let path = if outer.is_empty() || inner.is_empty() {
-                            format!("{outer}{inner}")
-                        } else {
-                            format!("{outer}::{inner}")
-                        };
+                        let path = joined(&outer, &qualifier(index).unwrap_or_default());
                         PlaceKind::Path {
                             qualifier: Some(path),
                             more: punct(next, "::"),
                         }
                     }
                 } else {
-                    let label = stack.last().filter(|frame| frame.literal && (punct(before, "{") || punct(before, ",")));
+                    let label = nesting
+                        .stack
+                        .last()
+                        .filter(|frame| frame.literal && (punct(before, "{") || punct(before, ",")));
                     match label {
                         Some(frame) if punct(next, ":") => PlaceKind::Key {
                             owner: frame.owner.clone(),

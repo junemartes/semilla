@@ -222,7 +222,59 @@ fn inline_one(blocks: &mut Vec<BasicBlock>, locals: &mut Vec<LocalDecl>, borrows
         }
     }
 
-    // New locals for the callee locals that do not map to a caller local.
+    add_callee_locals(callee, &mut map, &constants, locals, borrows);
+    for (position, arg) in args.iter().enumerate() {
+        let callee_local = position + 1;
+        let mapped_local = map[callee_local];
+        let is_new = mapped_local.is_some_and(|local| local >= old_local_count);
+        if is_new {
+            arg_statements.push(Statement {
+                kind: StatementKind::Assign(Place::from(mapped_local.unwrap()), Rvalue::Use(arg.clone(), WithRetag::Yes)),
+                source_info: call.source_info.clone(),
+            });
+        }
+    }
+    borrows.add_callee(callee, &map);
+
+    // Copy the callee blocks, with the locals and the blocks renumbered.
+    let mut copy = callee.clone();
+    let mut remap = Remap {
+        map: map.iter().map(|local| local.unwrap_or(usize::MAX)).collect(),
+        constants,
+    };
+    remap.visit_body(&mut copy);
+    let splice = Splice {
+        destination,
+        return_local: map[0].expect("the return place has a local"),
+        return_block: *return_block,
+        unwind: *unwind,
+        direct_return,
+        base_block,
+    };
+    for mut block in copy.blocks {
+        splice.retarget(&mut block);
+        blocks.push(block);
+    }
+
+    // The call block runs the argument assignments and jumps to the callee entry.
+    let call_block = &mut blocks[at];
+    call_block.statements.extend(arg_statements);
+    call_block.terminator = Terminator {
+        kind: TerminatorKind::Goto { target: base_block },
+        source_info: call.source_info.clone(),
+    };
+    true
+}
+
+/// Adds a new caller local for each callee local that maps to no caller local and to no
+/// constant.
+fn add_callee_locals(
+    callee: &Body,
+    map: &mut [Option<Local>],
+    constants: &[Option<Operand>],
+    locals: &mut Vec<LocalDecl>,
+    borrows: &mut Borrows<'_>,
+) {
     for (callee_local, decl) in callee.locals().iter().enumerate() {
         if map[callee_local].is_none() && constants[callee_local].is_none() {
             map[callee_local] = Some(locals.len());
@@ -235,76 +287,52 @@ fn inline_one(blocks: &mut Vec<BasicBlock>, locals: &mut Vec<LocalDecl>, borrows
             borrows.mut_taken.push(false);
         }
     }
-    for (position, arg) in args.iter().enumerate() {
-        let callee_local = position + 1;
-        let mapped_local = map[callee_local];
-        let is_new = mapped_local.is_some_and(|local| local >= old_local_count);
-        if is_new {
-            arg_statements.push(Statement {
-                kind: StatementKind::Assign(Place::from(mapped_local.unwrap()), Rvalue::Use(arg.clone(), WithRetag::Yes)),
-                source_info: call.source_info.clone(),
-            });
-        }
-    }
+}
 
-    // A local whose address the callee takes is now a caller local whose address the body takes.
-    for local in address_taken_locals(callee) {
-        if let Some(mapped) = map[local] {
-            borrows.taken[mapped] = true;
-        }
-    }
-    for local in mutably_borrowed_locals(callee) {
-        if let Some(mapped) = map[local] {
-            borrows.mut_taken[mapped] = true;
-        }
-    }
+/// The place of an inlined callee in the caller: the targets of its return and its unwind.
+struct Splice<'p> {
+    destination: &'p Place,
+    return_local: Local,
+    return_block: usize,
+    unwind: UnwindAction,
+    direct_return: bool,
+    /// The index of the first callee block in the caller.
+    base_block: usize,
+}
 
-    // Copy the callee blocks, with the locals and the blocks renumbered.
-    let mut copy = callee.clone();
-    let mut remap = Remap {
-        map: map.iter().map(|local| local.unwrap_or(usize::MAX)).collect(),
-        constants,
-    };
-    remap.visit_body(&mut copy);
-    let return_local = map[0].expect("the return place has a local");
-    for mut block in copy.blocks {
+impl Splice<'_> {
+    /// Points the terminator of a copied callee block at the caller blocks.
+    fn retarget(&self, block: &mut BasicBlock) {
         let kind = &mut block.terminator.kind;
         match kind {
             TerminatorKind::Return => {
-                if !direct_return {
+                if !self.direct_return {
                     block.statements.push(Statement {
-                        kind: StatementKind::Assign(destination.clone(), Rvalue::Use(Operand::Move(Place::from(return_local)), WithRetag::Yes)),
+                        kind: StatementKind::Assign(
+                            self.destination.clone(),
+                            Rvalue::Use(Operand::Move(Place::from(self.return_local)), WithRetag::Yes),
+                        ),
                         source_info: block.terminator.source_info.clone(),
                     });
                 }
-                *kind = TerminatorKind::Goto { target: *return_block };
+                *kind = TerminatorKind::Goto { target: self.return_block };
             }
             TerminatorKind::Resume => {
-                *kind = match unwind {
-                    UnwindAction::Cleanup(start) => TerminatorKind::Goto { target: *start },
+                *kind = match self.unwind {
+                    UnwindAction::Cleanup(start) => TerminatorKind::Goto { target: start },
                     _ => TerminatorKind::Resume,
                 };
             }
             _ => {
-                remap_targets(kind, |target| target + base_block);
+                remap_targets(kind, |target| target + self.base_block);
                 if let Some(callee_unwind) = unwind_mut(kind)
                     && *callee_unwind == UnwindAction::Continue
                 {
-                    *callee_unwind = *unwind;
+                    *callee_unwind = self.unwind;
                 }
             }
         }
-        blocks.push(block);
     }
-
-    // The call block runs the argument assignments and jumps to the callee entry.
-    let call_block = &mut blocks[at];
-    call_block.statements.extend(arg_statements);
-    call_block.terminator = Terminator {
-        kind: TerminatorKind::Goto { target: base_block },
-        source_info: call.source_info.clone(),
-    };
-    true
 }
 
 fn unwind_mut(kind: &mut TerminatorKind) -> Option<&mut UnwindAction> {
@@ -381,6 +409,23 @@ struct Borrows<'a> {
     taken: &'a mut Vec<bool>,
     /// The locals with a borrow that is not shared (mutable, raw, fake).
     mut_taken: &'a mut Vec<bool>,
+}
+
+impl Borrows<'_> {
+    /// A local whose address the callee takes is now a caller local whose address the body
+    /// takes.
+    fn add_callee(&mut self, callee: &Body, map: &[Option<Local>]) {
+        for local in address_taken_locals(callee) {
+            if let Some(mapped) = map[local] {
+                self.taken[mapped] = true;
+            }
+        }
+        for local in mutably_borrowed_locals(callee) {
+            if let Some(mapped) = map[local] {
+                self.mut_taken[mapped] = true;
+            }
+        }
+    }
 }
 
 /// Returns the locals with a borrow of their storage that is not a shared borrow.

@@ -235,38 +235,91 @@ pub(crate) fn collect(tcx: TyCtxt<'_>) -> Names {
         names: Names::default(),
         index: HashMap::new(),
     };
-    // The definitions of the crate, with the variants and the fields of each type.
-    let mut locals: Vec<LocalDefId> = Vec::new();
-    for local in tcx.hir_crate_items(()).definitions() {
-        locals.push(local);
-        if matches!(tcx.def_kind(local), DefKind::Struct | DefKind::Enum | DefKind::Union) {
-            for variant in tcx.adt_def(local).variants() {
-                if tcx.def_kind(variant.def_id) == DefKind::Variant {
-                    locals.extend(variant.def_id.as_local());
+    for local in Table::definitions(tcx) {
+        table.note_definition(local);
+    }
+    // The names of the source, the `unsafe` blocks, the bodies.
+    let mut visitor = Visit {
+        table: &mut table,
+        typeck: None,
+    };
+    tcx.hir_visit_all_item_likes_in_crate(&mut visitor);
+    table.note_cfgs();
+    table.names.c.sort_by(|a, b| (a.r, &a.t, &a.s, a.k).cmp(&(b.r, &b.t, &b.s, b.k)));
+    table.names.c.dedup_by(|a, b| a.r == b.r && a.t == b.t && a.s == b.s && a.k == b.k);
+    table.names.p.sort_unstable();
+    table.names.p.dedup();
+    table.names.u.sort_unstable();
+    table.names.u.dedup();
+    table.names
+}
+
+impl<'tcx> Table<'tcx> {
+    /// The definitions of the crate, with the variants and the fields of each type.
+    fn definitions(tcx: TyCtxt<'tcx>) -> Vec<LocalDefId> {
+        let mut locals: Vec<LocalDefId> = Vec::new();
+        for local in tcx.hir_crate_items(()).definitions() {
+            locals.push(local);
+            if matches!(tcx.def_kind(local), DefKind::Struct | DefKind::Enum | DefKind::Union) {
+                for variant in tcx.adt_def(local).variants() {
+                    if tcx.def_kind(variant.def_id) == DefKind::Variant {
+                        locals.extend(variant.def_id.as_local());
+                    }
+                    locals.extend(variant.fields.iter().filter_map(|field| field.did.as_local()));
                 }
-                locals.extend(variant.fields.iter().filter_map(|field| field.did.as_local()));
             }
         }
+        locals
     }
-    for local in locals {
+
+    /// Fills the entry of one definition, if its kind is wanted.
+    fn note_definition(&mut self, local: LocalDefId) {
+        let tcx = self.tcx;
         let kind = tcx.def_kind(local);
         if !wanted(kind) {
-            continue;
+            return;
         }
         let def_id = local.to_def_id();
-        let at = table.def(def_id);
+        let at = self.def(def_id);
         let span = tcx.source_span(local);
-        let s = if span.from_expansion() { None } else { table.range(span) };
+        let s = if span.from_expansion() { None } else { self.range(span) };
         let i = tcx
             .def_ident_span(def_id)
             .filter(|span| !span.from_expansion())
-            .and_then(|span| table.range(span));
+            .and_then(|span| self.range(span));
         let unsafe_def = match kind {
             DefKind::Fn | DefKind::AssocFn => tcx.fn_sig(def_id).skip_binder().safety().is_unsafe(),
             DefKind::Impl { of_trait: true } => tcx.impl_trait_header(def_id).safety.is_unsafe(),
             DefKind::Trait => tcx.trait_def(def_id).safety.is_unsafe(),
             _ => false,
         };
+        let (trait_ref, of, default) = self.trait_parts(def_id, kind);
+        let mut inert: Vec<String> = tcx
+            .hir_attrs(tcx.local_def_id_to_hir_id(local))
+            .iter()
+            .filter_map(|attr| match attr {
+                Attribute::Unparsed(item) => item.path.segments.last().map(std::string::ToString::to_string),
+                Attribute::Parsed(_) => None,
+            })
+            .collect();
+        inert.sort();
+        inert.dedup();
+        let entry = &mut self.names.d[at];
+        entry.h = inert;
+        entry.s = s;
+        entry.i = i;
+        entry.v = visibility(tcx, local).to_string();
+        entry.u = unsafe_def;
+        entry.c = under_cfg(tcx, local);
+        entry.t = trait_ref;
+        entry.r = of;
+        entry.o = default;
+    }
+
+    /// The trait reference (or the self type of an inherent impl), the trait or the trait
+    /// item that the definition is of, and true for an item with a default.
+    fn trait_parts(&mut self, def_id: DefId, kind: DefKind) -> (Option<String>, Option<usize>, bool) {
+        let tcx = self.tcx;
         let mut trait_ref = None;
         let mut of = None;
         let mut default = false;
@@ -275,7 +328,7 @@ pub(crate) fn collect(tcx: TyCtxt<'_>) -> Names {
             trait_ref = Some(ty::print::with_no_visible_paths!(ty::print::with_resolve_crate_name!(
                 ty::print::with_no_trimmed_paths!(format!("{header}"))
             )));
-            of = Some(table.def(header.def_id));
+            of = Some(self.def(header.def_id));
         }
         // R72.1-1 (b): an inherent impl is identified by its self type (`<shop::W<u8>>`), as an
         // impl of a trait by its trait reference.
@@ -288,85 +341,58 @@ pub(crate) fn collect(tcx: TyCtxt<'_>) -> Names {
         if matches!(kind, DefKind::AssocFn | DefKind::AssocConst | DefKind::AssocTy) {
             let item = tcx.associated_item(def_id);
             if let Some(trait_item) = item.trait_item_def_id() {
-                of = Some(table.def(trait_item));
+                of = Some(self.def(trait_item));
                 default = tcx.defaultness(trait_item).has_value();
             } else if item.trait_container(tcx).is_some() {
                 // An item of a trait: true if it has a default.
                 default = tcx.defaultness(def_id).has_value();
             }
         }
-        let mut inert: Vec<String> = tcx
-            .hir_attrs(tcx.local_def_id_to_hir_id(local))
-            .iter()
-            .filter_map(|attr| match attr {
-                Attribute::Unparsed(item) => item.path.segments.last().map(std::string::ToString::to_string),
-                Attribute::Parsed(_) => None,
-            })
-            .collect();
-        inert.sort();
-        inert.dedup();
-        let entry = &mut table.names.d[at];
-        entry.h = inert;
-        entry.s = s;
-        entry.i = i;
-        entry.v = visibility(tcx, local).to_string();
-        entry.u = unsafe_def;
-        entry.c = under_cfg(tcx, local);
-        entry.t = trait_ref;
-        entry.r = of;
-        entry.o = default;
+        (trait_ref, of, default)
     }
-    // The names of the source, the `unsafe` blocks, the bodies.
-    let mut visitor = Visit {
-        table: &mut table,
-        typeck: None,
-    };
-    tcx.hir_visit_all_item_likes_in_crate(&mut visitor);
-    // The `cfg` and `cfg_attr` attributes that the compiler evaluated.
-    for owner in tcx.hir_crate_items(()).owners() {
-        for (_, attrs) in tcx.hir_attr_map(owner).map.iter() {
-            for attr in *attrs {
-                let (list, kind) = match attr {
-                    Attribute::Parsed(AttributeKind::CfgTrace(list)) => (list, "cfg"),
-                    Attribute::Parsed(AttributeKind::CfgAttrTrace(list)) => (list, "cfg_attr"),
-                    _ => continue,
-                };
-                for (entry, span) in list {
-                    if let Some(r) = table.range(*span) {
-                        // A `cfg_attr` has a trace with either value: the compiler evaluates
-                        // its condition again for the value.
-                        let value = kind == "cfg" || cfg_value(tcx, entry);
-                        table.names.c.push(Cfg {
-                            r,
-                            v: value,
-                            k: kind,
-                            t: cfg_text(entry),
-                            s: String::new(),
-                        });
+
+    /// The `cfg` and `cfg_attr` attributes that the compiler evaluated, and the items that a
+    /// `cfg` removed.
+    fn note_cfgs(&mut self) {
+        let tcx = self.tcx;
+        for owner in tcx.hir_crate_items(()).owners() {
+            for (_, attrs) in tcx.hir_attr_map(owner).map.iter() {
+                for attr in *attrs {
+                    let (list, kind) = match attr {
+                        Attribute::Parsed(AttributeKind::CfgTrace(list)) => (list, "cfg"),
+                        Attribute::Parsed(AttributeKind::CfgAttrTrace(list)) => (list, "cfg_attr"),
+                        _ => continue,
+                    };
+                    for (entry, span) in list {
+                        if let Some(r) = self.range(*span) {
+                            // A `cfg_attr` has a trace with either value: the compiler evaluates
+                            // its condition again for the value.
+                            let value = kind == "cfg" || cfg_value(tcx, entry);
+                            self.names.c.push(Cfg {
+                                r,
+                                v: value,
+                                k: kind,
+                                t: cfg_text(entry),
+                                s: String::new(),
+                            });
+                        }
                     }
                 }
             }
         }
-    }
-    for item in tcx.stripped_cfg_items(LOCAL_CRATE) {
-        let (entry, span) = &item.cfg;
-        if let Some(r) = table.range(*span) {
-            table.names.c.push(Cfg {
-                r,
-                v: false,
-                k: "cfg",
-                t: cfg_text(entry),
-                s: item.ident.name.to_string(),
-            });
+        for item in tcx.stripped_cfg_items(LOCAL_CRATE) {
+            let (entry, span) = &item.cfg;
+            if let Some(r) = self.range(*span) {
+                self.names.c.push(Cfg {
+                    r,
+                    v: false,
+                    k: "cfg",
+                    t: cfg_text(entry),
+                    s: item.ident.name.to_string(),
+                });
+            }
         }
     }
-    table.names.c.sort_by(|a, b| (a.r, &a.t, &a.s, a.k).cmp(&(b.r, &b.t, &b.s, b.k)));
-    table.names.c.dedup_by(|a, b| a.r == b.r && a.t == b.t && a.s == b.s && a.k == b.k);
-    table.names.p.sort_unstable();
-    table.names.p.dedup();
-    table.names.u.sort_unstable();
-    table.names.u.dedup();
-    table.names
 }
 
 /// The value of the condition of a `cfg_attr` in this configuration.

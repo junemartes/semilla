@@ -714,10 +714,38 @@ impl<'tcx> Finder<'tcx> {
         let winner_inherent = tcx
             .opt_parent(winner)
             .is_some_and(|parent| matches!(tcx.def_kind(parent), DefKind::Impl { of_trait: false }));
-        // The steps to the winner, from the adjustments of the receiver.
-        let Some(start) = self.typeck.expr_ty_opt(receiver) else {
-            return unknown(need, "the receiver has a type");
+        let receiver = match self.receiver(receiver) {
+            Ok(found) => found,
+            Err(why) => return unknown(need, why),
         };
+        let positions = receiver.positions(tcx);
+        let winner_at = receiver.winner_at();
+        if winner_at >= positions.len() {
+            return unknown(need, "the winner has a known position");
+        }
+        if winner_inherent && winner_at == 0 {
+            return None;
+        }
+        let call = MethodCall {
+            expr,
+            name,
+            winner,
+            positions,
+            winner_at,
+        };
+        let last = if winner_inherent { winner_at.saturating_sub(1) } else { winner_at };
+        self.inherent_rivals(&call, &receiver, last, &mut need);
+        self.trait_rivals(&call, &mut need);
+        self.finish("call", Some(winner), need)
+    }
+
+    /// The steps of the receiver of a method call, from its adjustments and its derefs. An
+    /// error gives the condition that the rival search needs.
+    fn receiver(&self, receiver: &rustc_hir::Expr<'tcx>) -> Result<Receiver<'tcx>, &'static str> {
+        let Some(start) = self.typeck.expr_ty_opt(receiver) else {
+            return Err("the receiver has a type");
+        };
+        // The steps to the winner, from the adjustments of the receiver.
         let mut steps = vec![start];
         let (mut borrow, mut unsize, mut state) = (None, false, 0);
         for adjustment in self.typeck.expr_adjustments(receiver) {
@@ -731,74 +759,55 @@ impl<'tcx> Finder<'tcx> {
                     unsize = true;
                     state = 2;
                 }
-                _ => return unknown(need, "the receiver has an adjustment of a different kind"),
+                _ => return Err("the receiver has an adjustment of a different kind"),
             }
         }
         if steps.iter().any(|ty| ty.has_infer() || ty.references_error()) {
-            return unknown(need, "the receiver has a known type");
+            return Err("the receiver has a known type");
         }
         let derefs = steps.len() - 1;
         // The other steps.
         while let Some(next) = self.deref(*steps.last().unwrap()) {
             if steps.len() > 12 {
-                return unknown(need, "the receiver has a short list of steps");
+                return Err("the receiver has a short list of steps");
             }
             if unsize {
-                return unknown(need, "the receiver has an array type");
+                return Err("the receiver has an array type");
             }
             steps.push(next);
         }
         let array = match steps.last().unwrap().kind() {
-            ty::Array(item, _) => Some(Ty::new_slice(tcx, *item)),
+            ty::Array(item, _) => Some(Ty::new_slice(self.tcx, *item)),
             _ => None,
         };
         if unsize && array.is_none() {
-            return unknown(need, "the receiver has an array type");
+            return Err("the receiver has an array type");
         }
-        // The positions. Each has an index: three for each step.
-        let erased = tcx.lifetimes.re_erased;
-        let mut positions: Vec<Option<Ty<'tcx>>> = Vec::new();
-        for step in steps.iter().copied() {
-            positions.extend([
-                Some(step),
-                Some(Ty::new_imm_ref(tcx, erased, step)),
-                Some(Ty::new_mut_ref(tcx, erased, step)),
-            ]);
-        }
-        if let Some(slice) = array {
-            positions.extend([None, Some(Ty::new_imm_ref(tcx, erased, slice)), Some(Ty::new_mut_ref(tcx, erased, slice))]);
-        }
-        // The position of the winner. A selection at a step with a `&` type has the
-        // adjustments "deref, then borrow": the position is the step before, with no borrow.
-        let winner_at = match (borrow, unsize) {
-            (Some(mutable), true) => 3 * steps.len() + 1 + usize::from(mutable),
-            (Some(mutable), false) => match derefs.checked_sub(1).map(|before| steps[before].kind()) {
-                Some(ty::Ref(_, _, old)) if old.is_mut() == mutable => 3 * (derefs - 1),
-                _ => 3 * derefs + 1 + usize::from(mutable),
-            },
-            (None, _) => 3 * derefs,
-        };
-        if winner_at >= positions.len() {
-            return unknown(need, "the winner has a known position");
-        }
-        if winner_inherent && winner_at == 0 {
-            return None;
-        }
-        // The inherent candidates.
+        Ok(Receiver {
+            steps,
+            borrow,
+            unsize,
+            derefs,
+            array,
+        })
+    }
+
+    /// The inherent candidates of a method call, at the positions up to `last`.
+    fn inherent_rivals(&self, call: &MethodCall<'_, 'tcx>, receiver: &Receiver<'tcx>, last: usize, need: &mut Need) {
+        let tcx = self.tcx;
         let mut impls = Vec::new();
-        for step in steps.iter().copied().chain(array) {
+        for step in receiver.steps.iter().copied().chain(receiver.array) {
             self.inherent(step, &mut impls);
         }
         let mut seen = std::collections::HashSet::new();
         impls.retain(|imp| seen.insert(*imp));
-        let last = if winner_inherent { winner_at.saturating_sub(1) } else { winner_at };
         for imp in impls {
-            for item in tcx.associated_items(imp).filter_by_name_unhygienic(name) {
-                if !item.is_method() || item.def_id == winner || !self.visible(item.def_id, expr.hir_id) {
+            for item in tcx.associated_items(imp).filter_by_name_unhygienic(call.name) {
+                if !item.is_method() || item.def_id == call.winner || !self.visible(item.def_id, call.expr.hir_id) {
                     continue;
                 }
                 let form = tcx.fn_sig(item.def_id).instantiate_identity().skip_norm_wip().skip_binder().inputs()[0];
-                for position in positions[..=last].iter().copied().flatten() {
+                for position in call.positions[..=last].iter().copied().flatten() {
                     let mut map = vec![None; tcx.generics_of(item.def_id).count()];
                     let before = need.is_empty();
                     match Self::bind(form, position, &mut map) {
@@ -806,7 +815,7 @@ impl<'tcx> Finder<'tcx> {
                         Some(true) if self.unstable(item.def_id) => need.unstable = true,
                         Some(true) => {
                             need.barred = false;
-                            self.bounds(imp, &map, 0, &mut need);
+                            self.bounds(imp, &map, 0, need);
                             // The candidate holds now, and the compiler does not select it.
                             // A bound that only the standard library can change is not such
                             // a case: the bound is equal in each configuration.
@@ -820,23 +829,28 @@ impl<'tcx> Finder<'tcx> {
                 }
             }
         }
-        // The candidates of the traits in scope. At the position of the winner, a second trait
-        // is an error (or the winner stays).
+    }
+
+    /// The candidates of the traits in scope. At the position of the winner, a second trait
+    /// is an error (or the winner stays).
+    fn trait_rivals(&self, call: &MethodCall<'_, 'tcx>, need: &mut Need) {
+        let tcx = self.tcx;
+        let (positions, winner_at, winner) = (&call.positions, call.winner_at, call.winner);
         let mut traits: Vec<DefId> = tcx
-            .in_scope_traits(expr.hir_id)
+            .in_scope_traits(call.expr.hir_id)
             .unwrap_or_default()
             .iter()
             .map(|candidate| candidate.def_id)
             .collect();
         let mut seen = std::collections::HashSet::new();
         traits.retain(|trait_id| seen.insert(*trait_id));
-        let last = if features.supertrait_item_shadowing() {
+        let last = if tcx.features().supertrait_item_shadowing() {
             winner_at + 1
         } else {
             winner_at
         };
         for trait_id in traits {
-            for item in tcx.associated_items(trait_id).filter_by_name_unhygienic(name) {
+            for item in tcx.associated_items(trait_id).filter_by_name_unhygienic(call.name) {
                 if !item.is_method() {
                     continue;
                 }
@@ -860,14 +874,13 @@ impl<'tcx> Finder<'tcx> {
                         {
                             need.unstable = true;
                         }
-                        (Some(true), Some(self_ty)) => self.newly(trait_id, self_ty, 0, &mut need),
+                        (Some(true), Some(self_ty)) => self.newly(trait_id, self_ty, 0, need),
                         _ => need.open(|| format!("the receiver of `{}` matches", self.path(item.def_id))),
                     }
                     need.rival.get_or_insert_with(|| self.path(item.def_id));
                 }
             }
         }
-        self.finish("call", Some(winner), need)
     }
 
     /// The rival of the path `Type::name` with the meaning `winner` (a function or a constant).
@@ -948,4 +961,59 @@ fn short(text: &str) -> String {
         }
     }
     out
+}
+
+/// The steps of the receiver of a method call: the type at the start and after each deref.
+struct Receiver<'tcx> {
+    steps: Vec<Ty<'tcx>>,
+    /// The auto-borrow of the receiver: true for `&mut`.
+    borrow: Option<bool>,
+    /// True if the receiver has an unsize adjustment after its borrow.
+    unsize: bool,
+    /// The count of the deref adjustments.
+    derefs: usize,
+    /// The slice type of an array at the last step.
+    array: Option<Ty<'tcx>>,
+}
+
+impl<'tcx> Receiver<'tcx> {
+    /// The positions of the candidates. Each step has three: the step, `&step`, `&mut step`.
+    fn positions(&self, tcx: TyCtxt<'tcx>) -> Vec<Option<Ty<'tcx>>> {
+        let erased = tcx.lifetimes.re_erased;
+        let mut positions: Vec<Option<Ty<'tcx>>> = Vec::new();
+        for step in self.steps.iter().copied() {
+            positions.extend([
+                Some(step),
+                Some(Ty::new_imm_ref(tcx, erased, step)),
+                Some(Ty::new_mut_ref(tcx, erased, step)),
+            ]);
+        }
+        if let Some(slice) = self.array {
+            positions.extend([None, Some(Ty::new_imm_ref(tcx, erased, slice)), Some(Ty::new_mut_ref(tcx, erased, slice))]);
+        }
+        positions
+    }
+
+    /// The position of the winner. A selection at a step with a `&` type has the
+    /// adjustments "deref, then borrow": the position is the step before, with no borrow.
+    fn winner_at(&self) -> usize {
+        let (steps, derefs) = (&self.steps, self.derefs);
+        match (self.borrow, self.unsize) {
+            (Some(mutable), true) => 3 * steps.len() + 1 + usize::from(mutable),
+            (Some(mutable), false) => match derefs.checked_sub(1).map(|before| steps[before].kind()) {
+                Some(ty::Ref(_, _, old)) if old.is_mut() == mutable => 3 * (derefs - 1),
+                _ => 3 * derefs + 1 + usize::from(mutable),
+            },
+            (None, _) => 3 * derefs,
+        }
+    }
+}
+
+/// A method call and the positions of its candidates.
+struct MethodCall<'e, 'tcx> {
+    expr: &'e rustc_hir::Expr<'tcx>,
+    name: Symbol,
+    winner: DefId,
+    positions: Vec<Option<Ty<'tcx>>>,
+    winner_at: usize,
 }

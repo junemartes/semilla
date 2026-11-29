@@ -648,7 +648,6 @@ pub(crate) fn seq_model(func: &Operand, body: &Body) -> Option<String> {
     }
     let instance = Instance::resolve(def, &args).ok()?;
     let name = instance.def.name();
-    let name = name.as_str();
     let types: Vec<Ty> = instance
         .args()
         .0
@@ -658,12 +657,101 @@ pub(crate) fn seq_model(func: &Operand, body: &Body) -> Option<String> {
             _ => None,
         })
         .collect();
-    let usize_index = |at: usize| {
-        types
+    SeqCallee { name: name.as_str(), types }.model()
+}
+
+/// A resolved callee of the standard library: its name and the types of its generic arguments.
+struct SeqCallee<'n> {
+    name: &'n str,
+    types: Vec<Ty>,
+}
+
+impl SeqCallee<'_> {
+    fn model(&self) -> Option<String> {
+        if let Some(op) = self.vec_method().or_else(|| self.vec_eq()) {
+            return Some(op);
+        }
+        if self.trait_vec("std::ops::Deref>::deref") || self.trait_vec("core::ops::Deref>::deref") {
+            return self.vec_ok().then(|| "vec_deref".into());
+        }
+        if self.trait_vec("std::ops::DerefMut>::deref_mut") || self.trait_vec("core::ops::DerefMut>::deref_mut") {
+            return self.vec_ok().then(|| "vec_deref".into());
+        }
+        self.vec_index().or_else(|| self.slice_method())
+    }
+
+    fn vec_method(&self) -> Option<String> {
+        [
+            "new",
+            "with_capacity",
+            "push",
+            "pop",
+            "len",
+            "is_empty",
+            "clear",
+            "truncate",
+            "insert",
+            "remove",
+            "extend_from_slice",
+        ]
+        .into_iter()
+        .find(|op| self.vec_name(op) && self.vec_ok())
+        .map(|op| format!("vec_{op}"))
+    }
+
+    /// [R80.1-6] `==` and `!=` of two `Vec`s of one scalar type (`impl PartialEq<Vec<U, A2>> for
+    /// Vec<T, A1>`): the equality of the two sequences. The arguments are `T`, `U`, `A1`, `A2`.
+    fn vec_eq(&self) -> Option<String> {
+        let name = self.name;
+        let eq_vec = |op: &str| {
+            name.contains("vec::partial_eq::<impl ")
+                && name.contains("PartialEq<")
+                && name.contains("vec::Vec<U, A2>> for ")
+                && name.contains("vec::Vec<T, A1>>::")
+                && name.ends_with(&format!(">::{op}"))
+        };
+        let types = &self.types;
+        let eq_ok = || {
+            let global = |at: usize| types.get(at).is_some_and(|allocator| Self::is_global(*allocator));
+            matches!((types.first(), types.get(1)), (Some(a), Some(b)) if is_scalar(*a) && a == b) && global(2) && global(3)
+        };
+        ["eq", "ne"].into_iter().find(|op| eq_vec(op) && eq_ok()).map(|op| format!("vec_{op}"))
+    }
+
+    /// `impl<T, I, A> Index<I> for Vec<T, A>`: the arguments are `T`, `I`, `A`.
+    fn vec_index(&self) -> Option<String> {
+        let index_ok = || {
+            let allocator_ok = self.types.get(2).is_some_and(|allocator| Self::is_global(*allocator));
+            self.types.first().is_some_and(|item| is_scalar(*item)) && self.usize_index(1) && allocator_ok
+        };
+        if (self.trait_vec("std::ops::Index<I>>::index") || self.trait_vec("core::ops::Index<I>>::index")) && index_ok() {
+            return Some("vec_index".into());
+        }
+        if (self.trait_vec("std::ops::IndexMut<I>>::index_mut") || self.trait_vec("core::ops::IndexMut<I>>::index_mut")) && index_ok() {
+            return Some("vec_index".into());
+        }
+        None
+    }
+
+    fn slice_method(&self) -> Option<String> {
+        let rest = self.name.strip_prefix("core::slice::<impl [T]>::")?;
+        let op = rest.split("::<").next().unwrap_or(rest);
+        let ok = self.types.first().is_some_and(|item| is_scalar(*item)) && self.usize_index(1);
+        // [R75.2-4] `is_empty`, `first`, and `last` of a slice have no entry: the first try
+        // inlines their MIR (`self.len() == 0`, a slice pattern), and the check models it.
+        match op {
+            "len" | "swap" | "get" if ok => Some(format!("slice_{op}")),
+            _ => None,
+        }
+    }
+
+    fn usize_index(&self, at: usize) -> bool {
+        self.types
             .get(at)
             .is_none_or(|ty| matches!(ty.kind(), TyKind::RigidTy(RigidTy::Uint(rustc_public::ty::UintTy::Usize))))
-    };
-    let vec_name = |rest: &str| {
+    }
+
+    fn vec_name(&self, rest: &str) -> bool {
         [
             "std::vec::Vec::<T, A>::",
             "alloc::vec::Vec::<T, A>::",
@@ -671,85 +759,20 @@ pub(crate) fn seq_model(func: &Operand, body: &Body) -> Option<String> {
             "alloc::vec::Vec::<T>::",
         ]
         .iter()
-        .any(|head| name.strip_prefix(head) == Some(rest))
-    };
-    let vec_ok = || {
-        let item = types.first().copied();
-        let allocator_ok = types
-            .get(1)
-            .is_none_or(|allocator| matches!(allocator.kind(), TyKind::RigidTy(RigidTy::Adt(def, _)) if def.name().ends_with("alloc::Global")));
+        .any(|head| self.name.strip_prefix(head) == Some(rest))
+    }
+
+    fn vec_ok(&self) -> bool {
+        let item = self.types.first().copied();
+        let allocator_ok = self.types.get(1).is_none_or(|allocator| Self::is_global(*allocator));
         item.is_some_and(is_scalar) && allocator_ok
-    };
-    let slice_ok = || types.first().is_some_and(|item| is_scalar(*item));
-    for op in [
-        "new",
-        "with_capacity",
-        "push",
-        "pop",
-        "len",
-        "is_empty",
-        "clear",
-        "truncate",
-        "insert",
-        "remove",
-        "extend_from_slice",
-    ] {
-        if vec_name(op) && vec_ok() {
-            return Some(format!("vec_{op}"));
-        }
     }
-    let trait_vec =
-        |head: &str| name.starts_with(&format!("<std::vec::Vec<T, A> as {head}")) || name.starts_with(&format!("<alloc::vec::Vec<T, A> as {head}"));
-    // [R80.1-6] `==` and `!=` of two `Vec`s of one scalar type (`impl PartialEq<Vec<U, A2>> for
-    // Vec<T, A1>`): the equality of the two sequences. The arguments are `T`, `U`, `A1`, `A2`.
-    let eq_vec = |op: &str| {
-        name.contains("vec::partial_eq::<impl ")
-            && name.contains("PartialEq<")
-            && name.contains("vec::Vec<U, A2>> for ")
-            && name.contains("vec::Vec<T, A1>>::")
-            && name.ends_with(&format!(">::{op}"))
-    };
-    let eq_ok = || {
-        let global = |at: usize| {
-            types
-                .get(at)
-                .is_some_and(|allocator| matches!(allocator.kind(), TyKind::RigidTy(RigidTy::Adt(def, _)) if def.name().ends_with("alloc::Global")))
-        };
-        matches!((types.first(), types.get(1)), (Some(a), Some(b)) if is_scalar(*a) && a == b) && global(2) && global(3)
-    };
-    for op in ["eq", "ne"] {
-        if eq_vec(op) && eq_ok() {
-            return Some(format!("vec_{op}"));
-        }
+
+    fn trait_vec(&self, head: &str) -> bool {
+        self.name.starts_with(&format!("<std::vec::Vec<T, A> as {head}")) || self.name.starts_with(&format!("<alloc::vec::Vec<T, A> as {head}"))
     }
-    if trait_vec("std::ops::Deref>::deref") || trait_vec("core::ops::Deref>::deref") {
-        return vec_ok().then(|| "vec_deref".into());
+
+    fn is_global(allocator: Ty) -> bool {
+        matches!(allocator.kind(), TyKind::RigidTy(RigidTy::Adt(def, _)) if def.name().ends_with("alloc::Global"))
     }
-    if trait_vec("std::ops::DerefMut>::deref_mut") || trait_vec("core::ops::DerefMut>::deref_mut") {
-        return vec_ok().then(|| "vec_deref".into());
-    }
-    // `impl<T, I, A> Index<I> for Vec<T, A>`: the arguments are `T`, `I`, `A`.
-    let index_ok = || {
-        let allocator_ok = types
-            .get(2)
-            .is_some_and(|allocator| matches!(allocator.kind(), TyKind::RigidTy(RigidTy::Adt(def, _)) if def.name().ends_with("alloc::Global")));
-        types.first().is_some_and(|item| is_scalar(*item)) && usize_index(1) && allocator_ok
-    };
-    if (trait_vec("std::ops::Index<I>>::index") || trait_vec("core::ops::Index<I>>::index")) && index_ok() {
-        return Some("vec_index".into());
-    }
-    if (trait_vec("std::ops::IndexMut<I>>::index_mut") || trait_vec("core::ops::IndexMut<I>>::index_mut")) && index_ok() {
-        return Some("vec_index".into());
-    }
-    if let Some(rest) = name.strip_prefix("core::slice::<impl [T]>::") {
-        let op = rest.split("::<").next().unwrap_or(rest);
-        let ok = slice_ok() && usize_index(1);
-        // [R75.2-4] `is_empty`, `first`, and `last` of a slice have no entry: the first try
-        // inlines their MIR (`self.len() == 0`, a slice pattern), and the check models it.
-        return match op {
-            "len" | "swap" | "get" if ok => Some(format!("slice_{op}")),
-            _ => None,
-        };
-    }
-    None
 }

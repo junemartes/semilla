@@ -18,10 +18,14 @@ use std::collections::{BTreeSet, HashSet};
 
 use rustc_middle::ty::{self, Ty, TyCtxt};
 use rustc_public::mir::visit::{Location, MirVisitor};
-use rustc_public::mir::{Body, CastKind, PointerCoercion, Rvalue, StatementKind, TerminatorKind};
+use rustc_public::mir::{BasicBlock, Body, CastKind, LocalDecl, Operand, Place, PointerCoercion, Rvalue, StatementKind, TerminatorKind};
 use rustc_public::rustc_internal;
 use rustc_public::ty::MirConst;
 use rustc_span::def_id::DefId;
+
+mod flow;
+
+use flow::flow;
 
 /// The facts of one body.
 #[derive(Default)]
@@ -506,9 +510,6 @@ pub(crate) fn body_reach(owner: rustc_public::DefId, body: &Body) -> Reach {
         let owner = rustc_internal::internal(tcx, owner);
         let typing = ty::TypingEnv::post_analysis(tcx, owner);
         let mut reach = Reach::default();
-        let mut seen = HashSet::new();
-        let mut seen_real = HashSet::new();
-        let mut real_drops: BTreeSet<String> = BTreeSet::new();
         let locals = body.locals();
 
         // The parameters of a function. The parameters of a closure come from its function or
@@ -531,71 +532,117 @@ pub(crate) fn body_reach(owner: rustc_public::DefId, body: &Body) -> Reach {
         }
         .visit_body(body);
 
+        let mut scan = BodyScan {
+            tcx,
+            typing,
+            locals,
+            reach,
+            seen: HashSet::new(),
+            seen_real: HashSet::new(),
+            real_drops: BTreeSet::new(),
+        };
         for block in &body.blocks {
-            for statement in &block.statements {
-                let StatementKind::Assign(_, Rvalue::Cast(CastKind::PointerCoercion(PointerCoercion::Unsize), operand, target)) = &statement.kind
-                else {
-                    continue;
-                };
-                if let Ok(source) = operand.ty(locals) {
-                    note_types(tcx, rustc_internal::internal(tcx, source), Site::Cast, &mut reach);
-                }
-                note_types(tcx, rustc_internal::internal(tcx, *target), Site::Cast, &mut reach);
+            scan.note_block(block);
+        }
+        scan.finish()
+    })
+}
+
+/// The scan of the blocks of one body for the casts, the calls, and the drops.
+struct BodyScan<'a, 'tcx> {
+    tcx: TyCtxt<'tcx>,
+    typing: ty::TypingEnv<'tcx>,
+    locals: &'a [LocalDecl],
+    reach: Reach,
+    /// The types that the calls gave to generic code.
+    seen: HashSet<Ty<'tcx>>,
+    /// The types that the body drops itself.
+    seen_real: HashSet<Ty<'tcx>>,
+    /// The def paths of the types that the body drops itself.
+    real_drops: BTreeSet<String>,
+}
+
+impl BodyScan<'_, '_> {
+    fn note_block(&mut self, block: &BasicBlock) {
+        let tcx = self.tcx;
+        for statement in &block.statements {
+            let StatementKind::Assign(_, Rvalue::Cast(CastKind::PointerCoercion(PointerCoercion::Unsize), operand, target)) = &statement.kind else {
+                continue;
+            };
+            if let Ok(source) = operand.ty(self.locals) {
+                note_types(tcx, rustc_internal::internal(tcx, source), Site::Cast, &mut self.reach);
             }
-            match &block.terminator.kind {
-                TerminatorKind::Call { func, .. } => {
-                    let Ok(ty) = func.ty(locals) else { continue };
-                    let ty = rustc_internal::internal(tcx, ty);
-                    let ty::FnDef(def_id, args) = ty.kind() else { continue };
-                    // The opaque value of `config.rs` is not a call of the source.
-                    if crate::config::is_black_box(tcx, *def_id) {
-                        continue;
-                    }
-                    if tcx.is_foreign_item(*def_id) {
-                        let text = format!("a call of the foreign function `{}`", tcx.def_path_str(*def_id));
-                        if !reach.gaps.contains(&text) {
-                            reach.gaps.push(text);
-                        }
-                    }
-                    let site = if def_id.is_local() { Site::LocalCall } else { Site::ExternCall };
-                    let before = reach.drops.clone();
-                    for inner in args.skip_binder().types() {
-                        note_types(tcx, inner, site, &mut reach);
-                        // Generic code can drop a value of each type that it knows.
-                        note_drops(tcx, typing, inner, &mut reach, &mut seen);
-                    }
-                    // D9: the cause of these types is this call. It is not a drop in the body.
-                    let new: Vec<String> = reach.drops.difference(&before).map(|(path, _)| path.clone()).collect();
-                    for path in new {
-                        reach.drop_calls.entry(path).or_insert_with(|| tcx.def_path_str(*def_id));
-                    }
-                }
-                TerminatorKind::Drop { place, .. } => {
-                    let Ok(ty) = place.ty(locals) else {
-                        reach.gaps.push("a drop of a value with no known type".to_string());
-                        continue;
-                    };
-                    // The drops of the body itself have their own list of seen types: a type
-                    // that a call gave before is a real drop here.
-                    let mut real = Reach::default();
-                    note_drops(tcx, typing, rustc_internal::internal(tcx, ty), &mut real, &mut seen_real);
-                    real_drops.extend(real.drops.iter().map(|(path, _)| path.clone()));
-                    reach.drops.extend(real.drops);
-                    for gap in real.gaps {
-                        if !reach.gaps.contains(&gap) {
-                            reach.gaps.push(gap);
-                        }
-                    }
-                }
-                TerminatorKind::InlineAsm { .. } if !reach.gaps.iter().any(|g| g == "inline assembly") => {
-                    reach.gaps.push("inline assembly".to_string());
-                }
-                _ => {}
+            note_types(tcx, rustc_internal::internal(tcx, *target), Site::Cast, &mut self.reach);
+        }
+        match &block.terminator.kind {
+            TerminatorKind::Call { func, .. } => self.note_call(func),
+            TerminatorKind::Drop { place, .. } => self.note_drop(place),
+            TerminatorKind::InlineAsm { .. } if !self.reach.gaps.iter().any(|g| g == "inline assembly") => {
+                self.reach.gaps.push("inline assembly".to_string());
+            }
+            _ => {}
+        }
+    }
+
+    fn note_call(&mut self, func: &Operand) {
+        let tcx = self.tcx;
+        let Ok(ty) = func.ty(self.locals) else { return };
+        let ty = rustc_internal::internal(tcx, ty);
+        let ty::FnDef(def_id, args) = ty.kind() else { return };
+        // The opaque value of `config.rs` is not a call of the source.
+        if crate::config::is_black_box(tcx, *def_id) {
+            return;
+        }
+        let reach = &mut self.reach;
+        if tcx.is_foreign_item(*def_id) {
+            let text = format!("a call of the foreign function `{}`", tcx.def_path_str(*def_id));
+            if !reach.gaps.contains(&text) {
+                reach.gaps.push(text);
             }
         }
-        reach.drop_calls.retain(|path, _| !real_drops.contains(path));
-        reach
-    })
+        let site = if def_id.is_local() { Site::LocalCall } else { Site::ExternCall };
+        let before = reach.drops.clone();
+        for inner in args.skip_binder().types() {
+            note_types(tcx, inner, site, reach);
+            // Generic code can drop a value of each type that it knows.
+            note_drops(tcx, self.typing, inner, reach, &mut self.seen);
+        }
+        // D9: the cause of these types is this call. It is not a drop in the body.
+        let new: Vec<String> = reach.drops.difference(&before).map(|(path, _)| path.clone()).collect();
+        for path in new {
+            reach.drop_calls.entry(path).or_insert_with(|| tcx.def_path_str(*def_id));
+        }
+    }
+
+    fn note_drop(&mut self, place: &Place) {
+        let Ok(ty) = place.ty(self.locals) else {
+            self.reach.gaps.push("a drop of a value with no known type".to_string());
+            return;
+        };
+        // The drops of the body itself have their own list of seen types: a type
+        // that a call gave before is a real drop here.
+        let mut real = Reach::default();
+        note_drops(
+            self.tcx,
+            self.typing,
+            rustc_internal::internal(self.tcx, ty),
+            &mut real,
+            &mut self.seen_real,
+        );
+        self.real_drops.extend(real.drops.iter().map(|(path, _)| path.clone()));
+        self.reach.drops.extend(real.drops);
+        for gap in real.gaps {
+            if !self.reach.gaps.contains(&gap) {
+                self.reach.gaps.push(gap);
+            }
+        }
+    }
+
+    fn finish(mut self) -> Reach {
+        let real_drops = &self.real_drops;
+        self.reach.drop_calls.retain(|path, _| !real_drops.contains(path));
+        self.reach
+    }
 }
 
 /// For a method of a trait impl: the types of the impl header and its trait (full def paths, no
@@ -665,142 +712,6 @@ pub(crate) fn printed_path(def_id: DefId) -> String {
 /// known value. The rule is not complete: a block that this function gives can be dead.
 fn live_blocks(body: &Body) -> Vec<bool> {
     flow(body).0
-}
-
-/// The live blocks (see [`live_blocks`]), and the normal successors of each live block: the
-/// successors after the constant conditions fold, with no unwind edge (batch 5w, part C).
-fn flow(body: &Body) -> (Vec<bool>, Vec<Vec<usize>>) {
-    use rustc_public::mir::visit::PlaceContext;
-    use rustc_public::mir::{BinOp, Operand, Place, UnOp};
-    use rustc_public::ty::{ConstantKind, RigidTy, TyKind};
-
-    struct Writes(Vec<u32>);
-    impl MirVisitor for Writes {
-        fn visit_place(&mut self, place: &Place, context: PlaceContext, _location: Location) {
-            if context.is_mutating()
-                && let Some(count) = self.0.get_mut(place.local)
-            {
-                *count += 1;
-            }
-        }
-    }
-    let locals = body.locals();
-    let mut writes = Writes(vec![0; locals.len()]);
-    writes.visit_body(body);
-    // The caller writes a parameter.
-    for index in 1..=body.arg_locals().len() {
-        if let Some(count) = writes.0.get_mut(index) {
-            *count += 1;
-        }
-    }
-    let plain = |ty: rustc_public::ty::Ty| {
-        matches!(
-            ty.kind(),
-            TyKind::RigidTy(RigidTy::Bool | RigidTy::Uint(_) | RigidTy::Int(_) | RigidTy::Char)
-        )
-    };
-    // The order of two values of a type: a signed type has the sign in its top bit.
-    let order = |ty: rustc_public::ty::Ty, a: u128, b: u128| -> Option<std::cmp::Ordering> {
-        match ty.kind() {
-            TyKind::RigidTy(RigidTy::Bool | RigidTy::Uint(_) | RigidTy::Char) => Some(a.cmp(&b)),
-            TyKind::RigidTy(RigidTy::Int(int)) => {
-                let shift = 128 - crate::cast::bits(int.num_bytes());
-                Some(((a << shift).cast_signed() >> shift).cmp(&((b << shift).cast_signed() >> shift)))
-            }
-            _ => None,
-        }
-    };
-    let mut known: Vec<Option<u128>> = vec![None; locals.len()];
-    let operand = |known: &[Option<u128>], operand: &Operand| -> Option<u128> {
-        match operand {
-            Operand::Constant(constant) if plain(constant.const_.ty()) => match constant.const_.kind() {
-                ConstantKind::Allocated(alloc) => alloc.read_uint().ok(),
-                _ => None,
-            },
-            Operand::Copy(place) | Operand::Move(place) if place.projection.is_empty() => known.get(place.local).copied().flatten(),
-            _ => None,
-        }
-    };
-    let rvalue = |known: &[Option<u128>], rvalue: &Rvalue| -> Option<u128> {
-        match rvalue {
-            Rvalue::Use(value, _) => operand(known, value),
-            Rvalue::UnaryOp(UnOp::Not, value) if matches!(value.ty(locals).ok()?.kind(), TyKind::RigidTy(RigidTy::Bool)) => {
-                Some(operand(known, value)? ^ 1)
-            }
-            Rvalue::BinaryOp(op, left, right) => {
-                let ty = left.ty(locals).ok()?;
-                let (a, b) = (operand(known, left)?, operand(known, right)?);
-                match op {
-                    BinOp::Eq if plain(ty) => Some(u128::from(a == b)),
-                    BinOp::Ne if plain(ty) => Some(u128::from(a != b)),
-                    BinOp::Lt => Some(u128::from(order(ty, a, b)?.is_lt())),
-                    BinOp::Le => Some(u128::from(order(ty, a, b)?.is_le())),
-                    BinOp::Gt => Some(u128::from(order(ty, a, b)?.is_gt())),
-                    BinOp::Ge => Some(u128::from(order(ty, a, b)?.is_ge())),
-                    BinOp::BitAnd if plain(ty) => Some(a & b),
-                    BinOp::BitOr if plain(ty) => Some(a | b),
-                    BinOp::BitXor if plain(ty) => Some(a ^ b),
-                    _ => None,
-                }
-            }
-            _ => None,
-        }
-    };
-    // A chain of known locals needs one more round for each link.
-    for _ in 0..8 {
-        let mut changed = false;
-        for block in &body.blocks {
-            for statement in &block.statements {
-                let StatementKind::Assign(place, value) = &statement.kind else {
-                    continue;
-                };
-                if !place.projection.is_empty() || writes.0.get(place.local) != Some(&1) || known[place.local].is_some() {
-                    continue;
-                }
-                if let Some(found) = rvalue(&known, value) {
-                    known[place.local] = Some(found);
-                    changed = true;
-                }
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
-    let mut live = vec![false; body.blocks.len()];
-    let mut next = vec![Vec::new(); body.blocks.len()];
-    let mut todo = vec![0usize];
-    while let Some(index) = todo.pop() {
-        if index >= live.len() || live[index] {
-            continue;
-        }
-        live[index] = true;
-        let terminator = &body.blocks[index].terminator;
-        match &terminator.kind {
-            TerminatorKind::SwitchInt { discr, targets } => {
-                if let Some(value) = operand(&known, discr) {
-                    let target = targets
-                        .branches()
-                        .find(|(guard, _)| *guard == value)
-                        .map_or(targets.otherwise(), |(_, target)| target);
-                    next[index].push(target);
-                    todo.push(target);
-                } else {
-                    next[index] = terminator.successors();
-                    todo.extend(terminator.successors());
-                }
-            }
-            kind => {
-                next[index] = match kind {
-                    TerminatorKind::Goto { target } | TerminatorKind::Drop { target, .. } | TerminatorKind::Assert { target, .. } => vec![*target],
-                    TerminatorKind::Call { target, .. } | TerminatorKind::InlineAsm { destination: target, .. } => target.iter().copied().collect(),
-                    _ => Vec::new(),
-                };
-                todo.extend(terminator.successors());
-            }
-        }
-    }
-    (live, next)
 }
 
 /// The sure callees of a body, and the entries that can run before each one.
