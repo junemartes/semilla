@@ -441,20 +441,24 @@ fn innermost<'w>(tree: &'w Workspace, file: &str, line: usize) -> Option<&'w sem
 
 /// The statements of the agent whose form holds and that state each place of the entry: a fact
 /// of the kind `same` that has the entry fully below it, and a proved claim whose anchor maps a
-/// node of the entry.
-fn form_source(fact: &Fact, report: &StepReport) -> Option<(String, String)> {
+/// node of the entry. The state is "form", or "pending" for a statement that waits for the
+/// compiled check (R106.21-3).
+fn form_source(fact: &Fact, report: &StepReport) -> Option<(String, String, State)> {
     for id in &fact.source {
         if let Some(agent) = report.agent_facts.iter().find(|agent| &agent.id == id) {
             let partial = agent.partial.iter().any(|part| part.split([' ', ':']).next() == Some(fact.id.as_str()));
+            // [R106.21-3] A statement that waits for the compiled check states the entry, and
+            // its form is not checked yet.
+            let state = if agent.pending { State::Pending } else { State::Form };
             if agent.holds && agent.kind == "same" && !partial {
-                return Some((id.clone(), format!("`--same '{}'`", agent.text)));
+                return Some((id.clone(), format!("`--same '{}'`", agent.text), state));
             }
             continue;
         }
         if let Some(claim) = report.intent_claims.iter().find(|claim| &claim.id == id)
             && claim.result == IntentResult::Proved
         {
-            return Some((id.clone(), format!("the claim is proved: {}", claim.text)));
+            return Some((id.clone(), format!("the claim is proved: {}", claim.text), State::Form));
         }
     }
     None
@@ -547,9 +551,9 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
         };
         let item = item_of(fact).map(str::to_string);
         let tie = item.as_ref().and_then(|item| ties.iter().find(|tie| tie.items.contains(item)));
-        let mut state = if let Some((id, why)) = form_source(fact, &outcome.report) {
+        let mut state = if let Some((id, why, form)) = form_source(fact, &outcome.report) {
             EntryState {
-                state: State::Form,
+                state: form,
                 by: id,
                 why,
                 ..Default::default()

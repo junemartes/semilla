@@ -36,6 +36,10 @@ use crate::{BodyStatus, MirPlace, MirTable, StepInput, StepOutcome};
 pub const PHASE: &str = "the closure statements, the repeated edits, and their templates (design 97)";
 
 pub const RULE_FORM: &str = "R97.1-1";
+/// [R106.21-3] A statement that pass A places waits for the compiled check.
+pub const RULE_PENDING: &str = "R106.21-3";
+/// The start of the error of a statement with no compiled closures.
+const NO_CLOSURES: &str = "the intent crate gives no compiled closures";
 pub const RULE_SITE: &str = "R97.2-2";
 pub const RULE_TWO_PLACES: &str = "R97.2-3";
 pub const RULE_CALLEE: &str = "R97.2-4";
@@ -1410,6 +1414,36 @@ pub struct Checked {
     /// site and the cause.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub given: Vec<String>,
+    /// [R106.21-3] The count of the sites of pass A when no compiled code is compared: the
+    /// statement waits for the compiled check (0: the statement does not wait).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub pending: usize,
+}
+
+/// True for 0 (a field that the serde form leaves out).
+fn is_zero(count: &usize) -> bool {
+    *count == 0
+}
+
+impl Checked {
+    /// [R106.21-3] The result of the statement with no compiled code (phase 1, `--fast`): with
+    /// the sites of pass A (`sites`, R106.17-1), the statement waits for the compiled check, and
+    /// the nodes of the sites are its nodes; with no site, the statement is false, and the cause
+    /// says that the syntax fits no site. An error of the form of the statement stays.
+    pub(crate) fn wait(&mut self, sites: &[BTreeSet<usize>]) {
+        if !self.error.as_ref().is_some_and(|error| error.starts_with(NO_CLOSURES)) {
+            return;
+        }
+        if sites.is_empty() {
+            self.error = Some(format!(
+                "the closures fit no changed node by the syntax (R106.17-1), and the step compares no compiled code ({RULE_PENDING})"
+            ));
+            return;
+        }
+        self.error = None;
+        self.pending = sites.len();
+        self.edits = sites.iter().flatten().copied().collect();
+    }
 }
 
 impl Default for Checked {
@@ -1427,6 +1461,7 @@ impl Default for Checked {
             cases: Ok(Vec::new()),
             counts: String::new(),
             given: Vec::new(),
+            pending: 0,
         }
     }
 }
@@ -1797,7 +1832,7 @@ pub(crate) fn plan(
             ..Default::default()
         };
         let Some(texts) = closures.get(&(file.clone(), function.clone())) else {
-            result.error = Some(format!("the intent crate gives no compiled closures for `fn {function}` ({RULE_FORM})"));
+            result.error = Some(format!("{NO_CLOSURES} for `fn {function}` ({RULE_FORM})"));
             checked.push(result);
             continue;
         };

@@ -211,6 +211,8 @@ impl Tok {
 /// One pair of code of a statement `#[rewrite]`: the tokens of each closure body with its
 /// holes, and the items of its scope in each version (`None`: no scope, each changed body).
 struct Pair {
+    /// The intent file and the function of the statement.
+    name: (String, String),
     holes: [BTreeSet<String>; 2],
     tokens: [Vec<Tok>; 2],
     scope: Option<[Option<String>; 2]>,
@@ -225,34 +227,40 @@ struct Fit {
 /// The heads of the statements of the intent files, in their order (the method form as its
 /// attribute form).
 pub(super) fn heads(files: &[IntentFile]) -> Vec<semilla_intent::heads::Head> {
-    files
-        .iter()
-        .flat_map(|file| {
-            let text = if semilla_intent::methods::is_method_form(&file.text) {
-                semilla_intent::methods::full_text(&file.path, &file.text)
-            } else {
-                file.text.clone()
-            };
-            semilla_intent::heads::check(&file.path, &text).0
-        })
-        .collect()
+    files.iter().flat_map(file_heads).collect()
+}
+
+/// The heads of the statements of one intent file, in their order.
+pub(super) fn file_heads(file: &IntentFile) -> Vec<semilla_intent::heads::Head> {
+    let text = if semilla_intent::methods::is_method_form(&file.text) {
+        semilla_intent::methods::full_text(&file.path, &file.text)
+    } else {
+        file.text.clone()
+    };
+    semilla_intent::heads::check(&file.path, &text).0
 }
 
 impl Pair {
     /// The pairs of code of the files, in the order of the statements. A pair whose scope the
     /// item tree does not resolve waits for pass B (R106.15-1): it has no site in pass A.
     fn of_files(files: &[IntentFile], resolver: &SyntaxClaims<'_>) -> Vec<Pair> {
-        heads(files)
-            .into_iter()
-            .filter(|head| head.kind == "rewrite" && head.closure && head.closures.len() == 2 && head.scope.len() <= 1)
-            .filter_map(|head| {
+        files
+            .iter()
+            .flat_map(|file| file_heads(file).into_iter().map(|head| (file.path.clone(), head)))
+            .filter(|(_, head)| head.kind == "rewrite" && head.closure && head.closures.len() == 2 && head.scope.len() <= 1)
+            .filter_map(|(file, head)| {
                 let holes = [0, 1].map(|side| head.closures[side].0.iter().cloned().collect::<BTreeSet<String>>());
                 let tokens = [Tok::list(&head.closures[0].1, &holes[0])?, Tok::list(&head.closures[1].1, &holes[1])?];
                 let scope = match head.scope.first() {
                     Some(path) => Some(resolver.scope_items(path)?),
                     None => None,
                 };
-                Some(Pair { holes, tokens, scope })
+                Some(Pair {
+                    name: (file, head.function.clone()),
+                    holes,
+                    tokens,
+                    scope,
+                })
             })
             .collect()
     }
@@ -379,15 +387,21 @@ impl Pair {
 
 /// [R106.17-1] The sites of the pairs of code of the intent files by their syntax (pass A),
 /// for each statement: each site is a set of the indices of its nodes in `edits` of the step.
-/// A node is in the site of the first statement that fits it.
-pub(super) fn sites(files: &[IntentFile], trees: [&Workspace; 2], edits: &[Edit], indices: &[usize]) -> Vec<Vec<BTreeSet<usize>>> {
+/// A node is in the site of the first statement that fits it. Each statement has its name: the
+/// intent file and the function.
+pub(super) fn sites(
+    files: &[IntentFile],
+    trees: [&Workspace; 2],
+    edits: &[Edit],
+    indices: &[usize],
+) -> Vec<((String, String), Vec<BTreeSet<usize>>)> {
     let resolver = SyntaxClaims::new(trees);
     let mut taken: BTreeSet<usize> = BTreeSet::new();
     // A statement with a scope fits before a statement with no scope: the narrower scope owns
     // its sites, as in the compiled check.
     let mut pairs: Vec<(usize, Pair)> = Pair::of_files(files, &resolver).into_iter().enumerate().collect();
     pairs.sort_by_key(|(at, pair)| (pair.scope.is_none(), *at));
-    let mut found: Vec<(usize, Vec<BTreeSet<usize>>)> = pairs
+    let mut found: Vec<(usize, ((String, String), Vec<BTreeSet<usize>>))> = pairs
         .iter()
         .map(|(at, pair)| {
             let open: Vec<(usize, &Edit)> = indices
@@ -397,7 +411,7 @@ pub(super) fn sites(files: &[IntentFile], trees: [&Workspace; 2], edits: &[Edit]
                 .collect();
             let found = pair.sites(trees, &open);
             taken.extend(found.iter().flatten().copied());
-            (*at, found)
+            (*at, (pair.name.clone(), found))
         })
         .collect();
     found.sort_by_key(|(at, _)| *at);

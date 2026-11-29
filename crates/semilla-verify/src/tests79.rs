@@ -1113,3 +1113,42 @@ fn a_joined_entry_of_a_pair_of_types_keeps_the_public_api_note_of_each_fact() {
     ));
     assert!(!joined.api_change(), "{}", joined.description);
 }
+
+/// The fact of the agent `a1` of a run.
+fn agent_one(run: &Run) -> &semilla_core::report::AgentFact {
+    run.outcome
+        .report
+        .agent_facts
+        .iter()
+        .find(|fact| fact.id == "a1")
+        .expect("the fact of the agent a1")
+}
+
+#[test]
+fn a_statement_that_pass_a_places_waits_for_the_compiled_check_when_no_compiled_code_is_compared() {
+    // [R106.21-3] No compiled code: the closures fit two sites by the syntax, and the two types
+    // of the relation resolve in the item tree. Each statement waits for the compiled check: it
+    // keeps its places, it is not false, and its lines are pending, not a form that holds.
+    let pair = "use semilla_intent::prelude::*;\n#[rewrite]\nfn ok_or_unreachable<T, E>() {\n    (\n        |r: Result<T, E>| match r {\n            Ok(v) => v,\n            Err(_) => core::hint::unreachable_unchecked(),\n        },\n        |r: Result<T, E>| unsafe { r.unwrap_unchecked() },\n    )\n}\n";
+    let relation = "use semilla_intent::prelude::*;\n#[relation]\nfn bits(old: (u32, usize)) -> after::demo::Bits {\n    after::demo::Bits { input: old.0, offset: old.1 }\n}\n";
+    let types = NEW_TYPES.replace('X', "x");
+    for run in [
+        run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(pair), None, false),
+        run79(&files(&lib(OLD_TYPES)), &files(&lib(&types)), Some(relation), None, false),
+    ] {
+        let fact = agent_one(&run);
+        assert!(fact.pending && fact.holds && fact.result.starts_with("pending: "), "{fact:#?}");
+        assert!(fact.result.contains("waits for the compiled check (R106.21-3)"), "{fact:#?}");
+        let explained = semilla_core::explain::explain(&run.outcome.report);
+        assert!(explained.count(semilla_core::explain::Group::Pending) > 0, "{explained:#?}");
+        assert_eq!(explained.count(semilla_core::explain::Group::Form), 0, "{explained:#?}");
+        let line = semilla_core::explain::coverage_line(&run.outcome.report, &explained);
+        assert!(line.contains(", pending: "), "{line}");
+    }
+    // Negative: closures that the syntax fits to no node are false, with the cause of pass A.
+    let other = "use semilla_intent::prelude::*;\n#[rewrite]\nfn other() {\n    (|c: &before::demo::Cart| c.items.first(), |c: &after::demo::Cart| c.count)\n}\n";
+    let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(other), None, false);
+    let fact = agent_one(&run);
+    assert!(!fact.holds && !fact.pending, "{fact:#?}");
+    assert!(fact.result.contains("the closures fit no changed node by the syntax"), "{fact:#?}");
+}

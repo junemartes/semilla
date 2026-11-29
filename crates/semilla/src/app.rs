@@ -3983,7 +3983,7 @@ impl App {
         for step in verdict.report.steps.iter().filter(|step| !step.agent_facts.is_empty()) {
             let _ = write!(gaps, "\nstep {}  {}", step.step, semilla_core::text::quoted(&step.intent));
             for fact in &step.agent_facts {
-                let _ = write!(gaps, "\n  {} {}", if fact.holds { "✓" } else { "✗" }, fact.line());
+                let _ = write!(gaps, "\n  {} {}", fact.mark(), fact.line());
             }
         }
         if let Some(line) = verdict.report.gap_line() {
@@ -4524,7 +4524,7 @@ pub(crate) fn short_text(report: &Report) -> String {
         // Design 54.5: each fact of the agent with its check result, and one line with the
         // count of the items that are not stated.
         for fact in &step.agent_facts {
-            put_line(&mut text, &format!("  {} {}", if fact.holds { "✓" } else { "✗" }, fact.line()));
+            put_line(&mut text, &format!("  {} {}", fact.mark(), fact.line()));
         }
         if let Some(line) = step.gap_line() {
             put_line(&mut text, &format!("  {line}"));

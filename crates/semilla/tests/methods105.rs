@@ -5,6 +5,10 @@
 //! - [R105.7-1] `semilla remaining --intent FILE` on a stored step gives the result of
 //!   `semilla step --intent FILE` for each statement (one check, one result), also for a false
 //!   statement.
+//! - [R106.21-3] In a step of `--fast` (no compiled code), a statement that pass A places waits
+//!   for the compiled check: it is not false, and its lines are pending.
+//! - [R106.30-1] `semilla step --early-map` prints the map of pass A on the error output before
+//!   the compiled check, and the final text of the step does not change.
 
 mod common;
 
@@ -16,17 +20,30 @@ fn workspace_root() -> PathBuf {
 }
 
 fn run(repo: &Path, args: &[&str]) -> (i32, String) {
+    run_with(repo, args, &[])
+}
+
+/// [`run`] with more variables of the environment.
+fn run_with(repo: &Path, args: &[&str], vars: &[(&str, &str)]) -> (i32, String) {
+    let (code, out, err) = run_split(repo, args, vars);
+    (code, format!("{out}{err}"))
+}
+
+/// [`run_with`] with the output and the error output apart.
+fn run_split(repo: &Path, args: &[&str], vars: &[(&str, &str)]) -> (i32, String, String) {
     let root = workspace_root();
     let output = Command::new(env!("CARGO_BIN_EXE_semilla"))
         .current_dir(repo)
         .args(args)
+        .envs(vars.iter().copied())
         .env("SEMILLA_MIR_DRIVER", root.join("target/debug/semilla-mir-driver"))
         .env("SEMILLA_CACHE_DIR", repo.parent().unwrap().join("cache"))
         .output()
         .unwrap();
     (
         output.status.code().unwrap_or(-1),
-        format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr)),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
     )
 }
 
@@ -211,4 +228,74 @@ fn the_check_on_a_stored_step_gives_the_result_of_the_step_for_each_statement() 
         "{step}"
     );
     assert_eq!(a, b, "--- step\n{step}\n--- remaining\n{remaining}");
+}
+
+#[test]
+fn a_statement_that_pass_a_places_waits_for_the_compiled_check_in_a_fast_step() {
+    // [R106.21-3] With `--fast` and no background check, the two forms of the pair of code are
+    // pending: the step is stored, and the lines of the statement are not a form that holds.
+    for (file, text) in [("methods.rs", METHODS), ("attributes.rs", ATTRIBUTES)] {
+        let dir = common::TestDir::new();
+        let repo = repo(dir.path());
+        let path = format!(".semilla/intent/{file}");
+        write(&repo, &path, text);
+        let (code, out) = run_with(&repo, &["step", "clamp", "--fast", "--intent", &path], &[("SEMILLA_NO_WORKER", "1")]);
+        assert_eq!(code, 0, "{out}");
+        assert!(out.contains("accepted (phase 1;"), "{out}");
+        assert!(
+            out.lines().any(|line| line.trim_start().starts_with("… a1 same: rewrite")
+                && line.contains("(pending: the closure pair fits 1 site(s) by the syntax")),
+            "{out}"
+        );
+        assert!(out.contains(", pending: 2; "), "{out}");
+        assert!(!out.contains("no compiled closures"), "{out}");
+    }
+    // Negative: closures that the syntax fits to no node are false, and the cause says why.
+    let dir = common::TestDir::new();
+    let repo = repo(dir.path());
+    let other = "use semilla_intent::prelude::*;\n\n#[rewrite]\nfn other() {\n    (|x: u32| x + 7, |x: u32| x + 8)\n}\n";
+    write(&repo, ".semilla/intent/step.rs", other);
+    let (code, out) = run_with(
+        &repo,
+        &["step", "clamp", "--fast", "--intent", ".semilla/intent/step.rs"],
+        &[("SEMILLA_NO_WORKER", "1")],
+    );
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("false: the closures fit no changed node by the syntax (R106.17-1)"), "{out}");
+}
+
+#[test]
+fn the_map_of_pass_a_comes_first_on_the_error_output_and_the_final_text_does_not_change() {
+    // [R106.30-1] With `--early-map`, the error output has the map of pass A (not final) before
+    // the end of the step; the output of the step is the output with no option.
+    let texts: Vec<(i32, String, String)> = [&["--early-map"][..], &[][..]]
+        .iter()
+        .map(|more| {
+            let dir = common::TestDir::new();
+            let repo = repo(dir.path());
+            write(&repo, ".semilla/intent/step.rs", ATTRIBUTES);
+            let mut args = vec!["step", "clamp", "--intent", ".semilla/intent/step.rs"];
+            args.extend_from_slice(more);
+            let (code, out, err) = run_split(&repo, &args, &[]);
+            // The lines with a commit or a tree of the repository differ in each repository.
+            let out: Vec<&str> = out
+                .lines()
+                .filter(|line| !line.contains("base `") && !line.contains("hunks: `"))
+                .collect();
+            (code, out.join("\n"), err)
+        })
+        .collect();
+    let (early, plain) = (&texts[0], &texts[1]);
+    assert_eq!(early.0, 0, "{}", early.1);
+    assert!(
+        early.2.starts_with("pass A: the map; the compiled check runs (this text is not final"),
+        "{}",
+        early.2
+    );
+    assert!(early.2.contains("(pending: the closure pair fits 1 site(s) by the syntax"), "{}", early.2);
+    assert!(early.2.contains("pass A: end of the map"), "{}", early.2);
+    // Negative: with no option and no terminal, the error output has no map, and the two
+    // outputs are one text.
+    assert!(!plain.2.contains("pass A:"), "{}", plain.2);
+    assert_eq!(early.1, plain.1);
 }

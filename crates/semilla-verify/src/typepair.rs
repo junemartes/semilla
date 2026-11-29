@@ -47,6 +47,8 @@ pub const RULE_IDENTITY: &str = "R103.6-1";
 pub const RULE_BORROW: &str = "R106.3-2";
 pub const RULE_DIRECTION: &str = "R106.3-3";
 pub const RULE_SAME_ITEM: &str = "R106.3-4";
+/// The start of the error of a statement with no compiled conversion.
+const NO_CONVERSION: &str = "the intent crate gives no compiled conversion";
 
 /// The most fields of a pair that Semilla derives alone, and the most templates of a tie.
 const MOST_DERIVED_FIELDS: usize = 16;
@@ -2080,9 +2082,39 @@ pub struct Checked {
     /// statement itself holds, so the step does not run again with no statement in the matcher.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub two_owners: bool,
+    /// [R106.21-3] True when pass A places the statement and no compiled code is compared: the
+    /// statement waits for the compiled check.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pending: bool,
 }
 
 impl Checked {
+    /// [R106.21-3] The result of a statement with no compiled code (phase 1, `--fast`): when the
+    /// item tree resolves the two types of the statement (`site`: the nodes of its site of pass
+    /// A, R106.20-1), the statement waits for the compiled check, and the nodes of the site are
+    /// its nodes. Else the statement is false, and the cause says that the syntax has no pair.
+    /// An error of the head of the statement stays.
+    pub(crate) fn wait(&mut self, site: Option<&BTreeSet<usize>>) {
+        if !self
+            .error
+            .as_ref()
+            .is_some_and(|error| error.starts_with(NO_CONVERSION) && !error.contains("error[S0115]"))
+        {
+            return;
+        }
+        let Some(site) = site else {
+            self.error = Some(format!(
+                "the item tree of pass A resolves no old type and new type of `fn {}` (R106.20-1), and the step compares no compiled code ({})",
+                self.function,
+                crate::rewrites::RULE_PENDING
+            ));
+            return;
+        };
+        self.error = None;
+        self.pending = true;
+        self.edits = site.iter().copied().collect();
+    }
+
     /// The text of the fact of the agent.
     #[must_use]
     pub fn text(&self) -> String {
@@ -2092,7 +2124,7 @@ impl Checked {
     /// [R106.3-1] The pair holds and each line of its table is "maps": its "equal code under the
     /// map" is a guarantee.
     pub(crate) fn guarantee(&self) -> bool {
-        self.error.is_none() && self.all_maps()
+        self.error.is_none() && !self.pending && self.all_maps()
     }
 
     /// The name of the pair for the reader of another entry.
@@ -2412,9 +2444,7 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, conversions: &B
                 .iter()
                 .find(|finding| finding.code == "S0115" && finding.message.contains(&format!("`fn {function}`")))
                 .map_or_default(|finding| format!("; error[S0115]: {}", finding.message));
-            result.error = Some(format!(
-                "the intent crate gives no compiled conversion for `fn {function}` ({RULE_FORM}){head}"
-            ));
+            result.error = Some(format!("{NO_CONVERSION} for `fn {function}` ({RULE_FORM}){head}"));
             checked.push(result);
             continue;
         };
@@ -2628,7 +2658,8 @@ fn counts(lines: &[Line]) -> String {
 /// [R103.4-1] Writes the field table, the counts, and the uses that do more on the fact of the
 /// entry of each pair.
 pub(crate) fn attach(outcome: &mut StepOutcome) {
-    for pair in outcome.transforms.types.clone() {
+    // [R106.21-3] A pair that waits for the compiled check has no table and no compare.
+    for pair in outcome.transforms.types.clone().into_iter().filter(|pair| !pair.pending) {
         let Some(first) = pair.edits.first() else { continue };
         let Some(fact) = outcome.fact_of.get(*first).copied().flatten() else {
             continue;

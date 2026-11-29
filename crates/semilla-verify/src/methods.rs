@@ -634,6 +634,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, outcome: 
                 (Some(at), _) => {
                     let fact = &report.agent_facts[at];
                     let (holds, result, sentence) = (fact.holds, fact.result.clone(), fact.kind == "change");
+                    let pending = fact.pending;
                     let nearest: Vec<String> = fact.notes.iter().take(2).cloned().collect();
                     // [R105.3-8] A string: present on its side only.
                     let mut side_cause = None;
@@ -667,6 +668,11 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, outcome: 
                             .chain(nearest)
                             .collect::<Vec<_>>()
                             .join("; ");
+                    } else if pending {
+                        // [R106.21-3] Pass A places the statement, and no compiled code is compared.
+                        entry.result = "pending".into();
+                        entry.check = result.trim_start_matches("pending: ").to_string();
+                        entry.judgment = format!("not decided: it waits for the compiled check ({})", crate::rewrites::RULE_PENDING);
                     } else if sentence {
                         entry.result = "stated".into();
                         entry.check = format!("a sentence ({})", result.trim_start_matches("holds: "));

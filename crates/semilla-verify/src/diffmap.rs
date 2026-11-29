@@ -1021,7 +1021,14 @@ pub(crate) fn entries(outcome: &mut StepOutcome, trees: [&Workspace; 2]) {
     for (fact_index, fact) in outcome.report.facts.iter_mut().enumerate() {
         let nodes = &held[fact_index];
         fact.nodes = nodes.iter().map(|(number, ..)| *number).collect();
-        let (kind, syntax_only, check, start) = match nodes.iter().min_by_key(|(_, found, _)| (priority(found.kind), found.syntax_only)) {
+        // [R106.21-4] Of the nodes with the first kind, a node that the check of a
+        // transformation explains gives the check: a node of the site that the compiled check
+        // refuses is not the first node of the entry.
+        let explained_by_check = |number: usize| outcome.transforms.nodes.contains_key(&indices[number - 1]);
+        let (kind, syntax_only, check, start) = match nodes
+            .iter()
+            .min_by_key(|(number, found, _)| (priority(found.kind), !explained_by_check(*number), found.syntax_only))
+        {
             Some((_, found, _)) => {
                 let more = if nodes.len() > 1 {
                     format!("; {} nodes", nodes.len())

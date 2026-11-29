@@ -307,19 +307,36 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
     // [R97.4-1] [R106.17-1] The nodes of each site of a statement `#[rewrite]` make one entry:
     // the closures fit the site by their syntax (pass A).
     let pairs = semilla_core::timing::phase(crate::rewrites::PHASE, || {
-        let sites = fit::sites(&input.step.agent.intent, trees, &outcome.edits, &indices);
+        let named = fit::sites(&input.step.agent.intent, trees, &outcome.edits, &indices);
+        let sites: Vec<Vec<BTreeSet<usize>>> = named.iter().map(|(_, sites)| sites.clone()).collect();
         crate::rewrites::split_statements(outcome, trees, &mut AstMapRef(&mut map), &indices, &sites);
-        sites
+        named
     });
+    // [R106.21-3] With no compiled code, a statement that pass A places waits for the compiled
+    // check; it is not false for the cause that the compiled code is not there.
+    let phase_one = matches!(bodies.facts(input.step), Ok(None));
+    if phase_one {
+        outcome.transforms.rewrites.statements.iter_mut().for_each(|statement| {
+            let key = (statement.file.clone(), statement.function.clone());
+            statement.wait(pairs.iter().find(|(name, _)| *name == key).map_or(&[][..], |(_, sites)| sites));
+        });
+    }
     // [R106.18-1] The nodes of each site of a stated extract, inline, or map of code make one
     // entry: the syntax relates them to the body and the callee of the statement (pass A).
     let sites = moved::sites(input, trees, &outcome.edits, &indices);
     crate::diffmap::join_each(outcome, &mut map, &indices, &sites);
     // [R106.20-1] The nodes of each stated pair of types make one entry: the syntax relates
     // them to the two types and the map of the fields of the statement (pass A).
-    let taken: BTreeSet<usize> = pairs.iter().flatten().chain(&sites).flatten().copied().collect();
-    let sites = types::sites(&input.step.agent.intent, trees, &outcome.edits, &indices, &taken);
+    let taken: BTreeSet<usize> = pairs.iter().flat_map(|(_, sites)| sites).chain(&sites).flatten().copied().collect();
+    let named = types::sites(&input.step.agent.intent, trees, &outcome.edits, &indices, &taken);
+    let sites: Vec<BTreeSet<usize>> = named.iter().map(|(_, site)| site.clone()).filter(|site| !site.is_empty()).collect();
     crate::diffmap::join_rebuilt(outcome, trees, &mut map, &indices, &sites);
+    if phase_one {
+        outcome.transforms.types.iter_mut().filter(|pair| !pair.derived).for_each(|pair| {
+            let key = (pair.file.clone(), pair.function.clone());
+            pair.wait(named.iter().find(|(name, _)| *name == key).map(|(_, site)| site));
+        });
+    }
     let nodes: Vec<&Edit> = outcome.edits.iter().filter(|edit| is_node(edit)).collect();
     let mut not_mapped = BTreeSet::new();
     for (edit, entry) in nodes.iter().zip(&map.entries) {

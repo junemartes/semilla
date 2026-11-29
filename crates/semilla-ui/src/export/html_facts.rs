@@ -54,13 +54,7 @@ impl HtmlFacts<'_, '_> {
     /// The list item of one fact of the agent, with the derived facts below it.
     fn agent_fact(&mut self, step: &StepReport, index: usize, agent: &AgentFact) {
         let out = &mut *self.out;
-        let _ = write!(
-            out,
-            "<li>step {}: {} {}",
-            step.step,
-            if agent.holds { "✓" } else { "✗" },
-            esc(&agent.line())
-        );
+        let _ = write!(out, "<li>step {}: {} {}", step.step, agent.mark(), esc(&agent.line()));
         for line in agent.lines() {
             let _ = write!(out, "<br>{}", esc(&line));
         }

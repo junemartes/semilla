@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use semilla_core::{Anchor, IntentFile};
 use semilla_syntax::{Edit, Workspace};
 
-use super::fit::{Tok, heads};
+use super::fit::{Tok, file_heads};
 use super::moved::tokens_at;
 use super::syntax::SyntaxClaims;
 
@@ -25,6 +25,8 @@ enum Shape {
 /// parameters of the statement, and the old field of each new field (by the name or the
 /// position). A new field with no plain old field (a computed value) has no map.
 struct Pair {
+    /// The intent file and the function of the statement.
+    name: (String, String),
     old: Shape,
     new: String,
     generics: BTreeSet<String>,
@@ -78,10 +80,17 @@ impl Pair {
                 }
             })
             .collect();
-        heads(files)
-            .into_iter()
-            .filter(|head| head.conversion)
-            .filter_map(|head| texts.iter().find_map(|text| Self::of_text(text, &head.function)))
+        files
+            .iter()
+            .flat_map(|file| file_heads(file).into_iter().map(|head| (file.path.clone(), head)))
+            .filter(|(_, head)| head.conversion)
+            .filter_map(|(file, head)| {
+                let pair = texts.iter().find_map(|text| Self::of_text(text, &head.function))?;
+                Some(Pair {
+                    name: (file, head.function.clone()),
+                    ..pair
+                })
+            })
             .filter_map(|pair| pair.resolved(resolver))
             .collect()
     }
@@ -127,7 +136,13 @@ impl Pair {
         };
         let Tok::Group(_, inner) = &tokens[body] else { return None };
         let fields = Self::field_map(inner, &param[..colon]);
-        Some(Pair { old, new, generics, fields })
+        Some(Pair {
+            name: (String::new(), name.to_string()),
+            old,
+            new,
+            generics,
+            fields,
+        })
     }
 
     /// The old field of each new field of a constructor body (`Pos { row: old.line }`,
@@ -423,9 +438,10 @@ fn item_of(edit: &Edit) -> Option<&str> {
 }
 
 /// [R106.20-1] The sites of the stated pairs of types of the intent files by their syntax (pass
-/// A): one site for each statement, a set of the indices of its nodes in `edits` of the step.
-/// A node in `taken` (the site
-/// of another statement) and a node of an earlier pair are no part of a site. A changed signature is a part only when each other changed node of its item is a
+/// A): one site for each statement whose two types the item tree resolves, with its name (the
+/// intent file and the function) and the indices of its nodes in `edits` of the step (empty:
+/// no site of two nodes or more). A node in `taken` (the site of another statement) and a node
+/// of an earlier pair are no part of a site. A changed signature is a part only when each other changed node of its item is a
 /// part too: else the body does more than the map (R103.3-3), and the signature keeps its
 /// entry.
 pub(super) fn sites(
@@ -434,11 +450,11 @@ pub(super) fn sites(
     edits: &[Edit],
     indices: &[usize],
     taken: &BTreeSet<usize>,
-) -> Vec<BTreeSet<usize>> {
+) -> Vec<((String, String), BTreeSet<usize>)> {
     let mut taken = taken.clone();
     Pair::of_files(files, &SyntaxClaims::new(trees))
         .iter()
-        .filter_map(|pair| {
+        .map(|pair| {
             let open: Vec<usize> = indices.iter().copied().filter(|index| !taken.contains(index)).collect();
             let found = pair.nodes(trees, edits, &open);
             let more: BTreeSet<&str> = open
@@ -451,7 +467,8 @@ pub(super) fn sites(
                 .filter(|index| !in_signature(&edits[*index]) || item_of(&edits[*index]).is_none_or(|item| !more.contains(item)))
                 .collect();
             taken.extend(site.iter().copied());
-            (site.len() >= 2).then_some(site)
+            // A site of one node joins nothing: the pair has its two declarations, and no site.
+            (pair.name.clone(), if site.len() >= 2 { site } else { BTreeSet::new() })
         })
         .collect()
 }

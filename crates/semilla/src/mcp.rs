@@ -127,6 +127,7 @@ fn call(app: &mut App, name: &str, args: &Value) -> Result<String> {
                 tree: args.get("tree").and_then(Value::as_bool).unwrap_or(false),
                 fast: args.get("fast").and_then(Value::as_bool).unwrap_or(false),
                 configurations: app.new_list.clone(),
+                early: false,
             };
             let (text, stored) = app.step_once(&request)?;
             // [R96.9-1] The answer of the tool has the text: the store write comes first here.

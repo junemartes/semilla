@@ -1891,7 +1891,7 @@ pub fn agent_lines(step: &StepReport, limit: Option<usize>, below: &dyn Fn(usize
         lines.push(format!("  facts of the agent ({}):", semilla_core::report::AGENT_FACTS_NOTE));
     }
     for (index, fact) in step.agent_facts.iter().enumerate() {
-        lines.push(format!("  {} {}", if fact.holds { "✓" } else { "✗" }, fact.line()));
+        lines.push(format!("  {} {}", fact.mark(), fact.line()));
         lines.extend(fact.lines().iter().map(|line| format!("      {line}")));
         lines.extend(below(index));
     }

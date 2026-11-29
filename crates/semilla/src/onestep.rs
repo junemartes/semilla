@@ -86,6 +86,9 @@ pub(crate) struct StepRequest {
     /// [R85.3-1] The list of the build configurations of the step (design 85): the entries of
     /// the options. Empty: the default list.
     pub configurations: Vec<String>,
+    /// [R106.30-1] Print the map of pass A on the error output before the compiled check of
+    /// the step (a terminal, or `--early-map`). The final text does not change.
+    pub early: bool,
 }
 
 /// One more place where a `--reason` text can split into a key and a reason (design 37.6).
@@ -409,6 +412,24 @@ impl App {
         }
     }
 
+    /// [R106.30-1] The map of pass A of the open step (no compiled code): the entries with their
+    /// owners, the statements with their places, and the remaining diff, each compare result
+    /// "pending". The text says that it is not final. The store does not keep it.
+    fn early_map(&mut self, index: usize) -> Result<String> {
+        let saved = self.no_bodies;
+        self.no_bodies = true;
+        let result = self.check(Some(index), false);
+        self.no_bodies = saved;
+        let report = result?.report.steps.first().cloned().unwrap_or_default();
+        let body = semilla_verify::views::text_report_with(std::slice::from_ref(&report), false);
+        let explained = semilla_core::explain::explain(&report);
+        Ok(format!(
+            "pass A: the map; the compiled check runs (this text is not final: the final text of the step follows)\n{}\n{}\npass A: end of the map\n",
+            body.lines().skip(1).collect::<Vec<_>>().join("\n"),
+            semilla_core::explain::remaining_line(&report, &explained)
+        ))
+    }
+
     /// Runs one `step` command. Returns the text and true if the step is stored.
     pub(crate) fn step_once(&mut self, request: &StepRequest) -> Result<(String, bool)> {
         // [R99.3-1] The tree of the working files of this command is for this command only: a
@@ -603,6 +624,17 @@ impl App {
         // [R96.8-1] A step with no compiled build always runs the build check with its own
         // `cargo check` (design 53), and the check of the step does not read it: it starts now.
         let mut early = EarlyTask::start((!full).then(|| (self.repo.clone(), tree.clone())));
+        // [R106.30-1] Pass A first: its map goes to the error output before the build of the
+        // compiled code. An error of pass A stops nothing: the check of the step gives it.
+        if full
+            && request.early
+            && !no_bodies
+            && let Ok(text) = self.early_map(index)
+        {
+            use std::io::Write as _;
+            let mut out = std::io::stderr().lock();
+            let _ = out.write_all(text.as_bytes()).and_then(|()| out.flush());
+        }
         let check_span = semilla_core::tasks::span("the check of the step");
         let mut result = self.check(Some(index), false);
         drop(check_span);

@@ -68,13 +68,7 @@ impl MdFacts<'_, '_> {
     /// The list item of one fact of the agent, with the derived facts below it.
     fn agent_fact(&mut self, step: &StepReport, index: usize, agent: &AgentFact) {
         let out = &mut *self.out;
-        let _ = writeln!(
-            out,
-            "- step {}: {} {}",
-            step.step,
-            if agent.holds { "✓" } else { "✗" },
-            md_with_code(&agent.line())
-        );
+        let _ = writeln!(out, "- step {}: {} {}", step.step, agent.mark(), md_with_code(&agent.line()));
         for line in agent.lines() {
             let _ = writeln!(out, "  - {}", md_with_code(&line));
         }
