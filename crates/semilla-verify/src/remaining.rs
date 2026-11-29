@@ -564,8 +564,10 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
                 .collect::<Vec<_>>()
                 .join(" → ");
             proposal(why.clone(), format!("the pair of types {chosen}"))
-        } else if let Some(tie) = tie.filter(|_| kind != EntryKind::SameCode && !fact.syntax_only) {
-            // [R102.4-2] A tie: each candidate with its statement.
+        } else if let Some(tie) = tie {
+            // [R102.4-2] A tie: each candidate with its statement. [R106.19-2] The tie is a fact
+            // of pass A: the compiled kind of the entry and the mark "syntax only" are labels of
+            // pass B, so they do not change the state.
             EntryState {
                 state: State::Remaining,
                 by: "Semilla".into(),

@@ -1,0 +1,88 @@
+note: two removed functions with equal text and one added function: a tie of the matcher is the same remaining diff in the run with pass B and in the run with no pass B, with each candidate and its statement
+must_match: a tie: 2 candidates for one pair, and no statement decides it
+must_match: to explain it: `depot::first` pairs with `depot::only`
+must_not_match: renamed `depot::
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub fn first(v: u64) -> u64 {
+    v * 3
+}
+
+pub fn second(v: u64) -> u64 {
+    v * 3
+}
+=== new src/lib.rs
+pub fn only(v: u64) -> u64 {
+    v * 3
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
+    MIR changes with no claim: `depot::first` (src/lib.rs:1): a removed body: `#[removed(depot::first)] fn first_removed(v: u64) -> bool { let old = before::depot::first(v); true }`
+    MIR changes with no claim: `depot::only` (src/lib.rs:1): an added body: `#[new(depot::only)] fn only_new(v: u64) -> bool { let new = after::depot::only(v); true }`
+    MIR changes with no claim: `depot::second` (src/lib.rs:5): a removed body: `#[removed(depot::second)] fn second_removed(v: u64) -> bool { let old = before::depot::second(v); true }`
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 6 (1 hunk); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 21 in entries (12 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `depot::first`:
+  ◆ f1 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::first` (the public API changes: a different crate can no longer use the item) [removed · code different]
+      remaining: a tie: 2 candidates for one pair, and no statement decides it
+      affected bodies: depot::first
+      graph: −1 body, −1 overflow check (implicit), −1 return, −1 panic (implicit), −3 arrows (2 implicit)
+      control flow: − graph of `depot::first`: 4 points, 3 arrows (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  item `depot::only`:
+  ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::only` (the public API changes: a different crate can now use the item) [added · code different]
+      remaining: a tie: 2 candidates for one pair, and no statement decides it
+      affected bodies: depot::only
+      graph: +1 body, +1 overflow check (implicit), +1 return, +1 panic (implicit), +3 arrows (2 implicit)
+      control flow: + graph of `depot::only`: 4 points, 3 arrows (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  item `depot::second`:
+  ◆ f2 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::second` (the public API changes: a different crate can no longer use the item) [removed · code different]
+      remaining: a tie: 2 candidates for one pair, and no statement decides it
+      affected bodies: depot::second
+      graph: −1 body, −1 overflow check (implicit), −1 return, −1 panic (implicit), −3 arrows (2 implicit)
+      control flow: − graph of `depot::second`: 4 points, 3 arrows (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  cover: each of the 6 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -1,7 +1,3 @@ `depot::first`
+  -pub fn first(v: u64) -> u64 {
+  -    v * 3
+  -}
+  -
+  -pub fn second(v: u64) -> u64 {
+  +pub fn only(v: u64) -> u64 {
+       v * 3
+   }
+    cause (f1, f2, f3): a tie: 2 candidates for one pair, and no statement decides it
+    to explain it: `depot::first` pairs with `depot::only`: `#[rename(before::depot::first, after::depot::only)] fn first_to_only() {}`
+    to explain it: `depot::second` pairs with `depot::only`: `#[rename(before::depot::second, after::depot::only)] fn second_to_only() {}`
+  control flow: 3 bodies
+    depot::first (src/lib.rs:1): graph removed: 4 points, 3 arrows
+    depot::only (src/lib.rs:1): graph added: 4 points, 3 arrows
+    depot::second (src/lib.rs:5): graph removed: 4 points, 3 arrows
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+  note: `depot::first` → `depot::only`, `depot::second` → `depot::only` show(s) as removed and added: a tie of the one map (candidates with an equal score), and no anchor (a hint, a use that follows a pair) decides it; Semilla does not use the source order
+  note: the hint of the pair `depot::first` → `depot::only`: template: `#[rename(before::depot::first, after::depot::only)] fn first_to_only() {}`
+  note: the hint of the pair `depot::second` → `depot::only`: template: `#[rename(before::depot::second, after::depot::only)] fn second_to_only() {}`
+
+  ! pair: `depot::first` (removed) and `depot::only` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
+remaining diff: 1 hunk(s), 6 of 6 changed line(s) with no proposal; 0 proposed by Semilla (0 statements) (`semilla remaining --step 0` prints it)
+=== positions
+◆ f1 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::first` (the public API changes: a different crate can no longer use the item) [removed · code different]
+    lines: src/lib.rs:-1-4
+◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::only` (the public API changes: a different crate can now use the item) [added · code different]
+    lines: src/lib.rs:1
+◆ f2 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::second` (the public API changes: a different crate can no longer use the item) [removed · code different]
+    lines: src/lib.rs:-5

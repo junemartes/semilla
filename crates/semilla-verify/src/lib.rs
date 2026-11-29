@@ -1315,7 +1315,12 @@ fn verify_step_records<'a>(
     methods::apply(input, bodies, &mut outcome);
     semilla_core::timing::phase(remaining::PHASE, || remaining::apply(input, &mut outcome));
     // [R106.2-3] The caller runs the step again when a false pair of types took candidates.
+    // [R106.19-1] In phase 1 (no MIR) no stated pair of types has its compiled conversion: the
+    // statement waits for the compiled check (pass B), so it keeps the members of its types
+    // from the matcher (R106.2-2), and the pairs of pass A are the pairs of the full run.
+    let phase_one = matches!(bodies.facts(input.step), Ok(None));
     let again = owned
+        && !phase_one
         && outcome
             .transforms
             .types

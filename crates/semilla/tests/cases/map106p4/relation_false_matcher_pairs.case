@@ -1,0 +1,80 @@
+note: a stated pair of types whose conversion does not compile: the full run finds it false and the matcher pairs the field again (R106.2-3); pass A cannot know it, so the statement keeps its fields there, and the entries differ (in the known list of property 20)
+exit: 1
+option: --intent
+option: .semilla/intent/step.rs
+must_match: ✗ a1 same: relation `fn span`
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== both src/lib.rs
+pub mod geo;
+=== old src/geo.rs
+pub struct Span { pub lo: u64, pub hi: u64 }
+
+pub fn width(s: &Span) -> u64 {
+    s.hi - s.lo
+}
+=== new src/geo.rs
+pub struct Span { pub start: u64, pub hi: u64 }
+
+pub fn width(s: &Span) -> u64 {
+    s.hi - s.start
+}
+=== new .semilla/intent/step.rs
+use semilla_intent::prelude::*;
+
+#[relation]
+fn span(old: before::shop::geo::Span) -> after::shop::geo::Span {
+    after::shop::geo::Span { start: old.lo, hi: old.hi, mid: 0 }
+}
+=== expected
+exit: 1
+rejected: step 0 "the change" is not stored
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  ✗ fact a1 of the agent is false: `--same 'relation fn span in .semilla/intent/step.rs'`
+  ✗ the intent claim i1 `#[relation()] fn span(old: before::shop::geo::Span)` (.semilla/intent/step.rs:3): false: the pair of types is false (fact a1 of the agent: false: the intent crate gives no compiled conversion for `fn span` (R103.1-1))
+
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✗ a1 same: relation `fn span` (the pair of types, .semilla/intent/step.rs) (false: the intent crate gives no compiled conversion for `fn span` (R103.1-1))
+  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  ✗ i1 `#[relation()] fn span(old: before::shop::geo::Span)` (.semilla/intent/step.rs:3): false: the pair of types is false (fact a1 of the agent: false: the intent crate gives no compiled conversion for `fn span` (R103.1-1))
+      the input is an exact input of the two versions: correct the claim or the code
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    ✗ false: i1 `#[relation()] fn span(old: before::shop::geo::Span)`: the pair of types is false (fact a1 of the agent: false: the intent crate gives no compiled conversion for `fn span` (R103.1-1))
+      note: the claims give no anchor: the intent crate has 1 error(s) of rustc and 0 error(s) of Semilla (`semilla intent check` shows them)
+    changed bodies: 1 equal MIR, 0 explained by claims, 0 MIR changes with no claim
+      equal MIR: `shop::geo::width` (src/geo.rs:3)
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 2 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 1 in the section of R92.4-1
+  the errors of the intent files (the compiler; each statement at an error is false):
+  > error[E0560]: struct `after::shop::geo::Span` has no field named `mid`
+  >  --> .semilla/intent/step.rs:5:57
+  >   |
+  > 5 |     after::shop::geo::Span { start: old.lo, hi: old.hi, mid: 0 }
+  >   |                                                         ^^^ `after::shop::geo::Span` does not have this field
+  >   |
+  >   = note: all struct fields are already assigned
+  what each statement proves:
+  #[relation] fn span at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
+  cause: the compiler gives an error at this statement: error[E0560]: struct `after::shop::geo::Span` has no field named `mid`
+  no proposal: 0 of 4 changed line(s) after the file
+  compiled code that changes with no edit:
+  item `shop::geo::Span.start`:
+  ◆ f2 rename (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `shop::geo::Span.lo` is now `shop::geo::Span.start` (a different crate can no longer use the old path) [rename · no code]
+      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+  transformations:
+  item `shop::geo::Span.lo`:
+  ◆ f1 rename (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): no other difference, and the pair has no compiled body): renamed `shop::geo::Span.lo` → `shop::geo::Span.start` [rename · code equal]
+      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; to refuse it: `semilla pair refuse shop::geo::Span.lo shop::geo::Span.start --reason '…'` (R104.3-4); pair chosen by Semilla: `shop::geo::Span.lo` → `shop::geo::Span.start` (by similarity); to confirm it: `#[change("shop::geo::Span.lo", reason = "")] fn lo_sentence() {}`
+      note: 1 site(s) by name (the syntax tree does not give the type of the receiver or the target of the path)
+  cover: each of the 4 changed line(s) is in a fact
+  control flow: 1 body
+    shop::geo::width (src/geo.rs:3): same structure: 1 changed check; no edit in the body; equivalent (proved by equal MIR)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
+=== positions
+none: the runner has no accepted step for this case

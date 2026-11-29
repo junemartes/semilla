@@ -1,0 +1,79 @@
+note: the same two removed functions, and a statement decides the pair: no tie, the pair is an entry, and only the other removed function is an entry of its own
+option: --intent
+option: .semilla/intent/step.rs
+must_match: ✓ a1 same: rename depot::first depot::only
+must_not_match: a tie: 
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn first(v: u64) -> u64 {
+    v * 3
+}
+
+pub fn second(v: u64) -> u64 {
+    v * 3
+}
+=== new src/lib.rs
+pub fn only(v: u64) -> u64 {
+    v * 3
+}
+=== new .semilla/intent/step.rs
+use semilla_intent::prelude::*;
+
+#[rename(before::depot::first, after::depot::only)]
+fn first_is_only() {}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 same: rename depot::first depot::only (holds: Semilla derives the rename from the syntax tree)
+      places: depot::first, depot::only
+      entries, in the list below: f1, f3
+  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  · i1 `#[rename(before::depot::first, after::depot::only)] fn first_is_only()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rename depot::first depot::only'` holds (fact a1 of the agent: holds: Semilla derives the rename from the syntax tree); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `depot::second` (src/lib.rs:5): a removed body: `#[removed(depot::second)] fn second_removed(v: u64) -> bool { let old = before::depot::second(v); true }`
+  changed lines: 6; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 7 in entries (4 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  #[rename(before::depot::first, after::depot::only)] fn first_is_only at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 2 changed line(s): src/lib.rs:1, src/lib.rs:-1
+  check: Semilla derives the rename from the syntax tree
+  judgment: equal code (the compiled code of 1 body(ies) is equal under the name map)
+  no proposal: 0 of 6 changed line(s) after the file
+  real edits:
+  item `depot::second`:
+  ◆ f2 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::second` (the public API changes: a different crate can no longer use the item) [removed · code different]
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::second`; Semilla found no partner; to confirm it: `#[removed(depot::second)] fn second_removed() {}`
+      affected bodies: depot::second
+      graph: −1 body, −1 overflow check (implicit), −1 return, −1 panic (implicit), −3 arrows (2 implicit)
+      control flow: − graph of `depot::second`: 4 points, 3 arrows (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  compiled code that changes with no edit:
+  item `depot::only`:
+  ◆ f3 rename (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::first` is now `depot::only` (a different crate can no longer use the old path) [rename · no code]
+      stated by a1: the form holds (`--same 'rename depot::first depot::only'`)
+  transformations:
+  item `depot::first`:
+  ◆ f1 rename (a1; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): renamed `depot::first` → `depot::only` [rename · code equal]
+      stated by a1: the form holds (`--same 'rename depot::first depot::only'`)
+  cover: each of the 6 changed line(s) is in a fact
+  control flow: 1 body
+    depot::second (src/lib.rs:5): graph removed: 4 points, 3 arrows
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)
+=== positions
+◆ f2 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::second` (the public API changes: a different crate can no longer use the item) [removed · code different]
+    lines: src/lib.rs:-2-5
+◆ f3 rename (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::first` is now `depot::only` (a different crate can no longer use the old path) [rename · no code]
+    no position
+◆ f1 rename (a1; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): renamed `depot::first` → `depot::only` [rename · code equal]
+    lines: src/lib.rs:1, src/lib.rs:-1

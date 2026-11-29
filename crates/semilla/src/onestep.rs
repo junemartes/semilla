@@ -568,14 +568,15 @@ impl App {
 
         // B1: phase 2 runs in the command, so the result is final: phase 2 can reject a step (an
         // indirect change with no known cause). With `--fast`, phase 2 runs now only when a
-        // property claim or an identity candidate needs it.
+        // property claim needs it. [R106.19-3] A candidate pair of the matcher needs no phase 2:
+        // the pairs of pass A come from the syntax, and pass B only labels them.
         let property = claims
             .iter()
             .find(|c| semilla_core::ops::op(&c.op).is_some_and(|i| i.kind == semilla_core::OpKind::Property))
             .map(|c| c.op.clone());
         // Design 83: each step builds the two trees and has their MIR (the compiled check: the
         // build, the MIR compare, a compare result on each fact).
-        let mut full = !request.fast || property.is_some();
+        let full = !request.fast || property.is_some();
         let index = session.changeset.steps.len();
         let claim_count = claims.len();
         let claim_anchors: Vec<String> = claims
@@ -608,19 +609,6 @@ impl App {
         // [R99.7-1] The end of the step command (the build check, the text, the stored step) is
         // on the time line (design 99).
         let _end_span = semilla_core::tasks::span("the end of the step command");
-        // A candidate pair of the matcher: phase 1 gives it from the syntax (R106.14-1), but
-        // a pair that the compiled check refuses becomes a removal and an addition (R90.8-3),
-        // so `--fast` runs phase 2 now (design 24.2, rule 4; design 106.14, limits).
-        if !full
-            && !no_bodies
-            && result
-                .as_ref()
-                .is_ok_and(|r| r.report.steps.first().is_some_and(|s| s.identity_candidates))
-        {
-            full = true;
-            self.no_bodies = false;
-            result = self.check(Some(index), false);
-        }
         // The key of each `--reason` text with two `=` or more (design 37.6).
         if !other_splits.is_empty()
             && let Ok(found) = &result
