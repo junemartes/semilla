@@ -2,13 +2,13 @@
 
 use semilla_intent::{IPath, Type, Version};
 
-use super::{Eval, Fail, candidate_text, fail, ty_text};
+use super::{Eval, Fail, Lookup, candidate_text, fail, ty_text};
 use crate::mir::{IrTy, SeqE, Ty, same_type};
 
 /// A type and the version that it comes from.
 type Found = (Ty, Option<Version>);
 
-impl Eval<'_, '_> {
+impl<L: Lookup> Eval<'_, '_, L> {
     pub(super) fn path_type(&mut self, path: &IPath) -> Result<Found, Fail> {
         let name = path.name();
         if path.version.is_none()
@@ -126,7 +126,7 @@ impl Eval<'_, '_> {
     fn unversioned_type(&mut self, path: &IPath, name: &str, text: &str) -> Result<Found, Fail> {
         let (a, b) = (self.named_type(Version::Before, text), self.named_type(Version::After, text));
         match (a, b) {
-            (Some(a), Some(b)) if same_type(&a, &b, 0, self.old.rename) => Ok((b, Some(Version::After))),
+            (Some(a), Some(b)) if same_type(&a, &b, 0, &|text: &str| self.old.workspace.rename(text)) => Ok((b, Some(Version::After))),
             (Some(_), Some(_)) => Err(fail(
                 &path.place,
                 format!("`{text}` is a different type in the two versions: write `before::{text}` or `after::{text}`"),

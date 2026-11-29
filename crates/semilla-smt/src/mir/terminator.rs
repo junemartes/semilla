@@ -3,11 +3,11 @@
 use std::sync::Arc;
 
 use super::{
-    Effect, Exit, Ir, IrCallee, IrOp, IrPlace, IrTermKind, IrTy, IrUnwind, Loc, Next, Outcome, PathOut, Run, State, Stop, T, Ty, V, and, bv_lit,
-    eq_t, flatten, lit_bool, not, note_helper_stop, or, sym_name, tx,
+    Effect, Exit, Ir, IrCallee, IrOp, IrPlace, IrTermKind, IrTy, IrUnwind, Loc, Lookup, Next, Outcome, PathOut, Run, State, Stop, T, Ty, V, and,
+    bv_lit, eq_t, flatten, lit_bool, not, note_helper_stop, or, sym_name, tx,
 };
 
-impl Run<'_, '_> {
+impl<L: Lookup> Run<'_, '_, L> {
     pub(super) fn terminator(&mut self, state: &mut State, kind: &IrTermKind, optional: bool) -> Result<Next, Stop> {
         match kind {
             IrTermKind::Goto(target) => {
@@ -86,13 +86,10 @@ impl Run<'_, '_> {
     /// catches a panic, or the write of the result in the caller.
     fn ret(&mut self, state: &mut State) -> Result<Next, Stop> {
         let frame = state.frames.pop().unwrap();
-        let value = Self::read(
-            state,
-            &Loc {
-                slot: frame.base,
-                path: Vec::new(),
-            },
-        )?;
+        let value = state.read(&Loc {
+            slot: frame.base,
+            path: Vec::new(),
+        })?;
         match frame.ret {
             None => {
                 let after = self.muts.iter().map(|slot| state.slots[*slot].clone()).collect();
@@ -188,7 +185,7 @@ impl Run<'_, '_> {
     /// check does not model an allocation (design 64, part A).
     fn drop_term(&mut self, state: &mut State, place: &IrPlace, target: usize, ty: &str, unwind: &IrUnwind) -> Result<Next, Stop> {
         let loc = Self::loc(state, place)?;
-        let value = Self::read(state, &loc)?;
+        let value = state.read(&loc)?;
         if !matches!(value, V::Seq(_)) {
             self.drop_call(state, value, ty, unwind)?;
         }
@@ -202,7 +199,7 @@ impl Run<'_, '_> {
         let drops = Self::unwind_values(state, unwind)?;
         let mut args = vec![value];
         args.extend(drops);
-        let name = format!("drop {}", (self.side.rename)(ty));
+        let name = format!("drop {}", self.side.workspace.rename(ty));
         state.calls.push((
             name.clone(),
             flatten(&args[0]).into_iter().map(|(_, term)| term.s).collect::<Vec<_>>().join(";"),

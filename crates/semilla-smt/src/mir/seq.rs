@@ -3,7 +3,8 @@
 //! place.
 
 use super::{
-    ALLOCATION_LIMIT, IrTy, IrUnwind, Loc, Next, Run, SeqE, Sq, State, Step2, Stop, T, Ty, V, app, bv_lit, discriminants, ite, not, seq_eq, tx,
+    ALLOCATION_LIMIT, IrTy, IrUnwind, Loc, Lookup, Next, Run, SeqE, Sq, State, Step2, Stop, T, Ty, V, app, bv_lit, discriminants, ite, not, seq_eq,
+    tx,
 };
 
 /// A call of a sequence operation: the name of its model, its arguments, and the type of its
@@ -48,7 +49,7 @@ impl SeqEffect {
     }
 }
 
-impl Run<'_, '_> {
+impl<L: Lookup> Run<'_, '_, L> {
     /// An operation of the sequence model, with its panics.
     pub(super) fn seq_call(&mut self, state: &mut State, op: &SeqOp, dest: &Loc, target: Option<usize>, unwind: &IrUnwind) -> Result<Next, Stop> {
         let Some(target) = target else {
@@ -126,7 +127,7 @@ impl SeqOp<'_> {
         let Some(V::Ptr(loc)) = self.args.get(at) else {
             return Err(self.no_value());
         };
-        match Run::read(state, loc)? {
+        match state.read(loc)? {
             V::Seq(sq) => Ok((loc.clone(), sq)),
             _ => Err(self.no_value()),
         }

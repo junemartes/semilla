@@ -3,9 +3,9 @@
 
 use super::super::super::claim::ClaimVerdict;
 use super::super::{BTreeMap, IrTy, PathOut, Ty, V, no_exact_cause, outcome_text, outcome_values, record_name, run_case, value_text};
-use super::{Once, Query};
+use super::{Lookup, Once, Query};
 
-impl Once<'_, '_> {
+impl<L: Lookup> Once<'_, '_, L> {
     /// The verdict for a model of the query: `False` with an exact input and the outcomes, or
     /// `Claimed` when the input is not exact.
     pub(super) fn false_result(&self, query: &Query<'_>, model: &BTreeMap<String, String>, queries: &mut usize) -> ClaimVerdict {

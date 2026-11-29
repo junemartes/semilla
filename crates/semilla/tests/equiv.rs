@@ -10,6 +10,9 @@ use std::sync::Arc;
 
 use semilla_smt::mir::{Ir, Side, Step, Verdict, check_bodies};
 
+mod forms;
+use forms::{Names, Records};
+
 fn write(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
@@ -80,11 +83,11 @@ fn verdict(old: &[semilla_normal::BodyRecord], new: &[semilla_normal::BodyRecord
         .cloned()
         .collect();
     let names: Vec<String> = changed.iter().cloned().collect();
-    let is_changed = |name: &str| changed.contains(name);
+    let is_changed = Names(&changed);
     let (sa, sb) = (std_forms(&a), std_forms(&b));
-    let wa = |name: &str| find(old, name).map(|record| form(&record));
-    let wb = |name: &str| find(new, name).map(|record| form(&record));
-    let same = |text: &str| text.to_string();
+    let body = |records: &[semilla_normal::BodyRecord], name: &str| find(records, name).map(|record| form(&record));
+    let wa = Records { records: old, find: &body };
+    let wb = Records { records: new, find: &body };
     let step = Step {
         changed: &is_changed,
         changed_names: &names,
@@ -93,13 +96,11 @@ fn verdict(old: &[semilla_normal::BodyRecord], new: &[semilla_normal::BodyRecord
         ir: form(&a),
         workspace: &wa,
         std: &sa,
-        rename: &same,
     };
     let new_side = Side {
         ir: form(&b),
         workspace: &wb,
         std: &sb,
-        rename: &same,
     };
     check_bodies(&solver, &old_side, &new_side, &step).verdict
 }

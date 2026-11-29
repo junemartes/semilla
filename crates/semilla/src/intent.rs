@@ -10,7 +10,9 @@ use semilla_core::{IntentResult, Step};
 use semilla_intent::{ClaimKind, Target, Version};
 use semilla_verify::intent::{Answer, Query};
 
+use super::forms::{ChangedSet, OwnForms, Rename, TreeForms};
 use super::{EquivSide, NormalOracle, record_form, std_forms};
+use semilla_smt::mir::Bodies as _;
 
 /// [R77.2-2] The budget of the check of one claim in one configuration in solver steps (with the
 /// runs of its dependence check, R77.1-1).
@@ -719,24 +721,20 @@ impl NormalOracle {
         }
         let called = |version: Version| -> Vec<String> { calls.iter().filter(|(ver, _)| *ver == version).map(|(_, name)| name.clone()).collect() };
         let (std_a, std_b) = (reached_std(old, &called(Version::Before)), reached_std(new, &called(Version::After)));
-        let workspace_a = |name: &str| old.find(name, "", "").and_then(record_form);
-        let workspace_b = |name: &str| new.find(name, "", "").and_then(record_form);
-        let rename_a = |text: &str| semilla_normal::paths::rename(text, renames);
-        let same = |text: &str| text.to_string();
+        let workspace_a = TreeForms::any_target(old, Rename::Paths(renames));
+        let workspace_b = TreeForms::any_target(new, Rename::Same);
         let tree_a = semilla_smt::mir::claim::Tree {
             workspace: &workspace_a,
             std: &std_a,
-            rename: &rename_a,
             names: &old_names,
         };
         let tree_b = semilla_smt::mir::claim::Tree {
             workspace: &workspace_b,
             std: &std_b,
-            rename: &same,
             names: &new_names,
         };
         let changed_names: Vec<String> = changed.iter().cloned().collect();
-        let is_changed = |name: &str| changed.contains(name);
+        let is_changed = ChangedSet(&changed);
         let step = semilla_smt::mir::Step {
             changed: &is_changed,
             changed_names: &changed_names,
@@ -862,14 +860,8 @@ impl NormalOracle {
             .iter()
             .position(|source| source.path == query.file.path)
             .and_then(|index| compiled.modules.get(index));
-        let find = |name: &str| {
-            compiled
-                .records
-                .iter()
-                .find(|record| record.name == name && record.q.is_some())
-                .and_then(record_form)
-        };
-        let Some(ir) = module.and_then(|module| find(&format!("{}::{module}::{}", semilla_normal::intent::CLAIMS_CRATE, claim.func.name))) else {
+        let own = OwnForms(&compiled.records);
+        let Some(ir) = module.and_then(|module| own.body(&format!("{}::{module}::{}", semilla_normal::intent::CLAIMS_CRATE, claim.func.name))) else {
             return One {
                 result: IntentResult::Claimed,
                 detail: format!("the intent crate has no form of `fn {}`", claim.func.name),
@@ -912,10 +904,9 @@ impl NormalOracle {
             }
         }
         let (std_a, std_b) = (reached_std(old, &calls[0]), reached_std(new, &calls[1]));
-        let workspace_a = |name: &str| old.find(name, "", "").and_then(record_form);
-        let workspace_b = |name: &str| new.find(name, "", "").and_then(record_form);
-        let own = |name: &str| find(name);
-        let is_changed = |name: &str| changed.contains(name);
+        let workspace_a = TreeForms::any_target(old, Rename::Same);
+        let workspace_b = TreeForms::any_target(new, Rename::Same);
+        let is_changed = ChangedSet(changed);
         let version_a = semilla_smt::mir::property::Version {
             workspace: &workspace_a,
             std: &std_a,
@@ -1025,17 +1016,11 @@ impl NormalOracle {
             step: (change, config),
             ..
         } = at;
-        let find = |name: &str| {
-            compiled
-                .records
-                .iter()
-                .find(|record| record.name == name && record.q.is_some())
-                .and_then(record_form)
-        };
-        let workspace_a = |name: &str| old.find(name, "", "").and_then(record_form);
-        let workspace_b = |name: &str| new.find(name, "", "").and_then(record_form);
+        let own = OwnForms(&compiled.records);
+        let workspace_a = TreeForms::any_target(old, Rename::Same);
+        let workspace_b = TreeForms::any_target(new, Rename::Same);
         let (std_a, std_b) = (reached_std(old, &[old_item.to_string()]), reached_std(new, &[new_item.to_string()]));
-        let is_changed = |name: &str| changed.contains(name);
+        let is_changed = ChangedSet(changed);
         let version_a = semilla_smt::mir::property::Version {
             workspace: &workspace_a,
             std: &std_a,
@@ -1047,15 +1032,8 @@ impl NormalOracle {
             changed: &is_changed,
         };
         let own_std = std_forms(&compiled.records.iter().collect::<Vec<_>>());
-        let checked = semilla_smt::mir::property::check_related(
-            solver,
-            (old_item, new_item),
-            &find,
-            &own_std,
-            &version_a,
-            &version_b,
-            Some(claim_budget()),
-        );
+        let checked =
+            semilla_smt::mir::property::check_related(solver, (old_item, new_item), &own, &own_std, &version_a, &version_b, Some(claim_budget()));
         let mut tests = Vec::new();
         let (result, detail) = match checked.verdict {
             ClaimVerdict::Proved { method } => (

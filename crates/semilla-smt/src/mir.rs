@@ -56,6 +56,7 @@ mod calls;
 pub mod claim;
 mod decide;
 mod inputs;
+mod lookup;
 mod loops;
 mod model;
 pub mod property;
@@ -67,8 +68,9 @@ use call::{CallSite, ClosureCall};
 use calls::call_value;
 use decide::Decide;
 use inputs::input;
+pub use lookup::{Bodies, Changes, Lookup};
 use loops::LoopStates;
-use model::{Model, Start};
+use model::{Changed, Model, Start};
 use seq::SeqOp;
 use text::value_text;
 
@@ -338,22 +340,19 @@ pub enum IrTermKind {
 // The inputs and the result of a check.
 
 /// One version of a body, with the forms that the inline step can use.
-pub struct Side<'a> {
+pub struct Side<'a, L: Lookup> {
     pub ir: Arc<Ir>,
-    /// The form of a body of the workspace by its name (the same tree and configuration).
-    pub workspace: &'a dyn Fn(&str) -> Option<Arc<Ir>>,
+    /// The forms of the bodies of the workspace by name (the same tree and configuration), and
+    /// the map of a callee text of this side to the text of the new side.
+    pub workspace: &'a L,
     /// The forms of the small callees of the standard library, by the callee text.
     pub std: &'a BTreeMap<String, Arc<Ir>>,
-    /// The map of a callee text of this side to the text of the new side (the rename map of the
-    /// step for the old side; the identity for the new side).
-    pub rename: &'a dyn Fn(&str) -> String,
 }
 
 /// The facts of the step that the check needs.
-pub struct Step<'a> {
-    /// True if the step changes the body of the workspace with this name (an added or a removed
-    /// body counts). Such a callee must be inlined.
-    pub changed: &'a dyn Fn(&str) -> bool,
+pub struct Step<'a, L: Lookup> {
+    /// The test if the step changes a body of the workspace. A changed callee must be inlined.
+    pub changed: &'a L::Changes,
     /// The text of each changed body (to find a changed impl of a trait method).
     pub changed_names: &'a [String],
 }
@@ -993,9 +992,11 @@ struct State {
     trace: Vec<TraceCall>,
 }
 
-struct Run<'a, 'b> {
-    side: &'a Side<'b>,
-    step: &'a Step<'b>,
+struct Run<'a, 'b, L: Lookup> {
+    side: &'a Side<'b, L>,
+    step: &'a Step<'b, L>,
+    /// The bodies that the run counts as changed.
+    changed: Changed,
     inline_all: bool,
     decls: &'a mut Decls,
     steps: usize,
@@ -1028,9 +1029,10 @@ enum LoopMode {
 const CUT: &str = "@cut";
 const BOUND: &str = "@bound";
 
-impl Run<'_, '_> {
-    fn read(state: &State, loc: &Loc) -> Result<V, Stop> {
-        let mut value = state.slots.get(loc.slot).cloned().ok_or_else(|| Stop("a place with no slot".into()))?;
+impl State {
+    /// The value at a place.
+    fn read(&self, loc: &Loc) -> Result<V, Stop> {
+        let mut value = self.slots.get(loc.slot).cloned().ok_or_else(|| Stop("a place with no slot".into()))?;
         let mut variant: Option<usize> = None;
         for step in &loc.path {
             match (step.clone(), value) {
@@ -1058,7 +1060,9 @@ impl Run<'_, '_> {
         }
         Ok(value)
     }
+}
 
+impl<L: Lookup> Run<'_, '_, L> {
     fn write(&mut self, state: &mut State, loc: &Loc, new: V) -> Result<(), Stop> {
         let new = self.share(new);
         let ty = state.types.get(loc.slot).cloned().flatten();
@@ -1074,26 +1078,23 @@ impl Run<'_, '_> {
         };
         for projection in &place.p {
             match projection {
-                IrProj::D => match Self::read(state, &loc)? {
+                IrProj::D => match state.read(&loc)? {
                     V::Ptr(target) => loc = target,
                     _ => return Err(Stop("a deref of a value that is not a reference (a `Box`, a raw pointer)".into())),
                 },
                 IrProj::F(i) => loc.path.push(Step2::Field(*i)),
                 IrProj::V(v) => loc.path.push(Step2::Variant(*v)),
                 IrProj::I(local) => {
-                    let index = Self::read(
-                        state,
-                        &Loc {
-                            slot: frame.base + local,
-                            path: Vec::new(),
-                        },
-                    )?;
+                    let index = state.read(&Loc {
+                        slot: frame.base + local,
+                        path: Vec::new(),
+                    })?;
                     let V::Bv(index, 64) = index else { return Err(Stop("an index".into())) };
                     loc.path.push(Step2::Elem(index));
                 }
                 IrProj::K(offset, from_end) => {
                     let index = if *from_end {
-                        let V::Seq(sq) = Self::read(state, &loc)? else {
+                        let V::Seq(sq) = state.read(&loc)? else {
                             return Err(Stop("an index".into()));
                         };
                         app("bvsub", &[&sq.n, &bv_lit(u128::from(*offset), 64)])
@@ -1150,13 +1151,13 @@ impl Run<'_, '_> {
         match operand {
             IrOp::C(place) => {
                 let loc = Self::loc(state, place)?;
-                Self::read(state, &loc)
+                state.read(&loc)
             }
             IrOp::M(place) => {
                 let loc = Self::loc(state, place)?;
                 // A move keeps the value in the place: MIR never reads a moved place again, and a
                 // drop of it is not on the path (drop elaboration).
-                Self::read(state, &loc)
+                state.read(&loc)
             }
             IrOp::K(constant) => {
                 let ir = state.frames.last().map(|frame| frame.ir.clone()).ok_or_else(|| Stop("no frame".into()))?;
@@ -1233,8 +1234,8 @@ impl Run<'_, '_> {
                 Some(IrTy::Opaque { n, .. }) => V::Opq(tx(self.opaque_const(&format!("zst {n}")), true)),
                 _ => V::Unit,
             }),
-            IrConst::Fn(text) => Ok(V::Opq(tx(self.opaque_const(&format!("fn {}", (self.side.rename)(text))), true))),
-            IrConst::O(text, _, exact) => Ok(V::Opq(tx(self.opaque_const(&(self.side.rename)(text)), *exact))),
+            IrConst::Fn(text) => Ok(V::Opq(tx(self.opaque_const(&format!("fn {}", self.side.workspace.rename(text))), true))),
+            IrConst::O(text, _, exact) => Ok(V::Opq(tx(self.opaque_const(&self.side.workspace.rename(text)), *exact))),
             IrConst::A(ty, variant, fields) => {
                 let mut values = Vec::new();
                 for (value, field_ty) in fields {
@@ -1337,8 +1338,11 @@ impl Run<'_, '_> {
     /// that the value depends on. The two versions have one value only if the path and each
     /// digest are equal; else two values, and a difference that depends on them is not exact.
     fn generic_value(&mut self, ty: &Ty, path: &str, digest: &[(String, String)]) -> Result<V, Stop> {
-        let path = (self.side.rename)(path);
-        let digest: Vec<(String, String)> = digest.iter().map(|(item, hash)| ((self.side.rename)(item), hash.clone())).collect();
+        let path = self.side.workspace.rename(path);
+        let digest: Vec<(String, String)> = digest
+            .iter()
+            .map(|(item, hash)| (self.side.workspace.rename(item), hash.clone()))
+            .collect();
         let all: Vec<String> = digest.iter().map(|(item, hash)| format!("{item}={hash}")).collect();
         let name = format!(
             "g_{}_{}",
@@ -1551,7 +1555,7 @@ impl Run<'_, '_> {
             IrStmtKind::SetDisc(place, variant) => {
                 let ty = Self::place_ty(state, place).ok_or_else(|| Stop("a place with no type".into()))?;
                 let loc = Self::loc(state, place)?;
-                let current = Self::read(state, &loc)?;
+                let current = state.read(&loc)?;
                 let Some(IrTy::Adt { d, dt, v, .. }) = ty.get() else {
                     return Err(Stop("a discriminant of a value that is not an enum".into()));
                 };
@@ -1619,7 +1623,7 @@ impl Run<'_, '_> {
             IrRvalue::Ref(_, place) => Self::reference(state, place),
             IrRvalue::Disc(place) => {
                 let loc = Self::loc(state, place)?;
-                match Self::read(state, &loc)? {
+                match state.read(&loc)? {
                     V::Enum { d, w, .. } => Ok(V::Bv(d, w)),
                     _ => Err(Stop("the discriminant of a value that is not a modeled enum".into())),
                 }
@@ -1633,7 +1637,7 @@ impl Run<'_, '_> {
     fn length(&mut self, state: &mut State, op: &str, a: &IrOp) -> Result<V, Stop> {
         let a = self.operand(state, a)?;
         let target = match (op, a) {
-            ("meta", V::Ptr(loc)) => Self::read(state, &loc)?,
+            ("meta", V::Ptr(loc)) => state.read(&loc)?,
             ("len", value) => value,
             _ => V::Undef,
         };
@@ -1726,7 +1730,7 @@ impl Run<'_, '_> {
         // constant, the message of `panics_with`) is the same opaque value.
         if CLAIM_RUN.with(std::cell::Cell::get)
             && matches!(place.p.as_slice(), [IrProj::D])
-            && let Ok(V::Opq(term)) = Self::loc(state, &IrPlace { l: place.l, p: Vec::new() }).and_then(|loc| Self::read(state, &loc))
+            && let Ok(V::Opq(term)) = Self::loc(state, &IrPlace { l: place.l, p: Vec::new() }).and_then(|loc| state.read(&loc))
         {
             return Ok(V::Opq(term));
         }
@@ -1767,7 +1771,10 @@ impl Run<'_, '_> {
         // The type with the rename map of the step: one type of the two versions is one function.
         let name = format!(
             "agg_{}",
-            sym_name(&format!("{}#{variant}", without_closure_places(&(self.side.rename)(&without_place(&n)))))
+            sym_name(&format!(
+                "{}#{variant}",
+                without_closure_places(&self.side.workspace.rename(&without_place(&n)))
+            ))
         );
         call_value(self.decls, ty, &name, &flat, &sorts, 0)
     }
@@ -1813,7 +1820,7 @@ impl Run<'_, '_> {
                     probe.frames.truncate(depth);
                     for place in places {
                         let loc = Self::loc(&probe, place)?;
-                        values.push(Self::read(&probe, &loc)?);
+                        values.push(probe.read(&loc)?);
                     }
                 }
                 IrUnwind::Abort => {
@@ -1910,7 +1917,7 @@ impl Run<'_, '_> {
     fn prelude_call(&mut self, state: &mut State, name: &str, args: &[IrOp], values: &[V], dest: &Loc, target: usize) -> Result<Next, Stop> {
         let short = name.rsplit("::").next().unwrap_or(name);
         let ty_of = |state: &State, at: usize| match args.get(at) {
-            Some(IrOp::C(place) | IrOp::M(place)) => Run::place_ty(state, place),
+            Some(IrOp::C(place) | IrOp::M(place)) => Self::place_ty(state, place),
             _ => None,
         };
         let first = values.first().cloned().unwrap_or(V::Undef);
@@ -1926,7 +1933,7 @@ impl Run<'_, '_> {
                 let [V::Ptr(a), V::Ptr(b)] = values else {
                     return Err(Stop("the prelude function `same` takes two references".into()));
                 };
-                let (a, b) = (Self::read(state, a)?, Self::read(state, b)?);
+                let (a, b) = (state.read(a)?, state.read(b)?);
                 // [R82.2-1] Two values of `effects(|| e)`: the same effects in the same order.
                 if let (Some(x), Some(y)) = (effect_set(state, &a), effect_set(state, &b)) {
                     let places = self.places_differ(state, &x.places, &y.places)?;
@@ -1998,7 +2005,7 @@ impl Run<'_, '_> {
             return Err(Stop("the argument of a prelude function is not a closure that the check knows".into()));
         };
         let name = n.clone();
-        let Some(form) = (self.side.workspace)(&name) else {
+        let Some(form) = self.side.workspace.body(&name) else {
             return Err(Stop(format!("a closure of the claim with no form: `{name}`")));
         };
         // The body takes its captures by reference (`Fn`) or by value (`FnOnce`).
@@ -2068,7 +2075,7 @@ impl Run<'_, '_> {
         // place that the closure can write, after the call.
         let mut places = Vec::new();
         for (loc, ty) in &catch.places {
-            places.push((Self::read(state, loc)?, ty.clone()));
+            places.push((state.read(loc)?, ty.clone()));
         }
         let set = EffectSet {
             world: effects.clone(),
@@ -2248,7 +2255,7 @@ impl Run<'_, '_> {
                 IrOp::K(_) | IrOp::R(_) => None,
             };
             let target = match value {
-                V::Ptr(loc) => Self::read(state, loc).ok(),
+                V::Ptr(loc) => state.read(loc).ok(),
                 _ => None,
             };
             list.push((value.clone(), ty, target));
@@ -2275,7 +2282,7 @@ impl Run<'_, '_> {
             return;
         }
         let dest = state.trace[traced].dest.clone();
-        if let Ok(value) = Self::read(state, &dest) {
+        if let Ok(value) = state.read(&dest) {
             Self::trace_complete(state, traced, value);
         }
     }
@@ -2285,7 +2292,7 @@ impl Run<'_, '_> {
         let mut after = Vec::new();
         for (position, (value, ty, _)) in state.trace[at].args.iter().enumerate() {
             if let (V::Ptr(loc), Some(IrTy::Ref(true, _))) = (value, ty.as_ref().and_then(|ty| ty.get()))
-                && let Ok(found) = Self::read(state, loc)
+                && let Ok(found) = state.read(loc)
             {
                 after.push((position, found));
             }
@@ -2315,7 +2322,7 @@ impl Run<'_, '_> {
         let form = if seen.inst {
             self.side.std.get(&seen.key).cloned()
         } else {
-            (self.side.workspace)(&seen.name)
+            self.side.workspace.body(&seen.name)
         };
         let Some(form) = form else { return Ok(None) };
         let ty = form.l.get(1).and_then(|id| form.t.get(*id as usize)).cloned();
@@ -2361,7 +2368,7 @@ impl Run<'_, '_> {
         let form = if callee.g {
             self.side.std.get(&callee.p).cloned()
         } else {
-            callee.w.as_ref().and_then(|name| (self.side.workspace)(name))
+            callee.w.as_ref().and_then(|name| self.side.workspace.body(name))
         };
         let name = callee.w.clone().unwrap_or_else(|| callee.p.clone());
         form.is_some_and(|form| small_std(&form)) && !skipped_helper(&name)
@@ -2386,7 +2393,7 @@ impl Run<'_, '_> {
         let form = if callee.g {
             self.side.std.get(&callee.p).cloned()
         } else {
-            callee.w.as_ref().and_then(|name| (self.side.workspace)(name))
+            callee.w.as_ref().and_then(|name| self.side.workspace.body(name))
         };
         let Some(form) = form else {
             return Err(Stop(format!("a call of a closure with no form: `{name}`")));
@@ -2465,7 +2472,7 @@ impl Run<'_, '_> {
                 if depth > 4 {
                     return Err(Stop("a chain of references in an argument of a call".into()));
                 }
-                let target = Self::read(state, loc)?;
+                let target = state.read(loc)?;
                 out.push(target.clone());
                 Self::behind(state, &target, out, depth + 1)
             }
@@ -2488,7 +2495,7 @@ impl Run<'_, '_> {
             Self::behind(state, value, &mut deep, 0)?;
         }
         let ty = dest_ty.ok_or_else(|| Stop("a call result with no type".into()))?;
-        let shown = (self.side.rename)(name);
+        let shown = self.side.workspace.rename(name);
         let parts = free_parts(self.decls, self.old, name, &shown, &deep, ty)?;
         state.effects.push(parts.effect);
         let flat: Vec<T> = deep.iter().flat_map(flatten).map(|(_, term)| term).collect();
@@ -3379,11 +3386,11 @@ fn pairs_differ(solver: &Solver, decls: &Decls, a: &[PathOut], b: &[PathOut], qu
 }
 
 /// The inputs of the inductive check of two loops (design 61.11, part B).
-struct LoopCheck<'a> {
+struct LoopCheck<'a, L: Lookup> {
     solver: &'a Solver,
-    old: &'a Side<'a>,
-    new: &'a Side<'a>,
-    step: &'a Step<'a>,
+    old: &'a Side<'a, L>,
+    new: &'a Side<'a, L>,
+    step: &'a Step<'a, L>,
     inline_all: bool,
     start: &'a Decls,
     inputs: &'a [V],
@@ -3416,7 +3423,7 @@ enum MapTry {
     Proved(String),
 }
 
-impl LoopCheck<'_> {
+impl<L: Lookup> LoopCheck<'_, L> {
     /// The inductive check. `None`: the bodies do not have one loop each at the top level, and
     /// the cause of the plain run stays.
     fn check(&self, queries: &mut usize) -> Option<(Verdict, BTreeSet<String>)> {
@@ -3440,7 +3447,7 @@ impl LoopCheck<'_> {
         ) else {
             return None;
         };
-        let maps = local_maps(&first_a, &first_b, self.slots.len(), self.old.rename);
+        let maps = local_maps(&first_a, &first_b, self.slots.len(), &|text: &str| self.old.workspace.rename(text));
         let entry = LoopEntry {
             heads,
             cuts: (first_a, first_b),
@@ -3474,7 +3481,7 @@ impl LoopCheck<'_> {
     /// The run of the two sides from the entry, with a loop mode for each side.
     fn run_both(&self, decls: &mut Decls, mode_a: LoopMode, mode_b: LoopMode) -> (Paths, Paths) {
         let (side, step, inline_all) = (self.old, self.step, self.inline_all);
-        let a = Model { side, step, inline_all }.run_side(
+        let a = Model::new(side, step, inline_all).run_side(
             decls,
             &Start {
                 inputs: self.inputs,
@@ -3486,7 +3493,7 @@ impl LoopCheck<'_> {
             mode_a,
         );
         let side = self.new;
-        let b = Model { side, step, inline_all }.run_side(
+        let b = Model::new(side, step, inline_all).run_side(
             decls,
             &Start {
                 inputs: self.inputs,
@@ -3530,8 +3537,8 @@ impl LoopCheck<'_> {
         let (Ok(sa), Ok(sb)) = (states.state(old, first_a, ha, true), states.state(new, first_b, hb, false)) else {
             return MapTry::Unproved("the state of the loop has a reference".into());
         };
-        let x = Model { side: old, step, inline_all }.run_state(&mut step_decls, sa, muts, true, LoopMode::Cut(ha));
-        let y = Model { side: new, step, inline_all }.run_state(&mut step_decls, sb, muts, false, LoopMode::Cut(hb));
+        let x = Model::new(old, step, inline_all).run_state(&mut step_decls, sa, muts, true, LoopMode::Cut(ha));
+        let y = Model::new(new, step, inline_all).run_state(&mut step_decls, sb, muts, false, LoopMode::Cut(hb));
         inlined.extend(x.inlined.iter().cloned());
         inlined.extend(y.inlined.iter().cloned());
         if let Some((_, cause)) = x.stops.first().or(y.stops.first()) {
@@ -3786,7 +3793,7 @@ struct Paths {
 }
 
 /// The start state of a side: the shared input slots, then the locals of the body.
-fn start_state(side: &Side, inputs: &[V], slots: &[V], types: &[Option<Ty>]) -> State {
+fn start_state<L: Lookup>(side: &Side<L>, inputs: &[V], slots: &[V], types: &[Option<Ty>]) -> State {
     let ir = side.ir.clone();
     let mut state = State {
         slots: slots.to_vec(),
@@ -4315,7 +4322,7 @@ fn past_deadline() -> bool {
 
 /// Checks two versions of a body. The first try inlines only the callees that the step changes;
 /// a second try inlines each callee with a form, when the first try proves nothing.
-pub fn check_bodies(solver: &Solver, old: &Side, new: &Side, step: &Step) -> Checked {
+pub fn check_bodies<L: Lookup>(solver: &Solver, old: &Side<L>, new: &Side<L>, step: &Step<L>) -> Checked {
     check_bodies_until(solver, old, new, step, None)
 }
 
@@ -4324,13 +4331,19 @@ pub fn check_bodies(solver: &Solver, old: &Side, new: &Side, step: &Step) -> Che
 /// gives "not decided" with the cause `DEADLINE_CAUSE` (or the cause of the safety time limit),
 /// and no part of it is a result. No budget: the same check as `check_bodies`. A nested check
 /// keeps the budget of its outer check.
-pub fn check_bodies_until(solver: &Solver, old: &Side, new: &Side, step: &Step, budget: Option<crate::budget::Budget>) -> Checked {
+pub fn check_bodies_until<L: Lookup>(
+    solver: &Solver,
+    old: &Side<L>,
+    new: &Side<L>,
+    step: &Step<L>,
+    budget: Option<crate::budget::Budget>,
+) -> Checked {
     let (mut checked, steps) = crate::budget::with(budget, || check_bodies_in(solver, old, new, step));
     checked.steps = steps;
     checked
 }
 
-fn check_bodies_in(solver: &Solver, old: &Side, new: &Side, step: &Step) -> Checked {
+fn check_bodies_in<L: Lookup>(solver: &Solver, old: &Side<L>, new: &Side<L>, step: &Step<L>) -> Checked {
     // A nested check (a closure link) has its own sets of the helpers (R66.10-4).
     let outer = (
         SKIPPED_HELPERS.with(std::cell::RefCell::take),
@@ -4375,7 +4388,7 @@ fn note_helper_stop(state: &State) {
     }
 }
 
-fn check_bodies_helpers(solver: &Solver, old: &Side, new: &Side, step: &Step) -> Checked {
+fn check_bodies_helpers<L: Lookup>(solver: &Solver, old: &Side<L>, new: &Side<L>, step: &Step<L>) -> Checked {
     let outer = (NO_CONGRUENCE.with(|cell| cell.replace(true)), MET_OPAQUE.with(|cell| cell.replace(false)));
     let mut checked = check_bodies_tries(solver, old, new, step);
     // [R80.2-1] The congruence tries: a body that stays "not decided" after a try met a value
@@ -4411,7 +4424,7 @@ fn check_bodies_helpers(solver: &Solver, old: &Side, new: &Side, step: &Step) ->
     checked
 }
 
-fn check_bodies_tries(solver: &Solver, old: &Side, new: &Side, step: &Step) -> Checked {
+fn check_bodies_tries<L: Lookup>(solver: &Solver, old: &Side<L>, new: &Side<L>, step: &Step<L>) -> Checked {
     let started = Instant::now();
     let mut queries = 0;
     let stopped = |verdict: &Verdict| matches!(verdict, Verdict::NotDecided { cause } if crate::budget::is_stop(cause));
@@ -4497,16 +4510,16 @@ fn method(inlined: &BTreeSet<String>) -> String {
 
 /// The cause why the two bodies have other signatures: other parameters or another return
 /// type. `None` for one signature.
-fn signature_change(old: &Side, new: &Side) -> Option<&'static str> {
+fn signature_change<L: Lookup>(old: &Side<L>, new: &Side<L>) -> Option<&'static str> {
     if old.ir.a != new.ir.a || old.ir.l.len().min(old.ir.a + 1) != old.ir.a + 1 || new.ir.l.len() < new.ir.a + 1 {
         return Some("the parameters change");
     }
-    let ty_of = |side: &Side, local: usize| Ty {
+    let ty_of = |side: &Side<L>, local: usize| Ty {
         ir: side.ir.clone(),
         id: side.ir.l[local],
     };
     (0..=old.ir.a)
-        .find(|local| !same_type(&ty_of(old, *local), &ty_of(new, *local), 0, old.rename))
+        .find(|local| !same_type(&ty_of(old, *local), &ty_of(new, *local), 0, &|text: &str| old.workspace.rename(text)))
         .map(|local| {
             if local == 0 {
                 "the return type changes"
@@ -4516,7 +4529,14 @@ fn signature_change(old: &Side, new: &Side) -> Option<&'static str> {
         })
 }
 
-fn check_once(solver: &Solver, old: &Side, new: &Side, step: &Step, inline_all: bool, queries: &mut usize) -> (Verdict, BTreeSet<String>) {
+fn check_once<L: Lookup>(
+    solver: &Solver,
+    old: &Side<L>,
+    new: &Side<L>,
+    step: &Step<L>,
+    inline_all: bool,
+    queries: &mut usize,
+) -> (Verdict, BTreeSet<String>) {
     let not_decided = |cause: String| (Verdict::NotDecided { cause }, BTreeSet::new());
     for side in [old, new] {
         if let Some(cause) = &side.ir.u {
@@ -4530,7 +4550,7 @@ fn check_once(solver: &Solver, old: &Side, new: &Side, step: &Step, inline_all: 
     if let Some(cause) = signature_change(old, new) {
         return not_decided(cause.into());
     }
-    let ty_of = |side: &Side, local: usize| Ty {
+    let ty_of = |side: &Side<L>, local: usize| Ty {
         ir: side.ir.clone(),
         id: side.ir.l[local],
     };
@@ -4559,11 +4579,11 @@ fn check_once(solver: &Solver, old: &Side, new: &Side, step: &Step, inline_all: 
         muts: &muts,
         old,
     };
-    let a = Model { side: old, step, inline_all }.run_side(&mut decls, &entry(true), LoopMode::Plain);
+    let a = Model::new(old, step, inline_all).run_side(&mut decls, &entry(true), LoopMode::Plain);
     if let Some((_, cause)) = a.stops.first().filter(|(_, cause)| crate::budget::is_stop(cause)) {
         return not_decided(cause.clone());
     }
-    let b = Model { side: new, step, inline_all }.run_side(&mut decls, &entry(false), LoopMode::Plain);
+    let b = Model::new(new, step, inline_all).run_side(&mut decls, &entry(false), LoopMode::Plain);
     if let Some((_, cause)) = b.stops.first().filter(|(_, cause)| crate::budget::is_stop(cause)) {
         return not_decided(cause.clone());
     }
@@ -4757,7 +4777,15 @@ thread_local! {
 /// bodies equivalent, with the captures and the parameters as inputs (the normal check, with
 /// its limits). A pair by name or by place never makes a proof: it only gives the order of the
 /// pairs. Only the identities that an outcome uses count.
-fn closure_links(solver: &Solver, old: &Side, new: &Side, step: &Step, decls: &mut Decls, outs: &[&[PathOut]], queries: &mut usize) {
+fn closure_links<L: Lookup>(
+    solver: &Solver,
+    old: &Side<L>,
+    new: &Side<L>,
+    step: &Step<L>,
+    decls: &mut Decls,
+    outs: &[&[PathOut]],
+    queries: &mut usize,
+) {
     if decls.clos.is_empty() || LINK_DEPTH.with(std::cell::Cell::get) >= MAX_LINK_DEPTH || past_deadline() {
         return;
     }
@@ -4786,16 +4814,16 @@ fn closure_links(solver: &Solver, old: &Side, new: &Side, step: &Step, decls: &m
             .collect::<Vec<_>>()
     };
     let (olds, news) = (seen(true), seen(false));
-    let form = |side: &Side, seen: &CloSeen| -> Option<Arc<Ir>> {
+    let form = |side: &Side<L>, seen: &CloSeen| -> Option<Arc<Ir>> {
         if seen.inst {
             side.std.get(&seen.key).cloned()
         } else {
-            (side.workspace)(&seen.name).or_else(|| side.std.get(&seen.key).cloned())
+            side.workspace.body(&seen.name).or_else(|| side.std.get(&seen.key).cloned())
         }
     };
     // The pairs with one name first (only an order: each pair needs its proof).
     let mut pairs: Vec<(&CloSeen, &CloSeen)> = olds.iter().flat_map(|a| news.iter().map(move |b| (a, b))).collect();
-    pairs.sort_by_key(|(a, b)| (old.rename)(&a.name) != b.name);
+    pairs.sort_by_key(|(a, b)| old.workspace.rename(&a.name) != b.name);
     let mut linked: BTreeSet<String> = BTreeSet::new();
     for (a, b) in pairs.into_iter().take(MAX_LINKS) {
         // One link for each body is enough: two links of one body give one value to the three
@@ -4812,13 +4840,11 @@ fn closure_links(solver: &Solver, old: &Side, new: &Side, step: &Step, decls: &m
             ir: fa,
             workspace: old.workspace,
             std: old.std,
-            rename: old.rename,
         };
         let side_b = Side {
             ir: fb,
             workspace: new.workspace,
             std: new.std,
-            rename: new.rename,
         };
         let checked = check_bodies(solver, &side_a, &side_b, step);
         LINK_DEPTH.with(|depth| depth.set(depth.get() - 1));
@@ -4830,7 +4856,7 @@ fn closure_links(solver: &Solver, old: &Side, new: &Side, step: &Step, decls: &m
             decls.assume.push(format!("(= {} {})", a.sym, b.sym));
             linked.insert(a.sym.clone());
             linked.insert(b.sym.clone());
-            let text = if (old.rename)(&a.name) == b.name {
+            let text = if old.workspace.rename(&a.name) == b.name {
                 format!("`{}`", b.name)
             } else {
                 format!("`{}` ≡ `{}`", a.name, b.name)
@@ -5160,7 +5186,7 @@ fn definition_of(text: &str) -> String {
 const BEFORE_PREFIX: &str = "before::";
 const AFTER_PREFIX: &str = "after::";
 
-impl Run<'_, '_> {
+impl<L: Lookup> Run<'_, '_, L> {
     /// [R80.1-2] The condition that an old value and a new value correspond: equal values when
     /// the two types are one type; the relation of the two types when they differ and a
     /// `#[relation]` gives one; part by part for two values of one type constructor (a
@@ -5177,6 +5203,7 @@ impl Run<'_, '_> {
             return Model {
                 side: self.side,
                 step: self.step,
+                changed: self.changed,
                 inline_all: self.inline_all,
             }
             .relation_run(self.decls, &state.slots, &state.types, &relation, (x.clone(), y.clone()), self.old);
@@ -5195,7 +5222,7 @@ impl Run<'_, '_> {
         };
         match (tx.get().cloned(), ty.get().cloned(), x, y) {
             (Some(IrTy::Ref(_, a)), Some(IrTy::Ref(_, b)), V::Ptr(la), V::Ptr(lb)) => {
-                let (va, vb) = (Self::read(state, la)?, Self::read(state, lb)?);
+                let (va, vb) = (state.read(la)?, state.read(lb)?);
                 self.relate(state, &va, &tx.at(a), &vb, &ty.at(b), depth + 1)
             }
             (Some(IrTy::Tuple(a)), Some(IrTy::Tuple(b)), V::Tup(va), V::Tup(vb))
@@ -5208,7 +5235,7 @@ impl Run<'_, '_> {
                 Ok(and(&parts))
             }
             (Some(IrTy::Adt { n: na, e: ea, v: fa, .. }), Some(IrTy::Adt { n: nb, e: eb, v: fb, .. }), _, _)
-                if definition_of(&na) == definition_of(&(self.side.rename)(&nb))
+                if definition_of(&na) == definition_of(&self.side.workspace.rename(&nb))
                     && ea == eb
                     && fa.len() == fb.len()
                     && fa.iter().zip(&fb).all(|(p, q)| p.len() == q.len()) =>
@@ -5252,6 +5279,30 @@ impl Run<'_, '_> {
 mod tests {
     use super::*;
 
+    /// A workspace with no body and a step that changes no body.
+    struct Empty;
+
+    impl Bodies for Empty {
+        fn body(&self, _: &str) -> Option<Arc<Ir>> {
+            None
+        }
+    }
+
+    impl Changes for Empty {
+        fn changed(&self, _: &str) -> bool {
+            false
+        }
+    }
+
+    impl Lookup for Empty {
+        type Changes = Empty;
+        type Own = Empty;
+
+        fn rename(&self, text: &str) -> String {
+            text.to_string()
+        }
+    }
+
     fn int_ir(u: Option<&str>) -> Arc<Ir> {
         Arc::new(Ir {
             a: 1,
@@ -5269,11 +5320,8 @@ mod tests {
     #[test]
     fn a_failed_extraction_step_gives_no_form() {
         let std = BTreeMap::new();
-        let none = |_: &str| None;
-        let same = |text: &str| text.to_string();
-        let changed = |_: &str| false;
         let step = Step {
-            changed: &changed,
+            changed: &Empty,
             changed_names: &[],
         };
         let solver = Solver::find_for(&[], None).expect("the solver of the workspace");
@@ -5286,9 +5334,8 @@ mod tests {
         ] {
             let side = |ir: Arc<Ir>| Side {
                 ir,
-                workspace: &none,
+                workspace: &Empty,
                 std: &std,
-                rename: &same,
             };
             let checked = check_bodies(&solver, &side(int_ir(Some(cause))), &side(int_ir(None)), &step);
             assert_eq!(checked.verdict, Verdict::NotDecided { cause: want.into() });
@@ -5355,19 +5402,15 @@ mod tests {
             ..Ir::default()
         };
         let std = BTreeMap::new();
-        let none = |_: &str| None;
-        let same = |text: &str| text.to_string();
-        let changed = |_: &str| false;
         let step = Step {
-            changed: &changed,
+            changed: &Empty,
             changed_names: &[],
         };
         let solver = Solver::find_for(&[], None).expect("the solver of the workspace");
         let side = |ir: Ir| Side {
             ir: Arc::new(ir),
-            workspace: &none,
+            workspace: &Empty,
             std: &std,
-            rename: &same,
         };
         check_bodies(&solver, &side(old), &side(new), &step).verdict
     }
@@ -5624,19 +5667,15 @@ mod tests {
 
     fn verdict(old: Ir, new: Ir) -> Verdict {
         let std = BTreeMap::new();
-        let none = |_: &str| None;
-        let same = |text: &str| text.to_string();
-        let changed = |_: &str| false;
         let step = Step {
-            changed: &changed,
+            changed: &Empty,
             changed_names: &[],
         };
         let solver = Solver::find_for(&[], None).expect("the solver of the workspace");
         let side = |ir: Ir| Side {
             ir: Arc::new(ir),
-            workspace: &none,
+            workspace: &Empty,
             std: &std,
-            rename: &same,
         };
         check_bodies(&solver, &side(old), &side(new), &step).verdict
     }
@@ -5731,19 +5770,15 @@ mod tests {
     /// One try of the check with the congruence of R80.2-1 (the first try).
     fn congruence(old: Ir, new: Ir) -> Verdict {
         let std = BTreeMap::new();
-        let none = |_: &str| None;
-        let same = |text: &str| text.to_string();
-        let changed = |_: &str| false;
         let step = Step {
-            changed: &changed,
+            changed: &Empty,
             changed_names: &[],
         };
         let solver = Solver::find_for(&[], None).expect("the solver of the workspace");
         let side = |ir: Ir| Side {
             ir: Arc::new(ir),
-            workspace: &none,
+            workspace: &Empty,
             std: &std,
-            rename: &same,
         };
         check_once(&solver, &side(old), &side(new), &step, false, &mut 0).0
     }

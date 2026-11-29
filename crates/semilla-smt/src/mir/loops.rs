@@ -1,6 +1,6 @@
 //! The states of the two loops at the loop head for the step of the induction.
 
-use super::{BTreeMap, CutState, Decls, Frame, Side, State, Stop, V, input};
+use super::{BTreeMap, CutState, Decls, Frame, Lookup, Side, State, Stop, V, input};
 
 /// The parts that the two states at the loop heads share: the count of the input slots, the
 /// map of the loop states, the declarations, and the value of each mapped pair of slots.
@@ -14,7 +14,7 @@ pub(super) struct LoopStates<'l> {
 impl LoopStates<'_> {
     /// The state at the loop head for the step of the induction: each mapped pair of slots gets
     /// one new value, each other slot its own new value; a reference keeps its place.
-    pub(super) fn state(&mut self, side: &Side, cut: &CutState, head: usize, old: bool) -> Result<State, Stop> {
+    pub(super) fn state<L: Lookup>(&mut self, side: &Side<L>, cut: &CutState, head: usize, old: bool) -> Result<State, Stop> {
         let mut slots = cut.slots.clone();
         let mut types = cut.types.clone();
         let mut extra_slots = Vec::new();
