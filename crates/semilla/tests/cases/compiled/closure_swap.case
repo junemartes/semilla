@@ -42,7 +42,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `shop::both::{closure#0} |x| x.wrapping_mul(2)`: MIR changes: the same MIR text; a changed callee: `shop::both::{closure#0}`, `shop::both::{closure#1}`
       equivalence: `shop::both::{closure#1} |x| x.wrapping_add(1)`: MIR changes: the same MIR text; a changed callee: `shop::both::{closure#0}`, `shop::both::{closure#1}`
   cover: each of the 2 changed line(s) is in a fact
-  compiled differences: 1: 1 direct, 0 indirect, 0 with no cause in the source
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 3 bodies
     shop::both (src/lib.rs:1): same structure: 4 changed call targets; MIR changes
     shop::both::{closure#0} |x| x.wrapping_mul(2) (src/lib.rs:2): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `shop::both::{closure#0}`, `shop::both::{closure#1}`)

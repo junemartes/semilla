@@ -43,7 +43,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 delete, syntax only (Semilla; R92.3-1, no MIR element and no partner; a use of its trait reaches it): `depot::<Sq as Sides>::SIDES` is removed: the impl now uses the default body of `depot::Sides::SIDES`: `/// The new doc. /// One more line. #[cfg(all())] const SIDES: u32 = 4;` → `pub trait Sides { const SIDES: u32 = 0; fn n(&self) -> u32; }` [semantics · code equal]
       proposed by Semilla, not confirmed by the agent: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element); to confirm it: `s.removed("depot::<Sq as Sides>::SIDES", "");`
   cover: each of the 4 changed line(s) is in a fact
-  compiled differences: 0: 0 direct, 0 indirect, 0 with no cause in the source
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: cfg attribute: depot::<Sq as Sides>::SIDES
 

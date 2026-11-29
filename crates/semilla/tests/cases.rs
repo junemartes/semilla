@@ -1319,33 +1319,39 @@ fn partition_problems(work: &mut Work, folder: &Path, output: &str, state: &str)
     Ok(problems)
 }
 
-/// Property 21 (R106.22-1, design 106.22): each compiled difference has one class. The line
-/// `compiled differences: N: D direct, I indirect, C with no cause in the source[, U with no
-/// class]` has the sum N = D + I + C + U, and U is zero, or a `must_match` line of the case
-/// names each difference with no class (an alarm that the case keeps on purpose).
+/// Property 21 (R106.22-1) and property 22 (R106.23-1): each compiled difference has one
+/// class, and each mismatch of the map check is named. The line `map check: N compiled
+/// difference(s): D direct, I indirect, C with no cause in the source; M mismatch(es)` has
+/// D + I + C <= N <= D + I + C + M (a difference with no class is a mismatch), M lines
+/// `! map check mismatch`, and M is zero, or a `must_match` line of the case names each
+/// mismatch (an alarm that the case keeps on purpose).
 fn class_problems(output: &str, named: &[String]) -> Result<Vec<String>, String> {
-    let Some(rest) = output.lines().find_map(|line| line.trim_start().strip_prefix("compiled differences: ")) else {
+    let Some(rest) = output.lines().find_map(|line| line.trim_start().strip_prefix("map check: ")) else {
         return Ok(Vec::new());
     };
-    let counts: Vec<usize> = rest.split([':', ',', ' ']).filter_map(|word| word.parse::<usize>().ok()).collect();
-    let (total, classes) = counts.split_first().map_or((0, &[][..]), |(total, classes)| (*total, classes));
+    let counts: Vec<usize> = rest.split([',', ' ', ';']).filter_map(|word| word.parse::<usize>().ok()).collect();
+    let lines: Vec<&str> = output
+        .lines()
+        .map(str::trim_start)
+        .filter(|line| line.starts_with("! map check mismatch ("))
+        .collect();
     let mut problems = Vec::new();
-    if classes.iter().sum::<usize>() != total || !(3..=4).contains(&classes.len()) {
-        problems.push(format!("the counts of the line `compiled differences: {rest}` do not sum"));
+    match counts[..] {
+        [total, direct, indirect, build, mismatches]
+            if (direct + indirect + build..=direct + indirect + build + mismatches).contains(&total) && mismatches == lines.len() => {}
+        _ => problems.push(format!(
+            "the counts of the line `map check: {rest}` do not sum, or do not count each mismatch line"
+        )),
     }
     let patterns = named
         .iter()
         .map(|pattern| Pattern::new(pattern))
         .collect::<Result<Vec<Pattern>, String>>()?;
-    let alone: Vec<&str> = output
-        .lines()
-        .map(str::trim_start)
-        .filter(|line| line.starts_with("no class: `") && !patterns.iter().any(|pattern| pattern.finds(line)))
-        .collect();
     problems.extend(
-        alone
+        lines
             .iter()
-            .map(|line| format!("a compiled difference has no class, and no `must_match` line of the case names it: {line}")),
+            .filter(|line| !patterns.iter().any(|pattern| pattern.finds(line)))
+            .map(|line| format!("a mismatch of the map check, and no `must_match` line of the case names it: {line}")),
     );
     Ok(problems)
 }
@@ -1467,15 +1473,25 @@ fn pass_b_problems(work: &mut Work, first: &Path, options: &[String]) -> Result<
         return Ok(vec!["the step with no pass B stops with an error".to_string()]);
     }
     let mut views = Vec::new();
+    let mut stated = false;
     for folder in [first, alone.as_path()] {
         NO_WORKER.with(|flag| flag.set(true));
-        let full_text = work.semilla(folder, &["expand".to_string(), "--step".to_string(), "0".to_string()]);
+        let full_text = work.semilla(folder, &["expand".to_string(), "--step".to_string(), "0".to_string()])?;
         let remaining = work.semilla(folder, &["remaining".to_string(), "--step".to_string(), "0".to_string()]);
         NO_WORKER.with(|flag| flag.set(false));
-        views.push(pass_a_view(&full_text?.stdout, &remaining?.stdout));
+        stated |= full_text.stdout.contains(FALSE_STATEMENT_CAUSE);
+        views.push(pass_a_view(&full_text.stdout, &remaining?.stdout));
+    }
+    // [R106.23-2] A statement that the compiled check finds false gives its places back to
+    // Semilla: the map of the full run differs, and the output names this cause.
+    if stated {
+        return Ok(Vec::new());
     }
     Ok(pass_b_differences(&views[0], &views[1]))
 }
+
+/// [R106.23-2] The words of the map check for a false statement whose places go back to Semilla.
+const FALSE_STATEMENT_CAUSE: &str = "is false; Semilla describes its places (R106.23-2)";
 
 /// [R106.11-1] The file of the cases that fail property 20 now (a list that only gets shorter:
 /// each step of design 106.11 removes cases from it).
@@ -2866,7 +2882,8 @@ fn check(case: &Case) -> Result<Outcome, String> {
                 work.fail("partition", problem);
             }
         }
-        // Property 21 (R106.22-1): each compiled difference has one class.
+        // Property 21 (R106.22-1): each compiled difference has one class. Property 22
+        // (R106.23-1): each mismatch of the map check is named.
         for problem in class_problems(&output, &case.must_match)? {
             work.fail("classes", problem);
         }
@@ -3666,17 +3683,28 @@ fn a_case_file_gives_the_two_trees_and_the_checks() {
 
 #[test]
 fn the_helpers_of_the_properties_read_the_output() {
-    assert_eq!(
-        class_problems("  compiled differences: 3: 1 direct, 1 indirect, 1 with no cause in the source", &[]),
-        Ok(Vec::new())
-    );
-    let unknown = "  compiled differences: 2: 1 direct, 0 indirect, 0 with no cause in the source, 1 with no class\n    no class: `a::f` (x)";
+    let line = "  map check: 3 compiled difference(s): 1 direct, 1 indirect, 1 with no cause in the source; 0 mismatch(es)";
+    assert_eq!(class_problems(line, &[]), Ok(Vec::new()));
+    let unknown = "  map check: 2 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 1 mismatch(es)\n  ! map check mismatch (part 2, a line matched with a wrong kind): `a::f`";
     assert_eq!(class_problems(unknown, &[]).unwrap().len(), 1);
-    assert_eq!(class_problems(unknown, &["no class: `a::f`".to_string()]), Ok(Vec::new()));
+    assert_eq!(class_problems(unknown, &["mismatch .*`a::f`".to_string()]), Ok(Vec::new()));
+    // Negative: the counts do not sum, and a count with no mismatch line.
     assert_eq!(
-        class_problems("  compiled differences: 3: 1 direct, 0 indirect, 0 with no cause in the source", &[])
-            .unwrap()
-            .len(),
+        class_problems(
+            "  map check: 3 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)",
+            &[]
+        )
+        .unwrap()
+        .len(),
+        1
+    );
+    assert_eq!(
+        class_problems(
+            "  map check: 1 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 1 mismatch(es)",
+            &[]
+        )
+        .unwrap()
+        .len(),
         1
     );
     assert_eq!(

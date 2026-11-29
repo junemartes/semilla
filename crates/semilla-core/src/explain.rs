@@ -522,13 +522,25 @@ pub fn after_intent(explained: &Explained) -> usize {
 #[must_use]
 pub fn remaining_line(step: &StepReport, explained: &Explained) -> String {
     format!(
-        "remaining diff: {} hunk(s), {} of {} changed line(s) with no proposal; {} proposed by Semilla ({})",
+        "remaining diff: {} hunk(s), {} of {} changed line(s) with no proposal; {} proposed by Semilla ({}){}",
         step.remaining.len(),
         explained.count(Group::Remaining),
         explained.lines.len(),
         explained.count(Group::Proposed),
-        plural(proposal_count(explained), "statement")
+        plural(proposal_count(explained), "statement"),
+        incomplete_tail(step.mismatch_count())
     )
+}
+
+/// [R106.23-1] The end of the last line of a step with a mismatch of the map check: the map is
+/// not complete. The step is not rejected.
+#[must_use]
+pub fn incomplete_tail(mismatches: usize) -> String {
+    if mismatches == 0 {
+        String::new()
+    } else {
+        format!("; the map is not complete: {mismatches} mismatch(es) of the map check")
+    }
 }
 
 /// [R102.7-1] One hunk of the remaining diff: a normal unified diff hunk with context, its
@@ -598,7 +610,8 @@ impl RemainingHunk {
 /// lines (the cut names the command of the full diff).
 #[must_use]
 pub fn remaining_lines(step: &StepReport, limit: Option<usize>, command: &str) -> Vec<String> {
-    let mut out = Vec::new();
+    // [R106.23-1] Each mismatch of the map check shows first in the review, with its cause.
+    let mut out = step.compiled.as_ref().map_or_default(crate::causes::CompiledCauses::mismatch_lines);
     if step.remaining.is_empty() {
         return out;
     }

@@ -29,7 +29,7 @@ struct Causes<'a> {
 }
 
 /// True when `name` is `body` or a nested body of it (`f::{closure#0}` is a part of `f`).
-fn within(name: &str, body: &str) -> bool {
+pub(crate) fn within(name: &str, body: &str) -> bool {
     name == body || name.strip_prefix(body).is_some_and(|rest| rest.starts_with("::{"))
 }
 
@@ -254,7 +254,10 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
         .filter(|body| !matches!(body.status, crate::BodyStatus::Equal { .. }))
         .map(|body| causes.difference(body))
         .collect();
-    let compiled = CompiledCauses { differences };
+    let compiled = CompiledCauses {
+        differences,
+        ..CompiledCauses::default()
+    };
     let parts: Vec<String> = outcome
         .report
         .method_calls

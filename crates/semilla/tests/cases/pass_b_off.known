@@ -7,11 +7,8 @@ compiled/expand_attr_one_owner  # owner, entries, remaining
 map101/arm_with_more_edit  # owner, entries, remaining
 map101/if_err_to_call  # owner, entries, remaining
 map103/derived_tie  # remaining
-map103/not_an_aggregate  # count, owner, entries
 map105/feature_item  # owner
-map106/reference_old_value  # count, owner, entries
 map106p4/pair_no_syntax_fit  # owner, entries, remaining
-map106p4/relation_false_matcher_pairs  # count, owner, entries
 map106p4/statement_cfg_waits  # owner
 map107/feature_forms  # owner
 map94/extract_tie  # remaining

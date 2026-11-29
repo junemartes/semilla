@@ -1,7 +1,7 @@
 note: R106.22-1, negative: only the manifest changes (no overflow checks in `dev`): the compiled code of `add` changes with no edit and no entry of the source as a cause, so its class is "no cause in the source", not direct and not indirect
-must_match: compiled differences: 1: 0 direct, 0 indirect, 1 with no cause in the source
+must_match: map check: 1 compiled difference\(s\): 0 direct, 0 indirect, 1 with no cause in the source; 0 mismatch\(es\)
 must_match: no cause in the source: `shop::add` \(src/lib.rs:1\): the build configuration changes
-must_not_match: no class
+must_not_match: map check mismatch
 === old Cargo.toml
 [package]
 name = "shop"
@@ -41,7 +41,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − panic `overflow` (src/lib.rs:-2)
       control flow: + arrow entry (src/lib.rs:1) → return (src/lib.rs:3)
   cover: each of the 3 changed line(s) is in a fact
-  compiled differences: 1: 0 direct, 0 indirect, 1 with no cause in the source
+  map check: 1 compiled difference(s): 0 direct, 0 indirect, 1 with no cause in the source; 0 mismatch(es)
     no cause in the source: `shop::add` (src/lib.rs:1): the build configuration changes
   control flow: 1 body
     shop::add (src/lib.rs:1): graph changes: −1 check, −1 panic, +1 arrow, −3 arrows; no edit in the body; MIR changes

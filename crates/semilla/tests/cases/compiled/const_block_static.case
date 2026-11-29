@@ -51,7 +51,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `shop::T::{constant#0} if ON { M as usize + 1 } else { 1 }`: MIR changes
       ! public API: the compare does not cover the code of a different crate
   cover: each of the 2 changed line(s) is in a fact
-  compiled differences: 1: 1 direct, 0 indirect, 0 with no cause in the source
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 2 bodies
     shop::T (src/lib.rs:5): same graph (the edit keeps the control flow); equivalent (proved by equal MIR); with its nested bodies: MIR changes in `shop::T::{constant#0}`
     shop::T::{constant#0} if ON { M as usize + 1 } else { 1 } (src/lib.rs:6): same graph (the edit keeps the control flow); MIR changes

@@ -81,7 +81,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − arrow entry (src/lib.rs:-12) → call `Vec::<u32>::len` (src/lib.rs:-13)
       expansion: `size!(c)` at `shop::total/tail/lhs` (src/lib.rs:13): expansion changed: changed field: `c.items.len()` → `c.count` at `expansion` [semantics]
   cover: each of the 2 changed line(s) is in a fact
-  compiled differences: 1: 0 direct, 1 indirect, 0 with no cause in the source
+  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
     indirect: `shop::total` (src/lib.rs:12): possible cause f1 (the code of a changed macro definition; the expansion of a macro call; an affected body of the entry)
   control flow: 1 body
     shop::total (src/lib.rs:12): graph changes: −1 call, +1 arrow, −2 arrows; no edit in the body; MIR changes; the expansion of `size!(c)` changes (semilla expand src/lib.rs:13 --step 0)

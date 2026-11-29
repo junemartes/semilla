@@ -56,7 +56,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: the same line as f1
       ! spotlight: a build input: the same text as f1; it needs a reason: --reason 'Cargo.toml:package.homepage=…'
   cover: each of the 3 changed line(s) is in a fact
-  compiled differences: 2: 0 direct, 0 indirect, 2 with no cause in the source
+  map check: 2 compiled difference(s): 0 direct, 0 indirect, 2 with no cause in the source; 0 mismatch(es)
     no cause in the source: `shop::about` (src/lib.rs:9): a manifest, a lock file, or a tool chain file changes (f1, f2)
     no cause in the source: `shop::home` (src/lib.rs:13): a manifest, a lock file, or a tool chain file changes (f1, f2)
   control flow: 2 bodies

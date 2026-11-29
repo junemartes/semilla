@@ -38,6 +38,7 @@ pub mod itempairs;
 mod joint;
 pub mod links;
 pub mod made;
+mod mapcheck;
 pub mod methods;
 pub mod mirmap;
 mod num;
@@ -1119,7 +1120,9 @@ pub fn verify_step_with(input: &StepInput, bodies: &dyn BodyOracle, exprs: &dyn 
     // members of its types from the matcher (R106.2-2) is false, the step runs again with no such
     // statement in the matcher, so the matcher pairs these members as it does with no statement.
     if again {
+        let functions: Vec<String> = outcome.false_type_pairs().map(|pair| pair.function.clone()).collect();
         outcome = verify_step_records(input, bodies, exprs, derive_edits, &guessed, false).0;
+        outcome.name_false_statements(&functions);
     }
     outcome.report.names_gap = names_gap;
     outcome
@@ -1272,6 +1275,8 @@ fn verify_step_records<'a>(
         methods::apply(input, bodies, &mut plain);
         // [R106.22-1] The cause of each compiled difference, after the map and the statements.
         semilla_core::timing::phase(causes::PHASE, || causes::apply(input, &mut plain));
+        // [R106.23-1] The map check, after the classes of the compiled differences.
+        semilla_core::timing::phase(mapcheck::PHASE, || mapcheck::apply(input, &mut plain));
         semilla_core::timing::phase(remaining::PHASE, || remaining::apply(input, &mut plain));
         return (plain, false);
     }
@@ -1318,20 +1323,46 @@ fn verify_step_records<'a>(
     methods::apply(input, bodies, &mut outcome);
     // [R106.22-1] The cause of each compiled difference, after the map and the statements.
     semilla_core::timing::phase(causes::PHASE, || causes::apply(input, &mut outcome));
+    // [R106.23-1] The map check, after the classes of the compiled differences.
+    semilla_core::timing::phase(mapcheck::PHASE, || mapcheck::apply(input, &mut outcome));
     semilla_core::timing::phase(remaining::PHASE, || remaining::apply(input, &mut outcome));
     // [R106.2-3] The caller runs the step again when a false pair of types took candidates.
     // [R106.19-1] In phase 1 (no MIR) no stated pair of types has its compiled conversion: the
     // statement waits for the compiled check (pass B), so it keeps the members of its types
     // from the matcher (R106.2-2), and the pairs of pass A are the pairs of the full run.
     let phase_one = matches!(bodies.facts(input.step), Ok(None));
-    let again = owned
-        && !phase_one
-        && outcome
-            .transforms
+    let again = owned && !phase_one && outcome.false_type_pairs().next().is_some();
+    (outcome, again)
+}
+
+impl StepOutcome {
+    /// [R106.2-3] The stated pairs of types that are false, with no place of two statements.
+    fn false_type_pairs(&self) -> impl Iterator<Item = &typepair::Checked> {
+        self.transforms
             .types
             .iter()
-            .any(|pair| !pair.derived && pair.error.is_some() && !pair.two_owners);
-    (outcome, again)
+            .filter(|pair| !pair.derived && pair.error.is_some() && !pair.two_owners)
+    }
+
+    /// [R106.23-2] The map check names each statement of these functions that is false: its
+    /// places go back to Semilla, and the matcher of the full run pairs them.
+    fn name_false_statements(&mut self, functions: &[String]) {
+        let ids: Vec<String> = self
+            .report
+            .method_calls
+            .iter()
+            .filter(|statement| statement.result == "false" && !statement.id.is_empty())
+            .filter(|statement| {
+                functions
+                    .iter()
+                    .any(|function| statement.group == *function || statement.method.ends_with(&format!("fn {function}")))
+            })
+            .map(|statement| statement.id.clone())
+            .collect();
+        if let Some(compiled) = self.report.compiled.as_mut() {
+            compiled.false_statements = ids;
+        }
+    }
 }
 
 /// The key of an earlier version for a macro call with a path (`depot::crate :: table!#0`), in

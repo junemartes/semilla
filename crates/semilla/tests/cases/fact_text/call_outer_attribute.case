@@ -40,7 +40,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.reason_for("depot::table!#0", "");`
       ! spotlight: a changed `cfg` attribute (`cfg`); it needs a reason: --reason 'depot::table!#0=…'
   cover: each of the 2 changed line(s) is in a fact
-  compiled differences: 0: 0 direct, 0 indirect, 0 with no cause in the source
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   expansions: 1 removed
     `table!( A = 1, )` at `depot::table!#0` (src/lib.rs:-6): expansion removed: `macro_rules! table` (src/lib.rs:1): made `depot::A`; the call is only in the tree before the step, and no fact has its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

@@ -70,10 +70,66 @@ impl CompiledDifference {
 /// The most lines of one class in a short output.
 const CLASS_LINES: usize = 3;
 
-/// The compiled differences of a step with their causes (R106.22-1).
+/// [R106.23-1] The class of a mismatch of the map check: the condition of the theory "each
+/// changed line has a syntax match, so the compiled code has no mismatch" that fails.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum MismatchClass {
+    /// A build script or a procedural macro reads an input outside the tree, or a dependency
+    /// version resolves in two ways.
+    BuildInput,
+    /// An entry "syntax only" whose compiled code changes.
+    WrongKind,
+    /// A pair of items whose compiled code fits a different partner.
+    WrongPartner,
+    /// A compiled difference with no place in the map, or two answers for one place.
+    #[default]
+    Defect,
+}
+
+impl MismatchClass {
+    /// The words of the class in the line of a mismatch.
+    #[must_use]
+    pub fn words(self) -> &'static str {
+        match self {
+            MismatchClass::BuildInput => "a build input outside the diff",
+            MismatchClass::WrongKind => "a line matched with a wrong kind",
+            MismatchClass::WrongPartner => "a line matched with a wrong partner",
+            MismatchClass::Defect => "a defect of Semilla",
+        }
+    }
+}
+
+/// [R106.23-1] One mismatch of the map check: the part of the check (1: outside the map, 2:
+/// inside an entry, 3: the pairing, 4: one answer for one place), the class, and the text.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mismatch {
+    pub part: u8,
+    pub class: MismatchClass,
+    pub text: String,
+}
+
+impl Mismatch {
+    /// The line of the mismatch: `! map check mismatch (part 2, a line matched with a wrong
+    /// kind): …`.
+    #[must_use]
+    pub fn line(&self) -> String {
+        format!("! map check mismatch (part {}, {}): {}", self.part, self.class.words(), self.text)
+    }
+}
+
+/// The compiled differences of a step with their causes (R106.22-1), and the result of the map
+/// check (R106.23-1).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CompiledCauses {
     pub differences: Vec<CompiledDifference>,
+    /// [R106.23-1] The mismatches of the map check. A mismatch rejects nothing and changes no
+    /// entry: it is an alarm, and its normal count is zero.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mismatches: Vec<Mismatch>,
+    /// [R106.23-2] The statements that the compiled check finds false: their places go back to
+    /// Semilla, so the map of the full run can differ from the map of pass A.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub false_statements: Vec<String>,
 }
 
 impl CompiledCauses {
@@ -93,29 +149,46 @@ impl CompiledCauses {
             .count()
     }
 
-    /// [R106.22-1] The lines of the step output: the counts, then each difference that is not
-    /// direct (a direct difference is a part of the judgment of its entry). With a limit, each
-    /// class shows its first lines and a count.
+    /// [R106.22-1] [R106.23-1] The lines of the step output: the line of the map check, the
+    /// statements whose places go back to Semilla, then each difference that is not direct (a
+    /// direct difference is a part of the judgment of its entry). A difference with no class is
+    /// a mismatch: [`CompiledCauses::mismatch_lines`] shows it first in the review. With a limit,
+    /// each class shows its first lines and a count.
     #[must_use]
     pub fn lines(&self, limit: bool, full: &str) -> Vec<String> {
-        let unknown = self.count(CauseClass::Unknown);
-        let tail = if unknown == 0 {
-            String::new()
-        } else {
-            format!(", {unknown} with no class")
-        };
         let mut out = vec![format!(
-            "compiled differences: {}: {} direct, {} indirect, {} with no cause in the source{tail}",
+            "map check: {} compiled difference(s): {} direct, {} indirect, {} with no cause in the source; {} mismatch(es)",
             self.differences.len(),
             self.count(CauseClass::Direct),
             self.count(CauseClass::Indirect),
-            self.count(CauseClass::Build)
+            self.count(CauseClass::Build),
+            self.mismatches.len()
         )];
         out.extend(
-            [CauseClass::Unknown, CauseClass::Indirect, CauseClass::Build]
+            self.false_statements
+                .iter()
+                .map(|id| format!("  the statement {id} is false; Semilla describes its places (R106.23-2)")),
+        );
+        out.extend(
+            [CauseClass::Indirect, CauseClass::Build]
                 .into_iter()
                 .flat_map(|class| self.class_lines(class, limit, full)),
         );
+        out
+    }
+
+    /// [R106.23-1] The lines of the mismatches, the first lines of the review of the rest: each
+    /// mismatch with its class and its cause, with no limit.
+    #[must_use]
+    pub fn mismatch_lines(&self) -> Vec<String> {
+        if self.mismatches.is_empty() {
+            return Vec::new();
+        }
+        let mut out = vec![format!(
+            "the map check finds {} mismatch(es) (an alarm: the compiled diff does not match the map; the map is not complete, and the step is not rejected):",
+            self.mismatches.len()
+        )];
+        out.extend(self.mismatches.iter().map(Mismatch::line));
         out
     }
 
@@ -164,12 +237,13 @@ mod tests {
                     "a manifest, a lock file, or a tool chain file changes",
                 ),
             ],
+            ..CompiledCauses::default()
         };
         let lines = compiled.lines(true, "semilla expand --step 0");
         assert_eq!(
             lines,
             [
-                "compiled differences: 3: 1 direct, 1 indirect, 1 with no cause in the source",
+                "map check: 3 compiled difference(s): 1 direct, 1 indirect, 1 with no cause in the source; 0 mismatch(es)",
                 "  indirect: `shop::cost` (src/lib.rs:1): possible cause f1 (the code of a changed macro definition)",
                 "  no cause in the source: `shop::add` (src/lib.rs:1): a manifest, a lock file, or a tool chain file changes (f3)",
             ]
@@ -177,12 +251,26 @@ mod tests {
         assert_eq!(compiled.naming(&["f1"]), 1);
         // A direct difference is not an indirect difference that names its entry.
         assert_eq!(compiled.naming(&["f2"]), 0);
-        // Negative: a difference with no class shows in the count line and in its own line.
+        assert_eq!(compiled.mismatch_lines(), Vec::<String>::new());
+        // Negative: a difference with no class is a mismatch: the count line has it, and the
+        // review shows its line first.
         let unknown = CompiledCauses {
             differences: vec![difference("shop::g", CauseClass::Unknown, &[], "")],
+            mismatches: vec![Mismatch {
+                part: 2,
+                class: MismatchClass::WrongKind,
+                text: "the entry f1 is \"syntax only\"".into(),
+            }],
+            false_statements: vec!["a1".into()],
         };
         let lines = unknown.lines(true, "semilla expand --step 0");
-        assert!(lines[0].ends_with(", 1 with no class"), "{lines:?}");
-        assert!(lines[1].starts_with("  no class: `shop::g`"), "{lines:?}");
+        assert!(lines[0].ends_with("0 with no cause in the source; 1 mismatch(es)"), "{lines:?}");
+        assert_eq!(lines[1], "  the statement a1 is false; Semilla describes its places (R106.23-2)");
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        let review = unknown.mismatch_lines();
+        assert_eq!(
+            review[1],
+            "! map check mismatch (part 2, a line matched with a wrong kind): the entry f1 is \"syntax only\""
+        );
     }
 }

@@ -283,6 +283,14 @@ pub struct StepReport {
     pub compiled: Option<crate::causes::CompiledCauses>,
 }
 
+impl StepReport {
+    /// [R106.23-1] The count of the mismatches of the map check of the step.
+    #[must_use]
+    pub fn mismatch_count(&self) -> usize {
+        self.compiled.as_ref().map_or(0, |compiled| compiled.mismatches.len())
+    }
+}
+
 /// [R105.6-1] One statement of an intent file (the method form or the attribute form) and what
 /// its check gives (design 105).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -3257,8 +3265,9 @@ impl Report {
             // the lines that Semilla proposes.
             return (lines > 0 || proposed > 0 || stated).then(|| {
                 format!(
-                    "remaining diff: {hunks} hunk(s), {lines} of {total} changed line(s) with no proposal; {proposed} proposed by Semilla ({statements} statement{})",
-                    if statements == 1 { "" } else { "s" }
+                    "remaining diff: {hunks} hunk(s), {lines} of {total} changed line(s) with no proposal; {proposed} proposed by Semilla ({statements} statement{}){}",
+                    if statements == 1 { "" } else { "s" },
+                    crate::explain::incomplete_tail(self.steps.iter().map(StepReport::mismatch_count).sum())
                 )
             });
         }
