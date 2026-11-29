@@ -132,7 +132,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + graph of `shop::extra::Bits`: 2 points, 1 arrow (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   item `shop::extra::offset`:
-  ◆ f1 type change (a3; R103.4-1, the pair of types `fn extra__reshaped_3` holds: `(u32, usize)` → `shop::extra::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 1 use(s) that do more (statement 1); the compiled code of this entry and of f2, f4, f6 is one type change of a statement of the agent (R106.15-2)): changed signature `shop::extra::offset/sig/param[b]`: `b : & (u32 , usize)` → `b : & Bits` [declaration · code different]
+  ◆ f1 type change (a3; R103.4-1, the pair of types `fn extra__reshaped_3` holds: `(u32, usize)` → `shop::extra::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 1 use(s) that do more (statement 1); the compiled code of this entry and of f2, f4, f6 is one type change of a statement of the agent (R106.15-2)): parameter of `shop::extra::offset` `b: &(u32, usize)` → `b: &Bits` (the public API can change: a different crate can use the item) [declaration · code different]
       stated by a3: the form holds (`--same 'relation `fn extra__reshaped_3` (the pair of types, .semilla/intent/step.rs)'`)
       field 1 (`shop::extra::Bits.0`): maps `(u32, usize).0`
       field 2 (`shop::extra::Bits.1`): maps `(u32, usize).1`
@@ -143,6 +143,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       through: `shop::extra::offset` (1 body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
+      ! public API: the compare does not cover the code of a different crate
   item `shop::extra::run`:
   ◆ f3 replace (a1, i1; R90.2-2, 4 changed MIR elements): changed expression `offset(&b)` → `offset(&b) + 1` at `shop::extra::run/tail` [semantics · code different]
       stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit))
@@ -187,7 +188,7 @@ remaining diff: 0 hunk(s), 0 of 12 changed line(s) with no proposal; 0 proposed 
 === positions
 ◆ f6 type change (a3; R103.4-1, the pair of types `fn extra__reshaped_3` holds: `(u32, usize)` → `shop::extra::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 1 use(s) that do more (statement 1); 3 nodes; the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): added `shop::extra::Bits` (the public API changes: a different crate can now use the item) [added · code different]
     lines: src/lib.rs:11
-◆ f1 type change (a3; R103.4-1, the pair of types `fn extra__reshaped_3` holds: `(u32, usize)` → `shop::extra::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 1 use(s) that do more (statement 1); the compiled code of this entry and of f2, f4, f6 is one type change of a statement of the agent (R106.15-2)): changed signature `shop::extra::offset/sig/param[b]`: `b : & (u32 , usize)` → `b : & Bits` [declaration · code different]
+◆ f1 type change (a3; R103.4-1, the pair of types `fn extra__reshaped_3` holds: `(u32, usize)` → `shop::extra::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 1 use(s) that do more (statement 1); the compiled code of this entry and of f2, f4, f6 is one type change of a statement of the agent (R106.15-2)): parameter of `shop::extra::offset` `b: &(u32, usize)` → `b: &Bits` (the public API can change: a different crate can use the item) [declaration · code different]
     lines: src/lib.rs:17, src/lib.rs:-15
 ◆ f3 replace (a1, i1; R90.2-2, 4 changed MIR elements): changed expression `offset(&b)` → `offset(&b) + 1` at `shop::extra::run/tail` [semantics · code different]
     lines: src/lib.rs:27, src/lib.rs:-25

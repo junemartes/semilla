@@ -52,32 +52,21 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
   ✓ a1 same: relation `fn wide` (the pair of types, .semilla/intent/step.rs) (holds: `shop::Wide` → `shop::Wide`, 4 field line(s); 0 node(s) follow in 0 body(ies) (R103.3-1))
       places: shop::Wide, shop::Wide.b, shop::Wide.c, shop::Wide.d, shop::Wide.sum
-      entries, in the list below: f1, f2, f3, f4
+      entries, in the list below: f1
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
   · i1 `#[relation()] fn wide(old: before::shop::Wide)` (.semilla/intent/step.rs:3): hint: the pair of types holds (fact a1 of the agent: holds: `shop::Wide` → `shop::Wide`, 4 field line(s); 0 node(s) follow in 0 body(ies) (R103.3-1)); the form check reads the field table and the code that follows; it proves nothing alone
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::total` (src/lib.rs:7): a type of the signature changes (the type `Wide` changes: `shop::Wide`: − `b: u32`, − `c: u64`, + `sum: u64`, + `d: u8`): `#[same(shop::total)] fn total(w_before: &before::shop::Wide, w_after: &after::shop::Wide) -> bool { !(same(w_befor… (117 characters more; `semilla expand --step 0` shows the full line) …] fn total_change() -> bool { … }` or `#[different(shop::total)] fn total_different() -> bool { … }`
-  changed lines: 4; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (2 statements); no proposal: 0 (0 hunks); changed nodes: 7 in 6 entries, 6 real edits, 0 not mapped; control-flow changes: 6 in entries (6 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (2 statements); no proposal: 0 (0 hunks); changed nodes: 7 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 6 in entries (6 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[relation] fn wide at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 2 changed line(s): src/lib.rs:1, src/lib.rs:-1
   check: `shop::Wide` → `shop::Wide`, 4 field line(s); 0 node(s) follow in 0 body(ies) (R103.3-1)
   judgment: equal code under the map for each use that follows (R103.3-1); not decided for each other use
   no proposal: 0 of 4 changed line(s) after the file
   real edits:
-  item `shop::Wide.b`:
-  ◆ f1 type change (a1; R103.4-1, the pair of types `fn wide` holds: `shop::Wide` (a new shape of one type); 4 field line(s): 1 maps, 1 new, 1 computed, 1 dropped; 0 node(s) follow in 0 body(ies); equal code under the map: 0 body(ies) (form: the table has lines that are not "maps"); 2 use(s) that do more (statement 1); the compiled code of this entry and of f4 is one type change of a statement of the agent (R106.15-2)): removed field `shop::Wide.b`: `pub struct Wide { pub a: u32, pub b: u32, pub c: u64 }` [removed · no code]
-      stated by a1: the form holds (`--same 'relation `fn wide` (the pair of types, .semilla/intent/step.rs)'`)
-  item `shop::Wide.c`:
-  ◆ f2 type change (a1; R103.4-1, the pair of types `fn wide` holds: `shop::Wide` (a new shape of one type); 4 field line(s): 1 maps, 1 new, 1 computed, 1 dropped; 0 node(s) follow in 0 body(ies); equal code under the map: 0 body(ies) (form: the table has lines that are not "maps"); 2 use(s) that do more (statement 1); the compiled code of this entry and of f4 is one type change of a statement of the agent (R106.15-2)): field `shop::Wide.c` removed: `u64` (the public API can change: a different crate can use the item) [removed · no code]
-      stated by a1: the form holds (`--same 'relation `fn wide` (the pair of types, .semilla/intent/step.rs)'`)
-      ! public API: the compare does not cover the code of a different crate
-  item `shop::Wide.d`:
-  ◆ f3 type change (a1; R103.4-1, the pair of types `fn wide` holds: `shop::Wide` (a new shape of one type); 4 field line(s): 1 maps, 1 new, 1 computed, 1 dropped; 0 node(s) follow in 0 body(ies); equal code under the map: 0 body(ies) (form: the table has lines that are not "maps"); 2 use(s) that do more (statement 1); the compiled code of this entry and of f4 is one type change of a statement of the agent (R106.15-2)): field `shop::Wide.d` added: `u8` (the public API can change: a different crate can use the item) [added · no code]
-      stated by a1: the form holds (`--same 'relation `fn wide` (the pair of types, .semilla/intent/step.rs)'`)
-      ! public API: the compare does not cover the code of a different crate
-  item `shop::Wide.sum`:
-  ◆ f4 type change (a1; R103.4-1, the pair of types `fn wide` holds: `shop::Wide` (a new shape of one type); 4 field line(s): 1 maps, 1 new, 1 computed, 1 dropped; 0 node(s) follow in 0 body(ies); equal code under the map: 0 body(ies) (form: the table has lines that are not "maps"); 2 use(s) that do more (statement 1); 2 nodes; the compiled code of this entry and of f1, f2, f3 is one type change of a statement of the agent (R106.15-2)): field `shop::Wide.sum` added: `u64` (the public API can change: a different crate can use the item) [added · no code]
+  item `shop::Wide`:
+  ◆ f1 type change (a1; R103.4-1, the pair of types `fn wide` holds: `shop::Wide` (a new shape of one type); 4 field line(s): 1 maps, 1 new, 1 computed, 1 dropped; 0 node(s) follow in 0 body(ies); equal code under the map: 0 body(ies) (form: the table has lines that are not "maps"); 2 use(s) that do more (statement 1); 5 nodes; one change (R92.6-1)): changed members `shop::Wide`: `a\nb\nc` → `a\nsum\nd`; removed field `shop::Wide.b`: `pub struct Wide { pub a: u32, pub b: u32, pub c: u64 }`; removed field `shop::Wide.c`: `pub struct Wide { pub a: u32, pub b: u32, pub c: u64 }`; added field `shop::Wide.d`: `pub struct Wide { pub a: u32, pub sum: u64, pub d: u8 }`; added field `shop::Wide.sum`: `pub struct Wide { pub a: u32, pub sum: u64, pub d: u8 }` [removed · no code]
       stated by a1: the form holds (`--same 'relation `fn wide` (the pair of types, .semilla/intent/step.rs)'`)
       field 1 (`shop::Wide.a`): maps `shop::Wide.a`
       field 2 (`shop::Wide.d`): new (a call with no input: `<u8 as std::default::Default>::default`)
@@ -85,7 +74,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       field 4 (`shop::Wide.c` of the old type): dropped (the conversion does not read it)
       follows (R103.3-1): 0 node(s) in 0 body(ies): none
       uses that do more (R103.3-2): f5 (one more change), f6 (uses field 3)
-      ! public API: the compare does not cover the code of a different crate
   item `shop::total`:
   ◆ f5 delete (Semilla; R90.2-3, 4 removed MIR elements): deleted statement `w.a as u64 + w.b as u64` at `shop::total/tail` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::total`; Semilla found no partner; to confirm it: `#[change(shop::total, reason = "")] fn total_sentence() {}`
@@ -108,13 +96,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 2 proposed by Semilla (2 statements)
 === positions
-◆ f1 type change (a1; R103.4-1, the pair of types `fn wide` holds: `shop::Wide` (a new shape of one type); 4 field line(s): 1 maps, 1 new, 1 computed, 1 dropped; 0 node(s) follow in 0 body(ies); equal code under the map: 0 body(ies) (form: the table has lines that are not "maps"); 2 use(s) that do more (statement 1); the compiled code of this entry and of f4 is one type change of a statement of the agent (R106.15-2)): removed field `shop::Wide.b`: `pub struct Wide { pub a: u32, pub b: u32, pub c: u64 }` [removed · no code]
-    lines: src/lib.rs:-1
-◆ f2 type change (a1; R103.4-1, the pair of types `fn wide` holds: `shop::Wide` (a new shape of one type); 4 field line(s): 1 maps, 1 new, 1 computed, 1 dropped; 0 node(s) follow in 0 body(ies); equal code under the map: 0 body(ies) (form: the table has lines that are not "maps"); 2 use(s) that do more (statement 1); the compiled code of this entry and of f4 is one type change of a statement of the agent (R106.15-2)): field `shop::Wide.c` removed: `u64` (the public API can change: a different crate can use the item) [removed · no code]
-    lines: src/lib.rs:-1
-◆ f3 type change (a1; R103.4-1, the pair of types `fn wide` holds: `shop::Wide` (a new shape of one type); 4 field line(s): 1 maps, 1 new, 1 computed, 1 dropped; 0 node(s) follow in 0 body(ies); equal code under the map: 0 body(ies) (form: the table has lines that are not "maps"); 2 use(s) that do more (statement 1); the compiled code of this entry and of f4 is one type change of a statement of the agent (R106.15-2)): field `shop::Wide.d` added: `u8` (the public API can change: a different crate can use the item) [added · no code]
-    lines: src/lib.rs:1
-◆ f4 type change (a1; R103.4-1, the pair of types `fn wide` holds: `shop::Wide` (a new shape of one type); 4 field line(s): 1 maps, 1 new, 1 computed, 1 dropped; 0 node(s) follow in 0 body(ies); equal code under the map: 0 body(ies) (form: the table has lines that are not "maps"); 2 use(s) that do more (statement 1); 2 nodes; the compiled code of this entry and of f1, f2, f3 is one type change of a statement of the agent (R106.15-2)): field `shop::Wide.sum` added: `u64` (the public API can change: a different crate can use the item) [added · no code]
+◆ f1 type change (a1; R103.4-1, the pair of types `fn wide` holds: `shop::Wide` (a new shape of one type); 4 field line(s): 1 maps, 1 new, 1 computed, 1 dropped; 0 node(s) follow in 0 body(ies); equal code under the map: 0 body(ies) (form: the table has lines that are not "maps"); 2 use(s) that do more (statement 1); 5 nodes; one change (R92.6-1)): changed members `shop::Wide`: `a\nb\nc` → `a\nsum\nd`; removed field `shop::Wide.b`: `pub struct Wide { pub a: u32, pub b: u32, pub c: u64 }`; removed field `shop::Wide.c`: `pub struct Wide { pub a: u32, pub b: u32, pub c: u64 }`; added field `shop::Wide.d`: `pub struct Wide { pub a: u32, pub sum: u64, pub d: u8 }`; added field `shop::Wide.sum`: `pub struct Wide { pub a: u32, pub sum: u64, pub d: u8 }` [removed · no code]
     lines: src/lib.rs:1, src/lib.rs:-1
 ◆ f5 delete (Semilla; R90.2-3, 4 removed MIR elements): deleted statement `w.a as u64 + w.b as u64` at `shop::total/tail` [semantics · code different]
     lines: src/lib.rs:-8

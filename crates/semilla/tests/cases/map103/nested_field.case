@@ -41,13 +41,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
   ✓ a1 same: relation `fn pos` (the pair of types, .semilla/intent/step.rs) (holds: `shop::Pos` → `shop::Pos`, 2 field line(s); 3 node(s) follow in 1 body(ies) (R103.3-1))
       places: shop::Pos, shop::Pos.line, shop::sum/tail/lhs/base, shop::Inner, shop::Inner.line, shop::Pos.at
-      entries, in the list below: f1, f2, f3, f4
+      entries, in the list below: f1, f3, f4
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
   · i1 `#[relation()] fn pos(old: before::shop::Pos)` (.semilla/intent/step.rs:3): hint: the pair of types holds (fact a1 of the agent: holds: `shop::Pos` → `shop::Pos`, 2 field line(s); 3 node(s) follow in 1 body(ies) (R103.3-1)); the form check reads the field table and the code that follows; it proves nothing alone
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::sum` (src/lib.rs:4): a type of the signature changes (the type `Pos` changes: `shop::Pos`: − `line: u32`, + `at: Inner`): `#[same(shop::sum)] fn sum(p_before: &before::shop::Pos, p_after: &after::shop::Pos) -> bool { !(same(p_before, p_after)) || after::shop::sum(p_after) == before::shop::sum(p_before) }`; a difference: `#[change(shop::sum)] fn sum_change() -> bool { … }` or `#[different(shop::sum)] fn sum_different() -> bool { … }`
-  changed lines: 5; stated: 5 (form: 5, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 6 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
+  changed lines: 5; stated: 5 (form: 5, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 6 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[relation] fn pos at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 5 changed line(s): src/lib.rs:1, src/lib.rs:2, src/lib.rs:5, src/lib.rs:-1, src/lib.rs:-4
   check: `shop::Pos` → `shop::Pos`, 2 field line(s); 3 node(s) follow in 1 body(ies) (R103.3-1)
@@ -55,14 +55,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   no proposal: 0 of 5 changed line(s) after the file
   real edits:
   item `shop::Inner`:
-  ◆ f4 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 3 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 2 nodes; the compiled code of this entry and of f2 is one type change of a statement of the agent (R106.15-2)): added `shop::Inner` (the public API changes: a different crate can now use the item) [added · code different]
+  ◆ f4 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 3 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 2 nodes; the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): added `shop::Inner` (the public API changes: a different crate can now use the item) [added · code different]
       stated by a1: the form holds (`--same 'relation `fn pos` (the pair of types, .semilla/intent/step.rs)'`)
       affected bodies: shop::sum
       through: `shop::Pos` (1 body), `shop::sum` (1 body)
       graph: no graph change of its own
       ! public API: the compare does not cover the code of a different crate
-  item `shop::Pos.at`:
-  ◆ f2 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 3 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 2 nodes; the compiled code of this entry and of f1, f3, f4 is one type change of a statement of the agent (R106.15-2)): field `shop::Pos.at` added: `Inner` (the public API can change: a different crate can use the item) [added · code different]
+  item `shop::Pos`:
+  ◆ f1 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 3 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 3 nodes; one change (R92.6-1); the compiled code of this entry and of f3, f4 is one type change of a statement of the agent (R106.15-2)): changed members `shop::Pos`: `line\ncol` → `at\ncol`; removed field `shop::Pos.line`: `pub struct Pos { pub line: u32, pub col: u32 }`; added field `shop::Pos.at`: `pub struct Pos { pub at: Inner, pub col: u32 }` [removed · code different]
       stated by a1: the form holds (`--same 'relation `fn pos` (the pair of types, .semilla/intent/step.rs)'`)
       field 1 (`shop::Pos.col`): maps `shop::Pos.col`
       field 2 (`shop::Pos.at.line`): maps `shop::Pos.line`
@@ -71,15 +71,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: shop::sum
       through: `shop::Pos` (1 body), `shop::sum` (1 body)
       graph: no graph change of its own
-      ! public API: the compare does not cover the code of a different crate
-  item `shop::Pos.line`:
-  ◆ f1 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 3 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); the compiled code of this entry and of f2 is one type change of a statement of the agent (R106.15-2)): removed field `shop::Pos.line`: `pub struct Pos { pub line: u32, pub col: u32 }` [removed · code different]
-      stated by a1: the form holds (`--same 'relation `fn pos` (the pair of types, .semilla/intent/step.rs)'`)
-      affected bodies: shop::sum
-      through: `shop::Pos` (1 body), `shop::sum` (1 body)
-      graph: no graph change of its own
   item `shop::sum`:
-  ◆ f3 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 3 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); the compiled code of this entry and of f2 is one type change of a statement of the agent (R106.15-2)): changed expression `p` → `p.at` at `shop::sum/tail/lhs/base` [semantics · code different]
+  ◆ f3 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 3 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): changed expression `p` → `p.at` at `shop::sum/tail/lhs/base` [semantics · code different]
       stated by a1: the form holds (`--same 'relation `fn pos` (the pair of types, .semilla/intent/step.rs)'`)
       affected bodies: shop::sum
       graph: same structure: 1 changed check (`overflow: p.line + p.col` → `overflow: p.at.line + p.col`, implicit)
@@ -92,11 +85,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 5 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
-◆ f4 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 3 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 2 nodes; the compiled code of this entry and of f2 is one type change of a statement of the agent (R106.15-2)): added `shop::Inner` (the public API changes: a different crate can now use the item) [added · code different]
+◆ f4 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 3 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 2 nodes; the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): added `shop::Inner` (the public API changes: a different crate can now use the item) [added · code different]
     lines: src/lib.rs:1
-◆ f2 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 3 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 2 nodes; the compiled code of this entry and of f1, f3, f4 is one type change of a statement of the agent (R106.15-2)): field `shop::Pos.at` added: `Inner` (the public API can change: a different crate can use the item) [added · code different]
+◆ f1 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 3 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 3 nodes; one change (R92.6-1); the compiled code of this entry and of f3, f4 is one type change of a statement of the agent (R106.15-2)): changed members `shop::Pos`: `line\ncol` → `at\ncol`; removed field `shop::Pos.line`: `pub struct Pos { pub line: u32, pub col: u32 }`; added field `shop::Pos.at`: `pub struct Pos { pub at: Inner, pub col: u32 }` [removed · code different]
     lines: src/lib.rs:2, src/lib.rs:-1
-◆ f1 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 3 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); the compiled code of this entry and of f2 is one type change of a statement of the agent (R106.15-2)): removed field `shop::Pos.line`: `pub struct Pos { pub line: u32, pub col: u32 }` [removed · code different]
-    lines: src/lib.rs:-1
-◆ f3 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 3 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); the compiled code of this entry and of f2 is one type change of a statement of the agent (R106.15-2)): changed expression `p` → `p.at` at `shop::sum/tail/lhs/base` [semantics · code different]
+◆ f3 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 3 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): changed expression `p` → `p.at` at `shop::sum/tail/lhs/base` [semantics · code different]
     lines: src/lib.rs:5, src/lib.rs:-4

@@ -2531,8 +2531,7 @@ fn kinds(outcome: &mut StepOutcome, checked: &[Checked], offset: usize) {
             }
         }
         // The facts of the syntax diff whose each node is a node of the pair join into one fact
-        // (a join takes a whole fact); a fact with other nodes gives its nodes of the pair in the
-        // split after the shape (`split_pairs`).
+        // (a join takes a whole fact); the entries of pass A come from the syntax (R106.20-1).
         let set: BTreeSet<usize> = result.edits.iter().copied().collect();
         let pure: Vec<usize> = result
             .edits
@@ -2624,77 +2623,6 @@ fn counts(lines: &[Line]) -> String {
         .filter_map(|kind| by.get(kind).map(|count| format!("{count} {kind}")))
         .collect::<Vec<_>>()
         .join(", ")
-}
-
-/// [R103.4-1] The nodes of each pair make an entry of their own (after the shape of the
-/// entries), like the statements of design 97.
-pub(crate) fn split_pairs(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &mut crate::astmap::AstMapRef<'_>, indices: &[usize]) {
-    let sets: Vec<BTreeSet<usize>> = outcome
-        .transforms
-        .types
-        .iter()
-        // [R106.13-1] A pair of types that Semilla derives from the compiled code makes no entry
-        // of its own: its nodes keep the entries of the syntax diff.
-        .filter(|pair| pair.error.is_none() && !pair.derived)
-        .map(|pair| pair.edits.iter().copied().collect())
-        .filter(|set: &BTreeSet<usize>| !set.is_empty())
-        .collect();
-    for set in &sets {
-        let held = |outcome: &StepOutcome, fact: usize| -> Vec<usize> {
-            indices
-                .iter()
-                .copied()
-                .filter(|index| outcome.fact_of.get(*index).copied().flatten() == Some(fact))
-                .collect()
-        };
-        let facts: BTreeSet<usize> = set.iter().filter_map(|edit| outcome.fact_of.get(*edit).copied().flatten()).collect();
-        // The root: a fact whose each node is a node of the pair (the joins of the plan made one).
-        let root = facts
-            .iter()
-            .copied()
-            .find(|fact| held(outcome, *fact).iter().all(|index| set.contains(index)));
-        let Some(root) = root else {
-            crate::diffmap::split_off(outcome, trees, map.0, indices, set);
-            continue;
-        };
-        // Each node of the pair in a fact with other nodes goes to the root; that fact keeps its
-        // other nodes, the text of its own nodes, and the lines that are not lines of the moved
-        // nodes (one entry for each changed line, R102.2-1).
-        for fact in facts.iter().copied().filter(|fact| *fact != root) {
-            let nodes = held(outcome, fact);
-            let moved: Vec<usize> = nodes.iter().copied().filter(|index| set.contains(index)).collect();
-            if moved.is_empty() || moved.len() == nodes.len() {
-                continue;
-            }
-            let lines: BTreeSet<(Option<String>, usize)> = moved
-                .iter()
-                .map(|index| (outcome.edits[*index].file.clone(), outcome.edits[*index].line))
-                .collect();
-            for index in &moved {
-                outcome.fact_of[*index] = Some(root);
-            }
-            let positions = outcome.report.facts[fact].positions.clone();
-            crate::diffmap::rebuild(outcome, trees, map.0, indices, fact);
-            let _ = &lines;
-            outcome.report.facts[fact].positions = positions;
-        }
-        let positions = outcome.report.facts[root].positions.clone();
-        crate::diffmap::rebuild(outcome, trees, map.0, indices, root);
-        let mut all = positions;
-        all.extend(outcome.report.facts[root].positions.iter().cloned());
-        outcome.report.facts[root].positions = semilla_core::Position::normal(all);
-    }
-    for (entry, index) in map.0.entries.iter_mut().zip(indices) {
-        if let Some(fact) = outcome
-            .fact_of
-            .get(*index)
-            .copied()
-            .flatten()
-            .and_then(|fact| outcome.report.facts.get(fact))
-        {
-            entry.entry.clone_from(&fact.id);
-        }
-    }
 }
 
 /// [R103.4-1] Writes the field table, the counts, and the uses that do more on the fact of the

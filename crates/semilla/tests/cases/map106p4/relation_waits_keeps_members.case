@@ -40,32 +40,28 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
   ✓ a1 same: relation `fn span` (the pair of types, .semilla/intent/step.rs) (holds: `shop::geo::Span` → `shop::geo::Span`, 2 field line(s); 1 node(s) follow in 1 body(ies) (R103.3-1))
       places: shop::geo::Span, shop::geo::Span.lo, shop::geo::width/tail/rhs, shop::geo::Span.start
-      entries, in the list below: f1, f2, f3
+      entries, in the list below: f1, f3
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
   · i1 `#[relation()] fn span(old: before::shop::geo::Span)` (.semilla/intent/step.rs:3): hint: the pair of types holds (fact a1 of the agent: holds: `shop::geo::Span` → `shop::geo::Span`, 2 field line(s); 1 node(s) follow in 1 body(ies) (R103.3-1)); the form check reads the field table and the code that follows; it proves nothing alone
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::geo::width` (src/geo.rs:3): a type of the signature changes (the type `Span` changes: `shop::geo::Span`: − `lo: u64`, + `start: u64`): `#[same(shop::geo::width)] fn width(s_before: &before::shop::geo::Span, s_after: &after::shop::geo::Span) -> bool { !(same(s_… (142 characters more; `semilla expand --step 0` shows the full line) …width_change() -> bool { … }` or `#[different(shop::geo::width)] fn width_different() -> bool { … }`
-  changed lines: 4; stated: 4 (form: 4, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 4 (form: 4, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[relation] fn span at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 4 changed line(s): src/geo.rs:1, src/geo.rs:4, src/geo.rs:-1, src/geo.rs:-4
   check: `shop::geo::Span` → `shop::geo::Span`, 2 field line(s); 1 node(s) follow in 1 body(ies) (R103.3-1)
   judgment: equal code under the map for each use that follows (R103.3-1); not decided for each other use
   no proposal: 0 of 4 changed line(s) after the file
   real edits:
-  item `shop::geo::Span.lo`:
-  ◆ f1 type change (a1; R103.4-1, the pair of types `fn span` holds: `shop::geo::Span` (a new shape of one type); 2 field line(s): 2 maps; 1 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); the compiled code of this entry and of f2 is one type change of a statement of the agent (R106.15-2)): removed field `shop::geo::Span.lo`: `pub struct Span { pub lo: u64, pub hi: u64 }` [removed · no code]
-      stated by a1: the form holds (`--same 'relation `fn span` (the pair of types, .semilla/intent/step.rs)'`)
-  item `shop::geo::Span.start`:
-  ◆ f2 type change (a1; R103.4-1, the pair of types `fn span` holds: `shop::geo::Span` (a new shape of one type); 2 field line(s): 2 maps; 1 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 2 nodes; the compiled code of this entry and of f1, f3 is one type change of a statement of the agent (R106.15-2)): field `shop::geo::Span.start` added: `u64` (the public API can change: a different crate can use the item) [added · no code]
+  item `shop::geo::Span`:
+  ◆ f1 type change (a1; R103.4-1, the pair of types `fn span` holds: `shop::geo::Span` (a new shape of one type); 2 field line(s): 2 maps; 1 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 3 nodes; one change (R92.6-1); the compiled code of this entry and of f3 is one type change of a statement of the agent (R106.15-2)): changed members `shop::geo::Span`: `lo\nhi` → `start\nhi`; removed field `shop::geo::Span.lo`: `pub struct Span { pub lo: u64, pub hi: u64 }`; added field `shop::geo::Span.start`: `pub struct Span { pub start: u64, pub hi: u64 }` [removed · no code]
       stated by a1: the form holds (`--same 'relation `fn span` (the pair of types, .semilla/intent/step.rs)'`)
       field 1 (`shop::geo::Span.hi`): maps `shop::geo::Span.hi`
       field 2 (`shop::geo::Span.start`): maps `shop::geo::Span.lo`
       follows (R103.3-1): 1 node(s) in 1 body(ies): `shop::geo::width`
       equal code under the map (a guarantee for each body: the table has only "maps" lines): `shop::geo::width`
-      ! public API: the compare does not cover the code of a different crate
   item `shop::geo::width`:
-  ◆ f3 type change (a1; R103.4-1, the pair of types `fn span` holds: `shop::geo::Span` (a new shape of one type); 2 field line(s): 2 maps; 1 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); the compiled code of this entry and of f2 is one type change of a statement of the agent (R106.15-2)): changed expression `s.lo` → `s.start` at `shop::geo::width/tail/rhs` [semantics · code different]
+  ◆ f3 type change (a1; R103.4-1, the pair of types `fn span` holds: `shop::geo::Span` (a new shape of one type); 2 field line(s): 2 maps; 1 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): changed expression `s.lo` → `s.start` at `shop::geo::width/tail/rhs` [semantics · code different]
       stated by a1: the form holds (`--same 'relation `fn span` (the pair of types, .semilla/intent/step.rs)'`)
       affected bodies: shop::geo::width
       graph: same structure: 1 changed check (`overflow: s.hi - s.lo` → `overflow: s.hi - s.start`, implicit)
@@ -78,9 +74,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
-◆ f1 type change (a1; R103.4-1, the pair of types `fn span` holds: `shop::geo::Span` (a new shape of one type); 2 field line(s): 2 maps; 1 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); the compiled code of this entry and of f2 is one type change of a statement of the agent (R106.15-2)): removed field `shop::geo::Span.lo`: `pub struct Span { pub lo: u64, pub hi: u64 }` [removed · no code]
-    lines: src/geo.rs:-1
-◆ f2 type change (a1; R103.4-1, the pair of types `fn span` holds: `shop::geo::Span` (a new shape of one type); 2 field line(s): 2 maps; 1 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 2 nodes; the compiled code of this entry and of f1, f3 is one type change of a statement of the agent (R106.15-2)): field `shop::geo::Span.start` added: `u64` (the public API can change: a different crate can use the item) [added · no code]
+◆ f1 type change (a1; R103.4-1, the pair of types `fn span` holds: `shop::geo::Span` (a new shape of one type); 2 field line(s): 2 maps; 1 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 3 nodes; one change (R92.6-1); the compiled code of this entry and of f3 is one type change of a statement of the agent (R106.15-2)): changed members `shop::geo::Span`: `lo\nhi` → `start\nhi`; removed field `shop::geo::Span.lo`: `pub struct Span { pub lo: u64, pub hi: u64 }`; added field `shop::geo::Span.start`: `pub struct Span { pub start: u64, pub hi: u64 }` [removed · no code]
     lines: src/geo.rs:1, src/geo.rs:-1
-◆ f3 type change (a1; R103.4-1, the pair of types `fn span` holds: `shop::geo::Span` (a new shape of one type); 2 field line(s): 2 maps; 1 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); the compiled code of this entry and of f2 is one type change of a statement of the agent (R106.15-2)): changed expression `s.lo` → `s.start` at `shop::geo::width/tail/rhs` [semantics · code different]
+◆ f3 type change (a1; R103.4-1, the pair of types `fn span` holds: `shop::geo::Span` (a new shape of one type); 2 field line(s): 2 maps; 1 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): changed expression `s.lo` → `s.start` at `shop::geo::width/tail/rhs` [semantics · code different]
     lines: src/geo.rs:4, src/geo.rs:-4

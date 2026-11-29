@@ -33,7 +33,7 @@ fn calls(tokens: &[Tok], name: &str) -> bool {
 }
 
 /// The tokens of the node of an anchor in a tree, with no last `;`.
-fn tokens_at(tree: &Workspace, anchor: &Anchor) -> Option<Vec<Tok>> {
+pub(super) fn tokens_at(tree: &Workspace, anchor: &Anchor) -> Option<Vec<Tok>> {
     let node = semilla_syntax::resolve_node(tree, anchor)?;
     let mut tokens = Tok::list(&node.text, &BTreeSet::new())?;
     if matches!(tokens.last(), Some(Tok::Word(mark)) if mark == ";") {

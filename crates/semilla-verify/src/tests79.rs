@@ -1048,3 +1048,32 @@ fn the_site_of_a_stated_extract_comes_from_the_syntax_and_is_one_entry() {
     let run = run79(&files(&lib(OLD_MOVED)), &files(&lib(&new("x * 3 + y", ""))), None, None, false);
     assert!(!call_and_callee_one_entry(&run), "{:#?}", run.map().entries);
 }
+
+/// The old tree of the tests of R106.20-1: a tuple, a constructor, and a field access.
+const OLD_TYPES: &str = "pub fn make(x: u32) -> (u32, usize) {\n    (x, 0)\n}\n\npub fn first(b: &(u32, usize)) -> u32 {\n    b.0\n}\n";
+
+/// The new tree of the tests of R106.20-1: the tuple is the struct `Bits`, and the constructor
+/// of `make` gives `X`.
+const NEW_TYPES: &str = "pub struct Bits {\n    pub input: u32,\n    pub offset: usize,\n}\n\npub fn make(x: u32) -> Bits {\n    Bits { input: X, offset: 0 }\n}\n\npub fn first(b: &Bits) -> u32 {\n    b.input\n}\n";
+
+#[test]
+fn the_nodes_of_a_stated_pair_of_types_come_from_the_syntax_and_are_one_entry() {
+    // [R106.20-1] Pass A (no compiled code): the statement maps `input` to `.0` and `offset` to
+    // `.1`, so the constructor of `make` and its result type are their old code under the map
+    // and join the entry of the declaration. The field access of `first` needs the type of `b`:
+    // it keeps its entry, and so does the signature of its body.
+    let statement = "use semilla_intent::prelude::*;\n#[relation]\nfn bits(old: (u32, usize)) -> after::demo::Bits {\n    after::demo::Bits { input: old.0, offset: old.1 }\n}\n";
+    let new = |value: &str| NEW_TYPES.replace('X', value);
+    let run = run79(&files(&lib(OLD_TYPES)), &files(&lib(&new("x"))), Some(statement), None, false);
+    let declaration = run.fact_at("demo::Bits");
+    assert_eq!(run.fact_at("demo::make/tail"), declaration, "{:#?}", run.map().entries);
+    assert_eq!(run.fact_at("demo::make/sig/ret"), declaration, "{:#?}", run.map().entries);
+    assert_ne!(run.fact_at("demo::first/tail"), declaration, "{:#?}", run.map().entries);
+    assert_ne!(run.fact_at("demo::first/sig/param[b]"), declaration, "{:#?}", run.map().entries);
+    // Negative: a constructor that does more than the map is no part of the site, and with no
+    // statement the constructor keeps its entry.
+    let run = run79(&files(&lib(OLD_TYPES)), &files(&lib(&new("x + 1"))), Some(statement), None, false);
+    assert_ne!(run.fact_at("demo::make/tail"), run.fact_at("demo::Bits"), "{:#?}", run.map().entries);
+    let run = run79(&files(&lib(OLD_TYPES)), &files(&lib(&new("x"))), None, None, false);
+    assert_ne!(run.fact_at("demo::make/tail"), run.fact_at("demo::Bits"), "{:#?}", run.map().entries);
+}

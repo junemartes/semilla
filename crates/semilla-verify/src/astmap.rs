@@ -19,6 +19,7 @@ use crate::{BodyOracle, StepInput, StepOutcome};
 mod fit;
 mod moved;
 mod syntax;
+mod types;
 
 /// [R79.2-1] The data of the compiled claims for the AST pass: what rustc resolved in the
 /// intent crate (design 78). Semilla never reads an anchor from the text of a path.
@@ -305,18 +306,20 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
     crate::diffmap::shape(outcome, trees, &mut map, &indices);
     // [R97.4-1] [R106.17-1] The nodes of each site of a statement `#[rewrite]` make one entry:
     // the closures fit the site by their syntax (pass A).
-    semilla_core::timing::phase(crate::rewrites::PHASE, || {
+    let pairs = semilla_core::timing::phase(crate::rewrites::PHASE, || {
         let sites = fit::sites(&input.step.agent.intent, trees, &outcome.edits, &indices);
         crate::rewrites::split_statements(outcome, trees, &mut AstMapRef(&mut map), &indices, &sites);
+        sites
     });
     // [R106.18-1] The nodes of each site of a stated extract, inline, or map of code make one
     // entry: the syntax relates them to the body and the callee of the statement (pass A).
     let sites = moved::sites(input, trees, &outcome.edits, &indices);
     crate::diffmap::join_each(outcome, &mut map, &indices, &sites);
-    // [R103.4-1] The nodes of each pair of types make an entry of their own.
-    semilla_core::timing::phase(crate::typepair::PHASE, || {
-        crate::typepair::split_pairs(outcome, trees, &mut AstMapRef(&mut map), &indices);
-    });
+    // [R106.20-1] The nodes of each stated pair of types make one entry: the syntax relates
+    // them to the two types and the map of the fields of the statement (pass A).
+    let taken: BTreeSet<usize> = pairs.iter().flatten().chain(&sites).flatten().copied().collect();
+    let sites = types::sites(&input.step.agent.intent, trees, &outcome.edits, &indices, &taken);
+    crate::diffmap::join_rebuilt(outcome, trees, &mut map, &indices, &sites);
     let nodes: Vec<&Edit> = outcome.edits.iter().filter(|edit| is_node(edit)).collect();
     let mut not_mapped = BTreeSet::new();
     for (edit, entry) in nodes.iter().zip(&map.entries) {

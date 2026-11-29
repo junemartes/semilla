@@ -1,0 +1,124 @@
+note: R106.20-1, negative: the constructor of `span` adds 1 to the end, so it is not its old code under the map: it keeps its own entry, and so does the result type of `span` (the body does more than the map), in the run with pass B and with no pass B
+option: --intent
+option: .semilla/intent/step.rs
+must_not_match: changed nodes: 8 in 3 entries
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn span(start: u32, len: u32) -> (u32, u32) {
+    (start, start + len)
+}
+
+pub fn end(s: &(u32, u32)) -> u32 {
+    s.1
+}
+=== new src/lib.rs
+pub struct Span {
+    pub start: u32,
+    pub end: u32,
+}
+
+pub fn span(start: u32, len: u32) -> Span {
+    Span { start, end: start + len + 1 }
+}
+
+pub fn end(s: &Span) -> u32 {
+    s.end
+}
+=== new .semilla/intent/step.rs
+use semilla_intent::prelude::*;
+
+#[relation]
+fn span(old: (u32, u32)) -> after::shop::Span {
+    after::shop::Span { start: old.0, end: old.1 }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 same: relation `fn span` (the pair of types, .semilla/intent/step.rs) (holds: `(u32, u32)` → `shop::Span`, 2 field line(s); 3 node(s) follow in 2 body(ies) (R103.3-1))
+      places: shop::end/sig/param[s], shop::end/tail, shop::span/sig/ret, shop::Span, shop::Span.end, shop::Span.start
+      entries, in the list below: f1, f2, f3, f6
+  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  · i1 `#[relation()] fn span(old: (u32, u32))` (.semilla/intent/step.rs:3): hint: the pair of types holds (fact a1 of the agent: holds: `(u32, u32)` → `shop::Span`, 2 field line(s); 3 node(s) follow in 2 body(ies) (R103.3-1)); the form check reads the field table and the code that follows; it proves nothing alone
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+      MIR changes with no claim: `shop::end` (src/lib.rs:10): the signature changes (`fn end (s : & (u32 , u32)) -> u32` → `fn end (s : & Span) -> u32`): a difference: `#[change(shop::end)] fn end_change() -> bool { … }` or `#[different(shop::end)] fn end_different() -> bool { … }`
+      MIR changes with no claim: `shop::span` (src/lib.rs:6): the signature changes (`fn span (start : u32 , len : u32) -> (u32 , u32)` → `fn span (start : u32 , len : u32) -> Span`): `#[same(shop::span)] fn span(start: u32, len: u32) -> bool { let old = before::shop::span(start, len); let new = after::shop::span(start, len); true }`; a difference: `#[change(shop::span)] fn span_change() -> bool { … }` or `#[different(shop::span)] fn span_different() -> bool { … }`
+  changed lines: 13; stated: 10 (form: 10, sentence only: 0; 1 statement); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); changed nodes: 8 in 6 entries, 5 real edits, 0 not mapped; control-flow changes: 6 in entries (6 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  #[relation] fn span at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 10 changed line(s): src/lib.rs:1, src/lib.rs:2, src/lib.rs:3, src/lib.rs:6, src/lib.rs:9, src/lib.rs:10, and 4 more
+  check: `(u32, u32)` → `shop::Span`, 2 field line(s); 3 node(s) follow in 2 body(ies) (R103.3-1)
+  judgment: equal code under the map for each use that follows (R103.3-1); not decided for each other use
+  no proposal: 0 of 13 changed line(s) after the file
+  real edits:
+  item `shop::end`:
+  ◆ f3 type change (a1; R103.4-1, the pair of types `fn span` holds: `(u32, u32)` → `shop::Span`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 2 use(s) that do more (statement 1); the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): changed field: `s.1` → `s.end` at `shop::end/tail` [semantics · code different]
+      stated by a1: the form holds (`--same 'relation `fn span` (the pair of types, .semilla/intent/step.rs)'`)
+      affected bodies: shop::end (with 1 other edit of this body)
+      graph: same graph (the edit keeps the control flow)
+      equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
+  ◆ f1 type change (a1; R103.4-1, the pair of types `fn span` holds: `(u32, u32)` → `shop::Span`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 2 use(s) that do more (statement 1); the compiled code of this entry and of f2, f3, f6 is one type change of a statement of the agent (R106.15-2)): parameter of `shop::end` `s: &(u32, u32)` → `s: &Span` (the public API can change: a different crate can use the item) [declaration · code different]
+      stated by a1: the form holds (`--same 'relation `fn span` (the pair of types, .semilla/intent/step.rs)'`)
+      field 1 (`shop::Span.end`): maps `(u32, u32).1`
+      field 2 (`shop::Span.start`): maps `(u32, u32).0`
+      follows (R103.3-1): 3 node(s) in 2 body(ies): `shop::end`, `shop::span`
+      equal code under the map (a guarantee for each body: the table has only "maps" lines): `shop::end`
+      uses that do more (R103.3-2): f4 (one more change), f5 (one more change)
+      affected bodies: shop::end (with 1 other edit of this body)
+      graph: same graph (the edit keeps the control flow)
+      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
+      ! public API: the compare does not cover the code of a different crate
+  item `shop::span`:
+  ◆ f4 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `(start, start + len)` at `shop::span/tail` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `#[change(shop::span, reason = "")] fn span_sentence_2() {}`
+      affected bodies: shop::span (with 2 other edits of this body)
+      graph: no graph change of its own
+      equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
+  ◆ f5 add (Semilla; R90.2-3, 2 new MIR elements): added statement `Span { start, end: start + len + 1 }` at `shop::span/tail` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::span`; Semilla found no partner; to confirm it: `#[change(shop::span, reason = "")] fn span_sentence_2() {}`
+      affected bodies: shop::span (with 2 other edits of this body)
+      graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
+      control flow: + check `overflow: start + len + 1` (src/lib.rs:7): ok → return, fail → panic `overflow`
+      control flow: + panic `overflow` (src/lib.rs:7)
+      control flow: + arrow check `overflow: start + len` (src/lib.rs:7) → check `overflow: start + len + 1` (src/lib.rs:7) (ok)
+      control flow: … 1 more (semilla expand --step 0)
+      equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
+  ◆ f2 type change (a1; R103.4-1, the pair of types `fn span` holds: `(u32, u32)` → `shop::Span`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 2 use(s) that do more (statement 1); the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): return type of `shop::span` `-> (u32, u32)` → `-> Span` (the public API can change: a different crate can use the item) [declaration · code different]
+      stated by a1: the form holds (`--same 'relation `fn span` (the pair of types, .semilla/intent/step.rs)'`)
+      affected bodies: shop::span (with 2 other edits of this body)
+      graph: no graph change of its own
+      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
+      ! public API: the compare does not cover the code of a different crate
+  syntax only:
+  item `shop::Span`:
+  ◆ f6 add, syntax only (a1; R92.3-1, no MIR element and no partner; reached from `shop::end`, `shop::span` (the name record); 3 nodes; the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): added struct `shop::Span`: `pub struct Span {\n    pub start: u32,\n    pub end: u32,\n}`; added field `shop::Span.end`: `    pub end: u32,`; added field `shop::Span.start`: `    pub start: u32,` [added · no code]
+      stated by a1: the form holds (`--same 'relation `fn span` (the pair of types, .semilla/intent/step.rs)'`)
+  cover: each of the 13 changed line(s) is in a fact
+  control flow: 2 bodies
+    shop::end (src/lib.rs:10): same graph (the edit keeps the control flow); MIR changes
+    shop::span (src/lib.rs:6): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 13 changed line(s) with no proposal; 3 proposed by Semilla (2 statements)
+=== positions
+◆ f3 type change (a1; R103.4-1, the pair of types `fn span` holds: `(u32, u32)` → `shop::Span`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 2 use(s) that do more (statement 1); the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): changed field: `s.1` → `s.end` at `shop::end/tail` [semantics · code different]
+    lines: src/lib.rs:11, src/lib.rs:-6
+◆ f1 type change (a1; R103.4-1, the pair of types `fn span` holds: `(u32, u32)` → `shop::Span`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 2 use(s) that do more (statement 1); the compiled code of this entry and of f2, f3, f6 is one type change of a statement of the agent (R106.15-2)): parameter of `shop::end` `s: &(u32, u32)` → `s: &Span` (the public API can change: a different crate can use the item) [declaration · code different]
+    lines: src/lib.rs:9-10, src/lib.rs:-5
+◆ f4 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `(start, start + len)` at `shop::span/tail` [semantics · code different]
+    lines: src/lib.rs:-2
+◆ f5 add (Semilla; R90.2-3, 2 new MIR elements): added statement `Span { start, end: start + len + 1 }` at `shop::span/tail` [semantics · code different]
+    lines: src/lib.rs:7-8
+◆ f2 type change (a1; R103.4-1, the pair of types `fn span` holds: `(u32, u32)` → `shop::Span`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 2 use(s) that do more (statement 1); the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): return type of `shop::span` `-> (u32, u32)` → `-> Span` (the public API can change: a different crate can use the item) [declaration · code different]
+    lines: src/lib.rs:6, src/lib.rs:-1
+◆ f6 add, syntax only (a1; R92.3-1, no MIR element and no partner; reached from `shop::end`, `shop::span` (the name record); 3 nodes; the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): added struct `shop::Span`: `pub struct Span {\n    pub start: u32,\n    pub end: u32,\n}`; added field `shop::Span.end`: `    pub end: u32,`; added field `shop::Span.start`: `    pub start: u32,` [added · no code]
+    lines: src/lib.rs:1-3

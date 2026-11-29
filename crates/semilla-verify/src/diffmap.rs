@@ -743,6 +743,22 @@ pub(crate) fn join_sites(outcome: &mut StepOutcome, trees: [&Workspace; 2], map:
     }
 }
 
+/// [R106.20-1] The sites of the stated pairs of types: the join of [`join_sites`], then the
+/// text of each joined fact from its nodes (R101.7-1), with the lines of the facts that it
+/// joined.
+pub(crate) fn join_rebuilt(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &mut AstMap, indices: &[usize], sites: &[BTreeSet<usize>]) {
+    join_sites(outcome, trees, map, indices, sites);
+    for site in sites {
+        let Some(fact) = site.iter().find_map(|index| outcome.fact_of.get(*index).copied().flatten()) else {
+            continue;
+        };
+        let lines = outcome.report.facts[fact].positions.clone();
+        rebuild(outcome, trees, map, indices, fact);
+        let all = lines.into_iter().chain(outcome.report.facts[fact].positions.iter().cloned()).collect();
+        outcome.report.facts[fact].positions = Position::normal(all);
+    }
+}
+
 /// [R106.18-1] The facts that hold the nodes of each site join the first one (a site of a
 /// stated extract, inline, or map of code: no node leaves its fact).
 pub(crate) fn join_each(outcome: &mut StepOutcome, map: &mut AstMap, indices: &[usize], sites: &[BTreeSet<usize>]) {

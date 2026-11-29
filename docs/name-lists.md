@@ -66,6 +66,7 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-verify/src/agent.rs` | `fn plain_names "self"` | language | the keywords that are not names of items (`self`, `true`, `false`, `_`) |
 | `crates/semilla-verify/src/astmap/fit.rs` | `fn names "crate"` | language | the path keywords of Rust (`crate`, `self`, `super`, `Self`) before the parts of a path of the code; the syntax fit of a pair of code (R106.17-1); pass B gives the definitions |
 | `crates/semilla-verify/src/astmap/fit.rs` | `fn separates ","` | language | the tokens of Rust that end a value (`,`, `;`, `=>`); a hole of a pair of code never binds over them (R106.17-1) |
+| `crates/semilla-verify/src/astmap/types.rs` | `fn names_new "crate"` | language | the path keywords of Rust (`crate`, `self`, `super`) before the parts of a path of the new type; the syntax site of a stated pair of types (R106.20-1); pass B gives the definitions |
 | `crates/semilla-verify/src/checks.rs` | `fn check_add_statement "let"` | tool | the kinds of the statement nodes of the syntax tree of Semilla |
 | `crates/semilla-verify/src/checks.rs` | `fn check_add_statement "return"` | language | the jump expressions of the Rust language |
 | `crates/semilla-verify/src/checks.rs` | `fn check_compound "add-arm"` | tool | the names of the claim operations of Semilla (its own options) |
