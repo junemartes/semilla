@@ -193,6 +193,12 @@ impl Ownership {
     }
 }
 
+/// The resolved owners of each edit.
+type ResolvedOwners = Vec<(usize, Vec<(bool, BTreeSet<usize>, Vec<usize>)>)>;
+
+/// The edits of each pair of MIR places.
+type ByPlace<'a> = BTreeMap<(usize, Option<&'a MirPlace>, Option<&'a MirPlace>), Vec<usize>>;
+
 impl<'a> MirMap<'a> {
     pub fn new(before: &'a Workspace, after: &'a Workspace, edits: &[Edit]) -> MirMap<'a> {
         Self::with_refactoring(before, after, edits, &BTreeSet::new())
@@ -322,12 +328,12 @@ impl<'a> MirMap<'a> {
             places,
             errors: 0,
             examples: Vec::new(),
-            counts: Default::default(),
+            counts: semilla_core::report::MirMapCounts::default(),
             owning: BTreeSet::new(),
             idle_equal: BTreeSet::new(),
             idle_doubt: BTreeSet::new(),
             links: None,
-            found: Default::default(),
+            found: std::collections::HashMap::default(),
         }
     }
 
@@ -417,7 +423,7 @@ impl<'a> MirMap<'a> {
             let at = tree.lines.pos((start).min(length));
             return Err(Some(format!("{file}:{}:{} (bytes {start}..{end})", at.0, at.1)));
         }
-        let range = TextRange::new(TextSize::from(start as u32), TextSize::from(end as u32));
+        let range = TextRange::new(crate::num::text_size(start), crate::num::text_size(end));
         // An empty range (the end of a block, the unit value of an `if` with no `else`) belongs
         // to the token that ends at it, if that token is not a space or a comment.
         let left = (start == end)
@@ -716,7 +722,7 @@ impl<'a> MirMap<'a> {
         {
             return;
         }
-        let mut by_place: BTreeMap<(usize, Option<&MirPlace>, Option<&MirPlace>), Vec<usize>> = BTreeMap::new();
+        let mut by_place: ByPlace<'_> = BTreeMap::new();
         for (index, item) in items.iter().enumerate() {
             by_place
                 .entry((item.side, item.element.tokens.as_ref(), item.element.call.as_ref()))
@@ -731,7 +737,7 @@ impl<'a> MirMap<'a> {
         // Each group of each dependent, resolved one time: the edits at its declarations, and the
         // items at the places of its elements.
         let mut declared: BTreeMap<(usize, &MirPlace), BTreeSet<usize>> = BTreeMap::new();
-        let mut resolved: Vec<(usize, Vec<(bool, BTreeSet<usize>, Vec<usize>)>)> = Vec::new();
+        let mut resolved: ResolvedOwners = Vec::new();
         for &index in &dependents {
             let mut groups = Vec::new();
             for group in &items[index].element.sources {
@@ -791,6 +797,12 @@ impl<'a> MirMap<'a> {
     }
 }
 
+/// References to the pairs of the places of the edits on the two sides.
+type PlacePairRefs<'a> = Vec<&'a ((String, Pos, Pos), (String, Pos, Pos))>;
+
+/// The pairs of the places of the edits on the two sides.
+type PlacePairs = Vec<((String, Pos, Pos), (String, Pos, Pos))>;
+
 impl MirMap<'_> {
     /// The file and the positions of a source range on one side.
     fn positions(&mut self, side: usize, place: &MirPlace) -> Option<(String, Pos, Pos)> {
@@ -817,7 +829,7 @@ impl MirMap<'_> {
         if mine.is_empty() {
             return;
         }
-        let pairs: Vec<((String, Pos, Pos), (String, Pos, Pos))> = diff
+        let pairs: PlacePairs = diff
             .pairs
             .iter()
             .filter_map(|(a, b)| Some((self.positions(0, a)?, self.positions(1, b)?)))
@@ -844,8 +856,8 @@ impl MirMap<'_> {
             let (Some(old), Some(new)) = (range(0, &map.before), range(1, &map.after)) else {
                 continue;
             };
-            let old_in: Vec<&((String, Pos, Pos), (String, Pos, Pos))> = pairs.iter().filter(|(a, _)| inside(a, &old)).collect();
-            let new_in: Vec<&((String, Pos, Pos), (String, Pos, Pos))> = pairs.iter().filter(|(_, b)| inside(b, &new)).collect();
+            let old_in: PlacePairRefs<'_> = pairs.iter().filter(|(a, _)| inside(a, &old)).collect();
+            let new_in: PlacePairRefs<'_> = pairs.iter().filter(|(_, b)| inside(b, &new)).collect();
             let any_old = !old_in.is_empty() || differ[0].iter().any(|place| inside(place, &old));
             let any_new = !new_in.is_empty() || differ[1].iter().any(|place| inside(place, &new));
             if !any_old && !any_new {

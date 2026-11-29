@@ -70,6 +70,8 @@ pub struct RecordCfg {
 }
 
 /// A definition of the index.
+// Each bool is an independent fact of the definition from the record.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Def {
     /// The def path of the compiler, with the crate name first.
@@ -141,16 +143,27 @@ fn library_unit(target: &str) -> bool {
     !kind.is_empty() && kind != "test" && kind != "bin"
 }
 
+/// The key of a definition: its path, its kind, its file, and its span.
+type DefKey = (String, String, Option<String>, Option<(usize, usize)>);
+
+/// A byte offset or an index of a record as a `usize`, with the bits of the `i64`. The driver
+/// writes no negative offset.
+fn record_offset(value: i64) -> usize {
+    usize::try_from(value.cast_unsigned()).unwrap_or(usize::MAX)
+}
+
 impl NameIndex {
     /// Joins the records of the units of one tree. `units` has the target of each unit
     /// (`<crate>.<kind>.<hash>`) and its record.
     pub fn new<'a>(units: impl IntoIterator<Item = (&'a str, &'a Record)>) -> NameIndex {
         let mut index = NameIndex::default();
-        let mut known: BTreeMap<(String, String, Option<String>, Option<(usize, usize)>), usize> = BTreeMap::new();
+        let mut known: BTreeMap<DefKey, usize> = BTreeMap::new();
         for (target, record) in units {
             let library = library_unit(target);
             let file = |index: i64| record.f.get(usize::try_from(index).ok()?).cloned();
-            let place = |range: &Option<[i64; 3]>| range.and_then(|[f, start, end]| Some((file(f)?, (start.max(0) as usize, end.max(0) as usize))));
+            let place = |range: &Option<[i64; 3]>| {
+                range.and_then(|[f, start, end]| Some((file(f)?, (record_offset(start.max(0)), record_offset(end.max(0))))))
+            };
             let mut local: Vec<usize> = Vec::with_capacity(record.d.len());
             for def in &record.d {
                 let at = place(&def.s);
@@ -195,16 +208,24 @@ impl NameIndex {
                 let target = if *target < 0 {
                     Target::Local
                 } else {
-                    match local.get(*target as usize) {
+                    match local.get(record_offset(*target)) {
                         Some(found) => Target::Def(*found),
                         None => continue,
                     }
                 };
-                index.paths.entry(name).or_default().push((*start as usize, *end as usize, target));
+                index
+                    .paths
+                    .entry(name)
+                    .or_default()
+                    .push((record_offset(*start), record_offset(*end), target));
             }
             for [f, start, end] in &record.u {
                 if let Some(name) = file(*f) {
-                    index.unsafe_blocks.entry(name).or_default().push((*start as usize, *end as usize));
+                    index
+                        .unsafe_blocks
+                        .entry(name)
+                        .or_default()
+                        .push((record_offset(*start), record_offset(*end)));
                 }
             }
             for cfg in &record.c {
@@ -213,8 +234,8 @@ impl NameIndex {
                     index.removed.insert(cfg.s.clone());
                 }
                 index.cfgs.entry(name).or_default().push(Cfg {
-                    start: cfg.r[1] as usize,
-                    end: cfg.r[2] as usize,
+                    start: record_offset(cfg.r[1]),
+                    end: record_offset(cfg.r[2]),
                     value: cfg.v,
                     kind: cfg.k.clone(),
                     text: cfg.t.clone(),

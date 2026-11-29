@@ -215,6 +215,9 @@ fn identity(tcx: TyCtxt<'_>, def: Option<rustc_span::def_id::DefId>, name: Symbo
     ))
 }
 
+/// The name and the definition of a macro expansion, and its identity (R65.1-3).
+type ExpansionName = ([String; 2], Option<String>);
+
 struct Walk<'tcx> {
     tcx: TyCtxt<'tcx>,
     open: Vec<Open>,
@@ -224,7 +227,7 @@ struct Walk<'tcx> {
     container: String,
     self_ty: String,
     /// The name, the definition, and the identity (R65.1-3) of each macro expansion.
-    names: HashMap<ExpnId, Option<([String; 2], Option<String>)>>,
+    names: HashMap<ExpnId, Option<ExpansionName>>,
     /// The syntax contexts that `uses` has seen with the top of the stack.
     seen: std::collections::HashSet<(SyntaxContext, usize)>,
     /// The files of the workspace that are not Rust files, by the hash of their bytes.
@@ -268,10 +271,10 @@ impl Walk<'_> {
     }
 
     /// A file that the code of each open record reads (R63.9-6).
-    fn read(&mut self, file: String) {
+    fn read(&mut self, file: &str) {
         for at in self.stack.clone() {
-            if !self.open[at].reads.contains(&file) {
-                self.open[at].reads.push(file.clone());
+            if !self.open[at].reads.iter().any(|known| known == file) {
+                self.open[at].reads.push(file.to_string());
             }
         }
     }
@@ -331,7 +334,7 @@ impl Walk<'_> {
                         let rustc_span::FileName::Real(name) = &file.name else { continue };
                         let Some(path) = name.local_path() else { continue };
                         let relative = crate::workspace_path(path);
-                        if relative.is_empty() || std::path::Path::new(&relative).is_absolute() || relative.ends_with(".rs") {
+                        if relative.is_empty() || std::path::Path::new(&relative).is_absolute() || relative.as_bytes().ends_with(b".rs") {
                             continue;
                         }
                         if let Ok(data) = std::fs::read(path) {
@@ -468,7 +471,7 @@ impl<'a> Visitor<'a> for Walk<'_> {
         if !self.stack.is_empty()
             && let Some(file) = self.included(expr)
         {
-            self.read(file);
+            self.read(&file);
         }
         visit::walk_expr(self, expr);
         if root.is_some() {
@@ -733,18 +736,18 @@ impl Origins<'_> {
                 context: Vec::new(),
             };
             copy.bytes = Some(bytes.as_byte_str().to_vec());
-            return copy.origin_inner(expr, snippet);
+            return copy.origin_inner(expr, &snippet);
         }
-        self.origin_inner(expr, snippet)
+        self.origin_inner(expr, &snippet)
     }
 
-    fn origin_inner(&self, expr: &rustc_ast::Expr, snippet: String) -> Option<(String, String)> {
+    fn origin_inner(&self, expr: &rustc_ast::Expr, snippet: &str) -> Option<(String, String)> {
         let span = expr.span;
         // R66.11-1: an expression that the driver cannot print has no known origin. It stays in
         // the text, so the text of its node is not known either. The print runs only when the
         // origin needs the value.
         let printed = || crate::pretty::expr(expr).ok().map(|text| flat(&text));
-        let snippet = || snippet.clone();
+        let snippet = || snippet.to_string();
         // A literal with the span of the call in the source and a different text: the compiler
         // made it for the place of the call (`line!()`, `column!()`, `file!()`).
         let top_literal =
@@ -943,7 +946,7 @@ fn keep_else_block(expr: &mut rustc_ast::Expr) {
         let span = alternative.span;
         let inner = (**alternative).clone();
         let mut block = rustc_ast::Block {
-            stmts: Default::default(),
+            stmts: rustc_data_structures::thin_vec::ThinVec::default(),
             id: rustc_ast::DUMMY_NODE_ID,
             rules: rustc_ast::BlockCheckMode::Default,
             span,
@@ -954,7 +957,7 @@ fn keep_else_block(expr: &mut rustc_ast::Expr) {
             span,
         });
         alternative.kind = ExprKind::Block(Box::new(block), None);
-        alternative.attrs = Default::default();
+        alternative.attrs = rustc_data_structures::thin_vec::ThinVec::default();
     }
 }
 
@@ -1007,7 +1010,7 @@ pub(crate) fn collect(tcx: TyCtxt<'_>) -> Vec<Expansion> {
         container: String::new(),
         self_ty: String::new(),
         names: HashMap::new(),
-        seen: Default::default(),
+        seen: crate::HashSet::default(),
         data_files: None,
     };
     visit::walk_crate(&mut walk, &krate);

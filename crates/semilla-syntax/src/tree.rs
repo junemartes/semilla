@@ -362,7 +362,13 @@ impl<'a> Builder<'a> {
     }
 
     fn pos(&self, offset: usize) -> Pos {
-        self.lines.pos((offset as isize + self.shift).max(0) as usize)
+        self.lines.pos(self.shifted(offset))
+    }
+
+    /// An offset of the parsed text as an offset of the file: the offset plus the shift, or 0
+    /// for a place before the start of the file.
+    fn shifted(&self, offset: usize) -> usize {
+        offset.checked_add_signed(self.shift).unwrap_or(0)
     }
 
     /// The start and the end of the code of a node (without its leading comments).
@@ -402,7 +408,7 @@ impl<'a> Builder<'a> {
                 &owned
             }
         };
-        let place = |offset: usize| (offset as isize + self.shift).max(0) as usize;
+        let place = |offset: usize| self.shifted(offset);
         let range = value.text_range();
         node.span = match (tokens.first(), tokens.last()) {
             (Some(first), Some(last)) => (place(first.start), place(last.end)),
@@ -599,7 +605,7 @@ impl<'a> Builder<'a> {
                         tokens.first().map_or(usize::from(start), |t| t.start),
                         tokens.last().map_or(usize::from(end), |t| t.end),
                     );
-                    let span = ((from as isize + self.shift).max(0) as usize, (to as isize + self.shift).max(0) as usize);
+                    let span = (self.shifted(from), self.shifted(to));
                     children.push(Node {
                         kind: "pattern",
                         role: "pat".into(),
@@ -734,8 +740,8 @@ impl<'a> Builder<'a> {
                     .flatten()
                     .collect(),
             ),
-            Expr::RecordExpr(lit) => {
-                let children = lit
+            Expr::RecordExpr(record) => {
+                let children = record
                     .record_expr_field_list()
                     .into_iter()
                     .flat_map(|fields| fields.fields())
@@ -744,7 +750,7 @@ impl<'a> Builder<'a> {
                         field.expr().map(|value| self.expr_node(format!("fields[{name}]"), &value))
                     })
                     .collect();
-                with_attr(self.node("struct", role, syntax, children), compare_opt(lit.path().as_ref()))
+                with_attr(self.node("struct", role, syntax, children), compare_opt(record.path().as_ref()))
             }
             Expr::TupleExpr(tuple) => self.node("tuple", role, syntax, list("elems", &mut tuple.fields())),
             Expr::ArrayExpr(array) if array.semicolon_token().is_none() => self.node("array", role, syntax, list("elems", &mut array.exprs())),
@@ -900,7 +906,7 @@ impl<'a> Builder<'a> {
         let inner_start = usize::from(tree.syntax().text_range().start()) + 1;
         let builder = Builder {
             lines: self.lines,
-            shift: self.shift + inner_start as isize - HEAD.len() as isize,
+            shift: self.shift + crate::num::signed(inner_start) - crate::num::signed(HEAD.len()),
             edition: self.edition,
             tokens: &[],
         };
@@ -987,7 +993,7 @@ pub fn expr_text_node(role: &str, text: &str) -> Option<Node> {
     let lines = Lines::new(text);
     let builder = Builder {
         lines: &lines,
-        shift: -(start as isize),
+        shift: -crate::num::signed(start),
         edition: Edition::Edition2021,
         tokens: &[],
     };

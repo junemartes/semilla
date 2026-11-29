@@ -323,7 +323,7 @@ impl FromStr for TokenStream {
     fn from_str(text: &str) -> Result<TokenStream, LexError> {
         thread_local! {
             /// The token lists of the texts of this thread: the checks read one text many times.
-            static STREAMS: std::cell::RefCell<std::collections::HashMap<String, Option<TokenStream>>> = Default::default();
+            static STREAMS: std::cell::RefCell<std::collections::HashMap<String, Option<TokenStream>>> = std::cell::RefCell::default();
         }
         if let Some(found) = STREAMS.with(|cache| cache.borrow().get(text).cloned()) {
             return found.ok_or(LexError);
@@ -545,9 +545,7 @@ fn joins(tokens: &[Flat]) -> Vec<bool> {
                 .into_iter()
                 .find(|len| at + len <= end && (COMPOUND.contains(&text(*len).as_str()) || SHIFTS.contains(&text(*len).as_str())))
                 .unwrap_or(1);
-            for position in at..at + len - 1 {
-                out[position] = true;
-            }
+            out[at..at + len - 1].fill(true);
             at += len;
         }
         index = end;
@@ -859,9 +857,7 @@ pub(crate) fn flat_layout(tokens: &[Flat], mut ranges: Option<&mut Vec<(usize, u
             push(&mut out, "=", false, false, &mut glue);
             push(&mut out, &string_literal(&value), false, false, &mut glue);
             push(&mut out, "]", true, false, &mut glue);
-        } else if is_literal(token.kind) || is_word(text) {
-            push(&mut out, text, false, false, &mut glue);
-        } else if token.kind == SyntaxKind::LIFETIME_IDENT {
+        } else if is_literal(token.kind) || is_word(text) || token.kind == SyntaxKind::LIFETIME_IDENT {
             push(&mut out, text, false, false, &mut glue);
         } else if matches!(text, "(" | "[" | "{") {
             push(&mut out, text, false, text != "{", &mut glue);

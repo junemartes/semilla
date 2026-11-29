@@ -8,6 +8,7 @@
 
 use ra_ap_syntax::ast::{self, HasArgList, HasAttrs, HasGenericArgs, HasGenericParams, HasModuleItem, HasName};
 use ra_ap_syntax::{AstNode, Edition, SyntaxNode, TextRange};
+use std::fmt::Write as _;
 
 use crate::prelude::{CLAIMS, EXCEPT};
 use crate::{BinOp, Claim, ClaimKind, Error, Expr, ExprKind, File, Func, IPath, Item, Lit, Options, Place, Stmt, Target, Type, UnOp, Version};
@@ -33,7 +34,7 @@ impl Conv<'_> {
     }
 
     fn at(&self, offset: usize) -> Place {
-        let offset = (offset as isize + self.shift).max(0) as usize;
+        let offset = offset.checked_add_signed(self.shift).unwrap_or(0);
         let line = self.lines.partition_point(|start| *start <= offset).max(1);
         let start = self.lines[line - 1];
         let column = self.text.get(start..offset.min(self.text.len())).map_or(0, |part| part.chars().count()) + 1;
@@ -306,7 +307,7 @@ fn attribute(conv: &Conv, attr: &ast::Attr) -> Result<(String, Vec<Target>, Opti
     let wrapped = format!("{WRAP}{body}); }}");
     let parse = ast::SourceFile::parse(&wrapped, Edition::Edition2024);
     let mut arg_conv = Conv::new(conv.file, conv.text);
-    arg_conv.shift = usize::from(tree.syntax().text_range().start()) as isize + 1 - WRAP.len() as isize;
+    arg_conv.shift = signed(usize::from(tree.syntax().text_range().start())) + 1 - signed(WRAP.len());
     if let Some(error) = parse.errors().first() {
         return Err(Error {
             place: arg_conv.place(error.range()),
@@ -769,7 +770,7 @@ fn expr(conv: &Conv, e: &ast::Expr) -> Result<Expr, Error> {
                     }
                     ast::Stmt::ExprStmt(statement) => {
                         if let Some(inner) = statement.expr() {
-                            stmts.push(Stmt::Expr(expr(conv, &inner)?))
+                            stmts.push(Stmt::Expr(expr(conv, &inner)?));
                         }
                     }
                     ast::Stmt::Item(_) => {
@@ -908,6 +909,12 @@ pub enum Named {
     Gap(String),
 }
 
+/// The answer for a written type path: the text of the path, and its byte range.
+pub type PathAnswer<'a> = Box<dyn Fn(&str, usize, usize) -> Named + 'a>;
+
+/// The call path of the item in a version, or the cause.
+pub type CallPath<'a> = Box<dyn Fn(&str) -> Result<String, String> + 'a>;
+
 /// [R87.2-1] The names of one signature for a template (design 87): the source of each path of
 /// the template. The check of the intent files resolves the same names (the compiler data of
 /// the two trees), so the template takes each path from here, never from the text of a record
@@ -915,11 +922,11 @@ pub enum Named {
 pub struct Names<'a> {
     /// The answer for each written type path of the signature: the text of the path, and its
     /// byte range in the signature text.
-    pub path: Box<dyn Fn(&str, usize, usize) -> Named + 'a>,
+    pub path: PathAnswer<'a>,
     /// The claim type of the receiver (`before::shop::Cart`), or the cause why it has none.
     pub receiver: Result<String, String>,
     /// The call path of the item in a version (`before::shop::Cart::len`), or the cause.
-    pub call: Box<dyn Fn(&str) -> Result<String, String> + 'a>,
+    pub call: CallPath<'a>,
     /// The generic parameters of the impl block of the item (a method of `impl<K, V> T<K, V>`).
     pub generic: Vec<String>,
 }
@@ -1210,10 +1217,10 @@ pub fn version_template_named(kind: &str, path: &str, signature: &str, names: &N
 #[must_use]
 pub fn type_template(kind: &str, path: &str, generics: &str, args: &str, fields: &[(bool, String)]) -> String {
     let name = path.rsplit("::").next().unwrap_or(path).to_lowercase();
-    let reads: String = fields
-        .iter()
-        .map(|(new, field)| format!("let _ = &{}.{field}; ", if *new { "a" } else { "b" }))
-        .collect();
+    let reads = fields.iter().fold(String::new(), |mut out, (new, field)| {
+        let _ = write!(out, "let _ = &{}.{field}; ", if *new { "a" } else { "b" });
+        out
+    });
     match kind {
         "relation" => format!(
             "#[relation(before::{path}, after::{path})] fn {name}_relation{generics}(b: &before::{path}{args}, a: &after::{path}{args}) -> bool {{ {reads}true }}"
@@ -1339,6 +1346,11 @@ fn claim_type(ty: &ast::Type, generics: &[String], type_path: &dyn Fn(&str, usiz
         ast::Type::DynTraitType(_) => return Err("`dyn …`".into()),
         other => return Err(format!("the form `{}`", other.syntax().text())),
     })
+}
+
+/// A length or an offset as an `isize`. A length of a value in memory is at most `isize::MAX`.
+fn signed(length: usize) -> isize {
+    isize::try_from(length).expect("a length in memory is at most isize::MAX")
 }
 
 #[cfg(test)]

@@ -18,6 +18,7 @@
 //!   version.
 
 use std::cell::RefCell;
+use std::fmt::Write as _;
 
 use super::claim::ClaimVerdict;
 use super::{
@@ -369,16 +370,16 @@ fn run_claim_in(
         body.push('\n');
     }
     for (index, fail) in fails.iter().enumerate() {
-        body.push_str(&format!("(define-fun |f{index}| () Bool {})\n", fail.s));
+        let _ = writeln!(body, "(define-fun |f{index}| () Bool {})", fail.s);
     }
     for line in &decls.assume {
-        body.push_str(&format!("(assert {line})\n"));
+        let _ = writeln!(body, "(assert {line})");
     }
     if decls.consts.len() > 1 {
-        body.push_str(&format!("(assert (distinct {}))\n", decls.consts.join(" ")));
+        let _ = writeln!(body, "(assert (distinct {}))", decls.consts.join(" "));
     }
     for (_, term) in &related {
-        body.push_str(&format!("(assert {})\n", term.s));
+        let _ = writeln!(body, "(assert {})", term.s);
     }
     // [R80.1-5] A relation is a hint, never an assumption: a relation that holds for no pair of
     // the inputs makes each claim true, so such a claim proves nothing.
@@ -386,7 +387,7 @@ fn run_claim_in(
         return claimed(cause);
     }
     let names: Vec<String> = (0..fails.len()).map(|index| format!("|f{index}|")).collect();
-    body.push_str(&format!("(assert (or {} false))\n", names.join(" ")));
+    let _ = writeln!(body, "(assert (or {} false))", names.join(" "));
     let mut symbols: Vec<String> = Vec::new();
     for (_, value, _) in &decls.inputs {
         terms_of(value, &mut symbols);
@@ -685,7 +686,9 @@ fn unversioned_pat(pat: &mut semilla_core::run::Pat) {
         Pat::Tuple(items) | Pat::Slice(items) => items.iter_mut().for_each(unversioned_pat),
         Pat::Struct { path, fields } => {
             *path = unversioned(path);
-            fields.iter_mut().for_each(|(_, pat)| unversioned_pat(pat));
+            for (_, pat) in fields.iter_mut() {
+                unversioned_pat(pat);
+            }
         }
         Pat::TupleStruct { path, items } => {
             *path = unversioned(path);
@@ -1088,17 +1091,17 @@ fn related_once(
     // The pairs of paths whose outcomes do not correspond.
     let same_result = same_type(&rb, &ra, 0, old.rename);
     let mut defines = Vec::new();
-    for (i, x) in a.outs.iter().enumerate() {
-        defines.push(format!("(define-fun |pa{i}| () Bool {})", x.pc.s));
+    for (at_a, x) in a.outs.iter().enumerate() {
+        defines.push(format!("(define-fun |pa{at_a}| () Bool {})", x.pc.s));
     }
-    for (j, y) in b.outs.iter().enumerate() {
-        defines.push(format!("(define-fun |pb{j}| () Bool {})", y.pc.s));
+    for (at_b, y) in b.outs.iter().enumerate() {
+        defines.push(format!("(define-fun |pb{at_b}| () Bool {})", y.pc.s));
     }
     let mut differs: Vec<Vec<T>> = Vec::new();
     let mut alternatives = Vec::new();
-    for (i, x) in a.outs.iter().enumerate() {
+    for (at_a, x) in a.outs.iter().enumerate() {
         let mut row = Vec::new();
-        for (j, y) in b.outs.iter().enumerate() {
+        for (at_b, y) in b.outs.iter().enumerate() {
             // [R82.1-4] The places of a parameter whose type changes are related after the call
             // (on each exit: the values behind the `&mut` parameters are a part of a panic too);
             // each other place keeps the rule of the equivalence check (equal values).
@@ -1160,7 +1163,7 @@ fn related_once(
                 _ => or(&[outcome_differs(&xs, &ys), or(&places)]),
             };
             if lit_bool(&d) != Some(false) {
-                alternatives.push(format!("(and |pa{i}| |pb{j}| {})", d.s));
+                alternatives.push(format!("(and |pa{at_a}| |pb{at_b}| {})", d.s));
             }
             row.push(d);
         }
@@ -1172,18 +1175,18 @@ fn related_once(
         body.push('\n');
     }
     for line in &decls.assume {
-        body.push_str(&format!("(assert {line})\n"));
+        let _ = writeln!(body, "(assert {line})");
     }
     if decls.consts.len() > 1 {
-        body.push_str(&format!("(assert (distinct {}))\n", decls.consts.join(" ")));
+        let _ = writeln!(body, "(assert (distinct {}))", decls.consts.join(" "));
     }
     for (_, term) in &related {
-        body.push_str(&format!("(assert {})\n", term.s));
+        let _ = writeln!(body, "(assert {})", term.s);
     }
     if let Some(cause) = vacuous(solver, &body, &related, queries) {
         return (ClaimVerdict::Claimed { cause }, inlined);
     }
-    body.push_str(&format!("(assert (or {} false))\n", alternatives.join(" ")));
+    let _ = writeln!(body, "(assert (or {} false))", alternatives.join(" "));
     let mut symbols: Vec<String> = Vec::new();
     for (_, value, _) in &decls.inputs {
         terms_of(value, &mut symbols);
@@ -1193,8 +1196,8 @@ fn related_once(
             terms_of(target, &mut symbols);
         }
     }
-    symbols.extend((0..a.outs.len()).map(|i| format!("|pa{i}|")));
-    symbols.extend((0..b.outs.len()).map(|j| format!("|pb{j}|")));
+    symbols.extend((0..a.outs.len()).map(|at_a| format!("|pa{at_a}|")));
+    symbols.extend((0..b.outs.len()).map(|at_b| format!("|pb{at_b}|")));
     *queries += 1;
     let answer = match solver.check(&body, &symbols) {
         Ok((_, answer)) => answer,
@@ -1220,7 +1223,7 @@ fn related_once(
             let model: BTreeMap<String, String> = model.into_iter().collect();
             let pick =
                 |prefix: &str, count: usize| (0..count).find(|index| model.get(&format!("|{prefix}{index}|")).map(String::as_str) == Some("true"));
-            let (Some(i), Some(j)) = (pick("pa", a.outs.len()), pick("pb", b.outs.len())) else {
+            let (Some(at_a), Some(at_b)) = (pick("pa", a.outs.len()), pick("pb", b.outs.len())) else {
                 return (
                     ClaimVerdict::Claimed {
                         cause: no_exact_cause(&decls),
@@ -1228,10 +1231,10 @@ fn related_once(
                     inlined,
                 );
             };
-            let (x, y) = (&a.outs[i], &b.outs[j]);
+            let (x, y) = (&a.outs[at_a], &b.outs[at_b]);
             // [R61.4-2] An exact input only: the two paths, the difference, and the relations of
             // the inputs use only the inputs and the literals.
-            if !(x.pc.x && y.pc.x && differs[i][j].x && related.iter().all(|(_, term)| term.x)) {
+            if !(x.pc.x && y.pc.x && differs[at_a][at_b].x && related.iter().all(|(_, term)| term.x)) {
                 return (
                     ClaimVerdict::Claimed {
                         cause: no_exact_cause(&decls),
@@ -1367,24 +1370,24 @@ fn model_values(
         fixed.push('\n');
     }
     for line in &decls.assume {
-        fixed.push_str(&format!("(assert {line})\n"));
+        let _ = writeln!(fixed, "(assert {line})");
     }
     for (_, term) in related {
-        fixed.push_str(&format!("(assert {})\n", term.s));
+        let _ = writeln!(fixed, "(assert {})", term.s);
     }
     for symbol in symbols {
         if let Some(value) = model.get(symbol)
             && symbol.starts_with("|in ")
             && !value.contains("!val!")
         {
-            fixed.push_str(&format!("(assert (= {symbol} {value}))\n"));
+            let _ = writeln!(fixed, "(assert (= {symbol} {value}))");
         }
     }
     let mut names = Vec::new();
     for (index, term) in wanted.iter().enumerate() {
         let sort = list.iter().flat_map(flatten).find(|(_, found)| found.s == *term).map(|(sort, _)| sort);
         let Some(sort) = sort else { continue };
-        fixed.push_str(&format!("(define-fun |w{index}| () {sort} {term})\n"));
+        let _ = writeln!(fixed, "(define-fun |w{index}| () {sort} {term})");
         names.push((format!("|w{index}|"), term.clone()));
     }
     *queries += 1;

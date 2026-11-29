@@ -55,11 +55,14 @@ impl IrEff {
 
     fn join(&mut self, other: &IrEff) {
         if self.w.is_none() {
-            self.w = other.w.clone();
+            self.w.clone_from(&other.w);
         }
         self.p |= other.p;
     }
 }
+
+/// A memo entry: the summary, and the instances that its walk visited.
+type Summary = (IrEff, std::rc::Rc<std::collections::HashSet<Instance>>);
 
 thread_local! {
     /// The summary of each instance that the walk finished (with no open cycle).
@@ -67,7 +70,7 @@ thread_local! {
     /// summary is a function of the instance and of its depth, not of the bodies before it.
     /// A memo entry has the instances that its walk visited: it serves a walk only if no
     /// instance of that walk is open (a cycle of the new walk gives another summary).
-    static MEMO: RefCell<HashMap<(Instance, usize), (IrEff, std::rc::Rc<std::collections::HashSet<Instance>>)>> = RefCell::new(HashMap::new());
+    static MEMO: RefCell<HashMap<(Instance, usize), Summary>> = RefCell::new(HashMap::new());
     /// [R93.3-3] The instances that the walks of this call visited, in order (the visited set
     /// of a memo entry).
     static VISITED: RefCell<Vec<Instance>> = const { RefCell::new(Vec::new()) };
@@ -181,7 +184,6 @@ fn mut_in<'tcx>(tcx: rustc_middle::ty::TyCtxt<'tcx>, ty: rustc_middle::ty::Ty<'t
     for part in ty.walk() {
         let Some(part) = part.as_type() else { continue };
         match part.kind() {
-            mty::Ref(_, _, rustc_middle::mir::Mutability::Mut) | mty::Dynamic(..) | mty::Foreign(..) => return true,
             mty::Adt(def, args) => {
                 if def.is_union() {
                     return true;
@@ -200,7 +202,11 @@ fn mut_in<'tcx>(tcx: rustc_middle::ty::TyCtxt<'tcx>, ty: rustc_middle::ty::Ty<'t
                     return true;
                 }
             }
-            mty::Coroutine(..) | mty::CoroutineClosure(..) => return true,
+            mty::Ref(_, _, rustc_middle::mir::Mutability::Mut)
+            | mty::Dynamic(..)
+            | mty::Foreign(..)
+            | mty::Coroutine(..)
+            | mty::CoroutineClosure(..) => return true,
             _ => {}
         }
     }
@@ -412,7 +418,7 @@ fn constant_parts(constant: &ConstOperand, found: &mut IrEff) {
     };
     for (_, provenance) in &alloc.provenance.ptrs {
         if let rustc_public::mir::alloc::GlobalAlloc::Static(def) = rustc_public::mir::alloc::GlobalAlloc::from(provenance.0)
-            && !plain_static(&def)
+            && !plain_static(def)
         {
             found.join(&IrEff::world(format!("a static that can change (`{}`)", def.name())));
         }
@@ -421,7 +427,7 @@ fn constant_parts(constant: &ConstOperand, found: &mut IrEff) {
 
 /// True for a static that cannot change: not `mut`, not foreign, not a thread local, and of a
 /// type with no interior mutability (`Freeze`). Its value is a constant (R64.2, R68.6-1).
-pub(crate) fn plain_static(def: &rustc_public::mir::mono::StaticDef) -> bool {
+pub(crate) fn plain_static(def: rustc_public::mir::mono::StaticDef) -> bool {
     rustc_middle::ty::tls::with(|tcx| {
         let id = rustc_public::rustc_internal::internal(tcx, def.def_id());
         !tcx.is_mutable_static(id)
@@ -438,7 +444,7 @@ pub(crate) fn plain_static(def: &rustc_public::mir::mono::StaticDef) -> bool {
 /// R73.2-1: a static with interior mutability (a `Sync` cell, an atomic): not `mut`, not foreign,
 /// not a thread local, and not `Freeze`. Its initial value is an input of each body that reads it,
 /// and the check reads its value from the world (R64.2).
-pub(crate) fn shared_static(def: &rustc_public::mir::mono::StaticDef) -> bool {
+pub(crate) fn shared_static(def: rustc_public::mir::mono::StaticDef) -> bool {
     rustc_middle::ty::tls::with(|tcx| {
         let id = rustc_public::rustc_internal::internal(tcx, def.def_id());
         !tcx.is_mutable_static(id)
@@ -465,7 +471,7 @@ fn place_parts(body: &Body, place: &Place, found: &mut IrEff) {
             return;
         }
         if let Ok(next) = projection.ty(ty) {
-            ty = next
+            ty = next;
         } else {
             found.join(&IrEff::world("a place with no type"));
             return;

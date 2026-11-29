@@ -110,11 +110,14 @@ impl<'de> Deserialize<'de> for LazyText {
     }
 }
 
+/// A member of a record line: the key, the range of the member, and the range of the value.
+pub type Member<'a> = (&'a str, std::ops::Range<usize>, std::ops::Range<usize>);
+
 /// The members of the top object of a JSON line: the key and the byte range of the member
 /// (from the key to the end of the value) and of the value. `None` if the line is not one
 /// object with keys that are plain texts.
 #[must_use]
-pub fn members(line: &[u8]) -> Option<Vec<(&str, std::ops::Range<usize>, std::ops::Range<usize>)>> {
+pub fn members(line: &[u8]) -> Option<Vec<Member<'_>>> {
     let mut at = skip_space(line, 0);
     if line.get(at) != Some(&b'{') {
         return None;

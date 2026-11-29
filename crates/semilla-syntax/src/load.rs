@@ -448,7 +448,7 @@ impl Workspace {
                 edition,
             });
         }
-        Workspace::load_packages(root, packages, store)
+        Workspace::load_packages(root, &packages, store)
     }
 
     /// Loads the workspace at `root` with the packages and the targets that cargo reports
@@ -529,13 +529,13 @@ impl Workspace {
             });
         }
         packages.sort_by(|a, b| a.dir.cmp(&b.dir));
-        Workspace::load_packages(root, packages, store)
+        Workspace::load_packages(root, &packages, store)
     }
 
-    fn load_packages(root: &Path, packages: Vec<Package>, store: Option<&dyn FileSyntaxStore>) -> Result<Workspace> {
+    fn load_packages(root: &Path, packages: &[Package], store: Option<&dyn FileSyntaxStore>) -> Result<Workspace> {
         let mut workspace = Workspace::default();
         let mut items = Vec::new();
-        for package in &packages {
+        for package in packages {
             workspace.crates.push(CrateInfo {
                 name: package.name.clone(),
                 dir: relative(root, &package.dir),
@@ -555,7 +555,7 @@ impl Workspace {
         // each MIR body of the workspace has a source item (batch 5n, A4). The file name does
         // not decide: `[[bin]] path = "LICENSE.txt"` is Rust code.
         let parsed_kind = |kind: &str| matches!(kind, "lib" | "bin" | "test" | "example" | "bench");
-        for package in &packages {
+        for package in packages {
             for (kind, name, file) in &package.targets {
                 if !parsed_kind(kind) || workspace.parsed_files.contains(&relative(root, file)) || !file.exists() {
                     continue;
@@ -586,7 +586,7 @@ impl Workspace {
         }
         // The other targets (the build scripts) are Rust code that the loader does not parse
         // into items.
-        for package in &packages {
+        for package in packages {
             for (kind, name, file) in &package.targets {
                 if !parsed_kind(kind) {
                     let code = CodeFile {
@@ -630,7 +630,7 @@ impl Workspace {
     /// True if the file has Rust code in this tree: a `.rs` file, a file that the loader parsed,
     /// or a file of a target that the loader does not parse.
     pub fn is_rust_file(&self, file: &str) -> bool {
-        file.ends_with(".rs") || self.parsed_files.contains(file) || self.code_files.contains_key(file)
+        file.as_bytes().ends_with(b".rs") || self.parsed_files.contains(file) || self.code_files.contains_key(file)
     }
 
     /// The items of one crate.
@@ -804,21 +804,32 @@ fn find_manifests(root: &Path, dir: &Path, found: &mut Vec<PathBuf>) {
 /// files, and the files that it includes with `include!`. A file that does not parse is still a
 /// code file: the compiler reads it.
 fn walk_code(root: &Path, file: &Path, code: &CodeFile, edition: Edition, workspace: &mut Workspace) {
-    fn modules(
-        root: &Path,
-        items: impl Iterator<Item = ast::Item>,
-        file: &Path,
-        dir: &Path,
-        top: bool,
-        code: &CodeFile,
-        edition: Edition,
-        workspace: &mut Workspace,
-    ) {
+    // The child modules of a root file are in the folder of the root file.
+    let dir = file.parent().map_or_default(Path::to_path_buf);
+    CodeWalk {
+        root,
+        code,
+        edition,
+        workspace,
+    }
+    .visit(file, &dir);
+}
+
+/// The walk of the files of a target that the loader does not parse into items.
+struct CodeWalk<'a> {
+    root: &'a Path,
+    code: &'a CodeFile,
+    edition: Edition,
+    workspace: &'a mut Workspace,
+}
+
+impl CodeWalk<'_> {
+    fn modules(&mut self, items: impl Iterator<Item = ast::Item>, file: &Path, dir: &Path, top: bool) {
         for item in items {
             let ast::Item::Module(item_mod) = item else { continue };
             let name = name_of(&item_mod);
             if let Some(content) = item_mod.item_list() {
-                modules(root, content.items(), file, &dir.join(&name), false, code, edition, workspace)
+                self.modules(content.items(), file, &dir.join(&name), false);
             } else {
                 let base = if top {
                     file.parent().unwrap_or(Path::new(".")).to_path_buf()
@@ -831,17 +842,18 @@ fn walk_code(root: &Path, file: &Path, code: &CodeFile, edition: Edition, worksp
                     } else {
                         module_dir(&found)
                     };
-                    visit(root, &found, &child_dir, code, edition, workspace);
+                    self.visit(&found, &child_dir);
                 }
             }
         }
     }
-    fn visit(root: &Path, file: &Path, child_dir: &Path, code: &CodeFile, edition: Edition, workspace: &mut Workspace) {
-        let rel = relative(root, file);
-        if workspace.parsed_files.contains(&rel) || workspace.code_files.contains_key(&rel) || !file.is_file() {
+
+    fn visit(&mut self, file: &Path, child_dir: &Path) {
+        let rel = relative(self.root, file);
+        if self.workspace.parsed_files.contains(&rel) || self.workspace.code_files.contains_key(&rel) || !file.is_file() {
             return;
         }
-        workspace.code_files.insert(rel, code.clone());
+        self.workspace.code_files.insert(rel, self.code.clone());
         let Ok(text) = std::fs::read_to_string(file) else { return };
         // `include!("…")` with a literal path: the file is code of this target.
         for (start, _) in text.match_indices("include!") {
@@ -853,19 +865,16 @@ fn walk_code(root: &Path, file: &Path, code: &CodeFile, edition: Edition, worksp
             if let Some(path) = rest.strip_prefix('"').and_then(|rest| rest.split('"').next()).filter(|_| boundary) {
                 let included = file.parent().unwrap_or(Path::new(".")).join(path);
                 let dir = included.parent().map_or_default(Path::to_path_buf);
-                visit(root, &included, &dir, code, edition, workspace);
+                self.visit(&included, &dir);
             }
         }
-        let parsed = std::iter::once(edition)
+        let parsed = std::iter::once(self.edition)
             .chain(rs::EDITIONS)
             .find_map(|edition| rs::parse_file(&text, edition).ok());
         if let Some(parsed) = parsed {
-            modules(root, parsed.items(), file, child_dir, true, code, edition, workspace);
+            self.modules(parsed.items(), file, child_dir, true);
         }
     }
-    // The child modules of a root file are in the folder of the root file.
-    let dir = file.parent().map_or_default(Path::to_path_buf);
-    visit(root, file, &dir, code, edition, workspace);
 }
 
 /// The files of the module tree of one target root, relative to `root`: the root file, each
@@ -1217,7 +1226,7 @@ fn without_lifetimes(ty: &SyntaxNode) -> String {
         .filter(|token| {
             !skip
                 .iter()
-                .any(|range| range.contains_range(TextRange::new((token.start as u32).into(), (token.end as u32).into())))
+                .any(|range| range.contains_range(TextRange::new(crate::num::text_size(token.start), crate::num::text_size(token.end))))
         })
         .collect();
     flat_text(&tokens)
@@ -1261,7 +1270,7 @@ fn without_arguments(path: &SyntaxNode) -> String {
         .filter(|token| {
             !skip
                 .iter()
-                .any(|range| range.contains_range(TextRange::new((token.start as u32).into(), (token.end as u32).into())))
+                .any(|range| range.contains_range(TextRange::new(crate::num::text_size(token.start), crate::num::text_size(token.end))))
         })
         .collect();
     flat_text(&tokens).replace(' ', "")
@@ -1455,6 +1464,9 @@ impl Source {
     }
 }
 
+/// A file of a module path: the file, by attribute, test, the declaration, and the call.
+type ModuleFile = (PathBuf, bool, bool, Declaration, String);
+
 struct Loader<'a> {
     root: &'a Path,
     /// The items in load order. [`unique_paths`] puts them in the map.
@@ -1476,11 +1488,11 @@ struct Loader<'a> {
 }
 
 impl Loader<'_> {
-    fn load_file(&mut self, file: &Path, module: &str, test: bool) -> Result<()> {
+    fn load_file(&mut self, file: &Path, module: &str, in_test: bool) -> Result<()> {
         let text = std::fs::read_to_string(file).with_context(|| format!("read {}", file.display()))?;
         // The child modules of a root file are in the folder of the root file, whatever its name.
         let child_dir = file.parent().map_or_default(Path::to_path_buf);
-        self.load_one(file, &text, module, test, &child_dir, None)
+        self.load_one(file, &text, module, in_test, &child_dir, None)
     }
 
     /// [R91.2-1] The context of the load of a file: each input of its part but its text (the
@@ -1500,9 +1512,9 @@ impl Loader<'_> {
     /// the file and each answer of its probes holds now, else with a parse. A parsed file
     /// gives its part to the store. `made_by`: the macro call of the `mod` line (design 59),
     /// for the map of the modules of a file that parses.
-    fn load_one(&mut self, file: &Path, text: &str, module: &str, test: bool, child_dir: &Path, made_by: Option<MacroModule>) -> Result<()> {
+    fn load_one(&mut self, file: &Path, text: &str, module: &str, in_test: bool, child_dir: &Path, made_by: Option<MacroModule>) -> Result<()> {
         let rel = relative(self.root, file);
-        let context = self.store.map(|_| self.context(&rel, module, test, child_dir));
+        let context = self.store.map(|_| self.context(&rel, module, in_test, child_dir));
         if let (Some(store), Some(context)) = (self.store, context.as_deref()) {
             let stored = store.get(context, text).and_then(|bytes| crate::stored::decode_file(&bytes));
             if let Some(load) = stored.filter(|load| self.probes_hold(load)) {
@@ -1530,7 +1542,7 @@ impl Loader<'_> {
             events: Vec::new(),
             probes: Vec::new(),
         });
-        let result = self.load_items(&items, module, &source, child_dir, test);
+        let result = self.load_items(&items, module, &source, child_dir, in_test);
         self.flush();
         let frame = self.frames.pop().expect("the frame of the file");
         result?;
@@ -1538,7 +1550,7 @@ impl Loader<'_> {
             store.put(
                 context,
                 text,
-                crate::stored::encode_recorded(&inner, &frame.events, self.items, &frame.probes),
+                crate::stored::encode_recorded(inner.as_ref(), &frame.events, self.items, &frame.probes),
             );
         }
         Ok(())
@@ -1557,14 +1569,14 @@ impl Loader<'_> {
 
     /// Loads a child file of a `mod` line of the open file (the link part). The part of the
     /// open file gets the load as an event, not the items of the child.
-    fn child(&mut self, found: &Path, module: String, test: bool, by_attr: bool, made_by: Option<MacroModule>) -> Result<()> {
+    fn child(&mut self, found: &Path, module: &str, in_test: bool, by_attr: bool, made_by: Option<MacroModule>) -> Result<()> {
         self.flush();
         let file = relative(self.root, found);
         if let Some(frame) = self.frames.last_mut() {
             frame.events.push(Recorded::Child(FileEvent::Child {
                 file,
-                module: module.clone(),
-                test,
+                module: module.to_string(),
+                test: in_test,
                 by_attr,
                 made_by: made_by.clone(),
             }));
@@ -1576,7 +1588,7 @@ impl Loader<'_> {
         } else {
             module_dir(found)
         };
-        let result = self.load_one(found, &text, &module, test, &child_dir, made_by);
+        let result = self.load_one(found, &text, module, in_test, &child_dir, made_by);
         if let Some(frame) = self.frames.last_mut() {
             frame.flushed = self.items.len();
         }
@@ -1629,7 +1641,7 @@ impl Loader<'_> {
                     made_by,
                 } => {
                     let found = self.root.join(&file);
-                    if let Err(error) = self.child(&found, module, test, by_attr, made_by) {
+                    if let Err(error) = self.child(&found, &module, test, by_attr, made_by) {
                         result = Err(error);
                         break;
                     }
@@ -1703,16 +1715,16 @@ impl Loader<'_> {
                         let files = self.mod_files(&attrs, &base, dir, &name);
                         for (index, (found, by_attr)) in files.iter().enumerate() {
                             let path = if files.len() > 1 { format!("{path}#{index}") } else { path.clone() };
-                            self.child(found, path, is_test, *by_attr, None)?;
+                            self.child(found, &path, is_test, *by_attr, None)?;
                         }
                     }
-                    self.add(path, ItemKind::Mod, item, &vis_text(item_mod), &attrs, None, Vec::new(), source, is_test);
+                    self.add(&path, ItemKind::Mod, item, &vis_text(item_mod), &attrs, None, Vec::new(), source, is_test);
                 }
                 ast::Item::Fn(item_fn) => {
                     let path = format!("{module}::{}", twins.name(&name_of(item_fn)));
                     let body = item_fn.body().map(|body| source.builder().block("body", &body));
                     let is_test = test || has_attr(&attrs, "test");
-                    self.add(path, ItemKind::Fn, item, &vis_text(item_fn), &attrs, body, Vec::new(), source, is_test);
+                    self.add(&path, ItemKind::Fn, item, &vis_text(item_fn), &attrs, body, Vec::new(), source, is_test);
                     self.set_signature(source, item_fn);
                 }
                 ast::Item::Impl(item_impl) => {
@@ -1724,7 +1736,7 @@ impl Loader<'_> {
                         let is_test = test || has_attr(&method_attrs, "test");
                         let signature = texts(&tree::signature_tokens(&method));
                         self.add_parts(
-                            path,
+                            &path,
                             ItemKind::Fn,
                             method.syntax(),
                             &vis_text(&method),
@@ -1760,12 +1772,12 @@ impl Loader<'_> {
                         }
                     }
                     let path = format!("{module}::{}", twins.name(&format!("impl {owner}")));
-                    self.add(path, ItemKind::Impl, item, &Text::default(), &attrs, None, members, source, test);
+                    self.add(&path, ItemKind::Impl, item, &Text::default(), &attrs, None, members, source, test);
                 }
                 ast::Item::Struct(item_struct) => {
                     let path = format!("{module}::{}", twins.name(&name_of(item_struct)));
                     let members = both(self.add_fields(&path, item_struct.field_list(), source, test));
-                    self.add(path, ItemKind::Struct, item, &vis_text(item_struct), &attrs, None, members, source, test);
+                    self.add(&path, ItemKind::Struct, item, &vis_text(item_struct), &attrs, None, members, source, test);
                 }
                 ast::Item::Enum(item_enum) => {
                     let path = format!("{module}::{}", twins.name(&name_of(item_enum)));
@@ -1784,7 +1796,7 @@ impl Loader<'_> {
                             &variant.field_list().map(|list| list.syntax().clone()).into_iter().collect::<Vec<_>>(),
                         );
                         self.add_parts(
-                            variant_path,
+                            &variant_path,
                             ItemKind::Variant,
                             variant.syntax(),
                             &Text::default(),
@@ -1797,7 +1809,7 @@ impl Loader<'_> {
                         );
                     }
                     let members = both(variants.iter().map(name_of).collect());
-                    self.add(path, ItemKind::Enum, item, &vis_text(item_enum), &attrs, None, members, source, test);
+                    self.add(&path, ItemKind::Enum, item, &vis_text(item_enum), &attrs, None, members, source, test);
                 }
                 ast::Item::Trait(item_trait) if item_trait.eq_token().is_none() => {
                     let path = format!("{module}::{}", twins.name(&name_of(item_trait)));
@@ -1817,7 +1829,7 @@ impl Loader<'_> {
                                 let is_test = test || has_attr(&method_attrs, "test");
                                 let signature = texts(&tree::signature_tokens(method));
                                 self.add_parts(
-                                    method_path,
+                                    &method_path,
                                     ItemKind::Fn,
                                     method.syntax(),
                                     &Text::default(),
@@ -1848,16 +1860,26 @@ impl Loader<'_> {
                             }
                         }
                     }
-                    self.add(path, ItemKind::Trait, item, &vis_text(item_trait), &attrs, None, members, source, test);
+                    self.add(&path, ItemKind::Trait, item, &vis_text(item_trait), &attrs, None, members, source, test);
                 }
                 ast::Item::Const(item_const) => {
                     let path = format!("{module}::{}", twins.name(&const_name(item_const)));
-                    self.add(path, ItemKind::Const, item, &vis_text(item_const), &attrs, None, Vec::new(), source, test);
+                    self.add(
+                        &path,
+                        ItemKind::Const,
+                        item,
+                        &vis_text(item_const),
+                        &attrs,
+                        None,
+                        Vec::new(),
+                        source,
+                        test,
+                    );
                 }
                 ast::Item::Static(item_static) => {
                     let path = format!("{module}::{}", twins.name(&name_of(item_static)));
                     self.add(
-                        path,
+                        &path,
                         ItemKind::Static,
                         item,
                         &vis_text(item_static),
@@ -1870,12 +1892,12 @@ impl Loader<'_> {
                 }
                 ast::Item::TypeAlias(item_type) => {
                     let path = format!("{module}::{}", twins.name(&name_of(item_type)));
-                    self.add(path, ItemKind::Type, item, &vis_text(item_type), &attrs, None, Vec::new(), source, test);
+                    self.add(&path, ItemKind::Type, item, &vis_text(item_type), &attrs, None, Vec::new(), source, test);
                 }
                 ast::Item::Use(item_use) => {
                     let path = format!("{module}::use#{use_index}");
                     use_index += 1;
-                    self.add(path, ItemKind::Use, item, &vis_text(item_use), &attrs, None, Vec::new(), source, test);
+                    self.add(&path, ItemKind::Use, item, &vis_text(item_use), &attrs, None, Vec::new(), source, test);
                 }
                 ast::Item::MacroRules(_) | ast::Item::MacroCall(_) => {
                     // A definition keeps the plain name `name!`, with a twin suffix only if the
@@ -1901,7 +1923,7 @@ impl Loader<'_> {
                         }
                         _ => unreachable!(),
                     };
-                    self.add(path, ItemKind::Macro, item, &Text::default(), &attrs, None, Vec::new(), source, test);
+                    self.add(&path, ItemKind::Macro, item, &Text::default(), &attrs, None, Vec::new(), source, test);
                 }
                 ast::Item::ExternBlock(block) => {
                     // A block of foreign items (design 56.2): each member is an item with a
@@ -1930,7 +1952,7 @@ impl Loader<'_> {
                         &list.map(|list| list.syntax().clone()).into_iter().collect::<Vec<_>>(),
                     );
                     self.add_parts(
-                        path,
+                        &path,
                         ItemKind::Other,
                         item.syntax(),
                         &Text::default(),
@@ -1955,7 +1977,7 @@ impl Loader<'_> {
                     // 2): the signature is the text after them.
                     let signature = without_parts(other.syntax(), plain_start(other.syntax()), &[]);
                     self.add_parts(
-                        format!("{module}::{name}"),
+                        &format!("{module}::{name}"),
                         ItemKind::Other,
                         item.syntax(),
                         &Text::default(),
@@ -2005,7 +2027,7 @@ impl Loader<'_> {
             dir.to_path_buf()
         };
         // The files of each path, in source order: (file, by attribute, test, declaration, call).
-        let mut by_path: BTreeMap<Vec<String>, Vec<(PathBuf, bool, bool, Declaration, String)>> = BTreeMap::new();
+        let mut by_path: BTreeMap<Vec<String>, Vec<ModuleFile>> = BTreeMap::new();
         let mut order: Vec<Vec<String>> = Vec::new();
         for (declaration, call) in declared {
             if declaration.names.len() == 1 && plain.contains(&declaration.names[0]) {
@@ -2043,7 +2065,7 @@ impl Loader<'_> {
                     at: (source.rel.clone(), declaration.line),
                     text: declaration.text.clone(),
                 };
-                self.child(found, path, *is_test, *by_attr, Some(made_by))?;
+                self.child(found, &path, *is_test, *by_attr, Some(made_by))?;
             }
         }
         Ok(())
@@ -2098,7 +2120,7 @@ impl Loader<'_> {
         };
         for (name, node, vis, ty) in fields {
             self.add_parts(
-                format!("{owner}.{name}"),
+                &format!("{owner}.{name}"),
                 ItemKind::Field,
                 &node,
                 &vis,
@@ -2142,7 +2164,7 @@ impl Loader<'_> {
         if let Some(value) = ast::Const::cast(node.clone()) {
             let name = const_name(&value);
             self.add_parts(
-                path_of(false, &name),
+                &path_of(false, &name),
                 ItemKind::Const,
                 node,
                 &vis_text(&value),
@@ -2157,7 +2179,7 @@ impl Loader<'_> {
         } else if let Some(value) = ast::TypeAlias::cast(node.clone()) {
             let name = name_of(&value);
             self.add_parts(
-                path_of(false, &name),
+                &path_of(false, &name),
                 ItemKind::Type,
                 node,
                 &vis_text(&value),
@@ -2172,7 +2194,7 @@ impl Loader<'_> {
         } else if let Some(value) = ast::Static::cast(node.clone()) {
             let name = name_of(&value);
             self.add_parts(
-                path_of(false, &name),
+                &path_of(false, &name),
                 ItemKind::Static,
                 node,
                 &vis_text(&value),
@@ -2189,7 +2211,7 @@ impl Loader<'_> {
             let body = value.body().map(|body| source.builder().block("body", &body));
             let is_test = test || has_attr(&attrs, "test");
             self.add_parts(
-                path_of(false, &name),
+                &path_of(false, &name),
                 ItemKind::Fn,
                 node,
                 &vis_text(&value),
@@ -2207,7 +2229,7 @@ impl Loader<'_> {
             let path = path_of(true, &name);
             let entry = path.rsplit("::").next().unwrap_or(&name).to_string();
             self.add_parts(
-                path,
+                &path,
                 ItemKind::Macro,
                 node,
                 &Text::default(),
@@ -2227,7 +2249,7 @@ impl Loader<'_> {
     #[allow(clippy::too_many_arguments)]
     fn add(
         &mut self,
-        path: String,
+        path: &str,
         kind: ItemKind,
         item: &ast::Item,
         vis: &Text,
@@ -2244,7 +2266,7 @@ impl Loader<'_> {
     #[allow(clippy::too_many_arguments)]
     fn add_parts(
         &mut self,
-        path: String,
+        path: &str,
         kind: ItemKind,
         value: &SyntaxNode,
         vis: &Text,
@@ -2281,7 +2303,7 @@ impl Loader<'_> {
             .unzip();
         let (members, member_display): (Vec<String>, Vec<String>) = members.into_iter().unzip();
         let item = Item {
-            path: path.clone(),
+            path: path.to_string(),
             kind,
             crate_name: self.crate_name.to_string(),
             file: source.rel.clone(),
@@ -2441,7 +2463,7 @@ fn mod_files_with(attrs: &[Attr], base: &Path, dir: &Path, name: &str, is_file: 
         add(base.join(target), true, is_file);
     }
     if let Some(target) = path_attr(attrs) {
-        add(base.join(target), true, is_file)
+        add(base.join(target), true, is_file);
     } else {
         let usual = [dir.join(format!("{name}.rs")), dir.join(name).join("mod.rs")];
         if let Some(found) = usual.into_iter().find(|candidate| is_file(candidate)) {

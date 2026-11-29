@@ -58,8 +58,8 @@ pub(crate) const PARAMETER: i64 = 1;
 pub(crate) const USER: i64 = 2;
 pub(crate) const TEMPORARY: i64 = 3;
 
-fn is_zero(value: &u8) -> bool {
-    *value == 0
+fn is_zero<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 /// One source range: the index of the file, the start, and the end.
@@ -100,7 +100,7 @@ pub(crate) fn elements(body: &Body, item: Option<rustc_public::DefId>, original:
             last = Some(ranges);
             let (tokens, call) = ranges;
             let (file, start, end) = tokens.unwrap_or((-1, 0, 0));
-            let mut run = vec![index as i64, 1, file, start, end];
+            let mut run = vec![crate::cast::count_i64(index), 1, file, start, end];
             if let Some((file, start, end)) = call {
                 run.extend([file, start, end]);
             }
@@ -126,7 +126,7 @@ pub(crate) fn elements(body: &Body, item: Option<rustc_public::DefId>, original:
                 end += 1;
             }
             if !per[index].is_empty() {
-                let mut run = vec![index as u32, (end - index) as u32];
+                let mut run = vec![crate::cast::index_u32(index), crate::cast::index_u32(end - index)];
                 run.extend(&per[index]);
                 out.y.push(run);
             }
@@ -248,7 +248,7 @@ pub(crate) fn range(tcx: rustc_middle::ty::TyCtxt<'_>, span: Span, files: &mut V
         files.push(path);
         files.len() - 1
     };
-    Some((index as i64, start, end))
+    Some((crate::cast::count_i64(index), start, end))
 }
 
 /// The byte range of the span of a body in the file as written. `None` for a span from a macro

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use semilla_smt::mir::claim::{ClaimOptions, ClaimVerdict, Tree, check_claim};
+use semilla_smt::mir::claim::{ClaimOptions, ClaimVerdict, Tree, Trees, check_claim};
 use semilla_smt::mir::{Ir, Step};
 
 fn write(path: &Path, text: &str) {
@@ -148,7 +148,7 @@ impl Versions {
                     except_panic_message: claim.options.except.iter().any(|name| name == "panic_message"),
                     dry,
                 };
-                let checked = check_claim(&solver, &file, claim, &old, &new, &step, options, None);
+                let checked = check_claim(&solver, &file, claim, Trees { old: &old, new: &new }, &step, options, None);
                 let depends = checked
                     .depends
                     .iter()

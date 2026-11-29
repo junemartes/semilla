@@ -3,6 +3,7 @@
 //! of each attribute) on the templates of the step, in one intent file.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 use semilla_core::Step;
 use semilla_normal::intent::{Source, fnv};
@@ -46,7 +47,7 @@ impl NormalOracle {
             .map_or_default(|time| format!("{time:?}"));
         let mut keyed = format!("{}\n{}\n{settings}\n{stamp}\n", step.tree_before, step.tree_after);
         for ask in asks {
-            keyed.push_str(&format!("{}\n{}\n", ask.forms.join("\n"), ask.expect.join("\n")));
+            let _ = write!(keyed, "{}\n{}\n", ask.forms.join("\n"), ask.expect.join("\n"));
         }
         let folder = self.repo.cache_dir().join("intent");
         let stored = folder.join(format!("gate-{:016x}.json", fnv(keyed.as_bytes())));

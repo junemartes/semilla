@@ -116,12 +116,7 @@ pub fn parse_checked(text: &str, edition: Edition) -> (ast::SourceFile, Vec<(usi
     }
     // The offsets (in the text with LF) of each LF that had a CR before it.
     let normal = text.replace("\r\n", "\n");
-    let mut removed = Vec::new();
-    let mut count = 0;
-    for (at, _) in text.match_indices("\r\n") {
-        removed.push(at - count);
-        count += 1;
-    }
+    let removed: Vec<usize> = text.match_indices("\r\n").enumerate().map(|(count, (at, _))| at - count).collect();
     let original = |offset: usize| offset + removed.partition_point(|at| *at < offset);
     let checked = ast::SourceFile::parse(&normal, edition);
     let mut errors: Vec<(usize, String)> = checked
@@ -137,7 +132,7 @@ pub fn parse_checked(text: &str, edition: Edition) -> (ast::SourceFile, Vec<(usi
 
 /// True if the place is the end of a parameter with one pattern of a trait method.
 fn anonymous_parameter(file: &ast::SourceFile, offset: usize) -> bool {
-    let Some(token) = file.syntax().token_at_offset(TextSize::from(offset as u32)).left_biased() else {
+    let Some(token) = file.syntax().token_at_offset(crate::num::text_size(offset)).left_biased() else {
         return false;
     };
     let Some(param) = token.parent_ancestors().find_map(ast::Param::cast) else {
@@ -212,10 +207,13 @@ pub fn statements(list: &ast::StmtList) -> Vec<SyntaxNode> {
 /// most code first.
 pub(crate) const EDITIONS: [Edition; 3] = [Edition::Edition2021, Edition::Edition2024, Edition::Edition2015];
 
+/// A parsed fragment: the head, the text, and the tail.
+type Fragment = (&'static str, String, &'static str);
+
 thread_local! {
     /// The parsed fragments of this thread: (head, text, tail) → the green tree of the found
     /// node. The checks parse one text many times (the text of an item for each rule).
-    static FRAGMENTS: std::cell::RefCell<std::collections::HashMap<(&'static str, String, &'static str), Option<ra_ap_syntax::GreenNode>>> = Default::default();
+    static FRAGMENTS: std::cell::RefCell<std::collections::HashMap<Fragment, Option<ra_ap_syntax::GreenNode>>> = std::cell::RefCell::default();
 }
 
 /// Parses a text with a wrapper, and finds a node of the result that `accept` accepts. The
@@ -239,7 +237,7 @@ fn fragment<N: AstNode>(text: &str, head: &'static str, tail: &'static str, acce
 
 fn parse_fragment<N: AstNode>(text: &str, head: &str, tail: &str, accept: impl Fn(&N) -> bool) -> Option<N> {
     let wrapped = format!("{head}{text}{tail}");
-    let range = TextRange::new(TextSize::from(head.len() as u32), TextSize::from((head.len() + text.len()) as u32));
+    let range = TextRange::new(crate::num::text_size(head.len()), crate::num::text_size(head.len() + text.len()));
     for edition in EDITIONS {
         let parse = ast::SourceFile::parse(&wrapped, edition);
         if !parse.errors().is_empty() {

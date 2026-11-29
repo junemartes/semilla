@@ -78,15 +78,15 @@ fn similarity(a: &[String], b: &[String]) -> f64 {
         return 0.0;
     }
     let mut row = vec![0usize; m + 1];
-    for i in 0..n {
+    for token in a {
         let mut diagonal = 0;
-        for j in 0..m {
+        for (j, other) in b.iter().enumerate() {
             let up = row[j + 1];
-            row[j + 1] = if a[i] == b[j] { diagonal + 1 } else { up.max(row[j]) };
+            row[j + 1] = if token == other { diagonal + 1 } else { up.max(row[j]) };
             diagonal = up;
         }
     }
-    row[m] as f64 / n.max(m) as f64
+    crate::num::count_f64(row[m]) / crate::num::count_f64(n.max(m))
 }
 
 /// The head of a statement for a fact text: `data.with_mut(▫)`, or the first words.
@@ -132,8 +132,8 @@ fn insert(fact: &mut Fact, text: &str) {
 /// The statement facts of one body. `added`: true for the added statements.
 fn sides(edits: &[Edit], fact_of: &[Option<usize>], facts: &[Fact], start: usize, added: bool) -> Vec<(String, Side)> {
     let mut out = Vec::new();
-    for fact in start..facts.len() {
-        if facts[fact].part != "edit" || facts[fact].spotlight {
+    for (fact, entry) in facts.iter().enumerate().skip(start) {
+        if entry.part != "edit" || entry.spotlight {
             continue;
         }
         let indexes: Vec<usize> = (0..edits.len()).filter(|&i| fact_of[i] == Some(fact)).collect();
@@ -150,7 +150,7 @@ fn sides(edits: &[Edit], fact_of: &[Option<usize>], facts: &[Fact], start: usize
         let Some((stmt, inner)) = text.and_then(|text| parse(text)) else {
             continue;
         };
-        let Some(body) = facts[fact].at.as_ref().map(|at| at.item.clone()) else {
+        let Some(body) = entry.at.as_ref().map(|at| at.item.clone()) else {
             continue;
         };
         let anchor = if added { edit.after.clone() } else { edit.before.clone() };
@@ -263,7 +263,7 @@ pub(crate) fn compare(edits: &[Edit], fact_of: &[Option<usize>], facts: &mut [Fa
             }
             let equal = found[o].iter().filter(|m| m.is_some_and(|(_, equal)| equal)).count();
             let changed = found[o].iter().filter(|m| m.is_some_and(|(_, equal)| !equal)).count();
-            let moves = moved[o].iter().filter(|m| **m).count();
+            let move_count = moved[o].iter().filter(|m| **m).count();
             let missing: Vec<&Stmt> = side
                 .inner
                 .iter()
@@ -272,14 +272,14 @@ pub(crate) fn compare(edits: &[Edit], fact_of: &[Option<usize>], facts: &mut [Fa
                 .filter(|((_, m), is_moved)| m.is_none() && !**is_moved)
                 .map(|((stmt, _), _)| stmt)
                 .collect();
-            let text = if changed == 0 && missing.is_empty() && moves == 0 {
+            let text = if changed == 0 && missing.is_empty() && move_count == 0 {
                 format!(" (each inner statement is {other} of the body, with the same text)")
             } else if changed == 0 && missing.is_empty() && equal == 0 {
                 " (each inner statement is a moved statement of the body)".to_string()
             } else {
                 let mut parts = Vec::new();
-                if moves > 0 {
-                    parts.push(format!("{moves} moved to a different place"));
+                if move_count > 0 {
+                    parts.push(format!("{move_count} moved to a different place"));
                 }
                 if equal > 0 {
                     parts.push(format!("{equal} with the same text as {other}"));

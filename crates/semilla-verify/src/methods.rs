@@ -32,7 +32,7 @@ pub fn definition_paths(path: &str, text: &str, links: &BTreeMap<String, Option<
     let Some(lowered) = semilla_intent::methods::lower(path, text) else {
         return text.to_string();
     };
-    let mut lines: Vec<String> = lowered.text.lines().map(str::to_string).collect();
+    let mut text_lines: Vec<String> = lowered.text.lines().map(str::to_string).collect();
     for call in &lowered.calls {
         for item in &call.items {
             if item.starts_with('"') || item.contains('<') || item.contains(' ') {
@@ -42,12 +42,12 @@ pub fn definition_paths(path: &str, text: &str, links: &BTreeMap<String, Option<
             if resolved == item || resolved.contains('<') || !(resolved.starts_with("before::") || resolved.starts_with("after::")) {
                 continue;
             }
-            for line in lines.iter_mut().take(call.lines.1).skip(call.lines.0.saturating_sub(1)) {
+            for line in text_lines.iter_mut().take(call.lines.1).skip(call.lines.0.saturating_sub(1)) {
                 *line = replace_path(line, item, resolved);
             }
         }
     }
-    let mut out = lines.join("\n");
+    let mut out = text_lines.join("\n");
     out.push('\n');
     out
 }
@@ -727,7 +727,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, outcome: 
                         }
                         IntentResult::False => {
                             entry.result = "false".into();
-                            entry.cause = detail.clone();
+                            entry.cause.clone_from(&detail);
                             if call.kind == "same" {
                                 entry.judgment = format!("different: {detail}");
                             }

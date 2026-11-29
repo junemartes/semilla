@@ -13,6 +13,7 @@
 //! refutation, never a pass.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use semilla_syntax::Workspace;
 
@@ -474,7 +475,7 @@ impl Scope {
             } else {
                 String::new()
             };
-            text.push_str(&format!("; not examined: {}{rest}", shown.join("; ")));
+            let _ = write!(text, "; not examined: {}{rest}", shown.join("; "));
         }
         text
     }

@@ -36,11 +36,17 @@ pub fn rename_cow<'t>(text: &'t str, renames: &[(String, String)]) -> std::borro
     with_renames(renames, |replacer| replacer.apply_cow(text))
 }
 
+/// The pairs of a rename map.
+type RenamePairs = Vec<(String, String)>;
+
+/// A generic key: the segments of the key and of the value.
+type GenericKey = (Vec<String>, Vec<String>);
+
 thread_local! {
     /// [R86.1-3] The replacer of the last rename map of this thread. A caller gives the same map
     /// for each text of a record set, and the build of the replacer is the larger part of the
     /// work. The key is the full map: another map makes a new replacer.
-    static LAST_RENAMES: std::cell::RefCell<Option<(Vec<(String, String)>, std::rc::Rc<Replacer>)>> = const { std::cell::RefCell::new(None) };
+    static LAST_RENAMES: std::cell::RefCell<Option<(RenamePairs, std::rc::Rc<Replacer>)>> = const { std::cell::RefCell::new(None) };
 }
 
 thread_local! {
@@ -101,7 +107,7 @@ pub struct Replacer {
     /// with another ASCII character needs no look-up.
     ascii_starts: [bool; 128],
     /// The generic keys (`GENERIC_KEY`): the segments of the key and of the value.
-    generic: HashMap<char, Vec<(Vec<String>, Vec<String>)>>,
+    generic: HashMap<char, Vec<GenericKey>>,
     mode: Mode,
 }
 
@@ -216,7 +222,7 @@ impl Replacer {
 
     fn new(pairs: &[(String, String)], mode: Mode) -> Replacer {
         let mut buckets: HashMap<char, Vec<(String, String)>> = HashMap::new();
-        let mut generic: HashMap<char, Vec<(Vec<String>, Vec<String>)>> = HashMap::new();
+        let mut generic: HashMap<char, Vec<GenericKey>> = HashMap::new();
         for (key, value) in pairs {
             if let Some(key) = key.strip_prefix(GENERIC_KEY) {
                 let (from, to) = (segments(key), segments(value));

@@ -328,8 +328,9 @@ mod imp {
                 std::io::Error::last_os_error()
             ));
         }
+        let fd = i32::try_from(fd).expect("a file descriptor fits in i32");
         // SAFETY: `fd` is a new descriptor that this function owns.
-        let ruleset = unsafe { OwnedFd::from_raw_fd(fd as i32) };
+        let ruleset = unsafe { OwnedFd::from_raw_fd(fd) };
         for folder in &sandbox.folders {
             std::fs::create_dir_all(folder).map_err(|error| format!("the sandbox cannot make {} ({error})", folder.display()))?;
             add_rule(&ruleset, folder, ALL_WRITES | ALL_READS)?;
@@ -480,7 +481,7 @@ mod imp {
                     code: JUMP_EQUAL,
                     jt: 0,
                     jf: 1,
-                    k: number as u32,
+                    k: u32::try_from(number).expect("a system call number fits in u32"),
                 },
                 deny,
             ]);
@@ -494,7 +495,7 @@ mod imp {
                 code: JUMP_EQUAL,
                 jt: 0,
                 jf: 3,
-                k: libc::SYS_socketpair as u32,
+                k: u32::try_from(libc::SYS_socketpair).expect("a system call number fits in u32"),
             },
             Instruction {
                 code: LOAD_WORD,
@@ -530,6 +531,10 @@ mod imp {
         if ruleset.is_none() && filter.is_none() {
             return Ok(());
         }
+        // The kernel takes the length of the filter program as a `c_ushort`.
+        let filter_len = filter.as_ref().map_or(0, |filter| {
+            libc::c_ushort::try_from(filter.len()).expect("the filter program has fewer than 65536 instructions")
+        });
         // SAFETY: the function runs in the child process between `fork` and `exec`. It makes only
         // system calls, and it uses no lock and no memory allocation: the rule set and the
         // filter program are ready before the `fork`.
@@ -552,7 +557,7 @@ mod imp {
                         return Err(std::io::Error::last_os_error());
                     }
                     let program = Program {
-                        len: filter.len() as libc::c_ushort,
+                        len: filter_len,
                         filter: filter.as_ptr(),
                     };
                     if libc::prctl(libc::PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &raw const program, 0, 0) != 0 {
@@ -589,6 +594,7 @@ mod group {
     /// leader stays in the process table until the caller reads its state, so no new process
     /// can get the number of the group before the signal.
     pub(super) fn wait_and_stop(leader: u32) {
+        let group = libc::pid_t::try_from(leader).expect("a process id fits in pid_t");
         // SAFETY: `waitid` with `WNOWAIT` reads the state of the child of this process and does
         // not remove it. `kill` with a negative number sends the signal to each process of the
         // group: `cargo`, each `rustc`, each build script, and each child of them. The seccomp
@@ -600,7 +606,7 @@ mod group {
                     break;
                 }
             }
-            libc::kill(-(leader as i32), libc::SIGKILL);
+            libc::kill(-group, libc::SIGKILL);
         }
     }
 }

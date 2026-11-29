@@ -5,6 +5,7 @@
 //! `semilla-smt` compares each pair of bodies (as in `tests/effects.rs`).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -206,12 +207,12 @@ fn limit_helpers() -> String {
     let mut text = String::new();
     // A chain of 60 functions: more items than the limit of the digest (48).
     for index in 0..60 {
-        text.push_str(&format!("pub const fn k{index}() -> usize {{ k{}() + 1 }}\n", index + 1));
+        let _ = writeln!(text, "pub const fn k{index}() -> usize {{ k{}() + 1 }}", index + 1);
     }
     text.push_str("pub const fn k60() -> usize { 1 }\n");
     // A chain of 10 functions: fewer items than the limit.
     for index in 0..10 {
-        text.push_str(&format!("pub const fn j{index}() -> usize {{ j{}() + 1 }}\n", index + 1));
+        let _ = writeln!(text, "pub const fn j{index}() -> usize {{ j{}() + 1 }}", index + 1);
     }
     text.push_str("pub const fn j10() -> usize { 1 }\n");
     text.push_str("pub struct Big<T>(pub T);\nimpl<T> Big<T> {\n    pub const FAR: usize = k0() * core::mem::size_of::<T>();\n    pub const NEAR: usize = j0() * core::mem::size_of::<T>();\n}\n");
@@ -222,9 +223,10 @@ fn limit_helpers() -> String {
         } else {
             format!("<u8 as L{}>::X + 1", index + 1)
         };
-        text.push_str(&format!(
+        let _ = write!(
+            text,
             "pub trait L{index} {{ const X: u32; }}\nimpl L{index} for u8 {{ const X: u32 = {value}; }}\n"
-        ));
+        );
     }
     for index in 0..2 {
         let value = if index == 1 {
@@ -232,9 +234,10 @@ fn limit_helpers() -> String {
         } else {
             format!("<u8 as M{}>::X + 1", index + 1)
         };
-        text.push_str(&format!(
+        let _ = write!(
+            text,
             "pub trait M{index} {{ const X: u32; }}\nimpl M{index} for u8 {{ const X: u32 = {value}; }}\n"
-        ));
+        );
     }
     text
 }

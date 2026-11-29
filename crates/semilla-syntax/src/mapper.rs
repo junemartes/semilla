@@ -99,6 +99,9 @@ pub(crate) struct BodyMap<'a> {
     pub weak: HashMap<usize, f64>,
 }
 
+/// The token lists of the statements of each side of one group (the kind and the length).
+type StatementLists<'a> = (Vec<Vec<&'a str>>, Vec<Vec<&'a str>>);
+
 impl BodyMap<'_> {
     /// The old text of a node with the local renames (`text` has the renames of the claims).
     pub(crate) fn old_text(&self, text: &str) -> String {
@@ -381,7 +384,11 @@ fn lcs_len(a: &[&str], b: &[&str]) -> usize {
 fn score(a: &str, b: &str) -> f64 {
     let (a, b): (Vec<&str>, Vec<&str>) = (tokens(a), tokens(b));
     let longest = a.len().max(b.len());
-    if longest == 0 { 1.0 } else { lcs_len(&a, &b) as f64 / longest as f64 }
+    if longest == 0 {
+        1.0
+    } else {
+        crate::num::count_f64(lcs_len(&a, &b)) / crate::num::count_f64(longest)
+    }
 }
 
 /// The tokens of a node outside its children.
@@ -451,7 +458,7 @@ fn structural(old: &Node, new: &Node, old_text: &dyn Fn(&str) -> String, variabl
     if longest == 0 {
         1.0
     } else {
-        matched(old, new, old_text, variables) as f64 / longest as f64
+        crate::num::count_f64(matched(old, new, old_text, variables)) / crate::num::count_f64(longest)
     }
 }
 
@@ -479,7 +486,11 @@ fn word_score(a: &str, b: &str, variables: &[Candidate]) -> f64 {
     let (a, b) = (words(a, true), words(b, false));
     let (a, b): (Vec<&str>, Vec<&str>) = (a.iter().map(String::as_str).collect(), b.iter().map(String::as_str).collect());
     let longest = a.len().max(b.len());
-    if longest == 0 { 1.0 } else { lcs_len(&a, &b) as f64 / longest as f64 }
+    if longest == 0 {
+        1.0
+    } else {
+        crate::num::count_f64(lcs_len(&a, &b)) / crate::num::count_f64(longest)
+    }
 }
 
 /// The address of a node: the key of the node maps.
@@ -595,7 +606,7 @@ impl Mapper<'_, '_> {
                         (Some(p), Some(q)) => score(&self.old[p].words, &self.new[q].words),
                         _ => 0.0,
                     };
-                    candidates.push((usize::MAX - size, 1000 - (parents * 1000.0) as usize, o, n));
+                    candidates.push((usize::MAX - size, 1000 - crate::num::permille(parents), o, n));
                 }
             }
         }
@@ -654,7 +665,7 @@ impl Mapper<'_, '_> {
                 })
             })
             .collect();
-        let cache: std::cell::RefCell<HashMap<(usize, usize), f64>> = Default::default();
+        let cache: std::cell::RefCell<HashMap<(usize, usize), f64>> = std::cell::RefCell::default();
         let similarity = |o: usize, n: usize| -> f64 {
             if let Some(found) = cache.borrow().get(&(o, n)) {
                 return *found;
@@ -776,7 +787,11 @@ impl Mapper<'_, '_> {
                 }
                 let mapped = (o + 1..a.end).filter(|&x| self.pair_old[x].is_some_and(|y| n < y && y < b.end)).count();
                 let size = (a.end - o - 1).max(b.end - n - 1);
-                let share = if size == 0 { 0.0 } else { mapped as f64 / size as f64 };
+                let share = if size == 0 {
+                    0.0
+                } else {
+                    crate::num::count_f64(mapped) / crate::num::count_f64(size)
+                };
                 // The header score counts the tokens of a replaced part as replaced (design
                 // 41.3), as in round 3.
                 let similar = if a.header == b.header {
@@ -846,7 +861,7 @@ pub(crate) fn map_body<'a>(old_body: &'a Node, new_body: &'a Node, old_text: &dy
         // Only the statements whose text the other side does not have can vote.
         let old_texts: BTreeSet<&str> = old_keys.iter().map(String::as_str).collect();
         let new_texts: BTreeSet<&str> = new.iter().filter(|stmt| stmt.leaf).map(|stmt| stmt.node.text.as_str()).collect();
-        let mut groups: BTreeMap<(&str, usize), (Vec<Vec<&str>>, Vec<Vec<&str>>)> = BTreeMap::new();
+        let mut groups: BTreeMap<(&str, usize), StatementLists<'_>> = BTreeMap::new();
         for (o, stmt) in old
             .iter()
             .enumerate()
@@ -1192,7 +1207,13 @@ mod tests {
     #[test]
     fn a_body_above_the_limit_keeps_the_rules_of_batch_8b() {
         // Design 41.9: more than `MAX_SCORED` statement pairs to score.
-        let lines = |offset: u32| (0..150).map(|i| format!("    let x{i} = a + {};\n", i + offset)).collect::<String>();
+        let lines = |offset: u32| {
+            use std::fmt::Write as _;
+            (0..150).fold(String::new(), |mut out, i| {
+                let _ = writeln!(out, "    let x{i} = a + {};", i + offset);
+                out
+            })
+        };
         let (_, maps) = edits(&body(&format!("{}    0\n", lines(0))), &body(&format!("{}    0\n", lines(1))));
         assert_eq!(maps.over_limit, ["demo::f"]);
         let (found, maps) = edits(&body("    let x = a + 1;\n    x\n"), &body("    let x = a + 2;\n    x\n"));

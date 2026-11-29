@@ -1,6 +1,7 @@
 //! Claims, steps, groups, subgroups, and the change set.
 
 use serde::{Deserialize, Serialize};
+use std::fmt::Write as _;
 
 use crate::anchor::Anchor;
 
@@ -294,12 +295,10 @@ pub fn build_check_lines(steps: &[Step]) -> Vec<String> {
                     list.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")
                 )
             };
-            let why: String = check
-                .limits(&[])
-                .iter()
-                .enumerate()
-                .map(|(index, limit)| format!("{}{limit}", if index == 0 { ": " } else { "; " }))
-                .collect();
+            let why: String = check.limits(&[]).iter().enumerate().fold(String::new(), |mut out, (index, limit)| {
+                let _ = write!(out, "{}{limit}", if index == 0 { ": " } else { "; " });
+                out
+            });
             format!("{}build check of {place}: {}{why}", if check.is_gap() { "! " } else { "" }, check.text())
         })
         .collect()
@@ -592,14 +591,14 @@ mod tests {
                 id: "c2".into(),
                 op: "rename".into(),
                 at: None,
-                args: Default::default(),
+                args: serde_json::Map::default(),
             }],
             tree_before: String::new(),
             tree_after: String::new(),
-            reasons: Default::default(),
+            reasons: std::collections::BTreeMap::default(),
             syntax_only: false,
             build_check: None,
-            agent: Default::default(),
+            agent: AgentFacts::default(),
             tags: Vec::new(),
             configurations: None,
         };

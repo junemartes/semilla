@@ -65,12 +65,16 @@ pub(crate) fn text(body: &Body) -> Option<String> {
     for block in &body.blocks {
         for statement in &block.statements {
             match &statement.kind {
-                StatementKind::Assign(_, rvalue) => match rvalue {
-                    Rvalue::Use(..) | Rvalue::Ref(..) | Rvalue::Aggregate(AggregateKind::Array(_), _) => {}
-                    Rvalue::Cast(CastKind::PointerCoercion(PointerCoercion::Unsize), ..) => {}
-                    _ => return None,
-                },
-                StatementKind::StorageLive(_) | StatementKind::StorageDead(_) | StatementKind::Nop => {}
+                StatementKind::Assign(
+                    _,
+                    Rvalue::Use(..)
+                    | Rvalue::Ref(..)
+                    | Rvalue::Aggregate(AggregateKind::Array(_), _)
+                    | Rvalue::Cast(CastKind::PointerCoercion(PointerCoercion::Unsize), ..),
+                )
+                | StatementKind::StorageLive(_)
+                | StatementKind::StorageDead(_)
+                | StatementKind::Nop => {}
                 _ => return None,
             }
         }

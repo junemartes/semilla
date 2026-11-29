@@ -4,6 +4,7 @@
 //! because the node routes take the rest of the path.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -49,7 +50,7 @@ fn json_hidden(body: &str) -> String {
     let mut out = String::with_capacity(body.len());
     for c in body.chars() {
         if semilla_core::text::is_hidden(c) && c != '\n' {
-            out.push_str(&format!("\\u{:04x}", c as u32));
+            let _ = write!(out, "\\u{:04x}", c as u32);
         } else {
             out.push(c);
         }
@@ -230,7 +231,7 @@ fn node_neighbors(ctx: &Ctx, id: &str) -> ApiResult {
             .collect()
     };
     let callers = ctx.callers.get(id).cloned().unwrap_or_default();
-    let callees = ctx.callees.get(id).cloned().unwrap_or_default();
+    let callee_list = ctx.callees.get(id).cloned().unwrap_or_default();
     let depends: Vec<String> = ctx
         .data
         .graph
@@ -262,7 +263,7 @@ fn node_neighbors(ctx: &Ctx, id: &str) -> ApiResult {
         "node": node,
         "parent": node.parent,
         "callers": lite(&callers),
-        "callees": lite(&callees),
+        "callees": lite(&callee_list),
         "depends_on": lite(&depends),
         "dependents": lite(&dependents),
         "children": lite(&children),

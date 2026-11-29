@@ -116,7 +116,7 @@ fn common_block_prefix(body: &Node, changed: &[&String]) -> Vec<String> {
         node = child;
         // A frame must be a block, and a change on the block's own statement is outside it.
         if node.kind == "block" && split.iter().all(|parts| parts.len() > index + 1) {
-            best = prefix.clone();
+            best.clone_from(&prefix);
         }
     }
     best

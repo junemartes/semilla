@@ -68,7 +68,7 @@ fn keys_of(
     let target = scratch.join("target");
     // The build reads only its folders (the sandbox): the file is in the target folder.
     let file = target.join("tmp/known.txt");
-    write(&file, &known.iter().map(|key| format!("{key}\n")).collect::<String>());
+    write(&file, &known.iter().fold(String::new(), |out, key| out + key + "\n"));
     semilla_normal::cargo::set_known_file(&target, Some(&file));
     semilla_normal::run_cargo_check_delta_features(&root, "n0", &out, &target, features).unwrap_or_else(|error| panic!("{error:#}"));
     semilla_normal::cargo::set_known_file(&target, None);
@@ -151,7 +151,7 @@ fn a_change_of_an_input_gives_a_new_key_and_an_equal_tree_gives_pointers() {
     // the record of another body that calls the function at a small depth.
     assert_eq!(record_of_b(&scratch, true), record_of_b(&scratch, false));
     let (base, _) = keys(&scratch, BASE, &[]);
-    let (caller, callee, other) = (key_of(&base, "keys::caller"), key_of(&base, "keys::callee"), key_of(&base, "keys::other"));
+    let (caller, called_key, other) = (key_of(&base, "keys::caller"), key_of(&base, "keys::callee"), key_of(&base, "keys::other"));
     // Positive: the same tree gives the same keys, and with the keys in the store each body
     // is a pointer line.
     let known: Vec<String> = base.values().flatten().cloned().collect();
@@ -160,7 +160,7 @@ fn a_change_of_an_input_gives_a_new_key_and_an_equal_tree_gives_pointers() {
     // Negative: a changed callee gives the caller a new key; the other bodies keep theirs.
     let (changed, _) = keys(&scratch, &BASE.replace("x + 1", "x + 2"), &[]);
     assert_ne!(key_of(&changed, "keys::caller"), caller);
-    assert_ne!(key_of(&changed, "keys::callee"), callee);
+    assert_ne!(key_of(&changed, "keys::callee"), called_key);
     assert_eq!(key_of(&changed, "keys::other"), other);
     // A changed type gives a new key (a field type of the same length: no place changes).
     let (typed, _) = keys(&scratch, &BASE.replace("pub b: u8,", "pub b: i8,"), &[]);
@@ -187,7 +187,7 @@ fn a_change_of_an_input_gives_a_new_key_and_an_equal_tree_gives_pointers() {
     let (moved, _) = keys(&scratch, &BASE.replace("pub fn caller", "// a line\npub fn caller"), &[]);
     assert_eq!(key_of(&moved, "keys::caller"), caller);
     assert_eq!(key_of(&moved, "keys::other"), other);
-    assert_eq!(key_of(&moved, "keys::callee"), callee);
+    assert_eq!(key_of(&moved, "keys::callee"), called_key);
     let (below, _) = keys(&scratch, &format!("{BASE}// a last line\n"), &[]);
     assert_eq!(key_of(&below, "keys::caller"), caller);
     // [R99.8-1] A text before the body on its first line moves its columns: a new key. A body
@@ -199,7 +199,7 @@ fn a_change_of_an_input_gives_a_new_key_and_an_equal_tree_gives_pointers() {
     // and a body above it keeps its key.
     let (commented, _) = keys(&scratch, &BASE.replace("    callee(s.a)\n", "    // a comment\n    callee(s.a)\n"), &[]);
     assert_ne!(key_of(&commented, "keys::caller"), caller);
-    assert_eq!(key_of(&commented, "keys::callee"), callee);
+    assert_eq!(key_of(&commented, "keys::callee"), called_key);
     // [F4, R99.8-1] The places of the body itself and of the definitions that it names: a line
     // between a body and a type that it names moves the type and not the body. Each place is
     // relative to its item, so the key stays (Semilla moves the place of the type in the

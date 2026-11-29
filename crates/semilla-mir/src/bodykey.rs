@@ -29,6 +29,7 @@
 //! A body whose work calls `print::unique` gets no key: its text is never equal to another.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::fmt::Write as _;
 use std::hash::Hasher as _;
 
 use rustc_data_structures::fingerprint::Fingerprint;
@@ -51,6 +52,10 @@ pub(crate) fn take_anchor_text() -> Option<String> {
     ANCHOR_TEXT.with(|text| text.borrow_mut().take())
 }
 
+/// The key parts of one reached item: its def path hash, the state "with a place", the state
+/// "closure or generic", and its path.
+type ItemKey = (Fingerprint, bool, bool, std::rc::Rc<str>);
+
 /// The keys of one compile.
 pub(crate) struct Keys {
     known: HashSet<String>,
@@ -59,7 +64,7 @@ pub(crate) struct Keys {
     mentions: std::cell::RefCell<HashMap<DefId, Vec<DefId>>>,
     /// For each reached item: its def path hash, its place (if a record can name it), and the
     /// state "closure or generic".
-    items: std::cell::RefCell<HashMap<DefId, (Fingerprint, bool, bool, std::rc::Rc<str>)>>,
+    items: std::cell::RefCell<HashMap<DefId, ItemKey>>,
     /// The reach hash of each item, by the state "with the places of the generic items".
     reach: std::cell::RefCell<HashMap<(DefId, bool), Fingerprint>>,
     /// For each trait item: the local items that implement it.
@@ -104,10 +109,10 @@ impl Keys {
         Some(Keys {
             known,
             unit,
-            mir: Default::default(),
-            mentions: Default::default(),
-            items: Default::default(),
-            reach: Default::default(),
+            mir: std::cell::RefCell::default(),
+            mentions: std::cell::RefCell::default(),
+            items: std::cell::RefCell::default(),
+            reach: std::cell::RefCell::default(),
             implementors,
             workspace,
             anchors: crate::anchors::Table::new(anchors),
@@ -154,7 +159,8 @@ impl Keys {
                 i64::from(hi.sf.original_relative_byte_pos(current.hi()).0),
             );
             let (first, last) = (line_column(&lo.sf, current.lo()), line_column(&hi.sf, current.hi()));
-            out.push_str(&format!(
+            let _ = write!(
+                out,
                 "{} {} {} {} {} {} {} {}; ",
                 file_name(&lo.sf),
                 self.relative(Kind::Byte, &lo_file, start),
@@ -164,12 +170,12 @@ impl Keys {
                 first.1,
                 self.relative(Kind::Line, &hi_file, last.0),
                 last.1
-            ));
+            );
             if !current.from_expansion() {
                 break;
             }
             let data = current.ctxt().outer_expn_data();
-            out.push_str(&format!("from {} ", self.place_short(tcx, data.def_site)));
+            let _ = write!(out, "from {} ", self.place_short(tcx, data.def_site));
             current = data.call_site;
         }
         out
@@ -394,7 +400,7 @@ impl Keys {
             hasher.update(part.as_bytes());
         }
         let digest = hasher.finalize();
-        Some(digest[..16].iter().map(|byte| format!("{byte:02x}")).collect())
+        Some(crate::cast::hex(&digest[..16]))
     }
 }
 
@@ -472,7 +478,9 @@ fn file_name(file: &rustc_span::SourceFile) -> std::rc::Rc<str> {
 /// [R99.8-1] The line (from 1) of a position, and its column in bytes from the start of the
 /// line: a cheaper search than the column in characters.
 fn line_column(file: &rustc_span::SourceFile, pos: rustc_span::BytePos) -> (i64, u32) {
-    let line = file.lookup_line(file.relative_position(pos)).map_or(0, |line| line as i64 + 1);
+    let line = file
+        .lookup_line(file.relative_position(pos))
+        .map_or(0, |line| crate::cast::count_i64(line) + 1);
     (line, (pos - file.line_begin_pos(pos)).0)
 }
 
@@ -534,11 +542,11 @@ fn anchor_table(tcx: TyCtxt<'_>) -> (Vec<crate::anchors::FileAnchors>, Vec<Vec<(
         let (first, last) = (map.lookup_char_pos(span.lo()), map.lookup_char_pos(span.hi()));
         let hash = bytes(tcx.def_path_hash(local.to_def_id()).0);
         files[at].anchors.push(crate::anchors::Anchor {
-            id: hash.iter().map(|byte| format!("{byte:02x}")).collect(),
+            id: crate::cast::hex(&hash),
             lo: i64::from(lo.sf.original_relative_byte_pos(span.lo()).0),
             hi: i64::from(lo.sf.original_relative_byte_pos(span.hi()).0),
-            line_lo: first.line as i64,
-            line_hi: last.line as i64,
+            line_lo: crate::cast::count_i64(first.line),
+            line_hi: crate::cast::count_i64(last.line),
         });
         columns[at].push((first.col.0, last.col.0));
     }
@@ -571,9 +579,9 @@ fn places_key<'tcx>(keys: &Keys, tcx: TyCtxt<'tcx>, def: DefId, extra: &[DefId],
     let file = table_name(&lo.file);
     places.insert(format!(
         "lines {} {} {}",
-        keys.relative_line(&file, lo.line as i64),
+        keys.relative_line(&file, crate::cast::count_i64(lo.line)),
         lo.col.0,
-        keys.relative_line(&file, hi.line as i64)
+        keys.relative_line(&file, crate::cast::count_i64(hi.line))
     ));
     // The definitions that the MIR names (the resolved callees come from the mentions of the
     // key, [`Keys::places`]).
@@ -749,8 +757,10 @@ fn mentions_of(
                 rustc_middle::mir::Const::Val(rustc_middle::mir::ConstValue::Scalar(rustc_middle::mir::interpret::Scalar::Ptr(pointer, _)), _) => {
                     self.alloc(pointer.provenance.alloc_id(), 0);
                 }
-                rustc_middle::mir::Const::Val(rustc_middle::mir::ConstValue::Indirect { alloc_id, .. }, _) => self.alloc(alloc_id, 0),
-                rustc_middle::mir::Const::Val(rustc_middle::mir::ConstValue::Slice { alloc_id, .. }, _) => self.alloc(alloc_id, 0),
+                rustc_middle::mir::Const::Val(
+                    rustc_middle::mir::ConstValue::Indirect { alloc_id, .. } | rustc_middle::mir::ConstValue::Slice { alloc_id, .. },
+                    _,
+                ) => self.alloc(alloc_id, 0),
                 _ => {}
             }
         }
@@ -838,7 +848,7 @@ fn read_interface(tcx: TyCtxt<'_>, krate: rustc_span::def_id::CrateNum) -> Optio
 fn file_state(path: &std::path::Path) -> Option<String> {
     let bytes = std::fs::read(path).ok()?;
     let digest = Sha256::digest(&bytes);
-    Some(digest[..16].iter().map(|byte| format!("{byte:02x}")).collect())
+    Some(crate::cast::hex(&digest[..16]))
 }
 
 /// [R93.3-1] The interface of this crate: the hash of its local part (the parts of its
@@ -899,12 +909,15 @@ pub(crate) fn write_interface(args: &[String], hash: &str) {
     let _ = std::fs::write(interface, format!("{INTERFACE_FORMAT} {state} {hash}\n"));
 }
 
+/// The local part of the unit hash, and the local implementors of each trait item.
+type LocalPart = (Fingerprint, HashMap<DefId, Vec<DefId>>);
+
 /// The local part of the unit hash: for each local definition, its def path hash and the parts
 /// that a record of another item reads; and the local implementors of each trait item.
-fn local_part(tcx: TyCtxt<'_>) -> (Fingerprint, HashMap<DefId, Vec<DefId>>) {
+fn local_part(tcx: TyCtxt<'_>) -> LocalPart {
     // One time in a compile (the keys and the interface read it).
     thread_local! {
-        static PART: std::cell::RefCell<Option<(Fingerprint, HashMap<DefId, Vec<DefId>>)>> = const { std::cell::RefCell::new(None) };
+        static PART: std::cell::RefCell<Option<LocalPart>> = const { std::cell::RefCell::new(None) };
     }
     if let Some(found) = PART.with(|part| part.borrow().clone()) {
         return found;
@@ -937,13 +950,12 @@ fn local_part_now(tcx: TyCtxt<'_>) -> (Fingerprint, HashMap<DefId, Vec<DefId>>) 
                     }
                 }
             }
-            DefKind::TyAlias => add(stable(tcx, &tcx.type_of(def).skip_binder())),
+            DefKind::TyAlias | DefKind::Const | DefKind::AssocConst | DefKind::Static { .. } => add(stable(tcx, &tcx.type_of(def).skip_binder())),
             DefKind::AssocTy if tcx.defaultness(def).has_value() => add(stable(tcx, &tcx.type_of(def).skip_binder())),
             DefKind::Fn | DefKind::AssocFn => add(stable(tcx, &tcx.fn_sig(def).skip_binder())),
             // The value of a constant or a static is a part of the key of each body that names
             // it (`mentions_of`), not of the unit: a test descriptor (a static) has the line of
             // its test.
-            DefKind::Const | DefKind::AssocConst | DefKind::Static { .. } => add(stable(tcx, &tcx.type_of(def).skip_binder())),
             DefKind::Impl { of_trait } => {
                 add(stable(tcx, &tcx.type_of(def).skip_binder()));
                 if of_trait {

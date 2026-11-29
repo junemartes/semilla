@@ -25,6 +25,7 @@ pub mod hash;
 pub mod index;
 pub mod intent;
 pub mod lazy;
+mod num;
 pub mod paths;
 pub mod sandbox;
 pub mod transform;
@@ -600,6 +601,9 @@ pub fn read_expansions(dir: &Path) -> Option<Vec<UnitExpansions>> {
 /// The start of the line of a unit record.
 pub const UNIT_LINE: &str = "{\"unit\":";
 
+/// The order key of a unit file: the package, the target, the configuration, and the root.
+type UnitKey = (String, String, Vec<String>, String);
+
 /// The order of the record files of a folder (R66.10-3): by the data of the unit record of each
 /// file (the package, the target name with no metadata hash, the configuration, the root file),
 /// not by the file name. The file name `<crate>.<kind>.<metadata>.jsonl` has the metadata hash
@@ -640,7 +644,7 @@ pub fn unit_order(files: Vec<std::path::PathBuf>) -> Vec<std::path::PathBuf> {
         let name = unit.target.rsplit_once('.').map_or(unit.target.as_str(), |(name, _)| name).to_string();
         (unit.package, name, unit.cfg, unit.root)
     };
-    let mut keyed: Vec<((String, String, Vec<String>, String), std::path::PathBuf)> = files.into_iter().map(|file| (key(&file), file)).collect();
+    let mut keyed: Vec<(UnitKey, std::path::PathBuf)> = files.into_iter().map(|file| (key(&file), file)).collect();
     keyed.sort();
     keyed.into_iter().map(|(_, file)| file).collect()
 }
@@ -902,8 +906,10 @@ pub fn compare_with(
     after_marks: &Marks,
 ) -> Vec<BodyComparison> {
     // The names of the impl items that lost or got a lifetime (design 37.2).
-    let renamed = lifetime_names(before, after, before_marks);
-    let (before, before_marks) = renamed.as_ref().map_or((before, before_marks), |(levels, marks)| (levels, marks));
+    let lifetime_renames = lifetime_names(before, after, before_marks);
+    let (before, before_marks) = lifetime_renames
+        .as_ref()
+        .map_or((before, before_marks), |(levels, marks)| (levels, marks));
     let mut rename_pairs = usable_renames(before, renames);
     // The generic parameters of a renamed impl item that got new names (design 38.10).
     let params = param_names(before, after, &rename_pairs, before_marks);
@@ -1053,7 +1059,7 @@ pub fn compare_with(
     // [R94.1-1] [R94.2-1] [R94.4-2] The checks of design 94 for each changed body pair.
     let started = std::time::Instant::now();
     transforms(&before, &after, &mut results);
-    TRANSFORM_NANOS.fetch_add(started.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+    TRANSFORM_NANOS.fetch_add(crate::num::nanos_u64(started.elapsed().as_nanos()), std::sync::atomic::Ordering::Relaxed);
     results.sort_by(|a, b| (&a.name, &a.place).cmp(&(&b.name, &b.place)));
     results
 }
@@ -1775,12 +1781,11 @@ fn sort_aggregates(text: &str) -> String {
         for (index, c) in rest.char_indices() {
             match c {
                 '(' | '[' | '{' => depth += 1,
-                ')' | ']' => depth -= 1,
                 '}' if depth == 0 => {
                     end = Some(index);
                     break;
                 }
-                '}' => depth -= 1,
+                ')' | ']' | '}' => depth -= 1,
                 _ => {}
             }
         }
@@ -1916,8 +1921,8 @@ impl Group {
         }
         // A rename can change the order of the named operands of an aggregate, of the named
         // targets of a switch, and of the entries of a discriminant table.
-        let renamed = match paths::rename_cow(&text, renames) {
-            std::borrow::Cow::Owned(renamed) if renamed != *text => sort_variant_lists(&sort_aggregates(&renamed)),
+        let replaced = match paths::rename_cow(&text, renames) {
+            std::borrow::Cow::Owned(replaced) if replaced != *text => sort_variant_lists(&sort_aggregates(&replaced)),
             _ => text.into_owned(),
         };
         if record.level == "n0" {
@@ -1932,7 +1937,7 @@ impl Group {
                 .push(record.graph.as_ref().map(|found| graph::renamed(found, renames)));
             self.forms.entry(target.clone()).or_default().push(record.q.clone());
         }
-        self.texts.entry(target.clone()).or_default().insert(renamed);
+        self.texts.entry(target.clone()).or_default().insert(replaced);
         self.callees
             .extend(record.callees.iter().map(|callee| paths::rename_cow(callee, renames).into_owned()));
         self.shapes.insert(record.shape.clone());
@@ -2145,14 +2150,14 @@ impl Side {
             }
         }
         let hashes = grouped.keys().map(|level| (level.clone(), OnceCell::new())).collect();
-        let renamed = |names: &BTreeSet<String>| names.iter().map(|name| paths::rename(name, renames)).collect();
+        let rename_all = |names: &BTreeSet<String>| names.iter().map(|name| paths::rename(name, renames)).collect();
         Side {
             names,
             levels: grouped,
             hashes,
             config,
-            opaque: renamed(&marks.opaque),
-            stop: renamed(&marks.stop),
+            opaque: rename_all(&marks.opaque),
+            stop: rename_all(&marks.stop),
         }
     }
 
@@ -2441,14 +2446,14 @@ fn graph_pairs(old: Option<&Group>, new: Option<&Group>, names: [&str; 2]) -> Ve
     }
     let mut found: Vec<(Option<&String>, Option<&String>)> = pairs.iter().flatten().copied().collect();
     found.sort_by(|(a, b), (c, d)| {
-        let stems = |x: &Option<&String>, y: &Option<&String>| {
+        let stems = |x: Option<&String>, y: Option<&String>| {
             (
                 x.map(|target| target_stem(target).to_string()),
                 y.map(|target| target_stem(target).to_string()),
             )
         };
-        stems(a, b)
-            .cmp(&stems(c, d))
+        stems(*a, *b)
+            .cmp(&stems(*c, *d))
             .then_with(|| (texts(old, *a, &none), texts(new, *b, &none)).cmp(&(texts(old, *c, &none), texts(new, *d, &none))))
     });
     let mut out: Vec<graph::GraphPair> = found
@@ -2489,7 +2494,9 @@ fn same_bodies<T: Ord>(before: &BTreeMap<String, BTreeSet<T>>, after: &BTreeMap<
         for (target, texts) in texts {
             stems.entry(target_stem(target)).or_default().push(texts);
         }
-        stems.values_mut().for_each(|texts| texts.sort());
+        for texts in stems.values_mut() {
+            texts.sort();
+        }
         stems
     }
     fn single<T: Ord>(texts: &BTreeMap<String, BTreeSet<T>>) -> Option<&T> {
@@ -2612,8 +2619,8 @@ fn one_code_map(
     for (side, paths) in [(0, &set.old), (1, &set.new)] {
         for path in paths {
             // The old side has the names after the rename map.
-            let renamed = renames.get(path).unwrap_or(path);
-            let mut found = body_names_of(&sides[side], if side == 0 { renamed } else { path });
+            let new_path = renames.get(path).unwrap_or(path);
+            let mut found = body_names_of(&sides[side], if side == 0 { new_path } else { path });
             if found.is_empty() && side == 0 {
                 found = body_names_of(&sides[side], path);
             }

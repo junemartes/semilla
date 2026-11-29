@@ -3,6 +3,7 @@
 //! the two trees of each checked configuration.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use semilla_core::{IntentResult, Step};
@@ -104,9 +105,10 @@ impl NormalOracle {
     ) -> Arc<std::result::Result<crate::intentcrate::Check, String>> {
         // [R107.1-1] The key has the configuration of the intent crate.
         let config = crate::intentcrate::intent_configuration(self, step).name();
-        let texts: String = std::iter::once(format!("{config}\n"))
-            .chain(sources.iter().map(|source| format!("{}\n{}\n", source.path, source.text)))
-            .collect();
+        let texts: String = sources.iter().fold(format!("{config}\n"), |mut out, source| {
+            let _ = write!(out, "{}\n{}\n", source.path, source.text);
+            out
+        });
         let key = (
             step.tree_before.clone(),
             step.tree_after.clone(),
@@ -336,7 +338,7 @@ impl NormalOracle {
                 };
                 results.push((config.name(), one));
             }
-            answers.push(join(results, skipped, query));
+            answers.push(join(&results, &skipped, query));
         }
         Some(answers)
     }
@@ -462,8 +464,7 @@ impl NormalOracle {
         let item = &item;
         let (old_item, new_item) = match item.version {
             Some(Version::Before) => (item.name(), forward(&item.name())),
-            Some(Version::After) => (reverse(&item.name()), item.name()),
-            None => (reverse(&item.name()), item.name()),
+            Some(Version::After) | None => (reverse(&item.name()), item.name()),
         };
         // [R67.2-4] A loose path names the one body with the same plain form.
         let loose = |side: &EquivSide, names: &[String], wanted: String| -> Result<String, String> {
@@ -637,7 +638,7 @@ impl NormalOracle {
                     .iter()
                     .any(|callee| changed.contains(&rename_text(callee)) || changed.contains(callee));
             let budget = Some(claim_budget());
-            let check = || self.check_pair(solver, a, b, old, new, renames, true, &changed, equal_proof, budget);
+            let check = || Some(Self::check_pair(solver, a, b, old, new, renames, true, &changed, equal_proof, budget));
             let answer = if claim.options.except.iter().any(|name| name == "panic_message") {
                 semilla_smt::mir::claim::with_panic_messages_ignored(check)
             } else {
@@ -769,7 +770,15 @@ impl NormalOracle {
             except_panic_message: claim.options.except.iter().any(|name| name == "panic_message"),
             dry,
         };
-        let checked = semilla_smt::mir::claim::check_claim(solver, &query.file, claim, &tree_a, &tree_b, &step, options, Some(claim_budget()));
+        let checked = semilla_smt::mir::claim::check_claim(
+            solver,
+            &query.file,
+            claim,
+            semilla_smt::mir::claim::Trees { old: &tree_a, new: &tree_b },
+            &step,
+            options,
+            Some(claim_budget()),
+        );
         let reads: Vec<String> = checked.reads.iter().filter_map(|(version, name)| hash_of(*version, name)).collect();
         let errors: Vec<String> = checked.errors.iter().map(std::string::ToString::to_string).collect();
         let mut claim_tests = Vec::new();
@@ -1108,7 +1117,7 @@ impl NormalOracle {
 /// the cause), and the first body that breaks it (its name, the text, and the suggested tests).
 #[derive(Clone, Default)]
 struct Kept {
-    kept: usize,
+    proved: usize,
     unchecked: Vec<String>,
     broken: Option<(String, String, Vec<semilla_core::run::SuggestedTest>)>,
 }
@@ -1206,7 +1215,7 @@ impl NormalOracle {
                         (change, config),
                     );
                     match found.result {
-                        IntentResult::Proved => status.kept += 1,
+                        IntentResult::Proved => status.proved += 1,
                         IntentResult::False if status.broken.is_none() => status.broken = Some((body.clone(), found.detail, found.tests)),
                         IntentResult::False => status.unchecked.push(format!("`{body}` (false too)")),
                         _ => status
@@ -1217,7 +1226,7 @@ impl NormalOracle {
                 KEPT.with(|cell| cell.borrow_mut().insert(key, status.clone()));
                 status
             };
-            kept += status.kept;
+            kept += status.proved;
             unchecked.extend(status.unchecked.iter().map(|body| format!("{body} for `{}`", relation.short())));
             if broken.is_none()
                 && let Some((body, detail, tests)) = status.broken
@@ -1459,7 +1468,7 @@ fn scope_one(text: &str, ones: Vec<(String, One)>, past: usize) -> One {
         ones.len() - count(IntentResult::Proved) - count(IntentResult::False)
     );
     if past > 0 {
-        detail.push_str(&format!("; {past} more item(s) not checked (at most {MAX_SCOPE_ITEMS} for each scope)"));
+        let _ = write!(detail, "; {past} more item(s) not checked (at most {MAX_SCOPE_ITEMS} for each scope)");
     }
     let mut out = One {
         result,
@@ -1500,7 +1509,7 @@ fn scope_one(text: &str, ones: Vec<(String, One)>, past: usize) -> One {
     out
 }
 
-fn join(results: Vec<(String, One)>, skipped: Vec<String>, query: &Query) -> Answer {
+fn join(results: &[(String, One)], skipped: &[String], query: &Query) -> Answer {
     let mut reads: Vec<String> = results.iter().flat_map(|(_, one)| one.reads.iter().cloned()).collect();
     reads.sort();
     reads.dedup();
@@ -1608,7 +1617,7 @@ fn join(results: Vec<(String, One)>, skipped: Vec<String>, query: &Query) -> Ans
     }
     // [R75.1-3] The suggested tests of the false results, once for each name.
     let mut tests: Vec<semilla_core::run::SuggestedTest> = Vec::new();
-    for (_, one) in &results {
+    for (_, one) in results {
         for test in &one.tests {
             semilla_verify::equiv::merge_test(&mut tests, test);
         }
@@ -1804,7 +1813,9 @@ fn ir_calls(form: &semilla_smt::mir::Ir) -> Vec<String> {
             if let Some(name) = &callee.w {
                 out.push(name.clone());
             }
-            args.iter().for_each(|a| op(a, &mut out));
+            for a in args {
+                op(a, &mut out);
+            }
         }
     }
     out
@@ -1879,7 +1890,7 @@ fn ir_fields(form: &semilla_smt::mir::Ir, out: &mut [BTreeSet<(String, String, S
                     }
                     IrRvalue::Agg(_, list) => list.iter().for_each(|a| op(a, out)),
                     IrRvalue::Ref(_, at) | IrRvalue::Disc(at) => op(&IrOp::C(at.clone()), out),
-                    _ => {}
+                    IrRvalue::U(_) => {}
                 }
             }
         }

@@ -398,12 +398,12 @@ pub(crate) mod testing {
         for def in defs {
             let item = &ws.items[def.item];
             let (file, start, end) = super::item_place(ws, item).expect("the place of a test item");
-            let f = if let Some(at) = record.f.iter().position(|known| *known == file) {
+            let f = crate::num::count_i64(if let Some(at) = record.f.iter().position(|known| *known == file) {
                 at
             } else {
                 record.f.push(file.clone());
                 record.f.len() - 1
-            } as i64;
+            });
             let kind = match item.kind {
                 semilla_syntax::ItemKind::Impl => "implementation",
                 semilla_syntax::ItemKind::Fn => "function",
@@ -414,8 +414,8 @@ pub(crate) mod testing {
                 p: def.item.to_string(),
                 n: super::own_name(def.item).to_string(),
                 k: kind.to_string(),
-                s: Some([f, start as i64, end as i64]),
-                i: Some([f, start as i64, end as i64]),
+                s: Some([f, crate::num::count_i64(start), crate::num::count_i64(end)]),
+                i: Some([f, crate::num::count_i64(start), crate::num::count_i64(end)]),
                 v: if def.public { "e".into() } else { String::new() },
                 u: def.unsafe_def,
                 c: def.under_cfg,

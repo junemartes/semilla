@@ -299,7 +299,7 @@ pub(crate) fn used(record: &str, table: &Table) -> Option<Used> {
                 let anchor = table.anchor(found);
                 *index.entry(anchor.id.clone()).or_insert_with(|| {
                     used.a.push((anchor.id.clone(), anchor.lo, anchor.line_lo));
-                    used.a.len() as i64 - 1
+                    crate::num::count_i64(used.a.len()) - 1
                 })
             }
             None => -1,

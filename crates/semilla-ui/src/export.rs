@@ -138,9 +138,9 @@ pub fn render_html(data: &UiData) -> String {
     out.push_str("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n");
     out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
     out.push_str("<meta name=\"color-scheme\" content=\"light dark\">\n");
-    let _ = writeln!(out, "<title>{}</title>", esc(&model.title()));
+    let _ = writeln!(out, "<title>{}</title>", esc(&Model::title()));
     let _ = writeln!(out, "<style>{CSS}</style>\n</head>\n<body>\n<main>");
-    let _ = writeln!(out, "<h1>{}</h1>", esc(&model.title()));
+    let _ = writeln!(out, "<h1>{}</h1>", esc(&Model::title()));
     let _ = writeln!(out, "<p class=\"muted\">{}</p>", esc(text::AGENT_TEXT_NOTE));
     // An uncovered change is an internal error. The report shows the part only when one exists.
     let uncovered = if model.uncovered().is_empty() {
@@ -184,7 +184,7 @@ pub fn render_html(data: &UiData) -> String {
 pub fn render_markdown(data: &UiData, full: bool) -> String {
     let model = Model::new(data);
     let mut out = String::new();
-    let _ = writeln!(out, "# {}\n", md(&model.title()));
+    let _ = writeln!(out, "# {}\n", md(&Model::title()));
     let _ = writeln!(out, "{}\n", md(text::AGENT_TEXT_NOTE));
     md_summary(&mut out, &model, full);
     md_groups(&mut out, &model, full);
@@ -326,7 +326,7 @@ impl<'a> Model<'a> {
         &self.data.report
     }
 
-    fn title(&self) -> String {
+    fn title() -> String {
         "Semilla review report".to_string()
     }
 
@@ -963,15 +963,15 @@ fn line_diff<'t>(before: &'t str, after: &'t str) -> Vec<(Line, &'t str)> {
     let suffix = a[prefix..].iter().rev().zip(b[prefix..].iter().rev()).take_while(|(x, y)| x == y).count();
     let (mid_a, mid_b) = (&a[prefix..a.len() - suffix], &b[prefix..b.len() - suffix]);
     let mut out: Vec<(Line, &str)> = a[..prefix].iter().map(|line| (Line::Same, *line)).collect();
-    let (n, m) = (mid_a.len(), mid_b.len());
-    if n * m > 4_000_000 {
+    let (len_a, len_b) = (mid_a.len(), mid_b.len());
+    if len_a * len_b > 4_000_000 {
         out.extend(mid_a.iter().map(|line| (Line::Del, *line)));
         out.extend(mid_b.iter().map(|line| (Line::Add, *line)));
     } else {
         // lcs[i][j] = the length of the LCS of mid_a[i..] and mid_b[j..].
-        let mut lcs = vec![vec![0u32; m + 1]; n + 1];
-        for i in (0..n).rev() {
-            for j in (0..m).rev() {
+        let mut lcs = vec![vec![0u32; len_b + 1]; len_a + 1];
+        for i in (0..len_a).rev() {
+            for j in (0..len_b).rev() {
                 lcs[i][j] = if mid_a[i] == mid_b[j] {
                     lcs[i + 1][j + 1] + 1
                 } else {
@@ -980,12 +980,12 @@ fn line_diff<'t>(before: &'t str, after: &'t str) -> Vec<(Line, &'t str)> {
             }
         }
         let (mut i, mut j) = (0, 0);
-        while i < n || j < m {
-            if i < n && j < m && mid_a[i] == mid_b[j] {
+        while i < len_a || j < len_b {
+            if i < len_a && j < len_b && mid_a[i] == mid_b[j] {
                 out.push((Line::Same, mid_a[i]));
                 i += 1;
                 j += 1;
-            } else if i < n && (j == m || lcs[i + 1][j] >= lcs[i][j + 1]) {
+            } else if i < len_a && (j == len_b || lcs[i + 1][j] >= lcs[i][j + 1]) {
                 // At a tie, the removed line comes before the added line.
                 out.push((Line::Del, mid_a[i]));
                 i += 1;
@@ -1720,9 +1720,9 @@ fn fact_items_where(
                 // A folded fact has the count and the text in its description: only the anchors
                 // follow (batch 5x, part E).
                 if fact.folds(group) {
-                    text.push_str(&format!(" (at {anchors})"));
+                    let _ = write!(text, " (at {anchors})");
                 } else {
-                    text.push_str(&format!("; {} site(s): {} ({anchors})", group.sites.len(), text::flat_text(&group.edit)));
+                    let _ = write!(text, "; {} site(s): {} ({anchors})", group.sites.len(), text::flat_text(&group.edit));
                 }
             }
             // The short report shows the count and the scope of a long list (batch 5x, part E).
@@ -1737,18 +1737,20 @@ fn fact_items_where(
             // Design 35.2: the mismatch mark. The text of the change gives no cause for
             // different compiled code.
             if fact.mismatch() {
-                text.push_str(&format!(
+                let _ = write!(
+                    text,
                     "; {}{}",
                     semilla_core::report::MISMATCH.trim_end_matches(':'),
                     if fact.affected.is_empty() { String::new() } else { list(&fact.affected) }
-                ));
+                );
             } else if !fact.affected.is_empty() {
-                text.push_str(&format!(
+                let _ = write!(
+                    text,
                     "; {} affected bod{}{}",
                     fact.affected.len(),
                     if fact.affected.len() == 1 { "y" } else { "ies" },
                     list(&fact.affected)
-                ));
+                );
             }
             // Two or more edits in one body (design 36.5).
             text.push_str(&fact.other_edits_text());
@@ -1758,12 +1760,13 @@ fn fact_items_where(
                 } else {
                     format!("{} ", fact.equal_sites.len())
                 };
-                text.push_str(&format!(
+                let _ = write!(
+                    text,
                     "; {count}{}{}{}",
                     semilla_core::report::EQUAL_SITES,
                     fact.part_mark(),
                     list(&fact.equal_sites)
-                ));
+                );
             }
             // The branch mark (design 40.4). With the graph data of the step (design 60, C1),
             // the lines `control flow:` of the fact replace it, at the end of the item.
@@ -1776,49 +1779,50 @@ fn fact_items_where(
             if flow.is_none()
                 && let Some(branches) = &fact.branches
             {
-                text.push_str(&format!("; branches: {branches}"));
+                let _ = write!(text, "; branches: {branches}");
             }
             // A public API change (design 36.3). No line for a fact with no compare (design 50).
             if fact.api_change() && !fact.compare.is_off() {
-                text.push_str(&format!("; {}", semilla_core::report::API_LINE));
+                let _ = write!(text, "; {}", semilla_core::report::API_LINE);
             }
             // A changed body with `unsafe` code (design 36.5).
             if fact.unsafe_code {
-                text.push_str(&format!("; {}", semilla_core::report::UNSAFE_LINE));
+                let _ = write!(text, "; {}", semilla_core::report::UNSAFE_LINE);
             }
             if let Some(note) = &fact.note {
-                text.push_str(&format!("; note: {note}{}", fact.part_mark()));
+                let _ = write!(text, "; note: {note}{}", fact.part_mark());
             }
             // A stored reason of a fact with no spotlight is a note (batch 5x, part E).
             if let Some(reason) = fact.reason.as_deref().filter(|_| fact.spotlight_why.is_none()) {
-                text.push_str(&format!("; note: no spotlight; the agent gave a reason: {}", text::quoted(reason)));
+                let _ = write!(text, "; note: no spotlight; the agent gave a reason: {}", text::quoted(reason));
             }
             if let Some(why) = &fact.spotlight_why {
-                text.push_str(&format!(
+                let _ = write!(
+                    text,
                     "; spotlight: {why}; {}: {}",
                     fact.reason_label(),
                     fact.reason.as_deref().map_or_else(|| "MISSING".into(), text::quoted)
-                ));
+                );
             }
             // [R98.8-1] The graph part of the entry (design 98), then the lines of its changes.
             if let Some(graph) = flow.and_then(|flow| flow.entries.get(&fact.id)) {
-                text.push_str(&format!("; {}", graph.line()));
+                let _ = write!(text, "; {}", graph.line());
             }
             for line in flow.and_then(|flow| flow.facts.get(&fact.id)).into_iter().flatten() {
-                text.push_str(&format!("; control flow: {line}"));
+                let _ = write!(text, "; control flow: {line}");
             }
             for line in flow.and_then(|flow| flow.equivalence.get(&fact.id)).into_iter().flatten() {
-                text.push_str(&format!("; equivalence: {line}"));
+                let _ = write!(text, "; equivalence: {line}");
             }
             // The changed expansions that the fact owns (design 63); the section "Macro
             // expansions" has the diff of each one.
             for line in flow.and_then(|flow| flow.expansion_lines.get(&fact.id)).into_iter().flatten() {
-                text.push_str(&format!("; expansion: {line}"));
+                let _ = write!(text, "; expansion: {line}");
             }
             // The callers that the change reaches (design 61.10, A5); the section "Reached
             // callers" has the links.
             if let Some((line, _)) = flow.and_then(|flow| flow.reaches.get(&fact.id)) {
-                text.push_str(&format!("; reaches: {line}"));
+                let _ = write!(text, "; reaches: {line}");
             }
             // [R92.5-1] The line "not stated" is the last part of the item.
             text.push_str(&open.replacen(" · ", "; ", 1));
@@ -1856,7 +1860,7 @@ fn without_equal_diffs(items: Vec<(usize, &str, String, Option<String>)>) -> Vec
             .iter()
             .find(|(known, _, block, text, _)| *known == step && *block == content && *text == plain)
         {
-            result[*position].0.push_str(&format!("; also {id}"));
+            let _ = write!(result[*position].0, "; also {id}");
             continue;
         }
         let first = content.as_ref().and_then(|content| {
@@ -1865,7 +1869,7 @@ fn without_equal_diffs(items: Vec<(usize, &str, String, Option<String>)>) -> Vec
                 .find(|(known, _, block, _, _)| *known == step && block.as_ref() == Some(content))
         });
         if let Some((_, first, _, _, _)) = first {
-            result.push((format!("{text}; the same diff as {first}"), None))
+            result.push((format!("{text}; the same diff as {first}"), None));
         } else {
             shown.push((step, id, content.clone(), plain, result.len()));
             result.push((text, content));
@@ -2746,10 +2750,13 @@ fn md_expansions(out: &mut String, model: &Model) {
     }
 }
 
+/// A reached function: the order of its fact, its path, and its links.
+type Reached<'a> = (usize, &'a String, &'a Vec<(String, String)>);
+
 /// The reached public functions of each fact (design 61.10, A5): a section with a list for
 /// each fact whose body is in the start set of the walk, with a link to each function.
 fn md_reached(out: &mut String, model: &Model) {
-    let mut items: Vec<(usize, &String, &Vec<(String, String)>)> = Vec::new();
+    let mut items: Vec<Reached<'_>> = Vec::new();
     for step in &model.report().steps {
         for (id, (_, links)) in step.flow.iter().flat_map(|flow| flow.reaches.iter()) {
             if !links.is_empty() {

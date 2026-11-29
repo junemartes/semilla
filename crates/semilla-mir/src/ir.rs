@@ -451,7 +451,7 @@ pub(crate) enum IrTermKind {
     Assert(IrOp, bool, String, usize, IrUnwind),
     /// A call: the callee, the arguments, the destination, the target (none: the callee never
     /// returns), and the cleanup path of an unwind.
-    Call(IrCallee, Vec<IrOp>, IrPlace, Option<usize>, IrUnwind),
+    Call(Box<IrCallee>, Vec<IrOp>, IrPlace, Option<usize>, IrUnwind),
     /// A drop of a value with a destructor: the place, the target, the type text, and the cleanup
     /// path.
     Drop(IrPlace, usize, String, IrUnwind),
@@ -515,7 +515,7 @@ pub(crate) fn build(body: &Body, item: Option<rustc_public::DefId>, settings: Op
                 && (1..=args).contains(&place.local)
                 && info.composite.is_none()
             {
-                names[place.local - 1] = info.name.clone();
+                names[place.local - 1].clone_from(&info.name);
             }
         }
         // The first parameter of a closure body is the state of its captures (design 61.12,
@@ -540,7 +540,7 @@ impl Builder<'_, '_> {
         if let Some(id) = self.ids.get(&ty) {
             return *id;
         }
-        let id = self.types.len() as u32;
+        let id = crate::cast::index_u32(self.types.len());
         self.ids.insert(ty, id);
         self.types.push(IrTy::Unit);
         let found = self.ty_kind(ty, depth);
@@ -612,7 +612,7 @@ impl Builder<'_, '_> {
                 }
                 _ => self.opaque(ty),
             },
-            TyKind::RigidTy(RigidTy::Adt(def, args)) if self.modeled(def) => {
+            TyKind::RigidTy(RigidTy::Adt(def, args)) if Self::modeled(def) => {
                 let enum_like = def.kind() == AdtKind::Enum;
                 let mut variants = Vec::new();
                 let mut discriminants = Vec::new();
@@ -656,7 +656,7 @@ impl Builder<'_, '_> {
     /// True for an ADT with a model: a struct or an enum outside the standard library, and
     /// `Option`, `Result`, `Ordering`, `ControlFlow`, and `Range` (design 61.11: the state of a
     /// `for` loop over a range).
-    fn modeled(&self, def: rustc_public::ty::AdtDef) -> bool {
+    fn modeled(def: rustc_public::ty::AdtDef) -> bool {
         if def.kind() == AdtKind::Union {
             return false;
         }
@@ -690,8 +690,8 @@ impl Builder<'_, '_> {
         let mut statements = Vec::new();
         for statement in &block.statements {
             let kind = match &statement.kind {
-                StatementKind::Assign(place, value) => IrStmtKind::Set(self.place(place), self.rvalue(value)),
-                StatementKind::SetDiscriminant { place, variant_index } => IrStmtKind::SetDisc(self.place(place), variant_index.to_index()),
+                StatementKind::Assign(place, value) => IrStmtKind::Set(Self::place(place), self.rvalue(value)),
+                StatementKind::SetDiscriminant { place, variant_index } => IrStmtKind::SetDisc(Self::place(place), variant_index.to_index()),
                 StatementKind::Intrinsic(_) => IrStmtKind::U("an intrinsic statement".into()),
                 _ => continue,
             };
@@ -717,7 +717,7 @@ impl Builder<'_, '_> {
         }
     }
 
-    fn place(&mut self, place: &Place) -> IrPlace {
+    fn place(place: &Place) -> IrPlace {
         let p = place
             .projection
             .iter()
@@ -736,8 +736,8 @@ impl Builder<'_, '_> {
 
     fn operand(&mut self, operand: &Operand) -> IrOp {
         match operand {
-            Operand::Copy(place) => IrOp::C(self.place(place)),
-            Operand::Move(place) => IrOp::M(self.place(place)),
+            Operand::Copy(place) => IrOp::C(Self::place(place)),
+            Operand::Move(place) => IrOp::M(Self::place(place)),
             Operand::Constant(constant) => IrOp::K(self.constant(&constant.const_)),
             // [R69.1-1] A runtime check has the value of the session that builds the code.
             Operand::RuntimeChecks(kind) => match self.settings {
@@ -812,7 +812,7 @@ impl Builder<'_, '_> {
                     return None;
                 }
                 let def = rustc_public::CrateDef::def_id(&unevaluated.def);
-                let digest = crate::guarded(|| crate::consts::definition_digest(def, unevaluated.promoted.map(|index| index)))?;
+                let digest = crate::guarded(|| crate::consts::definition_digest(def, unevaluated.promoted))?;
                 let args = crate::print::Printer::for_body(self.body).generic_args(&unevaluated.args);
                 let path = match unevaluated.promoted {
                     Some(index) => format!("{}::promoted[{index}]{args}", unevaluated.def.name()),
@@ -848,7 +848,7 @@ impl Builder<'_, '_> {
         if !crate::effects::is_scalar(item) {
             return None;
         }
-        let length = length.eval_target_usize().ok()? as usize;
+        let length = usize::try_from(length.eval_target_usize().ok()?).ok()?;
         let ConstantKind::Allocated(alloc) = constant.kind() else { return None };
         let [(0, provenance)] = alloc.provenance.ptrs.as_slice() else {
             return None;
@@ -887,7 +887,7 @@ impl Builder<'_, '_> {
         let TyKind::RigidTy(RigidTy::Adt(def, _)) = constant.ty().kind() else {
             return None;
         };
-        if !self.modeled(def) || matches!(constant.kind(), ConstantKind::ZeroSized) {
+        if !Self::modeled(def) || matches!(constant.kind(), ConstantKind::ZeroSized) {
             return None;
         }
         let tcx = self.tcx;
@@ -920,7 +920,7 @@ impl Builder<'_, '_> {
     fn rvalue(&mut self, rvalue: &Rvalue) -> IrRvalue {
         match rvalue {
             Rvalue::Use(operand, _) => IrRvalue::Use(self.operand(operand)),
-            Rvalue::CopyForDeref(place) => IrRvalue::Use(IrOp::C(self.place(place))),
+            Rvalue::CopyForDeref(place) => IrRvalue::Use(IrOp::C(Self::place(place))),
             Rvalue::BinaryOp(op, left, right) => IrRvalue::Bin(bin_name(*op), self.operand(left), self.operand(right)),
             Rvalue::CheckedBinaryOp(op, left, right) => IrRvalue::Chk(bin_name(*op), self.operand(left), self.operand(right)),
             Rvalue::UnaryOp(op, value) => match op {
@@ -949,10 +949,10 @@ impl Builder<'_, '_> {
                 value,
                 _,
             ) => IrRvalue::Un("fnptr".into(), self.operand(value)),
-            Rvalue::Cast(kind, _, _) => IrRvalue::U(format!("a cast ({})", crate::print::cast_kind_text(kind))),
+            Rvalue::Cast(kind, _, _) => IrRvalue::U(format!("a cast ({})", crate::print::cast_kind_text(*kind))),
             Rvalue::Aggregate(kind, operands) => match kind {
                 AggregateKind::Tuple => IrRvalue::Agg(IrAgg::T, operands.iter().map(|operand| self.operand(operand)).collect()),
-                AggregateKind::Adt(def, variant, args, _, None) if self.modeled(*def) => {
+                AggregateKind::Adt(def, variant, args, _, None) if Self::modeled(*def) => {
                     let Some(ty) = crate::safe::def_ty_with_args(self.tcx, self.typing, def.def_id(), args) else {
                         return IrRvalue::U("a value of a type that the compiler does not normalize here".into());
                     };
@@ -996,16 +996,19 @@ impl Builder<'_, '_> {
                 AggregateKind::Array(_) => IrRvalue::U("an array".into()),
                 AggregateKind::RawPtr(..) => IrRvalue::U("a raw pointer".into()),
             },
-            Rvalue::Ref(_, kind, place) => IrRvalue::Ref(matches!(kind, BorrowKind::Mut { .. }), self.place(place)),
-            Rvalue::Reborrow(_, mutability, place) => IrRvalue::Ref(matches!(mutability, rustc_public::mir::Mutability::Mut), self.place(place)),
-            Rvalue::Discriminant(place) => IrRvalue::Disc(self.place(place)),
+            Rvalue::Ref(_, kind, place) => IrRvalue::Ref(matches!(kind, BorrowKind::Mut { .. }), Self::place(place)),
+            Rvalue::Reborrow(_, mutability, place) => IrRvalue::Ref(matches!(mutability, rustc_public::mir::Mutability::Mut), Self::place(place)),
+            Rvalue::Discriminant(place) => IrRvalue::Disc(Self::place(place)),
             Rvalue::AddressOf(..) => IrRvalue::U("a raw pointer".into()),
-            Rvalue::Len(place) => IrRvalue::Un("len".into(), IrOp::C(self.place(place))),
+            Rvalue::Len(place) => IrRvalue::Un("len".into(), IrOp::C(Self::place(place))),
             // An array of one value (design 64, part C), up to 64 elements.
             Rvalue::Repeat(operand, count) => match (operand.ty(self.body.locals()), count.eval_target_usize()) {
                 (Ok(item), Ok(count)) if crate::effects::is_scalar(item) && count <= 64 => {
                     let item = self.ty(item, 0);
-                    IrRvalue::Agg(IrAgg::S(item), vec![self.operand(operand); count as usize])
+                    IrRvalue::Agg(
+                        IrAgg::S(item),
+                        vec![self.operand(operand); usize::try_from(count).expect("the guard bounds the count to 64")],
+                    )
                 }
                 _ => IrRvalue::U("an array".into()),
             },
@@ -1021,8 +1024,7 @@ impl Builder<'_, '_> {
             return IrUnwind::Drops(Vec::new());
         }
         match action {
-            None | Some(UnwindAction::Continue) => IrUnwind::Drops(Vec::new()),
-            Some(UnwindAction::Unreachable) => IrUnwind::Drops(Vec::new()),
+            None | Some(UnwindAction::Continue | UnwindAction::Unreachable) => IrUnwind::Drops(Vec::new()),
             Some(UnwindAction::Terminate) => IrUnwind::Abort,
             Some(UnwindAction::Cleanup(start)) => {
                 let mut drops = Vec::new();
@@ -1043,7 +1045,7 @@ impl Builder<'_, '_> {
                         TerminatorKind::Goto { target } => block = *target,
                         TerminatorKind::Drop { place, target, .. } => {
                             if self.needs_drop(place) {
-                                drops.push(self.place(place));
+                                drops.push(Self::place(place));
                             }
                             block = *target;
                         }
@@ -1080,7 +1082,7 @@ impl Builder<'_, '_> {
                     .ty(self.body.locals())
                     .map_or_default(|ty| format!("{}", rustc_public::rustc_internal::internal(self.tcx, ty)));
                 let uw = self.unwind(Some(unwind));
-                IrTermKind::Drop(self.place(place), *target, text, uw)
+                IrTermKind::Drop(Self::place(place), *target, text, uw)
             }
             TerminatorKind::Assert {
                 cond,
@@ -1110,7 +1112,7 @@ impl Builder<'_, '_> {
                     let value = args.first().map(|arg| self.operand(arg));
                     return match (value, target) {
                         (Some(value), Some(target)) => IrTermKind::Call(
-                            IrCallee {
+                            Box::new(IrCallee {
                                 p: "black_box".into(),
                                 w: None,
                                 k: Some("black_box".into()),
@@ -1122,9 +1124,9 @@ impl Builder<'_, '_> {
                                 q: Vec::new(),
                                 f: None,
                                 a: false,
-                            },
+                            }),
                             vec![value],
-                            self.place(destination),
+                            Self::place(destination),
                             Some(*target),
                             IrUnwind::Drops(Vec::new()),
                         ),
@@ -1141,7 +1143,7 @@ impl Builder<'_, '_> {
                 }
                 let uw = self.unwind(Some(unwind));
                 let args = args.iter().map(|arg| self.operand(arg)).collect();
-                IrTermKind::Call(callee, args, self.place(destination), *target, uw)
+                IrTermKind::Call(Box::new(callee), args, Self::place(destination), *target, uw)
             }
             TerminatorKind::InlineAsm { .. } => IrTermKind::U("inline assembly".into()),
         }
@@ -1186,7 +1188,7 @@ impl Builder<'_, '_> {
             && let Some((info, mode)) = crate::guarded(|| closure_call(self.body, func)).flatten()
             && info.known
         {
-            callee.p = info.key.clone();
+            callee.p.clone_from(&info.key);
             callee.w = Some(info.name);
             callee.g = info.instance;
             let in_std = info.std;
@@ -1410,10 +1412,10 @@ pub(crate) fn static_initials(item: rustc_public::CrateItem) -> Vec<(String, Str
         let ConstantKind::Allocated(alloc) = constant.kind() else { return };
         for (_, provenance) in &alloc.provenance.ptrs {
             if let rustc_public::mir::alloc::GlobalAlloc::Static(def) = rustc_public::mir::alloc::GlobalAlloc::from(provenance.0)
-                && crate::effects::shared_static(&def)
+                && crate::effects::shared_static(def)
                 && !crate::reach::is_std(&def.krate().name)
             {
-                let entry = (def.name(), crate::consts::static_value(&def));
+                let entry = (def.name(), crate::consts::static_value(def));
                 if !found.contains(&entry) {
                     found.push(entry);
                 }
@@ -1465,10 +1467,10 @@ pub(crate) fn const_values(item: rustc_public::CrateItem) -> Vec<(String, String
         if let ConstantKind::Allocated(alloc) = constant.kind() {
             for (_, provenance) in &alloc.provenance.ptrs {
                 if let rustc_public::mir::alloc::GlobalAlloc::Static(def) = rustc_public::mir::alloc::GlobalAlloc::from(provenance.0)
-                    && crate::effects::plain_static(&def)
+                    && crate::effects::plain_static(def)
                     && !crate::reach::is_std(&def.krate().name)
                 {
-                    let entry = (def.name(), crate::consts::static_value(&def));
+                    let entry = (def.name(), crate::consts::static_value(def));
                     if !found.contains(&entry) {
                         found.push(entry);
                     }
@@ -1502,7 +1504,7 @@ pub(crate) fn const_values(item: rustc_public::CrateItem) -> Vec<(String, String
             return;
         };
         let value = if s && w < 128 {
-            (((v << (128 - w)) as i128) >> (128 - w)).to_string()
+            ((v << (128 - w)).cast_signed() >> (128 - w)).to_string()
         } else if w == 1 {
             (v == 1).to_string()
         } else {

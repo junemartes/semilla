@@ -72,6 +72,9 @@ pub struct Pair {
     pub key: Key,
 }
 
+/// The test of an order: true if the pair (old, new) keeps the order of the second pair.
+pub type OrderTest<'a> = &'a dyn Fn((usize, usize), (usize, usize)) -> bool;
+
 /// The measure of a kind.
 pub struct Ladder<'a> {
     /// The similarity of an old thing and a new thing of one group (a kind can give a bonus over
@@ -80,7 +83,7 @@ pub struct Ladder<'a> {
     pub threshold: f64,
     /// True if the pair (old, new) keeps the order of the stronger pair (old, new) of the second
     /// argument. `None`: the order of the two lists.
-    pub in_order: Option<&'a dyn Fn((usize, usize), (usize, usize)) -> bool>,
+    pub in_order: Option<OrderTest<'a>>,
 }
 
 /// The most things of one side of one assignment. Above it, the pairs come from the best score
@@ -269,6 +272,9 @@ fn similarity_pairs(olds: &[usize], news: &[usize], ladder: &Ladder, strong: &[P
         .collect()
 }
 
+/// One connected part of the graph of the candidate pairs: its rows, its columns, and its edges.
+type Part = (Vec<usize>, Vec<usize>, Vec<(usize, usize, f64)>);
+
 /// The assignment of the old things to the new things with the highest sum of scores (`None`:
 /// no candidate). The source order breaks a tie: a pair at a nearer rank costs a little less.
 /// The result has only candidate pairs. The best sum of a graph is the best sum of each of its
@@ -284,7 +290,7 @@ fn assign(olds: &[usize], news: &[usize], score: &dyn Fn(usize, usize) -> Option
     let (n, m) = (olds.len(), news.len());
     // A score is exact to 1e-6; the order term is at most 1e-9 · 400 · 2.
     let round = |value: f64| (value * 1e6).round() / 1e6;
-    let tie = |i: usize, j: usize| 1e-9 * (i.abs_diff(j) as f64);
+    let tie = |i: usize, j: usize| 1e-9 * crate::num::count_f64(i.abs_diff(j));
     let mut edges: Vec<(usize, usize, f64)> = Vec::new();
     for (i, &a) in olds.iter().enumerate() {
         for (j, &b) in news.iter().enumerate() {
@@ -301,7 +307,7 @@ fn assign(olds: &[usize], news: &[usize], score: &dyn Fn(usize, usize) -> Option
             parent[x] = y;
         }
     }
-    let mut parts: BTreeMap<usize, (Vec<usize>, Vec<usize>, Vec<(usize, usize, f64)>)> = BTreeMap::new();
+    let mut parts: BTreeMap<usize, Part> = BTreeMap::new();
     for &(i, j, found) in &edges {
         let key = root(&mut parent, i);
         let part = parts.entry(key).or_default();
@@ -365,6 +371,8 @@ fn assign(olds: &[usize], news: &[usize], score: &dyn Fn(usize, usize) -> Option
 
 /// The minimum-cost assignment of each row to one column (rows ≤ columns), by the Hungarian
 /// method with potentials: O(rows² · columns). The result: the column of each row.
+// The names follow the usual notation of the method: `n`, `m`, `u`, `v`, `p`.
+#[allow(clippy::many_single_char_names)]
 fn hungarian(cost: &[Vec<f64>]) -> Vec<usize> {
     let n = cost.len();
     if n == 0 {
@@ -489,7 +497,7 @@ pub fn token_similarity<T: Ord>(a: &[T], b: &[T]) -> f64 {
         }
         previous[b.len()]
     };
-    2.0 * shared as f64 / (a.len() + b.len()) as f64
+    2.0 * crate::num::count_f64(shared) / crate::num::count_f64(a.len() + b.len())
 }
 
 #[cfg(test)]

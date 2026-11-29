@@ -18,6 +18,7 @@ pub mod graph;
 pub mod load;
 mod mapper;
 mod net;
+mod num;
 pub mod rs;
 pub mod sites;
 pub mod stored;
@@ -100,13 +101,16 @@ pub fn anchor_at(workspace: &Workspace, file: &str, line: usize, column: Option<
     anchor_in(workspace.items.values(), file, line, column)
 }
 
+/// A query of the item index: the file, the line, and the column.
+type AnchorQuery = (String, usize, Option<usize>);
+
 /// [R86.1-5] An index of the items of a workspace by their file, for many calls of
 /// [`anchor_at`]: a look-up reads only the items of its file, and a second look-up of one place
 /// gives the anchor of the first one. The items of a file keep the order of the workspace, so
 /// the result is the result of [`anchor_at`].
 pub struct ItemIndex<'a> {
     by_file: std::collections::HashMap<&'a str, Vec<&'a Item>>,
-    memo: std::cell::RefCell<std::collections::HashMap<(String, usize, Option<usize>), Option<Anchor>>>,
+    memo: std::cell::RefCell<std::collections::HashMap<AnchorQuery, Option<Anchor>>>,
 }
 
 impl<'a> ItemIndex<'a> {
@@ -117,7 +121,7 @@ impl<'a> ItemIndex<'a> {
         }
         ItemIndex {
             by_file,
-            memo: Default::default(),
+            memo: std::cell::RefCell::default(),
         }
     }
 

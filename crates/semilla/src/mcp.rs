@@ -1,6 +1,7 @@
 //! The MCP server: the tools of the agent protocol (design 24.3), over stdio (JSON-RPC 2.0, one
 //! message per line). The tools of the old protocol are not served: the replay uses a plan.
 
+use std::fmt::Write as _;
 use std::io::{BufRead, Write};
 use std::path::Path;
 
@@ -141,7 +142,10 @@ fn call(app: &mut App, name: &str, args: &Value) -> Result<String> {
                     .and_then(Value::as_array)
                     .map_or_default(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>())
             };
-            let step = args.get("step").and_then(Value::as_u64).map(|step| step as usize);
+            let step = args
+                .get("step")
+                .and_then(Value::as_u64)
+                .map(|step| usize::try_from(step).unwrap_or(usize::MAX));
             // Design 62: `reasons` maps a key to its text, as for the tool `step`.
             let reasons: Vec<String> = args.get("reasons").and_then(Value::as_object).map_or_default(|map| {
                 map.iter()
@@ -151,7 +155,17 @@ fn call(app: &mut App, name: &str, args: &Value) -> Result<String> {
             let (text, stored) = match text("commit") {
                 Some(commit) => app.add_to_commit(commit, step, &strings("same"), &strings("change"), &strings("tags"), &reasons)?,
                 // R68.11-1: a reason for a stored step of the session too.
-                None => app.add_facts(step, &strings("same"), &strings("change"), &strings("tags"), &reasons, &[], false)?,
+                None => app.add_facts(
+                    step,
+                    &crate::onestep::FactOptions {
+                        same: &strings("same"),
+                        change: &strings("change"),
+                        tags: &strings("tags"),
+                        reasons: &reasons,
+                        intent: &[],
+                    },
+                    false,
+                )?,
             };
             if !stored {
                 anyhow::bail!("{text}");
@@ -164,8 +178,15 @@ fn call(app: &mut App, name: &str, args: &Value) -> Result<String> {
                 .and_then(Value::as_array)
                 .map_or_default(|list| list.iter().filter_map(Value::as_str).map(std::path::PathBuf::from).collect());
             let files = app.read_intent_files(&paths)?;
-            app.remaining(args.get("step").and_then(Value::as_u64).map(|step| step as usize), &files, false, true)
-                .map(|(text, _)| text)
+            app.remaining(
+                args.get("step")
+                    .and_then(Value::as_u64)
+                    .map(|step| usize::try_from(step).unwrap_or(usize::MAX)),
+                &files,
+                false,
+                true,
+            )
+            .map(|(text, _)| text)
         }
         "undo" => app.undo(),
         "pair_refuse" => app.pair_refuse(
@@ -196,12 +217,13 @@ fn call(app: &mut App, name: &str, args: &Value) -> Result<String> {
             let (cover, result) = app.verify(args.get("final").and_then(Value::as_bool).unwrap_or(false))?;
             // The line that says what the result covers (batch 5y, A1), then the build code line
             // of the result (design 28.4), then the configurations.
-            let head: String = app
-                .build_code_notice(&result.report)
+            let head: String = crate::app::App::build_code_notice(&result.report)
                 .into_iter()
                 .chain(crate::app::config_lines(&result.report))
-                .map(|line| format!("{line}\n"))
-                .collect();
+                .fold(String::new(), |mut out, line| {
+                    let _ = writeln!(out, "{line}");
+                    out
+                });
             Ok(format!("{guard}{cover}\n{head}{}\n{}", result.text, result.tree.render()))
         }
         "tag" => {

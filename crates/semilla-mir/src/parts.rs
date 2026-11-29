@@ -42,24 +42,30 @@ pub(crate) const NAMES: [&str; 12] = [
 static NANOS: [AtomicU64; 12] = [const { AtomicU64::new(0) }; 12];
 static COUNTS: [AtomicU64; 12] = [const { AtomicU64::new(0) }; 12];
 
+/// The time since `started` in nanoseconds. A time above `u64::MAX` nanoseconds (584 years)
+/// saturates: the sum of a part keeps its largest value.
+fn elapsed_nanos(started: std::time::Instant) -> u64 {
+    u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX)
+}
+
 /// Runs `work` as one run of a part.
 pub(crate) fn timed<T>(part: Part, work: impl FnOnce() -> T) -> T {
     let started = std::time::Instant::now();
     let result = work();
-    NANOS[part as usize].fetch_add(started.elapsed().as_nanos() as u64, Relaxed);
+    NANOS[part as usize].fetch_add(elapsed_nanos(started), Relaxed);
     COUNTS[part as usize].fetch_add(1, Relaxed);
     result
 }
 
 /// Adds one run of a part, from `started` to now.
 pub(crate) fn add(part: Part, started: std::time::Instant) {
-    NANOS[part as usize].fetch_add(started.elapsed().as_nanos() as u64, Relaxed);
+    NANOS[part as usize].fetch_add(elapsed_nanos(started), Relaxed);
     COUNTS[part as usize].fetch_add(1, Relaxed);
 }
 
 /// Adds time to a part, with no run (a second piece of one run).
 pub(crate) fn add_time(part: Part, started: std::time::Instant) {
-    NANOS[part as usize].fetch_add(started.elapsed().as_nanos() as u64, Relaxed);
+    NANOS[part as usize].fetch_add(elapsed_nanos(started), Relaxed);
 }
 
 /// [R93.3-1] The count of the bodies with a pointer line (the store has their record).
@@ -105,11 +111,11 @@ pub(crate) fn kept<K: std::hash::Hash + Eq, V: Clone>(
         return found;
     }
     let before = crate::print::unique_count();
-    let made = make();
+    let value = make();
     if crate::print::unique_count() == before {
-        memo.borrow_mut().insert(key, made.clone());
+        memo.borrow_mut().insert(key, value.clone());
     }
-    made
+    value
 }
 
 #[cfg(test)]

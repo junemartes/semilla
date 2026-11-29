@@ -112,8 +112,8 @@ pub(crate) struct Counts {
     pub folded_branches: usize,
 }
 
-fn is_zero(value: &usize) -> bool {
-    *value == 0
+fn is_zero<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 /// What a block gives to the graph.
@@ -124,7 +124,7 @@ enum Raw {
     /// A dead end that is not a point: `unreachable`, `resume`, `abort`.
     End,
     /// A point, with its out edges (the label and the target block).
-    Point(Point, Vec<(String, Target)>),
+    Point(Box<Point>, Vec<(String, Target)>),
 }
 
 /// The target of an out edge of a raw point.
@@ -271,7 +271,7 @@ fn build_with(
             Some(resume) => {
                 let (tokens, call) = place(tcx, span, &mut graph.f);
                 Raw::Point(
-                    Point {
+                    Box::new(Point {
                         k: YIELD.into(),
                         t: source_text(tcx, span),
                         m: None,
@@ -280,7 +280,7 @@ fn build_with(
                         x: Vec::new(),
                         v: None,
                         s: Some(span),
-                    },
+                    }),
                     vec![(RESUME.to_string(), Target::Block(*resume))],
                 )
             }
@@ -360,7 +360,7 @@ fn build_with(
             }
         }
     }
-    graph.n.cleanup = state.iter().filter(|seen| **seen == 0).count();
+    graph.n.cleanup = state.iter().fold(0, |count, seen| count + usize::from(*seen == 0));
     // The point of each raw point: a group of one desugaring expansion is one point.
     let mut point_of: Vec<Option<usize>> = vec![None; blocks];
     let mut points: Vec<Point> = vec![Point {
@@ -395,7 +395,7 @@ fn build_with(
                     None => (call_site, head_span(tcx, &body.blocks, &groups, expn)),
                 };
                 let (tokens, call) = place(tcx, call_site, &mut graph.f);
-                let text = point_text(tcx, call_site, &head);
+                let text = point_text(tcx, call_site, head);
                 points.push(Point {
                     k: construct_name(kind).to_string(),
                     t: text,
@@ -416,7 +416,7 @@ fn build_with(
             }
             point_of[index] = Some(id);
         } else {
-            points.push(point.clone());
+            points.push(*point.clone());
             point_of[index] = Some(points.len() - 1);
         }
     }
@@ -479,7 +479,7 @@ fn build_with(
     };
     let mut arrows: Vec<(u32, u32, String)> = Vec::new();
     let push = |arrows: &mut Vec<(u32, u32, String)>, from: usize, to: usize, label: String| {
-        let arrow = (from as u32, to as u32, label);
+        let arrow = (crate::cast::index_u32(from), crate::cast::index_u32(to), label);
         if !arrows.contains(&arrow) {
             arrows.push(arrow);
         }
@@ -652,7 +652,7 @@ fn build_with(
                     }
                     Target::Block(next) => {
                         if let Some(to) = resolve(*next, Some(*point)) {
-                            push(&mut arrows, *point, to, label)
+                            push(&mut arrows, *point, to, label);
                         } else {
                             // A block of the same construct, or a dead end.
                             let mut inner = *next;
@@ -697,7 +697,7 @@ fn build_with(
     let mut order: Vec<usize> = vec![0];
     let mut at = 0;
     while at < order.len() {
-        let from = order[at] as u32;
+        let from = crate::cast::index_u32(order[at]);
         for (a, b, _) in &arrows {
             if *a == from && !order.contains(&(*b as usize)) {
                 order.push(*b as usize);
@@ -712,7 +712,7 @@ fn build_with(
     }
     let mut new_index = vec![0u32; points.len()];
     for (new, old) in order.iter().enumerate() {
-        new_index[*old] = new as u32;
+        new_index[*old] = crate::cast::index_u32(new);
     }
     graph.p = order.iter().map(|old| points[*old].clone()).collect();
     graph.a = arrows
@@ -842,7 +842,7 @@ fn merge_macro_exits(
         if from == to && exit[a as usize] && exit[b as usize] {
             continue;
         }
-        let arrow = (from as u32, to as u32, label);
+        let arrow = (crate::cast::index_u32(from), crate::cast::index_u32(to), label);
         if !moved.contains(&arrow) {
             moved.push(arrow);
         }
@@ -900,11 +900,11 @@ fn raw_block<'tcx>(
         // debug data has one) and the type of the place.
         TerminatorKind::Drop { target, .. } if !drops => Raw::Pass(*target),
         TerminatorKind::Drop { place, target, .. } => Raw::Point(
-            point("drop", drop_text(tcx, body, place), None, graph),
+            Box::new(point("drop", drop_text(tcx, body, place), None, graph)),
             vec![(String::new(), Target::Block(*target))],
         ),
         TerminatorKind::Resume | TerminatorKind::Abort | TerminatorKind::Unreachable => Raw::End,
-        TerminatorKind::Return => Raw::Point(point("return", String::new(), None, graph), Vec::new()),
+        TerminatorKind::Return => Raw::Point(Box::new(point("return", String::new(), None, graph)), Vec::new()),
         TerminatorKind::SwitchInt { discr, targets } => {
             // A branch on a known value follows the one arrow that the value selects (design
             // 61, A1).
@@ -918,7 +918,12 @@ fn raw_block<'tcx>(
                 );
             }
             let text = lets.get(&span).cloned().unwrap_or_else(|| condition_text(tcx, span));
-            let labels = switch_labels(body, discr, targets.branches().map(|(value, _)| value).collect(), discriminants);
+            let labels = switch_labels(
+                body,
+                discr,
+                &targets.branches().map(|(value, _)| value).collect::<Vec<_>>(),
+                discriminants,
+            );
             let mut edges: Vec<(String, Target)> = targets
                 .branches()
                 .zip(labels.0)
@@ -927,7 +932,7 @@ fn raw_block<'tcx>(
             edges.push((labels.1, Target::Block(targets.otherwise())));
             let mut found = point("branch", text, None, graph);
             found.v = consts.switch_key(body, discr);
-            Raw::Point(found, edges)
+            Raw::Point(Box::new(found), edges)
         }
         TerminatorKind::Assert {
             cond, expected, msg, target, ..
@@ -956,7 +961,10 @@ fn raw_block<'tcx>(
                 AssertMessage::BoundsCheck { len, index } => consts.key("Bounds", &[len, index]),
                 _ => None,
             };
-            Raw::Point(found, vec![("ok".into(), Target::Block(*target)), ("fail".into(), Target::Fail)])
+            Raw::Point(
+                Box::new(found),
+                vec![("ok".into(), Target::Block(*target)), ("fail".into(), Target::Fail)],
+            )
         }
         TerminatorKind::Call { func, target, .. } => {
             if crate::is_opaque_wrap(func) {
@@ -967,13 +975,19 @@ fn raw_block<'tcx>(
             }
             let (text, mark) = callee_text(tcx, typing, body, func, span);
             match target {
-                Some(target) => Raw::Point(point("call", text, mark, graph), vec![("return".into(), Target::Block(*target))]),
-                None => Raw::Point(point("panic", text, mark, graph), Vec::new()),
+                Some(target) => Raw::Point(
+                    Box::new(point("call", text, mark, graph)),
+                    vec![("return".into(), Target::Block(*target))],
+                ),
+                None => Raw::Point(Box::new(point("panic", text, mark, graph)), Vec::new()),
             }
         }
         TerminatorKind::InlineAsm { destination, .. } => match destination {
-            Some(target) => Raw::Point(point("call", "asm!".into(), None, graph), vec![("return".into(), Target::Block(*target))]),
-            None => Raw::Point(point("panic", "asm!".into(), None, graph), Vec::new()),
+            Some(target) => Raw::Point(
+                Box::new(point("call", "asm!".into(), None, graph)),
+                vec![("return".into(), Target::Block(*target))],
+            ),
+            None => Raw::Point(Box::new(point("panic", "asm!".into(), None, graph)), Vec::new()),
         },
     }
 }
@@ -1146,7 +1160,7 @@ fn operand_text(text: &str) -> String {
 /// The text of a condition or of a scrutinee: the source text of the tokens in the workspace,
 /// else of the outermost macro call. A `match` scrutinee has its keyword first in the span.
 fn condition_text(tcx: rustc_middle::ty::TyCtxt<'_>, span: Span) -> String {
-    let text = point_text(tcx, span, &span);
+    let text = point_text(tcx, span, span);
     match text.strip_prefix("match ") {
         Some(rest) => rest.trim().to_string(),
         None => text,
@@ -1157,17 +1171,17 @@ fn condition_text(tcx: rustc_middle::ty::TyCtxt<'_>, span: Span) -> String {
 /// the source text of the outermost macro call of `span`, else the text of `head`. A text from
 /// the body of a macro definition in the workspace (`$v > 9`) has the text of the macro call
 /// first (`guard!(v): $v > 9`): a changed macro input then changes the text.
-fn point_text(tcx: rustc_middle::ty::TyCtxt<'_>, span: Span, head: &Span) -> String {
+fn point_text(tcx: rustc_middle::ty::TyCtxt<'_>, span: Span, head: Span) -> String {
     let mut files = Vec::new();
     let (_, call) = macro_call(span);
     let call = call
         .map(rustc_span::Span::source_callsite)
         .filter(|call| crate::spans::range(tcx, *call, &mut files).is_some());
-    let in_workspace = crate::spans::range(tcx, *head, &mut files).is_some();
+    let in_workspace = crate::spans::range(tcx, head, &mut files).is_some();
     match call {
-        Some(call) if in_workspace && !call.contains(*head) => format!("{}: {}", snippet(tcx, call), source_text(tcx, *head)),
+        Some(call) if in_workspace && !call.contains(head) => format!("{}: {}", snippet(tcx, call), source_text(tcx, head)),
         Some(call) if !in_workspace => snippet(tcx, call),
-        _ => source_text(tcx, *head),
+        _ => source_text(tcx, head),
     }
 }
 
@@ -1295,8 +1309,7 @@ fn loop_keyword(text: &str) -> String {
 fn assert_kind(msg: &AssertMessage) -> &'static str {
     match msg {
         AssertMessage::BoundsCheck { .. } => "bounds",
-        AssertMessage::Overflow(..) => "overflow",
-        AssertMessage::OverflowNeg(..) => "overflow",
+        AssertMessage::Overflow(..) | AssertMessage::OverflowNeg(..) => "overflow",
         AssertMessage::DivisionByZero(..) => "division by zero",
         AssertMessage::RemainderByZero(..) => "remainder by zero",
         AssertMessage::ResumedAfterReturn(..) | AssertMessage::ResumedAfterPanic(..) | AssertMessage::ResumedAfterDrop(..) => "resume",
@@ -1312,7 +1325,7 @@ fn check_kind(text: &str) -> String {
 }
 
 /// The labels of a switch: one for each value, and one for `otherwise`.
-fn switch_labels(body: &Body, discr: &Operand, values: Vec<u128>, discriminants: &HashMap<usize, Vec<(u128, String)>>) -> (Vec<String>, String) {
+fn switch_labels(body: &Body, discr: &Operand, values: &[u128], discriminants: &HashMap<usize, Vec<(u128, String)>>) -> (Vec<String>, String) {
     let local = match discr {
         Operand::Copy(place) | Operand::Move(place) if place.projection.is_empty() => Some(place.local),
         _ => None,
@@ -1346,20 +1359,24 @@ fn switch_labels(body: &Body, discr: &Operand, values: Vec<u128>, discriminants:
                 IntTy::I8 => 8,
                 IntTy::I16 => 16,
                 IntTy::I32 => 32,
-                IntTy::I64 => 64,
+                IntTy::I64 | IntTy::Isize => 64,
                 IntTy::I128 => 128,
-                IntTy::Isize => 64,
             };
             let signed = |value: u128| -> String {
                 let shift = 128 - bits;
-                (((value << shift) as i128) >> shift).to_string()
+                ((value << shift).cast_signed() >> shift).to_string()
             };
             (values.iter().map(|value| signed(*value)).collect(), "otherwise".into())
         }
         Some(TyKind::RigidTy(RigidTy::Char)) => (
             values
                 .iter()
-                .map(|value| char::from_u32(*value as u32).map_or_else(|| value.to_string(), |c| format!("{c:?}")))
+                .map(|value| {
+                    u32::try_from(*value)
+                        .ok()
+                        .and_then(char::from_u32)
+                        .map_or_else(|| value.to_string(), |c| format!("{c:?}"))
+                })
                 .collect(),
             "otherwise".into(),
         ),
@@ -1465,7 +1482,7 @@ fn arm_roles(tcx: rustc_middle::ty::TyCtxt<'_>, local: rustc_span::def_id::Local
                 rustc_hir::PatKind::TupleStruct(qpath, ..) | rustc_hir::PatKind::Struct(qpath, ..) => qpath,
                 rustc_hir::PatKind::Expr(expr) => match &expr.kind {
                     rustc_hir::PatExprKind::Path(qpath) => qpath,
-                    _ => return None,
+                    rustc_hir::PatExprKind::Lit { .. } => return None,
                 },
                 rustc_hir::PatKind::Binding(_, _, _, Some(inner)) => return self.variant(inner),
                 _ => return None,
@@ -1489,14 +1506,14 @@ fn arm_roles(tcx: rustc_middle::ty::TyCtxt<'_>, local: rustc_span::def_id::Local
                 && *source != rustc_hir::MatchSource::Normal
                 && let Some(kind) = scrutinee.span.desugaring_kind()
             {
-                let expn = scrutinee.span.ctxt().outer_expn();
+                let expansion = scrutinee.span.ctxt().outer_expn();
                 // R76.2-2: the first desugared `match` of a construct names its parts: each
                 // expansion of the desugaring kind below it, to the code of the user.
-                if !self.parts.contains_key(&expn) {
+                if !self.parts.contains_key(&expansion) {
                     let mut parts = Parts { kind, found: Vec::new() };
                     rustc_hir::intravisit::walk_expr(&mut parts, expr);
                     for part in parts.found {
-                        self.parts.entry(part).or_insert(expn);
+                        self.parts.entry(part).or_insert(expansion);
                     }
                 }
                 for arm in *arms {
@@ -1506,7 +1523,7 @@ fn arm_roles(tcx: rustc_middle::ty::TyCtxt<'_>, local: rustc_span::def_id::Local
                         _ => "",
                     };
                     if let Some(name) = self.variant(arm.pat) {
-                        self.out.insert((expn, name), role);
+                        self.out.insert((expansion, name), role);
                     }
                 }
             }

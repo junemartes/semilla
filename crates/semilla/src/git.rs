@@ -12,6 +12,7 @@
 //!   conversion of line ends, and no hook applies.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -369,7 +370,7 @@ impl Repo {
         let _ = std::fs::remove_file(&record);
         std::fs::create_dir_all(dir)?;
         remove_unknown(dir, dir, &entries)?;
-        let stale: Vec<(&String, &FileEntry)> = entries
+        let stale_entries: Vec<(&String, &FileEntry)> = entries
             .iter()
             .filter(|(path, entry)| {
                 known
@@ -378,11 +379,11 @@ impl Repo {
             })
             .collect();
         semilla_core::timing::count(crate::recstore::WORK_PHASE, "trees written", 1);
-        self.write_files(dir, &stale)?;
+        self.write_files(dir, &stale_entries)?;
         let mut text = String::new();
         for (path, entry) in &entries {
             let state = file_state(&dir.join(path.as_str()), entry).with_context(|| format!("the build folder has no file `{path}`"))?;
-            text.push_str(&format!("{state}\t{path}\n"));
+            let _ = writeln!(text, "{state}\t{path}");
         }
         std::fs::write(&record, text)?;
         Ok(())

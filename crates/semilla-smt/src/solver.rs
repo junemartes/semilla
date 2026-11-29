@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::fmt::Write as _;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -81,7 +82,7 @@ impl Solver {
         Solver::at(locate(
             std::env::var_os(SOLVER_ENV),
             tool_dirs,
-            std::env::var_os("PATH"),
+            std::env::var_os("PATH").as_ref(),
             Some(&own),
             repository,
         )?)
@@ -93,7 +94,14 @@ impl Solver {
     #[must_use]
     pub fn locate_for(tool_dirs: &[PathBuf], repository: Option<&Path>) -> Option<PathBuf> {
         let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(TOOLS_PATH);
-        locate(std::env::var_os(SOLVER_ENV), tool_dirs, std::env::var_os("PATH"), Some(&own), repository).ok()
+        locate(
+            std::env::var_os(SOLVER_ENV),
+            tool_dirs,
+            std::env::var_os("PATH").as_ref(),
+            Some(&own),
+            repository,
+        )
+        .ok()
     }
 
     /// Returns true if [`Solver::find`] finds a solver that runs.
@@ -208,7 +216,7 @@ impl Solver {
         query.push_str(body);
         query.push_str("(check-sat)\n(get-info :reason-unknown)\n(get-info :rlimit)\n");
         if !symbols.is_empty() {
-            query.push_str(&format!("(get-value ({}))\n", symbols.join(" ")));
+            let _ = writeln!(query, "(get-value ({}))", symbols.join(" "));
         }
         let cached = self.cache.lock().unwrap().get(&query).cloned();
         let (answer, cost) = if let Some(found) = cached {
@@ -298,7 +306,7 @@ impl Solver {
 pub(crate) fn locate(
     env_value: Option<OsString>,
     tool_dirs: &[PathBuf],
-    path_var: Option<OsString>,
+    path_var: Option<&OsString>,
     build_time: Option<&Path>,
     repository: Option<&Path>,
 ) -> Result<PathBuf> {
@@ -543,7 +551,7 @@ mod tests {
 
     #[test]
     fn missing_solver_gives_a_clear_error() {
-        let error = locate(None, &[], Some(OsStr::new("").to_os_string()), None, None).unwrap_err();
+        let error = locate(None, &[], Some(&OsStr::new("").to_os_string()), None, None).unwrap_err();
         let text = error.to_string();
         assert!(text.contains("no Z3 SMT solver found"), "{text}");
         assert!(text.contains("SEMILLA_Z3"), "{text}");
@@ -571,10 +579,12 @@ mod tests {
         };
         let repo = base.join("repo");
         let inside = [repo.join(".semilla/tools/z3"), repo.join("bin/z3")];
-        inside.iter().for_each(|path| program(path));
+        for path in &inside {
+            program(path);
+        }
         let path_var = std::env::join_paths([repo.join("bin"), PathBuf::from("relative")]).unwrap();
         let tool_dirs = [repo.join(".semilla/tools")];
-        let error = locate(None, &tool_dirs, Some(path_var.clone()), Some(&inside[0]), Some(&repo))
+        let error = locate(None, &tool_dirs, Some(&path_var), Some(&inside[0]), Some(&repo))
             .unwrap_err()
             .to_string();
         assert!(error.contains("never takes a solver from the repository"), "{error}");
@@ -585,11 +595,11 @@ mod tests {
         let outside = base.join("cache/tools/z3");
         program(&outside);
         assert_eq!(
-            locate(None, &[base.join("cache/tools")], Some(path_var.clone()), None, Some(&repo)).unwrap(),
+            locate(None, &[base.join("cache/tools")], Some(&path_var), None, Some(&repo)).unwrap(),
             outside
         );
         let on_path = std::env::join_paths([repo.join("bin"), base.join("cache/tools")]).unwrap();
-        assert_eq!(locate(None, &[], Some(on_path), None, Some(&repo)).unwrap(), outside);
+        assert_eq!(locate(None, &[], Some(&on_path), None, Some(&repo)).unwrap(), outside);
         let _ = std::fs::remove_dir_all(&base);
     }
 

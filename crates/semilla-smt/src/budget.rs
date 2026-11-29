@@ -97,7 +97,7 @@ pub fn is_stop(cause: &str) -> bool {
 /// Runs `f` with a budget. A nested call keeps the smaller budget and the earlier safety time
 /// limit of its outer call. `None`: the budget of the outer call (no budget at the top). Returns
 /// the result and the solver steps that `f` used.
-pub fn with<R>(budget: Option<Budget>, f: impl FnOnce() -> R) -> (R, u64) {
+pub fn with<R>(budget: Option<Budget>, work: impl FnOnce() -> R) -> (R, u64) {
     let outer = END.with(Cell::get);
     let start = used();
     let own = budget.map(|budget| (start.saturating_add(budget.steps), budget.safety));
@@ -112,7 +112,7 @@ pub fn with<R>(budget: Option<Budget>, f: impl FnOnce() -> R) -> (R, u64) {
         (a, b) => a.or(b),
     };
     END.with(|cell| cell.set(end));
-    let found = f();
+    let found = work();
     END.with(|cell| cell.set(outer));
     (found, used() - start)
 }

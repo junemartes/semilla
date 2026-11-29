@@ -37,9 +37,9 @@ fn empty_data() -> UiData {
             children: Vec::new(),
         },
         flows: Vec::new(),
-        graph: Default::default(),
-        sources: Default::default(),
-        fact_sources: Default::default(),
+        graph: semilla_core::view::WorkspaceGraph::default(),
+        sources: std::collections::BTreeMap::default(),
+        fact_sources: std::collections::BTreeMap::default(),
     }
 }
 
@@ -1034,7 +1034,7 @@ fn data_with_comments() -> (semilla_ui::UiData, usize, String) {
     ];
     for item in &mut step.facts {
         // Each fact of the item has the comments in the record. A reader shows them one time.
-        item.comments = comments.clone();
+        item.comments.clone_from(&comments);
     }
     (data, number, fact)
 }

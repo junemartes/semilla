@@ -90,8 +90,8 @@ fn transformed(outcome: &StepOutcome, index: usize, found: NodeKind) -> NodeKind
 }
 
 /// The kind of the item of an anchor of one side.
-fn item_kind(anchor: &Option<semilla_core::Anchor>, tree: &Workspace) -> Option<ItemKind> {
-    anchor.as_ref().and_then(|anchor| tree.items.get(&anchor.item)).map(|item| item.kind)
+fn item_kind(anchor: Option<&semilla_core::Anchor>, tree: &Workspace) -> Option<ItemKind> {
+    anchor.and_then(|anchor| tree.items.get(&anchor.item)).map(|item| item.kind)
 }
 
 /// The type of a field (`T.x`) or the enum of a variant (`E::V`).
@@ -105,7 +105,7 @@ fn owner_type(path: &str, kind: ItemKind) -> &str {
 /// a field or a variant of a type that the two trees have (a field of an added type is a part
 /// of the addition).
 fn is_type_change(edit: &Edit, trees: [&Workspace; 2]) -> bool {
-    let kinds = [item_kind(&edit.before, trees[0]), item_kind(&edit.after, trees[1])];
+    let kinds = [item_kind(edit.before.as_ref(), trees[0]), item_kind(edit.after.as_ref(), trees[1])];
     // [R92.6-1] An added or a removed part of a signature (a parameter, a bound, a return
     // type): a part of the signature that changes.
     let in_signature = [&edit.before, &edit.after]
@@ -580,7 +580,7 @@ pub(crate) fn shape(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &mut
     for (at, left) in outcome.transforms.left.clone().into_iter().enumerate() {
         let fact = crate::transforms::left_fact(trees, &left, next_id);
         next_id += 1;
-        outcome.transforms.left[at].fact = fact.id.clone();
+        outcome.transforms.left[at].fact.clone_from(&fact.id);
         outcome.report.facts.push(fact);
     }
     // The entry of each node after the changes.
@@ -592,7 +592,7 @@ pub(crate) fn shape(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &mut
             .flatten()
             .and_then(|fact| outcome.report.facts.get(fact))
         {
-            entry.entry = fact.id.clone();
+            entry.entry.clone_from(&fact.id);
         }
     }
 }
@@ -914,7 +914,7 @@ pub(crate) fn split_off(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: 
             .flatten()
             .and_then(|fact| outcome.report.facts.get(fact))
         {
-            entry.entry = fact.id.clone();
+            entry.entry.clone_from(&fact.id);
         }
     }
 }
@@ -938,8 +938,8 @@ pub(crate) fn rebuild(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &A
     let old = &outcome.report.facts[fact];
     let number = old.id.strip_prefix('f').and_then(|number| number.parse().ok()).unwrap_or(0);
     let mut part = split_fact(old, &nodes, number, trees);
-    part.check = old.check.clone();
-    part.id = old.id.clone();
+    part.check.clone_from(&old.check);
+    part.id.clone_from(&old.id);
     let fresh = Fact {
         id: part.id.clone(),
         at: part.at.clone(),
@@ -1083,20 +1083,17 @@ fn no_node_order(fact: &Fact, reordered: &[(String, String)], changed: &[(String
 fn no_node_kind(fact: &Fact, file: Option<EditKind>) -> (EntryKind, bool, String) {
     use semilla_core::Category;
     let kind = match (file, fact.category) {
-        (Some(EditKind::FileAdded), _) => EntryKind::Add,
-        (Some(EditKind::FileRemoved), _) => EntryKind::Delete,
-        (Some(_), _) => EntryKind::Replace,
+        (Some(EditKind::FileAdded), _) | (None, Category::Added) => EntryKind::Add,
+        (Some(EditKind::FileRemoved), _) | (None, Category::Removed) => EntryKind::Delete,
         (None, Category::Rename) => EntryKind::Rename,
         (None, Category::Move) => EntryKind::Move,
-        (None, Category::Added) => EntryKind::Add,
-        (None, Category::Removed) => EntryKind::Delete,
         // [R94.4-1] Items at a new place in their module: the same items in another order.
         (None, Category::Layout) if fact.description.contains("at a new place") => EntryKind::Reorder,
         // [R94.4-3] An item with a new order to an item that can give a macro.
         (None, Category::Macro) if fact.part == "macro scope" => EntryKind::Reorder,
         // A new layout: the tokens are equal.
         (None, Category::Layout) => EntryKind::SameCode,
-        (None, _) => EntryKind::Replace,
+        (Some(_) | None, _) => EntryKind::Replace,
     };
     // [R92.4-1] An entry with no node and no changed line of its own is not a real edit: the
     // compiled code of a body with no edit at its place, or a line of the public API of a pair.

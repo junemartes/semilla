@@ -6,6 +6,7 @@
 //! (the origin `stated`), so no rule of it can hide an edit.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use semilla_core::report::{AgentFact, Gap};
 use semilla_core::{Anchor, Category, Fact};
@@ -687,7 +688,6 @@ fn generalize(old: &Node, new: &Node, old_file: &str, new_file: &str) -> Option<
     fn replace(
         node: &Node,
         root: bool,
-        source: &str,
         start: usize,
         name: &dyn Fn(&str) -> Option<String>,
         out: &mut Vec<(usize, usize, String)>,
@@ -700,7 +700,7 @@ fn generalize(old: &Node, new: &Node, old_file: &str, new_file: &str) -> Option<
         }
         node.children
             .iter()
-            .for_each(|child| replace(child, false, source, start, name, out, Some(&*node.kind)));
+            .for_each(|child| replace(child, false, start, name, out, Some(&*node.kind)));
     }
     let source = |file: &'_ str, node: &Node| file.get(node.span.0..node.span.1).map(str::to_string);
     let (old_source, new_source) = (source(old_file, old)?, source(new_file, new)?);
@@ -716,14 +716,16 @@ fn generalize(old: &Node, new: &Node, old_file: &str, new_file: &str) -> Option<
         }
     }
     let name = |text: &str| {
-        texts
-            .iter()
-            .position(|t| *t == text)
-            .map(|index| format!("${}", (b'a' + (index % 26) as u8) as char))
+        texts.iter().position(|t| *t == text).map(|index| {
+            format!(
+                "${}",
+                char::from(b'a' + u8::try_from(index % 26).expect("the rest of a division by 26 is below 26"))
+            )
+        })
     };
     let side = |node: &Node, text: &str| -> Option<String> {
         let mut changes = Vec::new();
-        replace(node, true, text, node.span.0, &name, &mut changes, None);
+        replace(node, true, node.span.0, &name, &mut changes, None);
         changes.sort();
         let (mut out, mut at) = (String::new(), 0);
         for (start, end, name) in changes {
@@ -804,7 +806,7 @@ fn candidate_lines(query: &str, trees: &[&Index]) -> Vec<String> {
             }
         }
     }
-    near.sort_by(|a, b| b.0.cmp(&a.0));
+    near.sort_by_key(|a| std::cmp::Reverse(a.0));
     let labels: Vec<String> = near.into_iter().map(|(_, label)| label).collect();
     let mut lines = Vec::new();
     if !labels.is_empty() {
@@ -958,7 +960,7 @@ impl<'a> Check<'a> {
         let name = plain(query);
         let file = name.strip_prefix("./").unwrap_or(&name);
         // A loose file path: the last parts of one file path of the two trees.
-        let files: BTreeSet<&String> = if name.ends_with(".rs") || name.ends_with(".toml") || name.contains('/') {
+        let files: BTreeSet<&String> = if name.as_bytes().ends_with(b".rs") || name.as_bytes().ends_with(b".toml") || name.contains('/') {
             self.before
                 .files
                 .keys()
@@ -1093,7 +1095,7 @@ impl<'a> Check<'a> {
                 found.sort_by_key(|pair| std::cmp::Reverse(rank(pair)));
                 let mut list = found.iter().take(8).map(label).collect::<Vec<_>>().join(", ");
                 if count > 8 {
-                    list.push_str(&format!(", and {} more", count - 8));
+                    let _ = write!(list, ", and {} more", count - 8);
                 }
                 Err(vec![
                     format!("`{query}` names {count} items: give more of the path"),
@@ -1120,7 +1122,7 @@ impl<'a> Check<'a> {
     }
 
     /// The lines for a path of a `rename` or a `move` that does not name one item of a tree.
-    fn path_lines(&self, query: &str, found: &[&str], tree: &Index, side: &str) -> Vec<String> {
+    fn path_lines(query: &str, found: &[&str], tree: &Index, side: &str) -> Vec<String> {
         match found.len() {
             1 => Vec::new(),
             0 => {
@@ -1156,10 +1158,10 @@ impl<'a> Check<'a> {
         let found: Vec<usize> = (0..self.facts.len()).filter(|&index| holds(&self.facts[index])).collect();
         if found.is_empty() {
             result.result = format!("false: Semilla derives no {word} `{old}` → `{new}` from the syntax tree");
-            result.notes.extend(self.path_lines(old, &olds, self.old_paths(), "old"));
+            result.notes.extend(Self::path_lines(old, &olds, self.old_paths(), "old"));
             // The new path of a move can be the new module.
             if !(category == Category::Move && self.after.crates.iter().any(|krate| krate.name == plain(new))) {
-                result.notes.extend(self.path_lines(new, &news, self.new_paths(), "new"));
+                result.notes.extend(Self::path_lines(new, &news, self.new_paths(), "new"));
             }
             if let Some(cause) = self.stated_causes.get(&option) {
                 result.notes.push(format!("the stated pair is no fact: {cause}"));
@@ -1552,7 +1554,7 @@ impl<'a> Check<'a> {
             result.result = "holds: no reject".to_string();
         }
         if !marks.is_empty() {
-            result.result.push_str(&format!(" ({})", marks.join("; ")));
+            let _ = write!(result.result, " ({})", marks.join("; "));
         }
         covered
     }
@@ -1725,8 +1727,8 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
         facts: &facts,
         renames,
         units,
-        old_paths: Default::default(),
-        new_paths: Default::default(),
+        old_paths: std::cell::OnceCell::default(),
+        new_paths: std::cell::OnceCell::default(),
         stated_causes,
     };
 
@@ -1963,7 +1965,7 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
     drop(check);
     report.facts = facts;
     for (index, fact) in report.facts.iter_mut().enumerate() {
-        fact.status = status[index].clone();
+        fact.status.clone_from(&status[index]);
         fact.test = tests[index];
     }
     // [R107.3-1] The list of the facts of the agent is in the order of their numbers.

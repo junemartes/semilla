@@ -13,6 +13,7 @@
 //!   operation (the short-circuit conditions above it) limits the condition.
 
 use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
 
 use crate::lower::{BinOp, Leaf, LeafKind, Node, NodeKind, Side, UnOp, Unsupported};
 use crate::types::{RustType, TypeEnv};
@@ -366,14 +367,14 @@ impl Problem {
             decls.push('\n');
         }
         for sym in &encoder.syms {
-            decls.push_str(&format!("; {} = {}\n", sym.name, sym.display));
-            decls.push_str(&format!("(declare-const {} {})\n", sym.name, sym.sort.smt()));
+            let _ = writeln!(decls, "; {} = {}", sym.name, sym.display);
+            let _ = writeln!(decls, "(declare-const {} {})", sym.name, sym.sort.smt());
         }
-        decls.push_str(&format!("(define-fun inputs_valid () Bool {})\n", and(&encoder.domain)));
-        decls.push_str(&format!("(define-fun before () {} {})\n", sort.smt(), before_out.term));
-        decls.push_str(&format!("(define-fun after () {} {})\n", sort.smt(), after_out.term));
-        decls.push_str(&format!("(define-fun no_panic_before () Bool {})\n", and(&before_out.no_panic)));
-        decls.push_str(&format!("(define-fun no_panic_after () Bool {})\n", and(&after_out.no_panic)));
+        let _ = writeln!(decls, "(define-fun inputs_valid () Bool {})", and(&encoder.domain));
+        let _ = writeln!(decls, "(define-fun before () {} {})", sort.smt(), before_out.term);
+        let _ = writeln!(decls, "(define-fun after () {} {})", sort.smt(), after_out.term);
+        let _ = writeln!(decls, "(define-fun no_panic_before () Bool {})", and(&before_out.no_panic));
+        let _ = writeln!(decls, "(define-fun no_panic_after () Bool {})", and(&after_out.no_panic));
         Ok(Problem {
             syms: encoder.syms,
             decls,
@@ -387,7 +388,7 @@ impl Problem {
     pub(crate) fn body(&self, assertions: &[&str]) -> String {
         let mut body = self.decls.clone();
         for assertion in assertions {
-            body.push_str(&format!("(assert {assertion})\n"));
+            let _ = writeln!(body, "(assert {assertion})");
         }
         body
     }
@@ -509,24 +510,24 @@ impl Encoder {
     /// An overflow check. A build with no overflow checks does not panic: the operation wraps.
     /// Returns true if the build has overflow checks. If not, the caller gives the term of the
     /// wrapped result.
-    fn overflow(&mut self, out: &mut SideOut, guard: &str, ok: String) -> bool {
+    fn overflow(out: &mut SideOut, guard: &str, ok: &str) -> bool {
         let checks = crate::build::current().overflow_checks;
         if checks {
-            self.no_panic(out, guard, ok);
+            Self::no_panic(out, guard, ok);
         }
         checks
     }
 
     /// The wrapped result of an operation on integers with no known width: a function of the
     /// true result. The encoding does not know the function.
-    fn wrapped(&mut self, class: usize, result: String) -> String {
+    fn wrapped(&mut self, class: usize, result: &str) -> String {
         self.exact = false;
-        self.opaque("wrap", class, &[&result])
+        self.opaque("wrap", class, &[result])
     }
 
-    fn no_panic(&mut self, out: &mut SideOut, guard: &str, ok: String) {
+    fn no_panic(out: &mut SideOut, guard: &str, ok: &str) {
         out.can_panic = true;
-        out.no_panic.push(implies(guard, &ok));
+        out.no_panic.push(implies(guard, ok));
     }
 
     fn node(&mut self, node: &Node, guard: &str, out: &mut SideOut) -> Result<String, Skip> {
@@ -551,16 +552,16 @@ impl Encoder {
                             is_char: false,
                         },
                     ) => {
-                        self.overflow(out, guard, format!("(not (= {term} {}))", signed_min(bits)));
+                        Self::overflow(out, guard, &format!("(not (= {term} {}))", signed_min(bits)));
                         Ok(format!("(bvneg {term})"))
                     }
                     (UnOp::Neg, Sort::Int { class }) => {
                         let result = format!("(- {term})");
                         let ok = self.in_range(class, &result);
-                        if self.overflow(out, guard, ok) {
+                        if Self::overflow(out, guard, &ok) {
                             Ok(result)
                         } else {
-                            Ok(self.wrapped(class, result))
+                            Ok(self.wrapped(class, &result))
                         }
                     }
                     _ => Err(Skip::Unsupported(format!("the operator {op:?} on the type {sort:?}"))),
@@ -665,7 +666,7 @@ impl Encoder {
                         let result = format!("({smt_op} {l} {r})");
                         let ok = format!("(= ((_ {ext} {extra}) {result}) ({smt_op} ((_ {ext} {extra}) {l}) ((_ {ext} {extra}) {r})))");
                         // The bit vector operation gives the wrapped result.
-                        self.overflow(out, guard, ok);
+                        Self::overflow(out, guard, &ok);
                         Ok(result)
                     }
                     BinOp::Div | BinOp::Rem => {
@@ -673,7 +674,7 @@ impl Encoder {
                         if signed {
                             ok = format!("(and {ok} (not (and (= {l} {}) (= {r} {}))))", signed_min(bits), bv(mask(bits), bits));
                         }
-                        self.no_panic(out, guard, ok);
+                        Self::no_panic(out, guard, &ok);
                         let smt_op = match (op, signed) {
                             (BinOp::Div, true) => "bvsdiv",
                             (BinOp::Div, false) => "bvudiv",
@@ -703,10 +704,10 @@ impl Encoder {
                     };
                     let result = format!("({smt_op} {l} {r})");
                     let ok = self.in_range(class, &result);
-                    if self.overflow(out, guard, ok) {
+                    if Self::overflow(out, guard, &ok) {
                         Ok(result)
                     } else {
-                        Ok(self.wrapped(class, result))
+                        Ok(self.wrapped(class, &result))
                     }
                 }
                 BinOp::Div | BinOp::Rem => {
@@ -716,7 +717,7 @@ impl Encoder {
                     // `MIN / -1` and `MIN % -1` panic.
                     let quotient = format!("(tdiv {l} {r})");
                     let negation = self.in_range(class, &format!("(- {l})"));
-                    self.no_panic(out, guard, format!("(and (not (= {r} 0)) (or (not (= {r} (- 1))) {negation}))"));
+                    Self::no_panic(out, guard, &format!("(and (not (= {r} 0)) (or (not (= {r} (- 1))) {negation}))"));
                     if op == BinOp::Div { Ok(quotient) } else { Ok(format!("(trem {l} {r})")) }
                 }
                 _ => unsupported(),
@@ -767,12 +768,10 @@ impl Encoder {
                             } else {
                                 "true".to_string()
                             };
-                            let amount = if m < bits {
-                                format!("((_ zero_extend {}) {r})", bits - m)
-                            } else if m > bits {
-                                format!("((_ extract {} 0) {r})", bits - 1)
-                            } else {
-                                r
+                            let amount = match m.cmp(&bits) {
+                                std::cmp::Ordering::Less => format!("((_ zero_extend {}) {r})", bits - m),
+                                std::cmp::Ordering::Greater => format!("((_ extract {} 0) {r})", bits - 1),
+                                std::cmp::Ordering::Equal => r,
                             };
                             (ok, amount)
                         }
@@ -781,7 +780,7 @@ impl Encoder {
                             return Err(Skip::Unsupported(format!("a shift amount of the type {other:?}")));
                         }
                     };
-                    if self.overflow(out, guard, ok) {
+                    if Self::overflow(out, guard, &ok) {
                         amount
                     } else {
                         // With no overflow checks, the shift uses the low bits of the amount.
@@ -807,7 +806,7 @@ impl Encoder {
                 self.defs
                     .entry(name.clone())
                     .or_insert_with(|| format!("(declare-fun {name} (Int) Bool)"));
-                let checks = self.overflow(out, guard, format!("({name} {k})"));
+                let checks = Self::overflow(out, guard, &format!("({name} {k})"));
                 if op == BinOp::Shr && checks {
                     // An arithmetic or logical right shift is a division by 2^k that rounds down.
                     Ok(format!("(div {l} {})", 1u128 << k))
@@ -826,13 +825,13 @@ impl Encoder {
         match target {
             RustType::Int { bits, .. } => match source {
                 Sort::Bool => Ok(format!("(ite {term} {} {})", bv(1, bits), bv(0, bits))),
-                Sort::Bv { bits: m, signed, .. } => Ok(if m < bits {
-                    let ext = if signed { "sign_extend" } else { "zero_extend" };
-                    format!("((_ {ext} {}) {term})", bits - m)
-                } else if m > bits {
-                    format!("((_ extract {} 0) {term})", bits - 1)
-                } else {
-                    term
+                Sort::Bv { bits: m, signed, .. } => Ok(match m.cmp(&bits) {
+                    std::cmp::Ordering::Less => {
+                        let ext = if signed { "sign_extend" } else { "zero_extend" };
+                        format!("((_ {ext} {}) {term})", bits - m)
+                    }
+                    std::cmp::Ordering::Greater => format!("((_ extract {} 0) {term})", bits - 1),
+                    std::cmp::Ordering::Equal => term,
                 }),
                 // For any integer type, `x as uN` and `x as iN` keep the value modulo 2^N.
                 Sort::Int { .. } => Ok(format!("((_ int2bv {bits}) {term})")),
@@ -897,7 +896,7 @@ pub(crate) fn format_value(text: &str, sort: Sort) -> String {
                 Sexp::Atom(atom) if atom.starts_with("#b") => u128::from_str_radix(&atom[2..], 2).ok(),
                 Sexp::List(items) if items.len() == 3 => match &items[1] {
                     Sexp::Atom(atom) => atom.strip_prefix("bv").and_then(|d| d.parse().ok()),
-                    _ => None,
+                    Sexp::List(_) => None,
                 },
                 _ => None,
             };
@@ -905,15 +904,15 @@ pub(crate) fn format_value(text: &str, sort: Sort) -> String {
                 return text.to_string();
             };
             if is_char {
-                return match char::from_u32(raw as u32) {
+                return match u32::try_from(raw).ok().and_then(char::from_u32) {
                     Some(c) if !c.is_control() => format!("{c:?}"),
                     _ => format!("'\\u{{{raw:x}}}'"),
                 };
             }
             if signed && bits < 128 && raw >= (1u128 << (bits - 1)) {
-                ((raw as i128) - (1i128 << bits)).to_string()
+                (raw.cast_signed() - (1i128 << bits)).to_string()
             } else if signed {
-                (raw as i128).to_string()
+                raw.cast_signed().to_string()
             } else {
                 raw.to_string()
             }

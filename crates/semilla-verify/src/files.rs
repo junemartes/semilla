@@ -144,7 +144,7 @@ fn flatten(prefix: &str, value: &toml::Value, out: &mut BTreeMap<String, String>
 pub fn key_changes(file: &str, old: Option<&str>, new: Option<&str>) -> Option<Vec<KeyChange>> {
     let parse = |text: Option<&str>| -> Option<toml::Value> {
         match text {
-            None => Some(toml::Value::Table(Default::default())),
+            None => Some(toml::Value::Table(toml::map::Map::default())),
             Some(text) => parse_table(file, text).map(toml::Value::Table),
         }
     };
@@ -415,10 +415,12 @@ pub fn is_workspace_path_dependency(changes: &[KeyChange], before: &Workspace) -
                 && dependency(&change.key).is_some_and(|(table, name)| {
                     table == "dependencies"
                         && before.crates.iter().any(|krate| krate.name == name.replace('-', "_"))
-                        && (change.key.ends_with(".path") || change.key.ends_with(".version") || change.key == format!("dependencies.{name}"))
+                        && (change.key.as_bytes().ends_with(b".path")
+                            || change.key.ends_with(".version")
+                            || change.key == format!("dependencies.{name}"))
                 })
         })
-        && changes.iter().any(|change| change.key.ends_with(".path"))
+        && changes.iter().any(|change| change.key.as_bytes().ends_with(b".path"))
 }
 
 /// True if a Rust file includes the file in a doc attribute (`#![doc = include_str!("…")]`).

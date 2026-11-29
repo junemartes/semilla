@@ -138,11 +138,11 @@ pub(crate) fn inline_calls_named(body: &Body, callees: &Callees, scope: Scope, n
                 });
             if let Some((name, callee)) = callee {
                 let before = blocks.len();
-                let borrows = Borrows {
+                let mut borrows = Borrows {
                     taken: &mut taken,
                     mut_taken: &mut mut_taken,
                 };
-                if inline_one(&mut blocks, &mut locals, borrows, index, callee) {
+                if inline_one(&mut blocks, &mut locals, &mut borrows, index, callee) {
                     if !names.contains(name) {
                         names.push(name.clone());
                     }
@@ -159,7 +159,7 @@ pub(crate) fn inline_calls_named(body: &Body, callees: &Callees, scope: Scope, n
 
 /// Inlines the call at the end of block `at`, in place. Returns false (and changes nothing) if
 /// the call does not qualify. `borrows` holds the locals whose address the body takes.
-fn inline_one(blocks: &mut Vec<BasicBlock>, locals: &mut Vec<LocalDecl>, borrows: Borrows<'_>, at: usize, callee: &Body) -> bool {
+fn inline_one(blocks: &mut Vec<BasicBlock>, locals: &mut Vec<LocalDecl>, borrows: &mut Borrows<'_>, at: usize, callee: &Body) -> bool {
     let call = blocks[at].terminator.clone();
     let TerminatorKind::Call {
         args,
@@ -237,11 +237,11 @@ fn inline_one(blocks: &mut Vec<BasicBlock>, locals: &mut Vec<LocalDecl>, borrows
     }
     for (position, arg) in args.iter().enumerate() {
         let callee_local = position + 1;
-        let caller_local = map[callee_local];
-        let is_new = caller_local.is_some_and(|local| local >= old_local_count);
+        let mapped_local = map[callee_local];
+        let is_new = mapped_local.is_some_and(|local| local >= old_local_count);
         if is_new {
             arg_statements.push(Statement {
-                kind: StatementKind::Assign(Place::from(caller_local.unwrap()), Rvalue::Use(arg.clone(), WithRetag::Yes)),
+                kind: StatementKind::Assign(Place::from(mapped_local.unwrap()), Rvalue::Use(arg.clone(), WithRetag::Yes)),
                 source_info: call.source_info.clone(),
             });
         }

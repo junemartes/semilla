@@ -30,8 +30,8 @@ pub(crate) fn int_of(ty: Ty) -> Option<(u32, bool)> {
     match ty.kind() {
         TyKind::RigidTy(RigidTy::Bool) => Some((1, false)),
         TyKind::RigidTy(RigidTy::Char) => Some((32, false)),
-        TyKind::RigidTy(RigidTy::Uint(uint)) => Some((8 * uint.num_bytes() as u32, false)),
-        TyKind::RigidTy(RigidTy::Int(int)) => Some((8 * int.num_bytes() as u32, true)),
+        TyKind::RigidTy(RigidTy::Uint(uint)) => Some((crate::cast::bits(uint.num_bytes()), false)),
+        TyKind::RigidTy(RigidTy::Int(int)) => Some((crate::cast::bits(int.num_bytes()), true)),
         _ => None,
     }
 }
@@ -41,7 +41,11 @@ fn mask(w: u32) -> u128 {
 }
 
 fn signed(v: u128, w: u32) -> i128 {
-    if w >= 128 { v as i128 } else { ((v << (128 - w)) as i128) >> (128 - w) }
+    if w >= 128 {
+        v.cast_signed()
+    } else {
+        (v << (128 - w)).cast_signed() >> (128 - w)
+    }
 }
 
 /// The value of an evaluated constant operand of a scalar type, if the compiler can evaluate it.
@@ -100,9 +104,9 @@ impl Consts {
             decls,
         };
         // A parameter that the body never writes keeps the input value.
-        for index in 1..=args {
+        for (index, known) in consts.known.iter_mut().enumerate().take(args + 1).skip(1) {
             if writes.0.get(index) == Some(&0) {
-                consts.known[index] = Some(Val::Param(index));
+                *known = Some(Val::Param(index));
             }
         }
         // A chain of known locals needs one more round for each link.
@@ -138,7 +142,7 @@ impl Consts {
         match operand {
             Operand::Constant(constant) => const_bits(&constant.const_, self.item),
             Operand::Copy(place) | Operand::Move(place) => self.place(place),
-            _ => None,
+            Operand::RuntimeChecks(_) => None,
         }
     }
 
@@ -190,7 +194,7 @@ impl Consts {
             Rvalue::Cast(rustc_public::mir::CastKind::IntToInt, value, to) => {
                 let Val::Bits { v, w, s } = self.operand(value)? else { return None };
                 let (tw, ts) = int_of(*to)?;
-                let wide = if s { signed(v, w) as u128 } else { v };
+                let wide = if s { signed(v, w).cast_unsigned() } else { v };
                 Some(Val::Bits {
                     v: wide & mask(tw),
                     w: tw,
@@ -255,16 +259,16 @@ impl Consts {
 
 /// A binary operation on known bits: the wrapped result, its width and sign, and the overflow
 /// flag. `None` for an operation that the rule does not fold (a division by zero, a shift).
-fn binary(op: BinOp, a: u128, b: u128, w: u32, wb: u32, s: bool) -> Option<(u128, u32, bool, bool)> {
-    let m = mask(w);
-    let (sa, sb) = (signed(a, w), signed(b, wb));
+fn binary(op: BinOp, a: u128, b: u128, width: u32, wb: u32, is_signed: bool) -> Option<(u128, u32, bool, bool)> {
+    let bits_mask = mask(width);
+    let (sa, sb) = (signed(a, width), signed(b, wb));
     let in_range = |value: i128| -> bool {
-        if s {
-            let low = if w >= 128 { i128::MIN } else { -(1i128 << (w - 1)) };
-            let high = if w >= 128 { i128::MAX } else { (1i128 << (w - 1)) - 1 };
+        if is_signed {
+            let low = if width >= 128 { i128::MIN } else { -(1i128 << (width - 1)) };
+            let high = if width >= 128 { i128::MAX } else { (1i128 << (width - 1)) - 1 };
             low <= value && value <= high
         } else {
-            value >= 0 && (w >= 128 || (value as u128) <= m)
+            value >= 0 && (width >= 128 || value.cast_unsigned() <= bits_mask)
         }
     };
     let arith = |result: Option<i128>, wrapped: u128| -> Option<(u128, u32, bool, bool)> {
@@ -272,11 +276,11 @@ fn binary(op: BinOp, a: u128, b: u128, w: u32, wb: u32, s: bool) -> Option<(u128
             Some(value) => !in_range(value),
             None => true,
         };
-        Some((wrapped & m, w, s, overflow))
+        Some((wrapped & bits_mask, width, is_signed, overflow))
     };
-    let (x, y) = if s { (sa, sb) } else { (a as i128, b as i128) };
+    let (x, y) = if is_signed { (sa, sb) } else { (a.cast_signed(), b.cast_signed()) };
     // An operand of 128 bits that does not fit `i128` gives no fold.
-    if !s && (a > i128::MAX as u128 || b > i128::MAX as u128) {
+    if !is_signed && (a > i128::MAX as u128 || b > i128::MAX as u128) {
         return None;
     }
     let flag = |value: bool| Some((u128::from(value), 1, false, false));
@@ -284,11 +288,11 @@ fn binary(op: BinOp, a: u128, b: u128, w: u32, wb: u32, s: bool) -> Option<(u128
         BinOp::Add => arith(x.checked_add(y), a.wrapping_add(b)),
         BinOp::Sub => arith(x.checked_sub(y), a.wrapping_sub(b)),
         BinOp::Mul => arith(x.checked_mul(y), a.wrapping_mul(b)),
-        BinOp::Div if y != 0 => arith(x.checked_div(y), x.wrapping_div(y) as u128),
-        BinOp::Rem if y != 0 => arith(x.checked_rem(y), x.wrapping_rem(y) as u128),
-        BinOp::BitAnd => Some((a & b, w, s, false)),
-        BinOp::BitOr => Some((a | b, w, s, false)),
-        BinOp::BitXor => Some((a ^ b, w, s, false)),
+        BinOp::Div if y != 0 => arith(x.checked_div(y), x.wrapping_div(y).cast_unsigned()),
+        BinOp::Rem if y != 0 => arith(x.checked_rem(y), x.wrapping_rem(y).cast_unsigned()),
+        BinOp::BitAnd => Some((a & b, width, is_signed, false)),
+        BinOp::BitOr => Some((a | b, width, is_signed, false)),
+        BinOp::BitXor => Some((a ^ b, width, is_signed, false)),
         BinOp::Eq => flag(a == b),
         BinOp::Ne => flag(a != b),
         BinOp::Lt => flag(x < y),
@@ -385,17 +389,20 @@ fn not_known(cause: &str) -> String {
 /// The deepest nesting of the digests of the impls of trait constants.
 const MAX_DIGEST_DEPTH: usize = 4;
 
+/// A constant: its definition and its promoted index.
+type ConstKey = (rustc_hir::def_id::DefId, Option<u32>);
+
 thread_local! {
     /// The nesting of the digests of the impls of trait constants.
     static DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// The digest of each constant (the def and the promoted index), for the run of the driver.
-    static DIGESTS: std::cell::RefCell<std::collections::HashMap<(rustc_hir::def_id::DefId, Option<u32>), Vec<(String, String)>>> = std::cell::RefCell::new(std::collections::HashMap::new());
+    static DIGESTS: std::cell::RefCell<std::collections::HashMap<ConstKey, Vec<(String, String)>>> = std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
 /// A short hash of a text.
 pub(crate) fn short_hash(text: &str) -> String {
     use sha2::{Digest, Sha256};
-    Sha256::digest(text.as_bytes()).iter().take(8).map(|byte| format!("{byte:02x}")).collect()
+    crate::cast::hex(&Sha256::digest(text.as_bytes())[..8])
 }
 
 /// The text of a digest list for the constant values of a record (design 66, part B): one short
@@ -580,7 +587,7 @@ fn digest_of(tcx: rustc_middle::ty::TyCtxt<'_>, def: rustc_hir::def_id::DefId, p
                 }
                 if let rustc_public::ty::ConstantKind::Unevaluated(unevaluated) = constant.const_.kind() {
                     let target = rustc_public::rustc_internal::internal(tcx, rustc_public::CrateDef::def_id(&unevaluated.def));
-                    work.push((target, unevaluated.promoted.map(|promoted| promoted)));
+                    work.push((target, unevaluated.promoted));
                 }
             }
         }
@@ -640,12 +647,12 @@ const MAX_STATIC_ELEMENTS: u64 = 1024;
 /// value has a short hash of the text of its allocation (the bytes and the targets of its
 /// pointers): two equal values have equal texts. A static that the compiler does not evaluate
 /// has the digest of its definition (R66.3-2).
-pub(crate) fn static_value(def: &rustc_public::mir::mono::StaticDef) -> String {
+pub(crate) fn static_value(def: rustc_public::mir::mono::StaticDef) -> String {
     thread_local! {
         /// The value of each static, for the run of the driver: many bodies read one table.
         static VALUES: std::cell::RefCell<std::collections::HashMap<String, String>> = std::cell::RefCell::new(std::collections::HashMap::new());
     }
-    let key = format!("{:?}", rustc_public::CrateDef::def_id(def));
+    let key = format!("{:?}", rustc_public::CrateDef::def_id(&def));
     if let Some(found) = VALUES.with(|memo| memo.borrow().get(&key).cloned()) {
         return found;
     }
@@ -654,13 +661,13 @@ pub(crate) fn static_value(def: &rustc_public::mir::mono::StaticDef) -> String {
     found
 }
 
-fn static_value_of(def: &rustc_public::mir::mono::StaticDef) -> String {
+fn static_value_of(def: rustc_public::mir::mono::StaticDef) -> String {
     match def.eval_initializer() {
         Ok(alloc) => match typed_value(def.ty(), &alloc, 0) {
             Some((text, _)) => text,
             None => format!("value #{}", short_hash(&crate::print::Printer::default().allocation(&alloc, 0))),
         },
-        Err(_) => digest_text(&definition_digest(rustc_public::CrateDef::def_id(def), None)),
+        Err(_) => digest_text(&definition_digest(rustc_public::CrateDef::def_id(&def), None)),
     }
 }
 
@@ -676,7 +683,10 @@ fn typed_value(ty: Ty, alloc: &rustc_public::ty::Allocation, offset: usize) -> O
         let v = alloc.read_partial_uint(offset..offset + size).ok()?;
         let text = match ty.kind() {
             TyKind::RigidTy(RigidTy::Bool) => (v != 0).to_string(),
-            TyKind::RigidTy(RigidTy::Char) => char::from_u32(v as u32).map_or_else(|| v.to_string(), |c| format!("{c:?}")),
+            TyKind::RigidTy(RigidTy::Char) => u32::try_from(v)
+                .ok()
+                .and_then(char::from_u32)
+                .map_or_else(|| v.to_string(), |c| format!("{c:?}")),
             _ if s => signed(v & mask(w), w).to_string(),
             _ => (v & mask(w)).to_string(),
         };

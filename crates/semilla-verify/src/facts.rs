@@ -28,22 +28,39 @@ pub struct Derived {
 /// The key of a fact: the entity anchor and the part.
 type Key = (String, String);
 
+/// The inputs of [`derive`].
+pub struct DeriveInput<'a> {
+    pub step: &'a Step,
+    pub edits: &'a [Edit],
+    /// The claim that explains each edit, or `None`.
+    pub owners: &'a [Option<usize>],
+    pub before: &'a Workspace,
+    pub after: &'a Workspace,
+    pub bodies: &'a [BodyComparison],
+    pub body_index: &'a BodyIndex,
+    pub callees: Option<&'a BTreeMap<String, crate::ItemFacts>>,
+    pub renames: &'a semilla_syntax::Renames,
+    pub syntax_sites: bool,
+}
+
 /// Derives the facts from the edits that no claim explains.
 ///
 /// # Panics
 /// Does not panic: each key of a site is in the part map before the site.
-pub fn derive(
-    step: &Step,
-    edits: &[Edit],
-    owners: &[Option<usize>],
-    before: &Workspace,
-    after: &Workspace,
-    bodies: &[BodyComparison],
-    body_index: &BodyIndex,
-    callees: Option<&BTreeMap<String, crate::ItemFacts>>,
-    renames: &semilla_syntax::Renames,
-    syntax_sites: bool,
-) -> Derived {
+#[must_use]
+pub fn derive(input: &DeriveInput<'_>) -> Derived {
+    let DeriveInput {
+        step,
+        edits,
+        owners,
+        before,
+        after,
+        bodies,
+        body_index,
+        callees,
+        renames,
+        syntax_sites,
+    } = *input;
     let mut keys: Vec<Key> = Vec::new();
     let mut parts: BTreeMap<Key, (Anchor, Vec<usize>, Vec<String>)> = BTreeMap::new();
     let mut fact_key: Vec<Option<Key>> = vec![None; edits.len()];
@@ -200,7 +217,7 @@ pub fn derive(
                     if text.as_deref().is_none_or(|text| text.trim().is_empty()) {
                         "private".to_string()
                     } else {
-                        short(text)
+                        short(text.as_deref())
                     }
                 };
                 // A change of the public API is a fact to read (batch 5x, round 2).
@@ -275,7 +292,7 @@ pub fn derive(
                         Some(tuple) => (tuple, "tuple fields".to_string()),
                         None => (anchor.item.clone(), part.to_string()),
                     };
-                    let text = match (part, const_parts(&shown_before), const_parts(&shown_after)) {
+                    let text = match (part, const_parts(shown_before.as_deref()), const_parts(shown_after.as_deref())) {
                         ("value", Some((_, old)), Some((_, new))) => long_value_description(&anchor.item, &old, &new)
                             .unwrap_or_else(|| format!("value of `{}` changed: {old} → {new}", anchor.item)),
                         _ => format!("{part} of `{}`: {}", anchor.item, old_new()),
@@ -384,7 +401,7 @@ pub fn derive(
         let mut spotlight_why = spotlight(
             &key.1,
             anchor,
-            edit_indexes.iter().map(|&i| &edits[i]).collect(),
+            &edit_indexes.iter().map(|&i| &edits[i]).collect::<Vec<_>>(),
             before,
             after,
             body_index,
@@ -416,7 +433,7 @@ pub fn derive(
                 }),
             }
         }
-        groups.sort_by(|a, b| b.sites.len().cmp(&a.sites.len()));
+        groups.sort_by_key(|a| std::cmp::Reverse(a.sites.len()));
         // The bodies of the sites that the compare proves equal (for example after the inline
         // of the changed function). The fact names them, so that the list of the affected
         // bodies agrees with the list of the sites (trial 4, D14).
@@ -479,7 +496,7 @@ pub fn derive(
             causes: Vec::new(),
             reason_covers: 0,
             branches: None,
-            through: Default::default(),
+            through: BTreeMap::default(),
             test: false,
             unsafe_code: false,
             other_edits: 0,
@@ -507,7 +524,7 @@ pub fn derive(
             // The category comes from the part of the declaration (design 35). The compare
             // result comes later, from the bodies of the fact.
             category: part_category(&key.1, descriptions, edit_indexes.iter().any(|&i| derive_changed(&edits[i]))),
-            compare: Default::default(),
+            compare: crate::Compare::default(),
             affected,
             spotlight: spotlight_why.is_some(),
             spotlight_why,
@@ -1011,8 +1028,8 @@ fn pattern_site(old: &str, new: &str, keys: &[Key]) -> Option<(Key, String)> {
     None
 }
 
-fn short(text: &Option<String>) -> String {
-    text.as_deref().map_or_default(semilla_syntax::tree::full)
+fn short(text: Option<&str>) -> String {
+    text.map_or_default(semilla_syntax::tree::full)
 }
 
 /// The owner of a member: `shop::Account` for `shop::Account.balance`, `shop::Event` for
@@ -1045,10 +1062,10 @@ fn members_fact(edit: &Edit, anchor: &Anchor, renames: &semilla_syntax::Renames,
             (_, None) => ((path.clone(), "associated removed".into()), format!("removed `{path}`")),
             // The compare texts decide the part; the display texts show it (design 39.2).
             (Some(old), Some(new)) if kind == "const" => match (
-                const_parts(&Some(old.to_string())),
-                const_parts(&Some(new.to_string())),
-                const_parts(&edit.text_before),
-                const_parts(&edit.text_after),
+                const_parts(Some(old.to_string()).as_deref()),
+                const_parts(Some(new.to_string()).as_deref()),
+                const_parts(edit.text_before.as_deref()),
+                const_parts(edit.text_after.as_deref()),
             ) {
                 (Some((old_head, old_value)), Some((new_head, new_value)), Some((old_key, _)), Some((new_key, _)))
                     if old_key == new_key || old_head == new_head =>
@@ -1086,7 +1103,7 @@ fn members_fact(edit: &Edit, anchor: &Anchor, renames: &semilla_syntax::Renames,
     let separator = if kind == "enum" { "::" } else { "." };
     // A member with a new name in the same step is the same member (design 36.1): the order
     // compare uses the new name on the two sides.
-    let renamed = |name: &str| -> Option<&str> {
+    let rename_of = |name: &str| -> Option<&str> {
         let (_, to) = renames.items.iter().find(|(from, to)| {
             from.rsplit_once(separator).is_some_and(|(_, last)| last == name)
                 && to
@@ -1097,7 +1114,7 @@ fn members_fact(edit: &Edit, anchor: &Anchor, renames: &semilla_syntax::Renames,
     };
     let mapped: Vec<&str> = old
         .iter()
-        .map(|name| if new.contains(name) { name } else { renamed(name).unwrap_or(name) })
+        .map(|name| if new.contains(name) { name } else { rename_of(name).unwrap_or(name) })
         .collect();
     let kept_old: Vec<&&str> = mapped.iter().filter(|name| new.contains(name)).collect();
     let kept_new: Vec<&&str> = new.iter().filter(|name| mapped.contains(name)).collect();
@@ -1223,7 +1240,7 @@ pub fn signature_part(edit: &Edit) -> Option<&'static str> {
         "const" | "static" => {
             // The type, the value, or both (the value part of design 22.3, A6). The class of a value
             // fact comes from the MIR of the bodies that use the const.
-            match (const_parts(&edit.text_before), const_parts(&edit.text_after)) {
+            match (const_parts(edit.text_before.as_deref()), const_parts(edit.text_after.as_deref())) {
                 (Some((old_head, old_value)), Some((new_head, new_value))) => match (old_head == new_head, old_value == new_value) {
                     (false, true) => Some("type"),
                     (true, false) => Some("value"),
@@ -1249,11 +1266,11 @@ pub fn signature_part(edit: &Edit) -> Option<&'static str> {
 }
 
 /// The head (`const X : T`) and the value of a const or static signature text.
-pub(crate) fn const_parts(text: &Option<String>) -> Option<(String, String)> {
+pub(crate) fn const_parts(text: Option<&str>) -> Option<(String, String)> {
     // R68.2-2: the ` = ` of the value is at the top level. The ` = ` of an attribute
     // (`#[cfg(target_pointer_width = "32")]`) or of a string is in a group, so it is not the
     // value.
-    let text = text.as_deref()?;
+    let text = text?;
     let (mut depth, mut quote, mut escape) = (0i32, false, false);
     let mut at = None;
     for (index, c) in text.char_indices() {
@@ -1336,11 +1353,10 @@ use semilla_core::budget::array_elements;
 pub fn is_fact_edit(edit: &Edit) -> bool {
     let kind = edit.attr_after.as_deref().or(edit.attr_before.as_deref()).unwrap_or("");
     match edit.kind {
-        EditKind::Visibility | EditKind::Attrs => true,
         EditKind::Signature => signature_part(edit).is_some(),
         EditKind::Members => matches!(kind, "struct" | "enum" | "variant") || impl_member(edit).is_some(),
         EditKind::ItemAdded | EditKind::ItemRemoved => matches!(kind, "field" | "variant"),
-        EditKind::FileAdded | EditKind::FileRemoved | EditKind::FileChanged => true,
+        EditKind::Visibility | EditKind::Attrs | EditKind::FileAdded | EditKind::FileRemoved | EditKind::FileChanged => true,
         _ => false,
     }
 }
@@ -1385,7 +1401,7 @@ fn align(old_compare: &[String], old_shown: &[String], new_compare: &[String], m
     for (index, entry) in new_compare.iter().enumerate() {
         if let Some(at) = (0..old_compare.len()).find(|at| !used[*at] && old_compare[*at] == *entry) {
             used[at] = true;
-            new_shown[index] = old_shown[at].clone();
+            new_shown[index].clone_from(&old_shown[at]);
         }
     }
     Some(new_shown)
@@ -1722,7 +1738,7 @@ pub(crate) fn attribute_change(edit: &Edit) -> AttributeChange {
                     short.push(format!("derive removed: {}", names(&removed)));
                 }
                 if short.is_empty() {
-                    entries.push(format!("changed {}", crate::edits::sides_text(&old_shown[index], &new_shown[other])))
+                    entries.push(format!("changed {}", crate::edits::sides_text(&old_shown[index], &new_shown[other])));
                 } else {
                     entries.push(format!(
                         "{} (in `{}`)",
@@ -2349,7 +2365,7 @@ fn marks_of(text: &str, cut: bool) -> Vec<Mark> {
             }
             let word = &text[offset(index)..offset(end)];
             // A raw string: `r"…"`, `r#"…"#`, also with the prefix `b` or `c`.
-            let hashes = (end..).take_while(|at_hash| at(*at_hash) == Some('#')).count();
+            let hashes = (end..usize::MAX).take_while(|at_hash| at(*at_hash) == Some('#')).count();
             if matches!(word, "r" | "br" | "cr") && at(end + hashes) == Some('"') {
                 let close: String = std::iter::once('"').chain(std::iter::repeat_n('#', hashes)).collect();
                 let from = offset(end + hashes + 1);
@@ -2688,7 +2704,7 @@ fn include_text(call: &str, item: &str) -> Option<String> {
 fn spotlight(
     part: &str,
     anchor: &Anchor,
-    edits: Vec<&Edit>,
+    edits: &[&Edit],
     before: &Workspace,
     after: &Workspace,
     body_index: &BodyIndex,

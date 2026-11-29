@@ -109,7 +109,7 @@ fn walk(
         // R66.11-1: an item that the driver cannot print has a text that is never equal to
         // another text, with the cause.
         let text = text.unwrap_or_else(|cause| crate::pretty::not_known(&cause));
-        let test = matches!(item.kind, ItemKind::Fn(_)) && item.kind.ident().is_some_and(|ident| tests.contains(&ident.name));
+        let is_test = matches!(item.kind, ItemKind::Fn(_)) && item.kind.ident().is_some_and(|ident| tests.contains(&ident.name));
         out.push((
             def_id(item.id),
             MadeItem {
@@ -119,7 +119,7 @@ fn walk(
                 expanded: item.span.from_expansion(),
                 module: module.to_string(),
                 text,
-                test,
+                test: is_test,
                 public: false,
                 owner: String::new(),
             },

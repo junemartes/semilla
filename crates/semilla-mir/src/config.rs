@@ -40,6 +40,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::sync::OnceLock;
 
 use rustc_attr_ir::{Attribute, AttributeKind};
@@ -211,9 +212,9 @@ pub(crate) fn is_black_box(tcx: TyCtxt<'_>, def_id: DefId) -> bool {
 
 fn black_box_def(tcx: TyCtxt<'_>) -> Option<DefId> {
     thread_local! {
-        static FOUND: RefCell<Option<Option<DefId>>> = const { RefCell::new(None) };
+        static FOUND: std::cell::OnceCell<Option<DefId>> = const { std::cell::OnceCell::new() };
     }
-    if let Some(found) = FOUND.with(|found| *found.borrow()) {
+    if let Some(found) = FOUND.with(|found| found.get().copied()) {
         return found;
     }
     let found = (|| {
@@ -232,7 +233,9 @@ fn black_box_def(tcx: TyCtxt<'_>) -> Option<DefId> {
         let def = child(intrinsics, "black_box")?;
         is_black_box(tcx, def).then_some(def)
     })();
-    FOUND.with(|slot| *slot.borrow_mut() = Some(found));
+    FOUND.with(|slot| {
+        let _ = slot.set(found);
+    });
     found
 }
 
@@ -373,7 +376,7 @@ thread_local! {
     /// constant that is not configuration-free, and a pattern constant.
     static NOTED: RefCell<HashMap<Span, Source>> = RefCell::new(HashMap::new());
     /// The pattern constants of each body that are not configuration-free.
-    static PATTERNS: RefCell<HashMap<LocalDefId, std::rc::Rc<Vec<(Span, String)>>>> = RefCell::new(HashMap::new());
+    static PATTERNS: RefCell<HashMap<LocalDefId, std::rc::Rc<SpanTexts>>> = RefCell::new(HashMap::new());
 }
 
 /// Reads the HIR of a body. It keeps the source of each path to a named constant that is not
@@ -527,7 +530,7 @@ fn write_free_constants(tcx: TyCtxt<'_>) {
             continue;
         }
         if tcx.generics_of(def).count() == 0 && def_is_free(tcx, def.to_def_id(), false) {
-            lines.push_str(&format!("{:?}\n", tcx.def_path_hash(def.to_def_id())));
+            let _ = writeln!(lines, "{:?}", tcx.def_path_hash(def.to_def_id()));
         }
     }
     // Without the file, each constant of this crate is opaque for its users.
@@ -658,9 +661,15 @@ fn def_path(tcx: TyCtxt<'_>, def_id: DefId) -> String {
     )))
 }
 
+/// A constant: its definition and its promoted index.
+type ConstKey = (DefId, Option<u32>);
+
+/// The span and the text of each pattern constant of a body.
+type SpanTexts = Vec<(Span, String)>;
+
 thread_local! {
     /// The result for each constant. `None` while the check of the constant runs.
-    static FREE: RefCell<HashMap<(DefId, Option<u32>), Option<bool>>> = RefCell::new(HashMap::new());
+    static FREE: RefCell<HashMap<ConstKey, Option<bool>>> = RefCell::new(HashMap::new());
 }
 
 fn unevaluated_is_free<'tcx>(tcx: TyCtxt<'tcx>, unevaluated: &mir::UnevaluatedConst<'tcx>) -> bool {
@@ -733,7 +742,7 @@ pub(crate) fn aliases(tcx: TyCtxt<'_>, def: LocalDefId) -> std::rc::Rc<Vec<Strin
     }
     let mut paths = Paths {
         tcx,
-        found: Default::default(),
+        found: crate::BTreeSet::default(),
     };
     let node = tcx.hir_node_by_def_id(def);
     if let Some(decl) = node.fn_decl() {
@@ -1098,7 +1107,7 @@ pub(crate) fn uses(tcx: TyCtxt<'_>, def: LocalDefId) -> Vec<String> {
     let mut uses = Uses {
         tcx,
         typeck: tcx.typeck(def),
-        out: Default::default(),
+        out: crate::BTreeSet::default(),
     };
     let node = tcx.hir_node_by_def_id(def);
     if let Some(decl) = node.fn_decl() {
@@ -1187,7 +1196,7 @@ pub(crate) fn names(tcx: TyCtxt<'_>, def: LocalDefId) -> Vec<(NameUse, usize)> {
                     ExpnKind::Root | ExpnKind::Desugaring(_) => {}
                     // A change of the compiler to the syntax tree, and a new kind.
                     #[allow(unreachable_patterns)]
-                    _ => mac = Some("?".to_string()),
+                    ExpnKind::AstPass(_) => mac = Some("?".to_string()),
                 }
                 first = false;
                 span = data.call_site;
@@ -1369,7 +1378,7 @@ pub(crate) fn names(tcx: TyCtxt<'_>, def: LocalDefId) -> Vec<(NameUse, usize)> {
     let mut names = Names {
         tcx,
         typeck,
-        out: Default::default(),
+        out: std::collections::BTreeMap::default(),
         tail: None,
     };
     let node = tcx.hir_node_by_def_id(def);
@@ -1413,7 +1422,7 @@ fn body_is_free<'tcx>(tcx: TyCtxt<'tcx>, body: &Body<'tcx>) -> bool {
                     }
                 }
                 #[allow(unreachable_patterns)]
-                _ => self.free = false,
+                Operand::RuntimeChecks(_) => self.free = false,
             }
         }
         fn visit_statement(&mut self, statement: &mir::Statement<'tcx>, location: Location) {
@@ -1425,8 +1434,13 @@ fn body_is_free<'tcx>(tcx: TyCtxt<'tcx>, body: &Body<'tcx>) -> bool {
         }
         fn visit_rvalue(&mut self, rvalue: &Rvalue<'tcx>, location: Location) {
             let allowed = match rvalue {
-                Rvalue::Use(..) | Rvalue::Repeat(..) | Rvalue::Ref(..) | Rvalue::RawPtr(..) | Rvalue::Aggregate(..) => true,
-                Rvalue::CopyForDeref(..) | Rvalue::Discriminant(..) => true,
+                Rvalue::Use(..)
+                | Rvalue::Repeat(..)
+                | Rvalue::Ref(..)
+                | Rvalue::RawPtr(..)
+                | Rvalue::Aggregate(..)
+                | Rvalue::CopyForDeref(..)
+                | Rvalue::Discriminant(..) => true,
                 Rvalue::BinaryOp(..) | Rvalue::UnaryOp(..) => !has_target_width(rvalue.ty(self.body, self.tcx)),
                 Rvalue::Cast(kind, _, ty) => {
                     matches!(
@@ -1723,7 +1737,7 @@ impl<'tcx> MutVisitor<'tcx> for Replace<'_, 'tcx> {
             Operand::Constant(constant) => mark_of(self.tcx, constant).or(self.any.then_some(Mark::Plain)),
             Operand::Copy(_) | Operand::Move(_) => self.any.then_some(Mark::Plain),
             #[allow(unreachable_patterns)]
-            _ => None,
+            Operand::RuntimeChecks(_) => None,
         };
         let Some(mark) = mark else { return };
         let ty = operand.ty(self.locals, self.tcx);
@@ -1797,7 +1811,14 @@ fn make_opaque<'tcx>(tcx: TyCtxt<'tcx>, def: LocalDefId, body: &mut Body<'tcx>) 
         let destination = std::mem::replace(&mut assign.0, Place::from(local));
         // The span of the call gives the source to the printer. The rest of the block goes to
         // a new block. The loop reads it later.
-        pass.call(body, block, at + 1, Operand::Move(Place::from(local)), ty, destination, source_info.span);
+        pass.call(
+            body,
+            Cut { block, at: at + 1 },
+            Operand::Move(Place::from(local)),
+            ty,
+            destination,
+            source_info.span,
+        );
     }
 
     // Step 2: each unsize coercion of an array. The length of the array type becomes a value
@@ -1822,7 +1843,14 @@ fn make_opaque<'tcx>(tcx: TyCtxt<'tcx>, def: LocalDefId, body: &mut Body<'tcx>) 
         };
         let destination = std::mem::replace(&mut assign.0, Place::from(local));
         // The rest of the block goes to a new block. The loop reads it later.
-        pass.call(body, block, at + 1, Operand::Move(Place::from(local)), ty, destination, DUMMY_SP);
+        pass.call(
+            body,
+            Cut { block, at: at + 1 },
+            Operand::Move(Place::from(local)),
+            ty,
+            destination,
+            DUMMY_SP,
+        );
     }
 
     // Step 3: each operation of the target on values that the optimizer can know. The result
@@ -1933,6 +1961,14 @@ struct Pass<'tcx> {
     black_box: DefId,
 }
 
+/// The place of a new call: before the statement `at` of `block` (before the terminator if `at`
+/// is the number of statements).
+#[derive(Clone, Copy)]
+struct Cut {
+    block: BasicBlock,
+    at: usize,
+}
+
 impl<'tcx> Pass<'tcx> {
     /// True if the block ends with a call of `black_box`.
     fn is_opaque_call(&self, body: &Body<'tcx>, block: BasicBlock) -> bool {
@@ -1948,8 +1984,7 @@ impl<'tcx> Pass<'tcx> {
     fn call(
         &mut self,
         body: &mut Body<'tcx>,
-        block: BasicBlock,
-        at: usize,
+        Cut { block, at }: Cut,
         operand: Operand<'tcx>,
         ty: Ty<'tcx>,
         destination: Place<'tcx>,
@@ -1986,10 +2021,10 @@ impl<'tcx> Pass<'tcx> {
         let result = body.local_decls.push(LocalDecl::new(ty, span));
         match mark {
             Mark::At(span) => {
-                self.call(body, block, at, operand, ty, Place::from(result), span);
+                self.call(body, Cut { block, at }, operand, ty, Place::from(result), span);
             }
             Mark::Plain => {
-                self.call(body, block, at, operand, ty, Place::from(result), DUMMY_SP);
+                self.call(body, Cut { block, at }, operand, ty, Place::from(result), DUMMY_SP);
             }
             Mark::Unknown => {
                 let operand_span = match &operand {
@@ -2001,12 +2036,19 @@ impl<'tcx> Pass<'tcx> {
                     .into_iter()
                     .find(|span| !span.is_dummy() && span_source(self.tcx, *span).is_none())
                 {
-                    self.call(body, block, at, operand, ty, Place::from(result), free);
+                    self.call(body, Cut { block, at }, operand, ty, Place::from(result), free);
                     return;
                 }
                 let first = body.local_decls.push(LocalDecl::new(ty, span));
-                let next = self.call(body, block, at, operand, ty, Place::from(first), DUMMY_SP);
-                self.call(body, next, 0, Operand::Move(Place::from(first)), ty, Place::from(result), DUMMY_SP);
+                let next = self.call(body, Cut { block, at }, operand, ty, Place::from(first), DUMMY_SP);
+                self.call(
+                    body,
+                    Cut { block: next, at: 0 },
+                    Operand::Move(Place::from(first)),
+                    ty,
+                    Place::from(result),
+                    DUMMY_SP,
+                );
             }
         }
     }

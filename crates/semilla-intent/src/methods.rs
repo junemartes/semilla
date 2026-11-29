@@ -13,6 +13,7 @@
 use ra_ap_syntax::ast::{self, HasArgList, HasGenericArgs, HasGenericParams, HasModuleItem, HasName};
 use ra_ap_syntax::{AstNode, Edition, TextRange};
 use serde::Serialize;
+use std::fmt::Write as _;
 
 use crate::heads::Finding;
 
@@ -548,7 +549,7 @@ pub fn lower(path: &str, text: &str) -> Option<Lowered> {
                 "intent" => reader.literal(&args[0], "the text of the intent").map(|text| {
                     entry.kind = "intent".into();
                     entry.function = String::new();
-                    entry.why = text.clone();
+                    entry.why.clone_from(&text);
                     format!("intent!({text:?});")
                 }),
                 "changed" => {
@@ -790,7 +791,7 @@ pub fn lower(path: &str, text: &str) -> Option<Lowered> {
                 continue;
             };
             let shown = format!("// {path}:{call_line}: s.{method}(…) in `{group}`");
-            out.push_str(&format!("\n{shown}\n{statement}\n"));
+            let _ = write!(out, "\n{shown}\n{statement}\n");
             // An empty line, the line of the place, then the statement.
             let first = line + 3;
             let count = statement.lines().count();
@@ -838,7 +839,7 @@ fn tuple(reader: &mut Reader, method: &str, expr: &ast::Expr) -> Option<Vec<Stri
     let mut out = Vec::new();
     for part in &parts {
         if let ItemArg::Path(path) = reader.item(method, part, false)? {
-            out.push(path)
+            out.push(path);
         } else {
             reader.add(
                 NOT_AN_ITEM,
@@ -1174,17 +1175,18 @@ pub fn documentation() -> String {
     for item in parse.tree().items() {
         match &item {
             ast::Item::Struct(found) if found.name().is_some_and(|name| name.text() == "Step") => {
-                out.push_str(&format!("\n# `Step`\n\n{}\n", doc_text(&doc_lines(found.syntax()))));
+                let _ = write!(out, "\n# `Step`\n\n{}\n", doc_text(&doc_lines(found.syntax())));
             }
             ast::Item::Impl(block) if block.self_ty().is_some_and(|ty| ty.syntax().text() == "Step") => {
                 for function in block.syntax().descendants().filter_map(ast::Fn::cast) {
                     let name = function.name().map_or_default(|name| name.text().to_string());
                     let generics = function.generic_param_list().map_or_default(|list| list.syntax().text().to_string());
                     let params = function.param_list().map_or_default(|list| list.syntax().text().to_string());
-                    out.push_str(&format!(
+                    let _ = write!(
+                        out,
                         "\n## `s.{name}`\n\n```rust\npub fn {name}{generics}{params}\n```\n\n{}\n",
                         doc_text(&doc_lines(function.syntax()))
-                    ));
+                    );
                 }
             }
             _ => {}

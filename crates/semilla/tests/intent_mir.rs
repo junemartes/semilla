@@ -772,9 +772,9 @@ fn a_machine_applicable_fix_of_rustc_passes_the_check() {
     assert!(!compiled.ok);
     let fixes: Vec<&semilla_normal::intent::Fix> = compiled.diagnostics.iter().flat_map(|d| &d.fixes).collect();
     assert!(!fixes.is_empty(), "{:#?}", compiled.diagnostics);
-    let fixed = semilla_normal::intent::apply_fixes(text, &fixes);
-    let again = pair.compile(&fixed);
-    assert!(again.ok, "{fixed}\n{:#?}", again.diagnostics);
+    let fixed_text = semilla_normal::intent::apply_fixes(text, &fixes);
+    let again = pair.compile(&fixed_text);
+    assert!(again.ok, "{fixed_text}\n{:#?}", again.diagnostics);
 }
 
 // rule+ R78.1-3
@@ -941,7 +941,7 @@ fn the_claims_of_round_two_get_the_results_of_main_in_dev_and_release() {
 impl Pair {
     /// The verdict of the model of 10r1 for each claim of an intent text that its parser reads.
     fn check_old(&self, intent: &str) -> Option<Vec<(String, ClaimVerdict)>> {
-        use semilla_smt::mir::claim::{ClaimOptions, Tree, check_claim};
+        use semilla_smt::mir::claim::{ClaimOptions, Tree, Trees, check_claim};
         let file = semilla_intent::parse_file("intent.rs", intent).ok()?;
         let solver = semilla_smt::Solver::find().expect("a Z3 solver");
         let texts = |records: &[semilla_normal::BodyRecord]| -> BTreeMap<String, String> {
@@ -1008,7 +1008,7 @@ impl Pair {
                     };
                     (
                         claim.func.name.clone(),
-                        check_claim(&solver, &file, claim, &old, &new, &step, options, None).verdict,
+                        check_claim(&solver, &file, claim, Trees { old: &old, new: &new }, &step, options, None).verdict,
                     )
                 })
                 .collect(),
@@ -1672,7 +1672,7 @@ fn a_false_claim_with_mut_gives_a_test_that_makes_the_calls_in_order() {
     );
     let names: Vec<&str> = case.calls.iter().map(|call| call.name.as_str()).collect();
     assert_eq!(names, ["shop::Counter::new", "shop::Counter::set", "shop::Counter::get"]);
-    let test = semilla_core::run::suggest_claim(&case, &place).unwrap();
+    let suggested = semilla_core::run::suggest_claim(&case, &place).unwrap();
     for line in [
         "let mut value1 = crate::Counter::new();",
         "let _ = crate::Counter::set(&mut value1, arg2_2);",
@@ -1680,13 +1680,13 @@ fn a_false_claim_with_mut_gives_a_test_that_makes_the_calls_in_order() {
         "let got3 = crate::Counter::get(&value1);",
         "assert_eq!(got3, 101);",
     ] {
-        assert!(test.text.contains(line), "{line}\n{}", test.text);
+        assert!(suggested.text.contains(line), "{line}\n{}", suggested.text);
     }
-    let order = |text: &str| test.text.find(text).unwrap();
+    let order = |text: &str| suggested.text.find(text).unwrap();
     assert!(
         order("Counter::new()") < order("Counter::set(") && order("Counter::set(") < order("Counter::get("),
         "{}",
-        test.text
+        suggested.text
     );
     // The order of two writes in the test: `bump`, then `double`.
     let ClaimVerdict::False { run: Some(swapped), .. } = verdict_of(&results, "order_swapped") else {

@@ -665,7 +665,7 @@ impl<'a> Builder<'a> {
             Rvalue::CopyForDeref(place) => self.read(place, env)?,
             Rvalue::Ref(_, kind, place) => {
                 let address = self.address(place, env)?;
-                self.app(format!("ref {}", borrow_kind_text(kind)), vec![address])
+                self.app(format!("ref {}", borrow_kind_text(*kind)), vec![address])
             }
             Rvalue::AddressOf(kind, place) => {
                 let address = self.address(place, env)?;
@@ -682,10 +682,10 @@ impl<'a> Builder<'a> {
             }
             Rvalue::Cast(kind, operand, ty) => {
                 let source = operand.ty(self.body.locals()).map_err(|_| Unsupported)?;
-                let note = cast_note(kind, source, *ty);
+                let note = cast_note(*kind, source, *ty);
                 let value = self.operand(operand, env)?;
                 let ty = self.ty_leaf(*ty);
-                self.app(format!("cast {}{note}", cast_kind_text(kind)), vec![value, ty])
+                self.app(format!("cast {}{note}", cast_kind_text(*kind)), vec![value, ty])
             }
             Rvalue::BinaryOp(op, left, right) => {
                 let left_ty = left.ty(self.body.locals()).map_err(|_| Unsupported)?;
@@ -870,7 +870,7 @@ impl<'a> Builder<'a> {
         let mut variant = None;
         for elem in &place.projection {
             if let ProjectionElem::Deref = elem {
-                let pointer = self.read_location(&location, ty, env)?;
+                let pointer = self.read_location(&location, ty, env);
                 location = Location::Memory(self.app("deref", vec![pointer]));
             } else {
                 let projection = self.projection(elem, ty, variant, env)?;
@@ -938,11 +938,11 @@ impl<'a> Builder<'a> {
     fn read(&mut self, place: &Place, env: &mut Env) -> Result<Id> {
         let ty = place.ty(self.body.locals()).map_err(|_| Unsupported)?;
         let location = self.locate(place, env)?;
-        self.read_location(&location, ty, env)
+        Ok(self.read_location(&location, ty, env))
     }
 
-    fn read_location(&mut self, location: &Location, ty: Ty, env: &mut Env) -> Result<Id> {
-        Ok(match location {
+    fn read_location(&mut self, location: &Location, ty: Ty, env: &mut Env) -> Id {
+        match location {
             Location::Value(local, path) => {
                 let base = match env.locals[*local] {
                     Some(value) => value,
@@ -954,7 +954,7 @@ impl<'a> Builder<'a> {
                 let ty = self.ty_leaf(ty);
                 self.nodes.add(Node::Load(ty, *address, env.state))
             }
-        })
+        }
     }
 
     /// Reads a path of projections from a value. It uses rules 2 and 3.
@@ -1096,9 +1096,8 @@ pub(crate) fn address_taken_locals(body: &Body) -> Vec<Local> {
     for block in &body.blocks {
         for statement in &block.statements {
             if let StatementKind::Assign(_, rvalue) = &statement.kind {
-                let place = match rvalue {
-                    Rvalue::Ref(_, _, place) | Rvalue::AddressOf(_, place) | Rvalue::Reborrow(_, _, place) => place,
-                    _ => continue,
+                let (Rvalue::Ref(_, _, place) | Rvalue::AddressOf(_, place) | Rvalue::Reborrow(_, _, place)) = rvalue else {
+                    continue;
                 };
                 if !place.projection.iter().any(|elem| matches!(elem, ProjectionElem::Deref)) {
                     taken[place.local] = true;

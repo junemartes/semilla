@@ -7,6 +7,7 @@
 
 use semilla_core::text::put_line;
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use anyhow::{Context, Result, bail};
 use semilla_core::{Anchor, Claim, GroupKind};
@@ -233,7 +234,9 @@ fn fast_step_lines(session: &Session, route: Option<String>) -> String {
         }
     }
     match route {
-        Some(route) => text.push_str(&format!("{route}\n")),
+        Some(route) => {
+            let _ = writeln!(text, "{route}");
+        }
         None => {
             if let Some(first) = session.fast_steps.iter().find(|(_, state)| state.is_some()).map(|(step, _)| *step) {
                 let count = session.changeset.steps.iter().filter(|step| step.index >= first).count();
@@ -357,12 +360,12 @@ fn split_words_with(text: &str, angles: bool) -> Option<Vec<String>> {
 fn position(text: &str) -> Option<(String, usize, Option<usize>)> {
     let (head, last) = text.rsplit_once(':')?;
     let last: usize = last.parse().ok()?;
-    if head.ends_with(".rs") {
+    if head.as_bytes().ends_with(b".rs") {
         return Some((head.to_string(), last, None));
     }
     let (file, line) = head.rsplit_once(':')?;
     let line: usize = line.parse().ok()?;
-    file.ends_with(".rs").then(|| (file.to_string(), line, Some(last)))
+    file.as_bytes().ends_with(b".rs").then(|| (file.to_string(), line, Some(last)))
 }
 
 /// [R96.8-1] The build check of the new tree that runs at the start of a step. The end of the
@@ -384,6 +387,16 @@ impl Drop for EarlyTask {
     fn drop(&mut self) {
         let _ = self.take();
     }
+}
+
+/// The facts of the agent that `semilla fact` adds to a stored step.
+#[derive(Clone, Copy)]
+pub(crate) struct FactOptions<'a> {
+    pub same: &'a [String],
+    pub change: &'a [String],
+    pub tags: &'a [String],
+    pub reasons: &'a [String],
+    pub intent: &'a [semilla_core::IntentFile],
 }
 
 impl App {
@@ -442,7 +455,7 @@ impl App {
                 .repo
                 .commit_tree("HEAD")
                 .context("the repository has no commit; commit the base first")?;
-            session.changeset.base_tree = head.clone();
+            session.changeset.base_tree.clone_from(&head);
             head
         } else {
             session.changeset.head_tree.clone()
@@ -800,7 +813,10 @@ impl App {
         };
         // A build with a limit of the sandbox missing (design 27), and a file of the records
         // folder that is not a record (design 28.8): each result says so.
-        let sandbox_line: String = crate::oracle::build_warnings().iter().map(|warning| format!("  ! {warning}\n")).collect();
+        let sandbox_line: String = crate::oracle::build_warnings().iter().fold(String::new(), |mut out, warning| {
+            let _ = writeln!(out, "  ! {warning}");
+            out
+        });
         // The lines of the step outside its report, each with no cut (R76.1-1): the record of
         // the printed text keeps them for `semilla expand --step S`.
         let mut outside: Vec<String> = Vec::new();
@@ -847,10 +863,10 @@ impl App {
         let step_command = semilla_core::budget::step_text_command(index);
         let sandbox_line = format!(
             "{sandbox_line}{}",
-            outside
-                .iter()
-                .map(|line| format!("{}\n", semilla_verify::views::fit_line(line, &step_command)))
-                .collect::<String>()
+            outside.iter().fold(String::new(), |mut out, line| {
+                let _ = writeln!(out, "{}", semilla_verify::views::fit_line(line, &step_command));
+                out
+            })
         );
         // R76.1-1: the record of the printed text of the step, stored or rejected.
         if let Some(step) = &checked {
@@ -939,7 +955,7 @@ impl App {
                     Some(written) if !claim.complete_calls.is_empty() => {
                         let (text, added) = with_complete_calls(&written, &claim.complete_calls);
                         for slot in corrected.claims.iter_mut().filter(|c| **c == written) {
-                            *slot = text.clone();
+                            slot.clone_from(&text);
                         }
                         widened.push((claim.claim.clone(), added));
                     }
@@ -1063,10 +1079,11 @@ impl App {
                 };
                 for (claim, added) in &widened {
                     let entries: Vec<String> = added.iter().map(|entry| format!("`{entry}`")).collect();
-                    text.push_str(&format!(
-                        "the command below changes the claim {claim}: it adds {} to `calls`. Use it only if the function must make these calls. If not, change the code.\n",
+                    let _ = writeln!(
+                        text,
+                        "the command below changes the claim {claim}: it adds {} to `calls`. Use it only if the function must make these calls. If not, change the code.",
                         entries.join(", ")
-                    ));
+                    );
                 }
                 put_line(&mut text, &format!("run again{what}: {}", corrected.command(&missing)));
                 again = Some(corrected.command(&missing));
@@ -1276,16 +1293,14 @@ impl App {
     /// the step do not change, so the stored result of the build check stays, and no build
     /// check runs. Only the check of the facts runs again. A false fact stores nothing.
     /// Returns the text, and true if the facts are stored.
-    pub(crate) fn add_facts(
-        &mut self,
-        step: Option<usize>,
-        same: &[String],
-        change: &[String],
-        tags: &[String],
-        reasons: &[String],
-        intent: &[semilla_core::IntentFile],
-        again: bool,
-    ) -> Result<(String, bool)> {
+    pub(crate) fn add_facts(&mut self, step: Option<usize>, facts: &FactOptions<'_>, again: bool) -> Result<(String, bool)> {
+        let FactOptions {
+            same,
+            change,
+            tags,
+            reasons,
+            intent,
+        } = *facts;
         let previous = self.load_session()?;
         if previous.open.is_some() || previous.replay.is_some() {
             bail!("a step of the old protocol or a replay is open; `semilla fact` adds facts to a stored step of `semilla step`");
@@ -1558,7 +1573,7 @@ impl App {
         let step = session.changeset.steps.pop().context("no step to remove")?;
         session.rejected = None;
         session.fast_steps.retain(|index, _| *index < step.index);
-        session.changeset.head_tree = step.tree_before.clone();
+        session.changeset.head_tree.clone_from(&step.tree_before);
         if session.changeset.steps.is_empty() {
             session.changeset.head_tree.clear();
         }

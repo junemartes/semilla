@@ -285,12 +285,11 @@ impl Compare {
         match self {
             Compare::CodeDifferent => 0,
             Compare::NoCompare => 1,
-            Compare::Pending => 2,
+            Compare::Pending | Compare::Off => 2,
             Compare::NotChecked => 3,
             Compare::CodeEqual => 4,
             Compare::NoCode => 5,
             // Each fact of a step with no compiled check has the same place.
-            Compare::Off => 2,
         }
     }
 }
@@ -452,13 +451,13 @@ pub fn op(name: &str) -> Option<&'static OpInfo> {
 pub fn optional_args(name: &str) -> Vec<&'static str> {
     let mut args = Vec::new();
     args.extend(match name {
-        "extract-function" => &["count"][..],
         "inline-function" => &["count", "removes"][..],
         "add-if" | "add-early-exit" => &["cond"][..],
         "rewrite-pattern" => &["sites"][..],
         "rewrite-item" => &["new"][..],
         "rename-local" => &["from"][..],
-        "extract-variable"
+        "extract-function"
+        | "extract-variable"
         | "inline-variable"
         | "change-mutability"
         | "change-type-annotation"

@@ -12,6 +12,7 @@
 //! the old body against the variant body.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use semilla_core::Category;
 pub use semilla_core::run::TestNote;
@@ -223,12 +224,11 @@ impl Verdict {
                 format!(": {}: {}{}", for_input(input), outcomes(before, after), test_text(test, false))
             }
             Verdict::NotDecided(cause) if step => format!(" ({cause})"),
-            Verdict::NotDecided(cause) => format!(": {cause}"),
             // A short text on each line: the step section has the line of the budget.
             Verdict::NotChecked(cause) => format!(" ({cause})"),
             Verdict::MirChanges(cause) if cause.is_empty() => String::new(),
             Verdict::MirChanges(cause) if step => format!(" ({cause})"),
-            Verdict::MirChanges(cause) => format!(": {cause}"),
+            Verdict::NotDecided(cause) | Verdict::MirChanges(cause) => format!(": {cause}"),
         }
     }
 }
@@ -250,13 +250,13 @@ pub(crate) fn outcomes(before: &str, after: &str) -> String {
 /// test `NAME`" in the step line, " (suggested test `NAME`)" in a fact line. Empty with no data
 /// of the model.
 fn test_text(test: &TestNote, step: bool) -> String {
-    let text = test.text();
-    if text.is_empty() {
+    let rendered = test.text();
+    if rendered.is_empty() {
         String::new()
     } else if step {
-        format!("; {text}")
+        format!("; {rendered}")
     } else {
-        format!(" ({text})")
+        format!(" ({rendered})")
     }
 }
 
@@ -323,6 +323,9 @@ pub fn joined(results: &[(String, Verdict)], step: bool, alone: bool) -> String 
         .join("; ")
 }
 
+/// The pairs of a body name and two pairs of a type text and its place.
+type TypePairs = Vec<(String, (String, String), (String, String))>;
+
 /// One body with a line in the step section, for the check.
 pub(crate) struct BodyCheck {
     /// The index of the body in the step section.
@@ -335,7 +338,7 @@ pub(crate) struct BodyCheck {
     /// The name in the output.
     pub shown: String,
     /// Each configuration and pair of targets: the record keys of the two sides.
-    pub pairs: Vec<(String, (String, String), (String, String))>,
+    pub pairs: TypePairs,
     /// The configurations with an equal MIR text (level `n0`) for each pair: no solver query.
     pub equal: bool,
 }
@@ -379,13 +382,13 @@ pub fn type_names(text: &str) -> Vec<String> {
 
 /// Adds the lines of the changed instances (part B): a line under each fact that names an old
 /// type and a new type of the line (the cause), and a line in the step section.
-pub(crate) fn instance_lines(outcome: &mut crate::StepOutcome, lines: Vec<InstanceLine>) {
+pub(crate) fn instance_lines(outcome: &mut crate::StepOutcome, lines: &[InstanceLine]) {
     if lines.is_empty() {
         return;
     }
     let mut flow = outcome.report.flow.take().unwrap_or_default();
     let word = |text: &str, name: &str| text.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|part| part == name);
-    for line in &lines {
+    for line in lines {
         flow.bodies.push(semilla_core::report::FlowBody {
             name: line.body.clone(),
             place: "no place".into(),
@@ -593,7 +596,7 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, ou
             .or_default()
             .extend(plain.iter().cloned());
         let body = &mut flow.bodies[check.index];
-        body.line.push_str(&format!("; {}", joined(&plain, true, false)));
+        let _ = write!(body.line, "; {}", joined(&plain, true, false));
         // `status --verbose`: the method, the inlined callees, the time, and the query count.
         let mut seen: BTreeSet<(String, String)> = BTreeSet::new();
         for (config, verdict, answer) in results {
@@ -683,9 +686,7 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, ou
             .map(|(_, name, _)| format!("`{name}`"))
             .collect();
         let word = nested.iter().find(|(rank, _, _)| *rank == best).map_or_default(|(_, _, word)| *word);
-        flow.bodies[check.index]
-            .line
-            .push_str(&format!("; with its nested bodies: {word} in {}", names.join(", ")));
+        let _ = write!(flow.bodies[check.index].line, "; with its nested bodies: {word} in {}", names.join(", "));
     }
     // One line for the step when the budget stopped a check (R61.14-6). [R77.2-3] The safety time
     // limit has its own line.
@@ -741,7 +742,9 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, ou
         }
         for ((owner, _), results) in &fact_results {
             if *owner == index {
-                results.iter().for_each(|(_, verdict)| add_test(&mut flow.tests, verdict));
+                for (_, verdict) in results {
+                    add_test(&mut flow.tests, verdict);
+                }
             }
         }
     }
@@ -799,7 +802,7 @@ fn reach_lines(
             key,
         });
     }
-    flow.reach_stops = report.stops.clone();
+    flow.reach_stops.clone_from(&report.stops);
     // R76.1-1: the part `reached bodies` of the full text of the step has each body.
     let full_step = semilla_core::budget::step_text_command(outcome.report.step);
     for (check, facts) in checks.iter().zip(facts_of) {
@@ -839,7 +842,7 @@ fn reach_lines(
             if entry.0.is_empty() {
                 *entry = (line.clone(), links.clone());
             } else if !entry.0.contains(&line) {
-                entry.0.push_str(&format!("; `{}`: {line}", check.shown));
+                let _ = write!(entry.0, "; `{}`: {line}", check.shown);
                 entry.1.extend(links.iter().cloned());
             }
         }
@@ -919,6 +922,15 @@ fn replace_word(text: &str, from: &str, to: &str) -> String {
     out
 }
 
+/// References to the items and the byte ranges of the edits.
+type EditRangeRefs<'a> = Vec<&'a (String, (usize, usize), (usize, usize))>;
+
+/// The items and the byte ranges of the edits.
+type EditRanges = Vec<(String, (usize, usize), (usize, usize))>;
+
+/// The item of an edit and its byte ranges on each side, if the edit has them.
+type MaybeEditRange = Option<(String, (usize, usize), (usize, usize))>;
+
 /// The files of the variant of one fact: the old file with only the edits of the fact. An edit
 /// of a different fact inside an edit of the fact keeps its old text. `Err`: the cause when
 /// Semilla cannot isolate the edit.
@@ -930,7 +942,7 @@ fn replace_word(text: &str, from: &str, to: &str) -> String {
 fn variant(input: &crate::StepInput, outcome: &crate::StepOutcome, fact: usize, check: &BodyCheck) -> Result<BTreeMap<String, String>, String> {
     let (before, after) = (input.before, input.after);
     // The old range, the new range, and the file of an edit.
-    let range = |edit: &semilla_syntax::Edit| -> Option<(String, (usize, usize), (usize, usize))> {
+    let range = |edit: &semilla_syntax::Edit| -> MaybeEditRange {
         let old = edit.before.as_ref()?;
         let new = edit.after.as_ref()?;
         let (Some(semilla_syntax::Resolved::Node(old_item, old_node)), Some(semilla_syntax::Resolved::Node(new_item, new_node))) =
@@ -1007,7 +1019,7 @@ fn variant(input: &crate::StepInput, outcome: &crate::StepOutcome, fact: usize, 
     }
     // The outermost edits of the fact.
     own.sort_by_key(|(file, old, _)| (file.clone(), old.0, std::cmp::Reverse(old.1)));
-    let mut kept: Vec<(String, (usize, usize), (usize, usize))> = Vec::new();
+    let mut kept: EditRanges = Vec::new();
     for edit in own {
         if kept
             .last()
@@ -1027,7 +1039,7 @@ fn variant(input: &crate::StepInput, outcome: &crate::StepOutcome, fact: usize, 
         let new_text = after.rust_files.get(file).ok_or_else(|| "the new file has no text".to_string())?;
         // The new text of the edit, with each edit of a different fact inside it back to its
         // old text.
-        let mut inner: Vec<&(String, (usize, usize), (usize, usize))> = others
+        let mut inner: EditRangeRefs<'_> = others
             .iter()
             .filter(|other| other.0 == *file && new.0 <= other.2.0 && other.2.1 <= new.1 && (other.2.0, other.2.1) != (new.0, new.1))
             .collect();

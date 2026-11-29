@@ -10,6 +10,7 @@
 use anyhow::{Context, Result};
 use semilla_core::BuildCheck;
 use semilla_normal::cargo::{BuildRun, CheckToolchain, NO_UNIT, TreeToolchain, UnitState};
+use std::fmt::Write as _;
 
 use crate::app::App;
 
@@ -53,17 +54,19 @@ fn fail_text(run: &BuildRun, added: &[String], excused: &[String], not_checked: 
         targets_text(added, "does not build", "do not build")
     );
     if !excused.is_empty() {
-        text.push_str(&format!(
-            "    (not a cause of this result: {} before the step too)\n",
+        let _ = writeln!(
+            text,
+            "    (not a cause of this result: {} before the step too)",
             targets_text(excused, "does not build", "do not build")
-        ));
+        );
     }
     if !not_checked.is_empty() {
-        text.push_str(&format!(
-            "    (not a cause of this result: {} after the step, and cargo did not check {} before the step)\n",
+        let _ = writeln!(
+            text,
+            "    (not a cause of this result: {} after the step, and cargo did not check {} before the step)",
             targets_text(not_checked, "does not build", "do not build"),
             if not_checked.len() == 1 { "it" } else { "them" }
-        ));
+        );
     }
     let all = step_errors(run, added);
     // Each error is a block of four spaces, below the result line.
@@ -72,10 +75,11 @@ fn fail_text(run: &BuildRun, added: &[String], excused: &[String], not_checked: 
         text.push_str(&indented(error));
     }
     if all.len() > ERROR_MAX {
-        text.push_str(&format!(
+        let _ = write!(
+            text,
             "\n    ({} more errors of the compiler; `cargo check --all-targets` shows each one)\n",
             all.len() - ERROR_MAX
-        ));
+        );
     }
     if !run.other.is_empty() && (all.is_empty() || added.iter().any(|unit| unit == NO_UNIT || unit.ends_with("(build script run)"))) {
         text.push_str(&indented(&run.other));

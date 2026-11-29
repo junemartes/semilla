@@ -16,6 +16,7 @@
 //! - The text is a function of the data only: the same input gives the same test.
 
 use serde::{Deserialize, Serialize};
+use std::fmt::Write as _;
 
 /// The version of a call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -100,7 +101,6 @@ impl Pat {
     #[must_use]
     pub fn excludes(&self, other: &Pat) -> bool {
         match (self, other) {
-            (Pat::Any, _) | (_, Pat::Any) => false,
             (Pat::Lit(a), Pat::Lit(b)) => a != b,
             (Pat::Tuple(a), Pat::Tuple(b)) => a.len() == b.len() && a.iter().zip(b).any(|(x, y)| x.excludes(y)),
             (Pat::Slice(a), Pat::Slice(b)) => a.len() != b.len() || a.iter().zip(b).any(|(x, y)| x.excludes(y)),
@@ -487,7 +487,7 @@ fn finish(call: &RunCall, bodies: &[String], place: &TestPlace<'_>) -> Suggested
     let name = format!("semilla_test_{}_{:06x}", last.trim_matches('_'), fnv(&inner) & 0xff_ffff);
     let mut text = format!("#[cfg(test)]\nmod {name} {{\n");
     for line in inner.lines() {
-        text.push_str(&format!("    {line}\n"));
+        let _ = writeln!(text, "    {line}");
     }
     text.push_str("}\n");
     let flags = if place.flags.is_empty() {
@@ -854,8 +854,8 @@ mod tests {
             blind: None,
             sequence: true,
         };
-        let test = suggest_claim(&case, &place()).unwrap();
-        assert!(test.text.contains("fn calls_in_order() {\n        let mut value1 = crate::Counter::new();\n        assert!(matches!(value1, crate::Counter { n: 0 }));\n        let arg2_2 = 101;\n        let _ = crate::Counter::set(&mut value1, arg2_2);\n        assert!(matches!(value1, crate::Counter { n: 101 }));\n        let got3 = crate::Counter::get(&value1);\n        assert_eq!(got3, 101);\n    }"), "{}", test.text);
+        let suggested = suggest_claim(&case, &place()).unwrap();
+        assert!(suggested.text.contains("fn calls_in_order() {\n        let mut value1 = crate::Counter::new();\n        assert!(matches!(value1, crate::Counter { n: 0 }));\n        let arg2_2 = 101;\n        let _ = crate::Counter::set(&mut value1, arg2_2);\n        assert!(matches!(value1, crate::Counter { n: 101 }));\n        let got3 = crate::Counter::get(&value1);\n        assert_eq!(got3, 101);\n    }"), "{}", suggested.text);
         // A place of the test with a value of the model: a variable that the next calls take.
         let calls = vec![
             seq_call(

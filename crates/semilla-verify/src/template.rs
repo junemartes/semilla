@@ -401,9 +401,12 @@ pub(crate) struct Offer {
     pub none: Option<String>,
 }
 
+/// The verdict of a statement and its note.
+type StatementVerdict<'a> = &'a dyn Fn(&str) -> Option<(String, Option<String>)>;
+
 impl Offer {
     /// The text of the line after the gate.
-    pub(crate) fn render(&self, verdict: &dyn Fn(&str) -> Option<(String, Option<String>)>, ast_ok: &dyn Fn(usize) -> bool) -> String {
+    pub(crate) fn render(&self, verdict: StatementVerdict<'_>, ast_ok: &dyn Fn(usize) -> bool) -> String {
         let tail = if let Some((_, text)) = self.ast.as_ref().filter(|(at, _)| ast_ok(*at)) {
             text.clone()
         } else if let Some(cause) = &self.none {

@@ -137,7 +137,7 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
         if let (Some(state), Some(sentence)) = (fact.state.as_mut(), sentence_of.get(&fact.id))
             && state.state == State::Remaining
         {
-            state.sentence = sentence.clone();
+            state.sentence.clone_from(sentence);
         }
     }
 }
@@ -1100,8 +1100,7 @@ fn hunks(trees: [&Workspace; 2], report: &StepReport, explained: &Explained) -> 
                     changed += 1;
                     let (old_side, line) = match step {
                         Walk::Old(a) => (true, *a),
-                        Walk::New(b) => (false, *b),
-                        Walk::Both(_, b) => (false, *b),
+                        Walk::New(b) | Walk::Both(_, b) => (false, *b),
                     };
                     first_line.get_or_insert((old_side, line));
                     let found = sides[usize::from(!old_side)].get(&line);
@@ -1140,7 +1139,7 @@ fn hunks(trees: [&Workspace; 2], report: &StepReport, explained: &Explained) -> 
                     }
                 }
                 if nearest.is_empty() {
-                    nearest = state.nearest.clone();
+                    nearest.clone_from(&state.nearest);
                 }
             }
             let cause = if causes.is_empty() {
@@ -1181,21 +1180,21 @@ mod tests {
             edits: Vec::new(),
             owners: Vec::new(),
             fact_of: Vec::new(),
-            renames: Default::default(),
+            renames: semilla_syntax::Renames::default(),
             bodies: Vec::new(),
             identity_reason: None,
-            stated_causes: Default::default(),
+            stated_causes: BTreeMap::default(),
             selections: Vec::new(),
-            node_pairs: Default::default(),
-            verdicts: Default::default(),
+            node_pairs: BTreeMap::default(),
+            verdicts: BTreeMap::default(),
             intent_answers: None,
-            explained: Default::default(),
-            not_mapped: Default::default(),
-            templates: Default::default(),
-            transforms: Default::default(),
+            explained: BTreeSet::default(),
+            not_mapped: BTreeSet::default(),
+            templates: crate::template::Pending::default(),
+            transforms: crate::transforms::Plan::default(),
             flow_changes: Vec::new(),
-            sentence_templates: Default::default(),
-            edit_lines: Default::default(),
+            sentence_templates: BTreeMap::default(),
+            edit_lines: EditLines::default(),
             pair_gates: Vec::new(),
         }
     }

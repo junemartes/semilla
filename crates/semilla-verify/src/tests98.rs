@@ -331,14 +331,14 @@ fn mapped(elements: Vec<crate::flow::Element>, level: Option<String>) -> (StepOu
     report.node_mir.insert(
         0,
         NodeMir {
-            places: [Default::default(), [at(10, 15)].into_iter().collect()],
+            places: [BTreeSet::default(), [at(10, 15)].into_iter().collect()],
             ..Default::default()
         },
     );
     report.node_mir.insert(
         1,
         NodeMir {
-            places: [Default::default(), [at(20, 24)].into_iter().collect()],
+            places: [BTreeSet::default(), [at(20, 24)].into_iter().collect()],
             ..Default::default()
         },
     );
@@ -363,25 +363,25 @@ fn mapped(elements: Vec<crate::flow::Element>, level: Option<String>) -> (StepOu
 /// An outcome with no data.
 fn verify_empty() -> StepOutcome {
     StepOutcome {
-        report: Default::default(),
+        report: StepReport::default(),
         edits: Vec::new(),
         owners: Vec::new(),
         fact_of: Vec::new(),
-        renames: Default::default(),
+        renames: semilla_syntax::Renames::default(),
         bodies: Vec::new(),
         identity_reason: None,
-        stated_causes: Default::default(),
+        stated_causes: BTreeMap::default(),
         selections: Vec::new(),
-        node_pairs: Default::default(),
-        verdicts: Default::default(),
+        node_pairs: BTreeMap::default(),
+        verdicts: BTreeMap::default(),
         intent_answers: None,
-        explained: Default::default(),
-        not_mapped: Default::default(),
-        templates: Default::default(),
-        transforms: Default::default(),
+        explained: BTreeSet::default(),
+        not_mapped: BTreeSet::default(),
+        templates: crate::template::Pending::default(),
+        transforms: crate::transforms::Plan::default(),
         flow_changes: Vec::new(),
-        sentence_templates: Default::default(),
-        edit_lines: Default::default(),
+        sentence_templates: BTreeMap::default(),
+        edit_lines: crate::remaining::EditLines::default(),
         pair_gates: Vec::new(),
     }
 }
@@ -393,10 +393,10 @@ fn apply(outcome: &mut StepOutcome) {
         claims: Vec::new(),
         tree_before: "a".into(),
         tree_after: "b".into(),
-        reasons: Default::default(),
+        reasons: BTreeMap::default(),
         syntax_only: true,
         build_check: None,
-        agent: Default::default(),
+        agent: semilla_core::AgentFacts::default(),
         tags: Vec::new(),
         configurations: None,
     };
@@ -452,7 +452,7 @@ fn each_graph_change_goes_to_the_entry_of_the_node_that_owns_its_element() {
     apply(&mut equal);
     let flow = equal.report.flow.unwrap();
     assert_eq!(flow.entries.get("f1").map(|graph| (graph.changes, graph.explained)), Some((0, 1)));
-    assert!(flow.facts.get("f1").is_none());
+    assert!(!flow.facts.contains_key("f1"));
 }
 
 // rule+ R98.4-1

@@ -40,6 +40,7 @@
 //! elements gives the same blocks.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
@@ -266,8 +267,8 @@ impl ElementDiff {
             _ => None,
         };
         if self.is_empty() {
-            self.transforms = other.transforms.clone();
-            self.reorder = other.reorder.clone();
+            self.transforms.clone_from(&other.transforms);
+            self.reorder.clone_from(&other.reorder);
         } else if !other.is_empty() {
             self.transforms.retain(|known| {
                 other
@@ -349,10 +350,10 @@ fn unique(list: &mut Vec<Element>) {
         match out.last_mut() {
             // An element with sources and the same element with none (a configuration where no
             // exact test passed) stay two elements: the second one keeps no cause.
-            Some(last) if same(last, &element) && last.sources.is_empty() == element.sources.is_empty() => {
-                last.sources.extend(element.sources);
-                last.sources.sort();
-                last.sources.dedup();
+            Some(previous) if same(previous, &element) && previous.sources.is_empty() == element.sources.is_empty() => {
+                previous.sources.extend(element.sources);
+                previous.sources.sort();
+                previous.sources.dedup();
             }
             _ => out.push(element),
         }
@@ -405,7 +406,7 @@ impl RecordElements {
                 .filter_map(|index| table.get(*index as usize).cloned().flatten())
                 .collect();
             for index in first..first.checked_add(count)? {
-                *out.get_mut(index)? = list.clone();
+                out.get_mut(index)?.clone_from(&list);
             }
         }
         Some(out)
@@ -598,12 +599,15 @@ fn number_spans(text: &str) -> Vec<(usize, usize, Number)> {
     out
 }
 
+/// A projection that went away: its key with the types as `?T`, and the type of the field.
+type Projection = (String, String);
+
 /// The text of an element with each field or downcast projection of a changed local replaced
 /// by the local (`(_3.0: u32)` and `((_3 as Some).Some.0: u32)` give `_3`; a deref or an index
 /// stops it), and for each local of the text in order, the projection that went away (its key
 /// with the types as `?T`) and the type of the field that it reads, or `None` (fix round 1 of
 /// design 46). Rule 3c of the normal form forwards such a place, not a deref or an index.
-fn unprojected(text: &str, changed: &BTreeSet<usize>) -> (String, Vec<(usize, Option<(String, String)>)>) {
+fn unprojected(text: &str, changed: &BTreeSet<usize>) -> (String, Vec<(usize, Option<Projection>)>) {
     // The end of the parenthesis that opens at `open`.
     let matching = |open: usize| -> Option<usize> {
         let mut depth = 0usize;
@@ -698,7 +702,7 @@ fn symmetric_order(text: &str) -> std::borrow::Cow<'_, str> {
         if let Some((a, b)) = inner.split_once(", ")
             && let (Some(x), Some(y)) = (local(a), local(b))
         {
-            out.push_str(&if x <= y { format!("{a}, {b}") } else { format!("{b}, {a}") });
+            let _ = if x <= y { write!(out, "{a}, {b}") } else { write!(out, "{b}, {a}") };
             rest = &rest[close..];
         }
     }
@@ -828,16 +832,16 @@ fn bounds(ranges: &[(Option<Place>, Option<Place>)]) -> Option<(String, usize, u
 /// block, and its value goes to the next block), else the element before it. An element with a
 /// range takes its own place. The order of the alignment and the owner rules use the same place.
 fn near(blocks: &[usize], ranges: &[(Option<Place>, Option<Place>)], index: usize) -> usize {
-    let ranged = |at: &usize| ranges[*at].0.is_some() || ranges[*at].1.is_some();
-    if ranged(&index) {
+    let has_range = |at: &usize| ranges[*at].0.is_some() || ranges[*at].1.is_some();
+    if has_range(&index) {
         return index;
     }
     let block = blocks[index];
-    let in_block = |at: &usize| blocks[*at] == block && ranged(at);
+    let in_block = |at: &usize| blocks[*at] == block && has_range(at);
     (index + 1..ranges.len())
         .find(in_block)
-        .or_else(|| (index + 1..ranges.len()).find(ranged))
-        .or_else(|| (0..index).rev().find(ranged))
+        .or_else(|| (index + 1..ranges.len()).find(has_range))
+        .or_else(|| (0..index).rev().find(has_range))
         .unwrap_or(index)
 }
 
@@ -868,7 +872,7 @@ fn source_order(blocks: &[usize], ranges: &[(Option<Place>, Option<Place>)], fol
 /// compiler only (no source text). A container that is the whole body, or no container, gives
 /// `None`: the layout of the body changes with each edit. The cost is the sum of the inner places
 /// of each place: no search.
-fn fingerprints(blocks: &[usize], ranges: &[(Option<Place>, Option<Place>)], bounds: &Option<(String, usize, usize)>) -> Vec<Option<u64>> {
+fn fingerprints(blocks: &[usize], ranges: &[(Option<Place>, Option<Place>)], bounds: Option<&(String, usize, usize)>) -> Vec<Option<u64>> {
     use std::hash::{Hash, Hasher};
     let Some((file, body_start, body_end)) = bounds else {
         return vec![None; ranges.len()];
@@ -892,8 +896,7 @@ fn fingerprints(blocks: &[usize], ranges: &[(Option<Place>, Option<Place>)], bou
         let (start, end) = places[at];
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         (end - start).hash(&mut hasher);
-        for other in at + 1..count {
-            let (from, to) = places[other];
+        for &(from, to) in &places[at + 1..count] {
             if from >= end {
                 break;
             }
@@ -1087,8 +1090,8 @@ fn diff_inner(
     // places of one body).
     let nodes: [Vec<Option<u64>>; 2] = if free {
         [
-            fingerprints(&old_blocks, &old_ranges, &old_bounds),
-            fingerprints(&new_blocks, &new_ranges, &new_bounds),
+            fingerprints(&old_blocks, &old_ranges, old_bounds.as_ref()),
+            fingerprints(&new_blocks, &new_ranges, new_bounds.as_ref()),
         ]
     } else {
         [Vec::new(), Vec::new()]
@@ -1464,6 +1467,15 @@ struct Rest<'a> {
     types: [&'a BTreeMap<usize, &'a str>; 2],
 }
 
+/// The changed elements that write a changed local, and the elements that read it.
+type Users = (Vec<usize>, Vec<usize>);
+
+/// An element with no fold of a copy: its index, its text, its numbers, and the type of each local.
+type Stripped = (usize, String, Vec<Number>, Vec<Option<String>>);
+
+/// Pairs of element indexes.
+type Pairs = Vec<(usize, usize)>;
+
 /// [R90.1-1] The pairs of the elements that differ (design 90, changed by design 100).
 ///
 /// The equal pairs of the alignment are the anchors. They are in the order of the source on
@@ -1488,7 +1500,7 @@ struct Rest<'a> {
 /// [R100.3-1] An element that the check of a transformation explains is in no step: it leaves
 /// the region first. The cost is at most the product of the sizes of each region and the count
 /// of the elements: no search.
-fn region_pairs(rest: &Rest) -> (Vec<(usize, usize)>, Vec<(usize, usize)>) {
+fn region_pairs(rest: &Rest) -> (Pairs, Pairs) {
     let Rest {
         order,
         partner,
@@ -1564,10 +1576,10 @@ fn region_pairs(rest: &Rest) -> (Vec<(usize, usize)>, Vec<(usize, usize)>) {
     };
     let open = |side: usize| -> Vec<usize> { order[side].iter().copied().filter(|index| region_of[side].contains_key(index)).collect() };
     let mut texts_of: [BTreeMap<String, Vec<(usize, bool)>>; 2] = [BTreeMap::new(), BTreeMap::new()];
-    for side in 0..2 {
+    for (side, texts) in texts_of.iter_mut().enumerate() {
         for index in open(side) {
             if let Some((text, unknown)) = concrete(side, index) {
-                texts_of[side].entry(text).or_default().push((index, unknown));
+                texts.entry(text).or_default().push((index, unknown));
             }
         }
     }
@@ -1709,14 +1721,23 @@ fn written(text: &str) -> Option<usize> {
     digits.parse().ok()
 }
 
-/// The unwind action of a terminator text: `Some(Some(block))` for `unwind: bbN`, `Some(None)`
-/// for an other action (`continue`, `unreachable`, `terminate`), `None` with no unwind action.
-fn unwind_of(text: &str) -> Option<Option<usize>> {
+/// The unwind action of a terminator.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Unwind {
+    /// `unwind: bbN`.
+    Block(usize),
+    /// An other action (`continue`, `unreachable`, `terminate`).
+    Other,
+}
+
+/// The unwind action of a terminator text, or `None` with no unwind action.
+fn unwind_of(text: &str) -> Option<Unwind> {
     let at = text.rfind("unwind")?;
     let rest = &text[at..];
     Some(
         rest.strip_prefix("unwind: bb")
-            .and_then(|rest| rest.chars().take_while(char::is_ascii_digit).collect::<String>().parse().ok()),
+            .and_then(|rest| rest.chars().take_while(char::is_ascii_digit).collect::<String>().parse().ok())
+            .map_or(Unwind::Other, Unwind::Block),
     )
 }
 
@@ -1847,27 +1868,27 @@ fn dependence(sides: &[Side; 2], locals: &Bijection, partner: &[Option<usize>], 
         return out;
     }
     // The changed locals of each side.
-    let typed = |side: usize, local: usize| sides[side].parsed.locals.get(&local).copied();
+    let local_type = |side: usize, local: usize| sides[side].parsed.locals.get(&local).copied();
     let changed: [BTreeSet<usize>; 2] = [
         sides[0]
             .parsed
             .locals
             .keys()
             .copied()
-            .filter(|x| locals.forward.get(x).is_none_or(|y| typed(0, *x) != typed(1, *y)))
+            .filter(|x| locals.forward.get(x).is_none_or(|y| local_type(0, *x) != local_type(1, *y)))
             .collect(),
         sides[1]
             .parsed
             .locals
             .keys()
             .copied()
-            .filter(|y| locals.back.get(y).is_none_or(|x| typed(0, *x) != typed(1, *y)))
+            .filter(|y| locals.back.get(y).is_none_or(|x| local_type(0, *x) != local_type(1, *y)))
             .collect(),
     ];
     let declarations = [sides[0].record.declarations(), sides[1].record.declarations()];
     let written: [Vec<Option<usize>>; 2] = [0, 1].map(|side| sides[side].parsed.elements.iter().map(|(text, _)| written(text)).collect());
     // The changed elements that write each changed local, and that read it (one pass).
-    let mut users: [BTreeMap<usize, (Vec<usize>, Vec<usize>)>; 2] = [BTreeMap::new(), BTreeMap::new()];
+    let mut users: [BTreeMap<usize, Users>; 2] = [BTreeMap::new(), BTreeMap::new()];
     for side in 0..2 {
         let data = &sides[side];
         for index in (0..data.keys.len()).filter(|index| !data.same[*index]) {
@@ -1923,9 +1944,9 @@ fn dependence(sides: &[Side; 2], locals: &Bijection, partner: &[Option<usize>], 
     let mut check = |a: usize, b: usize, old_numbers: &[Number], new_numbers: &[Number]| -> Option<Vec<Group>> {
         let (old_text, new_text) = (sides[0].parsed.elements[a].0, sides[1].parsed.elements[b].0);
         let (old_unwind, new_unwind) = (unwind_of(old_text), unwind_of(new_text));
-        let strip = |numbers: &[Number], unwind: Option<Option<usize>>| -> Vec<Number> {
+        let strip = |numbers: &[Number], unwind: Option<Unwind>| -> Vec<Number> {
             let mut list = numbers.to_vec();
-            if let Some(Some(_)) = unwind
+            if let Some(Unwind::Block(_)) = unwind
                 && let Some(at) = list.iter().rposition(|number| matches!(number, Number::Block(_)))
             {
                 list.remove(at);
@@ -1985,12 +2006,12 @@ fn dependence(sides: &[Side; 2], locals: &Bijection, partner: &[Option<usize>], 
             });
         }
         match (old_unwind, new_unwind) {
-            (Some(Some(x)), Some(Some(y))) => {
+            (Some(Unwind::Block(x)), Some(Unwind::Block(y))) => {
                 if !target_fits(x, y) {
                     return None;
                 }
             }
-            (Some(Some(x)), Some(None)) => {
+            (Some(Unwind::Block(x)), Some(Unwind::Other)) => {
                 let head = *sides[0].heads.get(&x)?;
                 if sides[0].same[head] {
                     return None;
@@ -2001,7 +2022,7 @@ fn dependence(sides: &[Side; 2], locals: &Bijection, partner: &[Option<usize>], 
                     sources: vec![sides[0].element(0, head)],
                 });
             }
-            (Some(None), Some(Some(y))) => {
+            (Some(Unwind::Other), Some(Unwind::Block(y))) => {
                 let head = *sides[1].heads.get(&y)?;
                 if sides[1].same[head] {
                     return None;
@@ -2040,7 +2061,7 @@ fn dependence(sides: &[Side; 2], locals: &Bijection, partner: &[Option<usize>], 
                 let types: Vec<&str> = data
                     .locals(index)
                     .filter(|local| changed[side].contains(local))
-                    .filter_map(|local| typed(side, local))
+                    .filter_map(|local| local_type(side, local))
                     .collect();
                 let text = data.parsed.elements[index].0;
                 let key = if types.is_empty() {
@@ -2079,9 +2100,9 @@ fn dependence(sides: &[Side; 2], locals: &Bijection, partner: &[Option<usize>], 
     // has none. The numbers come from the text with no fold of a copy. The type of the field
     // that a projection reads counts as a type of its local: the bare local of the other side
     // has this type.
-    let stripped = |side: usize| -> Vec<(usize, String, Vec<Number>, Vec<Option<String>>)> {
+    let stripped = |side: usize| -> Vec<Stripped> {
         let data = &sides[side];
-        let mut list: Vec<(usize, String, Vec<Number>, Vec<Option<String>>)> = (0..data.keys.len())
+        let mut list: Vec<Stripped> = (0..data.keys.len())
             .filter(|index| !data.same[*index] && !done[side][*index])
             .map(|index| {
                 let (text, removed) = unprojected(data.parsed.elements[index].0, &changed[side]);
@@ -2102,7 +2123,7 @@ fn dependence(sides: &[Side; 2], locals: &Bijection, partner: &[Option<usize>], 
                     };
                     let tag = places.get_mut(local).and_then(std::collections::VecDeque::pop_front).flatten();
                     if changed[side].contains(local) {
-                        types.extend(typed(side, *local));
+                        types.extend(local_type(side, *local));
                     }
                     tags.push(tag.map(|(tag, field)| {
                         fields.push(field);
@@ -2197,7 +2218,12 @@ mod tests {
         RecordElements {
             n,
             f: vec!["src/lib.rs".into()],
-            r: (0..n).map(|i| vec![i as i64, 1, 0, i as i64 * 10, i as i64 * 10 + 5]).collect(),
+            r: (0..n)
+                .map(|i| {
+                    let i = crate::num::count_i64(i);
+                    vec![i, 1, 0, i * 10, i * 10 + 5]
+                })
+                .collect(),
             ..Default::default()
         }
     }
@@ -2207,10 +2233,10 @@ mod tests {
         let mut out = "fn _(_1: u32) -> u32 {\n    let _0: u32;\n    let _2: u32;\n    let _3: u32;\n    bb0: {\n".to_string();
         let mut block = 0;
         for (index, element) in elements.iter().enumerate() {
-            out.push_str(&format!("        {element};\n"));
+            let _ = writeln!(out, "        {element};");
             if (*element == "return" || element.starts_with("switchInt")) && index + 1 < elements.len() {
                 block += 1;
-                out.push_str(&format!("    }}\n    bb{block}: {{\n"));
+                let _ = write!(out, "    }}\n    bb{block}: {{\n");
             }
         }
         out.push_str("    }\n}\n");
@@ -2345,7 +2371,15 @@ mod tests {
             r: starts
                 .iter()
                 .enumerate()
-                .map(|(i, start)| vec![i as i64, 1, 0, *start as i64, *start as i64 + 5])
+                .map(|(i, start)| {
+                    vec![
+                        crate::num::count_i64(i),
+                        1,
+                        0,
+                        crate::num::count_i64(*start),
+                        crate::num::count_i64(*start) + 5,
+                    ]
+                })
                 .collect(),
             ..Default::default()
         }
@@ -2355,9 +2389,9 @@ mod tests {
     fn blocks(blocks: &[&[&str]]) -> String {
         let mut out = "fn _(_1: u32) -> u32 {\n    let _0: u32;\n    let _2: u32;\n    let _3: u32;\n".to_string();
         for (index, block) in blocks.iter().enumerate() {
-            out.push_str(&format!("    bb{index}: {{\n"));
+            let _ = writeln!(out, "    bb{index}: {{");
             for element in *block {
-                out.push_str(&format!("        {element};\n"));
+                let _ = writeln!(out, "        {element};");
             }
             out.push_str("    }\n");
         }
@@ -2711,12 +2745,12 @@ mod tests {
     fn typed_body(signature: &str, locals: &[(usize, &str)], blocks: &[&[&str]]) -> String {
         let mut out = format!("{signature} {{\n");
         for (local, ty) in locals {
-            out.push_str(&format!("    let _{local}: {ty};\n"));
+            let _ = writeln!(out, "    let _{local}: {ty};");
         }
         for (index, block) in blocks.iter().enumerate() {
-            out.push_str(&format!("    bb{index}: {{\n"));
+            let _ = writeln!(out, "    bb{index}: {{");
             for element in *block {
-                out.push_str(&format!("        {element};\n"));
+                let _ = writeln!(out, "        {element};");
             }
             out.push_str("    }\n");
         }

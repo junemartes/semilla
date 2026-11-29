@@ -18,6 +18,7 @@
 //!    and names the inputs that Semilla did not see.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use semilla_core::report::{Fact, Position};
 use semilla_syntax::{Item, Workspace};
@@ -227,7 +228,7 @@ pub fn no_owner_cause(not_seen: &[String], negative: &str) -> String {
     let limit = semilla_core::report::REACH_FOLD_NAMES;
     let mut list = not_seen.iter().take(limit).cloned().collect::<Vec<_>>().join("; ");
     if not_seen.len() > limit {
-        list.push_str(&format!("; and {} more", not_seen.len() - limit));
+        let _ = write!(list, "; and {} more", not_seen.len() - limit);
     }
     format!("{NOT_KNOWN}: Semilla does not see {list}")
 }

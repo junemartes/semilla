@@ -81,15 +81,20 @@ impl Stored for String {
     }
 }
 
+/// The stored form of an optional value: a 0 byte, or a 1 byte and the value.
+fn put_option<T: Stored>(value: Option<&T>, out: &mut Vec<u8>) {
+    match value {
+        None => out.push(0),
+        Some(value) => {
+            out.push(1);
+            value.put(out);
+        }
+    }
+}
+
 impl<T: Stored> Stored for Option<T> {
     fn put(&self, out: &mut Vec<u8>) {
-        match self {
-            None => out.push(0),
-            Some(value) => {
-                out.push(1);
-                value.put(out);
-            }
-        }
+        put_option(self.as_ref(), out);
     }
     fn take(reader: &mut Reader<'_>) -> Option<Option<T>> {
         match reader.bytes(1)?[0] {
@@ -467,9 +472,9 @@ pub(crate) fn encode_file(load: &FileLoad) -> Vec<u8> {
 
 /// [R91.2-1] The bytes of the part of one file that the loader recorded: the items of an
 /// event are a range of `items`. The bytes are those of [`encode_file`] for the same part.
-pub(crate) fn encode_recorded(inner: &Option<(Vec<String>, Vec<String>)>, events: &[Recorded], items: &[Item], probes: &[(String, bool)]) -> Vec<u8> {
+pub(crate) fn encode_recorded(inner: Option<&(Vec<String>, Vec<String>)>, events: &[Recorded], items: &[Item], probes: &[(String, bool)]) -> Vec<u8> {
     let mut out = vec![1];
-    inner.put(&mut out);
+    put_option(inner, &mut out);
     events.len().put(&mut out);
     for event in events {
         match event {

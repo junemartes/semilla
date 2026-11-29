@@ -222,12 +222,12 @@ impl Graph {
         graph
     }
 
-    fn add(&mut self, callee: String, caller: String) {
-        if callee == caller {
+    fn add(&mut self, callee: String, calling: String) {
+        if callee == calling {
             return;
         }
-        self.callees.entry(caller.clone()).or_default().insert(callee.clone());
-        self.callers.entry(callee).or_default().insert(caller);
+        self.callees.entry(calling.clone()).or_default().insert(callee.clone());
+        self.callers.entry(callee).or_default().insert(calling);
     }
 
     /// The direct callers of a body: the callers of its name, and for an impl method the
@@ -402,20 +402,26 @@ pub(super) fn closure_config(old: &EquivSide, new: &EquivSide, renames: &[(Strin
     }
 }
 
+/// The limits of the walks of a step: the time that the walks used, the time limit, and the
+/// safety time limit.
+pub(super) struct ReachLimits<'a> {
+    pub spent: &'a mut u64,
+    pub limit: u64,
+    pub safety: std::time::Instant,
+}
+
 impl NormalOracle {
     /// The walk of one configuration (design 61.10, part A). The nodes of the walk are the
     /// source bodies (R61.16-1): a name with records in two files is a node for each file, so a
     /// change of one of them reaches only the callers of that one.
     pub(super) fn reach_config(
-        &self,
         solver: &semilla_smt::Solver,
         old: &EquivSide,
         new: &EquivSide,
         renames: &[(String, String)],
-        spent: &mut u64,
-        limit: u64,
-        safety: std::time::Instant,
+        limits: ReachLimits<'_>,
     ) -> ConfigReach {
+        let ReachLimits { spent, limit, safety } = limits;
         let rename = |text: &str| {
             if renames.is_empty() {
                 text.to_string()
@@ -529,7 +535,7 @@ impl NormalOracle {
                 checked += 1;
                 jobs.push((name.clone(), through));
             }
-            let results = self.reach_checks(
+            let results = Self::reach_checks(
                 solver,
                 old,
                 new,
@@ -610,7 +616,6 @@ impl NormalOracle {
     /// `must` inlined, and no proof by an equal MIR text.
     #[allow(clippy::too_many_arguments)]
     fn reach_checks(
-        &self,
         solver: &semilla_smt::Solver,
         old: &EquivSide,
         new: &EquivSide,
@@ -633,7 +638,7 @@ impl NormalOracle {
                         let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let Some((name, _)) = jobs.get(at) else { break };
                         let before = semilla_smt::budget::used();
-                        let verdict = self.reach_one(solver, old, new, renames, must, name, sources, budget);
+                        let verdict = Self::reach_one(solver, old, new, renames, must, name, sources, budget);
                         let cost = semilla_smt::budget::used() - before;
                         results
                             .lock()
@@ -653,7 +658,6 @@ impl NormalOracle {
     /// equivalent only if each one is, and a difference of one is the result.
     #[allow(clippy::too_many_arguments)]
     fn reach_one(
-        &self,
         solver: &semilla_smt::Solver,
         old: &EquivSide,
         new: &EquivSide,
@@ -677,10 +681,7 @@ impl NormalOracle {
         for b in bodies {
             let verdict = match old.find(&rename_back(name, renames), &b.target, &b.unit) {
                 None => Verdict::NotDecided("the old tree has no record of the body".into()),
-                Some(a) => match self.check_pair(solver, a, b, old, new, renames, true, must, false, Some(budget)) {
-                    Some(answer) => answer.verdict,
-                    None => Verdict::NotDecided("no check".into()),
-                },
+                Some(a) => Self::check_pair(solver, a, b, old, new, renames, true, must, false, Some(budget)).verdict,
             };
             let rank = |verdict: &Verdict| match verdict {
                 Verdict::Different { .. } => 2,

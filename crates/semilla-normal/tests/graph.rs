@@ -3,6 +3,7 @@
 //! One crate has a function for each kind of construct. The test reads the graph of each body
 //! and compares its text: each point with its kind, its text, its mark, and its out arrows.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -35,13 +36,13 @@ fn graph_text(graph: &semilla_normal::graph::RecordGraph) -> String {
     for (index, point) in graph.p.iter().enumerate() {
         let mut label = point.k.clone();
         if !point.t.is_empty() {
-            label.push_str(&format!(" `{}`", point.t));
+            let _ = write!(label, " `{}`", point.t);
         }
         if let Some(mark) = &point.m {
-            label.push_str(&format!(" [{mark}]"));
+            let _ = write!(label, " [{mark}]");
         }
         if !point.x.is_empty() {
-            label.push_str(&format!(" {{{}}}", point.x.join(", ")));
+            let _ = write!(label, " {{{}}}", point.x.join(", "));
         }
         let arrows: Vec<String> = graph
             .a

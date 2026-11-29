@@ -97,7 +97,7 @@ pub fn parse_files(files: &[IntentFile]) -> Result<Vec<semilla_intent::File>, Ve
                     let place = match item {
                         semilla_intent::Item::Claim(claim) => &mut claim.place,
                         semilla_intent::Item::Intent(_, place) => place,
-                        _ => continue,
+                        semilla_intent::Item::Relation(_) => continue,
                     };
                     if let Some(call) = semilla_intent::methods::call_at(&lowered.calls, place.line).filter(|_| place.line > lowered.user_lines) {
                         place.line = call.line;
@@ -1088,10 +1088,10 @@ fn body_template(
     };
     let old_names = names[0].as_ref().and_then(|found| found.as_ref().ok());
     let new_names = names[1].as_ref().and_then(|found| found.as_ref().ok());
-    let mut note = |forms: Vec<String>, expect: Vec<String>| pending.note(forms, expect);
-    let difference = |note: &mut dyn FnMut(Vec<String>, Vec<String>) -> String, change: Vec<String>| Group {
+    let mut add_note = |forms: Vec<String>, expect: Vec<String>| pending.note(forms, expect);
+    let difference = |add_note: &mut dyn FnMut(Vec<String>, Vec<String>) -> String, change: Vec<String>| Group {
         label: "a difference".into(),
-        templates: vec![note(change, both.clone()), note(vec![different.clone()], both.clone())],
+        templates: vec![add_note(change, both.clone()), add_note(vec![different.clone()], both.clone())],
         note: String::new(),
     };
     let mut offer = Offer {
@@ -1138,16 +1138,16 @@ fn body_template(
                 .unwrap_or_else(|_| vec![plain_change.clone()]);
                 offer.groups.push(Group {
                     label: "the full compare".into(),
-                    templates: vec![note(vec![full.clone()], both.clone())],
+                    templates: vec![add_note(vec![full.clone()], both.clone())],
                     note: String::new(),
                 });
-                offer.groups.push(difference(&mut note, change));
+                offer.groups.push(difference(&mut add_note, change));
             } else {
                 // An empty claim cannot compare two signatures: the property form of 13a.
                 match forms(&property) {
                     Ok(list) => offer.groups.push(Group {
                         label: String::new(),
-                        templates: vec![note(list, both.clone())],
+                        templates: vec![add_note(list, both.clone())],
                         note: String::new(),
                     }),
                     Err(cause) => offer.groups.push(Group {
@@ -1156,7 +1156,7 @@ fn body_template(
                         note: format!("no property template ({cause})"),
                     }),
                 }
-                offer.groups.push(difference(&mut note, vec![plain_change.clone()]));
+                offer.groups.push(difference(&mut add_note, vec![plain_change.clone()]));
             }
         }
         (None, Some(b)) if is_fn(Some(b)) => {
@@ -1177,7 +1177,7 @@ fn body_template(
             let _ = signature(b);
             offer.groups.push(Group {
                 label: String::new(),
-                templates: vec![note(list, expect(&[1]))],
+                templates: vec![add_note(list, expect(&[1]))],
                 note: String::new(),
             });
         }
@@ -1200,17 +1200,17 @@ fn body_template(
             let _ = signature(a);
             offer.groups.push(Group {
                 label: String::new(),
-                templates: vec![note(list, expect(&[0]))],
+                templates: vec![add_note(list, expect(&[0]))],
                 note: String::new(),
             });
         }
         _ => {
             offer.groups.push(Group {
                 label: "the full compare".into(),
-                templates: vec![note(vec![full.clone()], both.clone())],
+                templates: vec![add_note(vec![full.clone()], both.clone())],
                 note: String::new(),
             });
-            offer.groups.push(difference(&mut note, vec![plain_change.clone()]));
+            offer.groups.push(difference(&mut add_note, vec![plain_change.clone()]));
         }
     }
     offer
@@ -1391,8 +1391,7 @@ fn cover_lines(step: &semilla_core::StepReport, limit: Option<usize>, indent: &s
     let rank = |state: CoverState| match state {
         CoverState::Disagree => 0,
         CoverState::NotExplained => 1,
-        CoverState::NoClaim => 2,
-        CoverState::Later => 2,
+        CoverState::NoClaim | CoverState::Later => 2,
         CoverState::Claim => 3,
         CoverState::Equivalent => 4,
     };

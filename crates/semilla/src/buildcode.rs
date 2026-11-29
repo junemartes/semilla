@@ -13,6 +13,7 @@
 //! tree is clean only if each changed path is on the list of [`changed_build_code`].
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -95,7 +96,7 @@ pub(crate) fn labels(parts: &[Part]) -> String {
     let more = labels.len().saturating_sub(4);
     let mut text = labels.into_iter().take(4).collect::<Vec<_>>().join(", ");
     if more > 0 {
-        text.push_str(&format!(", and {more} more"));
+        let _ = write!(text, ", and {more} more");
     }
     text
 }
@@ -478,8 +479,8 @@ pub(crate) fn changed_build_code(base: &Side, tree: &Side, full: &mut dyn FnMut(
             let new = tree.ws.files.contains_key(*path).then(|| read(tree, path));
             match semilla_verify::files::key_changes(path, old.as_deref(), new.as_deref()) {
                 None => parts.push(Part::other(path, "Semilla cannot decide: the manifest does not parse")),
-                Some(changes) => {
-                    for change in changes.iter().filter(|change| !is_plain_manifest_key(&change.key)) {
+                Some(found_parts) => {
+                    for change in found_parts.iter().filter(|change| !is_plain_manifest_key(&change.key)) {
                         parts.push(Part::other(
                             path,
                             format!("the manifest key `{}` is not on the list of keys that name no program", change.key),
@@ -543,7 +544,7 @@ pub(crate) fn changed_build_code(base: &Side, tree: &Side, full: &mut dyn FnMut(
                 .keys()
                 .chain(tree.ws.files.keys())
                 .filter(inside)
-                .filter(|path| path.ends_with(".rs") || path.ends_with("Cargo.toml"))
+                .filter(|path| path.as_bytes().ends_with(b".rs") || path.ends_with("Cargo.toml"))
                 .cloned(),
         );
     }
@@ -600,13 +601,13 @@ pub(crate) fn state_digest(side: &Side, host: &HostInfo) -> String {
     let mut text = String::from("build code state 1\n");
     for (path, entry) in &side.ws.files {
         let plain = entry.mode == "100644" || entry.mode == "100755";
-        let owned = path.ends_with(".rs") && (side.ws.parsed_files.contains(path) || side.ws.code_files.contains_key(path));
+        let owned = path.as_bytes().ends_with(b".rs") && (side.ws.parsed_files.contains(path) || side.ws.code_files.contains_key(path));
         let script = side.ws.code_files.get(path).is_some_and(semilla_syntax::CodeFile::is_build_script);
         let of_host = host.package_of(path).is_some_and(|(_, is_host)| is_host) || host_files.contains(path);
         if plain && owned && !script && !of_host {
             continue;
         }
-        text.push_str(&format!("{path}\0{}\0{}\n", entry.mode, entry.hash));
+        let _ = writeln!(text, "{path}\0{}\0{}", entry.mode, entry.hash);
     }
     semilla_normal::hash::sha(&text)[..32].to_string()
 }
@@ -635,10 +636,10 @@ pub(crate) fn marked_key(
     };
     let mut text = format!("changed build code 1\n{base}\n");
     for part in parts {
-        text.push_str(&format!("{}\0{}\0{}\n", part.path, part.why, entry(&part.path)));
+        let _ = writeln!(text, "{}\0{}\0{}", part.path, part.why, entry(&part.path));
     }
     for path in files.keys().filter(|path| is_manifest_or_lock(path)) {
-        text.push_str(&format!("{path}\0{}\n", entry(path)));
+        let _ = writeln!(text, "{path}\0{}", entry(path));
     }
     semilla_normal::hash::sha(&text)[..32].to_string()
 }
@@ -710,7 +711,7 @@ pub(crate) fn base_code_line(commits: &[(String, Vec<String>)], stopped: bool) -
         let more = items.len().saturating_sub(3);
         let mut text = items.into_iter().take(3).collect::<Vec<_>>().join(sep);
         if more > 0 {
-            text.push_str(&format!("{sep}and {more} more"));
+            let _ = write!(text, "{sep}and {more} more");
         }
         text
     };

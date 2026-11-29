@@ -268,7 +268,7 @@ fn entities(ctx: &Ctx) -> BTreeMap<String, Entity> {
             .and_then(|value| value.as_str().map(str::to_string))
             .unwrap_or_default();
         let entity = add(&mut out, &node.id, &node.label, &kind, Some(node.status));
-        entity.badges = node.badges.clone();
+        entity.badges.clone_from(&node.badges);
     }
     let mut stack = vec![&ctx.data.tree];
     while let Some(node) = stack.pop() {
@@ -305,6 +305,9 @@ fn entities(ctx: &Ctx) -> BTreeMap<String, Entity> {
 }
 
 /// The fuzzy score of a symbol name: exact, suffix, prefix, substring, then subsequence.
+///
+/// # Panics
+/// Does not panic: each matched character is a character of the name, so the share is at most 20.
 #[must_use]
 pub fn fuzzy_score(query: &str, id: &str) -> u32 {
     let query = query.to_lowercase();
@@ -338,7 +341,8 @@ pub fn fuzzy_score(query: &str, id: &str) -> u32 {
             return 0;
         }
     }
-    10 + (matched * 20 / full.chars().count().max(1)) as u32
+    // Each matched character is a character of `full`, so the share is at most 20.
+    10 + u32::try_from(matched * 20 / full.chars().count().max(1)).expect("the share is at most 20")
 }
 
 /// The source text for the `kind:` checks: the after version, else the before version.

@@ -704,8 +704,8 @@ fn flow(body: &Body) -> (Vec<bool>, Vec<Vec<usize>>) {
         match ty.kind() {
             TyKind::RigidTy(RigidTy::Bool | RigidTy::Uint(_) | RigidTy::Char) => Some(a.cmp(&b)),
             TyKind::RigidTy(RigidTy::Int(int)) => {
-                let shift = 128 - 8 * int.num_bytes() as u32;
-                Some((((a << shift) as i128) >> shift).cmp(&(((b << shift) as i128) >> shift)))
+                let shift = 128 - crate::cast::bits(int.num_bytes());
+                Some(((a << shift).cast_signed() >> shift).cmp(&((b << shift).cast_signed() >> shift)))
             }
             _ => None,
         }
@@ -803,6 +803,12 @@ fn flow(body: &Body) -> (Vec<bool>, Vec<Vec<usize>>) {
     (live, next)
 }
 
+/// The sure callees of a body, and the entries that can run before each one.
+type SureCallees = (Vec<String>, std::collections::BTreeMap<String, Vec<String>>);
+
+/// An open call of the walk: its name, the state of each point, and its closures.
+type OpenCall = (String, Vec<bool>, Vec<DefId>);
+
 /// The functions that a body calls on each path from its start to a normal return (batch 5w,
 /// part C): the names, as [`live_callees`] gives them. A path that ends with a panic does not
 /// count. If no path gets to a return, each path to an end of the body counts (a diverging
@@ -827,7 +833,7 @@ pub(crate) fn sure_callees(
     owner: rustc_public::DefId,
     body: &Body,
     bodies: &std::collections::HashMap<rustc_public::DefId, &Body>,
-) -> Option<(Vec<String>, std::collections::BTreeMap<String, Vec<String>>)> {
+) -> Option<SureCallees> {
     ty::tls::with(|tcx| {
         let owner = rustc_internal::internal(tcx, owner);
         // Only a function has the fact. The descriptor constant of a test has the name of the
@@ -982,12 +988,12 @@ fn enders(tcx: TyCtxt<'_>, owner: DefId, body: &Body) -> Vec<(usize, Ender)> {
     use rustc_public::CrateDef;
     use rustc_public::mir::AggregateKind;
 
-    struct Types<'tcx> {
+    struct TypeWalk<'tcx> {
         tcx: TyCtxt<'tcx>,
         types: Vec<Ty<'tcx>>,
         made: Vec<DefId>,
     }
-    impl MirVisitor for Types<'_> {
+    impl MirVisitor for TypeWalk<'_> {
         fn visit_mir_const(&mut self, constant: &MirConst, _location: Location) {
             self.types.push(rustc_internal::internal(self.tcx, constant.ty()));
         }
@@ -1007,7 +1013,7 @@ fn enders(tcx: TyCtxt<'_>, owner: DefId, body: &Body) -> Vec<(usize, Ender)> {
         if !live[index] {
             continue;
         }
-        let mut types = Types {
+        let mut types = TypeWalk {
             tcx,
             types: Vec::new(),
             made: Vec::new(),
@@ -1084,7 +1090,7 @@ fn sure_walk(
     body: &Body,
     bodies: &std::collections::HashMap<rustc_public::DefId, &Body>,
     open: &mut HashSet<DefId>,
-    mut opens: Option<&mut Vec<(String, Vec<bool>, Vec<DefId>)>>,
+    mut opens: Option<&mut Vec<OpenCall>>,
 ) -> BTreeSet<String> {
     use rustc_public::mir::Operand;
     // The closures that give a callee name through a direct call.
@@ -1225,12 +1231,12 @@ fn live_walk(
     use rustc_public::CrateDef;
     use rustc_public::mir::AggregateKind;
 
-    struct Types<'tcx> {
+    struct TypeWalk<'tcx> {
         tcx: TyCtxt<'tcx>,
         types: Vec<Ty<'tcx>>,
         made: Vec<DefId>,
     }
-    impl MirVisitor for Types<'_> {
+    impl MirVisitor for TypeWalk<'_> {
         fn visit_mir_const(&mut self, constant: &MirConst, _location: Location) {
             self.types.push(rustc_internal::internal(self.tcx, constant.ty()));
         }
@@ -1252,7 +1258,7 @@ fn live_walk(
     }
     let typing = ty::TypingEnv::post_analysis(tcx, owner);
     let live = live_blocks(body);
-    let mut types = Types {
+    let mut types = TypeWalk {
         tcx,
         types: Vec::new(),
         made: Vec::new(),

@@ -13,6 +13,7 @@
 //! cases whose name `GROUP/NAME` has the text.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
@@ -115,7 +116,7 @@ fn base64(text: &str) -> Result<Vec<u8>, String> {
         count += 6;
         if count >= 8 {
             count -= 8;
-            out.push((bits >> count) as u8);
+            out.push(u8::try_from(bits >> count).expect("fewer than 8 bits are above `count`"));
             bits &= (1 << count) - 1;
         }
     }
@@ -201,11 +202,11 @@ impl Case {
                     "same_facts_as_no_option" if value == "yes" => case.same_facts = true,
                     "refactor" if value == "yes" => case.refactor = true,
                     "known_failure" => {
-                        let (check, cause) = value.split_once(": ").ok_or(format!("the known failure `{value}` has no cause"))?;
-                        if !CHECKS.contains(&check) || cause.trim().is_empty() {
+                        let (check_name, reason) = value.split_once(": ").ok_or(format!("the known failure `{value}` has no cause"))?;
+                        if !CHECKS.contains(&check_name) || reason.trim().is_empty() {
                             return Err(format!("the known failure `{value}` names no check of {CHECKS:?}, or it has no cause"));
                         }
-                        case.known.push((check.to_string(), cause.to_string()));
+                        case.known.push((check_name.to_string(), reason.to_string()));
                     }
                     _ => return Err(format!("the line `{line}` has a key that the runner does not know")),
                 }
@@ -434,7 +435,7 @@ mod pattern {
         fn sequence(&self, nodes: &[Node], text: &[char], at: usize, then: &mut dyn FnMut(usize) -> bool) -> bool {
             let Some((first, rest)) = nodes.split_first() else { return then(at) };
             match first {
-                Node::Repeat(inner, min, max) => self.repeat(inner, *min, *max, 0, text, at, &mut |next| self.sequence(rest, text, next, then)),
+                Node::Repeat(inner, min, max) => self.repeat(inner, (*min, *max), 0, text, at, &mut |next| self.sequence(rest, text, next, then)),
                 Node::Group(all) => self.alternatives(all, text, at, &mut |next| self.sequence(rest, text, next, then)),
                 single => self.one(single, text, at).is_some_and(|next| self.sequence(rest, text, next, then)),
             }
@@ -443,8 +444,7 @@ mod pattern {
         fn repeat(
             &self,
             inner: &Node,
-            min: usize,
-            max: Option<usize>,
+            (min, max): (usize, Option<usize>),
             count: usize,
             text: &[char],
             at: usize,
@@ -453,7 +453,7 @@ mod pattern {
             // The longest match first, as in the usual engines.
             if max.is_none_or(|max| count < max)
                 && self.sequence(std::slice::from_ref(inner), text, at, &mut |next| {
-                    next > at && self.repeat(inner, min, max, count + 1, text, next, then)
+                    next > at && self.repeat(inner, (min, max), count + 1, text, next, then)
                 })
             {
                 return true;
@@ -993,7 +993,7 @@ fn comment_problems(output: &str, old: &BTreeMap<String, Vec<u8>>, new: &BTreeMa
                 problems.push(format!("the comment tokens of the new tree at the position do not give the text of a comment with no edit: {}\n      the tree: {in_tree:?}\n      the output: {in_output:?}", comment.head));
                 continue;
             }
-            let in_old = old.iter().filter(|(path, _)| path.ends_with(".rs")).any(|(_, bytes)| {
+            let in_old = old.iter().filter(|(path, _)| path.as_bytes().ends_with(b".rs")).any(|(_, bytes)| {
                 let mut next = 0;
                 for (_, _, part) in tree_comments(&String::from_utf8_lossy(bytes)) {
                     if parts.get(next).is_some_and(|(_, _, wanted)| *wanted == part) {
@@ -1251,7 +1251,7 @@ fn line_counts(line: &str) -> Option<[usize; 6]> {
     let (_, rest) = rest.split_once("); remaining: ")?;
     let (remaining, rest) = rest.split_once(" (")?;
     let hunks = rest.split(' ').next()?;
-    Some([
+    number(hunks).is_some().then_some([
         number(total)?,
         number(derived)?,
         number(stated)?,
@@ -1259,7 +1259,6 @@ fn line_counts(line: &str) -> Option<[usize; 6]> {
         number(sentence)?,
         number(remaining)?,
     ])
-    .filter(|_| number(hunks).is_some())
 }
 
 /// Property 19 (R102.8-1, R102.7-1, design 102): each changed line is in exactly one group, and
@@ -1943,10 +1942,10 @@ fn difference(old: &str, new: &str) -> String {
             i += 1;
             j += 1;
         } else if j < b.len() && (i == a.len() || table[i][j + 1] >= table[i + 1][j]) {
-            out.push_str(&format!("    + {}\n", b[j]));
+            let _ = writeln!(out, "    + {}", b[j]);
             j += 1;
         } else {
-            out.push_str(&format!("    - {}\n", a[i]));
+            let _ = writeln!(out, "    - {}", a[i]);
             i += 1;
         }
     }
@@ -1996,7 +1995,7 @@ fn index_records(folder: &Path) -> Result<Vec<semilla_normal::BodyRecord>, Strin
         let bytes = std::fs::read(&file).map_err(|error| error.to_string())?;
         let handle = std::sync::Arc::new(std::fs::File::open(&file).map_err(|error| error.to_string())?);
         if let Some((index, _)) = semilla_normal::index::build(&bytes, Some(&handle)) {
-            out.extend(semilla_normal::index::records(&index, Some(&handle)).ok_or("an index does not decode")?)
+            out.extend(semilla_normal::index::records(&index, Some(&handle)).ok_or("an index does not decode")?);
         } else {
             let text = String::from_utf8_lossy(&bytes);
             let unit = semilla_normal::unit_settings(&text);
@@ -2659,7 +2658,10 @@ fn check(case: &Case) -> Result<Outcome, String> {
             }
         } else if with != without {
             let only = |a: &BTreeSet<(String, Vec<String>)>, b: &BTreeSet<(String, Vec<String>)>| {
-                a.difference(b).map(|(text, subs)| format!("\n      {text} {subs:?}")).collect::<String>()
+                a.difference(b).fold(String::new(), |mut out, (text, subs)| {
+                    let _ = write!(out, "\n      {text} {subs:?}");
+                    out
+                })
             };
             work.fail(
                 "same_facts",
@@ -2722,7 +2724,10 @@ fn check(case: &Case) -> Result<Outcome, String> {
         } else if base.code != 2 && open_set(&tagged) != open_set(base) {
             let (with, without) = (open_set(&tagged), open_set(base));
             let only = |a: &BTreeSet<(String, Vec<String>)>, b: &BTreeSet<(String, Vec<String>)>| {
-                a.difference(b).map(|(text, subs)| format!("\n      {text} {subs:?}")).collect::<String>()
+                a.difference(b).fold(String::new(), |mut out, (text, subs)| {
+                    let _ = write!(out, "\n      {text} {subs:?}");
+                    out
+                })
             };
             work.fail(
                 "after_commit",
@@ -2819,15 +2824,13 @@ fn check(case: &Case) -> Result<Outcome, String> {
         ] {
             if with != without {
                 let show = |list: &[Block]| {
-                    list.iter()
-                        .map(|block| {
-                            format!(
-                                "{}\n{}",
-                                block.head,
-                                block.subs.iter().map(|sub| format!("    {sub}\n")).collect::<String>()
-                            )
-                        })
-                        .collect::<String>()
+                    list.iter().fold(String::new(), |mut out, block| {
+                        let _ = writeln!(out, "{}", block.head);
+                        for sub in &block.subs {
+                            let _ = writeln!(out, "    {sub}");
+                        }
+                        out
+                    })
                 };
                 work.fail(
                     "tags",
@@ -2875,7 +2878,7 @@ fn check(case: &Case) -> Result<Outcome, String> {
     // An accepted step for the reader and for the positions: the step of the case, or the
     // step with the reasons that the output asks for.
     let mut accepted = (step.code == 0).then(|| (first.clone(), step.clone()));
-    let (mut last, mut args) = (output.clone(), {
+    let (mut last_output, mut args) = (output.clone(), {
         let mut args = vec!["step".to_string(), "the change".to_string()];
         args.extend(case.options.iter().cloned());
         args
@@ -2886,14 +2889,14 @@ fn check(case: &Case) -> Result<Outcome, String> {
         }
         // The command that the output gives (with each reason), or the last command. Then the
         // options that the gap list asks for.
-        let again = last
+        let again = last_output
             .lines()
             .rev()
             .find(|line| line.starts_with("run again") && line.contains(": semilla step "))
             .and_then(|line| line.split_once(": semilla "))
             .map(|(_, command)| shell_words(&command.replace("<why>", "the reason of the test")));
         let mut next = again.unwrap_or_else(|| args.clone());
-        if let Some(more) = last
+        if let Some(more) = last_output
             .lines()
             .find_map(|line| line.trim().strip_prefix("to state them, add these options to the command of the step: "))
         {
@@ -2904,7 +2907,7 @@ fn check(case: &Case) -> Result<Outcome, String> {
         }
         let folder = work.copy(&format!("e{round}"))?;
         let run = work.semilla(&folder, &next)?;
-        (last, args) = (run.all(), next);
+        (last_output, args) = (run.all(), next);
         if run.code == 0 {
             accepted = Some((folder, run));
         }
@@ -2988,10 +2991,7 @@ fn check(case: &Case) -> Result<Outcome, String> {
                     }
                 })
                 .collect();
-            text.push_str(&format!(
-                "the step is not accepted; the positions are from: semilla {}\n",
-                words.join(" ")
-            ));
+            let _ = writeln!(text, "the step is not accepted; the positions are from: semilla {}", words.join(" "));
         }
         for fact in facts(&status.stdout) {
             let lines = fact
@@ -2999,7 +2999,7 @@ fn check(case: &Case) -> Result<Outcome, String> {
                 .iter()
                 .find(|sub| sub.starts_with("lines: "))
                 .map_or("no position", String::as_str);
-            text.push_str(&format!("{}\n    {lines}\n", fact.head));
+            let _ = write!(text, "{}\n    {lines}\n", fact.head);
         }
         let flagged = flagged_of(&run.all())?;
         let mut in_fact: BTreeSet<Line> = BTreeSet::new();

@@ -103,12 +103,12 @@ fn record_of(ws: &Workspace) -> semilla_core::namerec::NameIndex {
             if use_ranges.iter().any(|(s, e)| s <= start && start < e)
                 && let Some(def) = by_name.get(word)
             {
-                paths.push([0, *start as i64, *end as i64, *def as i64]);
+                paths.push([0, crate::num::count_i64(*start), crate::num::count_i64(*end), crate::num::count_i64(*def)]);
             }
             continue;
         }
         if let Some(def) = by_name.get(word) {
-            paths.push([0, *start as i64, *end as i64, *def as i64]);
+            paths.push([0, crate::num::count_i64(*start), crate::num::count_i64(*end), crate::num::count_i64(*def)]);
         }
     }
     let record: semilla_core::namerec::Record = serde_json::from_value(serde_json::json!({"f": ["src/lib.rs"], "d": defs, "p": paths})).unwrap();
@@ -192,10 +192,10 @@ fn run79(before: &[(&str, &str)], after: &[(&str, &str)], intent: Option<&str>, 
         claims: Vec::new(),
         tree_before: "a".into(),
         tree_after: "b".into(),
-        reasons: Default::default(),
+        reasons: BTreeMap::default(),
         syntax_only: true,
         build_check: None,
-        agent: Default::default(),
+        agent: semilla_core::AgentFacts::default(),
         tags: Vec::new(),
         configurations: None,
     };
@@ -731,10 +731,11 @@ fn the_pass_is_polynomial_on_a_large_step() {
     let mut old = String::new();
     let mut new = String::new();
     for index in 0..300 {
-        old.push_str(&format!("pub fn old_{index}(x: u32) -> u32 {{\n    let a = x + {index};\n    a\n}}\n"));
-        new.push_str(&format!(
+        let _ = write!(old, "pub fn old_{index}(x: u32) -> u32 {{\n    let a = x + {index};\n    a\n}}\n");
+        let _ = write!(
+            new,
             "pub fn new_{index}(x: u32) -> u32 {{\n    let a = x * {index};\n    let b = a + 1;\n    b\n}}\n"
-        ));
+        );
     }
     let started = std::time::Instant::now();
     let run = run79(&[("src/lib.rs", &old)], &[("src/lib.rs", &new)], None, None, true);

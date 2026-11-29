@@ -1,6 +1,7 @@
 //! The check of the intent files with the oracle (design 78, part C): the builds of the two
 //! trees, then the intent crate of `semilla_normal::intent`.
 
+use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
@@ -91,7 +92,7 @@ fn full_texts(files: &[Source]) -> Vec<Source> {
 /// the method form goes to the place of its call: the agent never sees a line that it did not
 /// write. A message of rustc there that the call has already (an error of rustc in the lines of
 /// the call) goes away: the two compiles of one text give one error.
-fn generated_places(compiled: &mut Compiled, findings: &mut Vec<semilla_intent::heads::Finding>, files: &[Source]) {
+fn generated_places(compiled: &mut Compiled, findings: &mut [semilla_intent::heads::Finding], files: &[Source]) {
     for file in files {
         let Some(lowered) = semilla_intent::methods::lower(&file.path, &file.text) else {
             continue;
@@ -446,11 +447,11 @@ fn pair(oracle: &crate::oracle::NormalOracle, step: &semilla_core::Step, config:
         let time = std::fs::metadata(cache.join(".complete"))
             .and_then(|meta| meta.modified())
             .map_or_default(|time| format!("{time:?}"));
-        keys.push_str(&format!("{}\n{time}\n", cache.display()));
+        let _ = write!(keys, "{}\n{time}\n", cache.display());
         libraries.push(found);
     }
     drop(builds_span);
-    let build = started.elapsed();
+    let build_time = started.elapsed();
     let checking = Instant::now();
     let key = format!("{:016x}", fnv(keys.as_bytes()));
     // [R78.1-2] The members of the old tree with the identity of a new member and another crate
@@ -506,7 +507,7 @@ fn pair(oracle: &crate::oracle::NormalOracle, step: &semilla_core::Step, config:
     }
     Ok(Pair {
         prepared,
-        build,
+        build: build_time,
         checking,
         second,
     })
@@ -636,7 +637,7 @@ fn clean_panic(
     let _ = message;
     compiled
         .diagnostics
-        .retain(|d| !(is_panic(&d.message) || is_panic(&d.rendered)) && !(d.level != "error" && d.file.is_none()));
+        .retain(|d| !(is_panic(&d.message) || is_panic(&d.rendered) || (d.level != "error" && d.file.is_none())));
     let (file, line, function) = match set.first().and_then(|at| units.get(*at)) {
         Some((file_at, line, _, function)) if set.len() == 1 => (Some(files[*file_at].path.clone()), *line, format!("the claim `fn {function}`")),
         _ => (None, 0, "a claim of the intent files (the search found no one claim)".to_string()),
@@ -682,9 +683,9 @@ pub(crate) fn render_finding(finding: &semilla_intent::heads::Finding, text: &st
         "^".repeat(length)
     );
     if let Some((_, _, replacement)) = &finding.fix {
-        out.push_str(&format!("{pad} = help: write `{}`\n", replacement.trim()));
+        let _ = writeln!(out, "{pad} = help: write `{}`", replacement.trim());
     }
-    out.push_str(&format!("{pad} = note: `semilla intent explain {}`\n", finding.code));
+    let _ = writeln!(out, "{pad} = note: `semilla intent explain {}`", finding.code);
     out
 }
 

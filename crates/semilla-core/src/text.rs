@@ -5,6 +5,7 @@
 //! must not read them as commands or as layout. Each output uses the functions of this module:
 //! a hidden character shows as an escape (`\n`, `\r`, `\t`, `\u{1b}`).
 
+use std::fmt::Write as _;
 /// True for a character that a terminal or a viewer does not show as a mark: the C0 and C1
 /// control characters, DEL, the bidirectional controls, the zero-width characters, the line
 /// and paragraph separators, and the byte order mark.
@@ -22,7 +23,9 @@ fn push_escape(out: &mut String, c: char) {
         '\n' => out.push_str("\\n"),
         '\r' => out.push_str("\\r"),
         '\t' => out.push_str("\\t"),
-        c => out.push_str(&format!("\\u{{{:x}}}", c as u32)),
+        c => {
+            let _ = write!(out, "\\u{{{:x}}}", c as u32);
+        }
     }
 }
 
@@ -181,7 +184,7 @@ pub fn fact_layout_with(text: &str, budget: Option<Budget>) -> (String, Vec<Stri
             if let Some(crate::budget::Form::Block(note, rows)) =
                 budget.and_then(|budget| crate::budget::pair(part, new, budget.command, budget.keep))
             {
-                head.push_str(&format!("[{number}] {DIFF_NOTE} {note}"));
+                let _ = write!(head, "[{number}] {DIFF_NOTE} {note}");
                 for (row, line) in rows.iter().enumerate() {
                     blocks.push(if row == 0 {
                         format!("[{number}] {line}")
@@ -192,7 +195,7 @@ pub fn fact_layout_with(text: &str, budget: Option<Budget>) -> (String, Vec<Stri
                 index += 2;
                 continue;
             }
-            head.push_str(&format!("[{number}] {DIFF_NOTE}"));
+            let _ = write!(head, "[{number}] {DIFF_NOTE}");
             for (row, (mark, line)) in line_diff(part, new).into_iter().enumerate() {
                 let line = format!("{mark} {line}");
                 blocks.push(if row == 0 {
@@ -210,7 +213,7 @@ pub fn fact_layout_with(text: &str, budget: Option<Budget>) -> (String, Vec<Stri
             .filter(|budget| !budget.keep)
             .and_then(|budget| crate::budget::changed_single(part, budget.command))
         {
-            head.push_str(&format!("[{number}] {note}"));
+            let _ = write!(head, "[{number}] {note}");
             for (row, line) in rows.iter().enumerate() {
                 blocks.push(if row == 0 {
                     format!("[{number}] {line}")
@@ -220,7 +223,7 @@ pub fn fact_layout_with(text: &str, budget: Option<Budget>) -> (String, Vec<Stri
             }
             continue;
         }
-        head.push_str(&format!("[{number}]"));
+        let _ = write!(head, "[{number}]");
         for (row, line) in part.split(LINE_MARK).enumerate() {
             blocks.push(if row == 0 {
                 format!("[{number}] {line}")
@@ -251,11 +254,16 @@ const DIFF_CELLS: usize = 1_000_000;
 /// A line is equal to a line only if each character is equal, the indent too.
 #[must_use]
 pub fn line_diff<'a>(old: &'a str, new: &'a str) -> Vec<(char, &'a str)> {
-    let (a, b): (Vec<&str>, Vec<&str>) = (old.split(LINE_MARK).collect(), new.split(LINE_MARK).collect());
-    let start = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
-    let end = a[start..].iter().rev().zip(b[start..].iter().rev()).take_while(|(x, y)| x == y).count();
-    let (x, y) = (&a[start..a.len() - end], &b[start..b.len() - end]);
-    let mut out: Vec<(char, &str)> = a[..start].iter().map(|line| (' ', *line)).collect();
+    let (old_lines, new_lines): (Vec<&str>, Vec<&str>) = (old.split(LINE_MARK).collect(), new.split(LINE_MARK).collect());
+    let start = old_lines.iter().zip(&new_lines).take_while(|(x, y)| x == y).count();
+    let end = old_lines[start..]
+        .iter()
+        .rev()
+        .zip(new_lines[start..].iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    let (x, y) = (&old_lines[start..old_lines.len() - end], &new_lines[start..new_lines.len() - end]);
+    let mut out: Vec<(char, &str)> = old_lines[..start].iter().map(|line| (' ', *line)).collect();
     if x.len().saturating_mul(y.len()) > DIFF_CELLS {
         out.extend(x.iter().map(|line| ('-', *line)));
         out.extend(y.iter().map(|line| ('+', *line)));
@@ -287,7 +295,7 @@ pub fn line_diff<'a>(old: &'a str, new: &'a str) -> Vec<(char, &'a str)> {
             }
         }
     }
-    out.extend(a[a.len() - end..].iter().map(|line| (' ', *line)));
+    out.extend(old_lines[old_lines.len() - end..].iter().map(|line| (' ', *line)));
     out
 }
 

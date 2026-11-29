@@ -10,6 +10,7 @@
 //! "computed". A neutral claim needs a body proof.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use semilla_core::ops::{self, OpKind, OpLevel};
 use semilla_core::report::Effect;
@@ -315,7 +316,7 @@ impl BodyIndex {
             match status {
                 BodyStatus::Equal { level: found, proof: rules } => {
                     if found > &level {
-                        level = found.clone();
+                        level.clone_from(found);
                     }
                     proof.extend(rules.iter().cloned());
                 }
@@ -633,12 +634,12 @@ pub fn renamed_impls(step: &Step, before: &Workspace, after: &Workspace, renames
                 continue;
             };
             let owner = &tail[..twin(tail).unwrap_or(tail.len())];
-            let renamed = replace_word(owner, old_name, new_name);
-            if renamed == owner {
+            let new_owner = replace_word(owner, old_name, new_name);
+            if new_owner == owner {
                 continue;
             }
             let target_module = if module == old_module { new_module } else { module };
-            let target = format!("{target_module}::impl {renamed}");
+            let target = format!("{target_module}::impl {new_owner}");
             let fits: Vec<&String> = after
                 .items
                 .iter()
@@ -654,7 +655,7 @@ pub fn renamed_impls(step: &Step, before: &Workspace, after: &Workspace, renames
             }
             if fits.len() > 1 || twin(tail).is_some() {
                 let note = format!(
-                    "Semilla does not pair the impl blocks `impl {owner}` and `impl {renamed}` of the renamed `{old_name}`: two blocks or more fit. Each block shows as removed or added."
+                    "Semilla does not pair the impl blocks `impl {owner}` and `impl {new_owner}` of the renamed `{old_name}`: two blocks or more fit. Each block shows as removed or added."
                 );
                 if !notes.contains(&note) {
                     notes.push(note);
@@ -667,7 +668,7 @@ pub fn renamed_impls(step: &Step, before: &Workspace, after: &Workspace, renames
                 renames
                     .items
                     .entry(path.clone())
-                    .or_insert_with(|| format!("{target_module}::{renamed}::{}", &path[members.len()..]));
+                    .or_insert_with(|| format!("{target_module}::{new_owner}::{}", &path[members.len()..]));
             }
         }
     }
@@ -1588,8 +1589,8 @@ fn check_rename(context: &Context, claim: &Claim) -> Outcome {
                 }
                 map.forced(old.as_ref().map(|(_, names)| names), new.as_ref().map(|(_, names)| names))
             } else if is_path {
-                fn item(anchor: &Option<Anchor>) -> Option<&str> {
-                    anchor.as_ref().map(|a| a.item.as_str())
+                fn item(anchor: Option<&Anchor>) -> Option<&str> {
+                    anchor.map(|a| a.item.as_str())
                 }
                 let (Some(before), Some(after)) = (edit.text_before.as_deref(), edit.text_after.as_deref()) else {
                     return false;
@@ -1604,7 +1605,7 @@ fn check_rename(context: &Context, claim: &Claim) -> Outcome {
                     module: module(&edit.before, context.before),
                     workspace: context.before,
                     target: &at.item,
-                    item: item(&edit.before),
+                    item: item(edit.before.as_ref()),
                     free: &free,
                 };
                 let new_side = PathSide {
@@ -1613,7 +1614,7 @@ fn check_rename(context: &Context, claim: &Claim) -> Outcome {
                     module: module(&edit.after, context.after),
                     workspace: context.after,
                     target: &to,
-                    item: item(&edit.after),
+                    item: item(edit.after.as_ref()),
                     free: &free,
                 };
                 forced_path(before, after, &old_side, &new_side)
@@ -1755,7 +1756,11 @@ fn check_attribute(context: &Context, claim: &Claim, kinds: &[EditKind]) -> Outc
 /// function changes. The body proof shows that the function keeps its behavior.
 fn check_across(context: &Context, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
-    let count = claim.args.get("count").and_then(serde_json::Value::as_u64).unwrap_or(1) as usize;
+    let count = claim
+        .args
+        .get("count")
+        .and_then(serde_json::Value::as_u64)
+        .map_or(1, |count| usize::try_from(count).unwrap_or(usize::MAX));
     let mut explains = Vec::new();
     if claim.op == "extract-function" {
         let new = full_path(&at.item, claim.arg_str("new").unwrap());
@@ -2161,7 +2166,7 @@ fn check_wrap(context: &Context, claim: &Claim, wrap: bool) -> Outcome {
         .args
         .get("count")
         .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())));
-    if count.is_some_and(|count| count as usize != moved.len()) {
+    if count.is_some_and(|count| usize::try_from(count).ok() != Some(moved.len())) {
         return Outcome::refuted(format!("`count` is {}, but {} statements moved", count.unwrap_or(0), moved.len()));
     }
     if moved != inner || moved.is_empty() {
@@ -2177,7 +2182,11 @@ fn check_neutral_region(context: &Context, claim: &Claim) -> Outcome {
     if semilla_syntax::resolve_node(context.before, at).is_none() {
         return Outcome::malformed(format!("no node at `{at}` before the step"));
     }
-    let count = claim.args.get("count").and_then(serde_json::Value::as_u64).unwrap_or(1) as usize;
+    let count = claim
+        .args
+        .get("count")
+        .and_then(serde_json::Value::as_u64)
+        .map_or(1, |count| usize::try_from(count).unwrap_or(usize::MAX));
     let explains = region_edits(context, at, count);
     if explains.is_empty() {
         return Outcome::new(ClaimStatus::Empty);
@@ -2250,7 +2259,7 @@ fn check_condition(context: &Context, claim: &Claim) -> Outcome {
     let is_condition = at
         .path
         .iter()
-        .any(|segment| matches!(segment, Segment::Role(role) if role == "cond" || role.ends_with(".guard")));
+        .any(|segment| matches!(segment, Segment::Role(role) if role == "cond" || role.as_bytes().ends_with(b".guard")));
     if !is_condition {
         return Outcome::malformed("`change-condition` needs an anchor on a condition (`cond` or a guard)");
     }
@@ -2270,7 +2279,7 @@ fn check_condition(context: &Context, claim: &Claim) -> Outcome {
 fn add_effect(context: &Context, at: &Anchor, outcome: &mut Outcome) {
     // The condition is the nearest ancestor with the role `cond` or a guard.
     let mut condition = at.clone();
-    while !matches!(condition.path.last(), Some(Segment::Role(role)) if role == "cond" || role.ends_with(".guard")) {
+    while !matches!(condition.path.last(), Some(Segment::Role(role)) if role == "cond" || role.as_bytes().ends_with(b".guard")) {
         match condition.parent() {
             Some(parent) => condition = parent,
             None => return,
@@ -2310,13 +2319,12 @@ fn add_effect(context: &Context, at: &Anchor, outcome: &mut Outcome) {
         // does not show: only the MIR proves that a body has no change. `unrelated` does not
         // show: it can be an equivalence that the solver cannot see (method calls, floats).
         match check.effect {
-            Effect::Equivalent => {}
             Effect::Narrow | Effect::Widen | Effect::Negate => {
                 outcome.category = Some(Category::Semantics);
                 outcome.effect = Some(check.effect);
                 outcome.witness = check.witness;
             }
-            Effect::Unrelated => {}
+            Effect::Equivalent | Effect::Unrelated => {}
         }
     }
     outcome.before = Some(before);
@@ -2849,6 +2857,9 @@ fn live_call(facts: &BTreeMap<String, crate::ItemFacts>, test: &str, target: &st
     LiveCall::None
 }
 
+/// The end lists of each body pair.
+type EndsOf<'a> = BTreeMap<(&'a str, &'a str), Vec<&'a BTreeMap<String, Vec<String>>>>;
+
 /// True if each run of the test item `test` that gets to its end calls the item `target`
 /// (batch 5w, part C). The driver gives the sure callees of each body: the calls on each path
 /// from the start of the body to a normal return. The same rule holds at each level: the test
@@ -2884,7 +2895,7 @@ fn sure_call(facts: &BTreeMap<String, crate::ItemFacts>, test: &str, target: &st
         target: &'a str,
         open: BTreeSet<(&'a str, &'a str)>,
         rule: Option<bool>,
-        ends: BTreeMap<(&'a str, &'a str), Vec<&'a BTreeMap<String, Vec<String>>>>,
+        ends: EndsOf<'a>,
         named: BTreeMap<&'a str, Vec<&'a BTreeMap<String, Vec<String>>>>,
         cause: Option<String>,
     }
@@ -2906,8 +2917,8 @@ fn sure_call(facts: &BTreeMap<String, crate::ItemFacts>, test: &str, target: &st
                 }
             }
             if panic_end
-                && !(!maps.is_empty()
-                    && maps
+                && (maps.is_empty()
+                    || !maps
                         .iter()
                         .all(|map| map.get("first").is_some_and(|list| list.iter().any(|name| name == callee))))
             {
@@ -3028,7 +3039,7 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
     let list = |found: &[String]| {
         let mut text = found.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
         if found.len() > 5 {
-            text.push_str(&format!(", and {} more", found.len() - 5));
+            let _ = write!(text, ", and {} more", found.len() - 5);
         }
         text
     };
@@ -3057,9 +3068,12 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
                         |route| route.iter().map(|item| format!("`{item}`")).collect::<Vec<_>>().join(" → "),
                     ),
                 };
-                format!("; the route to `{item}`: {route}")
+                (item, route)
             })
-            .collect()
+            .fold(String::new(), |mut out, (item, route)| {
+                let _ = write!(out, "; the route to `{item}`: {route}");
+                out
+            })
     };
     // The item of a site text (`ITEM/PATH`, with or without the code marks).
     let site_item = |site: &String| site.trim_matches('`').split('/').next().unwrap_or_default().to_string();

@@ -30,7 +30,7 @@ fn claim(id: &str, op: &str, at: Option<&str>, args: Value) -> Claim {
         at: at.map(|at| at.parse().expect("the fixture anchors are valid")),
         args: match args {
             Value::Object(map) => map,
-            _ => Default::default(),
+            _ => serde_json::Map::default(),
         },
     }
 }
@@ -69,10 +69,10 @@ fn step(index: usize, intent: &str, claims: Vec<Claim>) -> Step {
         claims,
         tree_before: format!("{:040x}", index * 0x1111),
         tree_after: format!("{:040x}", (index + 1) * 0x1111),
-        reasons: Default::default(),
+        reasons: BTreeMap::default(),
         syntax_only: false,
         build_check: None,
-        agent: Default::default(),
+        agent: semilla_core::AgentFacts::default(),
         tags: Vec::new(),
         configurations: None,
     }
@@ -1007,6 +1007,6 @@ pub fn demo_data() -> UiData {
         flows: demo_flows(),
         graph: demo_graph(),
         sources: demo_sources(),
-        fact_sources: Default::default(),
+        fact_sources: BTreeMap::default(),
     }
 }

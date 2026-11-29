@@ -14,6 +14,7 @@
 //! (R63.3-3). The step section lists each changed, added, and removed expansion (R63.3-5).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -159,7 +160,7 @@ fn unit_pairs(old_units: &[ExpansionUnit], new_units: &[ExpansionUnit]) -> Vec<(
         let calls = if union == 0 {
             1.0
         } else {
-            x.intersection(y).count() as f64 / union as f64
+            crate::num::count_f64(x.intersection(y).count()) / crate::num::count_f64(union)
         };
         0.5 * f64::from(u8::from(old_units[a].root == new_units[b].root))
             + 0.2 * f64::from(u8::from(old_units[a].cfg == new_units[b].cfg))
@@ -335,10 +336,10 @@ pub fn compare(old: &Expansion, new: &Expansion, crate_name: &str, exprs: &dyn E
         claims: Vec::new(),
         tree_before: "old".into(),
         tree_after: "new".into(),
-        reasons: Default::default(),
+        reasons: BTreeMap::default(),
         syntax_only: true,
         build_check: None,
-        agent: Default::default(),
+        agent: semilla_core::AgentFacts::default(),
         tags: Vec::new(),
         configurations: None,
     };
@@ -863,6 +864,12 @@ pub fn links(step: &Step, trees: [&Workspace; 2], bodies: &dyn crate::BodyOracle
     out
 }
 
+/// The facts of the compare of each pair of expansions, or the cause.
+type ExpansionFacts = BTreeMap<(String, String), Result<Vec<(String, Category)>, String>>;
+
+/// The places that stay for each pair of a call and a definition.
+type StayPlaces = BTreeMap<(String, String), BTreeSet<(String, usize, usize)>>;
+
 /// Adds the facts of the expanded code to a step (R63.2-1 to R63.3-5).
 pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, exprs: &dyn ExprOracle, outcome: &mut StepOutcome) {
     let Some(units) = bodies.expansions(input.step) else {
@@ -890,7 +897,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, exprs: &d
     };
     // R65.10-2: the equal calls of each macro of a package whose identity changes: one count line
     // under the fact of the package.
-    let mut stay: BTreeMap<(String, String), BTreeSet<(String, usize, usize)>> = BTreeMap::new();
+    let mut stay: StayPlaces = BTreeMap::new();
     for site in &equal {
         if let Some(new) = site.new
             && let Some((name, Some(_))) = dependency(new)
@@ -907,7 +914,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, exprs: &d
         .map(|e| (e.file.clone(), e.line, e.col))
         .collect();
     flow.expansions_equal = equal.len();
-    let mut cache: BTreeMap<(String, String), Result<Vec<(String, Category)>, String>> = BTreeMap::new();
+    let mut cache: ExpansionFacts = BTreeMap::new();
     let mut by_fact: BTreeMap<String, Vec<(String, String, String)>> = BTreeMap::new();
     for site in &sites {
         let any = site.new.or(site.old).expect("a site has a side");
@@ -1582,22 +1589,24 @@ pub fn view(place: &str, units: [&[ExpansionUnit]; 2], trees: [&Workspace; 2], f
             format!(" (in {})", site.configs.join(", "))
         };
         let call = shown(any);
-        out.push_str(&format!(
-            "{call} at `{at}` ({}:{}{}): {result}{configs}\n",
+        let _ = writeln!(
+            out,
+            "{call} at `{at}` ({}:{}{}): {result}{configs}",
             any.file,
             if side == 0 { "-" } else { "" },
             any.line
-        ));
+        );
         let uses: Vec<String> = any.uses.iter().map(|[name, def]| format!("`{name}!` ({def})")).collect();
-        out.push_str(&format!(
-            "  definition: {}{}\n",
+        let _ = writeln!(
+            out,
+            "  definition: {}{}",
             definition_text(any),
             if uses.is_empty() {
                 String::new()
             } else {
                 format!("; uses: {}", uses.join(", "))
             }
-        ));
+        );
         // R66.11-1: a part that the driver cannot print shows its cause, with no unique word.
         let text_of = |expansion: Option<&Expansion>| expansion.map_or_default(|e| semilla_core::text::without_unique(&e.text));
         let lines: Vec<String> = match sides {
@@ -1612,11 +1621,11 @@ pub fn view(place: &str, units: [&[ExpansionUnit]; 2], trees: [&Workspace; 2], f
         };
         let total = lines.len();
         for line in lines.iter().take(if full { usize::MAX } else { EXPAND_LIMIT }) {
-            out.push_str(&format!("  {line}\n"));
+            let _ = writeln!(out, "  {line}");
         }
         if !full && total > EXPAND_LIMIT {
             // R76.1-1: the command of this output with `--full` (its step and its commit).
-            out.push_str(&format!("  … {} more lines: {again} --full\n", total - EXPAND_LIMIT));
+            let _ = writeln!(out, "  … {} more lines: {again} --full", total - EXPAND_LIMIT);
         }
     }
     Ok(out)
@@ -1734,7 +1743,10 @@ fn moves_with_call(old: &Expansion, new: &Expansion, names: &[String; 2]) -> boo
         return false;
     }
     let number = |text: &str| -> Option<i64> { text.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '_').parse().ok() };
-    let shifts = [new.line as i64 - old.line as i64, new.col as i64 - old.col as i64];
+    let shifts = [
+        crate::num::count_i64(new.line) - crate::num::count_i64(old.line),
+        crate::num::count_i64(new.col) - crate::num::count_i64(old.col),
+    ];
     let mut any = false;
     for (before, after) in a.iter().zip(&b) {
         if before == after {
@@ -1900,10 +1912,10 @@ mod tests {
             claims: Vec::new(),
             tree_before: "a".into(),
             tree_after: "b".into(),
-            reasons: Default::default(),
+            reasons: BTreeMap::default(),
             syntax_only: true,
             build_check: None,
-            agent: Default::default(),
+            agent: semilla_core::AgentFacts::default(),
             tags: Vec::new(),
             configurations: None,
         };
@@ -2282,10 +2294,10 @@ mod tests {
             claims: Vec::new(),
             tree_before: "a".into(),
             tree_after: "b".into(),
-            reasons: Default::default(),
+            reasons: BTreeMap::default(),
             syntax_only: true,
             build_check: None,
-            agent: Default::default(),
+            agent: semilla_core::AgentFacts::default(),
             tags: Vec::new(),
             configurations: None,
         };
@@ -2439,10 +2451,10 @@ mod tests {
             claims: Vec::new(),
             tree_before: "a".into(),
             tree_after: "b".into(),
-            reasons: Default::default(),
+            reasons: BTreeMap::default(),
             syntax_only: true,
             build_check: None,
-            agent: Default::default(),
+            agent: semilla_core::AgentFacts::default(),
             tags: Vec::new(),
             configurations: None,
         };
@@ -2534,8 +2546,8 @@ mod tests {
             site.facts,
             vec![format!(
                 "the text is too large for the fact rules (over 50 kB): `let v7 = 1;` → `let v7 = 2;` (line 8) (a large text: 3000 → 3000 lines, {:.1} kB → {:.1} kB; 1 changed part; the full text: semilla expand src/lib.rs:2 --step 0)",
-                old.len() as f64 / 1000.0,
-                new.len() as f64 / 1000.0
+                crate::num::count_f64(old.len()) / 1000.0,
+                crate::num::count_f64(new.len()) / 1000.0
             )]
         );
         // The negative case: a small text has the facts of the compare.

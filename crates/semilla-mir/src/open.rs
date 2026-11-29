@@ -44,8 +44,10 @@ struct Defaults {
 static DEFAULTS: OnceLock<Defaults> = OnceLock::new();
 static FOLDERS: OnceLock<Vec<PathBuf>> = OnceLock::new();
 static OPEN: Mutex<Option<HashMap<CrateNum, bool>>> = Mutex::new(None);
+/// A query override of the driver.
+type Override = fn(&rustc_session::Session, &mut rustc_middle::util::Providers);
 /// The query override of the other parts of the driver (`config::install`).
-static OTHER: OnceLock<Option<fn(&rustc_session::Session, &mut rustc_middle::util::Providers)>> = OnceLock::new();
+static OTHER: OnceLock<Option<Override>> = OnceLock::new();
 
 /// The open folders of the variable, or `None` when the variable is not set (each compile of a
 /// tree: no change).

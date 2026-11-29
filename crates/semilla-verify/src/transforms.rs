@@ -17,6 +17,7 @@
 //! sure, the node is a real edit (never the reverse).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use semilla_core::{EntryKind, Fact};
 use semilla_syntax::{Edit, EditKind, ItemKind, Workspace};
@@ -494,7 +495,10 @@ fn apply(
             .find(|known| known == rule)
         })
         .unwrap_or(if found.inline { RULE_INLINE } else { RULE_EXTRACT });
-    let via: String = found.via.iter().map(|(rule, text)| format!("; {text} ({rule})")).collect();
+    let via: String = found.via.iter().fold(String::new(), |mut out, (rule, text)| {
+        let _ = write!(out, "; {text} ({rule})");
+        out
+    });
     let public = callee_node.is_some() && trees[side].items.get(&found.callee).is_some_and(|item| item.vis.starts_with("pub"));
     let api = if public {
         "; the callee is public: a different crate can call it"
@@ -666,7 +670,7 @@ fn dependence_text(tree: &Workspace, dependent: &[(Option<MirPlace>, Option<MirP
 /// segments, for each pair of their alternatives (`|`). A binding, a wildcard, a range, and
 /// each other form can match each value.
 #[must_use]
-pub fn disjoint(a: &str, b: &str) -> bool {
+pub fn disjoint(first_text: &str, second_text: &str) -> bool {
     fn alternatives(text: &str) -> Vec<String> {
         let mut parts = Vec::new();
         let (mut depth, mut start) = (0i32, 0);
@@ -710,7 +714,7 @@ pub fn disjoint(a: &str, b: &str) -> bool {
         }
         Form::Other
     }
-    let (left, right) = (alternatives(a), alternatives(b));
+    let (left, right) = (alternatives(first_text), alternatives(second_text));
     !left.is_empty()
         && !right.is_empty()
         && left.iter().all(|x| {

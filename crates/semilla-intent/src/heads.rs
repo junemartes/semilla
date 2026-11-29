@@ -307,6 +307,8 @@ pub struct Finding {
 }
 
 /// The head of one claim (one attribute of one function).
+// Each bool is a key of the JSON output of the heads.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Head {
     /// The name of the function.
@@ -458,11 +460,11 @@ pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
             for (arg, range) in &args {
                 match arg.split_once('=').map(|(key, value)| (key.trim(), value.trim())) {
                     Some((key, value)) if !value.starts_with('=') && !key.is_empty() && key.chars().all(|c| c.is_alphanumeric() || c == '_') => {
-                        let key_range = TextRange::at(range.start(), ra_ap_syntax::TextSize::from(key.len() as u32));
+                        let key_range = TextRange::at(range.start(), text_size(key.len()));
                         match key {
                             "cfg" => {
                                 let predicate = value.trim_matches('"').to_string();
-                                if let Err(cause) = crate::cfg_holds(&predicate, &Default::default()) {
+                                if let Err(cause) = crate::cfg_holds(&predicate, &std::collections::BTreeSet::default()) {
                                     add(
                                         "S0109",
                                         true,
@@ -552,7 +554,7 @@ pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
             if kind.scope == Scope::Items {
                 for (arg, at) in head.scope.iter().zip(&head.scope_at) {
                     if let Some(plain) = bad_scope_path(arg) {
-                        let range = TextRange::new(ra_ap_syntax::TextSize::from(at.2 as u32), ra_ap_syntax::TextSize::from(at.3 as u32));
+                        let range = TextRange::new(text_size(at.2), text_size(at.3));
                         let fix = (!plain.is_empty()).then(|| (at.2, at.3, plain.clone()));
                         let help = if plain.is_empty() { String::new() } else { format!(": write `{plain}`") };
                         add(
@@ -1312,4 +1314,10 @@ fn path_list(value: &str) -> Vec<String> {
     }
     out.retain(|part| !part.is_empty());
     out
+}
+
+/// A byte offset of a parsed text as a `TextSize`. The parser keeps the offsets of a text as
+/// `u32`, so a text that it reads is shorter than 4 GiB.
+fn text_size(offset: usize) -> ra_ap_syntax::TextSize {
+    ra_ap_syntax::TextSize::try_from(offset).expect("a parsed text is shorter than 4 GiB")
 }

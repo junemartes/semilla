@@ -68,6 +68,9 @@ fn driver() -> PathBuf {
 
 const LIMIT: &str = "pub fn limit() -> u32 {\n    10\n}\n";
 
+/// The cases of the test: the arguments, the variables, and the expected line.
+type ModeCases<'a> = [(&'a [&'a str], &'a [(&'a str, &'a str)], String); 6];
+
 // rule+ R83.1-1
 #[test]
 fn a_removed_option_of_the_mode_is_one_error_line() {
@@ -75,7 +78,7 @@ fn a_removed_option_of_the_mode_is_one_error_line() {
     let dir = common::TestDir::new();
     let repo = repository(dir.path(), LIMIT, &LIMIT.replace("10", "20"));
     let gone = |what: &str| format!("error: {what} is gone (design 83): ");
-    let cases: [(&[&str], &[(&str, &str)], String); 6] = [
+    let cases: ModeCases<'_> = [
         (&["step", "raise the limit", "--compiled"], &[], gone("the option `--compiled`")),
         (&["step", "raise the limit", "--no-check"], &[], gone("the option `--no-check`")),
         (

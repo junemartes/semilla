@@ -29,6 +29,8 @@ pub fn is_std_crate(name: &str) -> bool {
 }
 
 /// One macro of the standard prelude and the facts of its expansion.
+// Each bool is an independent fact of the expansion of the macro.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StdMacro {
     pub name: &'static str,
@@ -45,6 +47,8 @@ pub struct StdMacro {
     pub code: bool,
 }
 
+// One row of the table of the macros: the bools are the columns of the table.
+#[allow(clippy::fn_params_excessive_bools)]
 const fn m(name: &'static str, expressions: bool, panics: bool, reads_file: bool, place: bool) -> StdMacro {
     StdMacro {
         name,

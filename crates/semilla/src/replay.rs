@@ -33,6 +33,9 @@ pub(crate) struct Replay {
 const MAX_HUNKS: usize = 40;
 const MAX_LINES: usize = 8;
 
+/// The file of a selection and the test of each hunk.
+type HunkSelect = (String, Box<dyn Fn(&Hunk) -> bool>);
+
 impl App {
     /// Starts a replay of the working tree changes, or of a commit.
     pub(crate) fn replay_begin(&mut self, commit: Option<&str>) -> Result<String> {
@@ -75,8 +78,8 @@ impl App {
             }),
             ..Default::default()
         };
-        session.changeset.base_tree = base.clone();
-        session.changeset.head_tree = base.clone();
+        session.changeset.base_tree.clone_from(&base);
+        session.changeset.head_tree.clone_from(&base);
         self.save_session(&session)?;
         let hunks = self.repo.hunks(&base, &target, None)?;
         let files = self.repo.changed_files(&base, &target)?.len();
@@ -150,7 +153,7 @@ impl App {
         }
         // The semantic view of the same difference: what each change is, and the op for it.
         let (now, target) = (self.workspace(&current)?, self.workspace(&replay.target)?);
-        let edits = semilla_syntax::diff(&now, &target, &Default::default());
+        let edits = semilla_syntax::diff(&now, &target, &semilla_syntax::Renames::default());
         if !edits.is_empty() {
             text.push_str("the remaining changes (the suggested op; the anchor in the working tree):\n");
             for edit in edits.iter().take(MAX_HUNKS) {
@@ -200,7 +203,7 @@ impl App {
             }
         };
         let is_item = spec.contains("::") && !spec.contains('/');
-        let (file, select): (String, Box<dyn Fn(&Hunk) -> bool>) = if is_item {
+        let (file, select): HunkSelect = if is_item {
             let target = self.workspace(&replay.target)?;
             let now = self.workspace(&current)?;
             match (target.items.get(spec), now.items.get(spec)) {
@@ -260,15 +263,15 @@ impl App {
         let current = self.repo.write_tree()?;
         if current != replay.target {
             let (now, target) = (self.workspace(&current)?, self.workspace(&replay.target)?);
-            if !semilla_syntax::diff(&now, &target, &Default::default()).is_empty() {
+            if !semilla_syntax::diff(&now, &target, &semilla_syntax::Renames::default()).is_empty() {
                 let remaining = self.repo.hunks(&current, &replay.target, None)?.len();
                 bail!("the working tree is not the target yet: {remaining} hunk(s) remain; `semilla replay status` lists them");
             }
             // Formatting only: the last step ends at the target tree.
             if let Some(last) = session.changeset.steps.last_mut() {
-                last.tree_after = replay.target.clone();
+                last.tree_after.clone_from(&replay.target);
             }
-            session.changeset.head_tree = replay.target.clone();
+            session.changeset.head_tree.clone_from(&replay.target);
             self.repo.switch_worktree(&current, &replay.target)?;
         }
         self.repo.switch_worktree(&replay.target, &replay.original)?;

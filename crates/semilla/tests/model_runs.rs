@@ -18,6 +18,7 @@ mod common;
 mod suggested;
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -53,7 +54,7 @@ fn step(dir: &Path, old: &str, new: &str, env: &[(&str, &str)]) -> String {
         .filter_map(|line| line.strip_prefix("pub fn "))
         .filter_map(|rest| rest.split('(').next())
     {
-        intent.push_str(&format!("\n#[same(depot::{name})]\nfn same_{name}() {{}}\n"));
+        let _ = write!(intent, "\n#[same(depot::{name})]\nfn same_{name}() {{}}\n");
     }
     let intent_path = dir.join("same.rs");
     std::fs::write(&intent_path, intent).unwrap();
@@ -151,7 +152,7 @@ fn values(ty: &str, seeds: &mut Seeds, count: usize) -> Vec<String> {
     for _ in 0..count {
         let raw = seeds.next();
         let text = if signed {
-            let value = (raw as i64) >> (64 - bits.min(64));
+            let value = raw.cast_signed() >> (64 - bits.min(64));
             value.to_string()
         } else if bits == 64 {
             raw.to_string()
@@ -304,7 +305,7 @@ fn shapes() -> Vec<Shape> {
     let mut rotate = ints(&[("x", "u32")], 12);
     for (index, amount) in ["0", "1", "31", "32", "33", "u32::MAX"].iter().enumerate() {
         let count = rotate.len();
-        rotate[index % count].when.push_str(&format!(" && n == {amount}"));
+        let _ = write!(rotate[index % count].when, " && n == {amount}");
     }
     rotate.retain(|point| point.when.contains("n =="));
     add(I, "rotate_left", "x: u32, n: u32", "u32", "x.rotate_left(n)", rotate.clone());
@@ -995,13 +996,13 @@ fn sources(cases: &[(usize, &Shape, &Point)]) -> (String, String) {
     let mut new = old.clone();
     for (index, shape, point) in cases {
         let head = format!("pub fn c{index}({}) -> {} {{\n", shape.params, shape.ret);
-        old.push_str(&format!("{head}    {}\n}}\n\n", shape.body));
+        let _ = write!(old, "{head}    {}\n}}\n\n", shape.body);
         let forced = if point.panics {
             sentinel(shape.ret).to_string()
         } else {
             "panic!(\"semilla point\")".to_string()
         };
-        new.push_str(&format!("{head}    if {} {{ {forced} }}\n    {}\n}}\n\n", point.when, shape.body));
+        let _ = write!(new, "{head}    if {} {{ {forced} }}\n    {}\n}}\n\n", point.when, shape.body);
     }
     (old, new)
 }
@@ -1034,12 +1035,12 @@ fn run_shapes(shapes: &[Shape], env: &[(&str, &str)]) -> Vec<(String, String, Go
                         let name = format!("`#[same(depot::c{index})] fn ");
                         let got = match output.lines().find(|line| line.contains(&name)).map(classify) {
                             Some(Ok(test)) => {
-                                let text = tests.iter().find(|found| found.name == test).map_or_default(|found| found.text.clone());
+                                let source = tests.iter().find(|found| found.name == test).map_or_default(|found| found.text.clone());
                                 if !passed_old.contains(&test) {
-                                    Got::Defect(format!("the test fails on the old code:\n{text}"))
+                                    Got::Defect(format!("the test fails on the old code:\n{source}"))
                                 } else if passed_new.contains(&test) {
-                                    Got::Missed(format!("the test passes on the new code:\n{text}"))
-                                } else if text.contains("assert") || text.contains("expected = ") {
+                                    Got::Missed(format!("the test passes on the new code:\n{source}"))
+                                } else if source.contains("assert") || source.contains("expected = ") {
                                     Got::Confirmed
                                 } else {
                                     Got::Exit
@@ -1081,8 +1082,9 @@ fn report(found: &[(String, String, Got)]) -> String {
     }
     let mut text = String::from("list: cases, confirmed, exit only, no test, no model result, defects, missed\n");
     for (list, counts) in &lists {
-        text.push_str(&format!(
-            "{list}: {}, {}, {}, {}, {}, {}, {}\n",
+        let _ = writeln!(
+            text,
+            "{list}: {}, {}, {}, {}, {}, {}, {}",
             counts.iter().sum::<usize>(),
             counts[0],
             counts[1],
@@ -1090,11 +1092,11 @@ fn report(found: &[(String, String, Got)]) -> String {
             counts[3],
             counts[4],
             counts[5]
-        ));
+        );
     }
     for (entry, case, got) in found {
         if !matches!(got, Got::Confirmed) {
-            text.push_str(&format!("  {entry}: {case}: {got:?}\n"));
+            let _ = writeln!(text, "  {entry}: {case}: {got:?}");
         }
     }
     text

@@ -56,9 +56,10 @@ impl Files {
             .tokens
             .entry(file.to_string())
             .or_insert_with(|| file_tokens(workspace.rust_files.get(file).map_or("", std::string::String::as_str)));
-        let range = match tokens.sorted {
-            true => tokens.list.partition_point(|token| token.at < start)..tokens.list.partition_point(|token| token.at < end),
-            false => 0..tokens.list.len(),
+        let range = if tokens.sorted {
+            tokens.list.partition_point(|token| token.at < start)..tokens.list.partition_point(|token| token.at < end)
+        } else {
+            0..tokens.list.len()
         };
         tokens.list[range].iter().filter(move |token| token.at >= start && token.at < end)
     }
@@ -354,7 +355,7 @@ fn general(
             .to_string()
     };
     let (old_name, new_name) = (own_name(before), own_name(after));
-    let renamed: Vec<String> = if renames.exact() {
+    let renamed_texts: Vec<String> = if renames.exact() {
         // The map of references (design section 51) needs the place of each token: it reads the
         // text of all tokens. A token that the map changes gets the new text.
         let mut starts = Vec::with_capacity(old.len());
@@ -378,7 +379,7 @@ fn general(
             .position(|text| *text == old_name)
             .filter(|index| out[*index] == old_name)
         {
-            out[index] = new_name.clone();
+            out[index].clone_from(&new_name);
         }
         out
     } else {
@@ -395,7 +396,7 @@ fn general(
     };
     let with_name: Vec<Token> = old
         .iter()
-        .zip(&renamed)
+        .zip(&renamed_texts)
         .map(|(token, text)| Token {
             text: text.clone(),
             ..token.clone()
@@ -409,18 +410,18 @@ fn general(
     } else {
         renames.apply(&before.path, &join(&with_name)) == join(&new)
     };
-    if renamed == new_texts || same_text {
+    if renamed_texts == new_texts || same_text {
         return None;
     }
     // The common start and the common end keep the table of the compare small.
-    let head = renamed.iter().zip(&new_texts).take_while(|(a, b)| a == b).count();
-    let tail = renamed[head..]
+    let head = renamed_texts.iter().zip(&new_texts).take_while(|(a, b)| a == b).count();
+    let tail = renamed_texts[head..]
         .iter()
         .rev()
         .zip(new_texts[head..].iter().rev())
         .take_while(|(a, b)| a == b)
         .count();
-    let (old_mid, new_mid) = (&renamed[head..renamed.len() - tail], &new_texts[head..new_texts.len() - tail]);
+    let (old_mid, new_mid) = (&renamed_texts[head..renamed_texts.len() - tail], &new_texts[head..new_texts.len() - tail]);
     let same = crate::diff::lcs(old_mid, new_mid, |a, b| a == b);
     let runs = |length: usize, kept: Vec<usize>| -> Vec<(usize, usize)> {
         let mut out = Vec::new();
@@ -464,7 +465,7 @@ fn general(
     }
     // The compare above uses one alignment of the tokens. With a token run that the item has two
     // times (a bound that moves), a different alignment of the same length is correct.
-    if !order && renamed == old_texts && explained(&compact(&join(&old)), &compact(&join(&new)), pair_edits) {
+    if !order && renamed_texts == old_texts && explained(&compact(&join(&old)), &compact(&join(&new)), pair_edits) {
         return None;
     }
     let full = |own: &[Token], is_new: bool| -> Vec<Token> {

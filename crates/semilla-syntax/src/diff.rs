@@ -1262,9 +1262,12 @@ fn arm_own_tokens(node: &Node, arms: &[Vec<(&str, &Node)>]) -> Option<Vec<String
     (tokens.get(at) == Some(&"}")).then_some(out)
 }
 
+/// The parts of one arm of a `match` node: the role of each part and its node.
+type ArmParts<'a> = Vec<(&'a str, &'a Node)>;
+
 /// The scrutinee of a `match` node, and the parts of each arm, by the index in the role
 /// `arm[N].part`.
-fn arms(node: &Node) -> (Option<&Node>, Vec<Vec<(&str, &Node)>>) {
+fn arms(node: &Node) -> (Option<&Node>, Vec<ArmParts<'_>>) {
     let mut scrutinee = None;
     let mut out: Vec<Vec<(&str, &Node)>> = Vec::new();
     for child in &node.children {
@@ -1823,8 +1826,8 @@ impl Context<'_> {
                 self.visit(
                     old[k],
                     new[*j],
-                    child_path(before_path, old[k]),
-                    child_path(after_path, new[*j]),
+                    &child_path(before_path, old[k]),
+                    &child_path(after_path, new[*j]),
                     !in_order.contains(&k),
                 );
             }
@@ -1925,7 +1928,7 @@ impl Context<'_> {
 
     /// Compares a mapped pair. A moved pair gets a move edit; then the compare of the two nodes
     /// gives an edit for each other change.
-    fn visit(&mut self, old: &Node, new: &Node, before_path: Vec<String>, after_path: Vec<String>, moved: bool) {
+    fn visit(&mut self, old: &Node, new: &Node, before_path: &[String], after_path: &[String], moved: bool) {
         let Some(map) = self.map.as_ref() else { return };
         let (Some(&o), Some(&n)) = (map.old_at.get(&at(old)), map.new_at.get(&at(new))) else {
             return;
@@ -1942,13 +1945,13 @@ impl Context<'_> {
         if moved || !same {
             let anchor = |item: &str, path: &[String]| Self::anchor(item, path);
             self.maps.push(StatementMap {
-                before: anchor(self.item_before, &before_path),
-                after: anchor(self.item_after, &after_path),
+                before: anchor(self.item_before, before_path),
+                after: anchor(self.item_after, after_path),
                 moved,
             });
         }
         if moved {
-            self.edit(EditKind::Moved, Some((old, &before_path)), Some((new, &after_path)));
+            self.edit(EditKind::Moved, Some((old, before_path)), Some((new, after_path)));
             if let Some(edit) = self.edits.last_mut() {
                 edit.refactor = Some(Refactor::Moved {
                     jumped: [Vec::new(), Vec::new()],
@@ -1958,7 +1961,7 @@ impl Context<'_> {
             }
             self.moves.push((self.edits.len() - 1, o, n));
         }
-        self.node(old, new, &before_path, &after_path);
+        self.node(old, new, before_path, after_path);
     }
 
     /// The mapped pairs that the walk of the blocks did not reach: a statement that moves to a
@@ -1975,7 +1978,7 @@ impl Context<'_> {
                 continue;
             }
             let (before_path, after_path) = (map.old[o].path.clone(), map.new[n].path.clone());
-            self.visit(old, new, before_path, after_path, true);
+            self.visit(old, new, &before_path, &after_path, true);
         }
         for (edit, o, n) in std::mem::take(&mut self.moves) {
             let jumped = self.jumped(o, n);
@@ -1989,7 +1992,7 @@ impl Context<'_> {
     /// the lowest block pair that contains the two places: each statement from the first
     /// statement whose order to the moved statement changes to the end of the block, and the
     /// statement that the move leaves or enters.
-    fn jumped(&self, o: usize, n: usize) -> [Vec<(Pos, Pos)>; 2] {
+    fn jumped(&self, old_stmt: usize, new_stmt: usize) -> [Vec<(Pos, Pos)>; 2] {
         let Some(map) = self.map.as_ref() else { return [Vec::new(), Vec::new()] };
         let partner = |x: usize| map.pair_old[x].or_else(|| self.gap_pairs.get(&x).copied());
         let partner_new = |y: usize| map.pair_new[y].or_else(|| self.gap_pairs.iter().find(|(_, b)| **b == y).map(|(a, _)| *a));
@@ -2001,7 +2004,7 @@ impl Context<'_> {
             }
             out
         };
-        let (old_chain, new_chain) = (chain(&map.old, o), chain(&map.new, n));
+        let (old_chain, new_chain) = (chain(&map.old, old_stmt), chain(&map.new, new_stmt));
         // The lowest old ancestor whose partner is an ancestor of the new statement.
         let mut top = (old_chain.len() - 1, new_chain.len() - 1);
         for (a, &ancestor) in old_chain.iter().enumerate().skip(1) {
@@ -2037,12 +2040,12 @@ impl Context<'_> {
             }
         }
         // The statement that the move leaves or enters, on its other side too.
-        if x != o
+        if x != old_stmt
             && let Some(t) = partner(x)
         {
             out[1].push((map.new[t].node.start, map.new[t].node.end));
         }
-        if y != n
+        if y != new_stmt
             && let Some(s) = partner_new(y)
         {
             out[0].push((map.old[s].node.start, map.old[s].node.end));
@@ -2332,7 +2335,7 @@ fn similarity<'a>(a: &'a str, b: &'a str) -> f64 {
     if union == 0 {
         1.0
     } else {
-        left.intersection(&right).count() as f64 / union as f64
+        crate::num::count_f64(left.intersection(&right).count()) / crate::num::count_f64(union)
     }
 }
 
@@ -2360,10 +2363,10 @@ fn detect_moves(edits: &mut Vec<Edit>) {
 
 /// The longest common subsequence of two lists, as index pairs.
 pub(crate) fn lcs<T>(a: &[T], b: &[T], equal: impl Fn(&T, &T) -> bool) -> Vec<(usize, usize)> {
-    let (n, m) = (a.len(), b.len());
-    let mut table = vec![vec![0usize; m + 1]; n + 1];
-    for i in (0..n).rev() {
-        for j in (0..m).rev() {
+    let (len_a, len_b) = (a.len(), b.len());
+    let mut table = vec![vec![0usize; len_b + 1]; len_a + 1];
+    for i in (0..len_a).rev() {
+        for j in (0..len_b).rev() {
             table[i][j] = if equal(&a[i], &b[j]) {
                 table[i + 1][j + 1] + 1
             } else {
@@ -2372,7 +2375,7 @@ pub(crate) fn lcs<T>(a: &[T], b: &[T], equal: impl Fn(&T, &T) -> bool) -> Vec<(u
         }
     }
     let (mut i, mut j, mut pairs) = (0, 0, Vec::new());
-    while i < n && j < m {
+    while i < len_a && j < len_b {
         if equal(&a[i], &b[j]) {
             pairs.push((i, j));
             i += 1;

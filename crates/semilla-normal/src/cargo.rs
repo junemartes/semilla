@@ -618,17 +618,17 @@ pub fn feature_state(metadata: &serde_json::Value, features: &Features) -> std::
 /// # Errors
 /// Returns an error when the driver or the toolchain is not found, when the sandbox cannot start, or when the build fails.
 pub fn run_cargo_check(workspace: &Path, level: &str, out: &Path, target_dir: &Path) -> Result<()> {
-    run_check_command(
+    run_check_command(CheckRun {
         workspace,
         level,
         out,
         target_dir,
-        &new_run(),
-        Mode::Plain,
-        &Configuration::DEV,
-        false,
-        None,
-    )
+        nonce: &new_run(),
+        mode: Mode::Plain,
+        config: &Configuration::DEV,
+        trait_table: false,
+        listener: None,
+    })
     .map(|_| ())
 }
 
@@ -639,17 +639,17 @@ pub fn run_cargo_check(workspace: &Path, level: &str, out: &Path, target_dir: &P
 /// # Errors
 /// Returns the errors of [`run_cargo_check`].
 pub fn run_cargo_check_with_trait_table(workspace: &Path, level: &str, out: &Path, target_dir: &Path) -> Result<()> {
-    run_check_command(
+    run_check_command(CheckRun {
         workspace,
         level,
         out,
         target_dir,
-        &new_run(),
-        Mode::Plain,
-        &Configuration::DEV,
-        true,
-        None,
-    )
+        nonce: &new_run(),
+        mode: Mode::Plain,
+        config: &Configuration::DEV,
+        trait_table: true,
+        listener: None,
+    })
     .map(|_| ())
 }
 
@@ -760,9 +760,9 @@ pub fn unit_libraries(stdout: &str, workspace: &Path) -> Vec<Library> {
             .filter_map(|file| file.as_str())
         {
             let wanted = if proc_macro {
-                !file.ends_with(".rmeta")
+                !file.as_bytes().ends_with(b".rmeta")
             } else {
-                file.ends_with(".rmeta")
+                file.as_bytes().ends_with(b".rmeta")
             };
             if wanted {
                 found.push(Library {
@@ -845,20 +845,19 @@ pub fn run_cargo_check_delta_config_with(
     let driver = find_driver()?;
     let fingerprint = driver_fingerprint(&driver)?;
     let mut known = read_known(out);
-    let save = |known: &std::collections::BTreeSet<String>| {
-        std::fs::write(known_file(out), known.iter().map(|name| format!("{name}\n")).collect::<String>())
-    };
-    let check = |known: &mut std::collections::BTreeSet<String>| match run_check_command(
+    let save =
+        |known: &std::collections::BTreeSet<String>| std::fs::write(known_file(out), known.iter().fold(String::new(), |out, name| out + name + "\n"));
+    let check = |known: &mut std::collections::BTreeSet<String>| match run_check_command(CheckRun {
         workspace,
         level,
         out,
         target_dir,
-        &fingerprint,
-        Mode::Json,
+        nonce: &fingerprint,
+        mode: Mode::Json,
         config,
-        false,
+        trait_table: false,
         listener,
-    ) {
+    }) {
         Ok(stdout) => Ok(stdout),
         Err(error) => {
             // The units that a failed build compiled have record files too.
@@ -1771,7 +1770,10 @@ impl DriverSplit {
     /// count.
     #[must_use]
     pub fn of(lines: &str, started: std::time::SystemTime, ended: std::time::SystemTime) -> DriverSplit {
-        let nanos = |time: std::time::SystemTime| time.duration_since(std::time::UNIX_EPOCH).map_or(0, |value| value.as_nanos() as u64);
+        let nanos = |time: std::time::SystemTime| {
+            time.duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |value| crate::num::nanos_u64(value.as_nanos()))
+        };
         let mut split = DriverSplit {
             total: nanos(ended).saturating_sub(nanos(started)),
             ..DriverSplit::default()
@@ -1881,20 +1883,25 @@ pub fn take_driver_split(target_dir: &Path) -> Option<DriverSplit> {
     found
 }
 
-fn run_check_command(
-    workspace: &Path,
-    level: &str,
-    out: &Path,
-    target_dir: &Path,
-    nonce: &str,
+/// The inputs of one check build.
+#[derive(Clone, Copy)]
+struct CheckRun<'a> {
+    workspace: &'a Path,
+    level: &'a str,
+    out: &'a Path,
+    target_dir: &'a Path,
+    nonce: &'a str,
     mode: Mode,
-    config: &Configuration,
+    config: &'a Configuration,
     trait_table: bool,
-    listener: Option<&dyn UnitListener>,
-) -> Result<String> {
+    listener: Option<&'a dyn UnitListener>,
+}
+
+fn run_check_command(run: CheckRun<'_>) -> Result<String> {
+    let CheckRun { level, listener, .. } = run;
     // [R96.2-1] The reader ends its tasks after each run: the second run writes the files again.
     let once = |forms: bool| {
-        let result = run_check_once(workspace, level, out, target_dir, nonce, mode, config, trait_table, forms, listener);
+        let result = run_check_once(run, forms);
         if let Some(listener) = listener {
             listener.finish();
         }
@@ -1913,19 +1920,18 @@ fn run_check_command(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn run_check_once(
-    workspace: &Path,
-    level: &str,
-    out: &Path,
-    target_dir: &Path,
-    nonce: &str,
-    mode: Mode,
-    config: &Configuration,
-    trait_table: bool,
-    forms: bool,
-    listener: Option<&dyn UnitListener>,
-) -> Result<String> {
+fn run_check_once(run: CheckRun<'_>, forms: bool) -> Result<String> {
+    let CheckRun {
+        workspace,
+        level,
+        out,
+        target_dir,
+        nonce,
+        mode,
+        config,
+        trait_table,
+        listener,
+    } = run;
     if !matches!(level, "n0" | "n2" | "n3") {
         bail!("unknown level {level:?}: use n0, n2, or n3");
     }

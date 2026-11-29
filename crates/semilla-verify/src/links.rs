@@ -65,6 +65,12 @@ struct Change {
     impls: BTreeSet<usize>,
 }
 
+/// The memo of the links: the key of a query and its result.
+type LinkMemo = RefCell<HashMap<(usize, String, bool, usize), Vec<usize>>>;
+
+/// The places of the items of each side: the start, the end, and the path.
+type ItemPlaces = [BTreeMap<String, Vec<(Pos, Pos, String)>>; 2];
+
 /// The changed definitions of a step, and the edits that change each symbol.
 pub struct Links<'a> {
     sides: [&'a Workspace; 2],
@@ -77,9 +83,9 @@ pub struct Links<'a> {
     /// The functions with an `impl Trait` type in the signature, by key.
     impl_trait: BTreeSet<String>,
     /// The items of each side by file: the start, the end, and the path.
-    items: [BTreeMap<String, Vec<(Pos, Pos, String)>>; 2],
+    items: ItemPlaces,
     lines: RefCell<[BTreeMap<String, Option<rs::Lines>>; 2]>,
-    memo: RefCell<HashMap<(usize, String, bool, usize), Vec<usize>>>,
+    memo: LinkMemo,
 }
 
 /// True for an edit that can change a definition (rule 1).
@@ -123,8 +129,7 @@ fn in_body(ws: &Workspace, anchor: &semilla_core::Anchor) -> bool {
 fn parents(ws: &Workspace, path: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut current = path.to_string();
-    loop {
-        let Some(item) = ws.items.get(&current) else { break };
+    while let Some(item) = ws.items.get(&current) {
         let parent = match item.kind {
             ItemKind::Field => current.rsplit_once('.').map(|(owner, _)| owner.to_string()),
             ItemKind::Variant => current.rsplit_once("::").map(|(owner, _)| owner.to_string()),
@@ -151,7 +156,7 @@ impl<'a> Links<'a> {
         defs: [&'a DefMap; 2],
     ) -> Links<'a> {
         let sides = [before, after];
-        let mut items: [BTreeMap<String, Vec<(Pos, Pos, String)>>; 2] = [BTreeMap::new(), BTreeMap::new()];
+        let mut items: ItemPlaces = [BTreeMap::new(), BTreeMap::new()];
         for (side, ws) in sides.iter().enumerate() {
             for item in ws.items.values() {
                 items[side].entry(item.file.clone()).or_default().push((

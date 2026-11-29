@@ -131,14 +131,20 @@ pub fn check(set: &ChangeSet, steps: &[StepReport], report: &mut Report, options
             // A group kind is a label (design 35): no rule compares it with a category or with
             // a compare result.
             let problem = match group.kind {
-                GroupKind::Refactor | GroupKind::Rename | GroupKind::Move => None,
                 // A call site update can be any expression op; statement ops add new control flow.
                 GroupKind::Api => (!info.is_some_and(|i| matches!(i.level, OpLevel::Item | OpLevel::Expression) || i.role == Role::Propagation))
                     .then_some("an api group can contain only claims of item-level ops and of expression-level ops"),
                 GroupKind::Deps => (!info.is_some_and(|i| i.level == OpLevel::File || i.role == Role::Propagation))
                     .then_some("a deps group can contain only call site claims (the manifest changes are facts)"),
-                GroupKind::Tests => None, // Checked below with the test items.
-                GroupKind::Fix | GroupKind::Feature | GroupKind::Behavior | GroupKind::Change => None,
+                // Checked below with the test items.
+                GroupKind::Refactor
+                | GroupKind::Rename
+                | GroupKind::Move
+                | GroupKind::Tests
+                | GroupKind::Fix
+                | GroupKind::Feature
+                | GroupKind::Behavior
+                | GroupKind::Change => None,
             };
             if let Some(problem) = problem {
                 report.organization.push(format!("group {}: claim {id} (`{op}`): {problem}", group.id));
@@ -172,13 +178,12 @@ pub fn check(set: &ChangeSet, steps: &[StepReport], report: &mut Report, options
                 continue;
             }
             let problem = match subgroup.role {
-                Role::Mechanical => None,
                 Role::Docs => (found.op != "edit-doc").then_some("a Docs subgroup can contain only `edit-doc` claims"),
                 Role::Propagation => (!info.is_some_and(|i| i.role == Role::Propagation || i.level == OpLevel::Expression))
                     .then_some("a Propagation subgroup can contain only call site claims: expression claims and rewrites"),
                 Role::Interface => (!info.is_some_and(|i| i.level == OpLevel::Item)).then_some("an Interface subgroup can contain only item claims"),
                 Role::Config => (!info.is_some_and(|i| i.level == OpLevel::File)).then_some("a Config subgroup can contain only file claims"),
-                Role::Tests | Role::Core | Role::Custom => None,
+                Role::Mechanical | Role::Tests | Role::Core | Role::Custom => None,
             };
             if let Some(problem) = problem {
                 report

@@ -161,6 +161,8 @@ fn owner_module(path: &str, modules: &BTreeSet<String>) -> String {
 }
 
 /// A call site in a body.
+// Each bool is an independent fact of the call site.
+#[allow(clippy::struct_excessive_bools)]
 struct Call {
     /// The callee path text (`helper`, `crate::a::f`, `Vec::new`) or the method name.
     name: String,

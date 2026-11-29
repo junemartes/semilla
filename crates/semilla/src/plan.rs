@@ -11,6 +11,7 @@
 
 use semilla_core::text::put_line;
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use anyhow::{Context, Result, bail};
 use semilla_core::{GroupKind, PairRefusal};
@@ -260,8 +261,8 @@ fn overlaps(a: (usize, usize), b: (usize, usize)) -> bool {
     a.0 <= b.1 && b.0 <= a.1
 }
 
-fn is_zero(value: &usize) -> bool {
-    *value == 0
+fn is_zero<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -296,10 +297,15 @@ pub(crate) fn map_line(hunks: &[Hunk], line: usize) -> Option<usize> {
             hunk.old_start + hunk.old_count <= line
         };
         if ends_before {
-            offset += hunk.new_count as isize - hunk.old_count as isize;
+            offset += signed(hunk.new_count) - signed(hunk.old_count);
         }
     }
-    usize::try_from(line as isize + offset).ok()
+    line.checked_add_signed(offset)
+}
+
+/// A count of lines as an `isize`: a count in memory is at most `isize::MAX`.
+fn signed(count: usize) -> isize {
+    isize::try_from(count).expect("a count in memory is at most isize::MAX")
 }
 
 /// Splits `FILE:LINE[:COLUMN]`.
@@ -317,13 +323,14 @@ fn parse_position(text: &str) -> Result<(String, usize, Option<usize>)> {
     }
 }
 
+/// The contents of the files of a step, and the deleted files.
+type StepContents = Result<(BTreeMap<String, Option<String>>, Vec<String>)>;
+
 impl App {
     /// Resolves the anchor of a plan claim in the step from `before` to `after`.
     fn plan_anchor(&mut self, claim: &PlanClaim, base: &str, target: &str, before: &str, after: &str) -> Result<Option<String>> {
         let Some(at) = &claim.at else { return Ok(None) };
-        let (side, rest) = if let Some((side @ ("base" | "target" | "before" | "after"), rest)) = at.split_once(':') {
-            (side, rest)
-        } else {
+        let Some((side @ ("base" | "target" | "before" | "after"), rest)) = at.split_once(':') else {
             anyhow::ensure!(claim.up == 0, "`up` needs a position, not an anchor");
             return Ok(Some(at.clone()));
         };
@@ -397,7 +404,7 @@ impl App {
         let mut unit_hunks: BTreeMap<String, Vec<&Hunk>> = BTreeMap::new();
         for hunk in &hunks {
             let mut keys = Vec::new();
-            if hunk.file.ends_with(".rs") {
+            if hunk.file.as_bytes().ends_with(b".rs") {
                 if hunk.new_count > 0 {
                     keys.extend(innermost(&target_ws, &hunk.file, hunk.new_range()));
                 }
@@ -565,7 +572,7 @@ impl App {
                 new_by_file.entry(file).or_default().extend(members);
             } else if members.iter().all(is_removed) {
                 drafts.push((4, format!("remove {}", list(&members)), members, Vec::new()));
-            } else if members.iter().all(|m| m.starts_with("file:") && !m.ends_with(".rs")) {
+            } else if members.iter().all(|m| m.starts_with("file:") && !m.as_bytes().ends_with(b".rs")) {
                 drafts.push((
                     5,
                     format!(
@@ -636,11 +643,13 @@ impl App {
             let after_tree = self.repo.tree_with(&base, &contents)?;
             let (before_ws, after_ws) = (self.workspace(&current_tree)?, self.workspace(&after_tree)?);
             // The renames first: the other drafts use the diff after the rename map.
-            let plain = semilla_syntax::diff(&before_ws, &after_ws, &Default::default());
-            let renames = semilla_verify::hints::likely_renames(&plain, &before_ws, &after_ws);
-            let mut claims = semilla_verify::hints::suggest_claims_with_renames(&[], &[], &renames);
+            let plain_edits = semilla_syntax::diff(&before_ws, &after_ws, &semilla_syntax::Renames::default());
+            let likely_renames = semilla_verify::hints::likely_renames(&plain_edits, &before_ws, &after_ws);
+            let mut claims = semilla_verify::hints::suggest_claims_with_renames(&[], &[], &likely_renames);
             claims.extend(semilla_verify::hints::local_rename_claims(&semilla_verify::hints::likely_local_renames(
-                &plain, &before_ws, &after_ws,
+                &plain_edits,
+                &before_ws,
+                &after_ws,
             )));
             let rename_step = semilla_core::Step {
                 index: 0,
@@ -648,10 +657,10 @@ impl App {
                 claims: claims.clone(),
                 tree_before: String::new(),
                 tree_after: String::new(),
-                reasons: Default::default(),
+                reasons: BTreeMap::default(),
                 syntax_only: false,
                 build_check: None,
-                agent: Default::default(),
+                agent: semilla_core::AgentFacts::default(),
                 tags: Vec::new(),
                 configurations: None,
             };
@@ -722,7 +731,7 @@ impl App {
     /// The new content of each file that a plan step changes, from the tree before the step:
     /// first the takes (all hunks of one file come from one diff), then the hand edits. Returns
     /// the problems too (a take that matches no hunk, a `find` text that is not unique).
-    pub(crate) fn step_contents(&mut self, before: &str, target: &str, step: &PlanStep) -> Result<(BTreeMap<String, Option<String>>, Vec<String>)> {
+    pub(crate) fn step_contents(&mut self, before: &str, target: &str, step: &PlanStep) -> StepContents {
         enum Range {
             New(usize, usize),
             Old(usize, usize),
@@ -810,7 +819,7 @@ impl App {
                     .rust_files
                     .keys()
                     .cloned()
-                    .chain(contents.keys().filter(|f| f.ends_with(".rs")).cloned())
+                    .chain(contents.keys().filter(|f| f.as_bytes().ends_with(b".rs")).cloned())
                     .collect::<BTreeSet<_>>()
                     .into_iter()
                     .collect()
@@ -890,7 +899,7 @@ impl App {
         session.changeset.steps.clear();
         session.changeset.groups.clear();
         session.changeset.subgroups.clear();
-        session.changeset.head_tree = base.clone();
+        session.changeset.head_tree.clone_from(&base);
         // The refusals of the plan, then the refusals from `pair refuse` (they stay across applies).
         let mut refusals = plan.refusals.clone();
         for refusal in &session.changeset.pair_refusals {
@@ -958,7 +967,7 @@ impl App {
                     let mut session = self.load_session()?;
                     if let Some(open) = session.open.as_mut() {
                         open.agent = agent;
-                        open.tags = step.tag.clone();
+                        open.tags.clone_from(&step.tag);
                     }
                     self.save_session(&session)?;
                 }
@@ -1088,20 +1097,23 @@ impl App {
             crate::phase1_ok(&result.report)
         };
         let ok = problems == 0 && at_target && checked;
-        text.push_str(&if ok {
-            if full {
-                "the plan is accepted; run `semilla replay end`\n".to_string()
+        if ok {
+            text.push_str(if full {
+                "the plan is accepted; run `semilla replay end`\n"
             } else {
-                "phase 1 passed; `semilla status` shows phase 2. Then run `semilla replay end`\n".to_string()
-            }
+                "phase 1 passed; `semilla status` shows phase 2. Then run `semilla replay end`\n"
+            });
         } else {
             let build = match build_stops {
                 (0, 0) => "",
                 (_, 0) => "; a step that does not build needs a change of the plan",
                 _ => "; for a build check that cannot run, correct the environment",
             };
-            format!("fix the plan and run `semilla replay apply` again (it starts again from the base){build}\n")
-        });
+            let _ = writeln!(
+                text,
+                "fix the plan and run `semilla replay apply` again (it starts again from the base){build}"
+            );
+        }
         Ok(Applied { text, ok })
     }
 }

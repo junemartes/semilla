@@ -1,5 +1,6 @@
 //! Integration tests: build the router with the demo data and call every endpoint.
 
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -20,7 +21,9 @@ fn enc(text: &str) -> String {
     for byte in text.bytes() {
         match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(byte as char),
-            other => out.push_str(&format!("%{other:02X}")),
+            other => {
+                let _ = write!(out, "%{other:02X}");
+            }
         }
     }
     out
@@ -505,9 +508,9 @@ async fn search_graph_terms() {
             "shop_core::report::summary"
         ]
     );
-    let mut callees = hit_ids(&search(&app, "callees:shop_cli::run").await);
-    callees.sort();
-    assert_eq!(callees, ["shop_cli::load_cart", TOTAL, "shop_core::report::summary"]);
+    let mut callee_ids = hit_ids(&search(&app, "callees:shop_cli::run").await);
+    callee_ids.sort();
+    assert_eq!(callee_ids, ["shop_cli::load_cart", TOTAL, "shop_core::report::summary"]);
     // Graph terms and other filters together.
     assert_eq!(hit_ids(&search(&app, "callers:Cart::total kind:err").await), ["shop_cli::run"]);
 
@@ -953,7 +956,7 @@ async fn a_property_claim_is_a_checked_fact() {
         id: "c99".into(),
         op: "no-unsafe".into(),
         at: at.parse().ok(),
-        args: Default::default(),
+        args: serde_json::Map::default(),
     });
     let report = data.report.steps.iter_mut().find(|s| s.step == step).unwrap();
     report.claims.push(semilla_core::ClaimResult {

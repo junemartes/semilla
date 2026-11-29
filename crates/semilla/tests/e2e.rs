@@ -6,6 +6,7 @@
 
 mod common;
 
+use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -2185,8 +2186,12 @@ fn the_guide_examples_of_calls_only_and_rewrite_pattern() {
         "{text}"
     );
     // `no-unsafe`, `no-io`, and `tested-by` on a new function with its test.
-    let test = "\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn wide() {\n        assert_eq!(super::sum_wide(&[1, 2]), 3);\n    }\n}\n";
-    write(repo, "crates/shop-core/src/cart.rs", &format!("{CART_V0}{capped}{wide}{share}{test}"));
+    let test_source = "\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn wide() {\n        assert_eq!(super::sum_wide(&[1, 2]), 3);\n    }\n}\n";
+    write(
+        repo,
+        "crates/shop-core/src/cart.rs",
+        &format!("{CART_V0}{capped}{wide}{share}{test_source}"),
+    );
     let out = run(
         repo,
         &[
@@ -2204,7 +2209,11 @@ fn the_guide_examples_of_calls_only_and_rewrite_pattern() {
     assert_eq!(out.matches("verified (").count(), 3, "{out}");
     // The claim `rename` is gone: Semilla derives the rename.
     let renamed = capped.replace("pub fn show(", "pub fn display(");
-    write(repo, "crates/shop-core/src/cart.rs", &format!("{CART_V0}{renamed}{wide}{share}{test}"));
+    write(
+        repo,
+        "crates/shop-core/src/cart.rs",
+        &format!("{CART_V0}{renamed}{wide}{share}{test_source}"),
+    );
     run(
         repo,
         &["step", "rename show to display", "--claim", "rename shop_core::cart::show to=display"],
@@ -4200,6 +4209,8 @@ const BUILD_REASON: &str = "crates/shop-core/build.rs:=the build needs a script"
 
 /// A build script that writes a marker file, and one more file for each profile. In the
 /// sandbox, the write has no effect.
+// The `Debug` form of the path is a Rust string literal in the source of the build script.
+#[allow(clippy::unnecessary_debug_formatting)]
 fn marker_build_script(marker: &Path) -> String {
     let profile = format!("{}.", marker.display());
     format!(
@@ -4539,11 +4550,11 @@ fn each_command_runs_changed_build_code_and_marks_each_proof() {
     );
     // R61.6-1: the Markdown review has the equivalence of each fact at the end of its item. R98.8-1:
     // the graph part of the entry comes before it (design 98).
-    let marked = format!("3 edit(s) \\[rename · code equal\\] {MARK_1}; ");
+    let mark_line = format!("3 edit(s) \\[rename · code equal\\] {MARK_1}; ");
     assert!(
         md_text
             .lines()
-            .any(|line| line.contains(&marked) && line.contains("; equivalence: equivalent (proved by equal MIR)"))
+            .any(|line| line.contains(&mark_line) && line.contains("; equivalence: equivalent (proved by equal MIR)"))
             && md_text.contains(&format!("- verified (proof mir) {MARK_1} · ")),
         "{md_text}"
     );
@@ -5755,30 +5766,31 @@ fn macro_value_functions(folded: bool) -> (String, Vec<String>) {
                 let value = match carrier {
                     "direct" => call.to_string(),
                     "const" => {
-                        text.push_str(&format!("const C_{}: {ty} = {call};\n", name.to_uppercase()));
+                        let _ = writeln!(text, "const C_{}: {ty} = {call};", name.to_uppercase());
                         format!("C_{}", name.to_uppercase())
                     }
                     "static" => {
-                        text.push_str(&format!("static S_{}: {ty} = {call};\n", name.to_uppercase()));
+                        let _ = writeln!(text, "static S_{}: {ty} = {call};", name.to_uppercase());
                         format!("S_{}", name.to_uppercase())
                     }
                     _ => {
-                        text.push_str(&format!("fn v_{name}() -> {ty} {{ {call} }}\n"));
+                        let _ = writeln!(text, "fn v_{name}() -> {ty} {{ {call} }}");
                         format!("v_{name}()")
                     }
                 };
                 let body = if folded { "a + 1".to_string() } else { form.replace('V', &value) };
-                text.push_str(&format!("pub fn {name}(a: u64) -> u64 {{ {body} }}\n"));
+                let _ = writeln!(text, "pub fn {name}(a: u64) -> u64 {{ {body} }}");
                 names.push(name);
             }
         }
     }
     // The control: a constant of the tree. The proof of this fold is correct.
     text.push_str("const OFF: bool = false;\n");
-    text.push_str(&format!(
-        "pub fn control(a: u64) -> u64 {{ {} }}\n",
+    let _ = writeln!(
+        text,
+        "pub fn control(a: u64) -> u64 {{ {} }}",
         if folded { "a + 1" } else { "if OFF { a } else { a + 1 }" }
-    ));
+    );
     (text, names)
 }
 
@@ -9451,11 +9463,11 @@ fn a_file_mode_change_has_no_affected_bodies() {
     let (code, out) = run_env(repo, &["step", "multiply"], &[]);
     assert_eq!(code, 1, "{out}");
     let lines: Vec<&str> = out.lines().collect();
-    let mode = lines
+    let mode_line = lines
         .iter()
         .position(|line| line.contains(&format!("{file}: changed (mode 100644 → 100755) [file · no code]")))
         .unwrap_or_else(|| panic!("the mode fact has the category `file`\n{out}"));
-    assert!(!lines[mode + 1].contains("affected bodies"), "a mode changes no body\n{out}");
+    assert!(!lines[mode_line + 1].contains("affected bodies"), "a mode changes no body\n{out}");
     // R63.9-5 (batch 10c2): the changed expansions of the two calls show the change of the
     // bodies that the macro makes, so the fact of the macro owns them with no spotlight. Only
     // the mode needs a reason.
@@ -9875,7 +9887,7 @@ fn claim_line<'a>(text: &'a str, id: &str) -> &'a str {
 fn same_claims(repo: &Path, items: &[&str]) -> Vec<&'static str> {
     let mut text = String::from("use semilla_intent::prelude::*;\n");
     for (index, item) in items.iter().enumerate() {
-        text.push_str(&format!("\n#[same({item})]\nfn same_{index}() {{}}\n"));
+        let _ = write!(text, "\n#[same({item})]\nfn same_{index}() {{}}\n");
     }
     write(repo, ".semilla/intent/step.rs", &text);
     vec!["--intent", ".semilla/intent/step.rs"]
@@ -11846,7 +11858,6 @@ fn a_step_with_no_agent_fact_is_valid_and_prints_the_gap_list_with_one_command()
     // The gap list: the largest group first, with the option that covers the group. The test
     // function is not in the list. [R92.5-1] Each line of the list is below its entries, with
     // the other entries of the group (design 92).
-    let _one = "the check did not decide if the behavior changes: if it changes, --change 'shop_core::facts::a,shop_core::facts::b,shop_core::facts::d=TEXT'; if it does not change, --same 'rewrite $a.total => $a.total()' (one statement for 3 places: f1)";
     // [R102.1-1] [R102.7-2] The state of each entry, and the option of the gap list as a hint of
     // the remaining diff (design 102).
     let list = format!("  {FACTS_F1}\n      remaining: a new shape of the control flow: 3 point(s) come in");
@@ -12544,7 +12555,7 @@ fn a_tag_groups_the_facts_of_a_step_and_changes_no_fact() {
     // The gap line has the lines of its edits (a short list), then the tag.
     // [R92.5-1] Each entry has its line "not stated" in the group of its tag (design 92).
     assert!(
-        report.contains("; remaining: a new shape of the control flow") && report.contains("## Remaining diff") && !file.is_empty(),
+        report.contains("; remaining: a new shape of the control flow") && report.contains("## Remaining diff"),
         "{report}"
     );
     assert!(
@@ -13104,7 +13115,10 @@ fn full_text_commands(text: &str) -> Vec<String> {
 fn forty_calls(plus: u32) -> String {
     format!(
         "pub mod cart;\nmacro_rules! make {{\n    ($n:ident, $v:expr) => {{ pub fn $n() -> u32 {{ $v + {plus} }} }};\n}}\n{}",
-        (0..40).map(|i| format!("make!(item_with_a_long_name_{i}, {i});\n")).collect::<String>()
+        (0..40).fold(String::new(), |mut out, i| {
+            let _ = writeln!(out, "make!(item_with_a_long_name_{i}, {i});");
+            out
+        })
     )
 }
 

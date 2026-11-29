@@ -68,6 +68,8 @@ struct Cause {
 
 /// One identifier of an item text, with its position.
 #[derive(Clone, Debug, Default)]
+// Each bool is an independent fact of the identifier.
+#[allow(clippy::struct_excessive_bools)]
 struct Tok {
     word: String,
     /// After `.` or `::`.
@@ -675,7 +677,7 @@ pub(crate) fn token_diff<T>(old: &[T], new: &[T], same: impl Fn(&T, &T) -> bool)
 
 /// The segments before `::*` in a `use` item: the sources of its glob imports.
 fn glob_sources(text: &str) -> Vec<String> {
-    fn walk(stream: TokenStream, outer: Option<String>, out: &mut Vec<String>) {
+    fn walk(stream: TokenStream, outer: Option<&str>, out: &mut Vec<String>) {
         let trees: Vec<TokenTree> = stream.into_iter().collect();
         for (index, tree) in trees.iter().enumerate() {
             let owner = || match index.checked_sub(3).and_then(|at| trees.get(at)) {
@@ -684,8 +686,8 @@ fn glob_sources(text: &str) -> Vec<String> {
                 _ => None,
             };
             match tree {
-                TokenTree::Punct(punct) if punct.as_char() == '*' => out.push(owner().or_else(|| outer.clone()).unwrap_or_default()),
-                TokenTree::Group(group) if group.delimiter() == Delimiter::Brace => walk(group.stream(), owner().or_else(|| outer.clone()), out),
+                TokenTree::Punct(punct) if punct.as_char() == '*' => out.push(owner().or_else(|| outer.map(str::to_string)).unwrap_or_default()),
+                TokenTree::Group(group) if group.delimiter() == Delimiter::Brace => walk(group.stream(), owner().as_deref().or(outer), out),
                 _ => {}
             }
         }
@@ -870,9 +872,12 @@ fn field_types(fields: Option<ast::FieldList>) -> Vec<(SyntaxNode, Option<ast::T
     }
 }
 
+/// The fields of an item (each one public or not, with its type), the count, and the tuple state.
+type FieldsOf = Option<(Vec<(bool, ast::Type)>, usize, bool)>;
+
 /// The fields of a struct or an enum: for each one, true if the field or its variant is
 /// below `cfg`, and the type. Then the count of the variants with no `cfg` (1 for a struct).
-fn fields_of(item: &Item) -> Option<(Vec<(bool, ast::Type)>, usize, bool)> {
+fn fields_of(item: &Item) -> FieldsOf {
     let _at = crate::cfgcond::at(&item.file);
     let mut out = Vec::new();
     let mut add = |fields: Option<ast::FieldList>, below: bool| -> Option<()> {
@@ -1296,8 +1301,8 @@ impl Shadow {
 /// trait of the compiler (`Sized`, `Send`) is not in the list: the kinds `auto` and `open`
 /// cover it. `None`: Semilla cannot read the text.
 fn trait_bounds(text: &str) -> Option<Vec<String>> {
-    fn add(bounds: Option<ast::TypeBoundList>, out: &mut Vec<String>) -> Option<()> {
-        for bound in bounds.iter().flat_map(semilla_syntax::rs::ast::TypeBoundList::bounds) {
+    fn add(bounds: Option<&ast::TypeBoundList>, out: &mut Vec<String>) -> Option<()> {
+        for bound in bounds.into_iter().flat_map(semilla_syntax::rs::ast::TypeBoundList::bounds) {
             match (bound.ty(), bound.lifetime()) {
                 (Some(ty), None) if bound.use_bound_generic_args().is_none() => {
                     let ast::Type::PathType(path) = ty else { return None };
@@ -1312,15 +1317,15 @@ fn trait_bounds(text: &str) -> Option<Vec<String>> {
         }
         Some(())
     }
-    fn generics(params: Option<ast::GenericParamList>, clause: Option<ast::WhereClause>, out: &mut Vec<String>) -> Option<()> {
-        for param in params.iter().flat_map(semilla_syntax::rs::ast::GenericParamList::generic_params) {
+    fn generics(params: Option<&ast::GenericParamList>, clause: Option<&ast::WhereClause>, out: &mut Vec<String>) -> Option<()> {
+        for param in params.into_iter().flat_map(semilla_syntax::rs::ast::GenericParamList::generic_params) {
             if let ast::GenericParam::TypeParam(param) = param {
-                add(param.type_bound_list(), out)?;
+                add(param.type_bound_list().as_ref(), out)?;
             }
         }
-        for predicate in clause.iter().flat_map(semilla_syntax::rs::ast::WhereClause::predicates) {
+        for predicate in clause.into_iter().flat_map(semilla_syntax::rs::ast::WhereClause::predicates) {
             match (predicate.ty(), predicate.lifetime()) {
-                (Some(_), None) => add(predicate.type_bound_list(), out)?,
+                (Some(_), None) => add(predicate.type_bound_list().as_ref(), out)?,
                 (None, Some(_)) => {}
                 _ => return None,
             }
@@ -1334,17 +1339,17 @@ fn trait_bounds(text: &str) -> Option<Vec<String>> {
         return None;
     }
     let mut out = Vec::new();
-    add(item.type_bound_list(), &mut out)?;
-    generics(item.generic_param_list(), item.where_clause(), &mut out)?;
+    add(item.type_bound_list().as_ref(), &mut out)?;
+    generics(item.generic_param_list().as_ref(), item.where_clause().as_ref(), &mut out)?;
     for member in item.assoc_item_list().into_iter().flat_map(|list| list.assoc_items()) {
         match member {
             ast::AssocItem::TypeAlias(member) => {
-                add(member.type_bound_list(), &mut out)?;
-                generics(member.generic_param_list(), member.where_clause(), &mut out)?;
+                add(member.type_bound_list().as_ref(), &mut out)?;
+                generics(member.generic_param_list().as_ref(), member.where_clause().as_ref(), &mut out)?;
             }
             ast::AssocItem::Fn(_) | ast::AssocItem::Const(_) => {}
             // A macro call or an unknown member can make an associated type.
-            _ => return None,
+            ast::AssocItem::MacroCall(_) => return None,
         }
     }
     Some(out)
@@ -1543,7 +1548,7 @@ fn member_values(item: &Item) -> Vec<(String, bool, String)> {
 
 /// The names that a `use` item gives, and true for a glob import.
 fn use_leaves(text: &str) -> (Vec<String>, bool) {
-    fn walk(stream: TokenStream, prefix: Option<String>, out: &mut Vec<String>, glob: &mut bool) {
+    fn walk(stream: TokenStream, prefix: Option<&str>, out: &mut Vec<String>, glob: &mut bool) {
         let mut last: Option<String> = None;
         let mut rename = false;
         for tree in stream {
@@ -1553,7 +1558,7 @@ fn use_leaves(text: &str) -> (Vec<String>, bool) {
                     match name.as_str() {
                         "pub" | "use" | "in" => {}
                         "as" => rename = true,
-                        "self" if prefix.is_some() => last = prefix.clone(),
+                        "self" if prefix.is_some() => last = prefix.map(str::to_string),
                         _ => {
                             last = (name != "_" || !rename).then(|| name.trim_start_matches("r#").to_string());
                             rename = false;
@@ -1566,7 +1571,7 @@ fn use_leaves(text: &str) -> (Vec<String>, bool) {
                 }
                 TokenTree::Punct(punct) if punct.as_char() == ',' => out.extend(last.take()),
                 TokenTree::Group(group) if group.delimiter() == Delimiter::Brace => {
-                    walk(group.stream(), last.take(), out, glob);
+                    walk(group.stream(), last.take().as_deref(), out, glob);
                 }
                 _ => {}
             }
@@ -1739,6 +1744,9 @@ impl Hard {
     }
 }
 
+/// The memo of the tokens of each byte range.
+type TokMemo = RefCell<HashMap<(usize, usize), Rc<Vec<Tok>>>>;
+
 /// The opaque inputs of a step.
 ///
 /// A clone made before the first `note` is equal to a new construction (R61.15-2): the
@@ -1791,7 +1799,7 @@ pub(crate) struct Opaque<'a> {
     /// its definitions call (batch 5p).
     macro_words: BTreeMap<String, (BTreeSet<String>, BTreeSet<String>)>,
     /// The tokens of each text with the tokens of the macros that the text calls.
-    wide: RefCell<HashMap<(usize, usize), Rc<Vec<Tok>>>>,
+    wide: TokMemo,
     /// The names of the expanded code of each item, by the driver, for each side, with the
     /// count of each name (batch 5p).
     expanded: RefCell<[BTreeMap<String, BTreeMap<Expanded, usize>>; 2]>,
@@ -1799,7 +1807,7 @@ pub(crate) struct Opaque<'a> {
     member_scope: BTreeMap<String, (Place, Form)>,
     /// The paths of the traits.
     traits: BTreeSet<String>,
-    toks: RefCell<HashMap<(usize, usize), Rc<Vec<Tok>>>>,
+    toks: TokMemo,
     memo: RefCell<BTreeMap<(bool, String), bool>>,
     /// The bodies that an entry of the driver stops, for each side.
     layouts: RefCell<[BTreeSet<String>; 2]>,
@@ -2054,7 +2062,6 @@ impl Opaque<'_> {
             Place::Type(head) => self.uses_type(item, head),
         };
         match (cause.form, &cause.place) {
-            (Form::Any, _) => place(),
             (Form::Member, _) => (tok.member || tok.free) && place(),
             (Form::Prefix, _) => tok.prefix || tok.free,
             (Form::Path, Place::Module(module)) => match &tok.qual {
@@ -2078,7 +2085,7 @@ impl Opaque<'_> {
                             .any(|known| known.rsplit("::").next() == Some(owner.as_str()) && self.sees(known, module))
                 }
             },
-            (Form::Path, _) => place(),
+            (Form::Any | Form::Path, _) => place(),
         }
     }
 
@@ -2093,10 +2100,10 @@ impl Opaque<'_> {
 
     /// The first hard name in a text of the item that `test` accepts. The text is not a body:
     /// the names that its macro calls can give count (batch 5p).
-    fn first_hit(&self, item: &Item, text: &str, test: &dyn Fn(&str) -> bool) -> Option<String> {
+    fn first_hit(&self, item: &Item, text: &str, wanted: &dyn Fn(&str) -> bool) -> Option<String> {
         self.wide(text)
             .iter()
-            .find(|tok| (tok.via || test(&tok.word)) && self.reads(item, tok))
+            .find(|tok| (tok.via || wanted(&tok.word)) && self.reads(item, tok))
             .map(|tok| tok.word.clone())
     }
 
@@ -2299,20 +2306,20 @@ impl<'a> Opaque<'a> {
             macros: BTreeSet::new(),
             macro_words: BTreeMap::new(),
             wide: RefCell::new(HashMap::new()),
-            expanded: Default::default(),
+            expanded: RefCell::default(),
             member_scope: BTreeMap::new(),
             traits: BTreeSet::new(),
             toks: RefCell::new(HashMap::new()),
             memo: RefCell::new(BTreeMap::new()),
-            layouts: Default::default(),
-            aliases: Default::default(),
-            entries: Default::default(),
-            type_uses: Default::default(),
-            cfg_uses: Default::default(),
-            stop_uses: Default::default(),
-            part_causes: Default::default(),
-            noted: Default::default(),
-            named: Default::default(),
+            layouts: RefCell::default(),
+            aliases: RefCell::default(),
+            entries: RefCell::default(),
+            type_uses: RefCell::default(),
+            cfg_uses: RefCell::default(),
+            stop_uses: RefCell::default(),
+            part_causes: RefCell::default(),
+            noted: RefCell::default(),
+            named: RefCell::default(),
             covered: Default::default(),
         };
         let mut scan = Scan::new(before, after);
@@ -3139,8 +3146,8 @@ impl Opaque<'_> {
                             // name in its target makes it hard. The compiler gives the target
                             // type to each body that uses the alias, so a target with a part
                             // under `cfg` gets the type rule in that body (batch 5o).
-                            let is_alias = item.kind == ItemKind::Type;
-                            let hidden = is_alias || idents(&item.signature).any(|word| word == "impl");
+                            let alias_item = item.kind == ItemKind::Type;
+                            let hidden = alias_item || idents(&item.signature).any(|word| word == "impl");
                             // The body of a function has the list of the driver for its macro
                             // calls: a macro with no known expansion does not count here.
                             let is_fn = item.kind == ItemKind::Fn;
@@ -3150,7 +3157,7 @@ impl Opaque<'_> {
                                         .iter()
                                         .find(|tok| {
                                             !(is_fn && tok.wild())
-                                                && (self.reads(item, tok) || (!is_alias && tok.word != name && self.type_hit(item, tok, true)))
+                                                && (self.reads(item, tok) || (!alias_item && tok.word != name && self.type_hit(item, tok, true)))
                                         })
                                         .map(|tok| tok.word.clone())
                                 })
@@ -3265,9 +3272,9 @@ impl Opaque<'_> {
                 self.opaque_name(&name);
             }
             self.globs.extend(new_globs);
-            for (name, text, is_alias, scope) in new {
+            for (name, text, alias_item, scope) in new {
                 self.add(&name, &text, None, scope);
-                if is_alias {
+                if alias_item {
                     alias.insert(name);
                 }
             }
@@ -3878,18 +3885,18 @@ impl<'a> Opaque<'a> {
             covered: stored.covered,
             facts: stored.facts,
             wide: RefCell::new(HashMap::new()),
-            expanded: Default::default(),
+            expanded: RefCell::default(),
             toks: RefCell::new(HashMap::new()),
             memo: RefCell::new(BTreeMap::new()),
-            layouts: Default::default(),
-            aliases: Default::default(),
-            entries: Default::default(),
-            type_uses: Default::default(),
-            cfg_uses: Default::default(),
-            stop_uses: Default::default(),
-            part_causes: Default::default(),
-            noted: Default::default(),
-            named: Default::default(),
+            layouts: RefCell::default(),
+            aliases: RefCell::default(),
+            entries: RefCell::default(),
+            type_uses: RefCell::default(),
+            cfg_uses: RefCell::default(),
+            stop_uses: RefCell::default(),
+            part_causes: RefCell::default(),
+            noted: RefCell::default(),
+            named: RefCell::default(),
         }
     }
 }

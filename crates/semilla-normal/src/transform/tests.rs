@@ -436,7 +436,7 @@ fn a_generic_callee_takes_the_arguments_of_the_call() {
         "_3 = depot::T::new(const \"T\", (_1.T: u8), u32)"
     );
     // Negative: a parameter with the name of a primitive type, and a count that does not fit.
-    let shadow = parse_text(&GENERIC.replace('T', "u8").replace("u8#0", "u8#0"), &record).expect("a text");
+    let shadow = parse_text(&GENERIC.replace('T', "u8"), &record).expect("a text");
     assert!(substitute(&shadow, &["u32".to_string()]).is_err());
     assert!(substitute(&text, &["u32".to_string(), "u8".to_string()]).is_err());
     // Negative: a drop of a value with a destructor stays; a drop of a scalar goes.

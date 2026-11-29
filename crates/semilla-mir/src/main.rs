@@ -46,6 +46,7 @@ extern crate rustc_trait_selection;
 #[path = "../../semilla-normal/src/anchors.rs"]
 mod anchors;
 mod bodykey;
+mod cast;
 mod config;
 mod consts;
 mod effects;
@@ -72,6 +73,7 @@ mod term;
 mod traits;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::fmt::Write as _;
 use std::io::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -510,14 +512,14 @@ fn is_probe(args: &[String]) -> bool {
     let query = args
         .iter()
         .any(|arg| arg == "-vV" || arg == "-V" || arg == "--version" || arg == "-" || arg.starts_with("--print"));
-    let has_source = args.iter().any(|arg| !arg.starts_with('-') && arg.ends_with(".rs"));
+    let has_source = args.iter().any(|arg| !arg.starts_with('-') && arg.as_bytes().ends_with(b".rs"));
     query || !has_source
 }
 
 /// Runs the real rustc with the same arguments, and returns its exit code.
 fn pass_through(rustc: &str, args: &[String]) -> ExitCode {
     match Command::new(rustc).args(args).status() {
-        Ok(status) => ExitCode::from(status.code().unwrap_or(1).clamp(0, 255) as u8),
+        Ok(status) => ExitCode::from(u8::try_from(status.code().unwrap_or(1).clamp(0, 255)).expect("the code is clamped to 0..=255")),
         Err(error) => {
             eprintln!("semilla-mir-driver: cannot run {rustc}: {error}");
             ExitCode::FAILURE
@@ -783,12 +785,13 @@ impl Callbacks {
                 // [R99.8-1] The table of the items of the unit: Semilla moves the places of a
                 // stored record by the start of each item (design 99.8).
                 let anchors = bodykey::take_anchor_text().unwrap_or_else(|| "null".to_string());
-                text.push_str(&format!(
+                let _ = write!(
+                    text,
                     "{{{}:{},{}:{anchors}}}",
                     to_json(&KEYS_MEMBER),
                     to_json(&keys),
                     to_json(&ANCHORS_MEMBER)
-                ));
+                );
                 text.push('\n');
             }
         });
@@ -1292,7 +1295,7 @@ fn config_record(name: String, identity: String, span: rustc_public::ty::Span, l
 fn harness_record(name: String, body: &Body, level: Level, target: &str) -> BodyRecord {
     let mut found = record(name, body, level, target, &[], "", None);
     if let Some(text) = harness::text(body) {
-        found.shape = text.clone();
+        found.shape.clone_from(&text);
         found.text = text;
         found.term = None;
     }
@@ -1643,7 +1646,7 @@ fn names_key(keys: &bodykey::Keys, file: &str, names: &[NameRecord]) -> String {
             &name.mac,
             name.count,
             rival,
-            keys.relative_line(file, name.line as i64),
+            keys.relative_line(file, crate::cast::count_i64(name.line)),
             lines,
         )));
         out.push('\n');
@@ -1835,7 +1838,7 @@ pub(crate) fn is_generic<T: rustc_public::visitor::Visitable>(item: &T) -> bool 
         fn visit_ty(&mut self, ty: &rustc_public::ty::Ty) -> std::ops::ControlFlow<()> {
             match ty.kind() {
                 TyKind::Param(_) | TyKind::Alias(..) | TyKind::Bound(..) => std::ops::ControlFlow::Break(()),
-                _ => rustc_public::visitor::Visitable::super_visit(ty, self),
+                TyKind::RigidTy(_) => rustc_public::visitor::Visitable::super_visit(ty, self),
             }
         }
         // A `const` parameter is generic too (`[usize; N]`). rustc stops with an internal error

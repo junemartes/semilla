@@ -47,10 +47,10 @@ fn change_set() -> ChangeSet {
         claims: Vec::new(),
         tree_before: "a".into(),
         tree_after: "b".into(),
-        reasons: Default::default(),
+        reasons: BTreeMap::default(),
         syntax_only: false,
         build_check: None,
-        agent: Default::default(),
+        agent: semilla_core::AgentFacts::default(),
         tags: Vec::new(),
         configurations: None,
     };

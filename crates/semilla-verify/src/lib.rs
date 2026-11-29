@@ -39,6 +39,7 @@ pub mod links;
 pub mod made;
 pub mod methods;
 pub mod mirmap;
+mod num;
 mod opaque;
 pub mod organize;
 mod overrides;
@@ -53,6 +54,7 @@ pub mod template;
 pub mod transforms;
 pub mod typepair;
 pub use opaque::{KNOWN_TRAITS, KnownTrait};
+use std::fmt::Write as _;
 mod srcconfig;
 mod uncompiled;
 pub use uncompiled::{TargetHidden, print_cfg_atoms, target_hidden};
@@ -261,6 +263,8 @@ mod shared_table {
     use super::MirTable;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+    // `serialize_with` passes the field by reference.
+    #[allow(clippy::ref_option)]
     pub(crate) fn serialize<S: Serializer>(value: &Option<std::sync::Arc<MirTable>>, writer: S) -> Result<S::Ok, S::Error> {
         value.as_deref().serialize(writer)
     }
@@ -297,6 +301,8 @@ pub struct MirTable {
 /// [R94.1-1] [R94.2-1] The check of one candidate of an extract or an inline (design 94): the
 /// MIR of a callee put in at its call, then the alignment with the other version of the body.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+// Each bool is a key of the stored record and of the JSON output.
+#[allow(clippy::struct_excessive_bools)]
 pub struct MirTransform {
     /// True for an inline (the old body calls the callee), false for an extract.
     pub inline: bool,
@@ -1078,10 +1084,10 @@ pub fn verify_step_with(input: &StepInput, bodies: &dyn BodyOracle, exprs: &dyn 
     // answer of the rule is the same with the true configurations (R61.15-2); else it makes
     // the inputs again.
     let guessed = joint::OpaqueBases::new(input.before, input.after).with_store(bodies.phase_store(input.step));
-    if let Some(guess) = bodies.truths_guess(input.step) {
+    if let Some([ref guess_0, ref guess_1, ..]) = bodies.truths_guess(input.step) {
         semilla_core::tasks::delay("the guess of the opaque inputs");
         let _span = semilla_core::tasks::span("the guess of the opaque inputs");
-        let cover = cfgcond::Cover::cached(&[(input.before, &guess[0]), (input.after, &guess[1])]);
+        let cover = cfgcond::Cover::cached(&[(input.before, guess_0), (input.after, guess_1)]);
         // The joint rule runs the strict mode when the cover has an atom (`Joint::settle`). In
         // that mode each answer is "not covered", so the answers do not depend on the guess.
         let strict = !cover.atoms().is_empty();
@@ -1262,7 +1268,7 @@ fn verify_step_records<'a>(
     let plan = semilla_core::timing::phase(IDENTITY_PHASE, || identity::plan(input, relations));
     let owned = plan.relation_owned();
     let (claims, first) = semilla_core::timing::phase(CORE_PHASE, || identity::first_run(input, bodies, exprs, &plan, &bases));
-    let mut outcome = semilla_core::timing::phase(IDENTITY_PHASE, || identity::settle(input, bodies, exprs, plan, claims, first, &bases));
+    let mut outcome = semilla_core::timing::phase(IDENTITY_PHASE, || identity::settle(input, bodies, exprs, plan, &claims, first, &bases));
     // The search for an identity does more checks, and each check sets its own list of added
     // configurations. The oracle must have the list of this result: the output shows it.
     let _ = bodies.set_selections(input.step, &outcome.selections);
@@ -1636,7 +1642,7 @@ fn impl_names(step: &mut Step, before: &Workspace, after: &Workspace) {
     for claim in &mut step.claims {
         let Some(at) = claim.at.as_mut() else { continue };
         if let [one] = matches(&at.item).as_slice() {
-            at.item = one.clone();
+            at.item.clone_from(one);
         }
     }
     let keys: Vec<String> = step.reasons.keys().filter(|key| key.contains(" as ")).cloned().collect();
@@ -1859,7 +1865,7 @@ pub(crate) fn verify_core<'a>(
         let cover = cfgcond::Cover::cached(&[(input.before, &truths[0]), (input.after, &truths[1])]);
         let atoms = cover.atoms();
         match &scope {
-            Some(scope) => scope.set(cover),
+            Some(_) => cfgcond::Scope::set(cover),
             None => scope = Some(cfgcond::enter(cover)),
         }
         // One run of the body check with a part of the rule on again (`cfgcond::Mode`).
@@ -2039,7 +2045,7 @@ pub(crate) fn verify_core<'a>(
         let mut hint = outcome.hint.clone();
         if let Some((identity, identity_hint)) = identity_status.as_ref().filter(|_| is_identity(claim) && outcome.status.is_verified()) {
             status = identity.clone();
-            hint = identity_hint.clone();
+            hint.clone_from(identity_hint);
         }
         if status.is_verified() && outcome.explains.is_empty() && !outcome.self_evident {
             status = ClaimStatus::Empty;
@@ -2095,18 +2101,18 @@ pub(crate) fn verify_core<'a>(
             Err(error) => report.errors.push(format!("the MIR facts failed: {error:#}")),
         }
     }
-    let derived = facts::derive(
+    let derived = facts::derive(&facts::DeriveInput {
         step,
-        &edits,
-        &owners,
-        input.before,
-        input.after,
-        &bodies,
-        &body_index,
-        call_facts.as_ref(),
-        &renames,
-        derive_edits,
-    );
+        edits: &edits,
+        owners: &owners,
+        before: input.before,
+        after: input.after,
+        bodies: &bodies,
+        body_index: &body_index,
+        callees: call_facts.as_ref(),
+        renames: &renames,
+        syntax_sites: derive_edits,
+    });
     report.facts = derived.facts;
     // [R107.2-1] A `.rs` file that a compiled unit reads is a file of that unit (the compiler).
     files::compiled_files(&mut report.facts, input.before, input.after, &unit_files);
@@ -2431,7 +2437,7 @@ pub(crate) fn verify_core<'a>(
         };
         let fact = &mut report.facts[fact];
         if !fact.description.contains("generic arguments go by position") {
-            fact.description.push_str(&format!("; {text}"));
+            let _ = write!(fact.description, "; {text}");
         }
         for (item, _) in sites {
             if !fact.affected.contains(&item) {
@@ -2744,8 +2750,8 @@ pub(crate) fn verify_core<'a>(
                     .get(&anchor.item)
                     .is_some_and(|item| item.kind == semilla_syntax::ItemKind::Fn && item.body.is_some());
                 // The bodies have the "after" names: a renamed item has its new name there.
-                let renamed = side_before.then(|| renames.items.get(&anchor.item)).flatten();
-                let compiled = body_index.has_body(&anchor.item) || renamed.is_some_and(|new| body_index.has_body(new));
+                let new_path = side_before.then(|| renames.items.get(&anchor.item)).flatten();
+                let compiled = body_index.has_body(&anchor.item) || new_path.is_some_and(|new| body_index.has_body(new));
                 // A body that a claim declares as new has no compare result.
                 let declared = added.iter().any(|new| anchor.item == *new || checks::is_child(&anchor.item, new));
                 if function && !compiled && !declared && !twin_compiled(input.before, input.after, &truths, &anchor.item) {
@@ -2904,11 +2910,11 @@ pub(crate) fn verify_core<'a>(
         intent_answers: None,
         explained: BTreeSet::new(),
         not_mapped: BTreeSet::new(),
-        templates: Default::default(),
-        transforms: Default::default(),
+        templates: crate::template::Pending::default(),
+        transforms: crate::transforms::Plan::default(),
         flow_changes: Vec::new(),
         sentence_templates: BTreeMap::new(),
-        edit_lines: Default::default(),
+        edit_lines: crate::remaining::EditLines::default(),
         pair_gates: Vec::new(),
     }
 }
@@ -3976,6 +3982,9 @@ pub(crate) fn use_leaves(tree: &semilla_syntax::rs::UseTree, prefix: &[String], 
     }
 }
 
+/// The `use` lists of each item.
+type UseLists = Vec<(bool, Vec<(Vec<String>, Option<String>, bool)>)>;
+
 /// Decides if a different crate can name an item (batch 5x, round 2). The rule is conservative:
 /// each case that the text does not decide gives `Maybe`.
 ///
@@ -4040,7 +4049,7 @@ pub(crate) fn api_reach(workspace: &Workspace, path: &str) -> Reach {
         );
     }
     let same_crate = |other: &&semilla_syntax::Item| other.crate_name == item.crate_name;
-    let uses: Vec<(bool, Vec<(Vec<String>, Option<String>, bool)>)> = workspace
+    let uses: UseLists = workspace
         .items
         .values()
         .filter(same_crate)
@@ -4119,8 +4128,7 @@ pub(crate) fn visibility_api_change(edit: &Edit, before: &Workspace, after: &Wor
     let old = edit.before.as_ref().map_or(Reach::No, |anchor| api_reach(before, &anchor.item));
     let new = edit.after.as_ref().map_or(Reach::No, |anchor| api_reach(after, &anchor.item));
     match (old, new) {
-        (Reach::No, Reach::No) => None,
-        (Reach::Yes, Reach::Yes) => None,
+        (Reach::No, Reach::No) | (Reach::Yes, Reach::Yes) => None,
         (_, Reach::Yes) => Some("the public API changes: a different crate can now use the item".into()),
         (Reach::Yes, Reach::No) => Some("the public API changes: a different crate can no longer use the item".into()),
         (Reach::Maybe(cause), _) | (_, Reach::Maybe(cause)) => Some(format!("the public API can change: {cause}")),
@@ -4954,7 +4962,7 @@ pub fn verify_changeset_shared(
             step
         } else {
             let mut copy = step.clone();
-            copy.agent.refusals = set.pair_refusals.clone();
+            copy.agent.refusals.clone_from(&set.pair_refusals);
             refused_step = copy;
             &refused_step
         };
@@ -4963,7 +4971,7 @@ pub fn verify_changeset_shared(
                 .organization
                 .push(format!("step {} does not start at the tree where the previous step ends", step.index));
         }
-        previous_tree = step.tree_after.clone();
+        previous_tree.clone_from(&step.tree_after);
         let loaded = load(&step.tree_before).and_then(|before| Ok((before, load(&step.tree_after)?)));
         match loaded {
             Ok((shared_before, shared_after)) => {
@@ -5046,7 +5054,7 @@ pub fn verify_changeset_shared(
                     edits: Vec::new(),
                     owners: Vec::new(),
                     fact_of: Vec::new(),
-                    renames: Default::default(),
+                    renames: semilla_syntax::Renames::default(),
                     bodies: Vec::new(),
                     selections: Vec::new(),
                     identity_reason: None,
@@ -5056,11 +5064,11 @@ pub fn verify_changeset_shared(
                     intent_answers: None,
                     explained: BTreeSet::new(),
                     not_mapped: BTreeSet::new(),
-                    templates: Default::default(),
-                    transforms: Default::default(),
+                    templates: crate::template::Pending::default(),
+                    transforms: crate::transforms::Plan::default(),
                     flow_changes: Vec::new(),
                     sentence_templates: BTreeMap::new(),
-                    edit_lines: Default::default(),
+                    edit_lines: crate::remaining::EditLines::default(),
                     pair_gates: Vec::new(),
                 });
             }
@@ -5071,7 +5079,7 @@ pub fn verify_changeset_shared(
         // comments.
         let same = load(&previous_tree)
             .and_then(|last| Ok((last, load(&set.head_tree)?)))
-            .is_ok_and(|(last, head)| semilla_syntax::diff(&last, &head, &Default::default()).is_empty());
+            .is_ok_and(|(last, head)| semilla_syntax::diff(&last, &head, &semilla_syntax::Renames::default()).is_empty());
         if same {
             report
                 .warnings

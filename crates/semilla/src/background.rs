@@ -542,7 +542,7 @@ mod tests {
             tree: String::new(),
             hash: "h".into(),
             tools: "t".into(),
-            mode: Default::default(),
+            mode: crate::buildcode::Mode::default(),
             review: String::new(),
             data: data.clone(),
         };

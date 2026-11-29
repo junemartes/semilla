@@ -203,7 +203,7 @@ pub fn build(bytes: &[u8], file: Option<&Arc<std::fs::File>>) -> Option<(UnitInd
     for line in bytes.split(|byte| *byte == b'\n') {
         let start = offset;
         offset += line.len() + 1;
-        records.extend(builder.line(start, line, file)?);
+        builder.line(start, line, file, &mut records)?;
     }
     let index = builder.finish();
     for record in &mut records {
@@ -219,15 +219,18 @@ pub fn build_stream(mut reader: impl std::io::BufRead) -> Option<UnitIndex> {
     let mut builder = Builder::default();
     let mut offset = 0usize;
     let mut buffer = Vec::new();
+    // The records of the lines: each one ends at the next line, so no record is kept.
+    let mut record = Vec::new();
     loop {
         buffer.clear();
+        record.clear();
         if reader.read_until(b'\n', &mut buffer).ok()? == 0 {
             break;
         }
         let line = buffer.strip_suffix(b"\n").unwrap_or(&buffer);
         let start = offset;
         offset += line.len() + 1;
-        builder.line(start, line, None)?;
+        builder.line(start, line, None, &mut record)?;
     }
     Some(builder.finish())
 }
@@ -240,20 +243,19 @@ struct Builder {
 }
 
 impl Builder {
-    /// Adds one line (with no end of line) that starts at the byte `start` of the file. The
-    /// record of a body line, or `Some(None)` for a line with no record. `None`: the line does
-    /// not have the plain form.
-    fn line(&mut self, start: usize, line: &[u8], file: Option<&Arc<std::fs::File>>) -> Option<Option<BodyRecord>> {
+    /// Adds one line (with no end of line) that starts at the byte `start` of the file, and puts
+    /// the record of a body line in `records`. `None`: the line does not have the plain form.
+    fn line(&mut self, start: usize, line: &[u8], file: Option<&Arc<std::fs::File>>, records: &mut Vec<BodyRecord>) -> Option<()> {
         let full = line.len();
         let line = line.strip_suffix(b"\r").unwrap_or(line);
         if line.starts_with(crate::UNIT_LINE.as_bytes()) {
             if self.settings.is_none() {
                 self.settings = Some(crate::unit_settings(std::str::from_utf8(line).ok()?));
             }
-            return Some(None);
+            return Some(());
         }
         if line.trim_ascii().is_empty() {
-            return Some(None);
+            return Some(());
         }
         let members = crate::lazy::members(line)?;
         let forms: Vec<&(&str, std::ops::Range<usize>, std::ops::Range<usize>)> =
@@ -307,7 +309,8 @@ impl Builder {
             facts,
             rest,
         });
-        Some(Some(record))
+        records.push(record);
+        Some(())
     }
 
     /// The index of the lines.
@@ -324,7 +327,7 @@ fn set_forms(record: &mut BodyRecord, q: Form, qx: Form, file: Option<&Arc<std::
         (Form::At((offset, len)), Some(file)) => Some(crate::lazy::LazyText::at(crate::lazy::Place {
             file: file.clone(),
             offset,
-            len: len as usize,
+            len: usize::try_from(len).expect("a record text in memory is shorter than usize::MAX"),
         })),
         (Form::Null, _) => Some(crate::lazy::LazyText::known(None)),
         _ => None,

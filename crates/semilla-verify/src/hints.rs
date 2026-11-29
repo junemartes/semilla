@@ -116,7 +116,7 @@ pub fn suggest(edit: &Edit) -> &'static str {
     let in_condition = edit.before.as_ref().is_some_and(|a| {
         a.path
             .iter()
-            .any(|s| matches!(s, Segment::Role(r) if r == "cond" || r.ends_with(".guard")))
+            .any(|s| matches!(s, Segment::Role(r) if r == "cond" || r.as_bytes().ends_with(b".guard")))
     });
     let owner = edit.attr_after.as_deref().or(edit.attr_before.as_deref()).unwrap_or("");
     if crate::facts::is_fact_edit(edit) {
@@ -602,7 +602,7 @@ pub fn similarity(a: &semilla_syntax::Item, b: &semilla_syntax::Item) -> f64 {
     }
     if x.len() * y.len() > 4_000_000 {
         let (sx, sy): (std::collections::BTreeSet<&String>, std::collections::BTreeSet<&String>) = (x.iter().collect(), y.iter().collect());
-        return sx.intersection(&sy).count() as f64 / sx.union(&sy).count() as f64;
+        return crate::num::count_f64(sx.intersection(&sy).count()) / crate::num::count_f64(sx.union(&sy).count());
     }
     let mut previous = vec![0usize; y.len() + 1];
     for token in &x {
@@ -616,5 +616,5 @@ pub fn similarity(a: &semilla_syntax::Item, b: &semilla_syntax::Item) -> f64 {
         }
         previous = current;
     }
-    2.0 * previous[y.len()] as f64 / (x.len() + y.len()) as f64
+    2.0 * crate::num::count_f64(previous[y.len()]) / crate::num::count_f64(x.len() + y.len())
 }

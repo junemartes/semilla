@@ -187,7 +187,10 @@ pub fn claim_hash(ctx: &Ctx, claim: &Claim) -> String {
     let mut text = String::new();
     canonical(&content, &mut text);
     let digest = Sha256::digest(text.as_bytes());
-    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+    digest.iter().fold(String::with_capacity(2 * digest.len()), |mut out, byte| {
+        let _ = std::fmt::Write::write_fmt(&mut out, format_args!("{byte:02x}"));
+        out
+    })
 }
 
 /// Writes JSON with sorted object keys, so the hash does not depend on the key order.

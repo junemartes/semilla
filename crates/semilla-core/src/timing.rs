@@ -33,7 +33,7 @@ pub const WORK_PHASE: &str = "the new work of the command";
 
 /// Adds one run of a phase, from `started` to now.
 pub fn add(phase: &'static str, started: Instant) {
-    let nanos = started.elapsed().as_nanos() as u64;
+    let nanos = crate::num::nanos_u64(started.elapsed().as_nanos());
     let mut all = totals();
     let total = all.entry(phase).or_default();
     total.nanos += nanos;
@@ -98,7 +98,7 @@ pub fn print_all() {
             eprintln!(
                 "[timing] total of {phase} ({} times{counts}): {:.2} s",
                 total.runs,
-                total.nanos as f64 / 1e9
+                crate::num::seconds(total.nanos)
             );
         }
     }

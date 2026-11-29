@@ -162,10 +162,10 @@ impl Ctx {
             .enumerate()
             .map(|(index, node)| (node.id.clone(), index))
             .collect();
-        let mut callees: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut callee_map: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let mut callers: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for edge in data.graph.edges.iter().filter(|edge| edge.kind == GraphEdgeKind::Call) {
-            let out = callees.entry(edge.from.clone()).or_default();
+            let out = callee_map.entry(edge.from.clone()).or_default();
             if !out.contains(&edge.to) {
                 out.push(edge.to.clone());
             }
@@ -189,7 +189,7 @@ impl Ctx {
             claim_subgroup,
             claim_hashes: HashMap::new(),
             graph_index,
-            callees,
+            callees: callee_map,
             callers,
             tree_index,
         };

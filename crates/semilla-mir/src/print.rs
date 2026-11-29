@@ -586,7 +586,7 @@ impl Printer {
             AssertMessage::BoundsCheck { len, index } => {
                 format!("bounds_check(len: {}, index: {})", self.operand(len), self.operand(index))
             }
-            AssertMessage::Overflow(op, left, right) => self.binary("overflow ", op, left, right),
+            AssertMessage::Overflow(op, left, right) => self.binary("overflow ", *op, left, right),
             AssertMessage::OverflowNeg(operand) => {
                 format!("overflow_neg({})", self.operand(operand))
             }
@@ -624,7 +624,7 @@ impl Printer {
     ///
     /// The list has the types with an exact symmetric operation: the integers, `bool`, and
     /// `char`. Each other type (a float, a pointer) keeps the order of rustc.
-    fn binary(&mut self, prefix: &str, op: &BinOp, left: &Operand, right: &Operand) -> String {
+    fn binary(&mut self, prefix: &str, op: BinOp, left: &Operand, right: &Operand) -> String {
         let exact = |ty: Option<Ty>| {
             ty.is_some_and(|ty| {
                 matches!(
@@ -779,15 +779,15 @@ impl Printer {
                     None => format!("{head}({})", operands.join(", ")),
                 }
             }
-            Rvalue::BinaryOp(op, left, right) => self.binary("", op, left, right),
+            Rvalue::BinaryOp(op, left, right) => self.binary("", *op, left, right),
             Rvalue::Cast(kind, operand, ty) => {
                 let note = match self.operand_ty(operand) {
-                    Some(source) => cast_note(kind, source, *ty),
+                    Some(source) => cast_note(*kind, source, *ty),
                     None => unique("cast"),
                 };
-                format!("{} as {} ({}){note}", self.operand(operand), self.ty(*ty), cast_kind_text(kind))
+                format!("{} as {} ({}){note}", self.operand(operand), self.ty(*ty), cast_kind_text(*kind))
             }
-            Rvalue::CheckedBinaryOp(op, left, right) => self.binary("Checked", op, left, right),
+            Rvalue::CheckedBinaryOp(op, left, right) => self.binary("Checked", *op, left, right),
             Rvalue::CopyForDeref(place) => format!("CopyForDeref({})", self.place(place)),
             Rvalue::Discriminant(place) => {
                 let text = format!("discriminant({})", self.place(place));
@@ -798,7 +798,7 @@ impl Printer {
             }
             Rvalue::Len(place) => format!("len({})", self.place(place)),
             Rvalue::Ref(_, kind, place) => {
-                format!("&{} {}", borrow_kind_text(kind), self.place(place))
+                format!("&{} {}", borrow_kind_text(*kind), self.place(place))
             }
             Rvalue::Reborrow(target, mutability, place) => {
                 format!("reborrow {mutability:?} {} as {}", self.place(place), self.ty(*target))
@@ -949,7 +949,7 @@ impl Printer {
                 };
                 // A promoted constant of a generic body: print its MIR in place, with the
                 // same N0 rules. Its value depends only on this MIR and the generic arguments.
-                match self.promoted_body(&unevaluated.def, index) {
+                match self.promoted_body(unevaluated.def, index) {
                     Some(text) => format!("const {ty} = promoted{args} {{\n{text}}}"),
                     // The MIR is not available (for example a body of another crate without
                     // MIR in its metadata), or the promoted constants nest too deep.
@@ -986,7 +986,7 @@ impl Printer {
 
     /// Returns the canonical text of a promoted constant body: promoted `index` of the body of
     /// `def`. It reads the MIR from rustc, and uses the same N0 rules as for a normal body.
-    fn promoted_body(&mut self, def: &ConstDef, index: Promoted) -> Option<String> {
+    fn promoted_body(&mut self, def: ConstDef, index: Promoted) -> Option<String> {
         let def_id = rustc_middle::ty::tls::with(|tcx| rustc_internal::internal(tcx, def.def_id()));
         self.promoted_text(def_id, index)
     }
@@ -1061,7 +1061,7 @@ impl Printer {
             // A long text becomes its SHA-256 hash. Two allocations with the same hash have the
             // same text (the hash is collision resistant), so the compare stays exact.
             let digest = Sha256::digest(text.as_bytes());
-            let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+            let hex = crate::cast::hex(&digest);
             text = format!("sha256:{hex} ({} characters)", text.len());
         }
         let callees: Vec<String> = inner.callees.into_iter().collect();
@@ -1121,7 +1121,7 @@ pub(crate) fn aggregate_fields(kind: &AggregateKind, count: usize) -> Option<Vec
 /// A note for a cast that reads the bytes of a value in another type: a transmute, or a cast of
 /// a pointer to another pointee type. The result depends on the layout of the local ADTs in the
 /// two types, so the note gives their layouts (see `layout_note`). Empty for another cast.
-pub(crate) fn cast_note(kind: &CastKind, source: Ty, target: Ty) -> String {
+pub(crate) fn cast_note(kind: CastKind, source: Ty, target: Ty) -> String {
     if !matches!(kind, CastKind::Transmute | CastKind::PtrToPtr) {
         return String::new();
     }
@@ -1239,7 +1239,7 @@ fn layout_note(ty: Ty) -> String {
                     .collect();
                 let shape = match adt.layout() {
                     Ok(layout) => format!("{:?}", layout.shape()),
-                    Err(_) if crate::is_generic(adt) => declared_layout(&def, &args),
+                    Err(_) if crate::is_generic(adt) => declared_layout(def, &args),
                     Err(_) => unique("layout"),
                 };
                 format!("layout-of {adt}: {} {shape}", variants.join("; "))
@@ -1257,12 +1257,12 @@ fn layout_note(ty: Ty) -> String {
 /// `repr` options and the type of each member, in the order of the declaration. The caller
 /// prints the member paths and the discriminant values. Each local ADT in a member type gets its
 /// own text (`local_adts`). The text is the same in each build of the same declaration.
-fn declared_layout(def: &AdtDef, args: &GenericArgs) -> String {
+fn declared_layout(def: AdtDef, args: &GenericArgs) -> String {
     let types: Vec<String> = def
         .variants_iter()
         .map(|variant| {
             let fields: Vec<String> = (0..variant.fields().len())
-                .map(|index| crate::safe::field_ty_with_args(*def, variant.idx(), index, args).map_or_else(|| unique("field"), |ty| ty.to_string()))
+                .map(|index| crate::safe::field_ty_with_args(def, variant.idx(), index, args).map_or_else(|| unique("field"), |ty| ty.to_string()))
                 .collect();
             format!("({})", fields.join(", "))
         })
@@ -1279,13 +1279,13 @@ fn unwind_text(unwind: &UnwindAction) -> String {
     }
 }
 
-pub(crate) fn cast_kind_text(kind: &CastKind) -> String {
+pub(crate) fn cast_kind_text(kind: CastKind) -> String {
     format!("{kind:?}")
 }
 
 /// Prints a borrow kind. All mutable kinds (default, two-phase, closure capture) give the same
 /// runtime code, so they get the same text. A fake borrow has no runtime effect.
-pub(crate) fn borrow_kind_text(kind: &BorrowKind) -> &'static str {
+pub(crate) fn borrow_kind_text(kind: BorrowKind) -> &'static str {
     match kind {
         BorrowKind::Shared => "shared",
         BorrowKind::Fake(_) => "fake",

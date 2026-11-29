@@ -42,10 +42,7 @@ pub(crate) fn stable_hash(bytes: &[u8]) -> u64 {
 
 /// The digest of a text in hexadecimal digits (the first 16 bytes of its SHA-256 digest).
 pub(crate) fn digest_text(bytes: &[u8]) -> String {
-    semilla_normal::index::digest_bytes(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    semilla_normal::hash::hex(&semilla_normal::index::digest_bytes(bytes))
 }
 
 /// [R88.5-1] The identity of the Semilla binary of this process (the version of its parser and

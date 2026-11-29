@@ -559,7 +559,9 @@ pub fn block_uses(text: &str) -> Vec<BlockUse> {
             _ => {}
         }
     }
-    out.iter_mut().for_each(|found| found.close = found.close.min(text.len()));
+    for found in &mut out {
+        found.close = found.close.min(text.len());
+    }
     out
 }
 

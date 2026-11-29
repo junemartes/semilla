@@ -24,6 +24,7 @@ mod gate;
 mod git;
 mod intentcrate;
 mod mcp;
+mod num;
 mod onestep;
 mod oracle;
 mod plan;
@@ -48,6 +49,8 @@ use crate::app::App;
     about = "Verified semantic changes for code review.",
     after_help = "The loop: edit the code, then `semilla step \"<intent>\"`. At the end: `git commit`, then `semilla tag`.\nThe commands of the old protocol are hidden. Only a replay by hand uses them (see `README.md`)."
 )]
+// Each bool is a flag of the command line.
+#[allow(clippy::struct_excessive_bools)]
 struct Cli {
     /// The repository folder (default: the current folder).
     #[arg(long, global = true)]
@@ -607,7 +610,7 @@ impl TimeTotal {
     /// Adds the time from `started` to now.
     pub fn add(&self, started: std::time::Instant) {
         self.nanos
-            .fetch_add(started.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+            .fetch_add(crate::num::time_u64(started.elapsed().as_nanos()), std::sync::atomic::Ordering::Relaxed);
         self.count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
@@ -616,7 +619,7 @@ impl TimeTotal {
         let nanos = self.nanos.swap(0, std::sync::atomic::Ordering::Relaxed);
         let count = self.count.swap(0, std::sync::atomic::Ordering::Relaxed);
         if std::env::var_os("SEMILLA_TIMING").is_some() && count > 0 {
-            eprintln!("[timing] total of {phase} ({count} times): {:.2} s", nanos as f64 / 1e9);
+            eprintln!("[timing] total of {phase} ({count} times): {:.2} s", crate::num::in_unit(nanos, 1e9));
         }
     }
 }
@@ -787,7 +790,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
     }
     // [R85.2-1] The list of the options is checked before each other work: a wrong name is
     // one error line with the exit code 2.
-    let list = configs::Options {
+    let config_options = configs::Options {
         release: cli.release,
         features: cli.features.clone(),
         all_features: cli.all_features,
@@ -798,9 +801,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
     let mut app = App::open(&dir)?;
     // [R85.3-1] A command that makes a step gives the list to the new step. [R85.3-2] A command
     // that checks stored steps checks them with the list of the option, for this check only.
-    match (&cli.command, list) {
+    match (&cli.command, config_options) {
         (_, None) => {}
-        (Command::Step { .. } | Command::OldStep { .. } | Command::Replay { .. } | Command::Tag { .. }, Some(list)) => app.new_list = list,
+        (Command::Step { .. } | Command::OldStep { .. } | Command::Replay { .. } | Command::Tag { .. }, Some(config_options)) => {
+            app.new_list = config_options;
+        }
         // [R107.1-3] `remaining` checks the stored step with the list of the option for this
         // check only, as `status` does; with no option it uses the list of the stored step.
         (
@@ -813,8 +818,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             | Command::Intent { .. }
             | Command::Check { .. }
             | Command::Remaining { .. },
-            Some(list),
-        ) => configs::set_override(Some(list)),
+            Some(config_options),
+        ) => configs::set_override(Some(config_options)),
         (_, Some(_)) => anyhow::bail!("{}", configs::form_error("this command takes no option of the build configurations")),
     }
     app.mode = command_mode(&cli.command);
@@ -940,7 +945,17 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     "`--intent` and `--again` add to a step of the session; a tagged commit gets its intent files from the step of the session"
                 ),
                 Some(commit) => app.add_to_commit(&commit, step, &same, &change, &tag, &reasons)?,
-                None => app.add_facts(step, &same, &change, &tag, &reasons, &intent_files, again)?,
+                None => app.add_facts(
+                    step,
+                    &crate::onestep::FactOptions {
+                        same: &same,
+                        change: &change,
+                        tags: &tag,
+                        reasons: &reasons,
+                        intent: &intent_files,
+                    },
+                    again,
+                )?,
             };
             print!("{text}");
             if !stored {
@@ -1096,7 +1111,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 println!("wrote {}", file.display());
             }
             // The build code line of the result (design 28), also on the terminal.
-            if let Some(line) = app.build_code_notice(&data.report) {
+            if let Some(line) = crate::app::App::build_code_notice(&data.report) {
                 println!("{line}");
             }
             // The checked configurations (batch 5s, B1), also on the terminal.
@@ -1139,8 +1154,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 // The build code line of the result comes first (design 28.4), then the checked
                 // configurations (batch 5s, B1).
                 println!("{cover}");
-                for line in app
-                    .build_code_notice(&result.report)
+                for line in crate::app::App::build_code_notice(&result.report)
                     .into_iter()
                     .chain(crate::app::config_lines(&result.report))
                 {

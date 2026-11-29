@@ -1,6 +1,7 @@
 //! Verification results.
 
 use serde::{Deserialize, Serialize};
+use std::fmt::Write as _;
 
 use crate::anchor::Anchor;
 use crate::ops::{Category, Compare};
@@ -1168,15 +1169,15 @@ pub fn coverage_line(bodies: &[BodyCover]) -> String {
     let (open, disagree) = (count(CoverState::NotExplained), count(CoverState::Disagree));
     let mut tail = String::new();
     if open > 0 {
-        tail.push_str(&format!(", {open} MIR changes that the claims on the item do not explain"));
+        let _ = write!(tail, ", {open} MIR changes that the claims on the item do not explain");
     }
     if disagree > 0 {
-        tail.push_str(&format!(", {disagree} with a disagreement of Semilla and a claim (a defect of Semilla)"));
+        let _ = write!(tail, ", {disagree} with a disagreement of Semilla and a claim (a defect of Semilla)");
     }
     // [R87.4-1] The bodies with a claim that the model checks later.
     let later = count(CoverState::Later);
     if later > 0 {
-        tail.push_str(&format!(", {later} with a claim that is checked later"));
+        let _ = write!(tail, ", {later} with a claim that is checked later");
     }
     format!(
         "changed bodies: {} equal MIR, {} explained by claims, {} MIR changes with no claim{tail}",
@@ -1388,7 +1389,10 @@ impl AgentFact {
     /// The first line of the fact in an output, without the mark.
     #[must_use]
     pub fn line(&self) -> String {
-        let sentences: String = self.sentences.iter().map(|text| format!(" {}", crate::text::quoted(text))).collect();
+        let sentences = self.sentences.iter().fold(String::new(), |mut out, text| {
+            let _ = write!(out, " {}", crate::text::quoted(text));
+            out
+        });
         let covers = if self.covers.is_empty() {
             String::new()
         } else {
@@ -1558,49 +1562,54 @@ impl MirMapCounts {
             self.errors, self.owners, self.equal, self.doubt
         );
         if self.linked > 0 {
-            line.push_str(&format!("; {} linked element(s)", self.linked));
+            let _ = write!(line, "; {} linked element(s)", self.linked);
         }
         if !self.causes.is_empty() {
             let parts: Vec<String> = CAUSES
                 .iter()
                 .filter_map(|cause| self.causes.get(*cause).map(|count| format!("{cause} {count}")))
                 .collect();
-            line.push_str(&format!("; changed elements by cause: {}", parts.join(", ")));
+            let _ = write!(line, "; changed elements by cause: {}", parts.join(", "));
         }
         if !self.examples.is_empty() {
-            line.push_str(&format!(" (first map errors: {})", self.examples.join(", ")));
+            let _ = write!(line, " (first map errors: {})", self.examples.join(", "));
         }
         if self.checked > 0 {
-            line.push_str(&format!(
+            let _ = write!(
+                line,
                 "; statement map: {} pair(s) checked, {} do not agree with the MIR alignment, {} with no aligned element",
                 self.checked, self.disagree, self.unaligned
-            ));
+            );
             if !self.disagree_examples.is_empty() {
-                line.push_str(&format!(" (first: {})", self.disagree_examples.join("; ")));
+                let _ = write!(line, " (first: {})", self.disagree_examples.join("; "));
             }
         }
         if self.round3 + self.composites + self.gap_pairs > 0 {
-            line.push_str(&format!(
+            let _ = write!(
+                line,
                 "; mapper: {} round 3 pair(s), {} composite pair(s), {} pair(s) of the 8b gap rules",
                 self.round3, self.composites, self.gap_pairs
-            ));
+            );
         }
         if !self.mapper_skipped.is_empty() {
-            line.push_str(&format!(
+            let _ = write!(
+                line,
                 "; the statement mapper did not run for {} body(ies) above its limit: {}",
                 self.mapper_skipped.len(),
                 self.mapper_skipped.join(", ")
-            ));
+            );
         }
         line
     }
 }
 
-fn is_zero(count: &usize) -> bool {
-    *count == 0
+fn is_zero<T: Default + PartialEq>(count: &T) -> bool {
+    *count == T::default()
 }
 
 /// One derived fact: the difference in one part of a paired entity (design 22.5).
+// Each bool is a key of the stored record and of the JSON output.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Fact {
     /// The fact ID in the step, for example `f1`.
@@ -2365,7 +2374,7 @@ impl LineCounts {
         if self.total() == 0 {
             1.0
         } else {
-            self.fine as f64 / self.total() as f64
+            crate::num::count_f64(self.fine) / crate::num::count_f64(self.total())
         }
     }
 
@@ -2440,7 +2449,7 @@ impl PairWarning {
         );
         if let Some(cause) = &self.stopped {
             // The cause that stopped the derivation (design 36.1).
-            text.push_str(&format!(". Semilla does not derive one item: {cause}"));
+            let _ = write!(text, ". Semilla does not derive one item: {cause}");
         }
         if !self.resolves.is_empty() {
             // B5 of batch 5k: the texts are equal, and a name has a different meaning in the new
@@ -2463,7 +2472,7 @@ impl PairWarning {
             );
         }
         if let Some(reason) = &self.refusal {
-            text.push_str(&format!("; the agent refused: {}", crate::text::quoted(reason)));
+            let _ = write!(text, "; the agent refused: {}", crate::text::quoted(reason));
         }
         match self.reviewer.as_deref() {
             Some("accepted") => text.push_str("; the reviewer accepted the warning: rewrite the pair"),
@@ -2542,7 +2551,10 @@ pub fn test_lines(tests: &[crate::run::SuggestedTest]) -> Vec<String> {
         tests.len()
     )];
     for test in tests {
-        let also: String = test.also.iter().map(|command| format!("; also: `{command}`")).collect();
+        let also = test.also.iter().fold(String::new(), |mut out, command| {
+            let _ = write!(out, "; also: `{command}`");
+            out
+        });
         out.push(format!("  `{}`: add it to {}; run it: `{}`{also}", test.name, test.place, test.command));
         out.extend(
             test.text
@@ -3022,11 +3034,11 @@ impl StepReport {
                     line = format!("{after}\n{line}");
                 }
                 for sentence in crate::explain::sentence_lines(self, &explained) {
-                    line.push_str(&format!("\n  {sentence}"));
+                    let _ = write!(line, "\n  {sentence}");
                 }
                 // [R105.6-1] The block "what it proves" of each statement of the method form.
                 for proves in crate::explain::proves_lines(self, None) {
-                    line.push_str(&format!("\n{proves}"));
+                    let _ = write!(line, "\n{proves}");
                 }
                 Some(line)
             }

@@ -23,6 +23,7 @@
 //! The check reads the data that the step already has: no solver.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use semilla_core::report::EntryKind;
 use semilla_syntax::{ItemKind, Workspace};
@@ -1511,8 +1512,7 @@ fn strip_paths(text: &str) -> String {
 /// True if two projections are one step (the type of a field is not compared).
 fn same_step(a: &Proj, b: &Proj) -> bool {
     match (a, b) {
-        (Proj::Field(x, _), Proj::Field(y, _)) => x == y,
-        (Proj::Down(x), Proj::Down(y)) => x == y,
+        (Proj::Field(x, _), Proj::Field(y, _)) | (Proj::Down(x), Proj::Down(y)) => x == y,
         (Proj::Deref, Proj::Deref) => true,
         _ => false,
     }
@@ -1623,20 +1623,20 @@ fn fold(mir: &Mir, refs: bool) -> (Vec<String>, Vec<Vec<usize>>) {
         let firsts: Vec<usize> = targets
             .iter()
             .filter_map(|target| {
-                let list = mir.blocks.get(target)?;
-                let at = list.iter().position(|index| {
+                let target_block = mir.blocks.get(target)?;
+                let at = target_block.iter().position(|index| {
                     texts[*index]
                         .as_ref()
                         .is_some_and(|text| locals_in(text).iter().any(|(_, _, local)| *local == place.root))
                 })?;
-                list[..at]
+                target_block[..at]
                     .iter()
                     .all(|index| {
                         texts[*index]
                             .as_ref()
                             .is_none_or(|text| locals_in(text).iter().all(|(_, _, local)| !operands.contains(local)))
                     })
-                    .then_some(list[at])
+                    .then_some(target_block[at])
             })
             .collect();
         if firsts.len() != targets.len() {
@@ -1685,15 +1685,15 @@ fn fold_references(mir: &Mir, texts: &mut [Option<String>], origin: &mut [Vec<us
     let all: Vec<String> = mir.elements.iter().map(|(text, _)| text.clone()).collect();
     // A reborrow of a new borrow: `_a = &mut P` and `_b = &mut (*_a)` (the one use of `_a`) give
     // `_b = &mut P` (the same place and the same kind of borrow).
-    let mut uses: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut use_count: BTreeMap<usize, usize> = BTreeMap::new();
     for text in &all {
         for (_, _, local) in locals_in(text) {
-            *uses.entry(local).or_default() += 1;
+            *use_count.entry(local).or_default() += 1;
         }
     }
     for (index, text) in all.iter().enumerate() {
         let Some((place, len)) = parse_place(text) else { continue };
-        if !place.projs.is_empty() || place.root <= mir.args || uses.get(&place.root) != Some(&2) {
+        if !place.projs.is_empty() || place.root <= mir.args || use_count.get(&place.root) != Some(&2) {
             continue;
         }
         let Some(value) = text[len..].strip_prefix(" = ") else { continue };
@@ -1801,25 +1801,25 @@ const MOST_CELLS: usize = 4_000_000;
 
 /// The pairs of the longest common subsequence of two lists, in order.
 fn lcs(a: &[String], b: &[String]) -> Vec<(usize, usize)> {
-    let (n, m) = (a.len(), b.len());
-    let mut table = vec![0u32; (n + 1) * (m + 1)];
-    for i in (0..n).rev() {
-        for j in (0..m).rev() {
-            table[i * (m + 1) + j] = if a[i] == b[j] {
-                table[(i + 1) * (m + 1) + j + 1] + 1
+    let (len_a, len_b) = (a.len(), b.len());
+    let mut table = vec![0u32; (len_a + 1) * (len_b + 1)];
+    for i in (0..len_a).rev() {
+        for j in (0..len_b).rev() {
+            table[i * (len_b + 1) + j] = if a[i] == b[j] {
+                table[(i + 1) * (len_b + 1) + j + 1] + 1
             } else {
-                table[(i + 1) * (m + 1) + j].max(table[i * (m + 1) + j + 1])
+                table[(i + 1) * (len_b + 1) + j].max(table[i * (len_b + 1) + j + 1])
             };
         }
     }
     let mut out = Vec::new();
     let (mut i, mut j) = (0, 0);
-    while i < n && j < m {
+    while i < len_a && j < len_b {
         if a[i] == b[j] {
             out.push((i, j));
             i += 1;
             j += 1;
-        } else if table[(i + 1) * (m + 1) + j] >= table[i * (m + 1) + j + 1] {
+        } else if table[(i + 1) * (len_b + 1) + j] >= table[i * (len_b + 1) + j + 1] {
             i += 1;
         } else {
             j += 1;
@@ -1992,7 +1992,9 @@ pub(crate) fn check_body(map: &TypeMap, table: &MirTable) -> BodyCheck {
                     for (start, end, local) in locals_in(old) {
                         out.push_str(&old[last..start]);
                         match forward.get(&local) {
-                            Some(partner) if !bad.contains(&local) => out.push_str(&format!("_{partner}")),
+                            Some(partner) if !bad.contains(&local) => {
+                                let _ = write!(out, "_{partner}");
+                            }
                             _ => ok = false,
                         }
                         last = end;
@@ -2240,13 +2242,13 @@ fn check_pair(input: &StepInput, outcome: &StepOutcome, map: &TypeMap, result: &
     // [R106.3-3] The map of a conversion from the new value to the old value reads the new type
     // as its "old" side: the entry names the type of the old tree first.
     if map.reversed {
-        result.old = new.clone();
-        result.new = old.clone();
+        result.old.clone_from(&new);
+        result.new.clone_from(&old);
     } else {
-        result.old = old.clone();
-        result.new = new.clone();
+        result.old.clone_from(&old);
+        result.new.clone_from(&new);
     }
-    result.lines = map.lines.clone();
+    result.lines.clone_from(&map.lines);
     let old_path = type_path(&old).map_or_default(|(path, _)| path);
     // [R103.3-1] Each table of a body pair: an element follows when it follows in each table
     // that has its place.
@@ -2688,7 +2690,7 @@ pub(crate) fn split_pairs(outcome: &mut StepOutcome, trees: [&Workspace; 2], map
             .flatten()
             .and_then(|fact| outcome.report.facts.get(fact))
         {
-            entry.entry = fact.id.clone();
+            entry.entry.clone_from(&fact.id);
         }
     }
 }
@@ -2781,9 +2783,12 @@ fn plain_type(text: &str) -> String {
     out.replace("&mut", "&mut ").replace("dyn", "dyn ")
 }
 
+/// The named fields and the tuple fields of a struct.
+type StructFields = Option<(Vec<(String, String)>, Vec<String>)>;
+
 /// The type of each field of a struct of a tree (in the order of the source), with the
 /// generic parameters of the struct.
-fn struct_fields(tree: &Workspace, path: &str) -> Option<(Vec<(String, String)>, Vec<String>)> {
+fn struct_fields(tree: &Workspace, path: &str) -> StructFields {
     let item = tree.items.get(path).filter(|item| item.kind == ItemKind::Struct)?;
     let generics = item
         .signature
@@ -2876,6 +2881,12 @@ fn fitting_maps(old: &[(String, String)], new: &[(String, String)]) -> Vec<Vec<(
     maps
 }
 
+/// The rest of the fields on the two sides.
+type FieldPairs = (Vec<(String, String)>, Vec<(String, String)>);
+
+/// The candidates of a type pair: the two paths, the field pairs, and the names.
+type Candidates = Vec<(String, String, Vec<(String, String)>, Vec<(String, String)>, Vec<String>)>;
+
 /// [R103.5-1] [R103.5-2] The pairs of types that Semilla derives alone: a tuple that becomes a
 /// tuple struct with the same field types, and a struct whose fields get new names with the same
 /// types. A pair with two fitting maps is a tie: a note with a template for each candidate.
@@ -2883,7 +2894,7 @@ fn derive(input: &StepInput, outcome: &mut StepOutcome, stated: &BTreeSet<String
     let trees = [input.before, input.after];
     let mut out = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
-    let mut candidates: Vec<(String, String, Vec<(String, String)>, Vec<(String, String)>, Vec<String>)> = Vec::new();
+    let mut candidates: Candidates = Vec::new();
     for (old, new) in signature_pairs(outcome) {
         let Some((new_path, new_args)) = type_path(&new) else { continue };
         if stated.contains(&old)
@@ -2951,7 +2962,7 @@ fn derive(input: &StepInput, outcome: &mut StepOutcome, stated: &BTreeSet<String
         // The fields that keep their name and type stay: only the other fields need a map.
         let keep: Vec<(String, String)> = new_fields.iter().filter(|field| old_fields.contains(field)).cloned().collect();
         let tuple = tuple_parts(&old).is_some();
-        let (rest_old, rest_new): (Vec<(String, String)>, Vec<(String, String)>) = if tuple {
+        let (rest_old, rest_new): FieldPairs = if tuple {
             (old_fields.clone(), new_fields.clone())
         } else {
             (
@@ -3131,7 +3142,7 @@ mod tests106 {
             "fn _(_1: &mut shop::View<'_>) -> () {\n    let _0: ();\n    let _3: &mut std::vec::Vec<u32>;\n    let _4: &mut std::vec::Vec<u32>;\n    bb0: {\n",
         );
         for line in lines {
-            text.push_str(&format!("        {line};\n"));
+            let _ = writeln!(text, "        {line};");
         }
         text.push_str("        return;\n    }\n}\n");
         parse_mir(&text)

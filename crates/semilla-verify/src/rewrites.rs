@@ -24,6 +24,7 @@
 //! Each rule reads data that the step already has: no solver.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use semilla_core::report::EntryKind;
 use semilla_syntax::Workspace;
@@ -176,9 +177,9 @@ fn signature(rest: &str, mir: &mut Mir) {
         mir.locals.insert(arg, list[from..to].to_string());
     }
     let after = rest.get(close + 1..).unwrap_or("");
-    let ret = after.strip_prefix(" -> ").unwrap_or("");
-    let ret = ret.split(" generics <").next().unwrap_or(ret);
-    mir.ret = ret.trim_end_matches(" {").trim().to_string();
+    let output = after.strip_prefix(" -> ").unwrap_or("");
+    let output = output.split(" generics <").next().unwrap_or(output);
+    mir.ret = output.trim_end_matches(" {").trim().to_string();
     mir.locals.insert(0, mir.ret.clone());
 }
 
@@ -559,7 +560,7 @@ fn forms(text: &str) -> (Vec<String>, usize) {
             }
         }
     }
-    places.sort_by(|x, y| y.0.cmp(&x.0));
+    places.sort_by_key(|x| std::cmp::Reverse(x.0));
     places.dedup();
     let count = places.len().min(MOST_SYMMETRIC + 1);
     if places.len() > MOST_SYMMETRIC {
@@ -783,7 +784,9 @@ fn fill(segs: &[Seg], binding: &Binding) -> Option<String> {
         match seg {
             Seg::Lit(text) => out.push_str(&text),
             Seg::Hole(Hole::Value(number)) => out.push_str(binding.values.get(&number)?),
-            Seg::Hole(Hole::Temp(number)) => out.push_str(&format!("_{}", binding.temps.get(&number)?)),
+            Seg::Hole(Hole::Temp(number)) => {
+                let _ = write!(out, "_{}", binding.temps.get(&number)?);
+            }
             Seg::Hole(Hole::Type(_)) => return None,
         }
     }
@@ -1741,9 +1744,12 @@ fn places_of(table: &MirTable, side: usize, elements: &[usize]) -> BTreeSet<MirP
         .collect()
 }
 
+/// The statements of a rewrite: the text, the item, the pair of names, and the uses.
+type Statements = Vec<(String, String, Option<(String, String)>, Vec<String>)>;
+
 /// The closure forms of `#[rewrite]` of a step: the file, the function, the scope (a record
 /// name), and the closure parameter names.
-fn statements(input: &StepInput) -> Vec<(String, String, Option<(String, String)>, Vec<String>)> {
+fn statements(input: &StepInput) -> Statements {
     let mut out = Vec::new();
     for file in &input.step.agent.intent {
         let (heads, _) = semilla_intent::heads::check(&file.path, &file.text);
@@ -1778,7 +1784,6 @@ pub(crate) fn plan(
     callees: &crate::cases::Callees,
     links: &BTreeMap<String, Option<String>>,
 ) {
-    let callees = callees;
     let trees = [input.before, input.after];
     let mut checked = Vec::new();
     // [R97.8-1] The templates of the ties: the statement, the body, and the template.
@@ -1825,9 +1830,13 @@ pub(crate) fn plan(
             crate::cases::cases(&texts[1], &names, callees),
         ) {
             (Ok(old), Ok(new)) => {
-                let lines = crate::cases::table(&old, &new);
-                result.counts = format!("{} case(s): {}", lines.len(), crate::cases::counts(&lines));
-                Ok(lines.iter().enumerate().map(|(at, line)| crate::cases::line_text(at + 1, line)).collect())
+                let case_table = crate::cases::table(&old, &new);
+                result.counts = format!("{} case(s): {}", case_table.len(), crate::cases::counts(&case_table));
+                Ok(case_table
+                    .iter()
+                    .enumerate()
+                    .map(|(at, line)| crate::cases::line_text(at + 1, line))
+                    .collect())
             }
             (Err(cause), _) => Err(format!("the old closure: {cause}")),
             (_, Err(cause)) => Err(format!("the new closure: {cause}")),
@@ -2006,7 +2015,7 @@ pub(crate) fn plan(
             }
         }
         if result.sites.is_empty() && result.error.is_none() {
-            nearest.sort_by(|a, b| b.0.cmp(&a.0));
+            nearest.sort_by_key(|a| std::cmp::Reverse(a.0));
             result.nearest = nearest.into_iter().take(MOST_NEAR).map(|(_, text)| text).collect();
             let refused = match result.refused.first() {
                 Some(first) => format!("; the check refuses {} place(s): {first}", result.refused.len()),
@@ -2279,6 +2288,9 @@ fn regions(table: &MirTable) -> Vec<[Vec<usize>; 2]> {
     out
 }
 
+/// The tables of each key.
+type ByKey = BTreeMap<String, Vec<(String, std::sync::Arc<MirTable>, [Vec<usize>; 2], Vec<usize>)>>;
+
 /// [R97.7-1] The groups of the repeated edits of a step: the regions of the real edits ("replace")
 /// whose fragment pairs have one key. Each node of a region is a node of the group only if its
 /// fact has no node outside the group, so each node stays in exactly one entry. One pass: the
@@ -2288,7 +2300,7 @@ pub(crate) fn groups(input: &StepInput, outcome: &mut StepOutcome) {
     let nodes: Vec<usize> = (0..outcome.edits.len())
         .filter(|index| crate::astmap::is_node(&outcome.edits[*index]))
         .collect();
-    let mut by_key: BTreeMap<String, Vec<(String, std::sync::Arc<MirTable>, [Vec<usize>; 2], Vec<usize>)>> = BTreeMap::new();
+    let mut by_key: ByKey = BTreeMap::new();
     for (body, shared) in tables(outcome) {
         let table: &MirTable = &shared;
         let mut mirs: Option<[Mir; 2]> = None;

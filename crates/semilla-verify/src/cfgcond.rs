@@ -144,7 +144,7 @@ fn covered_at(pred: &Pred, file: &str, side: &Side) -> bool {
 }
 
 /// The key of a condition: its token text.
-fn key(stream: TokenStream) -> String {
+fn key(stream: &TokenStream) -> String {
     compact(&stream.to_string())
 }
 
@@ -173,7 +173,7 @@ pub fn show(key: &str) -> String {
 }
 
 /// The conditions of an attribute, from the tokens between its brackets.
-fn attribute(content: Vec<TokenTree>, out: &mut Vec<TokenStream>) {
+fn attribute(content: &[TokenTree], out: &mut Vec<TokenStream>) {
     let Some(TokenTree::Ident(name)) = content.first() else { return };
     let Some(TokenTree::Group(group)) = content.get(1).filter(|_| content.len() == 2) else {
         return;
@@ -190,7 +190,7 @@ fn attribute(content: Vec<TokenTree>, out: &mut Vec<TokenStream>) {
             }
             // The content can be a `cfg` or a `cfg_attr`.
             for part in all {
-                attribute(part, out);
+                attribute(&part, out);
             }
         }
         _ => {}
@@ -207,7 +207,7 @@ fn scan(stream: TokenStream, out: &mut Vec<TokenStream>) {
                 let attr =
                     group.delimiter() == Delimiter::Bracket && (is_punct(before(1), '#') || (is_punct(before(1), '!') && is_punct(before(2), '#')));
                 if attr {
-                    attribute(group.stream().into_iter().collect(), out);
+                    attribute(&group.stream().into_iter().collect::<Vec<_>>(), out);
                 }
                 scan(group.stream(), out);
             }
@@ -334,7 +334,7 @@ impl Cover {
                 for condition in found {
                     let pred = parse(&condition.clone().into_iter().collect::<Vec<_>>());
                     let covered = covered_at(&pred, file, &side);
-                    let key = key(condition);
+                    let key = key(&condition);
                     *cover.places.entry((file.clone(), key.clone())).or_insert(true) &= covered;
                     cover.preds.insert(key, pred);
                 }
@@ -380,7 +380,7 @@ impl Cover {
 
     /// The state of a condition at a place. `file`: the file of the place, if the caller
     /// knows it. With no file, the condition must be covered at each place of the trees.
-    fn covers(&self, condition: TokenStream, file: Option<&str>, mode: &Mode) -> bool {
+    fn covers(&self, condition: &TokenStream, file: Option<&str>, mode: &Mode) -> bool {
         let trees: Vec<TokenTree> = condition.clone().into_iter().collect();
         let key = key(condition);
         let covered = match file {
@@ -483,9 +483,9 @@ pub fn other_state_options(keys: &BTreeSet<String>, truths: &[Vec<ConfigTruth>; 
         let text = if let Some(other) = found {
             format!("`{}`", other.option)
         } else {
-            let mut names = BTreeSet::new();
-            atoms(&pred, &mut names);
-            if names.iter().any(|atom| crate::uncompiled::target_atom(atom)) {
+            let mut seen_names = BTreeSet::new();
+            atoms(&pred, &mut seen_names);
+            if seen_names.iter().any(|atom| crate::uncompiled::target_atom(atom)) {
                 "not on this target".to_string()
             } else {
                 "no option of Semilla switches it".to_string()
@@ -574,11 +574,11 @@ impl StoredQuery {
 pub(crate) fn same_answers(queries: &[Query]) -> bool {
     queries
         .iter()
-        .all(|query| answer(query.condition.clone(), query.file.as_deref()) == query.answer)
+        .all(|query| answer(&query.condition.clone(), query.file.as_deref()) == query.answer)
 }
 
 /// The answer of `covered` for a condition at a place, with no log.
-fn answer(condition: TokenStream, file: Option<&str>) -> bool {
+fn answer(condition: &TokenStream, file: Option<&str>) -> bool {
     let Some(cover) = current() else { return false };
     MODE.with(|mode| cover.covers(condition, file, &mode.borrow()))
 }
@@ -588,7 +588,7 @@ pub(crate) struct Scope;
 
 impl Scope {
     /// Makes a different `Cover` the answer of `covered` for the rest of the scope.
-    pub(crate) fn set(&self, cover: Cover) {
+    pub(crate) fn set(cover: Cover) {
         COVER.with(|slot| *slot.borrow_mut() = Some(Rc::new(cover)));
     }
 }
@@ -639,9 +639,9 @@ pub(crate) fn covered(condition: TokenStream) -> bool {
     let file = FILE.with(|file| file.borrow().clone());
     let logging = LOG.with(|log| log.borrow().is_some());
     if !logging {
-        return answer(condition, file.as_deref());
+        return answer(&condition, file.as_deref());
     }
-    let found = answer(condition.clone(), file.as_deref());
+    let found = answer(&condition.clone(), file.as_deref());
     LOG.with(|log| {
         if let Some(log) = log.borrow_mut().as_mut() {
             log.push(Query {
@@ -840,7 +840,7 @@ mod tests {
             build("release", &[]),
             build("dev, all features", &["debug_assertions", "feature=\"x\""]),
         ];
-        let _scope = enter(Cover::new(&[(&ws, &list)]));
+        let scope = enter(Cover::new(&[(&ws, &list)]));
         let covered_at = |file: &str, text: &str| {
             let _at = at(file);
             covered(text.parse().unwrap())
@@ -851,7 +851,7 @@ mod tests {
         assert!(!covered("test".parse().unwrap()) && covered("debug_assertions".parse().unwrap()));
         assert!(covered_at(test_file, "debug_assertions") && covered_at(LIB, "feature = \"x\"") && covered_at(test_file, "feature = \"x\""));
         assert!(!covered_at("crates/a/src/none.rs", "debug_assertions"));
-        drop(_scope);
+        drop(scope);
         // A flag of the compiler makes `debug_assertions` true in each unit, and `feature = "x"` also.
         let flags = [
             build("dev", &["debug_assertions", "feature=\"x\""]),

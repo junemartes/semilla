@@ -437,9 +437,9 @@ fn idents(trees: &[TokenTree], out: &mut BTreeSet<String>) {
 /// differ, and the full statement around each block that holds them. So an attribute or a
 /// condition above the changed code is in the part, and a use in a different statement is
 /// not. The last value is true if the part starts at the start of the item.
-fn changed(old: Vec<TokenTree>, new: Vec<TokenTree>) -> (Vec<TokenTree>, Vec<TokenTree>, bool) {
+fn changed(old: &[TokenTree], new: &[TokenTree]) -> (Vec<TokenTree>, Vec<TokenTree>, bool) {
     let text = |trees: &[TokenTree]| trees.iter().map(std::string::ToString::to_string).collect::<Vec<_>>();
-    let (old_text, new_text) = (text(&old), text(&new));
+    let (old_text, new_text) = (text(old), text(new));
     let most = old.len().min(new.len());
     let prefix = (0..most).take_while(|at| old_text[*at] == new_text[*at]).count();
     let suffix = (0..most - prefix)
@@ -450,19 +450,19 @@ fn changed(old: Vec<TokenTree>, new: Vec<TokenTree>) -> (Vec<TokenTree>, Vec<Tok
     }
     // The start of the statement with the first changed token, and the end of the statement
     // with the last one. The tokens before `prefix` are the same on the two sides.
-    let start = (0..prefix).rev().find(|at| ends(&new, *at)).map_or(0, |at| at + 1);
+    let start = (0..prefix).rev().find(|at| ends(new, *at)).map_or(0, |at| at + 1);
     let (old_end, new_end) = (old.len() - suffix, new.len() - suffix);
     // No tail if the changed tokens of each side stop at the end of a statement.
     let whole = |side: &[TokenTree], end: usize| end == prefix || ends(side, end - 1);
-    let tail = if whole(&old, old_end) && whole(&new, new_end) {
+    let tail = if whole(old, old_end) && whole(new, new_end) {
         0
     } else {
-        (new_end..new.len()).find(|at| ends(&new, *at)).map_or(suffix, |at| at + 1 - new_end)
+        (new_end..new.len()).find(|at| ends(new, *at)).map_or(suffix, |at| at + 1 - new_end)
     };
     if let (1, 1, Some(TokenTree::Group(a)), Some(TokenTree::Group(b))) = (old_end - prefix, new_end - prefix, old.get(prefix), new.get(prefix))
         && a.delimiter() == b.delimiter()
     {
-        let (inner_old, inner_new, _) = changed(a.stream().into_iter().collect(), b.stream().into_iter().collect());
+        let (inner_old, inner_new, _) = changed(&a.stream().into_iter().collect::<Vec<_>>(), &b.stream().into_iter().collect::<Vec<_>>());
         let wrap = |side: &[TokenTree], inner: Vec<TokenTree>, end: usize| {
             let mut out: Vec<TokenTree> = side[start..prefix].to_vec();
             out.push(TokenTree::Group(semilla_syntax::tt::Group::new(
@@ -472,7 +472,7 @@ fn changed(old: Vec<TokenTree>, new: Vec<TokenTree>) -> (Vec<TokenTree>, Vec<Tok
             out.extend(side[end..end + tail].iter().cloned());
             out
         };
-        return (wrap(&old, inner_old, old_end), wrap(&new, inner_new, new_end), start == 0);
+        return (wrap(old, inner_old, old_end), wrap(new, inner_new, new_end), start == 0);
     }
     (old[start..old_end + tail].to_vec(), new[start..new_end + tail].to_vec(), start == 0)
 }
@@ -623,6 +623,9 @@ fn without_item_docs(stream: TokenStream) -> String {
     kept.join(" ")
 }
 
+/// The result of each name: the found places and the names, or `None`.
+type DoneFound = BTreeMap<String, Option<(Found, Found, Option<BTreeSet<String>>)>>;
+
 /// Changes the comparison of each body with a text edit and with code that depends on the
 /// build configuration in its source text. The body is not equal for each build, so the
 /// status is "different", and the comparison names the uses.
@@ -636,7 +639,7 @@ pub(crate) fn apply(bodies: &mut [BodyComparison], before: &Workspace, after: &W
         .filter(|(old, new)| old != new)
         .flat_map(|(old, new)| [old.clone(), new.clone()])
         .collect();
-    let mut done: BTreeMap<String, Option<(Found, Found, Option<BTreeSet<String>>)>> = BTreeMap::new();
+    let mut done: DoneFound = BTreeMap::new();
     for body in bodies.iter_mut() {
         if !matches!(body.status, BodyStatus::Equal { .. } | BodyStatus::Different { .. }) {
             continue;
@@ -686,7 +689,8 @@ pub(crate) fn apply(bodies: &mut [BodyComparison], before: &Workspace, after: &W
                     if free_parts_only(old, new, before, after) {
                         return None;
                     }
-                    let (old_part, new_part, start) = changed(old_stream.into_iter().collect(), new_stream.into_iter().collect());
+                    let (old_part, new_part, start) =
+                        changed(&old_stream.into_iter().collect::<Vec<_>>(), &new_stream.into_iter().collect::<Vec<_>>());
                     // The same tokens: the edit is in a comment or in the space.
                     if old_part.is_empty() && new_part.is_empty() {
                         return None;

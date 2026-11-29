@@ -68,7 +68,10 @@ fn claim(id: &str, op: &str, at: Option<&str>, args: serde_json::Value) -> Claim
         id: id.into(),
         op: op.into(),
         at: at.map(|a| a.parse().unwrap()),
-        args: args.as_object().cloned().unwrap_or_default(),
+        args: match args {
+            serde_json::Value::Object(map) => map,
+            _ => serde_json::Map::default(),
+        },
     }
 }
 
@@ -80,10 +83,10 @@ fn step(claims: Vec<Claim>) -> Step {
         claims,
         tree_before: "a".into(),
         tree_after: "b".into(),
-        reasons: Default::default(),
+        reasons: BTreeMap::default(),
         syntax_only: false,
         build_check: None,
-        agent: Default::default(),
+        agent: semilla_core::AgentFacts::default(),
         tags: Vec::new(),
         configurations: None,
     }
@@ -567,7 +570,7 @@ fn subgroup_suggestions_follow_the_roles() {
         },
     );
     assert!(report.accepted, "{report:#?}");
-    let suggestion = organize::suggest(&set, "G1", &report.steps, &Default::default());
+    let suggestion = organize::suggest(&set, "G1", &report.steps, &BTreeSet::default());
     assert_eq!(suggestion.len(), 1);
     assert_eq!(suggestion[0].role, Role::Mechanical);
     // No result folds a subgroup (design 35).
@@ -614,7 +617,7 @@ fn new_claims_go_to_their_suggested_subgroup() {
         }],
         ..Default::default()
     };
-    organize::place_new_claims(&mut set, "G1", &Default::default());
+    organize::place_new_claims(&mut set, "G1", &BTreeSet::default());
     assert_eq!(set.subgroups.len(), 2);
     assert_eq!(set.subgroups[0].claims, ["c1"], "the agent's subgroup stays the same");
     assert_eq!(set.subgroups[1].role, Role::Mechanical);
@@ -1249,8 +1252,8 @@ fn the_claim_list_of_a_rejected_step_has_a_short_cause() {
         affected: Vec::new(),
         complete_calls: Vec::new(),
     };
-    let mut report = semilla_core::StepReport::default();
-    report.claims = vec![
+    let report = semilla_core::StepReport {
+        claims: vec![
         result(
             "c1",
             ClaimStatus::Refuted {
@@ -1285,7 +1288,9 @@ fn the_claim_list_of_a_rejected_step_has_a_short_cause() {
         ),
         result("c6", ClaimStatus::Verified { proof: "mir".into() }),
         result("c7", ClaimStatus::Empty),
-    ];
+        ],
+        ..Default::default()
+    };
     let short = views::text_report_with(std::slice::from_ref(&report), true);
     let lines: Vec<&str> = short.lines().skip(1).filter(|line| !line.is_empty()).collect();
     assert_eq!(
@@ -1316,7 +1321,7 @@ fn each_file_spotlight_text_fits_its_fact() {
     // Semilla does not parse.
     use crate::files::file_spotlight;
     let why = |file: &str, note: &str, content_changed: bool, parsed: bool| {
-        file_spotlight(file, note, content_changed, parsed, file.ends_with(".rs"), None, || false).unwrap_or_default()
+        file_spotlight(file, note, content_changed, parsed, file.as_bytes().ends_with(b".rs"), None, || false).unwrap_or_default()
     };
     let (mode, link, submodule) = ("a file mode", "a symbolic link", "a submodule");
     let (unparsed, manifest, list) = (
@@ -1786,7 +1791,7 @@ fn parameter_renames_are_claimed_with_from() {
     // The draft finds the rename of the parameter.
     let (_d1, old) = load(before);
     let (_d2, new) = load(after);
-    let edits = semilla_syntax::diff(&old, &new, &Default::default());
+    let edits = semilla_syntax::diff(&old, &new, &semilla_syntax::Renames::default());
     assert_eq!(
         crate::hints::likely_local_renames(&edits, &old, &new),
         vec![("demo::f".to_string(), "c".to_string(), "cents".to_string())]
@@ -1832,7 +1837,7 @@ fn a_changed_callee_is_not_a_local_rename() {
     let after = "fn g() -> u64 { 1 }\nfn h() -> u64 { 2 }\npub fn f(x: u64) -> u64 {\n    x + h()\n}\n";
     let (_d1, old) = load(before);
     let (_d2, new) = load(after);
-    let edits = semilla_syntax::diff(&old, &new, &Default::default());
+    let edits = semilla_syntax::diff(&old, &new, &semilla_syntax::Renames::default());
     assert_eq!(
         crate::hints::likely_local_renames(&edits, &old, &new),
         [] as [(std::string::String, std::string::String, std::string::String); 0]
@@ -3187,7 +3192,10 @@ fn a_file_has_no_spotlight_only_on_the_allow_list() {
         crate::files::content_change(None, None, Some(10), Some(1234)),
         "binary, 10 bytes → binary, 1234 bytes"
     );
-    let long: String = (0..100).map(|i| format!("{i}\n")).collect();
+    let long: String = (0..100).fold(String::new(), |mut out, i| {
+        let _ = writeln!(out, "{i}");
+        out
+    });
     assert!(crate::files::content_change(None, Some(&long), None, Some(1)).ends_with("(60 more changed line(s) of the file: `git diff` shows them)"));
 }
 
@@ -3404,7 +3412,7 @@ fn a_new_match_arm_gets_the_add_arm_suggestion() {
     assert_eq!(report.uncovered[0].hint.as_deref(), Some("add-arm"), "{:#?}", report.uncovered);
     let (_d1, old) = load(before);
     let (_d2, new) = load(&after);
-    let edits = semilla_syntax::diff(&old, &new, &Default::default());
+    let edits = semilla_syntax::diff(&old, &new, &semilla_syntax::Renames::default());
     let claims = hints::suggest_claims(&edits, &vec![None; edits.len()]);
     assert!(
         claims
@@ -5112,7 +5120,7 @@ fn outcomes_of(versions: &[&str]) -> (Vec<Workspace>, Vec<StepOutcome>) {
                 before: &loaded[index - 1].1,
                 after: &loaded[index].1,
             },
-            &FakeBodies(Default::default()),
+            &FakeBodies(BTreeMap::default()),
             &NoOracle,
             true,
         );
@@ -6227,7 +6235,7 @@ fn a_changed_literal_with_a_new_character_outside_ascii_needs_a_reason() {
                 before: &old,
                 after: &new,
             },
-            &FakeBodies(Default::default()),
+            &FakeBodies(BTreeMap::default()),
             &NoOracle,
             true,
         )
@@ -8570,6 +8578,9 @@ fn run_claim_files(before: &[(&str, &str)], after: &[(&str, &str)], claims: Vec<
     .report
 }
 
+/// The cases of the test.
+type StatusCases<'a> = Vec<(&'a str, String, String, Vec<(&'a str, BodyStatus)>)>;
+
 /// Batch 5x, part B (trial 7 on `humantime`): a move into a new module gets its proof in one
 /// step, with the claim and also derived. The parts of the move: the item, the `mod` line and
 /// the file of the new module, the `use` lines, and a wider visibility (a fact to read).
@@ -8621,7 +8632,7 @@ fn a_move_into_a_new_module_gets_its_proof_in_one_step() {
     assert!(proved(&report), "{report:#?}");
 
     // 2. A second change in the step: the explicit claim gets no proof. The derived move has its rule below.
-    let cases: Vec<(&str, String, String, Vec<(&str, BodyStatus)>)> = vec![
+    let cases: StatusCases<'_> = vec![
         // A different callee after the move: the new module has a different item of the same
         // name in scope. The MIR of the moved body is not equal.
         (
@@ -9036,6 +9047,9 @@ fn run_claim_facts(before: &[(&str, &str)], after: &[(&str, &str)], claims: Vec<
     .report
 }
 
+/// The cases of the test, with a note.
+type StatusCasesWithNote<'a> = Vec<(&'a str, String, String, &'a [(&'a str, BodyStatus)], Option<&'a str>)>;
+
 /// Batch 5x, round 2, part 1: a plain doc comment in the file of the new module, or on the
 /// moved item, does not stop the proof of a move. Each doc change stays a fact to read. Each
 /// other attribute stops the proof as before.
@@ -9116,7 +9130,7 @@ fn a_plain_doc_comment_does_not_stop_the_proof_of_a_move() {
     // proof. The derived move (design 36.1) stays, and the second change has its own fact: the
     // last part of each case is the start of that fact. `None`: Semilla derives no move.
     let changed = [("demo::date::parse", equal("n1")), ("demo::calendar::is_leap", different(false))];
-    let cases: Vec<(&str, String, String, &[(&str, BodyStatus)], Option<&str>)> = vec![
+    let cases: StatusCasesWithNote<'_> = vec![
         (
             "a body edit",
             LIB.into(),
@@ -10934,7 +10948,7 @@ const UNDER_CFG_NOTE: &str = "this body uses `BASE` (its signature uses `Word`),
 
 /// The bodies of `UNDER_CFG`: the method and its closure, with one status.
 /// The first test below makes sure that an edit of the body gets the note with this source.
-fn under_cfg_bodies(status: BodyStatus) -> Comparisons {
+fn under_cfg_bodies(status: &BodyStatus) -> Comparisons {
     let body = |name: &str| BodyComparison {
         graphs: Vec::new(),
         name: name.into(),
@@ -10983,7 +10997,7 @@ fn a_free_declaration_change_is_no_text_edit_of_the_body() {
     let report = run_derived_with(
         UNDER_CFG,
         &UNDER_CFG.replace("width() + BASE", "BASE + width()"),
-        &under_cfg_bodies(equal("n0")),
+        &under_cfg_bodies(&equal("n0")),
     );
     assert!(
         !report.facts.is_empty()
@@ -10995,7 +11009,7 @@ fn a_free_declaration_change_is_no_text_edit_of_the_body() {
         report.facts
     );
     for (old, new, text) in cases {
-        let report = run_derived_with(UNDER_CFG, &UNDER_CFG.replace(old, new), &under_cfg_bodies(equal("n0")));
+        let report = run_derived_with(UNDER_CFG, &UNDER_CFG.replace(old, new), &under_cfg_bodies(&equal("n0")));
         assert!(unknown_causes(&report).is_empty(), "{new}: {:#?}", report.facts);
         assert_eq!(report.facts.len(), 1, "{new}: one change gives one fact: {:#?}", report.facts);
         let fact = &report.facts[0];
@@ -11021,7 +11035,7 @@ fn an_attribute_that_can_change_the_body_is_a_text_edit_of_the_body() {
         "#[other::thing]",
     ] {
         let after = UNDER_CFG.replace("    #[inline]\n", &format!("    #[inline]\n    {attribute}\n"));
-        let report = run_derived_with(UNDER_CFG, &after, &under_cfg_bodies(equal("n0")));
+        let report = run_derived_with(UNDER_CFG, &after, &under_cfg_bodies(&equal("n0")));
         // An attribute that Semilla cannot see into gives no note. It has a spotlight.
         let noted = report.facts.iter().any(|fact| {
             fact.note.as_deref().is_some_and(|note| note.starts_with(UNDER_CFG_NOTE))
@@ -11030,7 +11044,7 @@ fn an_attribute_that_can_change_the_body_is_a_text_edit_of_the_body() {
         assert!(noted, "{attribute}: {:#?}", report.facts);
     }
     // A removed `inline` is in the same rule.
-    let report = run_derived_with(UNDER_CFG, &UNDER_CFG.replace("    #[inline]\n", ""), &under_cfg_bodies(equal("n0")));
+    let report = run_derived_with(UNDER_CFG, &UNDER_CFG.replace("    #[inline]\n", ""), &under_cfg_bodies(&equal("n0")));
     assert!(
         report
             .facts
@@ -11049,7 +11063,7 @@ fn an_attribute_that_can_change_the_body_is_a_text_edit_of_the_body() {
         let report = run_derived_with(
             &before,
             &before.replace("    pub fn size", "    pub(crate) fn size"),
-            &under_cfg_bodies(equal("n0")),
+            &under_cfg_bodies(&equal("n0")),
         );
         assert!(
             report.accepted() && report.facts.iter().all(|fact| fact.compare == Compare::CodeEqual),
@@ -11068,7 +11082,7 @@ fn a_real_indirect_change_next_to_a_free_declaration_change_keeps_the_spotlight(
         ("    pub fn size", "    pub(crate) fn size"),
         ("    #[inline]\n", "    #[inline]\n    #[must_use]\n"),
     ] {
-        let report = run_derived_with(UNDER_CFG, &UNDER_CFG.replace(old, new), &under_cfg_bodies(different(false)));
+        let report = run_derived_with(UNDER_CFG, &UNDER_CFG.replace(old, new), &under_cfg_bodies(&different(false)));
         assert_eq!(unknown_causes(&report), ["demo::S::size"], "{new}: {:#?}", report.facts);
         let fact = report.facts.iter().find(|fact| fact.part == "indirect change").unwrap();
         assert!(fact.spotlight && fact.reason.is_none() && !report.accepted(), "{new}: {fact:#?}");
@@ -11077,7 +11091,7 @@ fn a_real_indirect_change_next_to_a_free_declaration_change_keeps_the_spotlight(
     let after = UNDER_CFG
         .replace("    #[inline]\n", "    #[inline]\n    #[doc(hidden)]\n")
         .replace("BASE: Word = 2", "BASE: Word = 3");
-    let report = run_derived_with(UNDER_CFG, &after, &under_cfg_bodies(different(false)));
+    let report = run_derived_with(UNDER_CFG, &after, &under_cfg_bodies(&different(false)));
     let cause = report
         .facts
         .iter()
@@ -11099,7 +11113,7 @@ fn a_real_indirect_change_next_to_a_free_declaration_change_keeps_the_spotlight(
     let after = UNDER_CFG
         .replace("    pub fn size", "    pub(crate) fn size")
         .replace("width() + BASE", "width() * BASE");
-    let report = run_derived_with(UNDER_CFG, &after, &under_cfg_bodies(different(false)));
+    let report = run_derived_with(UNDER_CFG, &after, &under_cfg_bodies(&different(false)));
     let edit = report
         .facts
         .iter()
@@ -11119,7 +11133,7 @@ fn a_real_indirect_change_next_to_a_free_declaration_change_keeps_the_spotlight(
     );
     // The same edit with an equal MIR in the checked configuration: the body uses code under
     // `cfg`, so each fact of the method has the note. The compare result stays.
-    let report = run_derived_with(UNDER_CFG, &after, &under_cfg_bodies(equal("n0")));
+    let report = run_derived_with(UNDER_CFG, &after, &under_cfg_bodies(&equal("n0")));
     assert!(
         report
             .facts
@@ -13750,7 +13764,7 @@ fn a_range_maps_to_the_smallest_node_at_token_boundaries() {
     // Design 40.2: the node of a range, and a map error for a range in a token.
     let (_d1, old) = load(COUNT_BEFORE);
     let (_d2, new) = load(&count_after());
-    let edits = semilla_syntax::diff(&old, &new, &Default::default());
+    let edits = semilla_syntax::diff(&old, &new, &semilla_syntax::Renames::default());
     let mut map = mirmap::MirMap::new(&old, &new, &edits);
     let place = |text: &str, part: &str| element_at(text, part).tokens.unwrap();
     let node = map.node(1, &place(&count_after(), "Vec::len(v)")).unwrap();
@@ -14330,11 +14344,12 @@ fn the_claims_of_an_extracted_or_an_inlined_variable_or_function_are_move() {
 fn const_fn_chain(count: usize) -> String {
     let mut text = String::new();
     for index in 1..count {
-        text.push_str(&format!("pub const fn c{index}(x: u32) -> u32 {{\n    c{}(x) * 2\n}}\n\n", index + 1));
+        let _ = write!(text, "pub const fn c{index}(x: u32) -> u32 {{\n    c{}(x) * 2\n}}\n\n", index + 1);
     }
-    text.push_str(&format!(
+    let _ = write!(
+        text,
         "pub const fn c{count}(x: u32) -> u32 {{\n    x + 1\n}}\n\npub const A: u32 = c1(3);\n\npub fn f(y: u32) -> u32 {{\n    y + A\n}}\n"
-    ));
+    );
     text
 }
 
@@ -17059,13 +17074,13 @@ fn the_gap_list_groups_equal_edits_and_gives_the_option_that_covers_them() {
     let text = views::text_report(std::slice::from_ref(&report));
     assert!(text.matches("\n      remaining: no compiled code").count() >= 4, "{text}");
     // The edit of the test function has its fact, and it is not in the gap list.
-    let test = report
+    let found = report
         .facts
         .iter()
         .find(|fact| fact.description.contains("demo::tests::t"))
         .expect("the fact of the test");
     assert!(
-        test.test && report.gaps.iter().all(|gap| !gap.facts.contains(&test.id)),
+        found.test && report.gaps.iter().all(|gap| !gap.facts.contains(&found.id)),
         "{:#?}",
         report.gaps
     );
@@ -17119,11 +17134,14 @@ fn the_gap_list_groups_equal_edits_and_gives_the_option_that_covers_them() {
 fn a_long_gap_list_shows_its_first_lines_and_a_count() {
     let names: Vec<String> = (0..9).map(|index| format!("f{index}")).collect();
     let source = |value: u32| {
-        names
-            .iter()
-            .enumerate()
-            .map(|(index, name)| format!("pub fn {name}(x: u32) -> u32 {{\n    x * {}\n}}\n", value + 2 * index as u32))
-            .collect::<String>()
+        names.iter().enumerate().fold(String::new(), |mut out, (index, name)| {
+            let _ = write!(
+                out,
+                "pub fn {name}(x: u32) -> u32 {{\n    x * {}\n}}\n",
+                value + 2 * u32::try_from(index).expect("nine names")
+            );
+            out
+        })
     };
     let report = run_agent(&source(1), &source(2), &[], &[]);
     assert_eq!(report.gaps.len(), 9, "{:#?}", report.gaps);
@@ -17646,7 +17664,10 @@ fn a_false_pattern_gets_the_near_pattern_that_holds() {
 // rule- R54.15-5
 #[test]
 fn the_gap_line_of_a_long_text_is_short() {
-    let fields: String = (1..=12).map(|n| format!("        field_number_{n}: u32,\n")).collect();
+    let fields: String = (1..=12).fold(String::new(), |mut out, n| {
+        let _ = writeln!(out, "        field_number_{n}: u32,");
+        out
+    });
     let before = format!(
         "pub fn pick(k: u32) -> u32 {{\n    struct Row {{\n{fields}    }}\n    let row = Row {{ field_number_1: k, ..todo() }};\n    row.field_number_1\n}}\npub fn one(k: u32) -> u32 {{\n    k + 1\n}}\n"
     );
@@ -19865,16 +19886,16 @@ fn a_tag_with_each_hunk_header_has_each_fact_with_a_position() {
     let report = hunk_step(&[&format!("{}=all", places.join(","))]);
     let tag = &report.tags[0];
     assert!(tag.error.is_none(), "{:?}", tag.error);
-    let placed: Vec<String> = report
+    let placed_hunks: Vec<String> = report
         .facts
         .iter()
         .filter(|fact| !fact.positions.is_empty())
         .map(|fact| fact.id.clone())
         .collect();
-    assert_eq!(tag.facts, placed);
+    assert_eq!(tag.facts, placed_hunks);
     assert!(tag.partial.is_empty() && tag.notes.is_empty());
     // The facts with no position are the two facts of the public API of the rename.
-    assert_eq!(report.facts.len(), placed.len() + 1);
+    assert_eq!(report.facts.len(), placed_hunks.len() + 1);
     assert_eq!(tag.lines, report.changed_lines);
     assert_eq!(report.not_in_a_tag(), [] as [std::string::String; 0]);
     let text = text_of(&report);
@@ -19904,7 +19925,7 @@ fn a_tag_with_each_hunk_header_has_each_fact_with_a_position() {
         let report = hunk_step(&[&tags]);
         assert_eq!(
             (report.tags[0].error.as_ref(), &report.tags[0].facts, report.tags[0].lines),
-            (None, &placed, report.changed_lines),
+            (None, &placed_hunks, report.changed_lines),
             "{tags}"
         );
     }

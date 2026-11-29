@@ -2,6 +2,7 @@
 //! and the source texts.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 use semilla_core::report::TagGroup;
 use semilla_core::view::{FlowGraph, Status, TreeNode, WorkspaceGraph};
@@ -112,13 +113,13 @@ pub fn composed_renames(outcomes: &[StepOutcome]) -> (Renames, BTreeMap<String, 
                 None => None,
             };
             match renames.idents.iter_mut().find(|(other, _, current)| *other == scope && current == old) {
-                Some(entry) => entry.2 = new.clone(),
+                Some(entry) => entry.2.clone_from(new),
                 None => renames.idents.push((scope, old.clone(), new.clone())),
             }
         }
         for (old, new) in &outcome.renames.fields {
             match renames.fields.iter_mut().find(|(_, current)| current == old) {
-                Some(entry) => entry.1 = new.clone(),
+                Some(entry) => entry.1.clone_from(new),
                 None => renames.fields.push((old.clone(), new.clone())),
             }
         }
@@ -425,7 +426,7 @@ pub fn change_tree_with(outcomes: &[StepOutcome], after: &Workspace, before: &Wo
                 mark,
                 &owners,
                 &numbers,
-                diff,
+                diff.as_deref(),
             );
             continue;
         };
@@ -435,7 +436,7 @@ pub fn change_tree_with(outcomes: &[StepOutcome], after: &Workspace, before: &Wo
         {
             last.1 = format!("{} → {}", old.rsplit("::").next().unwrap_or(&old), last.1);
         }
-        insert(&mut root, &path, status, mark, &owners, &numbers, diff);
+        insert(&mut root, &path, status, mark, &owners, &numbers, diff.as_deref());
     }
     // Renames give no edit (the diff applies them first), so they get their own nodes.
     let no_steps = Vec::new();
@@ -542,7 +543,7 @@ fn short(text: &str) -> String {
     semilla_syntax::tree::short(text, 50)
 }
 
-fn insert(root: &mut TreeNode, path: &[(String, String)], status: Status, mark: Mark, claims: &[String], steps: &[usize], diff: Option<String>) {
+fn insert(root: &mut TreeNode, path: &[(String, String)], status: Status, mark: Mark, claims: &[String], steps: &[usize], diff: Option<&str>) {
     let mut node = root;
     for (depth, (id, label)) in path.iter().enumerate() {
         let position = if let Some(position) = node.children.iter().position(|child| &child.id == id) {
@@ -570,7 +571,7 @@ fn insert(root: &mut TreeNode, path: &[(String, String)], status: Status, mark: 
             }
             node.steps.sort_unstable();
             if diff.is_some() {
-                node.diff = diff.clone();
+                node.diff = diff.map(str::to_string);
             }
         }
     }
@@ -2081,7 +2082,9 @@ fn text_report_lists(steps: &[StepReport], short_failures: bool, names: bool, fu
             }
             if !sectioned {
                 put(&mut out, &format!("  {name}, filled in by Semilla:"));
-                blocks.iter().for_each(|block| out.push_str(&block.text));
+                for block in &blocks {
+                    out.push_str(&block.text);
+                }
                 continue;
             }
             put(&mut out, &format!("  {name}:"));
@@ -2171,7 +2174,7 @@ fn text_report_lists(steps: &[StepReport], short_failures: bool, names: bool, fu
         }
         for error in &step.errors {
             // The output of a tool has more than one line: each next line gets an indent.
-            out.push_str(&format!("  ✗ error: {}\n", text::block_indent(error, "      ")));
+            let _ = writeln!(out, "  ✗ error: {}", text::block_indent(error, "      "));
         }
         for note in &step.notes {
             put(&mut out, &format!("  note: {note}"));

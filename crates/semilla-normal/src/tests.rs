@@ -32,8 +32,8 @@ fn record(name: &str, level: &str, text: &str, callees: &[&str]) -> BodyRecord {
         names: Vec::new(),
         elements: None,
         graph: None,
-        q: Default::default(),
-        qx: Default::default(),
+        q: crate::lazy::LazyText::default(),
+        qx: crate::lazy::LazyText::default(),
         cv: Vec::new(),
         sv: Vec::new(),
         inst: Vec::new(),
@@ -42,7 +42,7 @@ fn record(name: &str, level: &str, text: &str, callees: &[&str]) -> BodyRecord {
         def_paths: Vec::new(),
         variant_fields: Vec::new(),
         unit: String::new(),
-        known: Default::default(),
+        known: crate::index::Known::default(),
     }
 }
 
@@ -528,7 +528,7 @@ fn an_ignored_test_changes_the_test_descriptor() {
 fn a_renamed_test_has_the_new_name_in_its_descriptor() {
     // The `TestName` string follows the rename map, so the rename of a test stays neutral after
     // the T5 fix (the descriptor is compared now).
-    let hex = |text: &str| text.bytes().map(|b| format!("{b:02x}")).collect::<String>();
+    let hex = |text: &str| crate::hash::hex(text.as_bytes());
     let desc = |name: &str| {
         format!(
             "fn _() -> test::TestDescAndFn {{\n_1 = adt test::TestName variant test::TestName::StaticTestName fields {{test::TestName::StaticTestName.0: const &str = [0000 @0=memory [{}] align 1 Not] align 8 Mut}};\n{}\n}}",

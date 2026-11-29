@@ -21,6 +21,7 @@
 //! Each rule reads only the two texts and their element ranges. A doubt never gives "explained".
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
@@ -114,8 +115,8 @@ fn residue_empty(residue: &[Vec<Place>; 2]) -> bool {
     residue.iter().all(Vec::is_empty)
 }
 
-fn is_zero(count: &usize) -> bool {
-    *count == 0
+fn is_zero<T: Default + PartialEq>(count: &T) -> bool {
+    *count == T::default()
 }
 
 /// The most candidates that one body pair checks.
@@ -201,8 +202,7 @@ fn split_list(text: &str) -> Vec<String> {
         }
         match c {
             b'"' => in_string = true,
-            b'(' | b'[' | b'{' => depth += 1,
-            b'<' => depth += 1,
+            b'(' | b'[' | b'{' | b'<' => depth += 1,
             b'>' if at == 0 || bytes[at - 1] != b'-' => depth -= 1,
             b')' | b']' | b'}' => depth -= 1,
             b',' if depth == 0 && bytes.get(at + 1) == Some(&b' ') => {
@@ -230,8 +230,8 @@ fn parse_text(text: &str, record: &RecordElements) -> Option<Text> {
     let inner = sig.strip_prefix("fn _")?;
     let close = matching(inner, 0)?;
     let args = &inner[1..close];
-    let rest = inner[close + 1..].strip_prefix(" -> ")?.strip_suffix(" {")?;
-    let (rest, generics) = match rest.split_once(" generics <") {
+    let tail = inner[close + 1..].strip_prefix(" -> ")?.strip_suffix(" {")?;
+    let (tail, generics) = match tail.split_once(" generics <") {
         Some((ret, list)) => {
             let mut generics = Vec::new();
             for part in split_list(list.strip_suffix('>')?) {
@@ -240,7 +240,7 @@ fn parse_text(text: &str, record: &RecordElements) -> Option<Text> {
             }
             (ret, generics)
         }
-        None => (rest, Vec::new()),
+        None => (tail, Vec::new()),
     };
     let mut arg_types = Vec::new();
     for (index, part) in split_list(args).into_iter().enumerate() {
@@ -252,7 +252,7 @@ fn parse_text(text: &str, record: &RecordElements) -> Option<Text> {
     }
     let mut out = Text {
         arg_types,
-        ret: rest.to_string(),
+        ret: tail.to_string(),
         generics,
         locals: BTreeMap::new(),
         blocks: Vec::new(),
@@ -275,11 +275,11 @@ fn parse_text(text: &str, record: &RecordElements) -> Option<Text> {
                 callee: false,
             });
             index += 1;
-        } else if let Some(rest) = line.strip_prefix("    let _") {
-            let (number, ty) = rest.split_once(": ")?;
+        } else if let Some(tail) = line.strip_prefix("    let _") {
+            let (number, ty) = tail.split_once(": ")?;
             out.locals.insert(number.parse().ok()?, ty.strip_suffix(';')?.to_string());
-        } else if let Some(rest) = line.strip_prefix("    bb") {
-            out.blocks.push((rest.strip_suffix(": {")?.parse().ok()?, Vec::new()));
+        } else if let Some(tail) = line.strip_prefix("    bb") {
+            out.blocks.push((tail.strip_suffix(": {")?.parse().ok()?, Vec::new()));
         } else if line == "    }" {
         } else if line == "}" {
             ended = true;
@@ -339,16 +339,16 @@ impl Text {
         } else {
             format!(" generics <{}>", generics.join(", "))
         };
-        out.push_str(&format!("fn _({}) -> {}{generics} {{\n", args.join(", "), self.ret));
+        let _ = writeln!(out, "fn _({}) -> {}{generics} {{", args.join(", "), self.ret);
         for (local, ty) in &self.locals {
-            out.push_str(&format!("    let _{local}: {ty};\n"));
+            let _ = writeln!(out, "    let _{local}: {ty};");
         }
         let mut blocks: Vec<&(usize, Vec<Elem>)> = self.blocks.iter().collect();
         blocks.sort_by_key(|(number, _)| *number);
         for (number, list) in blocks {
-            out.push_str(&format!("    bb{number}: {{\n"));
+            let _ = writeln!(out, "    bb{number}: {{");
             for element in list {
-                out.push_str(&format!("        {};\n", element.text));
+                let _ = writeln!(out, "        {};", element.text);
             }
             out.push_str("    }\n");
         }
@@ -382,20 +382,24 @@ impl Text {
             c: evaluated,
             ..Default::default()
         };
-        let file_index = |file: &str| files.iter().position(|known| known == file).map_or(-1, |at| at as i64);
+        let file_index = |file: &str| files.iter().position(|known| known == file).map_or(-1, crate::num::count_i64);
         for (index, element) in self.printed().into_iter().enumerate() {
-            let mut run = vec![index as i64, 1];
+            let mut run = vec![crate::num::count_i64(index), 1];
             match &element.tokens {
-                Some(place) => run.extend([file_index(&place.file), place.start as i64, place.end as i64]),
+                Some(place) => run.extend([
+                    file_index(&place.file),
+                    crate::num::count_i64(place.start),
+                    crate::num::count_i64(place.end),
+                ]),
                 None => run.extend([-1, 0, 0]),
             }
             if let Some(call) = &element.call {
-                run.extend([file_index(&call.file), call.start as i64, call.end as i64]);
+                run.extend([file_index(&call.file), crate::num::count_i64(call.start), crate::num::count_i64(call.end)]);
             }
             out.r.push(run);
             if !element.symbols.is_empty() {
-                let mut symbols = vec![index as u32, 1];
-                symbols.extend(element.symbols.iter().map(|symbol| *symbol as u32));
+                let mut symbols = vec![crate::num::index_u32(index), 1];
+                symbols.extend(element.symbols.iter().map(|symbol| crate::num::index_u32(*symbol)));
                 out.y.push(symbols);
             }
             out.n += 1;
@@ -470,7 +474,9 @@ fn renumber(text: &str, local: &dyn Fn(usize) -> String, block: &dyn Fn(usize) -
         out.push_str(&text[at..start]);
         match number {
             Num::Local(value) => out.push_str(&local(value)),
-            Num::Block(value) => out.push_str(&format!("bb{}", block(value))),
+            Num::Block(value) => {
+                let _ = write!(out, "bb{}", block(value));
+            }
         }
         at = end;
     }
@@ -670,9 +676,8 @@ fn type_end(text: &str, at: usize) -> usize {
         match bytes[index] {
             b'>' if index > 0 && bytes[index - 1] == b'-' => {}
             b'<' | b'(' | b'[' | b'{' => depth += 1,
-            b'>' | b')' | b']' | b'}' if depth == 0 => return index,
+            b'>' | b')' | b']' | b'}' | b',' | b';' if depth == 0 => return index,
             b'>' | b')' | b']' | b'}' => depth -= 1,
-            b',' | b';' if depth == 0 => return index,
             b' ' if depth == 0 && text[index..].starts_with(" as ") => return index,
             _ => {}
         }
@@ -1226,12 +1231,12 @@ struct Inlined {
 fn inline(
     caller: (&Text, &RecordElements),
     at: (usize, usize),
-    callee: (&Text, &RecordElements),
+    inlined: (&Text, &RecordElements),
     target: &Target,
     caller_path: &str,
 ) -> Result<Inlined, String> {
     let (outer, outer_record) = caller;
-    let (generic, inner_record) = callee;
+    let (generic, inner_record) = inlined;
     let path = target.path.as_str();
     let call_element = &outer.blocks[at.0].1[at.1];
     let call = parse_call(&call_element.text, path)?;
@@ -1361,7 +1366,7 @@ fn inline(
         let file = usize::try_from(file)
             .ok()
             .and_then(|file| file_map.get(file))
-            .map_or(file, |file| *file as i64);
+            .map_or(file, |file| crate::num::count_i64(*file));
         table.push(elements::RecordSymbol(path, file, start, end));
     }
     let glue = |text: String| Elem {
@@ -1385,7 +1390,7 @@ fn inline(
             // The file of each place of the declaration (`[kind, file, start, end, …]`).
             for part in entry.iter_mut().skip(1).step_by(3) {
                 if let Some(file) = usize::try_from(*part).ok().and_then(|file| file_map.get(file)) {
-                    *part = *file as i64;
+                    *part = crate::num::count_i64(*file);
                 }
             }
             declarations.insert(base + local, entry);
@@ -2047,18 +2052,18 @@ fn forward_copy(text: &mut Text, local: usize) -> bool {
     if reads.is_empty() || reads.iter().any(|(at_block, at, _)| *at_block != block || *at <= index) {
         return false;
     }
-    let last = reads.iter().map(|(_, at, _)| *at).max().unwrap_or(index);
+    let last_read = reads.iter().map(|(_, at, _)| *at).max().unwrap_or(index);
     let list = &text.blocks[block].1;
     // No element between the copy and the last read writes the local of P, or names it in a
     // call or a drop (the last read can be such an element: it reads P first).
-    let blocked = (index + 1..last).any(|at| uses(&list[at].text).iter().any(|(found, kind)| *found == source && *kind != Use::Read))
-        || (index + 1..=last).any(|at| uses(&list[at].text).iter().any(|(found, kind)| *found == source && *kind == Use::Write));
+    let blocked = (index + 1..last_read).any(|at| uses(&list[at].text).iter().any(|(found, kind)| *found == source && *kind != Use::Read))
+        || (index + 1..=last_read).any(|at| uses(&list[at].text).iter().any(|(found, kind)| *found == source && *kind == Use::Write));
     if blocked {
         return false;
     }
     let place = place.clone();
     let list = &mut text.blocks[block].1;
-    for element in list.iter_mut().skip(index + 1).take(last - index) {
+    for element in list.iter_mut().skip(index + 1).take(last_read - index) {
         element.text = renumber(
             &element.text,
             &|found| if found == local { place.clone() } else { format!("_{found}") },
@@ -2320,8 +2325,8 @@ pub fn check_target(
             closure: false,
         };
         let result = match &prepared {
-            Some((caller, body)) => inline(
-                (caller, sides[at].record),
+            Some((caller_side, body)) => inline(
+                (caller_side, sides[at].record),
                 (block, index),
                 (body, callee.record),
                 &closure_target,
@@ -2553,6 +2558,8 @@ fn sorted_switch(text: &str) -> String {
 }
 
 /// One element of a side of the order check.
+// Each bool is an independent fact of the dependence rules.
+#[allow(clippy::struct_excessive_bools)]
 struct Item {
     key: String,
     numbers: Vec<Num>,
@@ -2739,7 +2746,7 @@ fn effect_facts(text: &Text, element: &str, facts: Option<&CallFacts>, place: Op
     let memory = reads_memory(element) || writes_memory(element);
     match class(element) {
         Class::Call => {
-            let typed = |local: usize| -> Option<&String> {
+            let type_of = |local: usize| -> Option<&String> {
                 text.locals
                     .get(&local)
                     .or_else(|| local.checked_sub(1).and_then(|at| text.arg_types.get(at)))
@@ -2753,7 +2760,7 @@ fn effect_facts(text: &Text, element: &str, facts: Option<&CallFacts>, place: Op
                         .filter_map(|arg| plain_local(arg.strip_prefix("move ").unwrap_or(arg)))
                         .collect()
                 });
-            let types: Vec<&String> = args.iter().filter_map(|local| typed(*local)).collect();
+            let types: Vec<&String> = args.iter().filter_map(|local| type_of(*local)).collect();
             let writes = types
                 .iter()
                 .any(|ty| ty.starts_with("&mut ") || ty.starts_with("*mut ") || ty.starts_with("*const "));
@@ -2853,11 +2860,11 @@ pub fn permutation_with(
     {
         return Some(found);
     }
-    let (a, b) = (parse_text(old.0, old.1)?, parse_text(new.0, new.1)?);
-    if a.arg_types != b.arg_types || a.ret != b.ret || a.generics != b.generics {
+    let (old_parsed, new_parsed) = (parse_text(old.0, old.1)?, parse_text(new.0, new.1)?);
+    if old_parsed.arg_types != new_parsed.arg_types || old_parsed.ret != new_parsed.ret || old_parsed.generics != new_parsed.generics {
         return None;
     }
-    let (left, right) = (items(&a, facts[0]), items(&b, facts[1]));
+    let (left, right) = (items(&old_parsed, facts[0]), items(&new_parsed, facts[1]));
     if left.len() > MOST_ELEMENTS || right.len() > MOST_ELEMENTS {
         return None;
     }
@@ -2916,12 +2923,12 @@ pub fn permutation_with(
     }
     // One map of the locals (the return local and the arguments map to themselves, with equal
     // types) and one map of the chains.
-    let args = a.args();
+    let args = old_parsed.args();
     let mut locals: BTreeMap<usize, usize> = (0..=args).map(|local| (local, local)).collect();
     let mut back: BTreeMap<usize, usize> = locals.clone();
     let mut chains: BTreeMap<usize, usize> = BTreeMap::new();
     let mut chains_back: BTreeMap<usize, usize> = BTreeMap::new();
-    let entry = (a.blocks.first()?.0, b.blocks.first()?.0);
+    let entry = (old_parsed.blocks.first()?.0, new_parsed.blocks.first()?.0);
     if !bind(&mut chains, &mut chains_back, entry.0, entry.1) {
         return None;
     }
@@ -2943,7 +2950,7 @@ pub fn permutation_with(
             let [locals, back, chains, chains_back] = maps;
             bind(chains, chains_back, p.chain, q.chain)
                 && p.numbers.iter().zip(numbers).all(|(m, n)| match (m, n) {
-                    (Num::Local(m), Num::Local(n)) => typed(&a, *m) == typed(&b, *n) && bind(locals, back, *m, *n),
+                    (Num::Local(m), Num::Local(n)) => typed(&old_parsed, *m) == typed(&new_parsed, *n) && bind(locals, back, *m, *n),
                     (Num::Block(m), Num::Block(n)) => bind(chains, chains_back, *m, *n),
                     _ => false,
                 })
@@ -2981,8 +2988,8 @@ pub fn permutation_with(
     // `MOST_PAIRS` pairs; above it, only the pairs of an element that the alignment moved.
     let mut out = Reorder::default();
     let mut by_chain: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-    for at in 0..left.len() {
-        by_chain.entry(left[at].chain).or_default().push(at);
+    for (at, element) in left.iter().enumerate() {
+        by_chain.entry(element.chain).or_default().push(at);
     }
     let all = by_chain.values().map(|list| list.len() * list.len()).sum::<usize>() <= MOST_PAIRS;
     let mut flipped: BTreeSet<usize> = BTreeSet::new();
@@ -3113,6 +3120,10 @@ pub struct MapBody<'a> {
     pub record: &'a RecordElements,
 }
 
+/// An element that differs: its place, its form (the text with no number of a local or a
+/// block), and the numbers of its locals in order.
+pub type ElementForm = (Option<Place>, String, Vec<usize>);
+
 /// [R104.4-1] The result of the map check of one root body (a body of the set on the two sides
 /// that a member outside it can call): each call of an inner member put in, on each side, then
 /// one alignment of the two texts.
@@ -3135,7 +3146,7 @@ pub struct MapRoot {
     pub other: bool,
     /// [R104.7-1] The elements that differ, in the order of the text, each with its form (the
     /// text with no number of a local or a block) and the numbers of its locals in order.
-    pub forms: [Vec<(Option<Place>, String, Vec<usize>)>; 2],
+    pub forms: [Vec<ElementForm>; 2],
     /// The count of the arguments of the body on each side.
     pub args: [usize; 2],
 }
@@ -3161,13 +3172,16 @@ fn element_form(text: &str) -> (String, Vec<usize>) {
     (out, locals)
 }
 
+/// The look-up of an inner member by its name: its body and the target of its call.
+pub type Lookup<'a, 'f> = &'f dyn Fn(&str) -> Option<(MapBody<'a>, Target)>;
+
+/// A callee that the check put in: its name and the place of the call.
+type PutIn = (String, Option<Place>);
+
 /// [R104.4-1] Puts each call of an inner member (that `lookup` gives) in at its call, until no
 /// such call is left: the text, its record, and the calls that the check put in. `Err`: the
 /// cause why the check cannot put a callee in (the conditions of R94.5-1).
-fn put_in_members<'a>(
-    root: MapBody<'a>,
-    lookup: &dyn Fn(&str) -> Option<(MapBody<'a>, Target)>,
-) -> Result<(Text, RecordElements, Vec<(String, Option<Place>)>), String> {
+fn put_in_members<'a>(root: MapBody<'a>, lookup: Lookup<'a, '_>) -> Result<(Text, RecordElements, Vec<PutIn>), String> {
     let mut text = parse_text(root.text, root.record).ok_or_else(|| format!("a text of `{}` that the check does not read", root.name))?;
     let mut record = root.record.clone();
     let mut calls = Vec::new();
@@ -3213,7 +3227,7 @@ fn put_in_members<'a>(
 /// goes in at each of its calls in the text of the root on that side, then the two texts align
 /// (`elements::diff_keyed`). An element that is equal on the two sides is equal under the maps
 /// of the alignment; each other element is an element that differs (a real edit).
-pub fn map_root<'a>(old: MapBody<'a>, new: MapBody<'a>, lookup: [&dyn Fn(&str) -> Option<(MapBody<'a>, Target)>; 2]) -> MapRoot {
+pub fn map_root<'a>(old: MapBody<'a>, new: MapBody<'a>, lookup: [Lookup<'a, '_>; 2]) -> MapRoot {
     let mut out = MapRoot {
         name: new.name.to_string(),
         ..Default::default()
@@ -3254,7 +3268,7 @@ pub fn map_root<'a>(old: MapBody<'a>, new: MapBody<'a>, lookup: [&dyn Fn(&str) -
                 }
             }
         }
-        out.calls[side] = sides[side].2.clone();
+        out.calls[side].clone_from(&sides[side].2);
         out.args[side] = text.args();
         for element in text.printed() {
             let key = (element.tokens.clone(), element.call.clone());

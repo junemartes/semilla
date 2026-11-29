@@ -72,8 +72,8 @@ pub(crate) struct Def {
     pub h: Vec<String>,
 }
 
-fn is_false(value: &bool) -> bool {
-    !*value
+fn is_false<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 /// A `cfg` or a `cfg_attr` attribute that the compiler evaluated.
@@ -300,7 +300,7 @@ pub(crate) fn collect(tcx: TyCtxt<'_>) -> Names {
             .iter()
             .filter_map(|attr| match attr {
                 Attribute::Unparsed(item) => item.path.segments.last().map(std::string::ToString::to_string),
-                _ => None,
+                Attribute::Parsed(_) => None,
             })
             .collect();
         inert.sort();
@@ -413,7 +413,7 @@ impl<'tcx> HirVisitor<'tcx> for Visit<'_, 'tcx> {
                     } else {
                         def_id
                     };
-                    let index = self.table.def(target) as i64;
+                    let index = crate::cast::count_i64(self.table.def(target));
                     self.table.path(segment.ident.span, index);
                 }
                 Res::Local(_) => self.table.path(segment.ident.span, -1),
@@ -427,7 +427,7 @@ impl<'tcx> HirVisitor<'tcx> for Visit<'_, 'tcx> {
             && let Some(last) = path.segments.last()
             && wanted(kind)
         {
-            let index = self.table.def(def_id) as i64;
+            let index = crate::cast::count_i64(self.table.def(def_id));
             self.table.path(last.ident.span, index);
         }
         intravisit::walk_path(self, path);
@@ -478,7 +478,7 @@ impl<'tcx> HirVisitor<'tcx> for Visit<'_, 'tcx> {
         if let Some((span, def_id)) = found
             && wanted(self.table.tcx.def_kind(def_id))
         {
-            let index = self.table.def(def_id) as i64;
+            let index = crate::cast::count_i64(self.table.def(def_id));
             self.table.path(span, index);
         }
         intravisit::walk_expr(self, expr);

@@ -37,7 +37,7 @@ struct Form {
 /// Takes the bounds out of the generics of a declaration: the text of the declaration with no
 /// bound in the parameter list and with no `where` clause, the pairs, and the pairs of the
 /// `where` clause. `None` for a predicate of a kind that Semilla does not know.
-fn take(node: &SyntaxNode, params: Option<ast::GenericParamList>, clause: Option<ast::WhereClause>) -> Option<(String, Vec<Pair>, BTreeSet<Pair>)> {
+fn take(node: &SyntaxNode, params: Option<&ast::GenericParamList>, clause: Option<&ast::WhereClause>) -> Option<(String, Vec<Pair>, BTreeSet<Pair>)> {
     let mut all = Vec::new();
     let mut in_where = BTreeSet::new();
     let mut skip: Vec<TextRange> = Vec::new();
@@ -55,7 +55,7 @@ fn take(node: &SyntaxNode, params: Option<ast::GenericParamList>, clause: Option
             }));
         }
     };
-    for param in params.iter().flat_map(semilla_syntax::rs::ast::GenericParamList::generic_params) {
+    for param in params.into_iter().flat_map(semilla_syntax::rs::ast::GenericParamList::generic_params) {
         match &param {
             ast::GenericParam::LifetimeParam(param) => {
                 let name = compare_opt(param.lifetime().as_ref());
@@ -116,7 +116,11 @@ fn form(item: &Item) -> Option<Form> {
     let (rest, all, in_where) = if item.kind == ItemKind::Fn {
         let signature = semilla_syntax::rs::parse_signature(&item.signature)?;
         // The parse adds a `;` to the signature text.
-        let (rest, all, in_where) = take(signature.syntax(), signature.generic_param_list(), signature.where_clause())?;
+        let (rest, all, in_where) = take(
+            signature.syntax(),
+            signature.generic_param_list().as_ref(),
+            signature.where_clause().as_ref(),
+        )?;
         (rest.strip_suffix(" ;").map(str::to_string).unwrap_or(rest), all, in_where)
     } else {
         let parsed = semilla_syntax::rs::parse_item(&item.signature)?;
@@ -128,7 +132,7 @@ fn form(item: &Item) -> Option<Form> {
             ast::Item::Impl(value) => (value.generic_param_list(), value.where_clause()),
             _ => return None,
         };
-        take(parsed.syntax(), params, clause)?
+        take(parsed.syntax(), params.as_ref(), clause.as_ref())?
     };
     Some(Form { rest, all, in_where })
 }
@@ -155,16 +159,16 @@ fn has_reader(item: &Item, workspace: &Workspace) -> bool {
             Some(TokenTree::Ident(name)) if name == "derive" => {
                 let Some(TokenTree::Group(list)) = trees.next() else { return true };
                 // The last name of each path: `derive(Clone, std::fmt::Debug)`.
-                let mut last: Option<String> = None;
+                let mut previous: Option<String> = None;
                 let mut names: Vec<String> = Vec::new();
                 for tree in list.stream() {
                     match tree {
-                        TokenTree::Ident(word) => last = Some(word.to_string()),
-                        TokenTree::Punct(mark) if mark.as_char() == ',' => names.extend(last.take()),
+                        TokenTree::Ident(word) => previous = Some(word.to_string()),
+                        TokenTree::Punct(mark) if mark.as_char() == ',' => names.extend(previous.take()),
                         _ => {}
                     }
                 }
-                names.extend(last);
+                names.extend(previous);
                 names.iter().any(|name| !crate::opaque::derive_known(name))
             }
             _ => false,

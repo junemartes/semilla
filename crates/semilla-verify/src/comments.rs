@@ -248,6 +248,9 @@ impl Pairs {
     }
 }
 
+/// The ranges of the paired comments of each item pair.
+type PairedRanges = BTreeMap<(String, Option<usize>, String, Option<usize>), Vec<((usize, usize), (usize, usize))>>;
+
 /// The pass. It runs after the positions and the facts of the agent.
 pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
     if !outcome.report.facts.iter().any(|fact| fact.category.changes_item()) {
@@ -271,7 +274,7 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
     let partner = |side: usize, item: &str| -> String { pairs[side].get(item).map_or(item, |other| *other).to_string() };
     // The pairs of the equal parts of the comments of an old owner and a new owner (design
     // 58.4), by the files and the offsets of the two owners.
-    let mut paired: BTreeMap<(String, Option<usize>, String, Option<usize>), Vec<((usize, usize), (usize, usize))>> = BTreeMap::new();
+    let mut paired: PairedRanges = BTreeMap::new();
     let mut comments: Vec<Vec<RelatedComment>> = Vec::with_capacity(outcome.report.facts.len());
     for (index, fact) in outcome.report.facts.iter().enumerate() {
         let mut out: Vec<RelatedComment> = Vec::new();

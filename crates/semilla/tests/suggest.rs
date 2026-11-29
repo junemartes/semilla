@@ -10,6 +10,7 @@
 mod common;
 mod suggested;
 
+use std::fmt::Write as _;
 use suggested::{MANIFEST, Suggested, passing, suggested};
 
 use std::path::{Path, PathBuf};
@@ -97,7 +98,7 @@ const ITEMS: &[&str] = &[
 fn same_claims(dir: &Path, items: &[&str]) -> Vec<String> {
     let mut text = String::from("use semilla_intent::prelude::*;\n");
     for (index, item) in items.iter().enumerate() {
-        text.push_str(&format!("\n#[same({item})]\nfn same_{index}() {{}}\n"));
+        let _ = write!(text, "\n#[same({item})]\nfn same_{index}() {{}}\n");
     }
     let path = dir.join("same.rs");
     std::fs::write(&path, text).unwrap();

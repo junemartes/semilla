@@ -96,6 +96,7 @@
 //! The normalization keeps all drops, because the drop order is observable in Rust.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 
 use rustc_public::mir::visit::{Location, MirVisitor, MutMirVisitor, PlaceContext};
 use rustc_public::mir::{
@@ -167,7 +168,7 @@ pub(crate) fn shape(body: &Body) -> String {
         if index > 0 {
             out.push(';');
         }
-        out.push_str(&format!("{index}:{head}->{}{unwind}", normal.join(",")));
+        let _ = write!(out, "{index}:{head}->{}{unwind}", normal.join(","));
     }
     out
 }
@@ -232,7 +233,7 @@ pub(crate) fn stable_closure_names(text: &str) -> String {
                 let original = &candidate[..=close];
                 let next = numbers.len();
                 let number = *numbers.entry(original.to_string()).or_insert(next);
-                out.push_str(&format!("{{{}#{number}}}", &candidate[1..kind_end]));
+                let _ = write!(out, "{{{}#{number}}}", &candidate[1..kind_end]);
                 rest = &candidate[close + 1..];
             }
             _ => {
@@ -264,7 +265,7 @@ pub(crate) fn canonical_body_with_order(body: &Body) -> (Body, Vec<Local>) {
     merge_straight_blocks(&mut blocks);
     forward_copies(&mut blocks, arg_count, body.locals().len(), is_coroutine_body(body));
     branch_on_eq(&mut blocks, arg_count, body.locals().len());
-    let blocks = order_blocks(blocks);
+    let blocks = order_blocks(&blocks);
 
     // The visitors need a body, so build one with the original locals first.
     let ordered = Body::new(blocks, body.locals().to_vec(), arg_count, Vec::new(), body.spread_arg(), body.span);
@@ -923,7 +924,7 @@ fn goto_chain_end(blocks: &[BasicBlock], start: BasicBlockIdx) -> BasicBlockIdx 
 }
 
 /// Orders the blocks by a depth-first walk from the entry, and removes unreachable blocks.
-fn order_blocks(blocks: Vec<BasicBlock>) -> Vec<BasicBlock> {
+fn order_blocks(blocks: &[BasicBlock]) -> Vec<BasicBlock> {
     let mut order = Vec::new();
     let mut seen = vec![false; blocks.len()];
     let mut stack = vec![0];

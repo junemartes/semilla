@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use ra_ap_syntax::{AstNode, Edition, NodeOrToken, SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize, ast};
+use ra_ap_syntax::{AstNode, Edition, NodeOrToken, SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, ast};
 
 use crate::rs;
 use crate::tree::Pos;
@@ -364,7 +364,7 @@ impl FileComments {
         if start >= end || end > self.text.len() {
             return None;
         }
-        let range = TextRange::new(TextSize::new(start as u32), TextSize::new(end as u32));
+        let range = TextRange::new(crate::num::text_size(start), crate::num::text_size(end));
         if !self.root.text_range().contains_range(range) {
             return None;
         }
@@ -387,7 +387,7 @@ impl FileComments {
     /// of the item.
     pub fn node_at(&self, start: Pos) -> Option<SyntaxElement> {
         let offset = self.offset(start)?;
-        let token = self.root.token_at_offset(TextSize::new(offset as u32)).right_biased()?;
+        let token = self.root.token_at_offset(crate::num::text_size(offset)).right_biased()?;
         if token.kind().is_trivia() {
             return None;
         }
@@ -531,7 +531,7 @@ impl FileComments {
     /// the comment at the end of its last line. `offset` is the offset of the item step.
     #[must_use]
     pub fn item_units(&self, item: &Step) -> Vec<usize> {
-        let Some(token) = self.root.token_at_offset(TextSize::new(item.offset as u32)).right_biased() else {
+        let Some(token) = self.root.token_at_offset(crate::num::text_size(item.offset)).right_biased() else {
             return Vec::new();
         };
         let Some(node) = token

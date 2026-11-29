@@ -315,7 +315,7 @@ pub(crate) fn plan(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut Ste
                 .collect();
             if !edits.is_empty() {
                 outcome.transforms.applied.retain(|applied| {
-                    !(of_members(&applied.body) && of_members(&applied.callee) && !applied.body.contains(',') && !applied.callee.contains(','))
+                    !of_members(&applied.body) || !of_members(&applied.callee) || applied.body.contains(',') || applied.callee.contains(',')
                 });
                 outcome
                     .transforms

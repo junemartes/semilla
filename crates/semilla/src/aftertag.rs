@@ -11,6 +11,7 @@
 use anyhow::{Context, Result, bail};
 use semilla_core::text::put_line;
 use semilla_core::{AfterCommit, ChangeSet, FailedConfig, Group, GroupKind, Step};
+use std::fmt::Write as _;
 
 use crate::app::{App, OpenItems};
 
@@ -329,7 +330,13 @@ impl App {
         // The build check of `semilla step` (design 53). A failure is an open item (R62.5-2).
         let build = self.build_check(&before, &after);
         let (record, build_text) = match build {
-            crate::buildcheck::Outcome::Stored { record, lines } => (record, lines.iter().map(|line| format!("{line}\n")).collect::<String>()),
+            crate::buildcheck::Outcome::Stored { record, lines } => (
+                record,
+                lines.iter().fold(String::new(), |mut out, line| {
+                    let _ = writeln!(out, "{line}");
+                    out
+                }),
+            ),
             crate::buildcheck::Outcome::Fails { text, record } => (record, text),
             crate::buildcheck::Outcome::CannotRun { text } => {
                 let cause = text
@@ -459,7 +466,10 @@ impl App {
 /// step without its first line (the step line).
 pub(crate) fn step_body(report: &semilla_core::report::StepReport) -> String {
     let body = semilla_verify::views::text_report_with(std::slice::from_ref(report), !report.accepted());
-    body.lines().skip(1).map(|line| format!("{line}\n")).collect()
+    body.lines().skip(1).fold(String::new(), |mut out, line| {
+        let _ = writeln!(out, "{line}");
+        out
+    })
 }
 
 /// The gap list names the command of a stored step of the session. In the output of a commit,

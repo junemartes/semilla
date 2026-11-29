@@ -9,6 +9,7 @@
 //! text.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use semilla_core::{Anchor, Category, Step, StepReport};
 use semilla_syntax::{Edit, EditKind, Item, ItemKind, Workspace};
@@ -97,8 +98,7 @@ pub(crate) fn call_text(item: &Item) -> String {
     item.display.signature.clone()
 }
 
-/// The name of a macro definition: `same` for `m::same!` and for `m::same!#1`.
-
+/// The name of a macro definition: `same` for `m::same!` and for `m::same!#1`.///
 /// The rule of the compiled mode for a call of a macro with the name of a standard macro
 /// (R65.4-2): the expansion record names the definition of each call.
 const STD_MACRO_RULE: &str =
@@ -163,7 +163,7 @@ fn definition_name(item: &Item) -> String {
 }
 
 /// The text of a token stream with no space that a reader does not write.
-fn tidy(tokens: semilla_syntax::tt::TokenStream) -> String {
+fn tidy(tokens: &semilla_syntax::tt::TokenStream) -> String {
     let text = tokens.to_string();
     let word = |part: &str| part.chars().next().is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '\'');
     let word_end = |part: &str| part.chars().last().is_some_and(|c| c.is_alphanumeric() || c == '_');
@@ -197,7 +197,7 @@ fn shown(item: &MadeItem) -> Option<Shown> {
     let parsed = semilla_syntax::rs::parse_item(&text)?;
     let vis = |vis: Option<ast::Visibility>| match vis {
         None => String::new(),
-        Some(other) => format!("{} ", tidy(TokenStream::from_node(other.syntax()))),
+        Some(other) => format!("{} ", tidy(&TokenStream::from_node(other.syntax()))),
     };
     let name = |node: &dyn HasName| node.name().map_or_default(|name| name.text().to_string());
     let attrs_of = |node: &SyntaxNode| semilla_syntax::load::attribute_texts(node);
@@ -247,7 +247,7 @@ fn shown(item: &MadeItem) -> Option<Shown> {
                 .collect();
             skip.extend(value.assoc_item_list().map(|list| list.syntax().text_range()));
             let header = semilla_syntax::tt::text_without(value.syntax(), &skip);
-            tidy(header.parse().ok()?)
+            tidy(&header.parse().ok()?)
         }
         ast::Item::Struct(value) => format!("{}struct {}", vis(value.visibility()), name(value)),
         ast::Item::Enum(value) => format!("{}enum {}", vis(value.visibility()), name(value)),
@@ -264,7 +264,7 @@ fn shown(item: &MadeItem) -> Option<Shown> {
         ast::Item::Use(value) => format!(
             "{}use {}",
             vis(value.visibility()),
-            tidy(TokenStream::from_node(value.use_tree()?.syntax()))
+            tidy(&TokenStream::from_node(value.use_tree()?.syntax()))
         ),
         ast::Item::ExternCrate(value) => format!("extern crate {}", value.name_ref()?.text()),
         ast::Item::ExternBlock(value) => {
@@ -334,7 +334,7 @@ fn items_of(call: &Item, made: Option<&Made>) -> Option<Vec<Shown>> {
 }
 
 /// The list of the made items for a fact text, with the word `makes` or `made`.
-fn list_text(items: &Option<Vec<Shown>>, word: &str) -> String {
+fn list_text(items: Option<&[Shown]>, word: &str) -> String {
     let Some(items) = items else {
         return format!("{word} items that Semilla cannot list");
     };
@@ -349,7 +349,7 @@ fn list_text(items: &Option<Vec<Shown>>, word: &str) -> String {
     }
     let mut text = labels.iter().take(5).map(|label| format!("`{label}`")).collect::<Vec<_>>().join(", ");
     if labels.len() > 5 {
-        text.push_str(&format!(", and {} more", labels.len() - 5));
+        let _ = write!(text, ", and {} more", labels.len() - 5);
     }
     format!("{word}: {text}")
 }
@@ -458,13 +458,13 @@ pub(crate) fn apply(
             && let Some(fact) = report.facts.get_mut(index)
         {
             let text = match (&olds, &news) {
-                (None, Some(new)) => Some(format!("added macro call `{name}` ({})", list_text(new, "makes"))),
-                (Some(old), None) => Some(format!("removed macro call `{name}` ({})", list_text(old, "made"))),
+                (None, Some(new)) => Some(format!("added macro call `{name}` ({})", list_text(new.as_deref(), "makes"))),
+                (Some(old), None) => Some(format!("removed macro call `{name}` ({})", list_text(old.as_deref(), "made"))),
                 (Some(old), Some(new)) => {
                     // Design 54.7: the two sides are the full texts of the call.
                     let (old_side, new_side) = crate::edits::sides(&change.old.map_or_default(call_text), &name);
                     let sides = format!("changed macro call `{old_side}` → `{new_side}`");
-                    let (made, makes) = (list_text(old, "made"), list_text(new, "makes"));
+                    let (made, makes) = (list_text(old.as_deref(), "made"), list_text(new.as_deref(), "makes"));
                     Some(if made.strip_prefix("made") == makes.strip_prefix("makes") {
                         format!("{sides} ({makes})")
                     } else {

@@ -404,7 +404,7 @@ impl<'a> Scope<'a> {
                 let Lookup::Item(source) = self.use_path(module, prefix) else {
                     return Some(Lookup::Unknown);
                 };
-                match self.from_glob(module, &source, name, 4) {
+                match self.glob_lookup(module, &source, name, 4) {
                     Some(Lookup::Item(target)) => {
                         found.insert(target);
                     }
@@ -443,7 +443,7 @@ impl<'a> Scope<'a> {
     /// (design 52.3). `None`: `source` is a module or an enum of the workspace, and the list of
     /// its names does not have the name. `Unknown`: the tool cannot list the names of
     /// `source` (a macro call can make an item, a glob import of an external crate).
-    fn from_glob(&self, module: &str, source: &str, name: &str, depth: usize) -> Option<Lookup> {
+    fn glob_lookup(&self, module: &str, source: &str, name: &str, depth: usize) -> Option<Lookup> {
         let workspace = self.workspace;
         let direct = format!("{source}::{name}");
         if workspace.items.get(source).is_some_and(|item| item.kind == ItemKind::Enum) {
@@ -502,7 +502,7 @@ impl<'a> Scope<'a> {
                     self.resolve_from(source, &segments, depth - 1)
                 };
                 let Lookup::Item(next) = next else { return Some(Lookup::Unknown) };
-                match self.from_glob(module, &next, name, depth - 1) {
+                match self.glob_lookup(module, &next, name, depth - 1) {
                     Some(Lookup::Item(target)) => {
                         found.insert(target);
                     }
@@ -790,6 +790,8 @@ pub(crate) fn sure_binding(workspace: &Workspace, item: &Item, name: &str) -> bo
 /// The item of a path whose first name comes from a `use` line in a block of the body of an
 /// item (design 52.3). `None`: no such line gives the first name at a place of the body.
 /// `Some(None)`: a line gives the name, and the syntax tree cannot resolve the path.
+// The doc comment gives the meaning of each of the three states.
+#[allow(clippy::option_option)]
 pub(crate) fn block_path(workspace: &Workspace, item: &str, segments: &[&str]) -> Option<Option<String>> {
     let item = workspace.items.get(item)?;
     let mut scope = Scope::new(item, workspace);
@@ -986,10 +988,10 @@ pub fn resolve(renames: &mut Renames, before: &Workspace, after: &Workspace) {
                             if is_free && (place.opaque || bare) {
                                 let after_bound = after_bound.get_or_insert_with(|| after_item.map_or_default(bound));
                                 let old_bound = scope.bound();
-                                is_free = !(place.opaque && old_bound.names.contains(&place.name))
-                                    && !old_bound.names.contains(&new)
-                                    && !after_bound.names.contains(&new)
-                                    && !after_bound.names.contains(&place.name);
+                                is_free = !((place.opaque && old_bound.names.contains(&place.name))
+                                    || old_bound.names.contains(&new)
+                                    || after_bound.names.contains(&new)
+                                    || after_bound.names.contains(&place.name));
                             }
                             // A by-name place that keeps its name is not a site (rule R4).
                             if is_free {

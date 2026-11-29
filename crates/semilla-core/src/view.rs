@@ -1,6 +1,7 @@
 //! The data that the UI shows.
 
 use serde::{Deserialize, Serialize};
+use std::fmt::Write as _;
 
 use crate::ops::{Category, Compare};
 
@@ -98,19 +99,23 @@ impl TreeNode {
         }
         if let Some(category) = self.category {
             match self.compare {
-                Some(compare) => out.push_str(&format!("   [{} · {}]", category.name(), compare.name())),
-                None => out.push_str(&format!("   [{}]", category.name())),
+                Some(compare) => {
+                    let _ = write!(out, "   [{} · {}]", category.name(), compare.name());
+                }
+                None => {
+                    let _ = write!(out, "   [{}]", category.name());
+                }
             }
             if let Some(step) = self.build_code.filter(|_| self.compare == Some(Compare::CodeEqual)) {
-                out.push_str(&format!(" {}", crate::report::build_code_mark(step)));
+                let _ = write!(out, " {}", crate::report::build_code_mark(step));
             }
         }
         if let Some(summary) = &self.summary {
-            out.push_str(&format!("   ({})", crate::text::inline(summary)));
+            let _ = write!(out, "   ({})", crate::text::inline(summary));
         }
         if !self.steps.is_empty() {
             let numbers: Vec<String> = self.steps.iter().map(std::string::ToString::to_string).collect();
-            out.push_str(&format!("   step{} {}", if numbers.len() == 1 { "" } else { "s" }, numbers.join(", ")));
+            let _ = write!(out, "   step{} {}", if numbers.len() == 1 { "" } else { "s" }, numbers.join(", "));
         }
         out.push('\n');
         let child_prefix = if root {
@@ -190,7 +195,7 @@ impl FlowGraph {
                 Status::Same => String::new(),
                 status => format!(":::{}", serde_json::to_value(status).unwrap().as_str().unwrap()),
             };
-            out.push_str(&format!("  {}{shape}{class}\n", node.id));
+            let _ = writeln!(out, "  {}{shape}{class}", node.id);
         }
         for edge in &self.edges {
             let arrow = match edge.status {
@@ -199,8 +204,12 @@ impl FlowGraph {
                 _ => "-->",
             };
             match &edge.label {
-                Some(label) => out.push_str(&format!("  {} {arrow}|{label}| {}\n", edge.from, edge.to)),
-                None => out.push_str(&format!("  {} {arrow} {}\n", edge.from, edge.to)),
+                Some(label) => {
+                    let _ = writeln!(out, "  {} {arrow}|{label}| {}", edge.from, edge.to);
+                }
+                None => {
+                    let _ = writeln!(out, "  {} {arrow} {}", edge.from, edge.to);
+                }
             }
         }
         out.push_str("  classDef added fill:#d4f8d4,stroke:#2a2\n");

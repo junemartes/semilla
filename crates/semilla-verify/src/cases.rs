@@ -17,6 +17,7 @@
 //! only for its case.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use crate::rewrites::{Mir, locals_in, parse_mir};
 
@@ -241,7 +242,9 @@ fn subst(text: &str, env: &BTreeMap<usize, String>, frame: usize) -> String {
         out.push_str(&text[at..start]);
         match env.get(&number) {
             Some(value) => out.push_str(value),
-            None => out.push_str(&format!("?{frame}_{number}")),
+            None => {
+                let _ = write!(out, "?{frame}_{number}");
+            }
         }
         at = end;
     }
@@ -338,9 +341,12 @@ fn choice(expr: &str, value: Option<&str>, others: &[String]) -> (String, Choice
     }
 }
 
+/// The name of an enum discriminant and its variants with their values, if known.
+type Discriminant = Option<(String, Option<Vec<(String, String)>>)>;
+
 /// The subject and the table of a discriminant text: `discriminant(P)` or `discriminant(P) of T
 /// values [A = 1, B = 0]`.
-fn discriminant(text: &str) -> Option<(String, Option<Vec<(String, String)>>)> {
+fn discriminant(text: &str) -> Discriminant {
     let rest = text.strip_prefix("discriminant(")?;
     let mut depth = 1i32;
     let mut close = None;

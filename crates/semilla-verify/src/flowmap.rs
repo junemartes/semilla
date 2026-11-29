@@ -23,6 +23,7 @@
 //! The map gives no proof (R98.9-1): it changes no compare result, no proof result, and no kind.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use semilla_core::report::{EntryGraph, FlowCover, NoEntryGraph};
 use semilla_core::{EntryKind, Fact};
@@ -98,6 +99,9 @@ fn units(element: &Element) -> usize {
     element.parts.len()
 }
 
+/// The groups of the flow lines: the order key, and the counts with the names.
+type FlowGroups = Vec<((u8, String), (usize, usize, Vec<String>))>;
+
 /// [R98.2-2] The short form of the graph changes of an entry: the counts by kind in the order
 /// added, removed, changed, then the arrows; a single point has its text; a kind whose changes
 /// are each implicit has the mark.
@@ -137,7 +141,7 @@ pub fn summary(parts: &[(Part, bool)]) -> String {
         }
     }
     order.sort_by_key(|(group, _)| *group);
-    let groups: Vec<((u8, String), (usize, usize, Vec<String>))> = order
+    let groups: FlowGroups = order
         .into_iter()
         .map(|key| {
             let value = groups.remove(&key).unwrap_or_default();
@@ -189,8 +193,8 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
     // The owners of each element place: the edits whose nodes own it (design 90).
     let mut owners: BTreeMap<(usize, &MirPlace), Vec<usize>> = BTreeMap::new();
     for (edit, mir) in &outcome.report.node_mir {
-        for side in 0..2 {
-            for place in &mir.places[side] {
+        for (side, places) in mir.places.iter().enumerate() {
+            for place in places {
                 owners.entry((side, place)).or_default().push(*edit);
             }
         }
@@ -364,7 +368,7 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
                         words.push_str(", implicit");
                     }
                     if let Some(by) = &found.explained {
-                        words.push_str(&format!(", explained by {by}"));
+                        let _ = write!(words, ", explained by {by}");
                     }
                     words
                 }

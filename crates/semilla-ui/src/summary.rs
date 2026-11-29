@@ -297,6 +297,8 @@ pub struct GroupSummary {
     pub uncovered: Vec<Uncovered>,
 }
 
+// Each bool is a JSON key of the API of the review UI.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug, Serialize)]
 pub struct SubgroupSummary {
     pub id: String,
@@ -477,8 +479,8 @@ fn status_name(result: Option<&ClaimResult>) -> &'static str {
     }
 }
 
-fn is_zero(count: &usize) -> bool {
-    *count == 0
+fn is_zero<T: Default + PartialEq>(count: &T) -> bool {
+    *count == T::default()
 }
 
 fn add_status(counts: &mut Counts, view: &ClaimView) {
@@ -1186,9 +1188,9 @@ fn split_hint(ctx: &Ctx, group: &Group, claims: &[&Claim]) -> Option<String> {
         }
     }
     let mut parts: BTreeMap<usize, Vec<String>> = BTreeMap::new();
-    for index in 0..items.len() {
+    for (index, item) in items.iter().enumerate() {
         let root = find(&mut parent, index);
-        parts.entry(root).or_default().push(items[index].clone());
+        parts.entry(root).or_default().push(item.clone());
     }
     // A part with only test code belongs to the change that it tests, so it does not count.
     parts.retain(|_, part| !part.iter().all(|item| is_test_item(ctx, item)));

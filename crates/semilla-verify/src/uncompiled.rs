@@ -126,6 +126,8 @@ fn tokens(text: &str) -> Option<Vec<Token>> {
 /// long distance do not mark the tokens between them.
 /// The token lists of the two texts of a file and their diff (R89.3-3). A side with no text has
 /// `None`; a text that is not a token list has `Some(None)`.
+// The doc comment gives the meaning of each of the three states.
+#[allow(clippy::option_option)]
 struct FileDiff {
     lists: [Option<Option<Vec<Token>>>; 2],
     /// The diff of the two lists, if each side has a list or no text.
@@ -138,8 +140,8 @@ const MOST_MEMO: usize = 256;
 type TextPair = (Option<String>, Option<String>);
 
 thread_local! {
-    static DIFFS: std::cell::RefCell<std::collections::HashMap<TextPair, std::rc::Rc<FileDiff>>> = Default::default();
-    static REGIONS: std::cell::RefCell<std::collections::HashMap<String, std::rc::Rc<Vec<Region>>>> = Default::default();
+    static DIFFS: std::cell::RefCell<std::collections::HashMap<TextPair, std::rc::Rc<FileDiff>>> = std::cell::RefCell::default();
+    static REGIONS: std::cell::RefCell<std::collections::HashMap<String, std::rc::Rc<Vec<Region>>>> = std::cell::RefCell::default();
 }
 
 /// [R89.3-3] The tokens and the diff of the two texts of a file, from the memory of the thread
@@ -927,8 +929,8 @@ pub(crate) fn apply(
             continue;
         }
         let Some(at) = &fact.at else { continue };
-        for side in 0..2 {
-            spans.extend(span_of(sides[side], at).map(|span| (index, side, span)));
+        for (side, tree) in sides.iter().enumerate() {
+            spans.extend(span_of(tree, at).map(|span| (index, side, span)));
         }
     }
     let mut causes: std::collections::BTreeMap<usize, Vec<String>> = std::collections::BTreeMap::new();

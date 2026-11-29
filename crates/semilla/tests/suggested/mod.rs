@@ -3,6 +3,7 @@
 
 #![allow(dead_code)]
 
+use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -99,7 +100,9 @@ pub(crate) fn passing(dir: &Path, label: &str, source: &str, tests: &[Suggested]
             .filter(|part| test.function.split("::").count() > 2 && source.contains(&format!("// tests of mod {part}")));
         match module {
             Some(name) => text = text.replace(&format!("// tests of mod {name}"), &format!("// tests of mod {name}\n{}", test.text)),
-            None => text.push_str(&format!("\n{}", test.text)),
+            None => {
+                let _ = write!(text, "\n{}", test.text);
+            }
         }
     }
     std::fs::write(crate_dir.join("src/lib.rs"), &text).unwrap();

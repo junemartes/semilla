@@ -78,10 +78,10 @@ impl Table {
     pub(crate) fn name(&mut self, name: &str) -> u32 {
         let symbol = Symbol(name.to_string(), -1, 0, 0);
         if let Some(index) = self.symbols.iter().position(|known| *known == symbol) {
-            index as u32
+            crate::cast::index_u32(index)
         } else {
             self.symbols.push(symbol);
-            (self.symbols.len() - 1) as u32
+            crate::cast::index_u32(self.symbols.len() - 1)
         }
     }
 
@@ -92,7 +92,7 @@ impl Table {
         }
         let found = place(tcx, def_id, files).map(|(file, start, end)| {
             self.symbols.push(Symbol(path(tcx, def_id), file, start, end));
-            (self.symbols.len() - 1) as u32
+            crate::cast::index_u32(self.symbols.len() - 1)
         });
         self.index.insert(def_id, found);
         found
