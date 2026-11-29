@@ -19,6 +19,8 @@
 
 pub mod anchors;
 pub mod cargo;
+mod code_map;
+mod compare;
 pub mod elements;
 pub mod graph;
 pub mod hash;
@@ -26,9 +28,12 @@ pub mod index;
 pub mod intent;
 pub mod lazy;
 mod num;
+mod pairs;
+mod params;
 pub mod paths;
 pub mod sandbox;
 pub mod transform;
+mod transforms;
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -36,6 +41,11 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+
+use code_map::one_code_map;
+use pairs::graph_pairs;
+use params::param_names;
+use transforms::transforms;
 
 pub use cargo::{
     Built, Configuration, Features, run_cargo_check, run_cargo_check_delta, run_cargo_check_delta_config, run_cargo_check_delta_features,
@@ -905,157 +915,34 @@ pub fn compare_with(
     before_marks: &Marks,
     after_marks: &Marks,
 ) -> Vec<BodyComparison> {
-    // The names of the impl items that lost or got a lifetime (design 37.2).
-    let lifetime_renames = lifetime_names(before, after, before_marks);
-    let (before, before_marks) = lifetime_renames
-        .as_ref()
-        .map_or((before, before_marks), |(levels, marks)| (levels, marks));
-    let mut rename_pairs = usable_renames(before, renames);
-    // The generic parameters of a renamed impl item that got new names (design 38.10).
-    let params = param_names(before, after, &rename_pairs, before_marks);
-    let (before, before_marks) = params.as_ref().map_or((before, before_marks), |(levels, marks)| (levels, marks));
-    let generic = generic_renames(before, after, &rename_pairs, renames);
-    // [R104.2-1] An exact pair replaces the plain pair with the same key.
-    rename_pairs.retain(|(key, _)| !generic.iter().any(|(other, _)| other == key));
-    rename_pairs.extend(generic);
-    // The records of the driver in wrapper mode name their target. Old records (and the command
-    // mode) do not, and then all records of a name form one set.
-    let use_targets = [before, after]
-        .iter()
-        .all(|levels| levels.values().flatten().all(|record| !record.target.is_empty()));
-    let before = Side::new(before, &rename_pairs, use_targets, before_marks);
-    let after = Side::new(after, &[], use_targets, after_marks);
-    // A body that gets no proof: equal only with the same N0 text, raw or after the rename map.
-    let stopped = |name: &str, status: BodyStatus| match &status {
-        BodyStatus::Equal { level, proof } if before.stop.contains(name) || after.stop.contains(name) => {
-            let same_text = level == "n0" || (level == "n1" && proof.iter().all(|step| step == "rename-map"));
-            if same_text {
-                status
-            } else {
-                BodyStatus::Different { cfg_changed: true }
-            }
-        }
-        _ => status,
+    let (before, after, use_targets) = compare::sides(before, after, renames, before_marks, after_marks);
+    let mut run = compare::Compare {
+        before: &before,
+        after: &after,
+        use_targets,
+        added,
+        results: Vec::new(),
     };
-
-    let mut results = Vec::new();
     let mut matched = BTreeSet::new();
-    let config = |name: &str| -> Vec<String> {
-        let sides = [before.config.get(name), after.config.get(name)];
-        sides
-            .into_iter()
-            .flatten()
-            .flatten()
-            .cloned()
-            .collect::<BTreeSet<String>>()
-            .into_iter()
-            .collect()
-    };
-    // A name with more than one source body: one comparison for each source body (R61.14-1).
-    let split = |name: &String, original: &String, results: &mut Vec<BodyComparison>| -> bool {
-        let bodies = if use_targets { source_bodies(&before, &after, name) } else { Vec::new() };
-        let declared = added.iter().any(|new| name == new || is_child(name, new));
-        for (file, targets) in &bodies {
-            let (old, new) = (Only::new(&before, name, targets), Only::new(&after, name, targets));
-            let place = Some(file.clone());
-            let (old_group, new_group) = (old.groups.get("n0"), new.groups.get("n0"));
-            match (old_group.is_some(), new_group.is_some()) {
-                (true, true) => {
-                    let status = stopped(name, ladder(&old, &new, name));
-                    let elements = if matches!(status, BodyStatus::Different { .. }) {
-                        element_diff(&old, &new, name)
-                    } else {
-                        None
-                    };
-                    let graphs = graph_pairs(old_group, new_group, [original, name]);
-                    results.push(BodyComparison {
-                        name: name.clone(),
-                        status,
-                        config: config(name),
-                        elements,
-                        graphs,
-                        place,
-                    });
-                }
-                (true, false) => {
-                    let graphs = graph_pairs(old_group, None, [original, name]);
-                    results.push(BodyComparison {
-                        name: original.clone(),
-                        status: BodyStatus::BeforeOnly,
-                        config: config(name),
-                        elements: None,
-                        graphs,
-                        place,
-                    });
-                }
-                (false, true) if !declared => {
-                    let graphs = graph_pairs(None, new_group, [name, name]);
-                    results.push(BodyComparison {
-                        name: name.clone(),
-                        status: BodyStatus::AfterOnly,
-                        config: config(name),
-                        elements: None,
-                        graphs,
-                        place,
-                    });
-                }
-                _ => {}
-            }
-        }
-        !bodies.is_empty()
-    };
     for (name, original) in &before.names {
         if after.names.contains_key(name) {
             matched.insert(name.clone());
         }
-        if split(name, original, &mut results) {
+        if run.split(name, original) {
             continue;
         }
-        if !after.names.contains_key(name) {
-            let graphs = graph_pairs(before.group("n0", name), None, [original, name]);
-            results.push(BodyComparison {
-                name: original.clone(),
-                status: BodyStatus::BeforeOnly,
-                config: config(name),
-                elements: None,
-                graphs,
-                place: None,
-            });
-            continue;
-        }
-        let status = stopped(name, ladder(&before, &after, name));
-        let elements = if matches!(status, BodyStatus::Different { .. }) {
-            element_diff(&before, &after, name)
-        } else {
-            None
-        };
-        let graphs = graph_pairs(before.group("n0", name), after.group("n0", name), [original, name]);
-        results.push(BodyComparison {
-            name: name.clone(),
-            status,
-            config: config(name),
-            elements,
-            graphs,
-            place: None,
-        });
+        run.old_body(name, original);
     }
     for name in after.names.keys() {
-        let declared = added.iter().any(|new| name == new || is_child(name, new));
+        let declared = run.declared(name);
         if !matched.contains(name) && !declared {
-            if split(name, name, &mut results) {
+            if run.split(name, name) {
                 continue;
             }
-            let graphs = graph_pairs(None, after.group("n0", name), [name, name]);
-            results.push(BodyComparison {
-                name: name.clone(),
-                status: BodyStatus::AfterOnly,
-                config: config(name),
-                elements: None,
-                graphs,
-                place: None,
-            });
+            run.new_body(name);
         }
     }
+    let mut results = run.results;
     // [R94.1-1] [R94.2-1] [R94.4-2] The checks of design 94 for each changed body pair.
     let started = std::time::Instant::now();
     transforms(&before, &after, &mut results);
@@ -1123,137 +1010,6 @@ fn resolve_target(side: &Side, index: &std::cell::OnceCell<BTreeMap<String, Vec<
     match <[transform::Target; 1]>::try_from(found) {
         Ok([one]) => Some(one),
         Err(_) => None,
-    }
-}
-
-/// [R94.1-1] [R94.2-1] [R94.4-2] The checks of design 94 of each changed body pair with element
-/// data (the source bodies of one name, R61.14-1, get no check): an extract (a call of the new
-/// body to a callee that the step adds or that does not change), an inline (the reverse), and a
-/// new order of the same parts. [R95.3-1] [R95.4-1] A call of a generic callee or of a trait
-/// method that rustc resolves to an impl method of the workspace is a candidate too.
-fn transforms(before: &Side, after: &Side, results: &mut [BodyComparison]) {
-    let equal: BTreeSet<String> = results
-        .iter()
-        .filter(|result| result.place.is_none() && matches!(result.status, BodyStatus::Equal { .. }))
-        .map(|result| result.name.clone())
-        .collect();
-    let indexes = [std::cell::OnceCell::new(), std::cell::OnceCell::new()];
-    for result in results.iter_mut() {
-        if result.place.is_some() || !matches!(result.status, BodyStatus::Different { .. }) {
-            continue;
-        }
-        let Some(diff) = result.elements.as_mut() else { continue };
-        if diff.old.is_empty() && diff.new.is_empty() {
-            continue;
-        }
-        let name = result.name.clone();
-        let (Some(old), Some(new)) = (one_body(before, &name), one_body(after, &name)) else {
-            continue;
-        };
-        // [R95.2-1] The effect summary of each call of the two versions.
-        let facts = [
-            old.2.and_then(|form| form.as_deref()).and_then(transform::call_facts),
-            new.2.and_then(|form| form.as_deref()).and_then(transform::call_facts),
-        ];
-        let (old, new) = ((old.0, old.1), (new.0, new.1));
-        let sides = [
-            transform::Side {
-                name: &name,
-                text: old.0,
-                record: old.1,
-            },
-            transform::Side {
-                name: &name,
-                text: new.0,
-                record: new.1,
-            },
-        ];
-        let mut found: Vec<transform::Transform> = Vec::new();
-        for (text, kind) in [(new.0, transform::Kind::Extract), (old.0, transform::Kind::Inline)] {
-            let (at, other) = if kind == transform::Kind::Extract { (1, 0) } else { (0, 1) };
-            let trees = [before, after];
-            for path in called_paths(text) {
-                let Some(target) = resolve_target(trees[at], &indexes[at], path) else {
-                    continue;
-                };
-                // An extract: a callee that the step adds, or that does not change; an inline: a
-                // callee that the step removes, or that does not change.
-                let one_side = !trees[other].names.contains_key(&target.name);
-                if target.name == name || !(one_side || equal.contains(&target.name)) {
-                    continue;
-                }
-                if let Some((text, record)) = one_text(trees[at], &target.name) {
-                    found.extend(transform::check_target(
-                        [&sides[0], &sides[1]],
-                        &transform::Side {
-                            name: &target.name,
-                            text,
-                            record,
-                        },
-                        &target,
-                        kind,
-                        diff,
-                        facts[at].as_ref(),
-                    ));
-                }
-            }
-            // [R95.6-1] A closure that the body makes and calls: an extract into a closure that
-            // the step adds, or an inline of a closure that the step removes.
-            for closure in transform::closure_bodies(text) {
-                if trees[other].names.contains_key(&closure) && !equal.contains(&closure) {
-                    continue;
-                }
-                if let Some((text, record)) = one_text(trees[at], &closure) {
-                    let target = transform::Target {
-                        path: closure.clone(),
-                        name: closure.clone(),
-                        args: Vec::new(),
-                        closure: true,
-                    };
-                    found.extend(transform::check_target(
-                        [&sides[0], &sides[1]],
-                        &transform::Side {
-                            name: &closure,
-                            text,
-                            record,
-                        },
-                        &target,
-                        kind,
-                        diff,
-                        facts[at].as_ref(),
-                    ));
-                }
-            }
-        }
-        transform::mark_ties(&mut found);
-        found.truncate(transform::MOST_CANDIDATES);
-        // [R100.3-1] The elements that the check of a transformation explains leave the rest of
-        // their region (design 100): the alignment pairs the rest of the region again without
-        // them, so the code that the transformation leaves pairs only with code that no check
-        // explains. The other side of a check has the region, the side of the call has the call.
-        let mut explained: [BTreeSet<elements::Place>; 2] = [BTreeSet::new(), BTreeSet::new()];
-        // Only a check that holds: a candidate that does not hold can be a call of an other
-        // callee that the step keeps.
-        for candidate in found.iter().filter(|candidate| candidate.holds && !candidate.tie) {
-            let (at, other) = if candidate.kind == transform::Kind::Extract { (1, 0) } else { (0, 1) };
-            explained[other].extend(candidate.region.iter().cloned());
-            explained[at].extend(candidate.call.iter().cloned());
-        }
-        let one_table = diff.graph_tables.len() <= 1
-            && diff
-                .table
-                .as_ref()
-                .is_some_and(|table| table.texts[0] == old.0 && table.texts[1] == new.0);
-        if one_table
-            && explained.iter().any(|set| !set.is_empty())
-            && let Some(again) = elements::diff_explained(old, new, [&explained[0], &explained[1]])
-        {
-            diff.changed = again.changed;
-            diff.table = again.table;
-            diff.graph_tables = again.graph_tables;
-        }
-        diff.transforms = found;
-        diff.reorder = transform::permutation_with(old, new, [facts[0].as_ref(), facts[1].as_ref()], Some(diff));
     }
 }
 
@@ -1356,123 +1112,6 @@ fn replace_words(text: &str, map: &BTreeMap<String, String>) -> String {
     }
     flush(&mut word, &mut out);
     out
-}
-
-/// The generic parameters of a renamed impl item with new names (design 38.10): the body name
-/// `a::W::<T>::get` becomes `a::W::<U>::value`, and the body text has `U` for `T`. The old
-/// records of such a body get the new names of the parameters. A pair applies only if exactly
-/// one body name of each tree fits the paths, each argument is a plain name, and no new name is
-/// a word of an old body text (and no old name a word of a new body text). `None` if no pair
-/// applies.
-fn param_names(before: &Levels, after: &Levels, usable: &[(String, String)], marks: &Marks) -> Option<(Levels, Marks)> {
-    let mut changes: Vec<(String, BTreeMap<String, String>)> = Vec::new();
-    for (from, to) in usable.iter().filter(|(from, to)| from != to && from.matches("::").count() >= 2) {
-        let (old, new) = (generic_starts(before, from), generic_starts(after, to));
-        let (Some(old), Some(new), 1, 1) = (old.first(), new.first(), old.len(), new.len()) else {
-            continue;
-        };
-        let (Some(old_lists), Some(new_lists)) = (generic_lists(old), generic_lists(new)) else {
-            continue;
-        };
-        if old_lists.len() != new_lists.len() || old_lists.iter().zip(&new_lists).any(|(a, b)| a.len() != b.len()) {
-            continue;
-        }
-        let map: BTreeMap<String, String> = old_lists
-            .iter()
-            .flatten()
-            .zip(new_lists.iter().flatten())
-            .filter(|(a, b)| a != b)
-            .map(|(a, b)| (a.clone(), b.clone()))
-            .collect();
-        // A parameter with the name of a path segment (`impl<W> W<W>`) is not changed.
-        if map.is_empty()
-            || map
-                .keys()
-                .chain(map.values())
-                .any(|name| from.split("::").chain(to.split("::")).any(|segment| segment == name))
-        {
-            continue;
-        }
-        let of = |levels: &Levels, start: &str| -> Vec<String> {
-            levels
-                .values()
-                .flatten()
-                .filter(|record| record.name == start || record.name.strip_prefix(start).is_some_and(|rest| rest.starts_with("::")))
-                .map(|record| record.text.clone())
-                .collect()
-        };
-        let words = |texts: &[String]| -> BTreeSet<String> {
-            texts
-                .iter()
-                .flat_map(|text| {
-                    text.split(|c: char| !(c.is_alphanumeric() || c == '_'))
-                        .filter(|word| !word.is_empty())
-                        .map(str::to_string)
-                        .collect::<Vec<_>>()
-                })
-                .collect()
-        };
-        let (old_words, new_words) = (words(&of(before, old)), words(&of(after, new)));
-        if map.values().any(|name| old_words.contains(name)) || map.keys().any(|name| new_words.contains(name)) {
-            continue;
-        }
-        changes.push((old.clone(), map));
-    }
-    if changes.is_empty() {
-        return None;
-    }
-    let change = |name: &str| {
-        changes
-            .iter()
-            .find(|(start, _)| name == start || name.strip_prefix(start.as_str()).is_some_and(|rest| rest.starts_with("::")))
-            .map(|(_, map)| map)
-    };
-    let mut levels = before.clone();
-    // A different body names the old start in its text and in its callees: it gets the new
-    // start (`genren::W::<T>::get` becomes `genren::W::<U>::get`).
-    let starts: Vec<(String, String)> = changes.iter().map(|(start, map)| (start.clone(), replace_words(start, map))).collect();
-    let other = |text: &str| -> String {
-        let mut text = text.to_string();
-        for (old, new) in &starts {
-            let mut out = String::with_capacity(text.len());
-            let mut rest = text.as_str();
-            while let Some(at) = rest.find(old.as_str()) {
-                let after = &rest[at + old.len()..];
-                let start_ok = rest[..at].chars().last().is_none_or(|c| !(c.is_alphanumeric() || c == '_' || c == ':'));
-                let end_ok = after.chars().next().is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
-                out.push_str(&rest[..at]);
-                out.push_str(if start_ok && end_ok { new } else { old });
-                rest = after;
-            }
-            out.push_str(rest);
-            text = out;
-        }
-        text
-    };
-    for record in levels.values_mut().flat_map(|records| records.make_mut().iter_mut()) {
-        if let Some(map) = change(&record.name) {
-            record.name = replace_words(&record.name, map);
-            record.text = replace_words(&record.text, map);
-        } else {
-            record.text = other(&record.text);
-        }
-        for callee in &mut record.callees {
-            *callee = other(callee);
-        }
-    }
-    let rename = |names: &BTreeSet<String>| {
-        names
-            .iter()
-            .map(|name| change(name).map_or_else(|| name.clone(), |map| replace_words(name, map)))
-            .collect()
-    };
-    Some((
-        levels,
-        Marks {
-            opaque: rename(&marks.opaque),
-            stop: rename(&marks.stop),
-        },
-    ))
 }
 
 /// Returns the rename pairs that are safe to apply. A rename whose target path already exists on
@@ -2352,131 +1991,6 @@ fn fewest_order(costs: &[Vec<Option<usize>>]) -> Option<Vec<usize>> {
     (chosen.len() == 1).then(|| chosen[0].clone())
 }
 
-/// The graphs of a body on the two sides (design 60), for each pair of targets. The targets
-/// pair as in [`element_diff`]. A target with no partner gives a pair with one side. A target
-/// with more than one record takes the graph of its first record.
-///
-/// R61.16-2: no pair depends on the order of the targets (the hash in a target name depends
-/// on the folders of the build). The pairs are in the order of the target names without the
-/// hash, then of the texts. Two targets of one name without the hash on one side pair by the
-/// build settings of their units, else only if the texts of each side are equal; else the name
-/// gives one pair that is not compared.
-fn graph_pairs(old: Option<&Group>, new: Option<&Group>, names: [&str; 2]) -> Vec<graph::GraphPair> {
-    fn texts<'g>(group: Option<&'g Group>, target: Option<&String>, none: &'g BTreeSet<String>) -> &'g BTreeSet<String> {
-        target.and_then(|target| group?.texts.get(target)).unwrap_or(none)
-    }
-    let first =
-        |group: Option<&Group>, target: &String| -> Option<std::sync::Arc<graph::RecordGraph>> { group?.graphs.get(target)?.first()?.clone() };
-    let empty = BTreeMap::new();
-    let (a, b) = (old.map_or(&empty, |group| &group.graphs), new.map_or(&empty, |group| &group.graphs));
-    let none = BTreeSet::new();
-    // `None` in a pair of targets: a pair that is not compared.
-    let mut pairs: Vec<Option<(Option<&String>, Option<&String>)>> = Vec::new();
-    let mut open: Vec<(bool, bool)> = Vec::new();
-    if a.keys().eq(b.keys()) {
-        pairs.extend(a.keys().zip(b.keys()).map(|(x, y)| Some((Some(x), Some(y)))));
-    } else if a.len() == 1 && b.len() == 1 {
-        pairs.push(Some((a.keys().next(), b.keys().next())));
-    } else {
-        let stems = |map: &'_ BTreeMap<String, Vec<Option<std::sync::Arc<graph::RecordGraph>>>>| -> BTreeMap<String, Vec<String>> {
-            let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
-            for target in map.keys() {
-                found.entry(target_stem(target).to_string()).or_default().push(target.clone());
-            }
-            found
-        };
-        let (x, y) = (stems(a), stems(b));
-        let keys: BTreeSet<&String> = x.keys().chain(y.keys()).collect();
-        for key in keys {
-            let left: Vec<&String> = x
-                .get(key)
-                .into_iter()
-                .flatten()
-                .filter_map(|target| a.get_key_value(target).map(|(target, _)| target))
-                .collect();
-            let right: Vec<&String> = y
-                .get(key)
-                .into_iter()
-                .flatten()
-                .filter_map(|target| b.get_key_value(target).map(|(target, _)| target))
-                .collect();
-            if left.len() <= 1 && right.len() <= 1 {
-                pairs.push(Some((left.first().copied(), right.first().copied())));
-                continue;
-            }
-            // Two targets of one name without the hash. A side with no target: no choice, a
-            // pair with one side for each target. Else the targets pair by the build settings
-            // of their units (a library with `panic="unwind"` and with `panic="abort"`), if
-            // each side has the same distinct settings; else only if each target of a side has
-            // the same texts, so that each pair has the same content.
-            if left.is_empty() || right.is_empty() {
-                pairs.extend(
-                    left.iter()
-                        .map(|x| Some((Some(*x), None)))
-                        .chain(right.iter().map(|y| Some((None, Some(*y))))),
-                );
-                continue;
-            }
-            let settings = |group: Option<&Group>, list: &[&String]| -> Option<BTreeMap<String, String>> {
-                let map: BTreeMap<String, String> = list
-                    .iter()
-                    .filter_map(|target| Some((group?.units.get(*target)?.clone(), (*target).clone())))
-                    .collect();
-                (map.len() == list.len() && !map.contains_key("")).then_some(map)
-            };
-            let one_text = |group: Option<&Group>, list: &[&String]| {
-                list.windows(2)
-                    .all(|two| texts(group, Some(two[0]), &none) == texts(group, Some(two[1]), &none))
-            };
-            if let (Some(x), Some(y)) = (settings(old, &left), settings(new, &right))
-                && x.keys().eq(y.keys())
-            {
-                for (unit, target) in &x {
-                    let left = left.iter().copied().find(|found| *found == target);
-                    let right = y.get(unit).and_then(|target| right.iter().copied().find(|found| *found == target));
-                    pairs.push(Some((left, right)));
-                }
-            } else if left.len() == right.len() && one_text(old, &left) && one_text(new, &right) {
-                pairs.extend(left.iter().zip(&right).map(|(x, y)| Some((Some(*x), Some(*y)))));
-            } else {
-                pairs.push(None);
-                open.push((!left.is_empty(), !right.is_empty()));
-            }
-        }
-    }
-    let mut found: Vec<(Option<&String>, Option<&String>)> = pairs.iter().flatten().copied().collect();
-    found.sort_by(|(a, b), (c, d)| {
-        let stems = |x: Option<&String>, y: Option<&String>| {
-            (
-                x.map(|target| target_stem(target).to_string()),
-                y.map(|target| target_stem(target).to_string()),
-            )
-        };
-        stems(*a, *b)
-            .cmp(&stems(*c, *d))
-            .then_with(|| (texts(old, *a, &none), texts(new, *b, &none)).cmp(&(texts(old, *c, &none), texts(new, *d, &none))))
-    });
-    let mut out: Vec<graph::GraphPair> = found
-        .into_iter()
-        .map(|(left, right)| graph::GraphPair {
-            old_body: left.is_some(),
-            new_body: right.is_some(),
-            old: left.and_then(|target| first(old, target)),
-            new: right.and_then(|target| first(new, target)),
-            old_key: left.map(|target| (names[0].to_string(), target.clone())),
-            new_key: right.map(|target| (names[1].to_string(), target.clone())),
-            not_compared: false,
-        })
-        .collect();
-    out.extend(open.into_iter().map(|(old_body, new_body)| graph::GraphPair {
-        old_body,
-        new_body,
-        not_compared: true,
-        ..graph::GraphPair::default()
-    }));
-    out
-}
-
 /// True if the texts of one body are the same on both sides, by target.
 ///
 /// The targets of a body differ when the body moves to another crate (`move-item`), or when the
@@ -2600,138 +2114,4 @@ pub fn code_maps(before: &Levels, after: &Levels, renames: &BTreeMap<String, Str
     sets.iter()
         .map(|set| one_code_map(&sides, &indexes, renames, set, &mut calls_of, &mut done))
         .collect()
-}
-
-/// [`code_map`] of one set on the two sides; `calls_of` keeps the callers of each member that an
-/// earlier set of the same call found (`done`: the members with their callers).
-fn one_code_map(
-    sides: &[Side; 2],
-    indexes: &[std::cell::OnceCell<BTreeMap<String, Vec<String>>>; 2],
-    renames: &BTreeMap<String, String>,
-    set: &MapSet,
-    calls_of: &mut [BTreeMap<String, BTreeSet<String>>; 2],
-    done: &mut [BTreeSet<String>; 2],
-) -> CodeMap {
-    let mut out = CodeMap::default();
-    // The members of each side: the body names of each path, and the roots of a public item.
-    let mut members: [BTreeSet<String>; 2] = Default::default();
-    let mut forced: [BTreeSet<String>; 2] = Default::default();
-    for (side, paths) in [(0, &set.old), (1, &set.new)] {
-        for path in paths {
-            // The old side has the names after the rename map.
-            let new_path = renames.get(path).unwrap_or(path);
-            let mut found = body_names_of(&sides[side], if side == 0 { new_path } else { path });
-            if found.is_empty() && side == 0 {
-                found = body_names_of(&sides[side], path);
-            }
-            if found.is_empty() {
-                out.missing.push(path.clone());
-            }
-            let public = set.roots[side].contains(path);
-            for name in found {
-                if public {
-                    forced[side].insert(name.clone());
-                }
-                members[side].insert(name);
-            }
-        }
-    }
-    // The calls of each body of a side to a member: the caller names of each member (one scan
-    // of the bodies for the members that no earlier set of the call has).
-    for side in 0..2 {
-        let open: BTreeSet<&String> = members[side].iter().filter(|member| !done[side].contains(*member)).collect();
-        if open.is_empty() {
-            continue;
-        }
-        let lasts: BTreeSet<&str> = open.iter().map(|name| name.rsplit("::").next().unwrap_or(name)).collect();
-        for name in sides[side].names.keys() {
-            let Some((text, _)) = one_text(&sides[side], name) else { continue };
-            if !lasts.iter().any(|last| text.contains(last)) {
-                continue;
-            }
-            for path in called_paths(text) {
-                if let Some(target) = resolve_target(&sides[side], &indexes[side], path)
-                    && open.contains(&target.name)
-                    && target.name != *name
-                {
-                    calls_of[side].entry(target.name.clone()).or_default().insert(name.clone());
-                }
-            }
-        }
-        done[side].extend(open.into_iter().cloned());
-    }
-    let callers = &*calls_of;
-    let mut inner: [BTreeSet<String>; 2] = Default::default();
-    for side in 0..2 {
-        for member in &members[side] {
-            let list = callers[side].get(member);
-            let only_members = list.is_some_and(|list| !list.is_empty() && list.iter().all(|caller| members[side].contains(caller)));
-            if only_members && !forced[side].contains(member) {
-                inner[side].insert(member.clone());
-            }
-        }
-        out.inner[side] = inner[side].iter().cloned().collect();
-    }
-    let roots: [BTreeSet<&String>; 2] = [0, 1].map(|side| members[side].iter().filter(|member| !inner[side].contains(*member)).collect());
-    for side in 0..2 {
-        out.alone[side] = roots[side]
-            .iter()
-            .filter(|name| !roots[1 - side].contains(**name))
-            .map(|name| (*name).clone())
-            .collect();
-    }
-    for name in roots[0].intersection(&roots[1]) {
-        let (Some(old), Some(new)) = (one_text(&sides[0], name), one_text(&sides[1], name)) else {
-            out.roots.push(transform::MapRoot {
-                name: (*name).clone(),
-                refused: Some(format!("`{name}` has more than one text or no element data")),
-                ..Default::default()
-            });
-            continue;
-        };
-        let (sides, indexes, inner) = (&sides, &indexes, &inner);
-        let lookup = |side: usize| {
-            move |path: &str| -> Option<(transform::MapBody<'_>, transform::Target)> {
-                let target = resolve_target(&sides[side], &indexes[side], path)?;
-                if !inner[side].contains(&target.name) {
-                    return None;
-                }
-                let (key, _) = sides[side].names.get_key_value(&target.name)?;
-                let (text, record) = one_text(&sides[side], key)?;
-                Some((
-                    transform::MapBody {
-                        name: key.as_str(),
-                        text,
-                        record,
-                    },
-                    target,
-                ))
-            }
-        };
-        let (old_lookup, new_lookup) = (lookup(0), lookup(1));
-        let result = transform::map_root(
-            transform::MapBody {
-                name,
-                text: old.0,
-                record: old.1,
-            },
-            transform::MapBody {
-                name,
-                text: new.0,
-                record: new.1,
-            },
-            [&old_lookup, &new_lookup],
-        );
-        out.roots.push(result);
-    }
-    // [R104.7-1] Code that moves between two roots of the set: a removed region of one root and
-    // an added region of another root, equal under one map of the locals.
-    for from in out.roots.iter().filter(|root| root.refused.is_none()) {
-        for to in out.roots.iter().filter(|root| root.refused.is_none() && root.name != from.name) {
-            if let Some((old, new)) = transform::cross_match(&from.forms[0], from.args[0], &to.forms[1], to.args[1]) {
-                out.crossed.push((from.name.clone(), to.name.clone(), old, new));
-            }
-        }
-    }
-    out
 }

@@ -6,12 +6,18 @@
 //! an `Other` node, and the check gives "claimed" with the construct as the cause. An error
 //! names the file, the line, the column, and what the parser expected.
 
+mod exprs;
+
+use exprs::ExprConv;
+mod claim_args;
+
+use claim_args::ClaimArgs;
 use ra_ap_syntax::ast::{self, HasArgList, HasAttrs, HasGenericArgs, HasGenericParams, HasModuleItem, HasName};
 use ra_ap_syntax::{AstNode, Edition, SyntaxNode, TextRange};
 use std::fmt::Write as _;
 
-use crate::prelude::{CLAIMS, EXCEPT};
-use crate::{BinOp, Claim, ClaimKind, Error, Expr, ExprKind, File, Func, IPath, Item, Lit, Options, Place, Stmt, Target, Type, UnOp, Version};
+use crate::prelude::CLAIMS;
+use crate::{Claim, ClaimKind, Error, Expr, File, Func, IPath, Item, Options, Place, Target, Type, Version};
 
 /// The text of an attribute argument is parsed inside this text (the call `_a(…)`).
 const WRAP: &str = "fn _f() { _a(";
@@ -302,97 +308,11 @@ fn attribute(conv: &Conv, attr: &ast::Attr) -> Result<(String, Vec<Target>, Opti
         };
         return Ok((name, targets, Options::default(), place));
     }
-    let inner = tree.syntax().text().to_string();
-    let body = &inner[1..inner.len().saturating_sub(1)];
-    let wrapped = format!("{WRAP}{body}); }}");
-    let parse = ast::SourceFile::parse(&wrapped, Edition::Edition2024);
-    let mut arg_conv = Conv::new(conv.file, conv.text);
-    arg_conv.shift = signed(usize::from(tree.syntax().text_range().start())) + 1 - signed(WRAP.len());
-    if let Some(error) = parse.errors().first() {
-        return Err(Error {
-            place: arg_conv.place(error.range()),
-            message: format!(
-                "expected the arguments of `#[{name}(…)]`: paths, text literals, and `key = value` options; the Rust parser {}",
-                rust_message(&error.to_string())
-            ),
-        });
-    }
-    let call = parse.tree().syntax().descendants().find_map(ast::CallExpr::cast).ok_or_else(|| Error {
-        place: place.clone(),
-        message: format!("expected the arguments of `#[{name}(…)]`"),
-    })?;
-    let mut targets = Vec::new();
-    let mut options = Options::default();
+    let (mut args, call) = ClaimArgs::parse(conv, &tree, &name, &place)?;
     for arg in call.arg_list().into_iter().flat_map(|list| list.args()) {
-        let arg_place = arg_conv.node_place(arg.syntax());
-        match &arg {
-            ast::Expr::BinExpr(bin) if matches!(bin.op_kind(), Some(ast::BinaryOp::Assignment { op: None })) => {
-                let key = bin.lhs().map_or_default(|lhs| lhs.syntax().text().to_string());
-                let value = bin.rhs();
-                match (key.as_str(), value) {
-                    ("cfg", Some(ast::Expr::Literal(literal))) => {
-                        options.cfg = Some(string_value(&literal).ok_or_else(|| Error {
-                            place: arg_place.clone(),
-                            message: "expected a text: `cfg = \"…\"`".into(),
-                        })?);
-                    }
-                    ("reason", Some(ast::Expr::Literal(literal))) => {
-                        options.reason = Some(string_value(&literal).ok_or_else(|| Error {
-                            place: arg_place.clone(),
-                            message: "expected a text: `reason = \"…\"`".into(),
-                        })?);
-                    }
-                    ("except", Some(ast::Expr::ArrayExpr(list))) => {
-                        for item in list.exprs() {
-                            let text = item.syntax().text().to_string();
-                            if !text.chars().all(|c| c.is_alphanumeric() || c == '_') {
-                                return Err(Error {
-                                    place: arg_conv.node_place(item.syntax()),
-                                    message: format!(
-                                        "expected a name in `except = [...]` (for example {}), not `{text}`",
-                                        crate::quoted_list(&EXCEPT.iter().map(std::string::ToString::to_string).collect::<Vec<_>>())
-                                    ),
-                                });
-                            }
-                            options.except.push(text);
-                        }
-                    }
-                    _ => {
-                        return Err(Error {
-                            place: arg_place,
-                            message: format!(
-                                "expected an option `cfg = \"…\"`, `reason = \"…\"`, or `except = [NAME, …]`, not `{}`",
-                                arg.syntax().text()
-                            ),
-                        });
-                    }
-                }
-            }
-            ast::Expr::PathExpr(path) => match path.path() {
-                Some(path) => targets.push(Target::Path(ipath(&arg_conv, &path)?)),
-                None => {
-                    return Err(Error {
-                        place: arg_place,
-                        message: "expected a path".into(),
-                    });
-                }
-            },
-            ast::Expr::Literal(literal) if string_value(literal).is_some() => {
-                targets.push(Target::Text(string_value(literal).unwrap_or_default(), arg_place));
-            }
-            // A pattern of `rewrite` (`.inner`) or a path with a generic argument: the text.
-            _ if name == "rewrite" => targets.push(Target::Text(arg.syntax().text().to_string(), arg_place)),
-            _ => {
-                return Err(Error {
-                    place: arg_place,
-                    message: format!(
-                        "expected an item path (`shop::total`, `after::shop::Cart::len`) or an option, not `{}`",
-                        arg.syntax().text()
-                    ),
-                });
-            }
-        }
+        args.add_arg(&arg)?;
     }
+    let (targets, options) = args.finish();
     Ok((name, targets, options, place))
 }
 
@@ -561,322 +481,7 @@ fn rtype(conv: &Conv, ty: &ast::Type) -> Result<Type, Error> {
 
 /// An expression.
 fn expr(conv: &Conv, e: &ast::Expr) -> Result<Expr, Error> {
-    let place = conv.node_place(e.syntax());
-    let text = e.syntax().text().to_string();
-    let boxed = |inner: Option<ast::Expr>, what: &str| -> Result<Box<Expr>, Error> {
-        match inner {
-            Some(inner) => Ok(Box::new(expr(conv, &inner)?)),
-            None => Err(Error {
-                place: place.clone(),
-                message: format!("expected {what}"),
-            }),
-        }
-    };
-    let kind = match e {
-        ast::Expr::Literal(literal) => ExprKind::Lit(match literal.kind() {
-            ast::LiteralKind::IntNumber(number) => match number.value() {
-                Ok(value) => Lit::Int(value, number.suffix().map(str::to_string)),
-                Err(_) => {
-                    return Err(Error {
-                        place,
-                        message: format!("expected an integer that fits in 128 bits, not `{text}`"),
-                    });
-                }
-            },
-            ast::LiteralKind::Bool(value) => Lit::Bool(value),
-            ast::LiteralKind::String(value) => Lit::Str(value.value().map_or_default(|value| value.to_string())),
-            ast::LiteralKind::Char(value) => match value.value() {
-                Ok(value) => Lit::Char(value),
-                Err(_) => Lit::Other(text.clone()),
-            },
-            _ => Lit::Other(text.clone()),
-        }),
-        ast::Expr::PathExpr(path) => match path.path() {
-            Some(path) => ExprKind::Path(ipath(conv, &path)?),
-            None => ExprKind::Other(text.clone()),
-        },
-        ast::Expr::ParenExpr(paren) => {
-            return expr(
-                conv,
-                &paren.expr().ok_or_else(|| Error {
-                    place: place.clone(),
-                    message: "expected an expression in `(…)`".into(),
-                })?,
-            );
-        }
-        ast::Expr::PrefixExpr(prefix) => {
-            let op = match prefix.op_kind() {
-                Some(ast::UnaryOp::Not) => UnOp::Not,
-                Some(ast::UnaryOp::Neg) => UnOp::Neg,
-                Some(ast::UnaryOp::Deref) => UnOp::Deref,
-                None => {
-                    return Err(Error {
-                        place,
-                        message: "expected an operator".into(),
-                    });
-                }
-            };
-            ExprKind::Unary(op, boxed(prefix.expr(), "an operand")?)
-        }
-        ast::Expr::BinExpr(bin) => {
-            let op = match bin.op_kind() {
-                Some(ast::BinaryOp::LogicOp(ast::LogicOp::And)) => BinOp::And,
-                Some(ast::BinaryOp::LogicOp(ast::LogicOp::Or)) => BinOp::Or,
-                Some(ast::BinaryOp::CmpOp(ast::CmpOp::Eq { negated: false })) => BinOp::Eq,
-                Some(ast::BinaryOp::CmpOp(ast::CmpOp::Eq { negated: true })) => BinOp::Ne,
-                Some(ast::BinaryOp::CmpOp(ast::CmpOp::Ord {
-                    ordering: ast::Ordering::Less,
-                    strict: true,
-                })) => BinOp::Lt,
-                Some(ast::BinaryOp::CmpOp(ast::CmpOp::Ord {
-                    ordering: ast::Ordering::Less,
-                    strict: false,
-                })) => BinOp::Le,
-                Some(ast::BinaryOp::CmpOp(ast::CmpOp::Ord {
-                    ordering: ast::Ordering::Greater,
-                    strict: true,
-                })) => BinOp::Gt,
-                Some(ast::BinaryOp::CmpOp(ast::CmpOp::Ord {
-                    ordering: ast::Ordering::Greater,
-                    strict: false,
-                })) => BinOp::Ge,
-                Some(ast::BinaryOp::ArithOp(op)) => match op {
-                    ast::ArithOp::Add => BinOp::Add,
-                    ast::ArithOp::Sub => BinOp::Sub,
-                    ast::ArithOp::Mul => BinOp::Mul,
-                    ast::ArithOp::Div => BinOp::Div,
-                    ast::ArithOp::Rem => BinOp::Rem,
-                    ast::ArithOp::Shl => BinOp::Shl,
-                    ast::ArithOp::Shr => BinOp::Shr,
-                    ast::ArithOp::BitXor => BinOp::BitXor,
-                    ast::ArithOp::BitOr => BinOp::BitOr,
-                    ast::ArithOp::BitAnd => BinOp::BitAnd,
-                },
-                Some(ast::BinaryOp::Assignment { .. }) | None => {
-                    return Ok(Expr {
-                        kind: ExprKind::Other("an assignment".into()),
-                        place,
-                        text,
-                    });
-                }
-            };
-            ExprKind::Binary(op, boxed(bin.lhs(), "a left operand")?, boxed(bin.rhs(), "a right operand")?)
-        }
-        ast::Expr::CallExpr(call) => {
-            let args = call
-                .arg_list()
-                .into_iter()
-                .flat_map(|list| list.args())
-                .map(|arg| expr(conv, &arg))
-                .collect::<Result<Vec<_>, _>>()?;
-            match call.expr() {
-                Some(ast::Expr::PathExpr(path)) if path.path().is_some() => ExprKind::Call(ipath(conv, &path.path().unwrap())?, args),
-                _ => ExprKind::Other("a call of a value that is not a path".into()),
-            }
-        }
-        ast::Expr::MethodCallExpr(call) => {
-            if call.generic_arg_list().is_some() {
-                return Ok(Expr {
-                    kind: ExprKind::Other("a method call with generic arguments".into()),
-                    place,
-                    text,
-                });
-            }
-            let name = call.name_ref().map_or_default(|name| name.text().to_string());
-            let args = call
-                .arg_list()
-                .into_iter()
-                .flat_map(|list| list.args())
-                .map(|arg| expr(conv, &arg))
-                .collect::<Result<Vec<_>, _>>()?;
-            ExprKind::Method(boxed(call.receiver(), "a receiver")?, name, args)
-        }
-        ast::Expr::FieldExpr(field) => {
-            let name = match field.field_access() {
-                Some(ast::FieldKind::Name(name)) => name.text().to_string(),
-                Some(ast::FieldKind::Index(token)) => token.text().to_string(),
-                None => {
-                    return Err(Error {
-                        place,
-                        message: "expected a field name".into(),
-                    });
-                }
-            };
-            if name.contains('.') {
-                // `x.0.1` is one float token: two field reads.
-                let mut inner = boxed(field.expr(), "a value")?;
-                for part in name.split('.') {
-                    inner = Box::new(Expr {
-                        kind: ExprKind::Field(inner, part.to_string()),
-                        place: place.clone(),
-                        text: text.clone(),
-                    });
-                }
-                return Ok(*inner);
-            }
-            ExprKind::Field(boxed(field.expr(), "a value")?, name)
-        }
-        ast::Expr::IndexExpr(index) => ExprKind::Index(boxed(index.base(), "a sequence")?, boxed(index.index(), "an index")?),
-        ast::Expr::IfExpr(e) => {
-            if matches!(e.condition(), Some(ast::Expr::LetExpr(_))) {
-                return Ok(Expr {
-                    kind: ExprKind::Other("`if let`".into()),
-                    place,
-                    text,
-                });
-            }
-            let then = boxed(e.then_branch().map(ast::Expr::BlockExpr), "a block")?;
-            let other = match e.else_branch() {
-                Some(ast::ElseBranch::Block(block)) => Some(Box::new(expr(conv, &ast::Expr::BlockExpr(block))?)),
-                Some(ast::ElseBranch::IfExpr(inner)) => Some(Box::new(expr(conv, &ast::Expr::IfExpr(inner))?)),
-                None => None,
-            };
-            ExprKind::If(boxed(e.condition(), "a condition")?, then, other)
-        }
-        ast::Expr::BlockExpr(block) => {
-            if block.modifier().is_some() || block.label().is_some() {
-                return Ok(Expr {
-                    kind: ExprKind::Other("a block with a modifier or a label".into()),
-                    place,
-                    text,
-                });
-            }
-            let mut stmts = Vec::new();
-            let list = block.stmt_list();
-            for stmt in list.iter().flat_map(ra_ap_syntax::ast::StmtList::statements) {
-                match stmt {
-                    ast::Stmt::LetStmt(statement) => {
-                        let name = statement.pat().map_or_default(|pat| pat.syntax().text().to_string());
-                        let name = name.trim_start_matches("mut ").to_string();
-                        if !name.chars().all(|c| c.is_alphanumeric() || c == '_') || statement.let_else().is_some() {
-                            return Ok(Expr {
-                                kind: ExprKind::Other("a `let` with a pattern".into()),
-                                place,
-                                text,
-                            });
-                        }
-                        let ty = match statement.ty() {
-                            Some(ty) => Some(rtype(conv, &ty)?),
-                            None => None,
-                        };
-                        let Some(init) = statement.initializer() else {
-                            return Ok(Expr {
-                                kind: ExprKind::Other("a `let` with no value".into()),
-                                place,
-                                text,
-                            });
-                        };
-                        stmts.push(Stmt::Let(name, ty, expr(conv, &init)?));
-                    }
-                    ast::Stmt::ExprStmt(statement) => {
-                        if let Some(inner) = statement.expr() {
-                            stmts.push(Stmt::Expr(expr(conv, &inner)?));
-                        }
-                    }
-                    ast::Stmt::Item(_) => {
-                        return Ok(Expr {
-                            kind: ExprKind::Other("an item in a block".into()),
-                            place,
-                            text,
-                        });
-                    }
-                }
-            }
-            let tail = match list.and_then(|list| list.tail_expr()) {
-                Some(tail) => Some(Box::new(expr(conv, &tail)?)),
-                None => None,
-            };
-            ExprKind::Block(stmts, tail)
-        }
-        ast::Expr::ClosureExpr(closure) => {
-            let count = closure.param_list().map_or(0, |list| list.params().count());
-            if count > 0 {
-                return Ok(Expr {
-                    kind: ExprKind::Other("a closure with parameters".into()),
-                    place,
-                    text,
-                });
-            }
-            ExprKind::Closure(boxed(closure.body(), "a closure body")?)
-        }
-        ast::Expr::RefExpr(reference) => {
-            if reference.raw_token().is_some() {
-                return Ok(Expr {
-                    kind: ExprKind::Other("a raw reference".into()),
-                    place,
-                    text,
-                });
-            }
-            ExprKind::Ref(reference.mut_token().is_some(), boxed(reference.expr(), "a value")?)
-        }
-        ast::Expr::TupleExpr(tuple) => ExprKind::Tuple(tuple.fields().map(|item| expr(conv, &item)).collect::<Result<_, _>>()?),
-        ast::Expr::CastExpr(cast) => match cast.ty() {
-            Some(ty) => ExprKind::Cast(boxed(cast.expr(), "a value")?, rtype(conv, &ty)?),
-            None => {
-                return Err(Error {
-                    place,
-                    message: "expected a type after `as`".into(),
-                });
-            }
-        },
-        ast::Expr::RecordExpr(record) => {
-            let Some(path) = record.path() else {
-                return Ok(Expr {
-                    kind: ExprKind::Other("a struct expression with no path".into()),
-                    place,
-                    text,
-                });
-            };
-            let list = record.record_expr_field_list();
-            if list.as_ref().is_some_and(|list| list.dotdot_token().is_some()) {
-                return Ok(Expr {
-                    kind: ExprKind::Other("a struct expression with `..`".into()),
-                    place,
-                    text,
-                });
-            }
-            let mut fields = Vec::new();
-            for field in list.iter().flat_map(ra_ap_syntax::ast::RecordExprFieldList::fields) {
-                let name = field.field_name().map_or_default(|name| name.text().to_string());
-                let value = match field.expr() {
-                    Some(value) => expr(conv, &value)?,
-                    None => Expr {
-                        kind: ExprKind::Path(IPath {
-                            version: None,
-                            segments: vec![name.clone()],
-                            generics: Vec::new(),
-                            place: conv.node_place(field.syntax()),
-                        }),
-                        place: conv.node_place(field.syntax()),
-                        text: name.clone(),
-                    },
-                };
-                fields.push((name, value));
-            }
-            ExprKind::Struct(ipath(conv, &path)?, fields)
-        }
-        ast::Expr::ArrayExpr(array) => {
-            if array.semicolon_token().is_some() {
-                return Ok(Expr {
-                    kind: ExprKind::Other("an array with a repeat count".into()),
-                    place,
-                    text,
-                });
-            }
-            ExprKind::Array(array.exprs().map(|item| expr(conv, &item)).collect::<Result<_, _>>()?)
-        }
-        ast::Expr::MatchExpr(_) => ExprKind::Other("`match`".into()),
-        ast::Expr::MacroExpr(_) => ExprKind::Other("a macro call".into()),
-        ast::Expr::LoopExpr(_) | ast::Expr::WhileExpr(_) | ast::Expr::ForExpr(_) => ExprKind::Other("a loop".into()),
-        ast::Expr::RangeExpr(_) => ExprKind::Other("a range".into()),
-        ast::Expr::TryExpr(_) => ExprKind::Other("the operator `?`".into()),
-        ast::Expr::ReturnExpr(_) => ExprKind::Other("`return`".into()),
-        other => ExprKind::Other(format!(
-            "the construct `{}`",
-            other.syntax().text().to_string().chars().take(40).collect::<String>()
-        )),
-    };
-    Ok(Expr { kind, place, text })
+    ExprConv::new(conv, e).convert(e)
 }
 
 /// [R77.3-4] A template of a claim for a function whose parameters or return type change (design
@@ -1356,6 +961,7 @@ fn signed(length: usize) -> isize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{BinOp, ExprKind};
 
     const EXAMPLE: &str = r#"use semilla_intent::prelude::*;
 

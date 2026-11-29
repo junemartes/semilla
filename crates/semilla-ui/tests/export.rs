@@ -248,17 +248,19 @@ fn subgroups_show_renames_and_new_code() {
     assert!(markdown.contains("    ```rust\n    pub enum CartError {\n"));
 }
 
-#[test]
-fn the_facts_give_the_risk_and_the_equal_label() {
-    // Trial 3, D9: a group with a `control_flow` step (since 42: `semantics`) had "risk 0/3 · all neutral". Design
-    // 35.7: the categories and the compare results of the facts give the risk.
-    use semilla_core::{Category, Compare};
+/// The demo data with no uncovered change and no API level in the steps 6 and 7.
+fn risk_data() -> UiData {
     let mut data = demo_data();
     for step in data.report.steps.iter_mut().filter(|step| step.step == 6 || step.step == 7) {
         step.uncovered.clear();
         step.api_level = None;
     }
-    let fact = |category, compare| semilla_core::Fact {
+    data
+}
+
+/// A derived edit fact with a category and a compare result.
+fn risk_fact(category: semilla_core::Category, compare: semilla_core::Compare) -> semilla_core::Fact {
+    semilla_core::Fact {
         id: "f9".into(),
         part: "edit".into(),
         description: "x".into(),
@@ -266,15 +268,31 @@ fn the_facts_give_the_risk_and_the_equal_label() {
         category,
         compare,
         ..Default::default()
-    };
-    let g2 = |data: &semilla_ui::UiData| {
-        let ctx = Ctx::new(data.clone());
-        changeset(&ctx, &ReviewFile::default())
-            .groups
-            .into_iter()
-            .find(|group| group.id == "G2")
-            .unwrap()
-    };
+    }
+}
+
+/// The summary of the group G2.
+fn g2(data: &UiData) -> semilla_ui::summary::GroupSummary {
+    let ctx = Ctx::new(data.clone());
+    changeset(&ctx, &ReviewFile::default())
+        .groups
+        .into_iter()
+        .find(|group| group.id == "G2")
+        .unwrap()
+}
+
+/// Adds a fact to the step 6.
+fn push_step6_fact(data: &mut UiData, fact: semilla_core::Fact) {
+    data.report.steps.iter_mut().find(|step| step.step == 6).unwrap().facts.push(fact);
+}
+
+#[test]
+fn the_facts_give_the_risk_and_the_equal_label() {
+    // Trial 3, D9: a group with a `control_flow` step (since 42: `semantics`) had "risk 0/3 · all neutral". Design
+    // 35.7: the categories and the compare results of the facts give the risk.
+    use semilla_core::{Category, Compare};
+    let data = risk_data();
+    let fact = risk_fact;
     let base = g2(&data);
     // A group with no fact does not have the label.
     assert!(!base.all_equal);
@@ -295,7 +313,7 @@ fn the_facts_give_the_risk_and_the_equal_label() {
             branches: branch.then(|| branches.to_string()),
             ..fact(category, compare)
         };
-        data.report.steps.iter_mut().find(|step| step.step == 6).unwrap().facts.push(fact);
+        push_step6_fact(&mut data, fact);
         let group = g2(&data);
         assert!(!group.all_equal, "{category:?} {compare:?}");
         assert_eq!(
@@ -317,13 +335,7 @@ fn the_facts_give_the_risk_and_the_equal_label() {
     // A fact with equal code, and a fact with no code, add no point.
     for (category, compare) in [(Category::Semantics, Compare::CodeEqual), (Category::Docs, Compare::NoCode)] {
         let mut data = data.clone();
-        data.report
-            .steps
-            .iter_mut()
-            .find(|step| step.step == 6)
-            .unwrap()
-            .facts
-            .push(fact(category, compare));
+        push_step6_fact(&mut data, fact(category, compare));
         let group = g2(&data);
         assert_eq!(group.risk_score, base.risk_score, "{category:?} {compare:?}");
         assert!(group.all_equal, "{category:?} {compare:?}");
@@ -337,7 +349,7 @@ fn the_facts_give_the_risk_and_the_equal_label() {
             description: "visibility of `shop::f`: `private` → `pub` (the public API changes: a different crate can now use the item)".into(),
             ..fact(Category::Visibility, Compare::CodeEqual)
         };
-        data.report.steps.iter_mut().find(|step| step.step == 6).unwrap().facts.push(api);
+        push_step6_fact(&mut data, api);
         assert!(!g2(&data).all_equal);
         let text = render_markdown(&data, true);
         assert!(
@@ -352,23 +364,20 @@ fn the_facts_give_the_risk_and_the_equal_label() {
             unsafe_code: true,
             ..fact(Category::Rename, Compare::CodeEqual)
         };
-        data.report.steps.iter_mut().find(|step| step.step == 6).unwrap().facts.push(risky);
+        push_step6_fact(&mut data, risky);
         assert_eq!(g2(&data).risk_score, base.risk_score + 1);
         assert!(g2(&data).risk_reasons.contains(&"unsafe code".to_string()));
         assert!(render_markdown(&data, true).contains("! unsafe code: the changed body has an `unsafe` block"));
     }
     // A spotlight fact with equal code does not have the label.
     let mut data = data.clone();
-    data.report
-        .steps
-        .iter_mut()
-        .find(|step| step.step == 6)
-        .unwrap()
-        .facts
-        .push(semilla_core::Fact {
+    push_step6_fact(
+        &mut data,
+        semilla_core::Fact {
             spotlight: true,
             ..fact(Category::Attribute, Compare::CodeEqual)
-        });
+        },
+    );
     assert!(!g2(&data).all_equal);
     assert_eq!(g2(&data).risk_score, base.risk_score + 1);
 }

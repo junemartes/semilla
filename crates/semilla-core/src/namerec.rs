@@ -152,6 +152,22 @@ fn record_offset(value: i64) -> usize {
     usize::try_from(value.cast_unsigned()).unwrap_or(usize::MAX)
 }
 
+/// The record of one unit, with its file table.
+struct UnitRecord<'a> {
+    record: &'a Record,
+}
+
+impl UnitRecord<'_> {
+    /// The file of an index into the file table of the record.
+    fn file(&self, index: i64) -> Option<String> {
+        self.record.f.get(usize::try_from(index).ok()?).cloned()
+    }
+
+    /// The file and the byte range of a place of the record.
+    fn place(&self, range: Option<[i64; 3]>) -> Option<(String, (usize, usize))> {
+        range.and_then(|[f, start, end]| Some((self.file(f)?, (record_offset(start.max(0)), record_offset(end.max(0))))))
+    }
+}
 impl NameIndex {
     /// Joins the records of the units of one tree. `units` has the target of each unit
     /// (`<crate>.<kind>.<hash>`) and its record.
@@ -159,108 +175,145 @@ impl NameIndex {
         let mut index = NameIndex::default();
         let mut known: BTreeMap<DefKey, usize> = BTreeMap::new();
         for (target, record) in units {
-            let library = library_unit(target);
-            let file = |index: i64| record.f.get(usize::try_from(index).ok()?).cloned();
-            let place = |range: &Option<[i64; 3]>| {
-                range.and_then(|[f, start, end]| Some((file(f)?, (record_offset(start.max(0)), record_offset(end.max(0))))))
+            index.add_unit(&mut known, target, record);
+        }
+        index.finish();
+        index
+    }
+
+    /// Adds the definitions, paths, unsafe blocks, and cfg attributes of the record of one unit.
+    fn add_unit(&mut self, known: &mut BTreeMap<DefKey, usize>, target: &str, record: &Record) {
+        let unit = UnitRecord { record };
+        let local = self.add_defs(known, &unit, library_unit(target));
+        self.link_of(record, &local);
+        self.add_paths(&unit, &local);
+        self.add_unsafe_blocks(&unit);
+        self.add_cfgs(&unit);
+    }
+
+    /// Adds the definitions of a record, joined by their key with the definitions of the units
+    /// before. Returns the index of each definition of the record.
+    fn add_defs(&mut self, known: &mut BTreeMap<DefKey, usize>, unit: &UnitRecord<'_>, library: bool) -> Vec<usize> {
+        let mut local: Vec<usize> = Vec::with_capacity(unit.record.d.len());
+        for def in &unit.record.d {
+            local.push(self.add_def(known, unit, def, library));
+        }
+        local
+    }
+
+    /// Adds one definition of a record, or joins it with the known definition of its key.
+    fn add_def(&mut self, known: &mut BTreeMap<DefKey, usize>, unit: &UnitRecord<'_>, def: &RecordDef, library: bool) -> usize {
+        let at = unit.place(def.s);
+        let key = (
+            def.p.clone(),
+            def.k.clone(),
+            at.as_ref().map(|(f, _)| f.clone()),
+            at.as_ref().map(|(_, r)| *r),
+        );
+        let found = *known.entry(key).or_insert_with(|| {
+            self.defs.push(Def {
+                path: def.p.clone(),
+                name: def.n.clone(),
+                kind: def.k.clone(),
+                file: at.as_ref().map(|(f, _)| f.clone()),
+                span: at.as_ref().map(|(_, r)| *r),
+                ident: unit.place(def.i).map(|(_, r)| r),
+                trait_ref: def.t.clone(),
+                ..Def::default()
+            });
+            self.defs.len() - 1
+        });
+        let entry = &mut self.defs[found];
+        entry.unsafe_def |= def.u;
+        entry.under_cfg |= def.c;
+        entry.of_default |= def.o;
+        entry.inert.extend(def.h.iter().cloned());
+        if library && def.s.is_some() {
+            entry.in_library = true;
+            entry.public |= !def.v.is_empty();
+        }
+        found
+    }
+
+    /// Sets the path of the parent definition of each definition of a record that names one.
+    fn link_of(&mut self, record: &Record, local: &[usize]) {
+        for (at, def) in record.d.iter().enumerate() {
+            if let Some(of) = def.r.and_then(|r| record.d.get(r)) {
+                let found = local[at];
+                self.defs[found].of.get_or_insert_with(|| of.p.clone());
+            }
+        }
+    }
+
+    /// Adds the resolved paths of a record. A path to a definition that the record does not
+    /// have is skipped.
+    fn add_paths(&mut self, unit: &UnitRecord<'_>, local: &[usize]) {
+        for [f, start, end, target] in &unit.record.p {
+            let Some(name) = unit.file(*f) else { continue };
+            let target = if *target < 0 {
+                Target::Local
+            } else {
+                match local.get(record_offset(*target)) {
+                    Some(found) => Target::Def(*found),
+                    None => continue,
+                }
             };
-            let mut local: Vec<usize> = Vec::with_capacity(record.d.len());
-            for def in &record.d {
-                let at = place(&def.s);
-                let key = (
-                    def.p.clone(),
-                    def.k.clone(),
-                    at.as_ref().map(|(f, _)| f.clone()),
-                    at.as_ref().map(|(_, r)| *r),
-                );
-                let found = *known.entry(key).or_insert_with(|| {
-                    index.defs.push(Def {
-                        path: def.p.clone(),
-                        name: def.n.clone(),
-                        kind: def.k.clone(),
-                        file: at.as_ref().map(|(f, _)| f.clone()),
-                        span: at.as_ref().map(|(_, r)| *r),
-                        ident: place(&def.i).map(|(_, r)| r),
-                        trait_ref: def.t.clone(),
-                        ..Def::default()
-                    });
-                    index.defs.len() - 1
-                });
-                let entry = &mut index.defs[found];
-                entry.unsafe_def |= def.u;
-                entry.under_cfg |= def.c;
-                entry.of_default |= def.o;
-                entry.inert.extend(def.h.iter().cloned());
-                if library && def.s.is_some() {
-                    entry.in_library = true;
-                    entry.public |= !def.v.is_empty();
-                }
-                local.push(found);
-            }
-            for (at, def) in record.d.iter().enumerate() {
-                if let Some(of) = def.r.and_then(|r| record.d.get(r)) {
-                    let found = local[at];
-                    index.defs[found].of.get_or_insert_with(|| of.p.clone());
-                }
-            }
-            for [f, start, end, target] in &record.p {
-                let Some(name) = file(*f) else { continue };
-                let target = if *target < 0 {
-                    Target::Local
-                } else {
-                    match local.get(record_offset(*target)) {
-                        Some(found) => Target::Def(*found),
-                        None => continue,
-                    }
-                };
-                index
-                    .paths
+            self.paths
+                .entry(name)
+                .or_default()
+                .push((record_offset(*start), record_offset(*end), target));
+        }
+    }
+
+    /// Adds the unsafe blocks of a record.
+    fn add_unsafe_blocks(&mut self, unit: &UnitRecord<'_>) {
+        for [f, start, end] in &unit.record.u {
+            if let Some(name) = unit.file(*f) {
+                self.unsafe_blocks
                     .entry(name)
                     .or_default()
-                    .push((record_offset(*start), record_offset(*end), target));
-            }
-            for [f, start, end] in &record.u {
-                if let Some(name) = file(*f) {
-                    index
-                        .unsafe_blocks
-                        .entry(name)
-                        .or_default()
-                        .push((record_offset(*start), record_offset(*end)));
-                }
-            }
-            for cfg in &record.c {
-                let Some(name) = file(cfg.r[0]) else { continue };
-                if !cfg.s.is_empty() {
-                    index.removed.insert(cfg.s.clone());
-                }
-                index.cfgs.entry(name).or_default().push(Cfg {
-                    start: record_offset(cfg.r[1]),
-                    end: record_offset(cfg.r[2]),
-                    value: cfg.v,
-                    kind: cfg.k.clone(),
-                    text: cfg.t.clone(),
-                    removes: cfg.s.clone(),
-                });
+                    .push((record_offset(*start), record_offset(*end)));
             }
         }
-        for (at, def) in index.defs.iter().enumerate() {
+    }
+
+    /// Adds the cfg attributes of a record and the items that they remove.
+    fn add_cfgs(&mut self, unit: &UnitRecord<'_>) {
+        for cfg in &unit.record.c {
+            let Some(name) = unit.file(cfg.r[0]) else { continue };
+            if !cfg.s.is_empty() {
+                self.removed.insert(cfg.s.clone());
+            }
+            self.cfgs.entry(name).or_default().push(Cfg {
+                start: record_offset(cfg.r[1]),
+                end: record_offset(cfg.r[2]),
+                value: cfg.v,
+                kind: cfg.k.clone(),
+                text: cfg.t.clone(),
+                removes: cfg.s.clone(),
+            });
+        }
+    }
+
+    /// Indexes the definitions by file, and sorts and deduplicates the lists of each file.
+    fn finish(&mut self) {
+        for (at, def) in self.defs.iter().enumerate() {
             if let Some(file) = &def.file {
-                index.by_file.entry(file.clone()).or_default().push(at);
+                self.by_file.entry(file.clone()).or_default().push(at);
             }
         }
-        for list in index.paths.values_mut() {
+        for list in self.paths.values_mut() {
             list.sort_by_key(|(start, end, target)| (*start, *end, matches!(target, Target::Local)));
             list.dedup();
         }
-        for list in index.unsafe_blocks.values_mut() {
+        for list in self.unsafe_blocks.values_mut() {
             list.sort_unstable();
             list.dedup();
         }
-        for list in index.cfgs.values_mut() {
+        for list in self.cfgs.values_mut() {
             list.sort_by(|a, b| (a.start, a.end, &a.text, &a.removes).cmp(&(b.start, b.end, &b.text, &b.removes)));
             list.dedup();
         }
-        index
     }
 
     /// The definitions with a place in a file.

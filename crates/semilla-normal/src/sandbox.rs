@@ -853,32 +853,9 @@ mod tests {
         );
     }
 
-    /// A command in the sandbox makes no socket (part D): no TCP, no UDP, no UNIX socket, no
-    /// netlink. A packet for a listener on `127.0.0.1` does not arrive.
-    #[test]
-    fn a_command_in_the_sandbox_has_no_network() {
-        if !full() {
-            return;
-        }
-        let Some(python) = ["/usr/bin/python3", "/bin/python3"]
-            .into_iter()
-            .find(|path| std::path::Path::new(path).is_file())
-        else {
-            eprintln!("no python3 on this machine");
-            return;
-        };
-        let dir = tempfile::tempdir().unwrap();
-        let udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-        udp.set_read_timeout(Some(std::time::Duration::from_millis(300))).unwrap();
-        let tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        tcp.set_nonblocking(true).unwrap();
-        // The listener has an abstract name: the path of a test folder can be too long for a
-        // socket path. The filter stops the `socket` call, so the two name forms get one check.
-        let name = format!("semilla-test-{}", std::process::id());
-        let address = <std::os::unix::net::SocketAddr as std::os::linux::net::SocketAddrExt>::from_abstract_name(name.as_bytes()).unwrap();
-        let unix = std::os::unix::net::UnixListener::bind_addr(&address).unwrap();
-        unix.set_nonblocking(true).unwrap();
-        let script = format!(
+    /// The Python script that tries each socket kind and prints one line for each one.
+    fn network_script(udp: u16, tcp: u16, unix: &std::path::Path, name: &str) -> String {
+        format!(
             r#"
 import socket, os
 def attempt(name, family, kind, target=None, proto=0):
@@ -916,10 +893,40 @@ try:
 except OSError as error:
     print("setsid stopped", error.errno)
 "#,
-            udp = udp.local_addr().unwrap().port(),
-            tcp = tcp.local_addr().unwrap().port(),
-            unix = dir.path().join("socket").display(),
-            name = name,
+            unix = unix.display(),
+        )
+    }
+
+    /// A command in the sandbox makes no socket (part D): no TCP, no UDP, no UNIX socket, no
+    /// netlink. A packet for a listener on `127.0.0.1` does not arrive.
+    #[test]
+    fn a_command_in_the_sandbox_has_no_network() {
+        if !full() {
+            return;
+        }
+        let Some(python) = ["/usr/bin/python3", "/bin/python3"]
+            .into_iter()
+            .find(|path| std::path::Path::new(path).is_file())
+        else {
+            eprintln!("no python3 on this machine");
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        udp.set_read_timeout(Some(std::time::Duration::from_millis(300))).unwrap();
+        let tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        tcp.set_nonblocking(true).unwrap();
+        // The listener has an abstract name: the path of a test folder can be too long for a
+        // socket path. The filter stops the `socket` call, so the two name forms get one check.
+        let name = format!("semilla-test-{}", std::process::id());
+        let address = <std::os::unix::net::SocketAddr as std::os::linux::net::SocketAddrExt>::from_abstract_name(name.as_bytes()).unwrap();
+        let unix = std::os::unix::net::UnixListener::bind_addr(&address).unwrap();
+        unix.set_nonblocking(true).unwrap();
+        let script = network_script(
+            udp.local_addr().unwrap().port(),
+            tcp.local_addr().unwrap().port(),
+            &dir.path().join("socket"),
+            &name,
         );
         let mut command = Command::new(python);
         command.arg("-I").arg("-c").arg(script).current_dir(dir.path()).env_clear();

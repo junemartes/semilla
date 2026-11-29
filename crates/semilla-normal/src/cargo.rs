@@ -5,6 +5,8 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
+mod check_build;
+
 /// The toolchain file of the semilla workspace. The driver links to this exact nightly, so the
 /// checked workspace must use the same toolchain (the metadata of its crates must match).
 const TOOLCHAIN_FILE: &str = include_str!("../../../rust-toolchain.toml");
@@ -1921,147 +1923,29 @@ fn run_check_command(run: CheckRun<'_>) -> Result<String> {
 }
 
 fn run_check_once(run: CheckRun<'_>, forms: bool) -> Result<String> {
-    let CheckRun {
-        workspace,
-        level,
-        out,
-        target_dir,
-        nonce,
-        mode,
-        config,
-        trait_table,
-        listener,
-    } = run;
+    let level = run.level;
     if !matches!(level, "n0" | "n2" | "n3") {
         bail!("unknown level {level:?}: use n0, n2, or n3");
     }
     let driver = find_driver()?;
     let root = toolchain_root()?;
-    std::fs::create_dir_all(out).with_context(|| format!("cannot create {}", out.display()))?;
-    let out = std::fs::canonicalize(out)?;
-    std::fs::create_dir_all(target_dir).with_context(|| format!("cannot create {}", target_dir.display()))?;
-    let target_dir = std::fs::canonicalize(target_dir)?;
-    // The temporary files of the build go to the target folder. `HOME` is the same folder: a
-    // program of the build that looks for a file of the user finds an empty folder.
-    let temporary = target_dir.join("tmp");
-    std::fs::create_dir_all(&temporary)?;
+    let folders = check_build::Folders::create(run.out, run.target_dir)?;
     CARGO_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let mut command = Command::new(root.join("bin/cargo"));
-    // `--offline`: the check build does not download (the sandbox stops the network). Without the
-    // flag, cargo tries to update the registry for a tree with no lock file (a library that
-    // ignores `Cargo.lock`), and the build fails. With the flag, cargo uses the packages in the
-    // cargo cache of this machine.
-    command.args(["check", "--workspace", "--quiet", "--offline"]);
-    command.args(config.target_args());
-    match mode {
-        Mode::Plain => {}
-        Mode::Json => drop(command.arg("--message-format=json")),
-    }
-    command.args(config.cargo_args());
-    command.arg("--target-dir").arg(&target_dir).current_dir(workspace);
-    // A new environment: no variable of the Semilla command goes to the build. So the records
-    // of a tree depend only on the tree and on the settings in `settings_key`.
-    build_environment(&mut command, &root, Some(&temporary));
-    command
-        .env("RUSTC_WORKSPACE_WRAPPER", &driver)
-        .env("SEMILLA_MIR_LEVEL", level)
-        .env("SEMILLA_MIR_OUT", &out)
-        .env("SEMILLA_MIR_RUN", nonce);
-    // No file of an internal compiler error in the tree.
-    command.env("RUSTC_ICE", "0");
-    // [R75.2-1] The switch of the test of a model defect (design 75) goes to the driver.
-    if let Ok(rule) = std::env::var("SEMILLA_TEST_RULE_OFF") {
-        command.env("SEMILLA_TEST_RULE_OFF", rule);
-    }
-    if !forms {
-        command.env("SEMILLA_MIR_FORMS", "off");
-    }
-    if trait_table {
-        command.env("SEMILLA_TRAIT_TABLE", &out);
-    }
-    // [R93.3-1] The known keys of the store, at N0 only. Cargo does not track the variable, so
-    // it changes no fingerprint of a unit.
-    if let Some(file) = known_keys_file(&target_dir).filter(|_| level == "n0") {
-        command.env(KNOWN_ENV, file);
-    }
-    // [R91.5-1] With the timing lines on, the driver writes one timing line for each member
-    // crate that it compiles, in the folder of the temporary files of the build (the sandbox
-    // lets the build write there). The variable changes no record: cargo does not track it.
-    let timing_file = std::env::var_os("SEMILLA_TIMING")
-        .is_some()
-        .then(|| temporary.join(format!("semilla-driver-timing-{}.txt", std::process::id())));
-    if let Some(file) = &timing_file {
-        let _ = std::fs::remove_file(file);
-        command.env("SEMILLA_DRIVER_TIMING", file);
-    }
-    // The sandbox (design 27). A build script and a proc macro of the tree run in this build.
-    // They write only the cargo target folder and the records folder. They read only these
-    // folders, the build folder, the toolchain, the cargo registry, the system folders, and the
-    // driver. They make no socket.
-    let workspace_real = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
-    let mut read = read_list(&workspace_real, &root);
-    read.push(driver.clone());
-    let mut sandbox = crate::sandbox::Sandbox {
-        folders: vec![target_dir.clone(), out.clone()],
-        files: Vec::new(),
-        read,
-    };
-    // A tree with no lock file: cargo must write one. Semilla makes an empty file, and the build
-    // can write this one file. The next build of this folder starts from the files of its tree.
-    let lock = workspace.join("Cargo.lock");
-    if !lock.exists() && std::fs::write(&lock, "").is_ok() {
-        sandbox.files.push(lock);
-    }
-    sandbox
-        .apply(&mut command)
-        .map_err(|cause| anyhow::anyhow!("cannot start the sandbox for the check build: {cause}"))?;
+    let mut command = folders.command(run, &root, &driver, forms);
+    let timing_file = folders.timing_file(&mut command);
+    folders.sandbox(&mut command, run.workspace, &root, &driver)?;
     // The build runs to its end. Then Semilla stops each process that the build left.
     let started = std::time::SystemTime::now();
-    let output = match listener {
+    let output = match run.listener {
         Some(listener) => crate::sandbox::run_and_stop_lines(&mut command, &|line: &str| listener.line(line)),
         None => crate::sandbox::run_and_stop(&mut command),
     }
     .context("cannot run cargo")?;
     if let Some(file) = &timing_file {
-        let lines = std::fs::read_to_string(file).unwrap_or_default();
-        let _ = std::fs::remove_file(file);
-        let split = DriverSplit::of(&lines, started, std::time::SystemTime::now());
-        DRIVER_SPLITS
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push((target_dir.clone(), split));
+        folders.record_timing(file, started);
     }
     if !output.status.success() {
-        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-        let text = error_text(&stdout, &String::from_utf8_lossy(&output.stderr));
-        // A dependency that cargo cannot get is not a defect of the code of the tree.
-        if missing_dependency(&text) {
-            bail!(
-                "cargo cannot get a dependency for the check build in {} (level {level}, configuration `{}`):\n{text}\n\n{MISSING_DEPENDENCY}",
-                workspace.display(),
-                config.name()
-            );
-        }
-        // A read or a write that the sandbox stops shows as "Permission denied".
-        let limits = crate::sandbox::missing().map_or_default(|missing| missing.limits);
-        let hint = if limits.contains(&crate::sandbox::Limit::Write) || !text.contains("Permission denied") {
-            String::new()
-        } else if let Some(outside) = outside_files(&text) {
-            format!("\n\n{outside}")
-        } else {
-            "\n\nThe check build runs in a sandbox: it writes only its build folder, it reads only the tree, the toolchain, and the cargo registry, and it does not download. Possible causes: a dependency is not in the cargo cache of this machine (run `cargo fetch` in the repository); `Cargo.lock` does not agree with a manifest (update it, and put it in the step); a build script or a proc macro writes a file outside `OUT_DIR`, or reads a file outside the tree.".to_string()
-        };
-        let targets = if config.narrow {
-            "the body check builds the libraries and the binaries"
-        } else {
-            "the body check builds all targets, so the test code must compile too"
-        };
-        let text = format!(
-            "cargo check failed in {} (level {level}, configuration `{}`); {targets}:\n{text}{hint}",
-            workspace.display(),
-            config.name()
-        );
-        return Err(anyhow::Error::new(FailedBuild { text, stdout }));
+        return Err(check_build::check_failure(run, &output));
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
