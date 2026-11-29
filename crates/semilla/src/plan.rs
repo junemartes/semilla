@@ -11,6 +11,7 @@
 
 use semilla_core::text::put_line;
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use anyhow::{Context, Result, bail};
 use semilla_core::{GroupKind, PairRefusal};
@@ -23,7 +24,7 @@ use crate::git::{Hunk, apply_hunks};
 /// A whole replay plan.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Plan {
+pub(crate) struct Plan {
     pub steps: Vec<PlanStep>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<PlanGroup>,
@@ -35,7 +36,7 @@ pub struct Plan {
 /// One step of a plan.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct PlanStep {
+pub(crate) struct PlanStep {
     pub intent: String,
     /// The parts of the target to copy, as for `replay take`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -64,7 +65,7 @@ pub struct PlanStep {
 /// rename.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct PlanEdit {
+pub(crate) struct PlanEdit {
     pub file: String,
     pub find: String,
     pub replace: String,
@@ -80,7 +81,7 @@ pub struct PlanEdit {
 /// Replaces a field name at its field positions in a Rust source text: after `.` (not a method
 /// call), and before `:` (not `::`) inside `{ }` after `{`, `,`, or `pub`. Comments and string
 /// literals do not change. Returns the text and the count of changes.
-pub fn replace_field(text: &str, field: &str, replace: &str) -> (String, usize) {
+pub(crate) fn replace_field(text: &str, field: &str, replace: &str) -> (String, usize) {
     let bytes = text.as_bytes();
     let is_ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
     let mut out = String::with_capacity(text.len());
@@ -92,15 +93,14 @@ pub fn replace_field(text: &str, field: &str, replace: &str) -> (String, usize) 
         let head = text[..at].trim_end();
         let word_start = head
             .rfind(|c: char| !(c.is_alphanumeric() || c == '_' || c == '(' || c == ')'))
-            .map(|i| i + 1)
-            .unwrap_or(0);
+            .map_or(0, |i| i + 1);
         (head.bytes().last(), &head[word_start..])
     };
     while index < bytes.len() {
         let b = bytes[index];
         // A comment or a string literal: skip it.
         if b == b'/' && bytes.get(index + 1) == Some(&b'/') {
-            index = text[index..].find('\n').map(|i| index + i).unwrap_or(bytes.len());
+            index = text[index..].find('\n').map_or(bytes.len(), |i| index + i);
             continue;
         }
         if b == b'"' {
@@ -126,7 +126,7 @@ pub fn replace_field(text: &str, field: &str, replace: &str) -> (String, usize) 
             let member = brackets.last() == Some(&b'{')
                 && rest.starts_with(':')
                 && !rest.starts_with("::")
-                && (matches!(prev, Some(b'{') | Some(b',')) || prev_word.starts_with("pub"));
+                && (matches!(prev, Some(b'{' | b',')) || prev_word.starts_with("pub"));
             if access || member {
                 out.push_str(&text[last..index]);
                 out.push_str(replace);
@@ -143,7 +143,7 @@ pub fn replace_field(text: &str, field: &str, replace: &str) -> (String, usize) 
 }
 
 /// Replaces each whole-word occurrence of `word` (an identifier) in `text`.
-pub fn replace_word(text: &str, word: &str, replace: &str) -> (String, usize) {
+pub(crate) fn replace_word(text: &str, word: &str, replace: &str) -> (String, usize) {
     let is_ident = |c: char| c.is_alphanumeric() || c == '_';
     let mut out = String::with_capacity(text.len());
     let mut count = 0;
@@ -172,7 +172,7 @@ pub fn replace_word(text: &str, word: &str, replace: &str) -> (String, usize) {
 /// - `before:…` and `after:…`: a line in the tree before or after the step itself.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct PlanClaim {
+pub(crate) struct PlanClaim {
     pub op: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<String>,
@@ -261,13 +261,13 @@ fn overlaps(a: (usize, usize), b: (usize, usize)) -> bool {
     a.0 <= b.1 && b.0 <= a.1
 }
 
-fn is_zero(value: &usize) -> bool {
-    *value == 0
+fn is_zero<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct PlanGroup {
+pub(crate) struct PlanGroup {
     pub id: String,
     pub kind: GroupKind,
     pub title: String,
@@ -277,7 +277,7 @@ pub struct PlanGroup {
 }
 
 /// The result of `replay apply`.
-pub struct Applied {
+pub(crate) struct Applied {
     pub text: String,
     /// True when every step applied, every claim was accepted, and phase 1 passed.
     pub ok: bool,
@@ -285,7 +285,7 @@ pub struct Applied {
 
 /// Maps a line through the hunks of one file (from the "old" to the "new" version). `None` when
 /// the line itself changed.
-pub fn map_line(hunks: &[Hunk], line: usize) -> Option<usize> {
+pub(crate) fn map_line(hunks: &[Hunk], line: usize) -> Option<usize> {
     let mut offset: isize = 0;
     for hunk in hunks {
         if hunk.old_count > 0 && hunk.old_start <= line && line < hunk.old_start + hunk.old_count {
@@ -297,10 +297,15 @@ pub fn map_line(hunks: &[Hunk], line: usize) -> Option<usize> {
             hunk.old_start + hunk.old_count <= line
         };
         if ends_before {
-            offset += hunk.new_count as isize - hunk.old_count as isize;
+            offset += signed(hunk.new_count) - signed(hunk.old_count);
         }
     }
-    usize::try_from(line as isize + offset).ok()
+    line.checked_add_signed(offset)
+}
+
+/// A count of lines as an `isize`: a count in memory is at most `isize::MAX`.
+fn signed(count: usize) -> isize {
+    isize::try_from(count).expect("a count in memory is at most isize::MAX")
 }
 
 /// Splits `FILE:LINE[:COLUMN]`.
@@ -311,23 +316,23 @@ fn parse_position(text: &str) -> Result<(String, usize, Option<usize>)> {
             Ok((file.to_string(), line.parse()?, Some(column.parse()?)))
         }
         [line, rest @ ..] if line.parse::<usize>().is_ok() => {
-            let file = rest.iter().rev().cloned().collect::<Vec<_>>().join(":");
+            let file = rest.iter().rev().copied().collect::<Vec<_>>().join(":");
             Ok((file, line.parse()?, None))
         }
         _ => bail!("`{text}` is not FILE:LINE[:COLUMN]"),
     }
 }
 
+/// The contents of the files of a step, and the deleted files.
+type StepContents = Result<(BTreeMap<String, Option<String>>, Vec<String>)>;
+
 impl App {
     /// Resolves the anchor of a plan claim in the step from `before` to `after`.
     fn plan_anchor(&mut self, claim: &PlanClaim, base: &str, target: &str, before: &str, after: &str) -> Result<Option<String>> {
         let Some(at) = &claim.at else { return Ok(None) };
-        let (side, rest) = match at.split_once(':') {
-            Some((side @ ("base" | "target" | "before" | "after"), rest)) => (side, rest),
-            _ => {
-                anyhow::ensure!(claim.up == 0, "`up` needs a position, not an anchor");
-                return Ok(Some(at.clone()));
-            }
+        let Some((side @ ("base" | "target" | "before" | "after"), rest)) = at.split_once(':') else {
+            anyhow::ensure!(claim.up == 0, "`up` needs a position, not an anchor");
+            return Ok(Some(at.clone()));
         };
         let (file, line, column) = parse_position(rest)?;
         let (tree, line) = match side {
@@ -360,7 +365,22 @@ impl App {
     }
 
     /// Writes a draft plan for the remaining replay: from the base to the target.
-    pub fn replay_plan(&mut self) -> Result<Plan> {
+    pub(crate) fn replay_plan(&mut self) -> Result<Plan> {
+        fn root(parent: &mut BTreeMap<String, String>, key: &str) -> String {
+            let next = parent.entry(key.to_string()).or_insert_with(|| key.to_string()).clone();
+            if next == key {
+                return next;
+            }
+            let found = root(parent, &next);
+            parent.insert(key.to_string(), found.clone());
+            found
+        }
+        fn join(parent: &mut BTreeMap<String, String>, a: &str, b: &str) {
+            let (ra, rb) = (root(parent, a), root(parent, b));
+            if ra != rb {
+                parent.insert(ra, rb);
+            }
+        }
         let session = self.load_session()?;
         let replay = session
             .replay
@@ -381,25 +401,10 @@ impl App {
                 .map(|item| item.path.clone())
         };
         let mut parent: BTreeMap<String, String> = BTreeMap::new();
-        fn root(parent: &mut BTreeMap<String, String>, key: &str) -> String {
-            let next = parent.entry(key.to_string()).or_insert_with(|| key.to_string()).clone();
-            if next == key {
-                return next;
-            }
-            let found = root(parent, &next);
-            parent.insert(key.to_string(), found.clone());
-            found
-        }
-        fn join(parent: &mut BTreeMap<String, String>, a: &str, b: &str) {
-            let (ra, rb) = (root(parent, a), root(parent, b));
-            if ra != rb {
-                parent.insert(ra, rb);
-            }
-        }
         let mut unit_hunks: BTreeMap<String, Vec<&Hunk>> = BTreeMap::new();
         for hunk in &hunks {
             let mut keys = Vec::new();
-            if hunk.file.ends_with(".rs") {
+            if hunk.file.as_bytes().ends_with(b".rs") {
                 if hunk.new_count > 0 {
                     keys.extend(innermost(&target_ws, &hunk.file, hunk.new_range()));
                 }
@@ -461,7 +466,7 @@ impl App {
         }
         let hunk_words: BTreeMap<String, BTreeSet<String>> = unit_hunks.iter().map(|(key, hunks)| (key.clone(), words(hunks))).collect();
         let users = |word: &str| -> Vec<String> { hunk_words.iter().filter(|(_, w)| w.contains(word)).map(|(key, _)| key.clone()).collect() };
-        let owner = |path: &str| path.rsplit_once("::").map(|(p, _)| p.to_string()).unwrap_or_default();
+        let owner = |path: &str| path.rsplit_once("::").map_or_default(|(p, _)| p.to_string());
         // A pair with one parent is a rename: its own step renames the item and all its users,
         // so the users do not join the pair, and the pair is one changed item (not new, not removed).
         let renamed: Vec<(String, String)> = pairs
@@ -525,7 +530,7 @@ impl App {
             let field = base_ws.items.get(old).is_some_and(|item| item.kind == semilla_syntax::ItemKind::Field);
             let short = |path: &str| {
                 if field {
-                    path.rsplit_once('.').map(|(_, f)| f.to_string()).unwrap_or_else(|| name(path))
+                    path.rsplit_once('.').map_or_else(|| name(path), |(_, f)| f.to_string())
                 } else {
                     name(path)
                 }
@@ -567,7 +572,7 @@ impl App {
                 new_by_file.entry(file).or_default().extend(members);
             } else if members.iter().all(is_removed) {
                 drafts.push((4, format!("remove {}", list(&members)), members, Vec::new()));
-            } else if members.iter().all(|m| m.starts_with("file:") && !m.ends_with(".rs")) {
+            } else if members.iter().all(|m| m.starts_with("file:") && !m.as_bytes().ends_with(b".rs")) {
                 drafts.push((
                     5,
                     format!(
@@ -638,11 +643,13 @@ impl App {
             let after_tree = self.repo.tree_with(&base, &contents)?;
             let (before_ws, after_ws) = (self.workspace(&current_tree)?, self.workspace(&after_tree)?);
             // The renames first: the other drafts use the diff after the rename map.
-            let plain = semilla_syntax::diff(&before_ws, &after_ws, &Default::default());
-            let renames = semilla_verify::hints::likely_renames(&plain, &before_ws, &after_ws);
-            let mut claims = semilla_verify::hints::suggest_claims_with_renames(&[], &[], &renames);
+            let plain_edits = semilla_syntax::diff(&before_ws, &after_ws, &semilla_syntax::Renames::default());
+            let likely_renames = semilla_verify::hints::likely_renames(&plain_edits, &before_ws, &after_ws);
+            let mut claims = semilla_verify::hints::suggest_claims_with_renames(&[], &[], &likely_renames);
             claims.extend(semilla_verify::hints::local_rename_claims(&semilla_verify::hints::likely_local_renames(
-                &plain, &before_ws, &after_ws,
+                &plain_edits,
+                &before_ws,
+                &after_ws,
             )));
             let rename_step = semilla_core::Step {
                 index: 0,
@@ -650,10 +657,10 @@ impl App {
                 claims: claims.clone(),
                 tree_before: String::new(),
                 tree_after: String::new(),
-                reasons: Default::default(),
+                reasons: BTreeMap::default(),
                 syntax_only: false,
                 build_check: None,
-                agent: Default::default(),
+                agent: semilla_core::AgentFacts::default(),
                 tags: Vec::new(),
                 configurations: None,
             };
@@ -675,7 +682,10 @@ impl App {
                         "{}: {} (at {})",
                         semilla_verify::hints::suggest(edit),
                         semilla_verify::hints::describe(edit),
-                        edit.before.as_ref().or(edit.after.as_ref()).map(|a| a.to_string()).unwrap_or_default()
+                        edit.before
+                            .as_ref()
+                            .or(edit.after.as_ref())
+                            .map_or_default(std::string::ToString::to_string)
                     )
                 })
                 .collect();
@@ -721,7 +731,7 @@ impl App {
     /// The new content of each file that a plan step changes, from the tree before the step:
     /// first the takes (all hunks of one file come from one diff), then the hand edits. Returns
     /// the problems too (a take that matches no hunk, a `find` text that is not unique).
-    pub fn step_contents(&mut self, before: &str, target: &str, step: &PlanStep) -> Result<(BTreeMap<String, Option<String>>, Vec<String>)> {
+    pub(crate) fn step_contents(&mut self, before: &str, target: &str, step: &PlanStep) -> StepContents {
         enum Range {
             New(usize, usize),
             Old(usize, usize),
@@ -809,7 +819,7 @@ impl App {
                     .rust_files
                     .keys()
                     .cloned()
-                    .chain(contents.keys().filter(|f| f.ends_with(".rs")).cloned())
+                    .chain(contents.keys().filter(|f| f.as_bytes().ends_with(b".rs")).cloned())
                     .collect::<BTreeSet<_>>()
                     .into_iter()
                     .collect()
@@ -865,7 +875,7 @@ impl App {
 
     /// Applies a whole plan: starts again from the base of the replay, runs each step, and checks
     /// the change set (phase 1, or both phases with `full`).
-    pub fn replay_apply(&mut self, plan: &Plan, full: bool) -> Result<Applied> {
+    pub(crate) fn replay_apply(&mut self, plan: &Plan, full: bool) -> Result<Applied> {
         let mut session = self.load_session()?;
         let replay = session
             .replay
@@ -889,7 +899,7 @@ impl App {
         session.changeset.steps.clear();
         session.changeset.groups.clear();
         session.changeset.subgroups.clear();
-        session.changeset.head_tree = base.clone();
+        session.changeset.head_tree.clone_from(&base);
         // The refusals of the plan, then the refusals from `pair refuse` (they stay across applies).
         let mut refusals = plan.refusals.clone();
         for refusal in &session.changeset.pair_refusals {
@@ -957,7 +967,7 @@ impl App {
                     let mut session = self.load_session()?;
                     if let Some(open) = session.open.as_mut() {
                         open.agent = agent;
-                        open.tags = step.tag.clone();
+                        open.tags.clone_from(&step.tag);
                     }
                     self.save_session(&session)?;
                 }
@@ -1087,20 +1097,23 @@ impl App {
             crate::phase1_ok(&result.report)
         };
         let ok = problems == 0 && at_target && checked;
-        text.push_str(&if ok {
-            if full {
-                "the plan is accepted; run `semilla replay end`\n".to_string()
+        if ok {
+            text.push_str(if full {
+                "the plan is accepted; run `semilla replay end`\n"
             } else {
-                "phase 1 passed; `semilla status` shows phase 2. Then run `semilla replay end`\n".to_string()
-            }
+                "phase 1 passed; `semilla status` shows phase 2. Then run `semilla replay end`\n"
+            });
         } else {
             let build = match build_stops {
                 (0, 0) => "",
                 (_, 0) => "; a step that does not build needs a change of the plan",
                 _ => "; for a build check that cannot run, correct the environment",
             };
-            format!("fix the plan and run `semilla replay apply` again (it starts again from the base){build}\n")
-        });
+            let _ = writeln!(
+                text,
+                "fix the plan and run `semilla replay apply` again (it starts again from the base){build}"
+            );
+        }
         Ok(Applied { text, ok })
     }
 }

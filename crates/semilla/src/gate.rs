@@ -3,6 +3,7 @@
 //! of each attribute) on the templates of the step, in one intent file.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 use semilla_core::Step;
 use semilla_normal::intent::{Source, fnv};
@@ -43,11 +44,10 @@ impl NormalOracle {
         let settings = semilla_normal::cargo::settings_key(&self.repo.cache_dir(), Some(&driver));
         let stamp = std::fs::metadata(&driver)
             .and_then(|meta| meta.modified())
-            .map(|time| format!("{time:?}"))
-            .unwrap_or_default();
+            .map_or_default(|time| format!("{time:?}"));
         let mut keyed = format!("{}\n{}\n{settings}\n{stamp}\n", step.tree_before, step.tree_after);
         for ask in asks {
-            keyed.push_str(&format!("{}\n{}\n", ask.forms.join("\n"), ask.expect.join("\n")));
+            let _ = write!(keyed, "{}\n{}\n", ask.forms.join("\n"), ask.expect.join("\n"));
         }
         let folder = self.repo.cache_dir().join("intent");
         let stored = folder.join(format!("gate-{:016x}.json", fnv(keyed.as_bytes())));
@@ -137,8 +137,7 @@ impl NormalOracle {
                     .lines()
                     .map(str::trim)
                     .find(|line| line.starts_with("error"))
-                    .map(|line| format!(" ({line})"))
-                    .unwrap_or_default();
+                    .map_or_default(|line| format!(" ({line})"));
                 let cause = format!("the check of the intent files stops before the templates: {first}{rustc}");
                 return Some((live.iter().map(|at| (*at, cause.clone())).collect(), None));
             }
@@ -151,7 +150,7 @@ impl NormalOracle {
         for diagnostic in check.compiled.diagnostics.iter().filter(|d| d.level == "error") {
             let text = format!(
                 "error{}: {}",
-                diagnostic.code.as_ref().map(|code| format!("[{code}]")).unwrap_or_default(),
+                diagnostic.code.as_ref().map_or_default(|code| format!("[{code}]")),
                 diagnostic.message
             );
             let text = if is_panic(&diagnostic.message) || is_panic(&diagnostic.rendered) {

@@ -35,6 +35,7 @@ pub enum Limit {
 
 impl Limit {
     /// The name of the limit in an output.
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Limit::Write => "the write limit",
@@ -55,6 +56,7 @@ pub struct Missing {
 
 impl Missing {
     /// The names of the missing limits: "the write limit, the read limit, and the network limit".
+    #[must_use]
     pub fn names(&self) -> String {
         let names: Vec<&str> = self.limits.iter().map(|limit| limit.name()).collect();
         match names.as_slice() {
@@ -67,6 +69,7 @@ impl Missing {
 
     /// The line that each result shows when a build ran with a missing limit. The line names
     /// each missing limit.
+    #[must_use]
     pub fn line(&self) -> String {
         let (kind, verb) = if self.limits.len() == 3 {
             ("no", "are")
@@ -81,6 +84,7 @@ impl Missing {
     }
 
     /// The state in one clause: "the network limit is missing (the cause)" (batch 5w, D5).
+    #[must_use]
     pub fn state(&self) -> String {
         format!(
             "{} {} missing ({})",
@@ -91,6 +95,7 @@ impl Missing {
     }
 
     /// The short text of the state for a cache key.
+    #[must_use]
     pub fn key(&self) -> String {
         self.limits.iter().map(|limit| limit.name()).collect::<Vec<_>>().join("+")
     }
@@ -141,6 +146,7 @@ fn machine() -> Option<Missing> {
 }
 
 /// Why this machine cannot make the full sandbox, or `None`. The check makes no build.
+#[must_use]
 pub fn check() -> Option<String> {
     machine().map(|missing| format!("{} missing: {}", missing.names(), missing.cause))
 }
@@ -175,14 +181,18 @@ pub const SYSTEM_READ: [&str; 9] = [
 impl Sandbox {
     /// Puts the sandbox on a command: each limit that [`missing`] does not name. An error means
     /// that a limit cannot start. The caller must not run the command then.
+    ///
+    /// # Errors
+    /// Returns the cause when a limit cannot start.
     pub fn apply(&self, command: &mut Command) -> Result<(), String> {
-        let missing = missing().map(|missing| missing.limits).unwrap_or_default();
+        let missing = missing().map_or_default(|missing| missing.limits);
         imp::apply(self, command, !missing.contains(&Limit::Write), !missing.contains(&Limit::Network))
     }
 }
 
 /// The fixed search path of a build for programs: the programs of the toolchain, then the
 /// system folders. No folder of the user and no folder of the repository is in it.
+#[must_use]
 pub fn build_path(toolchain_bin: &std::path::Path) -> std::ffi::OsString {
     let mut path = toolchain_bin.as_os_str().to_os_string();
     path.push(":/usr/local/bin:/usr/bin:/bin");
@@ -243,7 +253,7 @@ mod imp {
 
     /// The Landlock version of the kernel. The sandbox needs version 3: that version can stop a
     /// truncate of a file.
-    pub fn abi() -> Result<i64, String> {
+    pub(super) fn abi() -> Result<i64, String> {
         // SAFETY: the call reads no memory (a null pointer with the size 0 asks for the version).
         let version = unsafe {
             libc::syscall(
@@ -282,15 +292,7 @@ mod imp {
             parent_fd: parent.as_raw_fd(),
         };
         // SAFETY: `rule` lives until the call returns, and the kernel reads only its bytes.
-        let result = unsafe {
-            libc::syscall(
-                libc::SYS_landlock_add_rule,
-                ruleset.as_raw_fd(),
-                RULE_PATH_BENEATH,
-                &rule as *const PathBeneathAttr,
-                0u32,
-            )
-        };
+        let result = unsafe { libc::syscall(libc::SYS_landlock_add_rule, ruleset.as_raw_fd(), RULE_PATH_BENEATH, &raw const rule, 0u32) };
         if result < 0 {
             return Err(format!(
                 "the sandbox cannot add the rule for {} ({})",
@@ -315,7 +317,7 @@ mod imp {
         let fd = unsafe {
             libc::syscall(
                 libc::SYS_landlock_create_ruleset,
-                &attr as *const RulesetAttr,
+                &raw const attr,
                 std::mem::size_of::<RulesetAttr>(),
                 0u32,
             )
@@ -326,8 +328,9 @@ mod imp {
                 std::io::Error::last_os_error()
             ));
         }
+        let fd = i32::try_from(fd).expect("a file descriptor fits in i32");
         // SAFETY: `fd` is a new descriptor that this function owns.
-        let ruleset = unsafe { OwnedFd::from_raw_fd(fd as i32) };
+        let ruleset = unsafe { OwnedFd::from_raw_fd(fd) };
         for folder in &sandbox.folders {
             std::fs::create_dir_all(folder).map_err(|error| format!("the sandbox cannot make {} ({error})", folder.display()))?;
             add_rule(&ruleset, folder, ALL_WRITES | ALL_READS)?;
@@ -338,7 +341,7 @@ mod imp {
         // A program writes its unused output to `/dev/null`.
         add_rule(&ruleset, Path::new("/dev/null"), FILE_WRITES | READ_FILE)?;
         let system = super::SYSTEM_READ.iter().map(|path| Path::new(*path));
-        for path in sandbox.read.iter().map(|path| path.as_path()).chain(system) {
+        for path in sandbox.read.iter().map(std::path::PathBuf::as_path).chain(system) {
             // The rule is for the real file. A path that does not exist needs no rule.
             match std::fs::metadata(path) {
                 Ok(meta) if meta.is_dir() => add_rule(&ruleset, path, ALL_READS)?,
@@ -414,7 +417,7 @@ mod imp {
     const STOPPED: [libc::c_long; 0] = [];
 
     /// Why this machine has no seccomp filter for the network limit, or `Ok`.
-    pub fn filter_support() -> Result<(), String> {
+    pub(super) fn filter_support() -> Result<(), String> {
         if ARCH.is_none() {
             return Err("the network limit supports only x86_64 and aarch64".into());
         }
@@ -478,7 +481,7 @@ mod imp {
                     code: JUMP_EQUAL,
                     jt: 0,
                     jf: 1,
-                    k: number as u32,
+                    k: u32::try_from(number).expect("a system call number fits in u32"),
                 },
                 deny,
             ]);
@@ -492,7 +495,7 @@ mod imp {
                 code: JUMP_EQUAL,
                 jt: 0,
                 jf: 3,
-                k: libc::SYS_socketpair as u32,
+                k: u32::try_from(libc::SYS_socketpair).expect("a system call number fits in u32"),
             },
             Instruction {
                 code: LOAD_WORD,
@@ -517,7 +520,7 @@ mod imp {
         program
     }
 
-    pub fn apply(sandbox: &Sandbox, command: &mut Command, files: bool, network: bool) -> Result<(), String> {
+    pub(super) fn apply(sandbox: &Sandbox, command: &mut Command, files: bool, network: bool) -> Result<(), String> {
         let ruleset = if files { Some(ruleset(sandbox)?) } else { None };
         let filter = if network {
             filter_support()?;
@@ -528,6 +531,10 @@ mod imp {
         if ruleset.is_none() && filter.is_none() {
             return Ok(());
         }
+        // The kernel takes the length of the filter program as a `c_ushort`.
+        let filter_len = filter.as_ref().map_or(0, |filter| {
+            libc::c_ushort::try_from(filter.len()).expect("the filter program has fewer than 65536 instructions")
+        });
         // SAFETY: the function runs in the child process between `fork` and `exec`. It makes only
         // system calls, and it uses no lock and no memory allocation: the rule set and the
         // filter program are ready before the `fork`.
@@ -550,10 +557,10 @@ mod imp {
                         return Err(std::io::Error::last_os_error());
                     }
                     let program = Program {
-                        len: filter.len() as libc::c_ushort,
+                        len: filter_len,
                         filter: filter.as_ptr(),
                     };
-                    if libc::prctl(libc::PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program as *const Program, 0, 0) != 0 {
+                    if libc::prctl(libc::PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &raw const program, 0, 0) != 0 {
                         return Err(std::io::Error::last_os_error());
                     }
                 }
@@ -569,7 +576,7 @@ mod group {
     use std::os::unix::process::CommandExt;
     use std::process::Command;
 
-    pub fn start(command: &mut Command) {
+    pub(super) fn start(command: &mut Command) {
         // The build gets its own process group, so `stop` can stop the whole group with one
         // signal. `PR_SET_PDEATHSIG` stops `cargo` if the Semilla thread stops first.
         command.process_group(0);
@@ -586,19 +593,20 @@ mod group {
     /// Waits until the leader of the group ends, and then stops each process of the group. The
     /// leader stays in the process table until the caller reads its state, so no new process
     /// can get the number of the group before the signal.
-    pub fn wait_and_stop(leader: u32) {
+    pub(super) fn wait_and_stop(leader: u32) {
+        let group = libc::pid_t::try_from(leader).expect("a process id fits in pid_t");
         // SAFETY: `waitid` with `WNOWAIT` reads the state of the child of this process and does
         // not remove it. `kill` with a negative number sends the signal to each process of the
         // group: `cargo`, each `rustc`, each build script, and each child of them. The seccomp
         // filter stops `setsid` and `setpgid`, so no process of the build leaves the group.
         unsafe {
             let mut info: libc::siginfo_t = std::mem::zeroed();
-            while libc::waitid(libc::P_PID, leader as libc::id_t, &mut info, libc::WEXITED | libc::WNOWAIT) != 0 {
+            while libc::waitid(libc::P_PID, leader as libc::id_t, &raw mut info, libc::WEXITED | libc::WNOWAIT) != 0 {
                 if std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
                     break;
                 }
             }
-            libc::kill(-(leader as i32), libc::SIGKILL);
+            libc::kill(-group, libc::SIGKILL);
         }
     }
 }
@@ -617,6 +625,9 @@ mod group {
 /// group. With the network limit, the seccomp filter stops `setsid` and `setpgid`, so each
 /// process of the build is in the group at that time. With no network limit, a process that
 /// leaves the group continues, and the output names the missing limit.
+///
+/// # Errors
+/// Returns the error of the operating system when the command cannot start or its output cannot be read.
 pub fn run_and_stop(command: &mut Command) -> std::io::Result<std::process::Output> {
     use std::io::Read;
     group::start(command);
@@ -650,6 +661,9 @@ pub fn run_and_stop(command: &mut Command) -> std::io::Result<std::process::Outp
 /// [R96.2-1] [`run_and_stop`], and each full line of the standard output goes to `line` when the
 /// program writes it (the messages of cargo while it builds). The result has the full output,
 /// as with `run_and_stop`. A line with no end (the program stopped in it) does not go to `line`.
+///
+/// # Errors
+/// Returns the errors of [`run_and_stop`].
 pub fn run_and_stop_lines(command: &mut Command, line: &(dyn Fn(&str) + Sync)) -> std::io::Result<std::process::Output> {
     use std::io::{BufRead, Read};
     group::start(command);
@@ -965,9 +979,9 @@ except OSError as error:
             unsafe {
                 std::arch::asm!("int 0x80", inlateout("rax") 20i64 => result, options(nostack));
             }
-            std::process::exit(if result == -(libc::EPERM as i64) {
+            std::process::exit(if result == -i64::from(libc::EPERM) {
                 7
-            } else if result == -(libc::ENOSYS as i64) {
+            } else if result == -i64::from(libc::ENOSYS) {
                 8
             } else {
                 9
@@ -983,9 +997,7 @@ except OSError as error:
             ])
             .env("SEMILLA_TEST_INT80", "1");
         let folder = exe.parent().unwrap().to_path_buf();
-        let read: Vec<PathBuf> = std::env::var_os("LD_LIBRARY_PATH")
-            .map(|paths| std::env::split_paths(&paths).collect())
-            .unwrap_or_default();
+        let read: Vec<PathBuf> = std::env::var_os("LD_LIBRARY_PATH").map_or_default(|paths| std::env::split_paths(&paths).collect());
         Sandbox {
             folders: Vec::new(),
             files: Vec::new(),

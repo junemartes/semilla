@@ -264,7 +264,7 @@ fn each_template_of_the_help_is_a_claim_that_intent_check_accepts() {
 #[test]
 fn a_false_claim_rejects_the_step_with_its_input() {
     let (_dir, repo) = setup();
-    let wrong = r#"use semilla_intent::prelude::*;
+    let wrong = r"use semilla_intent::prelude::*;
 #[same(shop::parse)]
 fn parse_strict(x: u32) -> bool {
     after::shop::parse(x, true) == before::shop::parse(x)
@@ -282,7 +282,7 @@ fn limit() {}
 fn half_loop(x: i32) -> bool {
     after::shop::half(x) == before::shop::half(x)
 }
-"#;
+";
     write(&repo, ".semilla/intent/wrong.rs", wrong);
     // Design 85: the claim i2 is false only in `release`: the full list.
     let text = run(
@@ -319,7 +319,7 @@ fn intent_check_gives_the_reference_errors_with_the_candidates() {
     write(&repo, ".semilla/intent/good.rs", INTENT);
     let text = run(&repo, &["intent", "check", ".semilla/intent/good.rs"], 0);
     assert!(text.contains("0 error(s)"), "{text}");
-    let bad = r#"use semilla_intent::prelude::*;
+    let bad = r"use semilla_intent::prelude::*;
 #[same(shop::cart_len)]
 fn field(c: &after::shop::Cart) -> bool {
     c.items.len() == 0
@@ -337,7 +337,7 @@ fn arguments(x: u32) -> bool {
 fn one_version(b: &before::shop::Basket) -> bool {
     after::shop::basket_n(b) == 0
 }
-"#;
+";
     write(&repo, ".semilla/intent/bad.rs", bad);
     let text = run(&repo, &["intent", "check", ".semilla/intent/bad.rs"], 1);
     // [R78.3-1] The errors of rustc, with their codes, the places of the file of the user, and
@@ -570,8 +570,7 @@ fn semantic_section(text: &str) -> String {
         .lines()
         .skip(1)
         .position(|line| !line.starts_with("    "))
-        .map(|at| rest.lines().take(at + 1).map(|line| line.len() + 1).sum())
-        .unwrap_or(rest.len());
+        .map_or(rest.len(), |at| rest.lines().take(at + 1).map(|line| line.len() + 1).sum());
     rest[..end].to_string()
 }
 

@@ -43,11 +43,13 @@ pub struct Budget {
 
 impl Budget {
     /// A budget of `steps` solver steps with no safety time limit.
+    #[must_use]
     pub fn steps(steps: u64) -> Budget {
         Budget { steps, safety: None }
     }
 
     /// A budget with a safety time limit.
+    #[must_use]
     pub fn with_safety(steps: u64, safety: Option<Instant>) -> Budget {
         Budget { steps, safety }
     }
@@ -87,6 +89,7 @@ pub fn stop() -> Option<&'static str> {
 }
 
 /// True if a cause is the stop of a budget or of the safety time limit.
+#[must_use]
 pub fn is_stop(cause: &str) -> bool {
     cause == BUDGET_CAUSE || cause == SAFETY_CAUSE
 }
@@ -94,7 +97,7 @@ pub fn is_stop(cause: &str) -> bool {
 /// Runs `f` with a budget. A nested call keeps the smaller budget and the earlier safety time
 /// limit of its outer call. `None`: the budget of the outer call (no budget at the top). Returns
 /// the result and the solver steps that `f` used.
-pub fn with<R>(budget: Option<Budget>, f: impl FnOnce() -> R) -> (R, u64) {
+pub fn with<R>(budget: Option<Budget>, work: impl FnOnce() -> R) -> (R, u64) {
     let outer = END.with(Cell::get);
     let start = used();
     let own = budget.map(|budget| (start.saturating_add(budget.steps), budget.safety));
@@ -109,7 +112,7 @@ pub fn with<R>(budget: Option<Budget>, f: impl FnOnce() -> R) -> (R, u64) {
         (a, b) => a.or(b),
     };
     END.with(|cell| cell.set(end));
-    let found = f();
+    let found = work();
     END.with(|cell| cell.set(outer));
     (found, used() - start)
 }
@@ -160,7 +163,7 @@ mod tests {
     // rule- R77.2-1
     #[test]
     fn the_safety_time_limit_has_its_own_cause() {
-        let past = Instant::now() - Duration::from_secs(1);
+        let past = Instant::now().checked_sub(Duration::from_secs(1)).unwrap();
         let (cause, _) = with(Some(Budget::with_safety(1_000_000, Some(past))), stop);
         assert_eq!(cause, Some(SAFETY_CAUSE));
         assert!(is_stop(SAFETY_CAUSE) && is_stop(BUDGET_CAUSE) && !is_stop(QUERY_LIMIT_CAUSE));

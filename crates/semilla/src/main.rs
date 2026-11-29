@@ -24,6 +24,7 @@ mod gate;
 mod git;
 mod intentcrate;
 mod mcp;
+mod num;
 mod onestep;
 mod oracle;
 mod plan;
@@ -48,6 +49,8 @@ use crate::app::App;
     about = "Verified semantic changes for code review.",
     after_help = "The loop: edit the code, then `semilla step \"<intent>\"`. At the end: `git commit`, then `semilla tag`.\nThe commands of the old protocol are hidden. Only a replay by hand uses them (see `README.md`)."
 )]
+// Each bool is a flag of the command line.
+#[allow(clippy::struct_excessive_bools)]
 struct Cli {
     /// The repository folder (default: the current folder).
     #[arg(long, global = true)]
@@ -596,6 +599,7 @@ pub struct TimeTotal {
 }
 
 impl TimeTotal {
+    #[must_use]
     pub const fn new() -> Self {
         Self {
             nanos: std::sync::atomic::AtomicU64::new(0),
@@ -606,7 +610,7 @@ impl TimeTotal {
     /// Adds the time from `started` to now.
     pub fn add(&self, started: std::time::Instant) {
         self.nanos
-            .fetch_add(started.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+            .fetch_add(crate::num::time_u64(started.elapsed().as_nanos()), std::sync::atomic::Ordering::Relaxed);
         self.count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
@@ -615,8 +619,14 @@ impl TimeTotal {
         let nanos = self.nanos.swap(0, std::sync::atomic::Ordering::Relaxed);
         let count = self.count.swap(0, std::sync::atomic::Ordering::Relaxed);
         if std::env::var_os("SEMILLA_TIMING").is_some() && count > 0 {
-            eprintln!("[timing] total of {phase} ({count} times): {:.2} s", nanos as f64 / 1e9);
+            eprintln!("[timing] total of {phase} ({count} times): {:.2} s", crate::num::in_unit(nanos, 1e9));
         }
+    }
+}
+
+impl Default for TimeTotal {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -702,6 +712,8 @@ const OLD_OPTION_LINE: &str =
 /// [R83.1-1] The error line of a removed option or variable of the mode (design 83), or `None`.
 /// Each step builds the two trees and has their MIR, and each step runs the build check.
 fn removed_option(command: &Command) -> Option<String> {
+    const MIR: &str = "Semilla has one mode, and each step builds the two trees and has their MIR";
+    const CHECK: &str = "each step runs the build check, and a step that does not build is not stored";
     let set = |name: &str| std::env::var(name).is_ok_and(|value| !value.is_empty() && value != "0");
     let (compiled, no_check) = match command {
         Command::Step { compiled, no_check, .. } | Command::Tag { compiled, no_check, .. } => (*compiled, *no_check),
@@ -714,8 +726,6 @@ fn removed_option(command: &Command) -> Option<String> {
         _ => (false, false),
     };
     let line = |what: &str, why: &str| Some(format!("{what} is gone (design 83): {why}. Remove it."));
-    const MIR: &str = "Semilla has one mode, and each step builds the two trees and has their MIR";
-    const CHECK: &str = "each step runs the build check, and a step that does not build is not stored";
     if compiled {
         line("the option `--compiled`", MIR)
     } else if no_check {
@@ -780,7 +790,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
     }
     // [R85.2-1] The list of the options is checked before each other work: a wrong name is
     // one error line with the exit code 2.
-    let list = configs::Options {
+    let config_options = configs::Options {
         release: cli.release,
         features: cli.features.clone(),
         all_features: cli.all_features,
@@ -791,9 +801,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
     let mut app = App::open(&dir)?;
     // [R85.3-1] A command that makes a step gives the list to the new step. [R85.3-2] A command
     // that checks stored steps checks them with the list of the option, for this check only.
-    match (&cli.command, list) {
+    match (&cli.command, config_options) {
         (_, None) => {}
-        (Command::Step { .. } | Command::OldStep { .. } | Command::Replay { .. } | Command::Tag { .. }, Some(list)) => app.new_list = list,
+        (Command::Step { .. } | Command::OldStep { .. } | Command::Replay { .. } | Command::Tag { .. }, Some(config_options)) => {
+            app.new_list = config_options;
+        }
         // [R107.1-3] `remaining` checks the stored step with the list of the option for this
         // check only, as `status` does; with no option it uses the list of the stored step.
         (
@@ -806,8 +818,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             | Command::Intent { .. }
             | Command::Check { .. }
             | Command::Remaining { .. },
-            Some(list),
-        ) => configs::set_override(Some(list)),
+            Some(config_options),
+        ) => configs::set_override(Some(config_options)),
         (_, Some(_)) => anyhow::bail!("{}", configs::form_error("this command takes no option of the build configurations")),
     }
     app.mode = command_mode(&cli.command);
@@ -883,6 +895,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             fast,
             ..
         } => {
+            // [R96.9-1] The output first, then the store write of the result of the change set.
+            use std::io::Write as _;
             let intent = intent.context("give the intent: `semilla step \"<intent>\"`")?;
             let intent_files = app.read_intent_files(&intent_files)?;
             let request = onestep::StepRequest {
@@ -900,8 +914,6 @@ fn run(cli: Cli) -> Result<ExitCode> {
             };
             let (text, stored) = app.step_once(&request)?;
             print!("{text}");
-            // [R96.9-1] The output first, then the store write of the result of the change set.
-            use std::io::Write as _;
             let _ = std::io::stdout().flush();
             app.finish_deferred()?;
             // Design 37.22: the build code cache keeps the entries of the stored steps and the
@@ -933,7 +945,17 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     "`--intent` and `--again` add to a step of the session; a tagged commit gets its intent files from the step of the session"
                 ),
                 Some(commit) => app.add_to_commit(&commit, step, &same, &change, &tag, &reasons)?,
-                None => app.add_facts(step, &same, &change, &tag, &reasons, &intent_files, again)?,
+                None => app.add_facts(
+                    step,
+                    &crate::onestep::FactOptions {
+                        same: &same,
+                        change: &change,
+                        tags: &tag,
+                        reasons: &reasons,
+                        intent: &intent_files,
+                    },
+                    again,
+                )?,
             };
             print!("{text}");
             if !stored {
@@ -1089,7 +1111,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 println!("wrote {}", file.display());
             }
             // The build code line of the result (design 28), also on the terminal.
-            if let Some(line) = app.build_code_notice(&data.report) {
+            if let Some(line) = crate::app::App::build_code_notice(&data.report) {
                 println!("{line}");
             }
             // The checked configurations (batch 5s, B1), also on the terminal.
@@ -1132,8 +1154,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 // The build code line of the result comes first (design 28.4), then the checked
                 // configurations (batch 5s, B1).
                 println!("{cover}");
-                for line in app
-                    .build_code_notice(&result.report)
+                for line in crate::app::App::build_code_notice(&result.report)
                     .into_iter()
                     .chain(crate::app::config_lines(&result.report))
                 {
@@ -1144,7 +1165,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             return Ok(if result.report.accepted { ExitCode::SUCCESS } else { ExitCode::from(1) });
         }
         Command::SuggestClaims => {
-            println!("suggest-claims is retired: Semilla derives a fact for each change (design 24). Run `semilla step \"<intent>\"`.")
+            println!("suggest-claims is retired: Semilla derives a fact for each change (design 24). Run `semilla step \"<intent>\"`.");
         }
         Command::Group { id, kind, title, why, steps } => {
             let kind: GroupKind =
@@ -1152,8 +1173,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             app.group_set(&id, kind, &title, &why, steps)?;
             println!("group {id} saved");
         }
-        Command::Subgroups { group, set } => match set {
-            Some(file) => {
+        Command::Subgroups { group, set } => {
+            if let Some(file) = set {
                 let layout: Vec<Subgroup> = serde_json::from_str(&std::fs::read_to_string(file)?)?;
                 let errors = app.subgroups_set(&group, layout)?;
                 if errors.is_empty() {
@@ -1162,8 +1183,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     println!("rejected:\n{}", errors.join("\n"));
                     return Ok(ExitCode::from(1));
                 }
-            }
-            None => {
+            } else {
                 let saved = app.subgroups_saved(&group)?;
                 if saved.is_empty() {
                     std::println!(
@@ -1174,7 +1194,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     std::println!("the saved layout:\n{}", serde_json::to_string_pretty(&saved)?);
                 }
             }
-        },
+        }
         Command::Index => println!("{}", app.index()?),
         Command::Intent { action: IntentAction::Doc } => {
             print!("{}", semilla_intent::methods::documentation());
@@ -1279,7 +1299,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 "  level: {}   kind: {}   category: {}   role: {}",
                 format!("{:?}", op.level).to_lowercase(),
                 format!("{:?}", op.kind).to_lowercase(),
-                op.category.map(|category| category.name()).unwrap_or("none"),
+                op.category.map_or("none", semilla_core::Category::name),
                 serde_json::to_value(op.role).unwrap().as_str().unwrap()
             );
             println!(

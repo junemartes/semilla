@@ -14,6 +14,7 @@ pub mod explain;
 pub mod matcher;
 pub mod namerec;
 pub mod names;
+mod num;
 pub mod ops;
 pub mod report;
 pub mod run;

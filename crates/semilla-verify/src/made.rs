@@ -9,6 +9,7 @@
 //! text.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use semilla_core::{Anchor, Category, Step, StepReport};
 use semilla_syntax::{Edit, EditKind, Item, ItemKind, Workspace};
@@ -97,8 +98,7 @@ pub(crate) fn call_text(item: &Item) -> String {
     item.display.signature.clone()
 }
 
-/// The name of a macro definition: `same` for `m::same!` and for `m::same!#1`.
-
+/// The name of a macro definition: `same` for `m::same!` and for `m::same!#1`.///
 /// The rule of the compiled mode for a call of a macro with the name of a standard macro
 /// (R65.4-2): the expansion record names the definition of each call.
 const STD_MACRO_RULE: &str =
@@ -116,7 +116,7 @@ fn std_macro_text(name: &str, definition: &Item, ws: &Workspace, added: bool) ->
     if !semilla_core::names::is_std_macro(name) {
         return String::new();
     }
-    let module = definition.path.rsplit_once("::").map(|(module, _)| module).unwrap_or("");
+    let module = definition.path.rsplit_once("::").map_or("", |(module, _)| module);
     let calls = |source: &str| -> bool {
         let pattern = format!("{name}!");
         source.match_indices(&pattern).any(|(at, _)| {
@@ -134,7 +134,7 @@ fn std_macro_text(name: &str, definition: &Item, ws: &Workspace, added: bool) ->
         .filter(|item| calls(&item.source))
         .map(|item| item.path.as_str())
         .collect();
-    sites.sort();
+    sites.sort_unstable();
     let count = sites.len();
     let mut names: Vec<String> = sites.iter().take(STD_CALL_NAMES).map(|site| format!("`{site}`")).collect();
     if count > STD_CALL_NAMES {
@@ -163,7 +163,7 @@ fn definition_name(item: &Item) -> String {
 }
 
 /// The text of a token stream with no space that a reader does not write.
-fn tidy(tokens: semilla_syntax::tt::TokenStream) -> String {
+fn tidy(tokens: &semilla_syntax::tt::TokenStream) -> String {
     let text = tokens.to_string();
     let word = |part: &str| part.chars().next().is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '\'');
     let word_end = |part: &str| part.chars().last().is_some_and(|c| c.is_alphanumeric() || c == '_');
@@ -172,7 +172,7 @@ fn tidy(tokens: semilla_syntax::tt::TokenStream) -> String {
     for part in text.split_whitespace() {
         let space = match (last, part) {
             ("", _) => false,
-            (",", _) | (_, "+" | "=" | "->") | ("+" | "=" | "->" | ":", _) => true,
+            ("," | "+" | "=" | "->" | ":", _) | (_, "+" | "=" | "->") => true,
             // `pub(crate)` has no space.
             ("pub", next) => !next.starts_with('('),
             ("for" | "as" | "dyn" | "mut" | "const" | "impl" | "where" | "in" | "unsafe", next) => next != "<" && next != "(",
@@ -197,9 +197,9 @@ fn shown(item: &MadeItem) -> Option<Shown> {
     let parsed = semilla_syntax::rs::parse_item(&text)?;
     let vis = |vis: Option<ast::Visibility>| match vis {
         None => String::new(),
-        Some(other) => format!("{} ", tidy(TokenStream::from_node(other.syntax()))),
+        Some(other) => format!("{} ", tidy(&TokenStream::from_node(other.syntax()))),
     };
-    let name = |node: &dyn HasName| node.name().map(|name| name.text().to_string()).unwrap_or_default();
+    let name = |node: &dyn HasName| node.name().map_or_default(|name| name.text().to_string());
     let attrs_of = |node: &SyntaxNode| semilla_syntax::load::attribute_texts(node);
     let mut implicit = None;
     let mut inner_attrs: Vec<(String, String)> = Vec::new();
@@ -247,7 +247,7 @@ fn shown(item: &MadeItem) -> Option<Shown> {
                 .collect();
             skip.extend(value.assoc_item_list().map(|list| list.syntax().text_range()));
             let header = semilla_syntax::tt::text_without(value.syntax(), &skip);
-            tidy(header.parse().ok()?)
+            tidy(&header.parse().ok()?)
         }
         ast::Item::Struct(value) => format!("{}struct {}", vis(value.visibility()), name(value)),
         ast::Item::Enum(value) => format!("{}enum {}", vis(value.visibility()), name(value)),
@@ -257,21 +257,21 @@ fn shown(item: &MadeItem) -> Option<Shown> {
         ast::Item::Const(value) => format!(
             "{}const {}",
             vis(value.visibility()),
-            value.name().map(|name| name.text().to_string()).unwrap_or_else(|| "_".into())
+            value.name().map_or_else(|| "_".into(), |name| name.text().to_string())
         ),
         ast::Item::Static(value) => format!("{}static {}", vis(value.visibility()), name(value)),
         ast::Item::Module(value) => format!("{}mod {}", vis(value.visibility()), name(value)),
         ast::Item::Use(value) => format!(
             "{}use {}",
             vis(value.visibility()),
-            tidy(TokenStream::from_node(value.use_tree()?.syntax()))
+            tidy(&TokenStream::from_node(value.use_tree()?.syntax()))
         ),
         ast::Item::ExternCrate(value) => format!("extern crate {}", value.name_ref()?.text()),
         ast::Item::ExternBlock(value) => {
             let abi = value
                 .abi()
                 .and_then(|abi| abi.abi_string())
-                .and_then(|text| text.value().ok().map(|value| value.into_owned()));
+                .and_then(|text| text.value().ok().map(std::borrow::Cow::into_owned));
             format!("extern {} block", abi.unwrap_or_else(|| "C".into()))
         }
         ast::Item::MacroRules(value) => format!("macro_rules! {}", name(value)),
@@ -334,7 +334,7 @@ fn items_of(call: &Item, made: Option<&Made>) -> Option<Vec<Shown>> {
 }
 
 /// The list of the made items for a fact text, with the word `makes` or `made`.
-fn list_text(items: &Option<Vec<Shown>>, word: &str) -> String {
+fn list_text(items: Option<&[Shown]>, word: &str) -> String {
     let Some(items) = items else {
         return format!("{word} items that Semilla cannot list");
     };
@@ -349,7 +349,7 @@ fn list_text(items: &Option<Vec<Shown>>, word: &str) -> String {
     }
     let mut text = labels.iter().take(5).map(|label| format!("`{label}`")).collect::<Vec<_>>().join(", ");
     if labels.len() > 5 {
-        text.push_str(&format!(", and {} more", labels.len() - 5));
+        let _ = write!(text, ", and {} more", labels.len() - 5);
     }
     format!("{word}: {text}")
 }
@@ -458,13 +458,13 @@ pub(crate) fn apply(
             && let Some(fact) = report.facts.get_mut(index)
         {
             let text = match (&olds, &news) {
-                (None, Some(new)) => Some(format!("added macro call `{name}` ({})", list_text(new, "makes"))),
-                (Some(old), None) => Some(format!("removed macro call `{name}` ({})", list_text(old, "made"))),
+                (None, Some(new)) => Some(format!("added macro call `{name}` ({})", list_text(new.as_deref(), "makes"))),
+                (Some(old), None) => Some(format!("removed macro call `{name}` ({})", list_text(old.as_deref(), "made"))),
                 (Some(old), Some(new)) => {
                     // Design 54.7: the two sides are the full texts of the call.
-                    let (old_side, new_side) = crate::edits::sides(&change.old.map(call_text).unwrap_or_default(), &name);
+                    let (old_side, new_side) = crate::edits::sides(&change.old.map_or_default(call_text), &name);
                     let sides = format!("changed macro call `{old_side}` → `{new_side}`");
-                    let (made, makes) = (list_text(old, "made"), list_text(new, "makes"));
+                    let (made, makes) = (list_text(old.as_deref(), "made"), list_text(new.as_deref(), "makes"));
                     Some(if made.strip_prefix("made") == makes.strip_prefix("makes") {
                         format!("{sides} ({makes})")
                     } else {
@@ -498,7 +498,7 @@ pub(crate) fn apply(
         let added: Vec<&Shown> = new_items.iter().filter(|item| !old_items.iter().any(|old| old.key == item.key)).collect();
         let removed: Vec<&Shown> = old_items.iter().filter(|item| !new_items.iter().any(|new| new.key == item.key)).collect();
         // A removed item names the call of the tree before the step.
-        let old_name = change.old.map(call_text).unwrap_or_else(|| name.clone());
+        let old_name = change.old.map_or_else(|| name.clone(), call_text);
         for item in &removed {
             let line = format!("removed `{}` (the macro call `{old_name}` made it)", item.label);
             if item.public && !outcome.major.contains(&line) {
@@ -579,42 +579,39 @@ pub(crate) fn apply(
             continue;
         }
         let why = whys.join("; ");
-        match change.fact.and_then(|index| report.facts.get_mut(index)) {
-            Some(fact) => {
-                let known = fact.spotlight_why.take();
-                fact.spotlight_why = Some(match known {
-                    Some(known) if known.contains(&why) => known,
-                    Some(known) => format!("{known}; {why}"),
-                    None => why,
-                });
-                if !fact.spotlight {
-                    fact.spotlight = true;
-                }
-                if fact.reason.is_none() {
-                    fact.reason = step
-                        .reasons
-                        .get(&fact.reason_place())
-                        .cloned()
-                        .or_else(|| step.reasons.get(&call.path).cloned());
-                }
+        if let Some(fact) = change.fact.and_then(|index| report.facts.get_mut(index)) {
+            let known = fact.spotlight_why.take();
+            fact.spotlight_why = Some(match known {
+                Some(known) if known.contains(&why) => known,
+                Some(known) => format!("{known}; {why}"),
+                None => why,
+            });
+            if !fact.spotlight {
+                fact.spotlight = true;
             }
+            if fact.reason.is_none() {
+                fact.reason = step
+                    .reasons
+                    .get(&fact.reason_place())
+                    .cloned()
+                    .or_else(|| step.reasons.get(&call.path).cloned());
+            }
+        } else {
             // A claim owns the edit: the made items get a fact of their own.
-            None => {
-                let id = format!("f{}", report.facts.len() + 1);
-                report.facts.push(semilla_core::Fact {
-                    id,
-                    at: Some(Anchor::item(&call.path)),
-                    file: Some(call.file.clone()),
-                    part: "macro call".into(),
-                    description: format!("items of the macro call `{name}`"),
-                    status: "derived".into(),
-                    category: Category::Macro,
-                    spotlight: true,
-                    spotlight_why: Some(why),
-                    reason: step.reasons.get(&call.path).cloned(),
-                    ..Default::default()
-                });
-            }
+            let id = format!("f{}", report.facts.len() + 1);
+            report.facts.push(semilla_core::Fact {
+                id,
+                at: Some(Anchor::item(&call.path)),
+                file: Some(call.file.clone()),
+                part: "macro call".into(),
+                description: format!("items of the macro call `{name}`"),
+                status: "derived".into(),
+                category: Category::Macro,
+                spotlight: true,
+                spotlight_why: Some(why),
+                reason: step.reasons.get(&call.path).cloned(),
+                ..Default::default()
+            });
         }
     }
     outcome

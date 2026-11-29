@@ -126,6 +126,8 @@ fn tokens(text: &str) -> Option<Vec<Token>> {
 /// long distance do not mark the tokens between them.
 /// The token lists of the two texts of a file and their diff (R89.3-3). A side with no text has
 /// `None`; a text that is not a token list has `Some(None)`.
+// The doc comment gives the meaning of each of the three states.
+#[allow(clippy::option_option)]
 struct FileDiff {
     lists: [Option<Option<Vec<Token>>>; 2],
     /// The diff of the two lists, if each side has a list or no text.
@@ -138,8 +140,8 @@ const MOST_MEMO: usize = 256;
 type TextPair = (Option<String>, Option<String>);
 
 thread_local! {
-    static DIFFS: std::cell::RefCell<std::collections::HashMap<TextPair, std::rc::Rc<FileDiff>>> = Default::default();
-    static REGIONS: std::cell::RefCell<std::collections::HashMap<String, std::rc::Rc<Vec<Region>>>> = Default::default();
+    static DIFFS: std::cell::RefCell<std::collections::HashMap<TextPair, std::rc::Rc<FileDiff>>> = std::cell::RefCell::default();
+    static REGIONS: std::cell::RefCell<std::collections::HashMap<String, std::rc::Rc<Vec<Region>>>> = std::cell::RefCell::default();
 }
 
 /// [R89.3-3] The tokens and the diff of the two texts of a file, from the memory of the thread
@@ -402,8 +404,7 @@ fn regions(text: &str) -> Vec<Region> {
                 .path()
                 .and_then(|path| path.segment())
                 .and_then(|segment| segment.name_ref())
-                .map(|name| name.text().to_string())
-                .unwrap_or_default();
+                .map_or_default(|name| name.text().to_string());
             (call.path().map(|path| path.syntax().text_range().start()), call.token_tree(), name)
         } else if let Some(definition) = ast::MacroRules::cast(node.clone()) {
             (
@@ -482,9 +483,10 @@ fn unread(workspace: &Workspace, file: &str) -> String {
                 .map(|attr| format!("`{}` at `{}`", cfgcond::show(&crate::srcconfig::compact(attr)), module.path))
         })
         .collect();
-    match attrs.is_empty() {
-        true => format!("{NOT_COMPILED} (no checked unit reads the file `{file}`)"),
-        false => format!("{NOT_COMPILED} (no checked unit reads the file `{file}`: {})", attrs.join(", ")),
+    if attrs.is_empty() {
+        format!("{NOT_COMPILED} (no checked unit reads the file `{file}`)")
+    } else {
+        format!("{NOT_COMPILED} (no checked unit reads the file `{file}`: {})", attrs.join(", "))
     }
 }
 
@@ -530,8 +532,7 @@ fn no_option(preds: &[&Pred], others: &[crate::OtherConfig], side: usize) -> Str
     let host: BTreeSet<String> = others
         .first()
         .and_then(|other| other.truths[side].units.first())
-        .map(|unit| unit.cfg.clone())
-        .unwrap_or_default();
+        .map_or_default(|unit| unit.cfg.clone());
     if preds.iter().any(|pred| target_value(pred, &host) == Some(false)) {
         "not on this target".to_string()
     } else {
@@ -718,7 +719,7 @@ fn with_check(cause: String, check: Option<String>) -> String {
 /// careful rule: a token in a `cfg` range is dead if its item has no body record.
 pub(crate) fn dead_edits(sides: [&Workspace; 2], truths: &[Vec<ConfigTruth>; 2], bodies: &BodyIndex, others: &[crate::OtherConfig]) -> Vec<Dead> {
     let mut out: BTreeSet<Dead> = BTreeSet::new();
-    if truths.iter().all(|side| side.is_empty()) {
+    if truths.iter().all(std::vec::Vec::is_empty) {
         return Vec::new();
     }
     let files: BTreeSet<&String> = sides.iter().flat_map(|side| side.parsed_files.iter()).collect();
@@ -761,7 +762,7 @@ pub(crate) fn dead_edits(sides: [&Workspace; 2], truths: &[Vec<ConfigTruth>; 2],
                 let cause = with_check(unread(sides[side], file), whole_check(sides[side], file, side, others));
                 for (token, _) in list.iter().zip(&changed).filter(|(_, flag)| **flag) {
                     out.insert(Dead {
-                        file: file.to_string(),
+                        file: file.clone(),
                         side,
                         line: token.at.0,
                         cause: cause.clone(),
@@ -770,7 +771,7 @@ pub(crate) fn dead_edits(sides: [&Workspace; 2], truths: &[Vec<ConfigTruth>; 2],
                 }
                 continue;
             }
-            let regions = texts[side].map(|text| file_regions(text)).unwrap_or_default();
+            let regions = texts[side].map_or_default(file_regions);
             if regions.is_empty() {
                 continue;
             }
@@ -783,9 +784,10 @@ pub(crate) fn dead_edits(sides: [&Workspace; 2], truths: &[Vec<ConfigTruth>; 2],
                 if around.is_empty() {
                     continue;
                 }
-                let live = match known {
-                    true => units.iter().any(|unit| around.iter().all(|region| region.compiled(unit, &units))),
-                    false => sides[side].item_at(file, token.at.0).is_some_and(|item| bodies.has_body(&item.path)),
+                let live = if known {
+                    units.iter().any(|unit| around.iter().all(|region| region.compiled(unit, &units)))
+                } else {
+                    sides[side].item_at(file, token.at.0).is_some_and(|item| bodies.has_body(&item.path))
                 };
                 if live {
                     continue;
@@ -802,27 +804,29 @@ pub(crate) fn dead_edits(sides: [&Workspace; 2], truths: &[Vec<ConfigTruth>; 2],
                 let mut attrs: Vec<String> = Vec::new();
                 let mut macros: Vec<String> = Vec::new();
                 for region in blocked {
-                    let (list, text) = match region.macro_input {
-                        true => (
+                    let (list, text) = if region.macro_input {
+                        (
                             &mut macros,
                             format!("the input of `{}!` at {file}:{} has a `cfg` condition", region.text, region.start.0),
-                        ),
-                        false => (&mut attrs, format!("`{}` at {file}:{}", region.text, region.attr.0.0)),
+                        )
+                    } else {
+                        (&mut attrs, format!("`{}` at {file}:{}", region.text, region.attr.0.0))
                     };
                     if !list.contains(&text) {
                         list.push(text);
                     }
                 }
-                let cause = match attrs.is_empty() {
-                    false => format!(
+                let cause = if attrs.is_empty() {
+                    format!("{UNSEEN} ({})", macros.join(", "))
+                } else {
+                    format!(
                         "{NOT_COMPILED} ({}{})",
                         attrs.join(", "),
-                        check(&around, file, side, others).map(|text| format!("; {text}")).unwrap_or_default()
-                    ),
-                    true => format!("{UNSEEN} ({})", macros.join(", ")),
+                        check(&around, file, side, others).map_or_default(|text| format!("; {text}"))
+                    )
                 };
                 out.insert(Dead {
-                    file: file.to_string(),
+                    file: file.clone(),
                     side,
                     line: token.at.0,
                     cause,
@@ -914,7 +918,7 @@ pub(crate) fn apply(
             match anchor {
                 Some(anchor) => spans.extend(span_of(sides[side], anchor).map(|span| (fact, side, span))),
                 None if edit.before.is_none() && edit.after.is_none() => {
-                    spans.extend(edit.file.clone().map(|file| (fact, side, (file, edit.line, edit.line))))
+                    spans.extend(edit.file.clone().map(|file| (fact, side, (file, edit.line, edit.line))));
                 }
                 None => {}
             }
@@ -925,8 +929,8 @@ pub(crate) fn apply(
             continue;
         }
         let Some(at) = &fact.at else { continue };
-        for side in 0..2 {
-            spans.extend(span_of(sides[side], at).map(|span| (index, side, span)));
+        for (side, tree) in sides.iter().enumerate() {
+            spans.extend(span_of(tree, at).map(|span| (index, side, span)));
         }
     }
     let mut causes: std::collections::BTreeMap<usize, Vec<String>> = std::collections::BTreeMap::new();
@@ -955,7 +959,7 @@ pub(crate) fn apply(
                 .map(|(index, _)| index)
                 .collect();
         }
-        owners.sort();
+        owners.sort_unstable();
         owners.dedup();
         // A file that no checked unit reads (design 37.3): the file gets one spotlight. Each
         // fact of the file keeps its text and gets the compare result `no compare`.
@@ -1132,6 +1136,7 @@ pub struct TargetHidden {
 
 impl TargetHidden {
     /// The line of the step output.
+    #[must_use]
     pub fn text(&self, target: &str) -> String {
         let lines: Vec<String> = self.changed.iter().map(|line| format!("{}:{line}", self.file)).collect();
         format!(

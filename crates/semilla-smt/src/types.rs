@@ -85,6 +85,7 @@ pub struct TypeEnv {
 }
 
 impl TypeEnv {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -106,11 +107,13 @@ impl TypeEnv {
     }
 
     /// Parses the source text of a type. See [`RustType::parse`].
+    #[must_use]
     pub fn parse_type(text: &str) -> RustType {
         RustType::parse(text)
     }
 
     /// Returns the type of a variable or an atom, or `Unknown`.
+    #[must_use]
     pub fn get(&self, name: &str) -> RustType {
         if let Some(signed) = self.pointer.get(name).or_else(|| self.pointer.get(&normalize_key(name))) {
             return RustType::Int {

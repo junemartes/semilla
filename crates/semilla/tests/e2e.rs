@@ -6,6 +6,7 @@
 
 mod common;
 
+use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -53,7 +54,7 @@ fn semilla_env(repo: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
     let root = workspace_root();
     let mut command = Command::new(env!("CARGO_BIN_EXE_semilla"));
     command.current_dir(repo).args(args);
-    if FULL.with(|full| full.get()) && args.first().is_some_and(|name| LIST_COMMANDS.contains(name)) {
+    if FULL.with(std::cell::Cell::get) && args.first().is_some_and(|name| LIST_COMMANDS.contains(name)) {
         command.arg("--configuration=full");
     }
     command.env("SEMILLA_MIR_DRIVER", root.join("target/debug/semilla-mir-driver"));
@@ -454,7 +455,7 @@ fn mcp_calls_env(repo: &Path, calls: &[(&str, serde_json::Value)], env: &[(&str,
     let mut out = Vec::new();
     for (index, (name, arguments)) in calls.iter().enumerate() {
         let mut arguments = arguments.clone();
-        if FULL.with(|full| full.get())
+        if FULL.with(std::cell::Cell::get)
             && ["step", "tag", "results", "verify", "replay_apply"].contains(name)
             && let Some(map) = arguments.as_object_mut()
         {
@@ -1333,7 +1334,7 @@ fn a_file_that_a_crate_reads_at_build_time_is_a_build_input() {
     {
         let file = "crates/shop-core/src/rate.txt";
         let old = std::fs::read_to_string(repo.join(file)).unwrap();
-        write(repo, file, &old.replace("1", "5"));
+        write(repo, file, &old.replace('1', "5"));
         let out = run(repo, &["step", "change the rate"], 1);
         assert!(
             out.contains(&format!("{file}: changed [file · code different]")) && out.contains("affected bodies: shop_core::rate"),
@@ -1646,13 +1647,13 @@ fn status_checks_again_and_tag_closes_the_change_set() {
 // rule+ R58.8-1
 #[test]
 fn the_step_status_and_tag_show_the_count_of_the_comments_with_no_edit() {
+    const COUNT: &str = "comments: 1 comment(s) of the changed items have no edit in this step";
     let dir = setup();
     let repo = &dir.path().join("repo");
     let docs = CART_V0.replace("    pub fn total(", "    /// Gives the sum of the items.\n    pub fn total(");
     assert_ne!(docs, CART_V0);
     write(repo, "crates/shop-core/src/cart.rs", &docs);
     git(repo, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "docs"]);
-    const COUNT: &str = "comments: 1 comment(s) of the changed items have no edit in this step";
     let default_mode = [];
     let text = |output: Output| -> String {
         assert_eq!(
@@ -1703,7 +1704,7 @@ fn one_command_for_each_step() {
     // The session has the record of the rejection for `tag` (batch 5x, part C), and no step.
     let stored: serde_json::Value = serde_json::from_str(&session).unwrap_or_default();
     assert!(
-        stored["changeset"]["steps"].as_array().is_none_or(|steps| steps.is_empty()) && stored["open"].is_null(),
+        stored["changeset"]["steps"].as_array().is_none_or(std::vec::Vec::is_empty) && stored["open"].is_null(),
         "a rejected step is not stored: {session}"
     );
     assert_eq!(stored["rejected"]["intent"], "no overflow checks", "{session}");
@@ -1898,7 +1899,7 @@ fn the_test_harness_main_is_not_a_body_of_the_user() {
                 && !out.contains("test-harness")
                 && !out.contains("needs a reason"),
             "{out}"
-        )
+        );
     };
     let one = "\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one() {\n        assert_eq!(1 + 1, 2);\n    }\n}\n";
     let two = "\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one() {\n        assert_eq!(1 + 1, 2);\n    }\n\n    #[test]\n    fn two() {\n        assert_eq!(2 + 2, 4);\n    }\n}\n";
@@ -2185,8 +2186,12 @@ fn the_guide_examples_of_calls_only_and_rewrite_pattern() {
         "{text}"
     );
     // `no-unsafe`, `no-io`, and `tested-by` on a new function with its test.
-    let test = "\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn wide() {\n        assert_eq!(super::sum_wide(&[1, 2]), 3);\n    }\n}\n";
-    write(repo, "crates/shop-core/src/cart.rs", &format!("{CART_V0}{capped}{wide}{share}{test}"));
+    let test_source = "\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn wide() {\n        assert_eq!(super::sum_wide(&[1, 2]), 3);\n    }\n}\n";
+    write(
+        repo,
+        "crates/shop-core/src/cart.rs",
+        &format!("{CART_V0}{capped}{wide}{share}{test_source}"),
+    );
     let out = run(
         repo,
         &[
@@ -2204,7 +2209,11 @@ fn the_guide_examples_of_calls_only_and_rewrite_pattern() {
     assert_eq!(out.matches("verified (").count(), 3, "{out}");
     // The claim `rename` is gone: Semilla derives the rename.
     let renamed = capped.replace("pub fn show(", "pub fn display(");
-    write(repo, "crates/shop-core/src/cart.rs", &format!("{CART_V0}{renamed}{wide}{share}{test}"));
+    write(
+        repo,
+        "crates/shop-core/src/cart.rs",
+        &format!("{CART_V0}{renamed}{wide}{share}{test_source}"),
+    );
     run(
         repo,
         &["step", "rename show to display", "--claim", "rename shop_core::cart::show to=display"],
@@ -2258,7 +2267,7 @@ fn the_guide_examples_of_calls_only_and_rewrite_pattern() {
 }
 
 /// Functions and tests for `tested-by` (batch 5f, A2).
-const TESTED_CODE: &str = r#"
+const TESTED_CODE: &str = r"
 pub fn one() -> u32 { 1 }
 pub fn two() -> u32 { 2 }
 pub fn three() -> u32 { 3 }
@@ -2325,7 +2334,7 @@ mod reach {
         seven()
     }
 }
-"#;
+";
 
 const SURE_CODE: &str = r#"
 pub fn one() -> u32 { 1 }
@@ -4200,6 +4209,8 @@ const BUILD_REASON: &str = "crates/shop-core/build.rs:=the build needs a script"
 
 /// A build script that writes a marker file, and one more file for each profile. In the
 /// sandbox, the write has no effect.
+// The `Debug` form of the path is a Rust string literal in the source of the build script.
+#[allow(clippy::unnecessary_debug_formatting)]
 fn marker_build_script(marker: &Path) -> String {
     let profile = format!("{}.", marker.display());
     format!(
@@ -4277,7 +4288,7 @@ fn find_named(dir: &Path, name: &str) -> Vec<PathBuf> {
 
 const CLAIM: &str = "no-io shop_core::cart::Cart::total";
 const MARK_1: &str = "(with the build code of step 1)";
-/// The line `RAN_1` of a run with the variable SEMILLA_NO_SANDBOX and the option
+/// The line `RAN_1` of a run with the variable `SEMILLA_NO_SANDBOX` and the option
 /// --build-code-no-sandbox (batch 5w, D5).
 fn ran_1_no_sandbox() -> String {
     RAN_1.replace("in the sandbox.", "with a sandbox that is not complete: the write limit, the read limit, and the network limit are missing (the variable SEMILLA_NO_SANDBOX is set).")
@@ -4539,11 +4550,11 @@ fn each_command_runs_changed_build_code_and_marks_each_proof() {
     );
     // R61.6-1: the Markdown review has the equivalence of each fact at the end of its item. R98.8-1:
     // the graph part of the entry comes before it (design 98).
-    let marked = format!("3 edit(s) \\[rename · code equal\\] {MARK_1}; ");
+    let mark_line = format!("3 edit(s) \\[rename · code equal\\] {MARK_1}; ");
     assert!(
         md_text
             .lines()
-            .any(|line| line.contains(&marked) && line.contains("; equivalence: equivalent (proved by equal MIR)"))
+            .any(|line| line.contains(&mark_line) && line.contains("; equivalence: equivalent (proved by equal MIR)"))
             && md_text.contains(&format!("- verified (proof mir) {MARK_1} · ")),
         "{md_text}"
     );
@@ -5240,8 +5251,7 @@ fn the_build_code_cache_keeps_the_entries_of_the_stored_steps_and_the_four_newes
     let cache = repo_cache(repo);
     let entries = || {
         let mut names: Vec<String> = std::fs::read_dir(cache.join("build-code"))
-            .map(|list| list.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect())
-            .unwrap_or_default();
+            .map_or_default(|list| list.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect());
         names.sort();
         names
     };
@@ -5311,7 +5321,7 @@ fn builds_share_a_folder_only_with_the_same_build_code() {
     write(repo, "crates/shop-core/src/cart.rs", CART_V1);
     run(repo, &["step", "rename a local"], 0);
     let cache = repo_cache(repo);
-    let sets = |kind: &str| std::fs::read_dir(cache.join(kind)).map(|list| list.flatten().count()).unwrap_or(0);
+    let sets = |kind: &str| std::fs::read_dir(cache.join(kind)).map_or(0, |list| list.flatten().count());
     let sets_of = |marker: &str| {
         find_named(&cache, marker)
             .iter()
@@ -5323,7 +5333,7 @@ fn builds_share_a_folder_only_with_the_same_build_code() {
             find_named(&cache, "partf-seen.txt"),
             Vec::<PathBuf>::new(),
             "a build script found the marker of a different build"
-        )
+        );
     };
 
     // The marked folder sets. Step 1 adds script A. Step 2 changes other code: it has the
@@ -5635,6 +5645,17 @@ fn a_source_file_that_names_a_file_outside_the_build_folder_gets_a_clear_error()
 
 #[test]
 fn a_registry_crate_with_a_build_script_and_a_proc_macro_builds_in_the_sandbox() {
+    // The build made the proc macro: the target folder has its library.
+    fn has_macro(dir: &Path) -> bool {
+        std::fs::read_dir(dir).into_iter().flatten().flatten().any(|entry| {
+            let path = entry.path();
+            if path.is_dir() && !path.is_symlink() {
+                has_macro(&path)
+            } else {
+                entry.file_name().to_string_lossy().starts_with("libserde_derive-")
+            }
+        })
+    }
     // Design 27.12 (batch 5v, part C). `serde` and `proc-macro2` have a build script, and
     // `serde_derive` is a proc macro. The build reads them from the registry of the cargo home.
     // The test needs these crates in the cargo cache of the machine: it uses no network.
@@ -5680,17 +5701,6 @@ fn a_registry_crate_with_a_build_script_and_a_proc_macro_builds_in_the_sandbox()
         "{out}"
     );
     assert!(!out.contains("sandbox:") && !out.contains("build failed"), "{out}");
-    // The build made the proc macro: the target folder has its library.
-    fn has_macro(dir: &Path) -> bool {
-        std::fs::read_dir(dir).into_iter().flatten().flatten().any(|entry| {
-            let path = entry.path();
-            if path.is_dir() && !path.is_symlink() {
-                has_macro(&path)
-            } else {
-                entry.file_name().to_string_lossy().starts_with("libserde_derive-")
-            }
-        })
-    }
     assert!(has_macro(&repo_cache(repo)), "the build made the proc macro");
 }
 
@@ -5756,30 +5766,31 @@ fn macro_value_functions(folded: bool) -> (String, Vec<String>) {
                 let value = match carrier {
                     "direct" => call.to_string(),
                     "const" => {
-                        text.push_str(&format!("const C_{}: {ty} = {call};\n", name.to_uppercase()));
+                        let _ = writeln!(text, "const C_{}: {ty} = {call};", name.to_uppercase());
                         format!("C_{}", name.to_uppercase())
                     }
                     "static" => {
-                        text.push_str(&format!("static S_{}: {ty} = {call};\n", name.to_uppercase()));
+                        let _ = writeln!(text, "static S_{}: {ty} = {call};", name.to_uppercase());
                         format!("S_{}", name.to_uppercase())
                     }
                     _ => {
-                        text.push_str(&format!("fn v_{name}() -> {ty} {{ {call} }}\n"));
+                        let _ = writeln!(text, "fn v_{name}() -> {ty} {{ {call} }}");
                         format!("v_{name}()")
                     }
                 };
                 let body = if folded { "a + 1".to_string() } else { form.replace('V', &value) };
-                text.push_str(&format!("pub fn {name}(a: u64) -> u64 {{ {body} }}\n"));
+                let _ = writeln!(text, "pub fn {name}(a: u64) -> u64 {{ {body} }}");
                 names.push(name);
             }
         }
     }
     // The control: a constant of the tree. The proof of this fold is correct.
     text.push_str("const OFF: bool = false;\n");
-    text.push_str(&format!(
-        "pub fn control(a: u64) -> u64 {{ {} }}\n",
+    let _ = writeln!(
+        text,
+        "pub fn control(a: u64) -> u64 {{ {} }}",
         if folded { "a + 1" } else { "if OFF { a } else { a + 1 }" }
-    ));
+    );
     (text, names)
 }
 
@@ -9164,7 +9175,7 @@ fn a_manifest_step_gets_each_reason_key_one_time_in_one_round() {
         .filter_map(|part| part.split("=<why>'").next())
         .collect();
     let mut unique = keys.clone();
-    unique.sort();
+    unique.sort_unstable();
     unique.dedup();
     assert_eq!(keys.len(), unique.len(), "{again}");
     for key in [
@@ -9452,11 +9463,11 @@ fn a_file_mode_change_has_no_affected_bodies() {
     let (code, out) = run_env(repo, &["step", "multiply"], &[]);
     assert_eq!(code, 1, "{out}");
     let lines: Vec<&str> = out.lines().collect();
-    let mode = lines
+    let mode_line = lines
         .iter()
         .position(|line| line.contains(&format!("{file}: changed (mode 100644 → 100755) [file · no code]")))
         .unwrap_or_else(|| panic!("the mode fact has the category `file`\n{out}"));
-    assert!(!lines[mode + 1].contains("affected bodies"), "a mode changes no body\n{out}");
+    assert!(!lines[mode_line + 1].contains("affected bodies"), "a mode changes no body\n{out}");
     // R63.9-5 (batch 10c2): the changed expansions of the two calls show the change of the
     // bodies that the macro makes, so the fact of the macro owns them with no spotlight. Only
     // the mode needs a reason.
@@ -9876,7 +9887,7 @@ fn claim_line<'a>(text: &'a str, id: &str) -> &'a str {
 fn same_claims(repo: &Path, items: &[&str]) -> Vec<&'static str> {
     let mut text = String::from("use semilla_intent::prelude::*;\n");
     for (index, item) in items.iter().enumerate() {
-        text.push_str(&format!("\n#[same({item})]\nfn same_{index}() {{}}\n"));
+        let _ = write!(text, "\n#[same({item})]\nfn same_{index}() {{}}\n");
     }
     write(repo, ".semilla/intent/step.rs", &text);
     vec!["--intent", ".semilla/intent/step.rs"]
@@ -9981,6 +9992,13 @@ const LEVEL_DEPOT: &str = "use proc_macro::{Delimiter, Group, TokenStream, Token
 // rule- R66.11-2
 #[test]
 fn a_derive_whose_else_block_has_only_made_tokens_passes_the_build_check_in_each_target() {
+    // Each target has its records: the library, the test target, and the example.
+    fn files(dir: &Path, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() { files(&path, out) } else { out.push(path) }
+        }
+    }
     let dir = setup();
     let repo = &dir.path().join("repo");
     write(
@@ -10017,13 +10035,6 @@ fn a_derive_whose_else_block_has_only_made_tokens_passes_the_build_check_in_each
         !out.contains("libraries and binaries only") && !out.contains("does not compile") && !out.contains("the body check failed"),
         "{out}"
     );
-    // Each target has its records: the library, the test target, and the example.
-    fn files(dir: &Path, out: &mut Vec<PathBuf>) {
-        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-            let path = entry.path();
-            if path.is_dir() { files(&path, out) } else { out.push(path) }
-        }
-    }
     let mut found = Vec::new();
     files(&repo_cache(repo), &mut found);
     let records: Vec<&PathBuf> = found
@@ -10181,7 +10192,7 @@ fn the_compiled_check_gives_the_control_flow_of_each_body_with_an_edit_or_a_chan
 
 /// The six forms of fix round 1, D1 (design 40.3): one small edit, and unchanged code around
 /// it. The alignment pairs each unchanged element, so no fact says "no edit at its place".
-const D1_FORMS: &str = r##"pub mod jaro {
+const D1_FORMS: &str = r"pub mod jaro {
 use std::cmp::{max, min};
 pub fn jaro(a: &str, b: &str) -> f64 {
     let a_len = a.chars().count();
@@ -10373,7 +10384,7 @@ pub mod checks {
         (a_len as f64) / (b_len as f64)
     }
 }
-"##;
+";
 
 #[test]
 fn a_small_edit_gives_no_indirect_fact_for_the_code_around_it() {
@@ -11141,7 +11152,7 @@ fn a_step_with_a_type_error_is_rejected_with_the_error_of_the_compiler() {
         end.contains("the code after the step does not build: correct the code, then run: semilla step 'give the sum as a text' --fast\n"),
         "{step}"
     );
-    assert!(session_steps(repo).is_empty());
+    assert_eq!(session_steps(repo), [] as [serde_json::Value; 0]);
     // The record of the reject has the cause. Each failed target is a target of the step.
     let session: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(repo.join(".semilla/session.json")).unwrap()).unwrap();
     assert_eq!(
@@ -11159,7 +11170,7 @@ fn a_step_with_a_type_error_is_rejected_with_the_error_of_the_compiler() {
             "`{value}`: {step}"
         );
     }
-    assert!(session_steps(repo).is_empty());
+    assert_eq!(session_steps(repo), [] as [serde_json::Value; 0]);
 
     // The route of the old protocol has the same check.
     write(repo, "crates/shop-core/src/cart.rs", CART_V0);
@@ -11199,7 +11210,7 @@ fn a_rename_that_misses_one_call_is_rejected() {
         step.contains("error[E0599]: no method named `total` found for struct `Cart`") && step.contains(" --> crates/shop-app/src/main.rs:3:25\n"),
         "{step}"
     );
-    assert!(session_steps(repo).is_empty());
+    assert_eq!(session_steps(repo), [] as [serde_json::Value; 0]);
     // With the call, the step builds.
     write(repo, "crates/shop-app/src/main.rs", &MAIN_V0.replace("cart.total(", "cart.sum("));
     let (code, step) = semilla_checked(repo, &["step", "rename `total` to `sum`"], &[]);
@@ -11314,7 +11325,7 @@ fn a_build_check_that_cannot_run_does_not_store_the_step() {
         fact_line(&step, "changed literal `10` → `20`").ends_with("[semantics · pending]"),
         "{step}"
     );
-    assert!(session_steps(repo).is_empty());
+    assert_eq!(session_steps(repo), [] as [serde_json::Value; 0]);
     // The way out: an environment with the tool chain.
     let (code, step) = semilla_checked(repo, &["step", "raise the limit"], &[]);
     assert_eq!(code, Some(0), "{step}");
@@ -11442,7 +11453,7 @@ fn a_dependency_that_is_not_in_the_cargo_cache_is_an_error_of_cargo_and_no_step(
             && !step.contains("rejected"),
         "{step}"
     );
-    assert!(session_steps(repo).is_empty());
+    assert_eq!(session_steps(repo), [] as [serde_json::Value; 0]);
 }
 
 // ---- Batch 9a4b (design 53): the fix round of the build check ----
@@ -11544,7 +11555,7 @@ fn an_error_in_a_target_that_builds_in_the_base_rejects_the_step_of_the_same_exa
     assert!(step.contains(&format!("    (not a cause of this result: {API_NOT_CHECKED})\n")), "{step}");
     // The message shows the error of the step, not the old error of the test.
     assert!(step.contains(" --> tool/src/main.rs:2:22\n") && !step.contains("three"), "{step}");
-    assert!(session_steps(repo).is_empty());
+    assert_eq!(session_steps(repo), [] as [serde_json::Value; 0]);
 
     // A new target with an error: the base tree does not have it, so the step makes its error.
     write(
@@ -11563,7 +11574,7 @@ fn an_error_in_a_target_that_builds_in_the_base_rejects_the_step_of_the_same_exa
         step.contains("after the step, the target `shop` (test \"more\") does not build\n") && step.contains(" --> shop/tests/more.rs:3:22\n"),
         "{step}"
     );
-    assert!(session_steps(repo).is_empty());
+    assert_eq!(session_steps(repo), [] as [serde_json::Value; 0]);
 }
 
 // rule+ R53.6-5
@@ -11709,7 +11720,7 @@ fn a_tree_with_no_tool_chain_file_uses_the_default_of_the_machine() {
             && step.contains("Run `rustup toolchain install gone-2.0`\n"),
         "{step}"
     );
-    assert!(session_steps(repo).is_empty());
+    assert_eq!(session_steps(repo), [] as [serde_json::Value; 0]);
     // The variable comes before the default of rustup.
     let (code, step) = semilla_checked(
         repo,
@@ -11837,8 +11848,6 @@ fn has_stated(text: &str) -> bool {
 /// `e.total()` at `d`: one edit of the MIR (design 97), one entry.
 const FACTS_F1: &str = "◆ f1 replace (Semilla; R97.7-1, the same edit at 3 sites: the old and the new MIR are equal after a rename of the locals: `shop_core::facts::a` (crates/shop-core/src/facts.rs:11), `shop_core::facts::b` (crates/shop-core/src/facts.rs:14), `shop_core::facts::d` (crates/shop-core/src/facts.rs:17); 3 nodes; one change (R92.6-1)): 2 site(s): changed expression `c.total` → `c.total()`; changed expression `e.total` → `e.total()` at `shop_core::facts::d/tail/rhs` [semantics · code different]";
 
-const GAP_HEAD: &str = "that can change the behavior of existing code and that no fact of the agent states";
-
 // rule+ R48.2-1
 #[test]
 fn a_step_with_no_agent_fact_is_valid_and_prints_the_gap_list_with_one_command() {
@@ -11849,7 +11858,6 @@ fn a_step_with_no_agent_fact_is_valid_and_prints_the_gap_list_with_one_command()
     // The gap list: the largest group first, with the option that covers the group. The test
     // function is not in the list. [R92.5-1] Each line of the list is below its entries, with
     // the other entries of the group (design 92).
-    let one = "the check did not decide if the behavior changes: if it changes, --change 'shop_core::facts::a,shop_core::facts::b,shop_core::facts::d=TEXT'; if it does not change, --same 'rewrite $a.total => $a.total()' (one statement for 3 places: f1)";
     // [R102.1-1] [R102.7-2] The state of each entry, and the option of the gap list as a hint of
     // the remaining diff (design 102).
     let list = format!("  {FACTS_F1}\n      remaining: a new shape of the control flow: 3 point(s) come in");
@@ -12547,7 +12555,7 @@ fn a_tag_groups_the_facts_of_a_step_and_changes_no_fact() {
     // The gap line has the lines of its edits (a short list), then the tag.
     // [R92.5-1] Each entry has its line "not stated" in the group of its tag (design 92).
     assert!(
-        report.contains("; remaining: a new shape of the control flow") && report.contains("## Remaining diff") && !file.is_empty(),
+        report.contains("; remaining: a new shape of the control flow") && report.contains("## Remaining diff"),
         "{report}"
     );
     assert!(
@@ -12780,7 +12788,7 @@ fn a_step_that_the_syntax_phase_rejects_has_the_result_of_the_build_check() {
         "{step}"
     );
     assert!(step.contains("\nbuild check: passes ("), "{step}");
-    assert!(session_steps(repo).is_empty());
+    assert_eq!(session_steps(repo), [] as [serde_json::Value; 0]);
     // With no `--fast`, the compiled check of the step does not accept it, so no build check
     // runs (R53.5-2): the output has no result line of a check that passes.
     let (code, step) = run_env(repo, &args, &[]);
@@ -12795,7 +12803,7 @@ fn a_step_that_the_syntax_phase_rejects_has_the_result_of_the_build_check() {
         step.starts_with("rejected: step 0") && step.contains("\n  ! build check: cannot run: the toolchain `stable`"),
         "{step}"
     );
-    assert!(session_steps(repo).is_empty());
+    assert_eq!(session_steps(repo), [] as [serde_json::Value; 0]);
 }
 
 /// Design 53.5: with `--fast`, the compiled check runs later, so the build check runs cargo
@@ -13107,7 +13115,10 @@ fn full_text_commands(text: &str) -> Vec<String> {
 fn forty_calls(plus: u32) -> String {
     format!(
         "pub mod cart;\nmacro_rules! make {{\n    ($n:ident, $v:expr) => {{ pub fn $n() -> u32 {{ $v + {plus} }} }};\n}}\n{}",
-        (0..40).map(|i| format!("make!(item_with_a_long_name_{i}, {i});\n")).collect::<String>()
+        (0..40).fold(String::new(), |mut out, i| {
+            let _ = writeln!(out, "make!(item_with_a_long_name_{i}, {i});");
+            out
+        })
     )
 }
 
@@ -13256,7 +13267,7 @@ fn a_full_text_command_names_only_a_step_of_the_state() {
     assert_eq!(code, 0, "{full}");
     // Design 85: the full text has the line of the checked configurations first.
     let full = full
-        .split_once("\n")
+        .split_once('\n')
         .filter(|(first, _)| first.trim_start().starts_with("checked configurations (target `"))
         .map(|(_, rest)| rest.to_string())
         .unwrap_or(full);
@@ -13274,7 +13285,7 @@ fn a_full_text_command_names_only_a_step_of_the_state() {
     assert_eq!(code, 0, "{stored}");
     let (_, text) = run_env(repo, &["expand", "--step", "1"], &env);
     let text = text
-        .split_once("\n")
+        .split_once('\n')
         .filter(|(first, _)| first.trim_start().starts_with("checked configurations (target `"))
         .map(|(_, rest)| rest.to_string())
         .unwrap_or(text);

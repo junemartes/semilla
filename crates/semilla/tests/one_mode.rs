@@ -68,13 +68,17 @@ fn driver() -> PathBuf {
 
 const LIMIT: &str = "pub fn limit() -> u32 {\n    10\n}\n";
 
+/// The cases of the test: the arguments, the variables, and the expected line.
+type ModeCases<'a> = [(&'a [&'a str], &'a [(&'a str, &'a str)], String); 6];
+
 // rule+ R83.1-1
 #[test]
 fn a_removed_option_of_the_mode_is_one_error_line() {
+    use std::io::{BufRead, Write};
     let dir = common::TestDir::new();
     let repo = repository(dir.path(), LIMIT, &LIMIT.replace("10", "20"));
     let gone = |what: &str| format!("error: {what} is gone (design 83): ");
-    let cases: [(&[&str], &[(&str, &str)], String); 6] = [
+    let cases: ModeCases<'_> = [
         (&["step", "raise the limit", "--compiled"], &[], gone("the option `--compiled`")),
         (&["step", "raise the limit", "--no-check"], &[], gone("the option `--no-check`")),
         (
@@ -112,7 +116,6 @@ fn a_removed_option_of_the_mode_is_one_error_line() {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    use std::io::{BufRead, Write};
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = std::io::BufReader::new(child.stdout.take().unwrap());
     let mut ask = |message: serde_json::Value| -> serde_json::Value {

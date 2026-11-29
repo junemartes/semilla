@@ -116,7 +116,7 @@ fn common_block_prefix(body: &Node, changed: &[&String]) -> Vec<String> {
         node = child;
         // A frame must be a block, and a change on the block's own statement is outside it.
         if node.kind == "block" && split.iter().all(|parts| parts.len() > index + 1) {
-            best = prefix.clone();
+            best.clone_from(&prefix);
         }
     }
     best
@@ -146,7 +146,7 @@ fn parent_label(body: &Node, path: &[String]) -> String {
 
 /// The header of a compound statement: `if cond`, `for x in v`, `match m`, `while c`, `loop`.
 fn header_label(node: &Node) -> String {
-    let child_text = |role: &str| node.child(role).map(|child| child.text.clone()).unwrap_or_default();
+    let child_text = |role: &str| node.child(role).map_or_default(|child| child.text.clone());
     match node.kind {
         "if" => format!("if {}", child_text("cond")),
         "for" => format!("for {} in {}", child_text("pat"), child_text("iter")),
@@ -168,7 +168,7 @@ impl Builder<'_> {
             let label = format!(
                 "|{}| {}",
                 closure.attr.as_deref().unwrap_or(""),
-                short(closure.child("body").map(|b| b.text.as_str()).unwrap_or(""), 40)
+                short(closure.child("body").map_or("", |b| b.text.as_str()), 40)
             );
             let id = self.add(label, FlowKind::Statement, status, Some(closure_path));
             self.edge(statement, &id, Some("called 0..n times".into()), Status::Same);
@@ -304,7 +304,7 @@ impl Builder<'_> {
                 }
                 match node.child("else") {
                     Some(other) if other.kind == "block" => {
-                        out.extend(self.block(other, &child_path("else"), vec![(id.clone(), Some("no".into()))], exit, loops))
+                        out.extend(self.block(other, &child_path("else"), vec![(id.clone(), Some("no".into()))], exit, loops));
                     }
                     Some(other) => out.extend(self.statement(other, &child_path("else"), vec![(id.clone(), Some("no".into()))], exit, loops)),
                     None => out.push((id, Some("no".into()))),

@@ -28,7 +28,7 @@ use rustc_span::def_id::{DefId, LOCAL_CRATE, LocalDefId};
 
 /// One definition.
 #[derive(serde::Serialize, Default)]
-pub struct Def {
+pub(crate) struct Def {
     /// The def path, with the crate name first (the real path, not a re-export).
     pub p: String,
     /// The name, or empty (an impl).
@@ -72,13 +72,13 @@ pub struct Def {
     pub h: Vec<String>,
 }
 
-fn is_false(value: &bool) -> bool {
-    !*value
+fn is_false<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 /// A `cfg` or a `cfg_attr` attribute that the compiler evaluated.
 #[derive(serde::Serialize)]
-pub struct Cfg {
+pub(crate) struct Cfg {
     /// The place of the attribute (a false `cfg`: the place of its condition).
     pub r: [i64; 3],
     /// The value of the condition in this configuration.
@@ -94,7 +94,7 @@ pub struct Cfg {
 
 /// The name record of a crate.
 #[derive(serde::Serialize, Default)]
-pub struct Names {
+pub(crate) struct Names {
     pub f: Vec<String>,
     pub d: Vec<Def>,
     /// The file, the start, the end, and the index of the definition (`-1`: a local binding).
@@ -109,7 +109,7 @@ struct Table<'tcx> {
     index: HashMap<DefId, usize>,
 }
 
-impl<'tcx> Table<'tcx> {
+impl Table<'_> {
     fn range(&mut self, span: Span) -> Option<[i64; 3]> {
         crate::spans::range(self.tcx, span, &mut self.names.f).map(|(file, start, end)| [file, start, end])
     }
@@ -123,7 +123,7 @@ impl<'tcx> Table<'tcx> {
         let kind = tcx.def_kind(def_id);
         let entry = Def {
             p: path(tcx, def_id),
-            n: tcx.opt_item_name(def_id).map(|name| name.to_string()).unwrap_or_default(),
+            n: tcx.opt_item_name(def_id).map_or_default(|name| name.to_string()),
             k: kind.descr(def_id).to_string(),
             ..Def::default()
         };
@@ -167,9 +167,9 @@ fn wanted(kind: DefKind) -> bool {
             | DefKind::ForeignTy
             | DefKind::Fn
             | DefKind::AssocFn
-            | DefKind::AssocConst { .. }
+            | DefKind::AssocConst
             | DefKind::AssocTy
-            | DefKind::Const { .. }
+            | DefKind::Const
             | DefKind::Static { .. }
             | DefKind::Impl { .. }
             | DefKind::Macro(_)
@@ -229,7 +229,7 @@ fn cfg_text(entry: &rustc_ast::attr::data_structures::CfgEntry) -> String {
 }
 
 /// The name record of the local crate (R70.1-1).
-pub fn collect(tcx: TyCtxt<'_>) -> Names {
+pub(crate) fn collect(tcx: TyCtxt<'_>) -> Names {
     let mut table = Table {
         tcx,
         names: Names::default(),
@@ -285,7 +285,7 @@ pub fn collect(tcx: TyCtxt<'_>) -> Names {
                 ty::print::with_no_trimmed_paths!(format!("<{self_ty}>"))
             )));
         }
-        if matches!(kind, DefKind::AssocFn | DefKind::AssocConst { .. } | DefKind::AssocTy) {
+        if matches!(kind, DefKind::AssocFn | DefKind::AssocConst | DefKind::AssocTy) {
             let item = tcx.associated_item(def_id);
             if let Some(trait_item) = item.trait_item_def_id() {
                 of = Some(table.def(trait_item));
@@ -299,8 +299,8 @@ pub fn collect(tcx: TyCtxt<'_>) -> Names {
             .hir_attrs(tcx.local_def_id_to_hir_id(local))
             .iter()
             .filter_map(|attr| match attr {
-                Attribute::Unparsed(item) => item.path.segments.last().map(|name| name.to_string()),
-                _ => None,
+                Attribute::Unparsed(item) => item.path.segments.last().map(std::string::ToString::to_string),
+                Attribute::Parsed(_) => None,
             })
             .collect();
         inert.sort();
@@ -325,13 +325,13 @@ pub fn collect(tcx: TyCtxt<'_>) -> Names {
     // The `cfg` and `cfg_attr` attributes that the compiler evaluated.
     for owner in tcx.hir_crate_items(()).owners() {
         for (_, attrs) in tcx.hir_attr_map(owner).map.iter() {
-            for attr in attrs.iter() {
+            for attr in *attrs {
                 let (list, kind) = match attr {
                     Attribute::Parsed(AttributeKind::CfgTrace(list)) => (list, "cfg"),
                     Attribute::Parsed(AttributeKind::CfgAttrTrace(list)) => (list, "cfg_attr"),
                     _ => continue,
                 };
-                for (entry, span) in list.iter() {
+                for (entry, span) in list {
                     if let Some(r) = table.range(*span) {
                         // A `cfg_attr` has a trace with either value: the compiler evaluates
                         // its condition again for the value.
@@ -362,9 +362,9 @@ pub fn collect(tcx: TyCtxt<'_>) -> Names {
     }
     table.names.c.sort_by(|a, b| (a.r, &a.t, &a.s, a.k).cmp(&(b.r, &b.t, &b.s, b.k)));
     table.names.c.dedup_by(|a, b| a.r == b.r && a.t == b.t && a.s == b.s && a.k == b.k);
-    table.names.p.sort();
+    table.names.p.sort_unstable();
     table.names.p.dedup();
-    table.names.u.sort();
+    table.names.u.sort_unstable();
     table.names.u.dedup();
     table.names
 }
@@ -413,7 +413,7 @@ impl<'tcx> HirVisitor<'tcx> for Visit<'_, 'tcx> {
                     } else {
                         def_id
                     };
-                    let index = self.table.def(target) as i64;
+                    let index = crate::cast::count_i64(self.table.def(target));
                     self.table.path(segment.ident.span, index);
                 }
                 Res::Local(_) => self.table.path(segment.ident.span, -1),
@@ -422,14 +422,13 @@ impl<'tcx> HirVisitor<'tcx> for Visit<'_, 'tcx> {
         }
         // The last segment of a path of a `use` line has the resolution of the path (the HIR
         // visits the path of a `use` line once for each namespace).
-        if path.segments.last().is_some_and(|last| matches!(last.res, Res::Err)) {
-            if let Res::Def(kind, def_id) = path.res
-                && let Some(last) = path.segments.last()
-                && wanted(kind)
-            {
-                let index = self.table.def(def_id) as i64;
-                self.table.path(last.ident.span, index);
-            }
+        if path.segments.last().is_some_and(|last| matches!(last.res, Res::Err))
+            && let Res::Def(kind, def_id) = path.res
+            && let Some(last) = path.segments.last()
+            && wanted(kind)
+        {
+            let index = crate::cast::count_i64(self.table.def(def_id));
+            self.table.path(last.ident.span, index);
         }
         intravisit::walk_path(self, path);
     }
@@ -479,7 +478,7 @@ impl<'tcx> HirVisitor<'tcx> for Visit<'_, 'tcx> {
         if let Some((span, def_id)) = found
             && wanted(self.table.tcx.def_kind(def_id))
         {
-            let index = self.table.def(def_id) as i64;
+            let index = crate::cast::count_i64(self.table.def(def_id));
             self.table.path(span, index);
         }
         intravisit::walk_expr(self, expr);

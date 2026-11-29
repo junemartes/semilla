@@ -38,7 +38,7 @@ static TEXTS: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
 /// A text with the life of the process. A member of type `&'static str` holds the name of a
 /// node kind or a similar word of a small fixed set, so each distinct text is kept one time.
 pub fn static_text(text: &str) -> &'static str {
-    let mut all = TEXTS.lock().unwrap_or_else(|error| error.into_inner());
+    let mut all = TEXTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(found) = all.get(text) {
         return found;
     }
@@ -48,12 +48,18 @@ pub fn static_text(text: &str) -> &'static str {
 }
 
 /// Reads a member of type `&'static str`.
+///
+/// # Errors
+/// Returns the error of `reader` when the member is not a text.
 pub fn read_static<'de, D: Deserializer<'de>>(reader: D) -> Result<&'static str, D::Error> {
     let text = String::deserialize(reader)?;
     Ok(static_text(&text))
 }
 
 /// Reads a member of type `[&'static str; 2]`.
+///
+/// # Errors
+/// Returns the error of `reader` when the member is not a pair of texts.
 pub fn read_static_pair<'de, D: Deserializer<'de>>(reader: D) -> Result<[&'static str; 2], D::Error> {
     let [one, two] = <[String; 2]>::deserialize(reader)?;
     Ok([static_text(&one), static_text(&two)])
@@ -65,10 +71,18 @@ pub mod pairs {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     use std::collections::BTreeMap;
 
+    /// Writes the map as a list of pairs.
+    ///
+    /// # Errors
+    /// Returns the error of `writer`.
     pub fn serialize<K: Serialize, V: Serialize, S: Serializer>(map: &BTreeMap<K, V>, writer: S) -> Result<S::Ok, S::Error> {
         writer.collect_seq(map.iter())
     }
 
+    /// Reads the map from a list of pairs.
+    ///
+    /// # Errors
+    /// Returns the error of `reader` when the value is not a list of pairs.
     pub fn deserialize<'de, K: Deserialize<'de> + Ord, V: Deserialize<'de>, D: Deserializer<'de>>(reader: D) -> Result<BTreeMap<K, V>, D::Error> {
         Ok(Vec::<(K, V)>::deserialize(reader)?.into_iter().collect())
     }

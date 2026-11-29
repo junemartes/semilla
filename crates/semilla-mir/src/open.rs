@@ -29,7 +29,7 @@ use rustc_middle::ty::{self, TyCtxt};
 use rustc_span::def_id::{CrateNum, DefId, ModId};
 
 /// The variable with the folders of the open crates.
-pub const OPEN_VARIABLE: &str = "SEMILLA_INTENT_OPEN";
+pub(crate) const OPEN_VARIABLE: &str = "SEMILLA_INTENT_OPEN";
 
 type VisibilityFn = for<'tcx> fn(TyCtxt<'tcx>, DefId) -> ty::Visibility<ModId>;
 type ChildrenFn = for<'tcx> fn(TyCtxt<'tcx>, DefId) -> &'tcx [ModChild];
@@ -44,12 +44,14 @@ struct Defaults {
 static DEFAULTS: OnceLock<Defaults> = OnceLock::new();
 static FOLDERS: OnceLock<Vec<PathBuf>> = OnceLock::new();
 static OPEN: Mutex<Option<HashMap<CrateNum, bool>>> = Mutex::new(None);
+/// A query override of the driver.
+type Override = fn(&rustc_session::Session, &mut rustc_middle::util::Providers);
 /// The query override of the other parts of the driver (`config::install`).
-static OTHER: OnceLock<Option<fn(&rustc_session::Session, &mut rustc_middle::util::Providers)>> = OnceLock::new();
+static OTHER: OnceLock<Option<Override>> = OnceLock::new();
 
 /// The open folders of the variable, or `None` when the variable is not set (each compile of a
 /// tree: no change).
-pub fn folders_from_env() -> Option<Vec<PathBuf>> {
+pub(crate) fn folders_from_env() -> Option<Vec<PathBuf>> {
     let text = std::env::var(OPEN_VARIABLE).ok()?;
     Some(
         text.lines()
@@ -64,7 +66,7 @@ fn canonical(path: PathBuf) -> PathBuf {
 }
 
 /// [R78.2-1] Installs the three overrides, after the query override that `config` has already.
-pub fn install(config: &mut rustc_interface::interface::Config, folders: Vec<PathBuf>) {
+pub(crate) fn install(config: &mut rustc_interface::interface::Config, folders: Vec<PathBuf>) {
     let _ = FOLDERS.set(folders);
     // [R78.1-3] The resolver resolves each doc link: the scope paths of the claims.
     config.opts.resolve_doc_links = rustc_session::config::ResolveDocLinks::All;
@@ -89,27 +91,27 @@ fn defaults() -> &'static Defaults {
 }
 
 /// True if the metadata file of the crate is in an open folder.
-pub fn is_open(tcx: TyCtxt<'_>, krate: CrateNum) -> bool {
+pub(crate) fn is_open(tcx: TyCtxt<'_>, krate: CrateNum) -> bool {
     // [R79.2-1] The local crate (the intent crate) has no metadata file: it is never open.
     if FOLDERS.get().is_none() || krate == rustc_span::def_id::LOCAL_CRATE {
         return false;
     }
     if let Some(known) = OPEN
         .lock()
-        .unwrap_or_else(|error| error.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .as_ref()
         .and_then(|map| map.get(&krate))
     {
         return *known;
     }
-    let folders = FOLDERS.get().map(Vec::as_slice).unwrap_or(&[]);
+    let folders = FOLDERS.get().map_or(&[][..], Vec::as_slice);
     let source = tcx.used_crate_source(krate);
     let open = [&source.rmeta, &source.rlib, &source.dylib].into_iter().flatten().any(|file| {
         let file = canonical(file.clone());
         file.parent().is_some_and(|parent| folders.iter().any(|folder| folder == parent))
     });
     OPEN.lock()
-        .unwrap_or_else(|error| error.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get_or_insert_with(HashMap::new)
         .insert(krate, open);
     open
@@ -122,7 +124,7 @@ fn visibility(tcx: TyCtxt<'_>, def_id: DefId) -> ty::Visibility<ModId> {
     (defaults().visibility)(tcx, def_id)
 }
 
-fn module_children<'tcx>(tcx: TyCtxt<'tcx>, def_id: DefId) -> &'tcx [ModChild] {
+fn module_children(tcx: TyCtxt<'_>, def_id: DefId) -> &[ModChild] {
     let children = (defaults().module_children)(tcx, def_id);
     if !is_open(tcx, def_id.krate) {
         return children;
@@ -141,18 +143,15 @@ fn module_children<'tcx>(tcx: TyCtxt<'tcx>, def_id: DefId) -> &'tcx [ModChild] {
 /// gives it to a reader. The value lives in the arena of this compile only: the compile of a tree
 /// never sees it.
 #[allow(invalid_reference_casting)]
-fn adt_def<'tcx>(tcx: TyCtxt<'tcx>, def_id: DefId) -> ty::AdtDef<'tcx> {
+fn adt_def(tcx: TyCtxt<'_>, def_id: DefId) -> ty::AdtDef<'_> {
     let adt = (defaults().adt_def)(tcx, def_id);
     if is_open(tcx, def_id.krate) {
         for variant in adt.variants() {
-            for field in variant.fields.iter() {
+            for field in &variant.fields {
                 // SAFETY: the intent compile runs on one thread, no reader has the value yet, and
                 // the write keeps a valid value of the field type.
                 unsafe {
-                    std::ptr::write(
-                        &field.vis as *const ty::Visibility<ModId> as *mut ty::Visibility<ModId>,
-                        ty::Visibility::Public,
-                    )
+                    std::ptr::write((&raw const field.vis).cast_mut(), ty::Visibility::Public);
                 };
             }
         }
@@ -161,7 +160,7 @@ fn adt_def<'tcx>(tcx: TyCtxt<'tcx>, def_id: DefId) -> ty::AdtDef<'tcx> {
 }
 
 /// The variable with the folder of the prelude crate of the intent language.
-pub const PRELUDE_VARIABLE: &str = "SEMILLA_INTENT_PRELUDE";
+pub(crate) const PRELUDE_VARIABLE: &str = "SEMILLA_INTENT_PRELUDE";
 
 /// The index of the open folder of the crate (0: the old tree, 1: the new tree).
 fn side_of(tcx: TyCtxt<'_>, krate: CrateNum) -> Option<usize> {
@@ -182,7 +181,7 @@ fn side_of(tcx: TyCtxt<'_>, krate: CrateNum) -> Option<usize> {
 /// facade of its tree and its definition path (`before::shop::inner::helper`: the name of its
 /// record in that tree, also for an item that a re-export or a glob import gives); `None` for
 /// each other definition.
-pub fn callee_name(tcx: TyCtxt<'_>, def_id: DefId) -> Option<String> {
+pub(crate) fn callee_name(tcx: TyCtxt<'_>, def_id: DefId) -> Option<String> {
     FOLDERS.get()?;
     let side = side_of(tcx, def_id.krate)?;
     let path = rustc_middle::ty::print::with_no_visible_paths!(rustc_middle::ty::print::with_no_trimmed_paths!(tcx.def_path_str(def_id)));
@@ -191,7 +190,7 @@ pub fn callee_name(tcx: TyCtxt<'_>, def_id: DefId) -> Option<String> {
 
 /// [R78.4-2] True for a definition of the prelude crate of the intent language (its metadata
 /// file is in the folder of the variable `SEMILLA_INTENT_PRELUDE`): Semilla gives it its meaning.
-pub fn is_prelude(tcx: TyCtxt<'_>, krate: CrateNum) -> bool {
+pub(crate) fn is_prelude(tcx: TyCtxt<'_>, krate: CrateNum) -> bool {
     // Only the intent compile has the open folders. [R79.2-1] The local crate is not the prelude.
     if FOLDERS.get().is_none() || krate == rustc_span::def_id::LOCAL_CRATE {
         return false;
@@ -211,7 +210,7 @@ pub fn is_prelude(tcx: TyCtxt<'_>, krate: CrateNum) -> bool {
 /// that it decodes, with no query, and the interner keeps the first value for each definition:
 /// so the query must run first, or a type that the type check decodes first keeps its private
 /// fields. A decoded value of the same definition then gives the value of the query.
-pub fn open_adts(tcx: TyCtxt<'_>) {
+pub(crate) fn open_adts(tcx: TyCtxt<'_>) {
     if FOLDERS.get().is_none() {
         return;
     }
@@ -238,7 +237,7 @@ pub fn open_adts(tcx: TyCtxt<'_>) {
 
 /// [R78.1-3] One scope path of a claim (a doc link of its hidden function) and its definition.
 #[derive(serde::Serialize)]
-pub struct Link {
+pub(crate) struct Link {
     pub path: String,
     /// The record name of the definition with the facade (`before::shop::inner::len`), `None`
     /// if the resolver of rustc and the items of the resolved type give no definition.
@@ -260,7 +259,7 @@ pub struct Link {
 /// [R80.3-1] One item of a scope: the record name with the facade, and for a method of an impl
 /// the type of the impl (its record name with the facade).
 #[derive(serde::Serialize)]
-pub struct Member {
+pub(crate) struct Member {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
@@ -355,7 +354,7 @@ fn members(tcx: TyCtxt<'_>, def_id: DefId) -> Vec<Member> {
 /// [R78.1-3] The definition of each doc link `before::…` and `after::…` of the intent crate: the
 /// resolution of the resolver of rustc; for a path whose last part is an associated item, the
 /// item of that name of the resolved type (its inherent impls, its trait impls) or trait.
-pub fn links(tcx: TyCtxt<'_>) -> Vec<Link> {
+pub(crate) fn links(tcx: TyCtxt<'_>) -> Vec<Link> {
     use rustc_hir::def::{DefKind, Namespace, Res};
     if FOLDERS.get().is_none() {
         return Vec::new();
@@ -496,7 +495,7 @@ pub fn links(tcx: TyCtxt<'_>) -> Vec<Link> {
 
 /// [R78.1-3] Writes the definitions of the scope paths as one JSON line on the error output
 /// (`$message_type` `semilla_links`), next to the messages of rustc.
-pub fn print_links(tcx: TyCtxt<'_>) {
+pub(crate) fn print_links(tcx: TyCtxt<'_>) {
     if FOLDERS.get().is_none() {
         return;
     }

@@ -65,6 +65,12 @@ struct Change {
     impls: BTreeSet<usize>,
 }
 
+/// The memo of the links: the key of a query and its result.
+type LinkMemo = RefCell<HashMap<(usize, String, bool, usize), Vec<usize>>>;
+
+/// The places of the items of each side: the start, the end, and the path.
+type ItemPlaces = [BTreeMap<String, Vec<(Pos, Pos, String)>>; 2];
+
 /// The changed definitions of a step, and the edits that change each symbol.
 pub struct Links<'a> {
     sides: [&'a Workspace; 2],
@@ -77,9 +83,9 @@ pub struct Links<'a> {
     /// The functions with an `impl Trait` type in the signature, by key.
     impl_trait: BTreeSet<String>,
     /// The items of each side by file: the start, the end, and the path.
-    items: [BTreeMap<String, Vec<(Pos, Pos, String)>>; 2],
+    items: ItemPlaces,
     lines: RefCell<[BTreeMap<String, Option<rs::Lines>>; 2]>,
-    memo: RefCell<HashMap<(usize, String, bool, usize), Vec<usize>>>,
+    memo: LinkMemo,
 }
 
 /// True for an edit that can change a definition (rule 1).
@@ -123,8 +129,7 @@ fn in_body(ws: &Workspace, anchor: &semilla_core::Anchor) -> bool {
 fn parents(ws: &Workspace, path: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut current = path.to_string();
-    loop {
-        let Some(item) = ws.items.get(&current) else { break };
+    while let Some(item) = ws.items.get(&current) {
         let parent = match item.kind {
             ItemKind::Field => current.rsplit_once('.').map(|(owner, _)| owner.to_string()),
             ItemKind::Variant => current.rsplit_once("::").map(|(owner, _)| owner.to_string()),
@@ -151,7 +156,7 @@ impl<'a> Links<'a> {
         defs: [&'a DefMap; 2],
     ) -> Links<'a> {
         let sides = [before, after];
-        let mut items: [BTreeMap<String, Vec<(Pos, Pos, String)>>; 2] = [BTreeMap::new(), BTreeMap::new()];
+        let mut items: ItemPlaces = [BTreeMap::new(), BTreeMap::new()];
         for (side, ws) in sides.iter().enumerate() {
             for item in ws.items.values() {
                 items[side].entry(item.file.clone()).or_default().push((
@@ -178,7 +183,7 @@ impl<'a> Links<'a> {
         };
         for ws in sides {
             for item in ws.items.values().filter(|item| item.kind == ItemKind::Fn) {
-                let output = item.signature.split_once("->").map(|(_, output)| output).unwrap_or("");
+                let output = item.signature.split_once("->").map_or("", |(_, output)| output);
                 if crate::hints::words(output).contains(&"impl") {
                     links.impl_trait.insert(item.path.clone());
                 }
@@ -233,10 +238,10 @@ impl<'a> Links<'a> {
 
     /// The key of a definition: its path after the step.
     fn key(&self, side: usize, path: &str) -> String {
-        if side == 0 {
-            if let Some(new) = self.renames.get(path) {
-                return new.clone();
-            }
+        if side == 0
+            && let Some(new) = self.renames.get(path)
+        {
+            return new.clone();
         }
         path.to_string()
     }
@@ -355,8 +360,7 @@ impl<'a> Links<'a> {
                 .filter(|(_, flag)| flag & USE_TARGET != 0)
                 .map(|(target, _)| {
                     self.item_of(side, target)
-                        .map(|item| self.key(side, &item))
-                        .unwrap_or_else(|| self.key(side, &target.path))
+                        .map_or_else(|| self.key(side, &target.path), |item| self.key(side, &item))
                 })
                 .collect()
         };
@@ -374,8 +378,7 @@ impl<'a> Links<'a> {
             self.renames
                 .iter()
                 .find(|(_, new)| *new == module)
-                .map(|(old, _)| old.clone())
-                .unwrap_or_else(|| module.to_string())
+                .map_or_else(|| module.to_string(), |(old, _)| old.clone())
         };
         let mut found = false;
         for (path, def) in self.defs[other]
@@ -413,8 +416,7 @@ impl<'a> Links<'a> {
             let shown = self
                 .item_of(side, symbol)
                 .filter(|item| !container(item))
-                .map(|item| self.key(side, &item))
-                .unwrap_or_else(|| symbol.path.clone());
+                .map_or_else(|| symbol.path.clone(), |item| self.key(side, &item));
             for edit in self.edits_at(side, symbol, evaluated, 0) {
                 out.entry(edit).or_default().insert(shown.clone());
             }

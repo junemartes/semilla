@@ -30,7 +30,7 @@ edition = "2024"
 core_a = { path = "../core_a" }
 "#;
 
-const CORE_V1: &str = r#"
+const CORE_V1: &str = r"
 pub fn helper(x: u32) -> u32 {
     x + 1
 }
@@ -111,9 +111,9 @@ pub fn new_mark(x: usize) -> bool {
     let limit: &'static usize = &(5 - 1);
     x == *limit
 }
-"#;
+";
 
-const CORE_V2: &str = r#"
+const CORE_V2: &str = r"
 pub fn add_one(x: u32) -> u32 {
     x + 1
 }
@@ -194,7 +194,7 @@ pub fn new_mark(x: usize) -> bool {
     let limit: &'static usize = &(6 - 2);
     x == *limit
 }
-"#;
+";
 
 const APP_V1: &str = r#"
 include!("rate.rs");
@@ -355,14 +355,17 @@ fn two_versions_of_a_two_crate_workspace() {
         .filter(|unit| unit.target.starts_with("app_b.test."))
         .map(|unit| unit.root.as_str())
         .collect();
-    test_roots.sort();
+    test_roots.sort_unstable();
     assert_eq!(test_roots, ["app_b/src/lib.rs", "app_b/src/main.rs"], "{units:?}");
-    let test = units
+    let test_unit = units
         .iter()
         .find(|unit| unit.target.starts_with("app_b.test.") && unit.root == lib.root)
         .expect("the test unit of the library");
     assert!(lib.cfg.contains("debug_assertions") && !lib.cfg.contains("test"), "{lib:?}");
-    assert!(test.cfg.contains("test") && test.cfg.contains("debug_assertions"), "{test:?}");
+    assert!(
+        test_unit.cfg.contains("test") && test_unit.cfg.contains("debug_assertions"),
+        "{test_unit:?}"
+    );
     assert_eq!(
         (lib.package.as_str(), lib.folder.as_str(), lib.root.as_str()),
         ("app_b", "app_b", "app_b/src/lib.rs")
@@ -376,9 +379,9 @@ fn two_versions_of_a_two_crate_workspace() {
         !lib.files.contains("app_b/src/main.rs") && !lib.files.contains("core_a/src/lib.rs"),
         "{lib:?}"
     );
-    assert_eq!(test.root, lib.root);
+    assert_eq!(test_unit.root, lib.root);
     assert_eq!(bin.root, "app_b/src/main.rs");
-    assert!(!lib.triple.is_empty());
+    assert_ne!(lib.triple, "");
     let first = before["n0"].iter().find(|record| record.name == "app_b::get").expect("app_b::get");
     let span = first.span.as_ref().expect("a span");
     assert!(span.file.ends_with("app_b/src/lib.rs"), "{span:?}");

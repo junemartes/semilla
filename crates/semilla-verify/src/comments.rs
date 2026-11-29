@@ -112,7 +112,7 @@ impl SidePaths {
         };
         let starts: Vec<(usize, usize)> = path.iter().map(|step| file.pos(step.offset)).collect();
         for (step, (line, column)) in path.iter().zip(&starts).rev() {
-            let name = names.get(&(item.file.as_str(), *line, *column)).map(|name| name.to_string());
+            let name = names.get(&(item.file.as_str(), *line, *column)).map(std::string::ToString::to_string);
             for (attach, unit) in &step.units {
                 if !self.found.iter().any(|known| known.file == item.file && known.unit == *unit) {
                     self.found.push(Found {
@@ -126,20 +126,19 @@ impl SidePaths {
                 }
             }
         }
-        if let Some((step, (line, column))) = path.last().zip(starts.last()).filter(|(step, _)| step.item) {
-            if !self
+        if let Some((step, (line, column))) = path.last().zip(starts.last()).filter(|(step, _)| step.item)
+            && !self
                 .owners
                 .iter()
                 .any(|owner| owner.file == item.file && owner.offset == Some(step.offset))
-            {
-                let name = names.get(&(item.file.as_str(), *line, *column)).map(|name| name.to_string());
-                self.owners.push(Owner {
-                    file: item.file.clone(),
-                    offset: Some(step.offset),
-                    name,
-                    units: file.item_units(step),
-                });
-            }
+        {
+            let name = names.get(&(item.file.as_str(), *line, *column)).map(std::string::ToString::to_string);
+            self.owners.push(Owner {
+                file: item.file.clone(),
+                offset: Some(step.offset),
+                name,
+                units: file.item_units(step),
+            });
         }
         // Design 58.1: a module with a file has the inner docs of the file.
         if node.is_none() && item.kind == semilla_syntax::ItemKind::Mod {
@@ -249,6 +248,9 @@ impl Pairs {
     }
 }
 
+/// The ranges of the paired comments of each item pair.
+type PairedRanges = BTreeMap<(String, Option<usize>, String, Option<usize>), Vec<((usize, usize), (usize, usize))>>;
+
 /// The pass. It runs after the positions and the facts of the agent.
 pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
     if !outcome.report.facts.iter().any(|fact| fact.category.changes_item()) {
@@ -272,7 +274,7 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
     let partner = |side: usize, item: &str| -> String { pairs[side].get(item).map_or(item, |other| *other).to_string() };
     // The pairs of the equal parts of the comments of an old owner and a new owner (design
     // 58.4), by the files and the offsets of the two owners.
-    let mut paired: BTreeMap<(String, Option<usize>, String, Option<usize>), Vec<((usize, usize), (usize, usize))>> = BTreeMap::new();
+    let mut paired: PairedRanges = BTreeMap::new();
     let mut comments: Vec<Vec<RelatedComment>> = Vec::with_capacity(outcome.report.facts.len());
     for (index, fact) in outcome.report.facts.iter().enumerate() {
         let mut out: Vec<RelatedComment> = Vec::new();
@@ -319,11 +321,12 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
         let pair = full_item(OLD) && full_item(NEW);
         if fact.category != Category::Rename {
             for edit in edits() {
-                if let (Some(anchor), None) | (None, Some(anchor)) = (&edit.before, &edit.after) {
-                    if anchor.path.is_empty() && !pair {
-                        one_tree.push(anchor.item.as_str());
-                        continue;
-                    }
+                if let (Some(anchor), None) | (None, Some(anchor)) = (&edit.before, &edit.after)
+                    && anchor.path.is_empty()
+                    && !pair
+                {
+                    one_tree.push(anchor.item.as_str());
+                    continue;
                 }
                 for (side, anchor) in [&edit.before, &edit.after].into_iter().enumerate() {
                     let Some(anchor) = anchor else { continue };
@@ -565,7 +568,7 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
                     continue;
                 };
                 let new_position = Position {
-                    file: file.to_string(),
+                    file: (*file).clone(),
                     old: false,
                     start: first.0,
                     end: last.1,

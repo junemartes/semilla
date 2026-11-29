@@ -47,12 +47,7 @@ fn record_file(out: &Path, crate_name: &str) -> Option<(PathBuf, SystemTime)> {
 }
 
 fn body_text(out: &Path, name: &str) -> String {
-    read_records(out)
-        .unwrap()
-        .into_iter()
-        .find(|r| r.name == name)
-        .map(|r| r.text)
-        .unwrap_or_default()
+    read_records(out).unwrap().into_iter().find(|r| r.name == name).map_or_default(|r| r.text)
 }
 
 #[test]

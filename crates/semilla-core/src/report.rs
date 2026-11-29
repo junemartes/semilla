@@ -1,6 +1,7 @@
 //! Verification results.
 
 use serde::{Deserialize, Serialize};
+use std::fmt::Write as _;
 
 use crate::anchor::Anchor;
 use crate::ops::{Category, Compare};
@@ -35,15 +36,18 @@ pub enum ClaimStatus {
 }
 
 impl ClaimStatus {
+    #[must_use]
     pub fn is_verified(&self) -> bool {
         matches!(self, ClaimStatus::Verified { .. })
     }
 
+    #[must_use]
     pub fn is_pending(&self) -> bool {
         matches!(self, ClaimStatus::Pending { .. })
     }
 
     /// The text form, for example "verified (mir)" or "refuted: …".
+    #[must_use]
     pub fn text(&self) -> String {
         match self {
             ClaimStatus::Verified { proof } => format!("verified ({proof})"),
@@ -109,6 +113,7 @@ pub struct ClaimResult {
 impl ClaimResult {
     /// The mark for an output, with a space before it. It is empty for a claim with no proof,
     /// and for a proof that used only the build code of the base.
+    #[must_use]
     pub fn mark(&self) -> String {
         match self.build_code {
             Some(step) if self.status.is_verified() => format!(" {}", build_code_mark(step)),
@@ -308,6 +313,7 @@ pub struct MethodStatement {
 
 impl MethodStatement {
     /// True for a result that rejects the step.
+    #[must_use]
     pub fn rejects(&self) -> bool {
         self.result == "false"
     }
@@ -442,6 +448,7 @@ impl EntryGraph {
     /// [R98.8-1] The line of the entry: `graph: +1 branch (…), +2 arrows`, `graph: same structure: 1
     /// changed condition (…)`, `graph: same graph (the edit keeps the control flow)`, `graph: no
     /// change after the check: the extract of `F` explains 12 graph change(s)`.
+    #[must_use]
     pub fn line(&self) -> String {
         let explained = if self.explained == 0 {
             String::new()
@@ -484,6 +491,7 @@ pub const FLOW_NO_ENTRY_LINES: usize = 3;
 
 impl NoEntryGraph {
     /// The line of the body in the section "compiled code that changes with no edit".
+    #[must_use]
     pub fn line(&self) -> String {
         let owners = if self.owners.is_empty() {
             String::new()
@@ -511,7 +519,7 @@ pub struct FlowCover {
     /// The graph changes in the section "compiled code that changes with no edit" (R92.4-1): its
     /// entries and the bodies with no entry (R98.4-1).
     pub no_edit: usize,
-    /// One line for each graph change: `+ branch `x > 3` (src/lib.rs:4) in `shop::f`: in f1`.
+    /// One line for each graph change: ``+ branch `x > 3` (src/lib.rs:4) in `shop::f`: in f1``.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub list: Vec<String>,
 }
@@ -519,6 +527,7 @@ pub struct FlowCover {
 impl FlowCover {
     /// [R98.5-1] The second part of the coverage line: "control-flow changes: N in entries (I
     /// implicit), K in the section of R92.4-1".
+    #[must_use]
     pub fn line(&self) -> String {
         let explained = if self.explained == 0 {
             String::new()
@@ -665,6 +674,7 @@ pub struct DiffHunk {
 
 impl DiffHunk {
     /// The start and the count of one side.
+    #[must_use]
     pub fn side(&self, old: bool) -> (usize, usize) {
         if old {
             (self.old_start, self.old_count)
@@ -674,12 +684,14 @@ impl DiffHunk {
     }
 
     /// The lines of one side: the first line and the line after the last line.
+    #[must_use]
     pub fn range(&self, old: bool) -> (usize, usize) {
         let (start, count) = self.side(old);
         if count == 0 { (start + 1, start + 1) } else { (start, start + count) }
     }
 
     /// The header as git prints it. Git does not print a count of 1.
+    #[must_use]
     pub fn header(&self) -> String {
         let part = |start: usize, count: usize| if count == 1 { start.to_string() } else { format!("{start},{count}") };
         format!(
@@ -691,6 +703,7 @@ impl DiffHunk {
 
     /// The place of the tag that selects the hunk (design 55.3): the new side, or the old
     /// side for a hunk with no line in the new tree.
+    #[must_use]
     pub fn place(&self) -> String {
         if self.new_count > 0 {
             format!("{}:+{},{}", self.file, self.new_start, self.new_count)
@@ -716,6 +729,7 @@ pub struct Position {
 impl Position {
     /// The text of the position: `FILE:LINE` or `FILE:START-END` for the new tree,
     /// `FILE:-LINE` or `FILE:-START-END` for the old tree.
+    #[must_use]
     pub fn text(&self) -> String {
         let side = if self.old { "-" } else { "" };
         if self.start == self.end {
@@ -731,28 +745,32 @@ impl Position {
     }
 
     /// The count of the lines.
+    #[must_use]
     pub fn lines(&self) -> usize {
         self.end + 1 - self.start.min(self.end + 1)
     }
 
     /// True if each line of `other` is a line of this position.
+    #[must_use]
     pub fn contains(&self, other: &Position) -> bool {
         self.file == other.file && self.old == other.old && self.start <= other.start && other.end <= self.end
     }
 
     /// True if the two positions have a line in common.
+    #[must_use]
     pub fn meets(&self, other: &Position) -> bool {
         self.file == other.file && self.old == other.old && self.start <= other.end && other.start <= self.end
     }
 
     /// The positions in order, with no line twice: ranges that touch are one range.
+    #[must_use]
     pub fn normal(mut positions: Vec<Position>) -> Vec<Position> {
         positions.sort();
         let mut out: Vec<Position> = Vec::new();
         for position in positions {
             match out.last_mut() {
                 Some(last) if last.file == position.file && last.old == position.old && position.start <= last.end + 1 => {
-                    last.end = last.end.max(position.end)
+                    last.end = last.end.max(position.end);
                 }
                 _ => out.push(position),
             }
@@ -776,6 +794,9 @@ pub struct Place {
 impl Place {
     /// Reads `FILE`, `FILE:LINE`, `FILE:START-END`, `FILE:-LINE`, `FILE:-START-END`, and the two
     /// forms of a hunk header of `git diff`: `FILE:-START,COUNT` and `FILE:+START,COUNT`.
+    ///
+    /// # Errors
+    /// Returns an error text when `text` has none of these forms.
     pub fn parse(text: &str) -> Result<Place, String> {
         let text = text.trim();
         if text.is_empty() {
@@ -830,6 +851,7 @@ impl Place {
     }
 
     /// The text of the place, in the form of [`Position::text`].
+    #[must_use]
     pub fn text(&self) -> String {
         match self.lines {
             None => self.file.clone(),
@@ -845,6 +867,7 @@ impl Place {
     }
 
     /// True if each line of the position is in the place.
+    #[must_use]
     pub fn contains(&self, position: &Position) -> bool {
         !self.empty
             && self.file == position.file
@@ -854,6 +877,7 @@ impl Place {
     }
 
     /// True if a line of the position is in the place.
+    #[must_use]
     pub fn meets(&self, position: &Position) -> bool {
         !self.empty
             && self.file == position.file
@@ -868,6 +892,7 @@ impl Place {
     /// - A place that has the full new side of a hunk, or the full old side, selects the two
     ///   sides of that hunk. A side with the count 0 is a full side: it names the hunk.
     /// - Each other place selects the changed lines of the hunk that are in its lines.
+    #[must_use]
     pub fn selects(&self, hunk: &DiffHunk) -> Vec<(bool, usize, usize)> {
         if self.file != hunk.file {
             return Vec::new();
@@ -938,6 +963,9 @@ pub enum TagGroup {
 
 /// Reads the text of a `--tag` option: `PLACE[,PLACE]=NAME` (design 55.3). The name is the
 /// text after the first `=`. A `,` before a digit continues a hunk header form (`a.rs:-3,2`).
+///
+/// # Errors
+/// Returns an error text when the option has no `=`, no name, or a place that [`Place::parse`] does not read.
 pub fn parse_tag(text: &str) -> Result<(Vec<Place>, String), String> {
     let Some((places, name)) = text.split_once('=') else {
         return Err(format!(
@@ -996,6 +1024,7 @@ pub enum IntentResult {
 }
 
 impl IntentResult {
+    #[must_use]
     pub fn word(self) -> &'static str {
         match self {
             IntentResult::Proved => "proved",
@@ -1010,6 +1039,7 @@ impl IntentResult {
     }
 
     /// The mark of a result line.
+    #[must_use]
     pub fn mark(self) -> &'static str {
         match self {
             IntentResult::Proved => "✓",
@@ -1102,6 +1132,7 @@ pub struct BodyCover {
 
 impl BodyCover {
     /// The line of the body in the section "semantic changes".
+    #[must_use]
     pub fn line(&self) -> String {
         let name = format!("`{}` ({})", self.name, self.place);
         let detail = if self.detail.is_empty() {
@@ -1132,20 +1163,21 @@ impl BodyCover {
 /// [R84.6-1] The coverage line of a step (design 84, R77.1-2 before): "changed bodies: N equal
 /// MIR, M explained by claims, K MIR changes with no claim", the count of the bodies whose
 /// claims do not explain them, and the count of the disagreements (each one only if it is not 0).
+#[must_use]
 pub fn coverage_line(bodies: &[BodyCover]) -> String {
     let count = |state: CoverState| bodies.iter().filter(|body| body.state == state).count();
     let (open, disagree) = (count(CoverState::NotExplained), count(CoverState::Disagree));
     let mut tail = String::new();
     if open > 0 {
-        tail.push_str(&format!(", {open} MIR changes that the claims on the item do not explain"));
+        let _ = write!(tail, ", {open} MIR changes that the claims on the item do not explain");
     }
     if disagree > 0 {
-        tail.push_str(&format!(", {disagree} with a disagreement of Semilla and a claim (a defect of Semilla)"));
+        let _ = write!(tail, ", {disagree} with a disagreement of Semilla and a claim (a defect of Semilla)");
     }
     // [R87.4-1] The bodies with a claim that the model checks later.
     let later = count(CoverState::Later);
     if later > 0 {
-        tail.push_str(&format!(", {later} with a claim that is checked later"));
+        let _ = write!(tail, ", {later} with a claim that is checked later");
     }
     format!(
         "changed bodies: {} equal MIR, {} explained by claims, {} MIR changes with no claim{tail}",
@@ -1231,12 +1263,14 @@ pub struct AstMap {
 
 impl AstMap {
     /// The count of the entries in one state.
+    #[must_use]
     pub fn count(&self, state: AstState) -> usize {
         self.entries.iter().filter(|entry| entry.state == state).count()
     }
 
     /// [R79.6-1] The coverage line of the AST pass: "AST changes: N mapped by claims, M mapped
     /// by Semilla, K not mapped".
+    #[must_use]
     pub fn line(&self) -> String {
         format!(
             "AST changes: {} mapped by claims, {} mapped by Semilla, {} not mapped",
@@ -1250,6 +1284,7 @@ impl AstMap {
 impl AstEntry {
     /// The line of the entry: the state, what maps it, the rule, the node, and the place.
     /// [R90.5-1] With a kind: the kind and the entry first.
+    #[must_use]
     pub fn line(&self) -> String {
         let node = format!("{} {} `{}` ({})", self.change, self.node, self.at, self.place);
         let node = match self.kind {
@@ -1274,6 +1309,7 @@ impl AstEntry {
 
 impl IntentClaim {
     /// The line of the claim in an output, without the mark.
+    #[must_use]
     pub fn line(&self) -> String {
         let options = if self.options.is_empty() {
             String::new()
@@ -1299,6 +1335,7 @@ impl IntentClaim {
     }
 
     /// True if the claim stops a step: a false claim or an error.
+    #[must_use]
     pub fn blocks(&self) -> bool {
         matches!(self.result, IntentResult::False | IntentResult::Error)
     }
@@ -1350,8 +1387,12 @@ pub struct AgentFact {
 
 impl AgentFact {
     /// The first line of the fact in an output, without the mark.
+    #[must_use]
     pub fn line(&self) -> String {
-        let sentences: String = self.sentences.iter().map(|text| format!(" {}", crate::text::quoted(text))).collect();
+        let sentences = self.sentences.iter().fold(String::new(), |mut out, text| {
+            let _ = write!(out, " {}", crate::text::quoted(text));
+            out
+        });
         let covers = if self.covers.is_empty() {
             String::new()
         } else {
@@ -1361,6 +1402,7 @@ impl AgentFact {
     }
 
     /// The lines below the first line: the places, the notes, and the facts with some places.
+    #[must_use]
     pub fn lines(&self) -> Vec<String> {
         let mut lines = Vec::new();
         if !self.places.is_empty() {
@@ -1405,6 +1447,7 @@ pub struct Gap {
 
 impl Gap {
     /// The text after "to state it: " (R71.3-1).
+    #[must_use]
     pub fn suggestion(&self) -> String {
         if !self.undecided {
             return self.option.clone();
@@ -1424,6 +1467,7 @@ impl Gap {
 
 impl Gap {
     /// The first line of the gap in an output, without the mark.
+    #[must_use]
     pub fn line(&self) -> String {
         let places = if self.places.len() == 1 {
             "1 place".to_string()
@@ -1505,60 +1549,67 @@ pub struct MirMapCounts {
 pub const CAUSES: &[&str] = &["rule 1", "rule 1b", "link", "dependence", "jump", "glue", "region", "counterpart", "none"];
 
 impl MirMapCounts {
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         *self == MirMapCounts::default()
     }
 
     /// The line of `semilla status --verbose`.
+    #[must_use]
     pub fn line(&self) -> String {
         let mut line = format!(
             "MIR map: {} map error(s); {} edit(s) own a changed MIR element; {} edit(s) with equal code in a changed body; {} edit(s) with the doubt rule",
             self.errors, self.owners, self.equal, self.doubt
         );
         if self.linked > 0 {
-            line.push_str(&format!("; {} linked element(s)", self.linked));
+            let _ = write!(line, "; {} linked element(s)", self.linked);
         }
         if !self.causes.is_empty() {
             let parts: Vec<String> = CAUSES
                 .iter()
                 .filter_map(|cause| self.causes.get(*cause).map(|count| format!("{cause} {count}")))
                 .collect();
-            line.push_str(&format!("; changed elements by cause: {}", parts.join(", ")));
+            let _ = write!(line, "; changed elements by cause: {}", parts.join(", "));
         }
         if !self.examples.is_empty() {
-            line.push_str(&format!(" (first map errors: {})", self.examples.join(", ")));
+            let _ = write!(line, " (first map errors: {})", self.examples.join(", "));
         }
         if self.checked > 0 {
-            line.push_str(&format!(
+            let _ = write!(
+                line,
                 "; statement map: {} pair(s) checked, {} do not agree with the MIR alignment, {} with no aligned element",
                 self.checked, self.disagree, self.unaligned
-            ));
+            );
             if !self.disagree_examples.is_empty() {
-                line.push_str(&format!(" (first: {})", self.disagree_examples.join("; ")));
+                let _ = write!(line, " (first: {})", self.disagree_examples.join("; "));
             }
         }
         if self.round3 + self.composites + self.gap_pairs > 0 {
-            line.push_str(&format!(
+            let _ = write!(
+                line,
                 "; mapper: {} round 3 pair(s), {} composite pair(s), {} pair(s) of the 8b gap rules",
                 self.round3, self.composites, self.gap_pairs
-            ));
+            );
         }
         if !self.mapper_skipped.is_empty() {
-            line.push_str(&format!(
+            let _ = write!(
+                line,
                 "; the statement mapper did not run for {} body(ies) above its limit: {}",
                 self.mapper_skipped.len(),
                 self.mapper_skipped.join(", ")
-            ));
+            );
         }
         line
     }
 }
 
-fn is_zero(count: &usize) -> bool {
-    *count == 0
+fn is_zero<T: Default + PartialEq>(count: &T) -> bool {
+    *count == T::default()
 }
 
 /// One derived fact: the difference in one part of a paired entity (design 22.5).
+// Each bool is a key of the stored record and of the JSON output.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Fact {
     /// The fact ID in the step, for example `f1`.
@@ -1694,7 +1745,7 @@ pub struct Fact {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order: Option<String>,
     /// [R97.8-1] The template of the closure form of `#[rewrite]` for the entry (design 97):
-    /// `template: `…`` after the gate of R87.1-1, or `no template: CAUSE`. A "not mapped" entry
+    /// ``template: `…` `` after the gate of R87.1-1, or `no template: CAUSE`. A "not mapped" entry
     /// and a group of the repeated edits have one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
@@ -1742,6 +1793,7 @@ pub enum EntryKind {
 
 impl EntryKind {
     /// The name of the kind in an output.
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             EntryKind::SameCode => "same code",
@@ -1760,6 +1812,7 @@ impl EntryKind {
 
     /// True for a real edit: "replace", "add", "delete", and "type change". The other kinds are
     /// transformations that the check explains fully.
+    #[must_use]
     pub fn is_real(self) -> bool {
         matches!(self, EntryKind::Replace | EntryKind::Add | EntryKind::Delete | EntryKind::TypeChange)
     }
@@ -1777,6 +1830,7 @@ pub const NO_EDIT_SECTION: &str = "compiled code that changes with no edit";
 impl Fact {
     /// [R90.5-1] The section of the entry in the one list: an index of [`ENTRY_SECTIONS`].
     /// `None`: a record of an earlier version (the groups of today).
+    #[must_use]
     pub fn section(&self) -> Option<usize> {
         let kind = self.kind?;
         Some(if self.no_edit() {
@@ -1799,6 +1853,7 @@ impl Fact {
     /// at its place, or a line of the public API of a pair. It is not a real edit. A new layout
     /// (equal tokens) is a transformation, and the fact of a pair (the part `identity`) is the
     /// entry of the pair (R90.2-5): the syntax diff under the name map has no node of the name.
+    #[must_use]
     pub fn no_edit(&self) -> bool {
         let file_edit = self.at.is_none() && self.file.is_some();
         self.kind.is_some_and(|kind| kind != EntryKind::SameCode)
@@ -1811,12 +1866,14 @@ impl Fact {
     /// [R90.3-1] True for an entry that counts as a real edit in the coverage line: an entry of
     /// the section "real edits" (a real kind, not syntax only, with a changed node, a changed
     /// line, or a file edit of its own; R92.4-1).
+    #[must_use]
     pub fn counts_as_real(&self) -> bool {
         self.section() == Some(0)
     }
 
     /// [R90.5-1] The head of the entry before its text: the kind, the source, and the check.
     /// `None`: a record of an earlier version.
+    #[must_use]
     pub fn entry_head(&self) -> Option<String> {
         let kind = self.kind?;
         let source = if self.source.is_empty() {
@@ -1844,6 +1901,7 @@ impl StepReport {
     /// syntax only or not mapped has the line too: no value of the gap list is lost. `None`:
     /// the entry is stated, or it is a transformation (same code, rename, move), or it has no
     /// edit of its own (R92.4-1), or it is a record of an earlier version.
+    #[must_use]
     pub fn not_stated_line(&self, fact: &Fact) -> Option<String> {
         // [R102.7-3] The state of the entry replaces the line "not stated" (design 102).
         if let Some(state) = &fact.state {
@@ -1906,14 +1964,14 @@ impl StepReport {
 ///
 /// [R98.5-1] With the graph data of the map of design 98, the line has a second part: "control-flow
 /// changes: N in entries (I implicit), K in the section of R92.4-1".
+#[must_use]
 pub fn map_coverage_line(map: &AstMap, facts: &[Fact], flow: Option<&FlowReport>) -> String {
     let real: Vec<&Fact> = facts.iter().filter(|fact| fact.counts_as_real()).collect();
     let stated = real.iter().filter(|fact| !fact.not_stated).count();
     let open = map.entries.iter().filter(|entry| entry.state == AstState::NotMapped).count();
     let graph = flow
         .and_then(|flow| flow.cover.as_ref())
-        .map(|cover| format!("; {}", cover.line()))
-        .unwrap_or_default();
+        .map_or_default(|cover| format!("; {}", cover.line()));
     format!(
         "changed nodes: {} in {} entries; {} real edits ({stated} stated by the agent); {open} not mapped{graph}",
         map.nodes,
@@ -1925,13 +1983,13 @@ pub fn map_coverage_line(map: &AstMap, facts: &[Fact], flow: Option<&FlowReport>
 /// [R102.8-1] The part of the map of the diff in the coverage line of design 102: "changed
 /// nodes: N in M entries, K real edits, J not mapped" (the counts of R90.5-3; the statements
 /// have their count in the first part of the line, R102.8-1).
+#[must_use]
 pub fn map_node_line(map: &AstMap, facts: &[Fact], flow: Option<&FlowReport>) -> String {
     let real = facts.iter().filter(|fact| fact.counts_as_real()).count();
     let open = map.entries.iter().filter(|entry| entry.state == AstState::NotMapped).count();
     let graph = flow
         .and_then(|flow| flow.cover.as_ref())
-        .map(|cover| format!("; {}", cover.line()))
-        .unwrap_or_default();
+        .map_or_default(|cover| format!("; {}", cover.line()));
     format!(
         "changed nodes: {} in {} entries, {real} real edits, {open} not mapped{graph}",
         map.nodes,
@@ -1987,17 +2045,20 @@ pub const COMMENT_BLOCK: &str = "| ";
 impl RelatedComment {
     /// The key of the comment in a step: two facts of one item have the same comment, and
     /// each output shows it one time (design 58.6).
+    #[must_use]
     pub fn key(&self) -> (&Position, &str) {
         (&self.position, &self.text)
     }
 
     /// True if the output shows the text of the comment (a comment with an edit shows the
     /// number of its fact).
+    #[must_use]
     pub fn shows_text(&self) -> bool {
         matches!(self.state, CommentState::NoEdit | CommentState::NoPair)
     }
 
     /// The first line of the comment in an output, without its text.
+    #[must_use]
     pub fn head(&self) -> String {
         match self.state {
             CommentState::NoEdit => format!("{}, {COMMENT_NO_EDIT} ({})", self.place, self.position.text()),
@@ -2017,6 +2078,7 @@ impl RelatedComment {
     /// The lines of the comment below its fact, without the indent of the fact (design 58.7).
     /// A text of one line that is not long is in the line. Each other text is a block: each
     /// line of the comment is one line with the mark [`COMMENT_BLOCK`]. No text has a cut.
+    #[must_use]
     pub fn lines(&self) -> Vec<String> {
         self.lines_with(None)
     }
@@ -2024,6 +2086,7 @@ impl RelatedComment {
     /// The head and the text of a comment for an output with the size rule of R71.1-1: a text
     /// over the budget gives the head with the note (the size and `command`) and its first
     /// lines. Else the head and the full text.
+    #[must_use]
     pub fn head_and_text(&self, command: Option<&str>) -> (String, String) {
         match command
             .filter(|_| self.shows_text())
@@ -2038,6 +2101,7 @@ impl RelatedComment {
     /// The lines of the comment with the size rule of R71.1-1: a text over the budget shows its
     /// first lines, the size, and `command` (the command that shows the full text). A comment
     /// with no edit has no changed line, so the rule hides no edit. `None`: the full text.
+    #[must_use]
     pub fn lines_with(&self, command: Option<&str>) -> Vec<String> {
         if !self.shows_text() {
             return vec![self.head()];
@@ -2100,11 +2164,13 @@ pub const KIND_KEY: &str = "kind:";
 pub const KIND_REASON_MIN: usize = 4;
 
 /// The kind of a spotlight text, or `None` for a text with no kind name.
+#[must_use]
 pub fn spotlight_kind(why: &str) -> Option<&'static str> {
     SPOTLIGHT_KINDS.iter().find(|(_, start)| why.starts_with(start)).map(|(name, _)| *name)
 }
 
 /// The names of the kinds that a kind reason can cover, for a message.
+#[must_use]
 pub fn kind_names() -> String {
     SPOTLIGHT_KINDS
         .iter()
@@ -2117,6 +2183,7 @@ pub fn kind_names() -> String {
 impl Fact {
     /// The label of the reason in each output. It has the key of the agent, when the key is
     /// the path of the item and not the exact key of the fact (batch 5x, part D).
+    #[must_use]
     pub fn reason_label(&self) -> String {
         match &self.reason_key {
             Some(key) if self.reason_covers > 0 => format!(
@@ -2136,12 +2203,14 @@ impl Fact {
     }
 
     /// The exact key of the reason of this fact: its anchor, or its part.
+    #[must_use]
     pub fn reason_place(&self) -> String {
-        self.at.as_ref().map(|at| at.to_string()).unwrap_or_else(|| self.part.clone())
+        self.at.as_ref().map_or_else(|| self.part.clone(), std::string::ToString::to_string)
     }
 
     /// The text in the brackets of the first line of the fact: "rename · code equal". A fact
     /// of a step with no compiled check has the category only: "rename" (design 50).
+    #[must_use]
     pub fn label(&self) -> String {
         if self.compare.is_off() {
             return self.category.name().to_string();
@@ -2151,12 +2220,14 @@ impl Fact {
 
     /// True if the fact has the mismatch mark (design 35.2): the text of the change gives no
     /// cause for different compiled code, and the compiled code is different.
+    #[must_use]
     pub fn mismatch(&self) -> bool {
         self.category.expects_equal() && self.compare == Compare::CodeDifferent
     }
 
     /// The text after the list of the affected bodies: " (with N other edits of this body)".
     /// Empty if the fact is the only edit of its body.
+    #[must_use]
     pub fn other_edits_text(&self) -> String {
         match self.other_edits {
             0 => String::new(),
@@ -2168,6 +2239,7 @@ impl Fact {
     /// True if the text of the fact has the note of a public API change (design 36.3). The
     /// compare does not see the code of a different crate, so each output shows [`API_LINE`]
     /// with the fact.
+    #[must_use]
     pub fn api_change(&self) -> bool {
         !self.is_api_note() && (self.description.contains("(the public API can change") || self.description.contains("(the public API changes"))
     }
@@ -2180,6 +2252,7 @@ impl Fact {
     /// - 3: each other code fact;
     /// - 4: a manifest fact;
     /// - 5: a docs fact, a file fact, and each other fact with `no code`.
+    #[must_use]
     pub fn text_rank(&self) -> u8 {
         match self.category {
             Category::Manifest => 4,
@@ -2194,6 +2267,7 @@ impl Fact {
 
     /// The place of the fact in a group of the review report (design 35.7, 36.3): a
     /// spotlight, a mismatch mark, a public API change, then the compare results.
+    #[must_use]
     pub fn order(&self) -> u8 {
         if self.spotlight {
             0
@@ -2209,6 +2283,7 @@ impl Fact {
     /// The mark for the first line of the fact in an output, with a space before it. Only the
     /// result `code equal` has it. It is empty for a compare that used only the build code of
     /// the base.
+    #[must_use]
     pub fn mark(&self) -> String {
         match self.build_code {
             Some(step) if self.compare == Compare::CodeEqual => format!(" {}", build_code_mark(step)),
@@ -2219,13 +2294,15 @@ impl Fact {
     /// The mark for a part of the fact that shows equal compiled code: the list of the bodies
     /// with an equal MIR, and the note of the configurations. It is empty for a compare that
     /// used only the build code of the base.
+    #[must_use]
     pub fn part_mark(&self) -> String {
-        self.build_code.map(|step| format!(" {}", build_code_mark(step))).unwrap_or_default()
+        self.build_code.map_or_default(|step| format!(" {}", build_code_mark(step)))
     }
 
     /// True if the description names each place of a site group (a fold of equal type changes:
     /// "type `u32` → `u64` in 8 places: …"). A view does not show the sites of the group again.
     /// True for a fact of a doc comment change with no doc test. A doc comment has no MIR.
+    #[must_use]
     pub fn is_doc(&self) -> bool {
         self.category == Category::Docs
             && self.part == "edit"
@@ -2236,10 +2313,12 @@ impl Fact {
 
     /// True for the fact of a derived rename or move that changes the public API (design 31.8).
     /// The fact is text for the reviewer about the identity fact: it is no second change.
+    #[must_use]
     pub fn is_api_note(&self) -> bool {
         self.part == "public api"
     }
 
+    #[must_use]
     pub fn names_sites(&self, group: &SiteGroup) -> bool {
         self.description.starts_with(&format!("{} in ", group.edit))
     }
@@ -2247,6 +2326,7 @@ impl Fact {
     /// True if the fact is the fold of the sites of the group: its description has the count
     /// and the text of the group ("3 site(s): changed path `a` → `b`"). A view shows the text
     /// one time, then the anchors (batch 5x, part E).
+    #[must_use]
     pub fn folds(&self, group: &SiteGroup) -> bool {
         ["site(s)", "bodies"]
             .iter()
@@ -2276,6 +2356,7 @@ pub struct LineCounts {
 }
 
 impl LineCounts {
+    #[must_use]
     pub fn total(&self) -> usize {
         self.fine + self.new + self.removed + self.rewritten
     }
@@ -2288,15 +2369,17 @@ impl LineCounts {
     }
 
     /// The precision: the part of the lines that fine-grained claims explain.
+    #[must_use]
     pub fn precision(&self) -> f64 {
         if self.total() == 0 {
             1.0
         } else {
-            self.fine as f64 / self.total() as f64
+            crate::num::count_f64(self.fine) / crate::num::count_f64(self.total())
         }
     }
 
     /// One line of text for the agent and the reviewer.
+    #[must_use]
     pub fn summary(&self) -> String {
         format!(
             "lines: {} fine-grained ({:.0}%), {} new, {} removed, {} rewritten",
@@ -2344,12 +2427,14 @@ pub struct PairName {
 
 impl PairWarning {
     /// The key of the pair in the review file and in the refusals.
+    #[must_use]
     pub fn key(&self) -> String {
         format!("{} -> {}", self.old, self.new)
     }
 
+    #[must_use]
     pub fn text(&self) -> String {
-        let parent = |path: &str| path.rsplit_once("::").map(|(p, _)| p.to_string()).unwrap_or_default();
+        let parent = |path: &str| path.rsplit_once("::").map_or_default(|(p, _)| p.to_string());
         let last = |path: &str| path.rsplit("::").next().unwrap_or(path).rsplit('.').next().unwrap_or(path).to_string();
         let what = if parent(&self.old) == parent(&self.new) && last(&self.old) != last(&self.new) {
             "name"
@@ -2364,7 +2449,7 @@ impl PairWarning {
         );
         if let Some(cause) = &self.stopped {
             // The cause that stopped the derivation (design 36.1).
-            text.push_str(&format!(". Semilla does not derive one item: {cause}"));
+            let _ = write!(text, ". Semilla does not derive one item: {cause}");
         }
         if !self.resolves.is_empty() {
             // B5 of batch 5k: the texts are equal, and a name has a different meaning in the new
@@ -2387,7 +2472,7 @@ impl PairWarning {
             );
         }
         if let Some(reason) = &self.refusal {
-            text.push_str(&format!("; the agent refused: {}", crate::text::quoted(reason)));
+            let _ = write!(text, "; the agent refused: {}", crate::text::quoted(reason));
         }
         match self.reviewer.as_deref() {
             Some("accepted") => text.push_str("; the reviewer accepted the warning: rewrite the pair"),
@@ -2400,6 +2485,7 @@ impl PairWarning {
 
 /// The comments to show with each fact of a list (design 58.6): a comment shows one time, with
 /// the first fact of the list that has it.
+#[must_use]
 pub fn comments_shown<'a>(facts: &[&'a Fact]) -> Vec<Vec<&'a RelatedComment>> {
     let mut known: std::collections::BTreeSet<(&Position, &str)> = std::collections::BTreeSet::new();
     facts
@@ -2455,6 +2541,7 @@ fn reach_lines(flow: &FlowReport, full: bool, step: usize) -> Vec<String> {
 
 /// [R75.1-1] The part `suggested tests:` after the control flow section (at its level): each
 /// test with its place, its command, and its text (design 75). Semilla does not run a test.
+#[must_use]
 pub fn test_lines(tests: &[crate::run::SuggestedTest]) -> Vec<String> {
     if tests.is_empty() {
         return Vec::new();
@@ -2464,7 +2551,10 @@ pub fn test_lines(tests: &[crate::run::SuggestedTest]) -> Vec<String> {
         tests.len()
     )];
     for test in tests {
-        let also: String = test.also.iter().map(|command| format!("; also: `{command}`")).collect();
+        let also = test.also.iter().fold(String::new(), |mut out, command| {
+            let _ = write!(out, "; also: `{command}`");
+            out
+        });
         out.push(format!("  `{}`: add it to {}; run it: `{}`{also}", test.name, test.place, test.command));
         out.extend(
             test.text
@@ -2479,6 +2569,7 @@ impl StepReport {
     /// The control flow section of the step (design 60, C2): `control flow: N bodies`, and one
     /// line for each body. `full` adds the full diff of each body (C3). A step with no graph
     /// data, or with no body with a result, has no section.
+    #[must_use]
     pub fn flow_lines(&self, full: bool) -> Vec<String> {
         // Decided by Claude: a step with no body with a result has no section.
         let Some(flow) = self
@@ -2509,6 +2600,7 @@ impl StepReport {
     /// The expansion section of the step (design 63, R63.3-5): `expansions: N changed`, and a
     /// line for each call (equal changes fold into one line in the short form). `full` gives
     /// each call with its configurations and each fact of its compare.
+    #[must_use]
     pub fn expansion_section(&self, full: bool) -> Vec<String> {
         let mut out = self.expansion_lines(full);
         // R70.1-1: a step with no name record says so in one line.
@@ -2591,6 +2683,7 @@ impl StepReport {
     /// The count of the comments of the changed items that have no edit in this step (design
     /// 58.8): the count of the comment lines of the output with that mark. A comment of two
     /// facts counts one time.
+    #[must_use]
     pub fn comments_no_edit(&self) -> usize {
         self.comment_list()
             .iter()
@@ -2600,6 +2693,7 @@ impl StepReport {
 
     /// The count line of the comments with no edit (design 58.8), without the indent. No line
     /// for the count 0.
+    #[must_use]
     pub fn comment_count_line(&self) -> Option<String> {
         comment_count_line(self.comments_no_edit())
     }
@@ -2608,6 +2702,7 @@ impl StepReport {
     /// facts below each fact of the agent, then the groups of the facts that Semilla filled
     /// in. In a step with tags: the facts of each tag, the facts in no tag, then the facts
     /// with no position. The order in one group is the order of [`Fact::text_rank`].
+    #[must_use]
     pub fn output_order(&self) -> Vec<&Fact> {
         let tagged = !self.tags.is_empty();
         let key = |fact: &Fact| -> (usize, usize, u8) {
@@ -2635,6 +2730,7 @@ impl StepReport {
 
     /// Each comment of the changed items one time (design 58.6), with the first fact in the
     /// order of the output that has it.
+    #[must_use]
     pub fn comment_list(&self) -> Vec<(&Fact, &RelatedComment)> {
         let order = self.output_order();
         order
@@ -2644,6 +2740,7 @@ impl StepReport {
             .collect()
     }
 
+    #[must_use]
     pub fn accepted(&self) -> bool {
         self.errors.is_empty()
             && self.uncovered.is_empty()
@@ -2679,6 +2776,7 @@ impl StepReport {
     /// command with the two trees of the step. An agent that runs the command gets the hunks
     /// that a place of a tag selects. If git gave no line diff, the hunks are the hunks of
     /// the diff of Semilla: `full` gives one line for each hunk.
+    #[must_use]
     pub fn hunk_lines(&self, full: bool) -> Vec<String> {
         if self.hunks.is_empty() {
             return Vec::new();
@@ -2708,6 +2806,7 @@ impl StepReport {
     /// The cause lines of the changed lines with no fact (design 56.4), without the indent.
     /// Each line has the smallest item of the tree with the lines, the state of its tokens,
     /// and the lines.
+    #[must_use]
     pub fn cause_lines(&self) -> Vec<String> {
         self.no_fact_causes
             .iter()
@@ -2717,6 +2816,7 @@ impl StepReport {
 
     /// The lines that only the rule of the equal tokens puts in a fact (design 59, B-b),
     /// without the indent: "equal tokens: in `ITEM` (old lines A-B, new lines C-D): LINES".
+    #[must_use]
     pub fn equal_token_lines(&self) -> Vec<String> {
         self.equal_token_lines
             .iter()
@@ -2725,16 +2825,19 @@ impl StepReport {
     }
 
     /// The lines of the cover check that need the reader: the lines with the mark `!`.
+    #[must_use]
     pub fn no_fact_lines(&self) -> Vec<String> {
         self.cover_lines().into_iter().filter(|line| line.starts_with('!')).collect()
     }
 
     /// The fact with the number `id`.
+    #[must_use]
     pub fn fact(&self, id: &str) -> Option<&Fact> {
         self.facts.iter().find(|fact| fact.id == id)
     }
 
     /// The positions of the facts with the numbers `ids`, in the normal form (design 55.2).
+    #[must_use]
     pub fn positions_of(&self, ids: &[String]) -> Vec<Position> {
         Position::normal(
             ids.iter()
@@ -2746,6 +2849,7 @@ impl StepReport {
 
     /// The text of the counts of a group of facts (design 55.3): "14 fact(s): 9 semantics, 3
     /// rename, 2 added". The largest category is first.
+    #[must_use]
     pub fn count_text(&self, ids: &[String]) -> String {
         let mut counts: Vec<(usize, Category)> = Vec::new();
         for fact in ids.iter().filter_map(|id| self.fact(id)) {
@@ -2766,6 +2870,7 @@ impl StepReport {
     /// The head line of a tag in an output (design 55.3), without the indent: the facts
     /// that are fully in the tag, the facts that are in the tag in part, and the changed
     /// lines that the places select.
+    #[must_use]
     pub fn tag_head(&self, tag: &Tag) -> String {
         let part = if tag.partial.is_empty() {
             String::new()
@@ -2784,6 +2889,7 @@ impl StepReport {
     /// The group of a fact in the output of a step with tags (design 55.3): the first tag
     /// that has the full fact, else the first tag that has the fact in part. A fact with no
     /// position is in no tag and in its own group. A step with no tag has one group.
+    #[must_use]
     pub fn tag_group(&self, fact: &Fact) -> TagGroup {
         if self.tags.is_empty() {
             return TagGroup::Outside;
@@ -2801,6 +2907,7 @@ impl StepReport {
     /// The numbers of the facts of the tag that show in a different tag (design 55.3): the
     /// facts that show in a tag above it, and the facts that show in a tag below it. A fact
     /// of two tags shows in the first tag that has the full fact.
+    #[must_use]
     pub fn shown_in_other_tag(&self, index: usize) -> [Vec<String>; 2] {
         let tag = &self.tags[index];
         let mut out = [Vec::new(), Vec::new()];
@@ -2816,6 +2923,7 @@ impl StepReport {
 
     /// The numbers of the facts with a position that are in no tag, in the order of the
     /// facts. A fact that is in a tag in part shows with that tag: it is not in this list.
+    #[must_use]
     pub fn not_in_a_tag(&self) -> Vec<String> {
         self.facts
             .iter()
@@ -2826,6 +2934,7 @@ impl StepReport {
 
     /// The numbers of the facts with no position (design 55.2, rule 6) of a step with tags.
     /// A tag selects changed lines: such a fact cannot be in a tag.
+    #[must_use]
     pub fn no_position(&self) -> Vec<String> {
         self.facts
             .iter()
@@ -2877,15 +2986,17 @@ impl StepReport {
     }
 
     /// The items of the gap list, with no item two times.
+    #[must_use]
     pub fn gap_items(&self) -> Vec<&str> {
         let mut items: Vec<&str> = self.gaps.iter().flat_map(|gap| gap.items.iter().map(String::as_str)).collect();
-        items.sort();
+        items.sort_unstable();
         items.dedup();
         items
     }
 
     /// The line with the count of the items that are not stated. A step with a fact of the
     /// agent always has the line (design 54.14). `None`: no gap and no fact of the agent.
+    #[must_use]
     pub fn gap_line(&self) -> Option<String> {
         // [R102.7-3] A step with the states of design 102: the line of the remaining diff in
         // place of the line "not stated".
@@ -2900,12 +3011,14 @@ impl StepReport {
 
     /// [R102.1-1] True for a step whose entries have the states of design 102 (a record of an
     /// earlier version has none).
+    #[must_use]
     pub fn has_states(&self) -> bool {
         self.facts.iter().any(|fact| fact.state.is_some())
     }
 
     /// The lines of the gap list (design 54.4), largest group first. With `limit`, the first
     /// lines and a count of the other lines. Each line starts with two spaces.
+    #[must_use]
     pub fn gap_lines(&self, limit: Option<usize>) -> Vec<String> {
         // [R90.5-3] The coverage line of the map of the diff replaces the line "not stated" of a
         // step (design 90). A record of an earlier version keeps its line.
@@ -2921,11 +3034,11 @@ impl StepReport {
                     line = format!("{after}\n{line}");
                 }
                 for sentence in crate::explain::sentence_lines(self, &explained) {
-                    line.push_str(&format!("\n  {sentence}"));
+                    let _ = write!(line, "\n  {sentence}");
                 }
                 // [R105.6-1] The block "what it proves" of each statement of the method form.
                 for proves in crate::explain::proves_lines(self, None) {
-                    line.push_str(&format!("\n{proves}"));
+                    let _ = write!(line, "\n{proves}");
                 }
                 Some(line)
             }
@@ -2968,6 +3081,7 @@ impl StepReport {
     }
 
     /// The line with the one command that adds a fact for each shown gap line to the stored step.
+    #[must_use]
     pub fn gap_command(&self, limit: Option<usize>) -> Option<String> {
         // [R102.7-3] The remaining diff replaces the list "not stated" and its command.
         if self.has_states() {
@@ -3030,11 +3144,13 @@ pub const AGENT_FACTS_NOTE: &str =
     "Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`";
 
 /// The count line of the comments with no edit (design 58.8). No line for the count 0.
+#[must_use]
 pub fn comment_count_line(count: usize) -> Option<String> {
     (count > 0).then(|| format!("comments: {count} comment(s) of the changed items have {COMMENT_NO_EDIT}"))
 }
 
 /// The line with the count of the items that are not stated (design 54.4).
+#[must_use]
 pub fn gap_count_line(items: usize, places: usize) -> Option<String> {
     (items > 0).then(|| {
         format!(
@@ -3049,6 +3165,7 @@ pub const FILLED_GROUPS: &[&str] = &["new and removed items", "declarations", "t
 impl Fact {
     /// The group of the fact in the list of the facts that Semilla filled in (design 48.3): an
     /// index of [`FILLED_GROUPS`].
+    #[must_use]
     pub fn filled_group(&self) -> usize {
         if self.test {
             2
@@ -3204,6 +3321,7 @@ pub struct ConfigGap {
 impl ConfigGap {
     /// The kind of the cause: its text before the compiler error. The first error line of a
     /// build can be different in each run, because cargo compiles the targets in parallel.
+    #[must_use]
     pub fn kind(&self) -> &str {
         self.cause.split(": error").next().unwrap_or(&self.cause)
     }
@@ -3218,6 +3336,7 @@ impl ConfigNote {
     pub const NARROW: &'static str = " (libraries and binaries only)";
 
     /// The line of the checked configurations and the target.
+    #[must_use]
     pub fn checked_line(&self) -> String {
         // The name of a smaller build ends with a note (batch 5t, part C).
         let show = |name: &String| match name.strip_suffix(Self::NARROW) {
@@ -3231,7 +3350,7 @@ impl ConfigNote {
             1 => format!(" (added for a joint state in step {})", added.steps[0]),
             _ => format!(
                 " (added for a joint state in steps {})",
-                added.steps.iter().map(|step| step.to_string()).collect::<Vec<_>>().join(", ")
+                added.steps.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")
             ),
         };
         let mut list: Vec<String> = self
@@ -3241,7 +3360,7 @@ impl ConfigNote {
                 format!(
                     "{}{}",
                     show(name),
-                    self.added.iter().find(|added| added.name == *name).map(mark).unwrap_or_default()
+                    self.added.iter().find(|added| added.name == *name).map_or_default(mark)
                 )
             })
             .collect();
@@ -3256,7 +3375,7 @@ impl ConfigNote {
             1 => format!(" (only in step {})", entry.steps[0]),
             _ => format!(
                 " (only in steps {})",
-                entry.steps.iter().map(|step| step.to_string()).collect::<Vec<_>>().join(", ")
+                entry.steps.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")
             ),
         };
         list.extend(self.in_steps.iter().map(|entry| format!("{}{}", show(&entry.name), steps(entry))));
@@ -3267,6 +3386,7 @@ impl ConfigNote {
     /// The lines of the configurations that Semilla did not check: one line for each cause.
     /// `all_steps`: the number of steps of the change set. A line starts with `!`: it is a
     /// warning.
+    #[must_use]
     pub fn gap_lines(&self, all_steps: usize) -> Vec<String> {
         // The configurations with the same kind of cause in the same steps go into one line.
         // The line shows the compiler error of the first one.
@@ -3283,7 +3403,7 @@ impl ConfigNote {
         groups
             .into_iter()
             .map(|(gap, names)| {
-                let steps: Vec<String> = gap.steps.iter().map(|step| step.to_string()).collect();
+                let steps: Vec<String> = gap.steps.iter().map(std::string::ToString::to_string).collect();
                 let place = match gap.steps.len() {
                     count if count >= all_steps => String::new(),
                     1 => format!(" in step {}", steps[0]),
@@ -3302,6 +3422,7 @@ impl ConfigNote {
 
     /// The line of the configurations that Semilla added for a joint state, if one exists: the line
     /// of `step`.
+    #[must_use]
     pub fn added_line(&self) -> Option<String> {
         if self.added.is_empty() {
             return None;
@@ -3312,6 +3433,7 @@ impl ConfigNote {
     }
 
     /// The line of the conditions that the checked configurations do not cover, if one exists.
+    #[must_use]
     pub fn condition_line(&self) -> Option<String> {
         if self.not_covered.is_empty() {
             return None;
@@ -3341,6 +3463,7 @@ impl ConfigNote {
 
     /// The line of the conditions for an agent command (batch 5x, part E). The short line has
     /// the count and the first condition. The line of `--verbose` has each condition.
+    #[must_use]
     pub fn agent_condition_line(&self, verbose: bool) -> Option<String> {
         let first = self.not_covered.first()?;
         let count = self.not_covered.len();
@@ -3360,6 +3483,7 @@ impl ConfigNote {
 
     /// [R77.3-8] The one line of the features that no checked configuration enables, if one
     /// exists (G6: a result never claims more than Semilla checked).
+    #[must_use]
     pub fn feature_line(&self) -> Option<String> {
         if self.features_not_checked.is_empty() {
             return None;
@@ -3386,6 +3510,7 @@ impl ConfigNote {
     /// The line of the configurations that are not in the list, because a different
     /// configuration has the same feature state (batch 5y, C4.4), if one exists.
     /// `all_steps`: the number of steps of the change set.
+    #[must_use]
     pub fn same_line(&self, all_steps: usize) -> Option<String> {
         if self.same.is_empty() {
             return None;
@@ -3399,7 +3524,7 @@ impl ConfigNote {
                     1 => format!(" in step {}", same.steps[0]),
                     _ => format!(
                         " in steps {}",
-                        same.steps.iter().map(|step| step.to_string()).collect::<Vec<_>>().join(", ")
+                        same.steps.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")
                     ),
                 };
                 format!("`{}` = `{}`{place}", same.name, same.same_as)
@@ -3413,6 +3538,7 @@ impl ConfigNote {
 
     /// [R85.3-2] The line of a check with the list of an option that is not the list of the
     /// steps, if one exists.
+    #[must_use]
     pub fn option_line(&self) -> Option<String> {
         if self.option_list.is_empty() {
             return None;
@@ -3426,6 +3552,7 @@ impl ConfigNote {
 
     /// The lines at the top of an output for the reviewer. The last line gives the scope of
     /// each compare result (design 35.5).
+    #[must_use]
     pub fn lines(&self, all_steps: usize) -> Vec<String> {
         let mut lines = vec![self.checked_line()];
         lines.extend(self.option_line());
@@ -3438,6 +3565,7 @@ impl ConfigNote {
     }
 
     /// The lines at the top of an output of an agent command (batch 5x, part E).
+    #[must_use]
     pub fn agent_lines(&self, all_steps: usize, verbose: bool) -> Vec<String> {
         let mut lines = vec![self.checked_line()];
         lines.extend(self.option_line());
@@ -3465,6 +3593,7 @@ pub struct BuildCodeChange {
 
 impl BuildCodeChange {
     /// "from step 3 on", or "in steps 1–3" when a later step has the build code of the base again.
+    #[must_use]
     pub fn span(&self) -> String {
         if self.to_end {
             format!("from step {} on", self.step)
@@ -3475,12 +3604,14 @@ impl BuildCodeChange {
 }
 
 /// The mark of a result that used build code that step `step` changes (design 28, invariant I6).
+#[must_use]
 pub fn build_code_mark(step: usize) -> String {
     format!("(with the build code of step {step})")
 }
 
 /// The part of a count of results that says how many have the mark, or an empty text. `steps`
 /// are the steps of the marks.
+#[must_use]
 pub fn count_mark(marked: usize, steps: &[usize]) -> String {
     match (marked, steps) {
         (0, _) => String::new(),
@@ -3503,6 +3634,7 @@ pub struct BuildCodeNote {
 
 impl BuildCodeNote {
     /// The steps that have no check.
+    #[must_use]
     pub fn not_checked(&self) -> Vec<usize> {
         if self.ran {
             Vec::new()
@@ -3512,6 +3644,7 @@ impl BuildCodeNote {
     }
 
     /// The step whose build code change the check of `step` used, if the check ran it.
+    #[must_use]
     pub fn mark_of(&self, step: usize) -> Option<usize> {
         if !self.ran {
             return None;
@@ -3521,6 +3654,7 @@ impl BuildCodeNote {
 
     /// The line of `step` for a step: the full line in the step that changes the build code, a
     /// short form in a later step. `None` if the step uses no changed build code.
+    #[must_use]
     pub fn step_line(&self, step: usize) -> Option<String> {
         self.step_line_with(step, None)
     }
@@ -3528,6 +3662,7 @@ impl BuildCodeNote {
     /// [`Self::step_line`] for a process whose builds have a missing limit of the sandbox
     /// (batch 5w, D5). `missing` is the state, for example "the network limit is missing
     /// (the cause)". The line then does not say that the code runs in the sandbox.
+    #[must_use]
     pub fn step_line_with(&self, step: usize, missing: Option<&str>) -> Option<String> {
         let change = self.changes.iter().find(|change| change.steps.contains(&step))?;
         let runs = match missing {
@@ -3552,6 +3687,7 @@ impl BuildCodeNote {
     }
 
     /// The part of the result line, with no separator.
+    #[must_use]
     pub fn tag_text(&self) -> String {
         let spans: Vec<String> = self
             .changes
@@ -3568,6 +3704,7 @@ impl BuildCodeNote {
     }
 
     /// The line at the top of a result that ran the changed build code.
+    #[must_use]
     pub fn ran_line(&self) -> String {
         self.ran_line_with(None)
     }
@@ -3595,6 +3732,7 @@ impl BuildCodeNote {
     }
 
     /// The text of a result that is not complete, after the result of the checked steps.
+    #[must_use]
     pub fn not_checked_text(&self) -> String {
         let causes: Vec<String> = self
             .changes
@@ -3609,6 +3747,7 @@ impl BuildCodeNote {
     }
 
     /// The part of a count of `code equal` facts that says how many have the mark, or an empty text.
+    #[must_use]
     pub fn count_text(&self, marked: usize) -> String {
         if marked == 0 {
             return String::new();
@@ -3621,6 +3760,7 @@ impl BuildCodeNote {
 }
 
 /// A list of step numbers as ranges: `steps 0–2, 5`.
+#[must_use]
 pub fn step_ranges(steps: &[usize]) -> String {
     let mut out: Vec<String> = Vec::new();
     let mut index = 0;
@@ -3669,6 +3809,7 @@ impl Report {
 
     /// True if a step has no check, because it uses build code that the change set changes and
     /// the command had `--no-build-code` (design 28).
+    #[must_use]
     pub fn not_complete(&self) -> bool {
         self.build_code.as_ref().is_some_and(|note| !note.ran && !note.changes.is_empty())
     }
@@ -3676,17 +3817,20 @@ impl Report {
     /// The text of the changed lines by the kind of claim, or `None`. The count has only the
     /// lines that a claim explains. So it shows only for a change set with no fact: with a fact,
     /// the count does not agree with the change (trial 4, D9).
+    #[must_use]
     pub fn lines_text(&self) -> Option<String> {
         (self.lines.total() > 0 && self.steps.iter().all(|step| step.facts.is_empty())).then(|| self.lines.summary())
     }
 
     /// The counts for the result line and for the summary table (design 35.6).
+    #[must_use]
     pub fn fact_counts(&self) -> FactCounts {
         FactCounts::of(self.steps.iter().flat_map(|step| &step.facts))
     }
 
     /// The count of the facts with the result `code equal` that have the mark of changed
     /// build code (design 28).
+    #[must_use]
     pub fn marked_count(&self) -> usize {
         self.steps
             .iter()
@@ -3697,13 +3841,15 @@ impl Report {
 
     /// The facts part of the result line: "40 facts: 29 code different, 5 code equal (1 with
     /// a spotlight)". The count of `code equal` has the mark of changed build code.
+    #[must_use]
     pub fn facts_text(&self) -> String {
         self.fact_counts().text(&self.marked_text(self.marked_count()))
     }
 
     /// The text of [`BuildCodeNote::count_text`] for a count of marked facts.
+    #[must_use]
     pub fn marked_text(&self, marked: usize) -> String {
-        self.build_code.as_ref().map(|note| note.count_text(marked)).unwrap_or_default()
+        self.build_code.as_ref().map_or_default(|note| note.count_text(marked))
     }
 }
 
@@ -3761,16 +3907,14 @@ impl FactCounts {
     }
 
     /// The count of one compare result.
+    #[must_use]
     pub fn count(&self, compare: Compare) -> usize {
-        self.compare
-            .iter()
-            .find(|(found, _)| *found == compare)
-            .map(|(_, count)| *count)
-            .unwrap_or(0)
+        self.compare.iter().find(|(found, _)| *found == compare).map_or(0, |(_, count)| *count)
     }
 
     /// The facts part of the result line. `marked` is the text of the build code mark for the
     /// count of `code equal`, or an empty text.
+    #[must_use]
     pub fn text(&self, marked: &str) -> String {
         let noun = if self.total == 1 { "fact" } else { "facts" };
         if self.total == 0 {
@@ -3816,6 +3960,7 @@ pub const CAUSE_LIMIT: usize = 5;
 
 /// The scope of a long list of bodies (batch 5x, part E): "the crate `humantime`", or
 /// "2 crates: `a` (30), `b` (15)". The crate is the first segment of the name of a body.
+#[must_use]
 pub fn list_scope(bodies: &[String]) -> String {
     let mut crates: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
     for body in bodies {
@@ -3844,6 +3989,7 @@ pub fn list_scope(bodies: &[String]) -> String {
 /// A property claim changes no code, so it does not count. A doc fact has no code, so it does
 /// not count (trial 4, D9): a rename with its doc comments is a `rename`. The API fact of a
 /// rename or a move does not count: a rename of a public item is a rename.
+#[must_use]
 pub fn derived_kind(steps: &[&StepReport]) -> Option<crate::GroupKind> {
     let all: Vec<&Fact> = steps.iter().flat_map(|s| &s.facts).filter(|f| !f.is_api_note()).collect();
     let facts: Vec<&Fact> = all.iter().copied().filter(|f| !f.is_doc()).collect();
@@ -3870,6 +4016,7 @@ pub fn derived_kind(steps: &[&StepReport]) -> Option<crate::GroupKind> {
 }
 
 /// The kind of a group after one more step: equal kinds stay; each mix gives `change`.
+#[must_use]
 pub fn merge_kinds(old: crate::GroupKind, new: crate::GroupKind) -> crate::GroupKind {
     if old == new { old } else { crate::GroupKind::Change }
 }
@@ -3890,7 +4037,7 @@ mod tests {
                 start: line,
                 end: line + lines,
             },
-            facts: facts.iter().map(|fact| fact.to_string()).collect(),
+            facts: facts.iter().map(std::string::ToString::to_string).collect(),
         }
     }
 
@@ -4102,7 +4249,7 @@ mod tests {
             "! build code changed in step 3 (crates/core/build.rs): each result `code equal` and each verified claim of this step has the mark (with the build code of step 3)."
         );
         assert_eq!(note.tag_text(), "build code changed from step 3");
-        assert!(note.not_checked().is_empty());
+        assert_eq!(note.not_checked(), [] as [usize; 0]);
         assert_eq!((note.mark_of(2), note.mark_of(3), note.mark_of(6)), (None, Some(3), Some(3)));
         assert_eq!(note.count_text(0), "");
         assert_eq!(note.count_text(2), " (2 with the build code of step 3)");
@@ -4239,7 +4386,7 @@ mod tests {
             spotlight,
             ..Default::default()
         };
-        let facts = vec![
+        let facts = [
             fact(Category::Semantics, Compare::CodeDifferent, false),
             fact(Category::Semantics, Compare::CodeDifferent, true),
             fact(Category::Rename, Compare::CodeEqual, false),
@@ -4256,7 +4403,7 @@ mod tests {
             vec![(Category::Rename, 1), (Category::Semantics, 2), (Category::Docs, 1)]
         );
         assert_eq!(FactCounts::of([].iter()).text(""), "0 facts");
-        let one = vec![fact(Category::Import, Compare::CodeDifferent, false)];
+        let one = [fact(Category::Import, Compare::CodeDifferent, false)];
         assert_eq!(FactCounts::of(one.iter()).text(""), "1 fact: 1 code different (1 with a mismatch mark)");
     }
 
@@ -4429,6 +4576,6 @@ mod config_note_tests {
             "not in the list, because the features are the same (also for `release`): `dev, no default features` = `dev`, `dev, all features` = `dev` in step 0"
         );
         let note: ConfigNote = serde_json::from_str(r#"{"target":"t","checked":["dev"],"not_checked":[],"not_covered":[]}"#).unwrap();
-        assert!(note.added.is_empty());
+        assert_eq!(note.added, [] as [crate::report::ConfigAdded; 0]);
     }
 }

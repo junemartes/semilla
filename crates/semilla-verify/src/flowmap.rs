@@ -23,6 +23,7 @@
 //! The map gives no proof (R98.9-1): it changes no compare result, no proof result, and no kind.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use semilla_core::report::{EntryGraph, FlowCover, NoEntryGraph};
 use semilla_core::{EntryKind, Fact};
@@ -98,33 +99,14 @@ fn units(element: &Element) -> usize {
     element.parts.len()
 }
 
+/// The groups of the flow lines: the order key, and the counts with the names.
+type FlowGroups = Vec<((u8, String), (usize, usize, Vec<String>))>;
+
 /// [R98.2-2] The short form of the graph changes of an entry: the counts by kind in the order
 /// added, removed, changed, then the arrows; a single point has its text; a kind whose changes
 /// are each implicit has the mark.
+#[must_use]
 pub fn summary(parts: &[(Part, bool)]) -> String {
-    // The kinds of each group in the order of their first change.
-    let mut order: Vec<(u8, String)> = Vec::new();
-    let mut groups: BTreeMap<(u8, String), (usize, usize, Vec<String>)> = BTreeMap::new();
-    for (part, implicit) in parts {
-        let key = (part.group, part.label.clone());
-        if !groups.contains_key(&key) {
-            order.push(key.clone());
-        }
-        let entry = groups.entry(key).or_default();
-        entry.0 += 1;
-        entry.1 += usize::from(*implicit);
-        if !part.text.is_empty() && !entry.2.contains(&part.text) {
-            entry.2.push(part.text.clone());
-        }
-    }
-    order.sort_by_key(|(group, _)| *group);
-    let groups: Vec<((u8, String), (usize, usize, Vec<String>))> = order
-        .into_iter()
-        .map(|key| {
-            let value = groups.remove(&key).unwrap_or_default();
-            (key, value)
-        })
-        .collect();
     fn plural(label: &str, count: usize) -> String {
         if count == 1 {
             return label.to_string();
@@ -143,6 +125,29 @@ pub fn summary(parts: &[(Part, bool)]) -> String {
             other => format!("{other}s"),
         }
     }
+    // The kinds of each group in the order of their first change.
+    let mut order: Vec<(u8, String)> = Vec::new();
+    let mut groups: BTreeMap<(u8, String), (usize, usize, Vec<String>)> = BTreeMap::new();
+    for (part, implicit) in parts {
+        let key = (part.group, part.label.clone());
+        if !groups.contains_key(&key) {
+            order.push(key.clone());
+        }
+        let entry = groups.entry(key).or_default();
+        entry.0 += 1;
+        entry.1 += usize::from(*implicit);
+        if !part.text.is_empty() && !entry.2.contains(&part.text) {
+            entry.2.push(part.text.clone());
+        }
+    }
+    order.sort_by_key(|(group, _)| *group);
+    let groups: FlowGroups = order
+        .into_iter()
+        .map(|key| {
+            let value = groups.remove(&key).unwrap_or_default();
+            (key, value)
+        })
+        .collect();
     let mut out = Vec::new();
     for ((group, label), (count, implicit, texts)) in groups {
         let sign = match group {
@@ -188,8 +193,8 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
     // The owners of each element place: the edits whose nodes own it (design 90).
     let mut owners: BTreeMap<(usize, &MirPlace), Vec<usize>> = BTreeMap::new();
     for (edit, mir) in &outcome.report.node_mir {
-        for side in 0..2 {
-            for place in &mir.places[side] {
+        for (side, places) in mir.places.iter().enumerate() {
+            for place in places {
                 owners.entry((side, place)).or_default().push(*edit);
             }
         }
@@ -363,7 +368,7 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
                         words.push_str(", implicit");
                     }
                     if let Some(by) = &found.explained {
-                        words.push_str(&format!(", explained by {by}"));
+                        let _ = write!(words, ", explained by {by}");
                     }
                     words
                 }
@@ -455,8 +460,7 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
                 let counts = body
                     .line
                     .split_once(": ")
-                    .map(|(_, rest)| rest.split("; ").next().unwrap_or(rest).to_string())
-                    .unwrap_or_default();
+                    .map_or_default(|(_, rest)| rest.split("; ").next().unwrap_or(rest).to_string());
                 found.push(format!("{sign} graph of `{}`: {counts} ({full_step})", body.name));
             }
         }
@@ -585,7 +589,7 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
             continue;
         }
         let Some((head, tail)) = shown.line.split_once(": ") else { continue };
-        let tail = tail.split_once("; ").map(|(_, tail)| format!("; {tail}")).unwrap_or_default();
+        let tail = tail.split_once("; ").map_or_default(|(_, tail)| format!("; {tail}"));
         let explained = format!(
             "explained by {} ({count} graph change{})",
             by.join(", "),
@@ -617,6 +621,7 @@ fn head_whole(line: &str) -> bool {
 }
 
 /// [R98.5-1] The lines of the full text: each graph change with its entry (design 98).
+#[must_use]
 pub fn lines(flow: &semilla_core::report::FlowReport) -> Vec<String> {
     let Some(cover) = &flow.cover else { return Vec::new() };
     let mut out = vec![format!("    each control-flow change (of {}):", cover.total)];

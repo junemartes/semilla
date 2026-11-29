@@ -306,6 +306,13 @@ fn a_step_with_the_timing_lines_has_the_split_of_its_build() {
 // rule- R91.5-1
 #[test]
 fn a_step_with_no_timing_lines_gives_the_driver_no_file() {
+    fn any_timing_file(dir: &Path) -> bool {
+        std::fs::read_dir(dir).into_iter().flatten().flatten().any(|entry| {
+            let path = entry.path();
+            entry.file_name().to_string_lossy().starts_with("semilla-driver-timing")
+                || (path.is_dir() && !path.is_symlink() && any_timing_file(&path))
+        })
+    }
     let dir = common::TestDir::new();
     let repo = repository(dir.path(), OLD, ONE);
     let root = workspace_root();
@@ -322,13 +329,6 @@ fn a_step_with_no_timing_lines_gives_the_driver_no_file() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(0), "{stderr}");
     assert!(!stderr.contains("the split of"), "{stderr}");
-    fn any_timing_file(dir: &Path) -> bool {
-        std::fs::read_dir(dir).into_iter().flatten().flatten().any(|entry| {
-            let path = entry.path();
-            entry.file_name().to_string_lossy().starts_with("semilla-driver-timing")
-                || (path.is_dir() && !path.is_symlink() && any_timing_file(&path))
-        })
-    }
     assert!(
         !any_timing_file(&dir.path().join("cache")),
         "a timing file of the driver with no timing lines"

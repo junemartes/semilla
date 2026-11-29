@@ -18,6 +18,7 @@
 //!    and names the inputs that Semilla did not see.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use semilla_core::report::{Fact, Position};
 use semilla_syntax::{Item, Workspace};
@@ -34,6 +35,7 @@ pub enum State {
 }
 
 /// True for a path inside the tree: a relative path with no `..` part.
+#[must_use]
 pub fn in_tree(path: &str) -> bool {
     !path.is_empty() && !path.starts_with('/') && !path.split('/').any(|part| part == "..")
 }
@@ -61,6 +63,7 @@ fn short_path(path: &str) -> String {
 
 /// The definition place of a record (`src/lib.rs:2`): the file and the line. `None` for a
 /// definition outside the tree (`crate NAME`) or with no place.
+#[must_use]
 pub fn place_of(def: &str) -> Option<(&str, usize)> {
     if def.starts_with("crate ") {
         return None;
@@ -79,6 +82,7 @@ pub fn item_at<'a>(ws: &'a Workspace, file: &str, line: usize) -> Option<&'a Ite
 }
 
 /// True if a position of the list is on the side and in the line range of the file.
+#[must_use]
 pub fn holds(positions: &[Position], old: bool, file: &str, start: usize, end: usize) -> bool {
     positions
         .iter()
@@ -88,6 +92,7 @@ pub fn holds(positions: &[Position], old: bool, file: &str, start: usize, end: u
 /// R73.2-1: the facts of a changed file: the facts of the whole file (a fact with no item, as a
 /// file that Semilla does not parse), else each fact with a line in the file. An indirect fact
 /// is a derived fact, never the fact of an input.
+#[must_use]
 pub fn file_facts(facts: &[Fact], file: &str) -> Vec<usize> {
     let input = |fact: &&Fact| fact.part != "indirect change";
     let whole: Vec<usize> = facts
@@ -179,6 +184,7 @@ pub enum Outside {
     ToolChain,
 }
 
+#[must_use]
 pub fn outside_kind(locks: &[Option<BTreeMap<String, BTreeSet<String>>>; 2], name: &str) -> Option<Outside> {
     let [Some(old), Some(new)] = locks else { return None };
     let entries: Vec<&String> = [old.get(name), new.get(name)].into_iter().flatten().flatten().collect();
@@ -193,6 +199,7 @@ pub fn outside_kind(locks: &[Option<BTreeMap<String, BTreeSet<String>>>; 2], nam
 
 /// The facts of the tool chain and of its configuration (R73.1-1): the facts of each changed
 /// `rust-toolchain` file and cargo configuration file.
+#[must_use]
 pub fn tool_facts(facts: &[Fact]) -> Vec<usize> {
     facts
         .iter()
@@ -213,6 +220,7 @@ pub fn extend(owners: &mut Vec<usize>, more: impl IntoIterator<Item = usize>) {
 
 /// R73.3-1: the cause of a derived line with no owner. With an input that Semilla did not see,
 /// "the cause is not known" and the list of these inputs; with full data, the negative sentence.
+#[must_use]
 pub fn no_owner_cause(not_seen: &[String], negative: &str) -> String {
     if not_seen.is_empty() {
         return negative.to_string();
@@ -220,7 +228,7 @@ pub fn no_owner_cause(not_seen: &[String], negative: &str) -> String {
     let limit = semilla_core::report::REACH_FOLD_NAMES;
     let mut list = not_seen.iter().take(limit).cloned().collect::<Vec<_>>().join("; ");
     if not_seen.len() > limit {
-        list.push_str(&format!("; and {} more", not_seen.len() - limit));
+        let _ = write!(list, "; and {} more", not_seen.len() - limit);
     }
     format!("{NOT_KNOWN}: Semilla does not see {list}")
 }

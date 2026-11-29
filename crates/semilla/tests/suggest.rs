@@ -10,6 +10,7 @@
 mod common;
 mod suggested;
 
+use std::fmt::Write as _;
 use suggested::{MANIFEST, Suggested, passing, suggested};
 
 use std::path::{Path, PathBuf};
@@ -97,7 +98,7 @@ const ITEMS: &[&str] = &[
 fn same_claims(dir: &Path, items: &[&str]) -> Vec<String> {
     let mut text = String::from("use semilla_intent::prelude::*;\n");
     for (index, item) in items.iter().enumerate() {
-        text.push_str(&format!("\n#[same({item})]\nfn same_{index}() {{}}\n"));
+        let _ = write!(text, "\n#[same({item})]\nfn same_{index}() {{}}\n");
     }
     let path = dir.join("same.rs");
     std::fs::write(&path, text).unwrap();
@@ -356,7 +357,6 @@ fn the_text_of_a_test_is_the_same_in_each_view_and_in_each_run() {
 // rule- R75.1-4
 #[test]
 fn a_step_does_not_build_or_run_a_probe() {
-    let (_, dir) = main_output();
     // No folder of a probe in the cache.
     fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
         let Ok(entries) = std::fs::read_dir(dir) else { return };
@@ -372,6 +372,7 @@ fn a_step_does_not_build_or_run_a_probe() {
             }
         }
     }
+    let (_, dir) = main_output();
     let mut found = Vec::new();
     walk(&dir.path().join("cache"), 6, &mut found);
     assert!(found.is_empty(), "{found:?}");

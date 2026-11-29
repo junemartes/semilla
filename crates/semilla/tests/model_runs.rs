@@ -18,6 +18,7 @@ mod common;
 mod suggested;
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -53,7 +54,7 @@ fn step(dir: &Path, old: &str, new: &str, env: &[(&str, &str)]) -> String {
         .filter_map(|line| line.strip_prefix("pub fn "))
         .filter_map(|rest| rest.split('(').next())
     {
-        intent.push_str(&format!("\n#[same(depot::{name})]\nfn same_{name}() {{}}\n"));
+        let _ = write!(intent, "\n#[same(depot::{name})]\nfn same_{name}() {{}}\n");
     }
     let intent_path = dir.join("same.rs");
     std::fs::write(&intent_path, intent).unwrap();
@@ -151,7 +152,7 @@ fn values(ty: &str, seeds: &mut Seeds, count: usize) -> Vec<String> {
     for _ in 0..count {
         let raw = seeds.next();
         let text = if signed {
-            let value = (raw as i64) >> (64 - bits.min(64));
+            let value = raw.cast_signed() >> (64 - bits.min(64));
             value.to_string()
         } else if bits == 64 {
             raw.to_string()
@@ -189,6 +190,17 @@ fn seq(name: &str, items: &[&str]) -> String {
 }
 
 fn shapes() -> Vec<Shape> {
+    // The intrinsics (`PURE_INTRINSICS` of the effect summary, `intrinsic()` of the check).
+    const I: &str = "intrinsics";
+    // The drop of a `Vec`, a `String`, and a `Box` of the global allocator (`drop_is_free`).
+    const D: &str = "drop_is_free";
+    // The sequence model of `Vec` and of slices (`seq_model`, `scalar_vec`).
+    const S: &str = "sequence model";
+    // The types of the standard library that the model has (`modeled`).
+    const M: &str = "modeled types";
+    // The facts of the configuration check (`is_fixed_int_const`, `FREE_ALIASES`,
+    // `PURE_BUILTIN`, `NOT_CONFIG`): one value in each configuration.
+    const C: &str = "configuration facts";
     let mut out = Vec::new();
     let mut add = |list: &'static str, entry: &'static str, params: &'static str, ret: &'static str, body: &'static str, points: Vec<Point>| {
         out.push(Shape {
@@ -198,12 +210,10 @@ fn shapes() -> Vec<Shape> {
             ret,
             body,
             points,
-        })
+        });
     };
     let ints = |spec: &[(&str, &str)], seed: u64| int_points(spec, seed);
 
-    // The intrinsics (`PURE_INTRINSICS` of the effect summary, `intrinsic()` of the check).
-    const I: &str = "intrinsics";
     add(
         I,
         "wrapping_add",
@@ -295,7 +305,7 @@ fn shapes() -> Vec<Shape> {
     let mut rotate = ints(&[("x", "u32")], 12);
     for (index, amount) in ["0", "1", "31", "32", "33", "u32::MAX"].iter().enumerate() {
         let count = rotate.len();
-        rotate[index % count].when.push_str(&format!(" && n == {amount}"));
+        let _ = write!(rotate[index % count].when, " && n == {amount}");
     }
     rotate.retain(|point| point.when.contains("n =="));
     add(I, "rotate_left", "x: u32, n: u32", "u32", "x.rotate_left(n)", rotate.clone());
@@ -379,8 +389,6 @@ fn shapes() -> Vec<Shape> {
         vec![at("x == 0"), at("x == 999"), at("x == 512")],
     );
 
-    // The drop of a `Vec`, a `String`, and a `Box` of the global allocator (`drop_is_free`).
-    const D: &str = "drop_is_free";
     add(
         D,
         "Vec<u32>",
@@ -425,8 +433,6 @@ fn shapes() -> Vec<Shape> {
         vec![at("*b == 3 && x == 4")],
     );
 
-    // The sequence model of `Vec` and of slices (`seq_model`, `scalar_vec`).
-    const S: &str = "sequence model";
     let long: Vec<String> = (0..64).map(|index| (index * 3).to_string()).collect();
     let long: Vec<&str> = long.iter().map(String::as_str).collect();
     add(
@@ -709,8 +715,6 @@ fn shapes() -> Vec<Shape> {
         vec![at(seq("v", &[])), at(seq("v", &["'a'"])), at(seq("v", &["'\\u{10ffff}'"]))],
     );
 
-    // The types of the standard library that the model has (`modeled`).
-    const M: &str = "modeled types";
     add(
         M,
         "Option",
@@ -877,9 +881,6 @@ fn shapes() -> Vec<Shape> {
         vec![at("a == 0"), at("a == u8::MAX")],
     );
 
-    // The facts of the configuration check (`is_fixed_int_const`, `FREE_ALIASES`,
-    // `PURE_BUILTIN`, `NOT_CONFIG`): one value in each configuration.
-    const C: &str = "configuration facts";
     add(
         C,
         "is_fixed_int_const",
@@ -959,8 +960,7 @@ fn classify(line: &str) -> Result<String, Got> {
     let cause = |marker: &str| {
         line.split(marker)
             .nth(1)
-            .map(|rest| rest.chars().take(160).collect::<String>())
-            .unwrap_or_default()
+            .map_or_default(|rest| rest.chars().take(160).collect::<String>())
     };
     if line.contains("no suggested test: ") {
         return Err(Got::NoTest(cause("no suggested test: ")));
@@ -996,13 +996,13 @@ fn sources(cases: &[(usize, &Shape, &Point)]) -> (String, String) {
     let mut new = old.clone();
     for (index, shape, point) in cases {
         let head = format!("pub fn c{index}({}) -> {} {{\n", shape.params, shape.ret);
-        old.push_str(&format!("{head}    {}\n}}\n\n", shape.body));
+        let _ = write!(old, "{head}    {}\n}}\n\n", shape.body);
         let forced = if point.panics {
             sentinel(shape.ret).to_string()
         } else {
             "panic!(\"semilla point\")".to_string()
         };
-        new.push_str(&format!("{head}    if {} {{ {forced} }}\n    {}\n}}\n\n", point.when, shape.body));
+        let _ = write!(new, "{head}    if {} {{ {forced} }}\n    {}\n}}\n\n", point.when, shape.body);
     }
     (old, new)
 }
@@ -1031,20 +1031,16 @@ fn run_shapes(shapes: &[Shape], env: &[(&str, &str)]) -> Vec<(String, String, Go
                     let passed_old = suggested::passing(dir.path(), "old", &old, &tests);
                     let passed_new = suggested::passing(dir.path(), "new", &new, &tests);
                     let mut mine = Vec::new();
-                    for (index, shape, point) in chunk.iter() {
+                    for (index, shape, point) in *chunk {
                         let name = format!("`#[same(depot::c{index})] fn ");
                         let got = match output.lines().find(|line| line.contains(&name)).map(classify) {
                             Some(Ok(test)) => {
-                                let text = tests
-                                    .iter()
-                                    .find(|found| found.name == test)
-                                    .map(|found| found.text.clone())
-                                    .unwrap_or_default();
+                                let source = tests.iter().find(|found| found.name == test).map_or_default(|found| found.text.clone());
                                 if !passed_old.contains(&test) {
-                                    Got::Defect(format!("the test fails on the old code:\n{text}"))
+                                    Got::Defect(format!("the test fails on the old code:\n{source}"))
                                 } else if passed_new.contains(&test) {
-                                    Got::Missed(format!("the test passes on the new code:\n{text}"))
-                                } else if text.contains("assert") || text.contains("expected = ") {
+                                    Got::Missed(format!("the test passes on the new code:\n{source}"))
+                                } else if source.contains("assert") || source.contains("expected = ") {
                                     Got::Confirmed
                                 } else {
                                     Got::Exit
@@ -1086,8 +1082,9 @@ fn report(found: &[(String, String, Got)]) -> String {
     }
     let mut text = String::from("list: cases, confirmed, exit only, no test, no model result, defects, missed\n");
     for (list, counts) in &lists {
-        text.push_str(&format!(
-            "{list}: {}, {}, {}, {}, {}, {}, {}\n",
+        let _ = writeln!(
+            text,
+            "{list}: {}, {}, {}, {}, {}, {}, {}",
             counts.iter().sum::<usize>(),
             counts[0],
             counts[1],
@@ -1095,11 +1092,11 @@ fn report(found: &[(String, String, Got)]) -> String {
             counts[3],
             counts[4],
             counts[5]
-        ));
+        );
     }
     for (entry, case, got) in found {
         if !matches!(got, Got::Confirmed) {
-            text.push_str(&format!("  {entry}: {case}: {got:?}\n"));
+            let _ = writeln!(text, "  {entry}: {case}: {got:?}");
         }
     }
     text
@@ -1275,8 +1272,7 @@ fn rule_lines() -> &'static BTreeMap<&'static str, (String, String)> {
                     .nth(1)
                     .and_then(|rest| rest.split('`').next())
                     .and_then(|test| tests.iter().find(|found| found.name == test))
-                    .map(|found| found.text.clone())
-                    .unwrap_or_default();
+                    .map_or_default(|found| found.text.clone());
                 (*name, (line, test))
             })
             .collect()

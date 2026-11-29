@@ -17,6 +17,7 @@
 //! graph change goes to one entry of the map.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use semilla_core::report::{FlowBody, FlowReport};
 use semilla_syntax::Workspace;
@@ -46,6 +47,7 @@ pub struct FlowPoint {
 impl FlowPoint {
     /// The place of the point in the tree (design 40.3): the tokens if they are inside the
     /// macro call (a macro input), else the range of the call.
+    #[must_use]
     pub fn place(&self) -> Option<&MirPlace> {
         match (&self.tokens, &self.call) {
             (Some(tokens), Some(call)) if tokens.0 == call.0 && call.1 <= tokens.1 && tokens.2 <= call.2 => Some(tokens),
@@ -55,18 +57,20 @@ impl FlowPoint {
     }
 
     /// The name of the point in a line: the kind, the text, and the mark.
+    #[must_use]
     pub fn label(&self) -> String {
         self.label_with(&self.text)
     }
 
     /// The name of the point in a fact line: the text of a callee in its short form
     /// ([`short_path`]).
+    #[must_use]
     pub fn short_label(&self) -> String {
         self.label_with(&self.short_text())
     }
 
     fn label_with(&self, text: &str) -> String {
-        let mark = self.mark.as_ref().map(|mark| format!(" [{mark}]")).unwrap_or_default();
+        let mark = self.mark.as_ref().map_or_default(|mark| format!(" [{mark}]"));
         if text.is_empty() {
             format!("{}{mark}", self.kind)
         } else {
@@ -81,6 +85,7 @@ impl FlowPoint {
     }
 
     /// The text for a fact line: the short form of a callee, else the text.
+    #[must_use]
     pub fn short_text(&self) -> String {
         if self.callee() { short_path(&self.text) } else { self.text.clone() }
     }
@@ -88,6 +93,7 @@ impl FlowPoint {
     /// True if two points have the same text, the same mark, and the same callees.
     /// True if two points have the same text, mark, and callees. Two texts with equal value
     /// keys (design 61, A1: the same operation on the same values) are the same text.
+    #[must_use]
     pub fn same_text(&self, other: &FlowPoint) -> bool {
         (self.text == other.text || (self.value.is_some() && self.value == other.value)) && self.mark == other.mark && self.calls == other.calls
     }
@@ -99,6 +105,7 @@ impl FlowPoint {
 /// `<Food as Tax>::rate`, `std::vec::Vec::<u32>::push` → `Vec::<u32>::push`,
 /// `shop::total::{closure#0}` → `{closure#0}`. A fact line shows the short forms of a changed
 /// text only if they differ (see `elements`): else it shows the full texts.
+#[must_use]
 pub fn short_path(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let name_char = |c: char| c.is_alphanumeric() || c == '_';
@@ -107,7 +114,7 @@ pub fn short_path(text: &str) -> String {
     while at < chars.len() {
         let starts = name_char(chars[at])
             && !chars[at].is_ascii_digit()
-            && (at == 0 || (!name_char(chars[at - 1]) && !(at >= 2 && chars[at - 1] == ':' && chars[at - 2] == ':')));
+            && (at == 0 || !(name_char(chars[at - 1]) || at >= 2 && chars[at - 1] == ':' && chars[at - 2] == ':'));
         if !starts {
             out.push(chars[at]);
             at += 1;
@@ -237,6 +244,7 @@ pub struct GraphDiff {
 }
 
 impl GraphDiff {
+    #[must_use]
     pub fn result(&self) -> FlowResult {
         if !self.added.is_empty() || !self.removed.is_empty() || !self.added_arrows.is_empty() || !self.removed_arrows.is_empty() {
             FlowResult::Changes
@@ -256,6 +264,7 @@ pub const CANNOT_COMPARE: &str = "reads a constant that the check cannot compare
 /// [R98.6-2] A pair with a different text, mark, or callees is a changed point, also when its
 /// MIR elements are equal (a renamed local in a condition, a changed value of an operand that
 /// an element with no point computes): the check of a transformation explains it (R98.6-1).
+#[must_use]
 pub fn diff_pairs(old: &FlowGraph, new: &FlowGraph, pairs: &[(usize, usize)]) -> GraphDiff {
     let mut partner: [Vec<Option<usize>>; 2] = [vec![None; old.points.len()], vec![None; new.points.len()]];
     for (a, b) in pairs {
@@ -327,8 +336,8 @@ fn moved_points(
         .filter(|pair| !changed.contains(pair))
         .filter(|(a, b)| {
             let (x, y) = (
-                links[0].terms.get(*a).map(Vec::as_slice).unwrap_or(&[]),
-                links[1].terms.get(*b).map(Vec::as_slice).unwrap_or(&[]),
+                links[0].terms.get(*a).map_or(&[][..], Vec::as_slice),
+                links[1].terms.get(*b).map_or(&[][..], Vec::as_slice),
             );
             x.iter().any(|at| y.iter().any(|bt| moved.contains(&(*at, *bt))))
         })
@@ -341,7 +350,7 @@ fn moved_points(
 /// before the other on one side and after it on the other side (the start of the places in one
 /// file). A point that stays in its order (a new call before it, a new head of a `for`) is no
 /// moved point.
-fn crosses(old: &FlowGraph, new: &FlowGraph, pairs: &[(usize, usize)], a: usize, b: usize) -> bool {
+fn crosses(old: &FlowGraph, new: &FlowGraph, pairs: &[(usize, usize)], old_at: usize, new_at: usize) -> bool {
     let at = |graph: &FlowGraph, point: usize| {
         graph
             .points
@@ -349,10 +358,12 @@ fn crosses(old: &FlowGraph, new: &FlowGraph, pairs: &[(usize, usize)], a: usize,
             .and_then(|found| found.place())
             .map(|place| (place.0.clone(), place.1))
     };
-    let (Some(x), Some(y)) = (at(old, a), at(new, b)) else { return false };
+    let (Some(x), Some(y)) = (at(old, old_at), at(new, new_at)) else {
+        return false;
+    };
     pairs
         .iter()
-        .filter(|pair| **pair != (a, b))
+        .filter(|pair| **pair != (old_at, new_at))
         .any(|(c, d)| match (at(old, *c), at(new, *d)) {
             (Some(u), Some(v)) if u.0 == x.0 && v.0 == y.0 && u.1 != x.1 && v.1 != y.1 => (u.1 < x.1) != (v.1 < y.1),
             _ => false,
@@ -378,6 +389,7 @@ fn kinds(kind: &str, count: usize) -> String {
 
 /// The summary of a diff for the step section: `+1 branch, +2 arrows, −1 arrow`, or for the
 /// same structure `1 changed condition`.
+#[must_use]
 pub fn summary(old: &FlowGraph, new: &FlowGraph, diff: &GraphDiff) -> String {
     let mut parts = Vec::new();
     let by_kind = |graph: &FlowGraph, list: &[usize]| -> BTreeMap<String, usize> {
@@ -485,7 +497,7 @@ fn named(lines: &mut Lines, side: usize, graph: &FlowGraph, point: usize, short:
     )
 }
 
-/// The target of an arrow in a line: `return`, `call `shop::price``.
+/// The target of an arrow in a line: `return`, ``call `shop::price` ``.
 fn target(graph: &FlowGraph, point: usize, short: bool) -> String {
     if short {
         graph.points[point].short_label()
@@ -494,7 +506,7 @@ fn target(graph: &FlowGraph, point: usize, short: bool) -> String {
     }
 }
 
-/// One arrow in a line: `true → return`, `→ call `f`` for an arrow with no label.
+/// One arrow in a line: `true → return`, ``→ call `f` `` for an arrow with no label.
 fn arrow_text(graph: &FlowGraph, label: &str, to: usize, short: bool) -> String {
     if label.is_empty() {
         format!("→ {}", target(graph, to, short))
@@ -580,7 +592,7 @@ pub(crate) struct Links {
 
 impl Links {
     fn of(&self, side: usize, point: usize) -> &[MirPlace] {
-        self.places[side].get(point).map(Vec::as_slice).unwrap_or(&[])
+        self.places[side].get(point).map_or(&[][..], Vec::as_slice)
     }
 }
 
@@ -711,7 +723,7 @@ fn point_element(sign: &str, graph: &FlowGraph, side: usize, point: usize, arrow
 }
 
 /// The elements of a diff: each changed point and each arrow that is not shared.
-fn elements(old: &FlowGraph, new: &FlowGraph, diff: &GraphDiff, lines: &mut Lines, links: &Links) -> Vec<Element> {
+fn elements(old: &FlowGraph, new: &FlowGraph, diff: &GraphDiff, lines: &mut Lines, symbol_links: &Links) -> Vec<Element> {
     let graphs = [old, new];
     let roles = [crate::flowalign::roles(old), crate::flowalign::roles(new)];
     let mut out = Vec::new();
@@ -721,7 +733,7 @@ fn elements(old: &FlowGraph, new: &FlowGraph, diff: &GraphDiff, lines: &mut Line
         let changed_arrows = if side == 1 { &diff.added_arrows } else { &diff.removed_arrows };
         for &point in list {
             let arrows: Vec<usize> = changed_arrows.iter().copied().filter(|index| graph.arrows[*index].0 == point).collect();
-            let anchor = point_anchor(graph, &roles[side], links, side, point);
+            let anchor = point_anchor(graph, &roles[side], symbol_links, side, point);
             out.push(point_element(sign, graph, side, point, arrows, lines, anchor));
         }
     }
@@ -732,7 +744,7 @@ fn elements(old: &FlowGraph, new: &FlowGraph, diff: &GraphDiff, lines: &mut Line
         // has: in a fact line only if the texts are equal, in `status --verbose` always.
         let places = format!("({}, {})", lines.text(0, x), lines.text(1, y));
         let changed = |short: bool| -> String {
-            let mark = |point: &FlowPoint| point.mark.as_ref().map(|mark| format!(" [{mark}]")).unwrap_or_default();
+            let mark = |point: &FlowPoint| point.mark.as_ref().map_or_default(|mark| format!(" [{mark}]"));
             let (from, to) = if short && x.short_text() != y.short_text() {
                 (x.short_text(), y.short_text())
             } else {
@@ -763,16 +775,16 @@ fn elements(old: &FlowGraph, new: &FlowGraph, diff: &GraphDiff, lines: &mut Line
             .into_iter()
             .flatten()
             .collect();
-        let mut anchor = point_anchor(old, &roles[0], links, 0, a);
-        let other = point_anchor(new, &roles[1], links, 1, b);
+        let mut anchor = point_anchor(old, &roles[0], symbol_links, 0, a);
+        let other = point_anchor(new, &roles[1], symbol_links, 1, b);
         anchor.elements.extend(other.elements);
         anchor.points.extend(other.points);
         anchor.macro_tokens.extend(other.macro_tokens);
         anchor.implicit &= other.implicit;
-        let words = if x.short_text() != y.short_text() {
-            format!("`{}` → `{}`", x.short_text(), y.short_text())
-        } else {
+        let words = if x.short_text() == y.short_text() {
             format!("`{}`", y.short_text())
+        } else {
+            format!("`{}` → `{}`", x.short_text(), y.short_text())
         };
         let parts = vec![Part {
             group: 2,
@@ -800,8 +812,8 @@ fn elements(old: &FlowGraph, new: &FlowGraph, diff: &GraphDiff, lines: &mut Line
             .into_iter()
             .flatten()
             .collect();
-        let mut anchor = point_anchor(old, &roles[0], links, 0, a);
-        let other = point_anchor(new, &roles[1], links, 1, b);
+        let mut anchor = point_anchor(old, &roles[0], symbol_links, 0, a);
+        let other = point_anchor(new, &roles[1], symbol_links, 1, b);
         anchor.elements.extend(other.elements);
         anchor.points.extend(other.points);
         anchor.macro_tokens.extend(other.macro_tokens);
@@ -868,7 +880,7 @@ fn elements(old: &FlowGraph, new: &FlowGraph, diff: &GraphDiff, lines: &mut Line
             let ends: Vec<usize> = [*from, *to].into_iter().filter(|end| single.contains(end)).collect();
             let all = ends.is_empty();
             let (anchor_side, anchor_point) = arrow_anchor(side, index);
-            let anchor = point_anchor(graphs[anchor_side], &roles[anchor_side], links, anchor_side, anchor_point);
+            let anchor = point_anchor(graphs[anchor_side], &roles[anchor_side], symbol_links, anchor_side, anchor_point);
             let ends = if all { vec![*from, *to] } else { ends };
             let places = ends.into_iter().filter_map(|end| place(graph, end)).map(|at| (side, at)).collect();
             let parts = vec![Part {
@@ -895,11 +907,11 @@ fn elements(old: &FlowGraph, new: &FlowGraph, diff: &GraphDiff, lines: &mut Line
 fn whole(graph: &FlowGraph, side: usize, lines: &mut Lines) -> Vec<Element> {
     let sign = if side == 1 { "+" } else { "−" };
     let roles = crate::flowalign::roles(graph);
-    let links = Links::default();
+    let no_links = Links::default();
     (0..graph.points.len())
         .map(|point| {
             let arrows: Vec<usize> = (0..graph.arrows.len()).filter(|index| graph.arrows[*index].0 == point).collect();
-            let anchor = point_anchor(graph, &roles, &links, side, point);
+            let anchor = point_anchor(graph, &roles, &no_links, side, point);
             point_element(sign, graph, side, point, arrows, lines, anchor)
         })
         .collect()
@@ -991,7 +1003,12 @@ struct Outcome {
     chart: Option<semilla_core::report::FlowChart>,
 }
 
+/// The pairs of a body name and two pairs of a type text and its place.
+type TypePairs = Vec<(String, (String, String), (String, String))>;
+
 /// The result of one body over its configurations.
+// Each bool is an independent fact of the result of the body.
+#[allow(clippy::struct_excessive_bools)]
 struct BodyResult {
     /// [R98.6-1] The level of the normal form where the MIR of the body pair is equal.
     level: Option<String>,
@@ -1004,7 +1021,7 @@ struct BodyResult {
     item: Option<String>,
     old_item: Option<String>,
     /// The record keys of each configuration and pair of targets with a graph on each side.
-    pairs: Vec<(String, (String, String), (String, String))>,
+    pairs: TypePairs,
     /// True if the MIR texts are equal at `n0` (design 61: a proof with no solver).
     equal: bool,
     name: String,
@@ -1028,7 +1045,7 @@ struct BodyResult {
 /// graph of a body that one tree has (with its side).
 #[derive(Clone)]
 enum FirstGraphs {
-    Diff(FlowGraph, FlowGraph, GraphDiff),
+    Diff(FlowGraph, FlowGraph, Box<GraphDiff>),
     Whole(FlowGraph, usize),
 }
 
@@ -1075,7 +1092,7 @@ fn move_key(point: &FlowPoint) -> String {
 fn chart(old: &FlowGraph, new: &FlowGraph, diff: &GraphDiff, lines: &mut Lines) -> Option<semilla_core::report::FlowChart> {
     use semilla_core::report::{FlowChart, FlowChartEdge, FlowChartNode};
     let partner: BTreeMap<usize, usize> = diff.pairs.iter().copied().collect();
-    let old_id = |point: usize| partner.get(&point).map(|new| format!("n{new}")).unwrap_or_else(|| format!("o{point}"));
+    let old_id = |point: usize| partner.get(&point).map_or_else(|| format!("o{point}"), |new| format!("n{new}"));
     let mut part: BTreeSet<String> = BTreeSet::new();
     part.extend(diff.added.iter().map(|point| format!("n{point}")));
     part.extend(diff.removed.iter().map(|point| format!("o{point}")));
@@ -1108,7 +1125,7 @@ fn chart(old: &FlowGraph, new: &FlowGraph, diff: &GraphDiff, lines: &mut Lines) 
     let changed: BTreeMap<usize, usize> = diff.changed.iter().map(|(a, b)| (*b, *a)).collect();
     let mut nodes = Vec::new();
     for id in &all {
-        let (side, index) = (if id.starts_with('n') { 1 } else { 0 }, id[1..].parse::<usize>().ok()?);
+        let (side, index) = (usize::from(id.starts_with('n')), id[1..].parse::<usize>().ok()?);
         let graph = if side == 1 { new } else { old };
         let point = &graph.points[index];
         let (label, mark) = if side == 0 {
@@ -1197,6 +1214,7 @@ fn whole_chart(graph: &FlowGraph, side: usize, lines: &mut Lines) -> Option<semi
 /// True if two graphs have the same points (kind, text, mark, callees) in the same order and
 /// the same arrows (R60.3-7). A coroutine graph with the mark (no MIR before the coroutine
 /// transform, R76.2-1) has no points, so it never has the same shape.
+#[must_use]
 pub fn same_shape(old: &FlowGraph, new: &FlowGraph) -> bool {
     !old.coroutine
         && !new.coroutine
@@ -1289,17 +1307,18 @@ fn works(
         let name = &bodies[at].name;
         let mut end = name.len();
         while let Some(cut) = name[..end].rfind("::") {
-            if let Some(&other) = by_name.get(&name[..cut]) {
-                if items[other].is_some() && items[other] == items[at] {
-                    return Some(other);
-                }
+            if let Some(&other) = by_name.get(&name[..cut])
+                && items[other].is_some()
+                && items[other] == items[at]
+            {
+                return Some(other);
             }
             end = cut;
         }
         None
     };
     let mut root: Vec<Option<usize>> = vec![None; bodies.len()];
-    for at in 0..bodies.len() {
+    for (at, slot) in root.iter_mut().enumerate() {
         let mut current = at;
         let mut depth = 0;
         while let Some(up) = parent(current) {
@@ -1310,7 +1329,7 @@ fn works(
             }
         }
         if current != at {
-            root[at] = Some(current);
+            *slot = Some(current);
         }
     }
     let place_text = |lines: &mut Lines, side: usize, place: &Option<MirPlace>| {
@@ -1322,8 +1341,7 @@ fn works(
     let body_place = |body: &crate::BodyComparison| {
         body.span
             .as_ref()
-            .map(|(file, line)| format!("{file}:{line}"))
-            .unwrap_or_else(|| "no place".to_string())
+            .map_or_else(|| "no place".to_string(), |(file, line)| format!("{file}:{line}"))
     };
     let mut out: Vec<Work> = Vec::new();
     for (at, body) in bodies.iter().enumerate() {
@@ -1354,12 +1372,11 @@ fn works(
         let item = items[top].clone();
         let old_item = item
             .as_ref()
-            .map(|item| reverse.get(item).map(|old| (*old).clone()).unwrap_or_else(|| item.clone()));
+            .map(|item| reverse.get(item).map_or_else(|| item.clone(), |old| (*old).clone()));
         let pairs = old_item
             .as_ref()
             .and_then(|old| outcome.node_pairs.get(old))
-            .map(Vec::as_slice)
-            .unwrap_or(&empty);
+            .map_or(&empty[..], Vec::as_slice);
         let edit = match (&item, &old_item) {
             (Some(item), Some(old)) => edit_in_body(&outcome.edits, item, old, sides),
             _ => true,
@@ -1394,7 +1411,7 @@ fn works(
                 });
             }
         }
-        for list in lists.iter_mut() {
+        for list in &mut lists {
             list.sort_by(|a, b| a.place.cmp(&b.place).then(a.body.cmp(&b.body)));
         }
         // R72.1-1 (part f): the nested bodies pair by the one matcher. The identity: a body with
@@ -1543,7 +1560,7 @@ fn works(
             let (mut shown, place) = shown(lines, 1, found);
             // R72.1-3: a pair by a weak key says so.
             if let Some(key) = weak[b] {
-                shown.push_str(&format!(" ({})", key.words()));
+                let _ = write!(shown, " ({})", key.words());
             }
             let name = bodies[found.body].name.clone();
             // A pair by the name keeps the status of the MIR compare; a different pair has no
@@ -1553,10 +1570,10 @@ fn works(
                 Some(_) => crate::BodyStatus::Different { cfg_changed: false },
                 None => crate::BodyStatus::AfterOnly,
             };
-            if let Some(old) = old {
-                if old.body != found.body {
-                    names.insert(bodies[old.body].name.clone(), name.clone());
-                }
+            if let Some(old) = old
+                && old.body != found.body
+            {
+                names.insert(bodies[old.body].name.clone(), name.clone());
             }
             // [R98.1-1] The table of the MIR compare pairs the bodies by the name: a pair of two
             // names has no table.
@@ -1599,12 +1616,12 @@ fn works(
         }
     }
     if !names.is_empty() {
-        for work in out.iter_mut() {
-            for pair in work.graphs.iter_mut() {
+        for work in &mut out {
+            for pair in &mut work.graphs {
                 if let FlowSide::Graph(graph) = &mut pair.old {
-                    for point in graph.points.iter_mut() {
+                    for point in &mut graph.points {
                         point.text = nested_names(&point.text, &names);
-                        for text in point.calls.iter_mut() {
+                        for text in &mut point.calls {
                             *text = nested_names(text, &names);
                         }
                     }
@@ -1613,8 +1630,8 @@ fn works(
         }
     }
     // The same shape after the new names (R60.3-7).
-    for work in out.iter_mut() {
-        for pair in work.graphs.iter_mut() {
+    for work in &mut out {
+        for pair in &mut work.graphs {
             pair.same = matches!((&pair.old, &pair.new), (FlowSide::Graph(old), FlowSide::Graph(new)) if same_shape(old, new));
         }
     }
@@ -1665,7 +1682,7 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, ou
     // The changed instances of the generic bodies (design 61, part B).
     let renames: BTreeMap<String, String> = outcome.renames.items.iter().map(|(old, new)| (old.clone(), new.clone())).collect();
     let lines = oracle.instances(input.step, &renames);
-    crate::equiv::instance_lines(outcome, lines);
+    crate::equiv::instance_lines(outcome, &lines);
 }
 
 /// [R98.1-1] The diff of the two graphs of a body (design 98), the places of the MIR elements of
@@ -1752,7 +1769,7 @@ fn apply_graphs(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, outcom
         let item = body.item.clone();
         let old_item = item
             .as_ref()
-            .map(|item| reverse.get(item).map(|old| (*old).clone()).unwrap_or_else(|| item.clone()));
+            .map(|item| reverse.get(item).map_or_else(|| item.clone(), |old| (*old).clone()));
         let edit = match (&item, &old_item) {
             (Some(item), Some(old)) => edit_in_body(&outcome.edits, item, old, [before, after]),
             _ => false,
@@ -1784,7 +1801,7 @@ fn apply_graphs(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, outcom
                     },
                     (FlowSide::Graph(old), FlowSide::Graph(new)) => {
                         // [R98.1-1] The pairs of the points come from the MIR alignment.
-                        let (found, links, cause) = graph_diff(old, new, &body.tables, &body.status);
+                        let (found, graph_links, cause) = graph_diff(old, new, &body.tables, &body.status);
                         let rank = found.result();
                         let word = match rank {
                             FlowResult::Same => "same graph",
@@ -1792,13 +1809,13 @@ fn apply_graphs(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, outcom
                             FlowResult::Changes => "graph changes",
                         };
                         let chart = (rank == FlowResult::Changes).then(|| chart(old, new, &found, &mut lines)).flatten();
-                        let elements = elements(old, new, &found, &mut lines, &links);
+                        let elements = elements(old, new, &found, &mut lines, &graph_links);
                         firsts
                             .entry(pair.config.clone())
-                            .or_insert_with(|| FirstGraphs::Diff(old.clone(), new.clone(), found.clone()));
+                            .or_insert_with(|| FirstGraphs::Diff(old.clone(), new.clone(), Box::new(found.clone())));
                         let mut summary = summary(old, new, &found);
                         if let Some(cause) = cause.filter(|_| rank != FlowResult::Same) {
-                            summary.push_str(&format!("; {cause}"));
+                            let _ = write!(summary, "; {cause}");
                         }
                         Outcome {
                             points: [old.points.len(), new.points.len()],
@@ -1811,7 +1828,7 @@ fn apply_graphs(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, outcom
                         }
                     }
                     (FlowSide::NoBody, FlowSide::Graph(graph)) | (FlowSide::Graph(graph), FlowSide::NoBody) => {
-                        let side = if matches!(pair.old, FlowSide::NoBody) { 1 } else { 0 };
+                        let side = usize::from(matches!(pair.old, FlowSide::NoBody));
                         let word = if side == 1 { "graph added" } else { "graph removed" };
                         if graph.coroutine {
                             Outcome {
@@ -1994,11 +2011,12 @@ fn apply_graphs(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, outcom
             format!("{}: {}", first.word, first.summary)
         };
         if result.outcomes.len() > 1 {
-            line.push_str(&format!(
+            let _ = write!(
+                line,
                 " (in {}; {} more result(s) in other configurations: {full_step})",
                 first.configs.join(", "),
                 result.outcomes.len() - 1
-            ));
+            );
         }
         if !result.edit && (first.rank != FlowResult::Same || result.kept) {
             line.push_str("; no edit in the body");
@@ -2031,10 +2049,10 @@ fn apply_graphs(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, outcom
                 }
             }
             if !changed.is_empty() {
-                line.push_str(&format!("; reads a changed constant: {}", changed.join(", ")));
+                let _ = write!(line, "; reads a changed constant: {}", changed.join(", "));
             }
             if !unknown.is_empty() {
-                line.push_str(&format!("; {CANNOT_COMPARE}: {}", unknown.join(", ")));
+                let _ = write!(line, "; {CANNOT_COMPARE}: {}", unknown.join(", "));
             }
         }
         if !result.statics.is_empty() {
@@ -2044,10 +2062,7 @@ fn apply_graphs(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, outcom
                 .iter()
                 .map(|(path, old, new)| format!("`{path}` ({})", semilla_core::budget::value_pair(&shown(old), &shown(new))))
                 .collect();
-            line.push_str(&format!(
-                "; {STATIC_READ}: {} (the check reads the static from the world)",
-                list.join(", ")
-            ));
+            let _ = write!(line, "; {STATIC_READ}: {} (the check reads the static from the world)", list.join(", "));
         }
         let mut details = Vec::new();
         for known in &result.outcomes {
@@ -2270,12 +2285,11 @@ fn unit_moves(results: &mut [BodyResult]) {
                 // "moved check `bounds: v[k]` (src/lib.rs:2) from `shop::pick::{closure#0}`": the
                 // word `moved` is in place of the sign `+` or `−`.
                 let mark = format!(" {word} `{}`", names[there.0]);
-                let moved = |text: &str| -> String {
+                let move_text = |text: &str| -> String {
                     let text = text
                         .strip_prefix("+ ")
                         .or_else(|| text.strip_prefix("− "))
-                        .map(|rest| format!("moved {rest}"))
-                        .unwrap_or_else(|| text.to_string());
+                        .map_or_else(|| text.to_string(), |rest| format!("moved {rest}"));
                     match text.split_once("): ") {
                         Some((head, arrows)) => format!("{head}){mark}: {arrows}"),
                         None => format!("{text}{mark}"),
@@ -2285,9 +2299,9 @@ fn unit_moves(results: &mut [BodyResult]) {
                     if element.text.starts_with("moved ") {
                         continue;
                     }
-                    element.text = moved(&element.text);
+                    element.text = move_text(&element.text);
                     if let Some(detail) = element.details.first_mut() {
-                        *detail = moved(detail);
+                        *detail = move_text(detail);
                     }
                     // [R100.4-1] The mark of the move in the graph part of the entry: `+1 call
                     // moved in (`helper`)`.
@@ -2408,7 +2422,10 @@ mod tests {
         );
         // The negative case: a shared arrow and a pair with an equal text have no line.
         let found = diff(&old, &old.clone(), &same(3));
-        assert!(elements(&old, &old.clone(), &found, &mut lines, &Links::default()).is_empty());
+        assert_eq!(
+            elements(&old, &old.clone(), &found, &mut lines, &Links::default()),
+            [] as [crate::flow::Element; 0]
+        );
     }
 
     // rule+ R60.4-7

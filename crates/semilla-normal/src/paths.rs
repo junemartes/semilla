@@ -22,11 +22,13 @@ fn starts_token(text: &str, index: usize) -> bool {
 /// Applies a rename map to a text. A key matches a whole path, or the start of a longer path (a
 /// child item, such as a method of a renamed type or a closure of a renamed function). So a
 /// rename of `krate::Cart` also renames `krate::Cart::total`. The longest key wins.
+#[must_use]
 pub fn rename(text: &str, renames: &[(String, String)]) -> String {
     rename_cow(text, renames).into_owned()
 }
 
 /// [`rename`] with no new text when no key matches (R86.3-1): the result borrows `text`.
+#[must_use]
 pub fn rename_cow<'t>(text: &'t str, renames: &[(String, String)]) -> std::borrow::Cow<'t, str> {
     if renames.is_empty() {
         return std::borrow::Cow::Borrowed(text);
@@ -34,11 +36,17 @@ pub fn rename_cow<'t>(text: &'t str, renames: &[(String, String)]) -> std::borro
     with_renames(renames, |replacer| replacer.apply_cow(text))
 }
 
+/// The pairs of a rename map.
+type RenamePairs = Vec<(String, String)>;
+
+/// A generic key: the segments of the key and of the value.
+type GenericKey = (Vec<String>, Vec<String>);
+
 thread_local! {
     /// [R86.1-3] The replacer of the last rename map of this thread. A caller gives the same map
     /// for each text of a record set, and the build of the replacer is the larger part of the
     /// work. The key is the full map: another map makes a new replacer.
-    static LAST_RENAMES: std::cell::RefCell<Option<(Vec<(String, String)>, std::rc::Rc<Replacer>)>> = const { std::cell::RefCell::new(None) };
+    static LAST_RENAMES: std::cell::RefCell<Option<(RenamePairs, std::rc::Rc<Replacer>)>> = const { std::cell::RefCell::new(None) };
 }
 
 thread_local! {
@@ -56,14 +64,13 @@ pub fn with_renames<R>(renames: &[(String, String)], apply: impl FnOnce(&Replace
             .filter(|(map, _)| map.as_slice() == renames)
             .map(|(_, replacer)| replacer.clone())
     });
-    let replacer = match known {
-        Some(replacer) => replacer,
-        None => {
-            RENAMES_BUILT.with(|built| built.set(built.get() + 1));
-            let made = std::rc::Rc::new(Replacer::renames(renames));
-            LAST_RENAMES.with(|last| *last.borrow_mut() = Some((renames.to_vec(), made.clone())));
-            made
-        }
+    let replacer = if let Some(replacer) = known {
+        replacer
+    } else {
+        RENAMES_BUILT.with(|built| built.set(built.get() + 1));
+        let made = std::rc::Rc::new(Replacer::renames(renames));
+        LAST_RENAMES.with(|last| *last.borrow_mut() = Some((renames.to_vec(), made.clone())));
+        made
     };
     apply(&replacer)
 }
@@ -75,6 +82,7 @@ pub fn with_renames<R>(renames: &[(String, String)], apply: impl FnOnce(&Replace
 /// item as `{path}` (in the type `fn(u32) -> u32 {path}` and in a function pointer constant).
 /// A struct can have the same path as a function (types and values have separate namespaces),
 /// and a type reference must not get the hash of the function.
+#[must_use]
 pub fn replace_functions(text: &str, replacements: &[(String, String)]) -> String {
     if replacements.is_empty() {
         return text.to_string();
@@ -99,7 +107,7 @@ pub struct Replacer {
     /// with another ASCII character needs no look-up.
     ascii_starts: [bool; 128],
     /// The generic keys (`GENERIC_KEY`): the segments of the key and of the value.
-    generic: HashMap<char, Vec<(Vec<String>, Vec<String>)>>,
+    generic: HashMap<char, Vec<GenericKey>>,
     mode: Mode,
 }
 
@@ -177,12 +185,12 @@ fn generic_match<'a>(text: &'a str, key: &[String]) -> Option<(usize, Vec<&'a st
         }
         at += segment.len();
         let mut list = "";
-        if index + 1 < key.len() {
-            if let Some(len) = generic_list(&text[at..]) {
-                list = &text[at..at + len];
-                at += len;
-                found = true;
-            }
+        if index + 1 < key.len()
+            && let Some(len) = generic_list(&text[at..])
+        {
+            list = &text[at..at + len];
+            at += len;
+            found = true;
         }
         lists.push(list);
     }
@@ -192,6 +200,7 @@ fn generic_match<'a>(text: &'a str, key: &[String]) -> Option<(usize, Vec<&'a st
 /// The start of the text that a generic key matches, with its lists of generic arguments
 /// (for example `a::Type::<T>::method` of `a::Type::<T>::method::{closure#0}`). `None` if the
 /// key does not match the text from its start to the end of a path segment.
+#[must_use]
 pub fn generic_prefix<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     let (len, _) = generic_match(text, &segments(key))?;
     let end_ok = text[len..].chars().next().is_none_or(|c| !is_ident_char(c));
@@ -200,18 +209,20 @@ pub fn generic_prefix<'a>(text: &'a str, key: &str) -> Option<&'a str> {
 
 impl Replacer {
     /// The replacer of `rename`.
+    #[must_use]
     pub fn renames(pairs: &[(String, String)]) -> Replacer {
         Replacer::new(pairs, Mode::Rename)
     }
 
     /// The replacer of `replace_functions`.
+    #[must_use]
     pub fn functions(pairs: &[(String, String)]) -> Replacer {
         Replacer::new(pairs, Mode::Functions)
     }
 
     fn new(pairs: &[(String, String)], mode: Mode) -> Replacer {
         let mut buckets: HashMap<char, Vec<(String, String)>> = HashMap::new();
-        let mut generic: HashMap<char, Vec<(Vec<String>, Vec<String>)>> = HashMap::new();
+        let mut generic: HashMap<char, Vec<GenericKey>> = HashMap::new();
         for (key, value) in pairs {
             if let Some(key) = key.strip_prefix(GENERIC_KEY) {
                 let (from, to) = (segments(key), segments(value));
@@ -233,9 +244,9 @@ impl Replacer {
         }
         Replacer {
             buckets,
+            ascii_starts,
             generic,
             mode,
-            ascii_starts,
         }
     }
 
@@ -267,10 +278,10 @@ impl Replacer {
 
     /// Returns true if the text after a match ends the matched path correctly.
     fn end_ok(&self, rest: &str) -> bool {
-        if let Mode::Functions = self.mode {
-            if let Some(after) = rest.strip_prefix("::") {
-                return after.starts_with('<');
-            }
+        if let Mode::Functions = self.mode
+            && let Some(after) = rest.strip_prefix("::")
+        {
+            return after.starts_with('<');
         }
         match rest.chars().next() {
             None => true,
@@ -288,11 +299,16 @@ impl Replacer {
     }
 
     /// Applies the replacements to a text.
+    #[must_use]
     pub fn apply(&self, text: &str) -> String {
         self.apply_cow(text).into_owned()
     }
 
     /// [`Replacer::apply`] with no new text when no key matches (R86.3-1).
+    ///
+    /// # Panics
+    /// Does not panic: each candidate is the start of a character of `text`.
+    #[must_use]
     pub fn apply_cow<'t>(&self, text: &'t str) -> std::borrow::Cow<'t, str> {
         if self.buckets.is_empty() && self.generic.is_empty() {
             return std::borrow::Cow::Borrowed(text);
@@ -358,6 +374,41 @@ impl Replacer {
         out.push_str(&text[copied..]);
         std::borrow::Cow::Owned(out)
     }
+}
+
+/// A type text with no lifetime (design 37.2): `<&'a mut a::Node as a::Parse>::parse` gives
+/// `<&mut a::Node as a::Parse>::parse`, and `(dyn a::Shape + 'static)` gives `(dyn a::Shape)`.
+pub fn no_lifetimes(text: &str) -> String {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('\'') {
+        let name = rest[at + 1..].find(|c: char| !word(c)).unwrap_or(rest.len() - at - 1);
+        let after = &rest[at + 1 + name..];
+        if name == 0 || after.starts_with('\'') {
+            // A character literal, not a lifetime.
+            out.push_str(&rest[..=at]);
+            rest = &rest[at + 1..];
+            continue;
+        }
+        // A bound (`+ 'a`) goes away with its `+`.
+        let before = rest[..at].trim_end();
+        out.push_str(before.strip_suffix('+').map_or(&rest[..at], str::trim_end));
+        rest = after.strip_prefix(' ').unwrap_or(after);
+        // An argument of a list goes away with its comma. An empty list goes away.
+        if let Some(next) = rest.strip_prefix(',') {
+            rest = next.trim_start();
+        } else if rest.starts_with('>') {
+            let kept = out.trim_end().strip_suffix(',').map(str::len);
+            out.truncate(kept.unwrap_or(out.len()));
+            if let Some(kept) = out.strip_suffix("::<").or_else(|| out.strip_suffix('<')).map(str::len) {
+                out.truncate(kept);
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 #[cfg(test)]
@@ -475,39 +526,4 @@ mod tests {
         let hashes = map(&[("k::f", "#abc")]);
         assert_eq!(replace_functions("let _1: k::f; {k::f}", &hashes), "let _1: k::f; {#abc}");
     }
-}
-
-/// A type text with no lifetime (design 37.2): `<&'a mut a::Node as a::Parse>::parse` gives
-/// `<&mut a::Node as a::Parse>::parse`, and `(dyn a::Shape + 'static)` gives `(dyn a::Shape)`.
-pub fn no_lifetimes(text: &str) -> String {
-    let word = |c: char| c.is_alphanumeric() || c == '_';
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find('\'') {
-        let name = rest[at + 1..].find(|c: char| !word(c)).unwrap_or(rest.len() - at - 1);
-        let after = &rest[at + 1 + name..];
-        if name == 0 || after.starts_with('\'') {
-            // A character literal, not a lifetime.
-            out.push_str(&rest[..at + 1]);
-            rest = &rest[at + 1..];
-            continue;
-        }
-        // A bound (`+ 'a`) goes away with its `+`.
-        let before = rest[..at].trim_end();
-        out.push_str(before.strip_suffix('+').map_or(&rest[..at], str::trim_end));
-        rest = after.strip_prefix(' ').unwrap_or(after);
-        // An argument of a list goes away with its comma. An empty list goes away.
-        if let Some(next) = rest.strip_prefix(',') {
-            rest = next.trim_start();
-        } else if rest.starts_with('>') {
-            let kept = out.trim_end().strip_suffix(',').map(str::len);
-            out.truncate(kept.unwrap_or(out.len()));
-            if let Some(kept) = out.strip_suffix("::<").or_else(|| out.strip_suffix('<')).map(str::len) {
-                out.truncate(kept);
-                rest = &rest[1..];
-            }
-        }
-    }
-    out.push_str(rest);
-    out
 }

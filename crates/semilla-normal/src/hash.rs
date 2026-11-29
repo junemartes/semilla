@@ -23,12 +23,24 @@ use crate::paths::replace_functions;
 pub type HashInput = BTreeMap<String, (String, Vec<String>)>;
 
 /// The SHA-256 digest of a text, in hexadecimal digits.
+#[must_use]
 pub fn sha(text: &str) -> String {
     let digest = Sha256::digest(text.as_bytes());
-    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+    hex(&digest)
+}
+
+/// The bytes as lowercase hexadecimal text, two digits for each byte.
+#[must_use]
+pub fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes.iter().fold(String::with_capacity(2 * bytes.len()), |mut out, byte| {
+        let _ = write!(out, "{byte:02x}");
+        out
+    })
 }
 
 /// Returns the content hash of each body, as the token `#h:<hex>`.
+#[must_use]
 pub fn content_hashes(bodies: &HashInput) -> BTreeMap<String, String> {
     let names: Vec<&String> = bodies.keys().collect();
     let index: BTreeMap<&str, usize> = names.iter().enumerate().map(|(i, name)| (name.as_str(), i)).collect();
@@ -101,6 +113,10 @@ pub fn content_hashes(bodies: &HashInput) -> BTreeMap<String, String> {
 /// Returns the strongly connected components of a graph, callees first (reverse topological
 /// order). Each component lists its nodes in increasing order. This is Tarjan's algorithm,
 /// without recursion.
+///
+/// # Panics
+/// Does not panic: the stack holds each node of a component when the component closes.
+#[must_use]
 pub fn strongly_connected_components(edges: &[Vec<usize>]) -> Vec<Vec<usize>> {
     let count = edges.len();
     let mut index = vec![usize::MAX; count];
@@ -159,7 +175,12 @@ mod tests {
     fn input(bodies: &[(&str, &str, &[&str])]) -> HashInput {
         bodies
             .iter()
-            .map(|(name, text, callees)| (name.to_string(), (text.to_string(), callees.iter().map(|c| c.to_string()).collect())))
+            .map(|(name, text, callees)| {
+                (
+                    name.to_string(),
+                    (text.to_string(), callees.iter().map(std::string::ToString::to_string).collect()),
+                )
+            })
             .collect()
     }
 

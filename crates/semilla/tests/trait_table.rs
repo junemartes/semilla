@@ -34,7 +34,7 @@ pub mod two {
 ";
 
 fn name_of(item: &str) -> &str {
-    item.split_once(' ').map(|(_, name)| name).unwrap_or(item)
+    item.split_once(' ').map_or(item, |(_, name)| name)
 }
 
 #[test]

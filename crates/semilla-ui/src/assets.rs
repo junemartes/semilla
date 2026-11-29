@@ -49,6 +49,7 @@ pub static ASSETS: &[Asset] = &[
 ];
 
 /// Finds an embedded file by its URL path.
+#[must_use]
 pub fn find(path: &str) -> Option<&'static Asset> {
     ASSETS.iter().find(|asset| asset.path == path)
 }

@@ -10,8 +10,8 @@
 //!
 //! The forms that the printer of the tool chain `nightly-2026-10-25` refuses (design 66.11):
 //!
-//! - an `if` whose `else` is not a block with no label and not an `if` (`print_else`: "print_if
-//!   saw if with weird alternative");
+//! - an `if` whose `else` is not a block with no label and not an `if` (`print_else`: `print_if
+//!   saw if with weird alternative`);
 //! - a missing pattern (`PatKind::Missing`) inside a tree, except the pattern of a parameter of
 //!   a function (`print_pat`: `unreachable!`); the printer prints no pattern for such a
 //!   parameter (`fn(u8)`), and a missing pattern alone (a node of an expansion) has the empty
@@ -53,8 +53,8 @@ impl Check {
 }
 
 /// True if a qualified path has its position in its segments.
-fn qself_fits(qself: &Option<Box<rustc_ast::QSelf>>, path: &rustc_ast::Path) -> bool {
-    qself.as_ref().is_none_or(|qself| qself.position <= path.segments.len())
+fn qself_fits(qself: Option<&rustc_ast::QSelf>, path: &rustc_ast::Path) -> bool {
+    qself.is_none_or(|qself| qself.position <= path.segments.len())
 }
 
 /// The cause of a lifetime bound list with a bound that is not a lifetime.
@@ -73,8 +73,10 @@ impl<'a> Visitor<'a> for Check {
             ExprKind::If(_, _, Some(alternative)) if !matches!(alternative.kind, ExprKind::If(..) | ExprKind::Block(_, None)) => {
                 return ControlFlow::Break("an `else` that is not a block");
             }
-            ExprKind::Path(qself, path) if !qself_fits(qself, path) => return ControlFlow::Break("a qualified path with no segment at its position"),
-            ExprKind::Struct(found) if !qself_fits(&found.qself, &found.path) => {
+            ExprKind::Path(qself, path) if !qself_fits(qself.as_deref(), path) => {
+                return ControlFlow::Break("a qualified path with no segment at its position");
+            }
+            ExprKind::Struct(found) if !qself_fits(found.qself.as_deref(), &found.path) => {
                 return ControlFlow::Break("a qualified path with no segment at its position");
             }
             // The printer prints the pattern of each parameter of a closure.
@@ -89,7 +91,9 @@ impl<'a> Visitor<'a> for Check {
     fn visit_pat(&mut self, pat: &'a rustc_ast::Pat) -> Self::Result {
         match &pat.kind {
             PatKind::Missing => return ControlFlow::Break("a missing pattern"),
-            PatKind::Path(qself, path) | PatKind::Struct(qself, path, ..) | PatKind::TupleStruct(qself, path, ..) if !qself_fits(qself, path) => {
+            PatKind::Path(qself, path) | PatKind::Struct(qself, path, ..) | PatKind::TupleStruct(qself, path, ..)
+                if !qself_fits(qself.as_deref(), path) =>
+            {
                 return ControlFlow::Break("a qualified path with no segment at its position");
             }
             _ => {}
@@ -99,7 +103,7 @@ impl<'a> Visitor<'a> for Check {
 
     fn visit_ty(&mut self, ty: &'a rustc_ast::Ty) -> Self::Result {
         if let TyKind::Path(qself, path) = &ty.kind
-            && !qself_fits(qself, path)
+            && !qself_fits(qself.as_deref(), path)
         {
             return ControlFlow::Break("a qualified path with no segment at its position");
         }
@@ -122,7 +126,7 @@ impl<'a> Visitor<'a> for Check {
     /// `fn(_)`) has a missing pattern: the printer prints only its type.
     fn visit_param(&mut self, param: &'a rustc_ast::Param) -> Self::Result {
         if matches!(param.pat.kind, PatKind::Missing) {
-            for attr in param.attrs.iter() {
+            for attr in &param.attrs {
                 self.visit_attribute(attr)?;
             }
             return self.visit_ty(&param.ty);
@@ -251,7 +255,7 @@ mod tests {
             id: DUMMY_NODE_ID,
             kind,
             span: DUMMY_SP,
-            attrs: Default::default(),
+            attrs: rustc_data_structures::thin_vec::ThinVec::default(),
             tokens: None,
         }
     }
@@ -266,7 +270,7 @@ mod tests {
 
     fn block_of(inner: Expr) -> rustc_ast::Block {
         let mut block = rustc_ast::Block {
-            stmts: Default::default(),
+            stmts: rustc_data_structures::thin_vec::ThinVec::default(),
             id: DUMMY_NODE_ID,
             rules: BlockCheckMode::Default,
             span: DUMMY_SP,
@@ -326,14 +330,14 @@ mod tests {
             };
             assert_eq!(pat(&tuple), Err("the printer of the compiler cannot print a missing pattern".to_string()));
             // A type of a function pointer with a parameter with no name (`fn(_)`) prints.
-            let infer = rustc_ast::Ty {
+            let infer_ty = rustc_ast::Ty {
                 id: DUMMY_NODE_ID,
                 kind: TyKind::Infer,
                 span: DUMMY_SP,
             };
             let param = rustc_ast::Param {
-                attrs: Default::default(),
-                ty: Box::new(infer),
+                attrs: rustc_data_structures::thin_vec::ThinVec::default(),
+                ty: Box::new(infer_ty),
                 pat: Box::new(missing.clone()),
                 id: DUMMY_NODE_ID,
                 span: DUMMY_SP,
@@ -349,7 +353,7 @@ mod tests {
                 kind: TyKind::FnPtr(Box::new(rustc_ast::FnPtrTy {
                     safety: rustc_ast::Safety::Default,
                     ext: rustc_ast::Extern::None,
-                    generic_params: Default::default(),
+                    generic_params: rustc_data_structures::thin_vec::ThinVec::default(),
                     decl: Box::new(decl),
                     decl_span: DUMMY_SP,
                 })),

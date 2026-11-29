@@ -18,6 +18,7 @@
 //! identities differ, so the copy of the old member gets a new identity (R78.1-2). Only the
 //! compile of the intent crate opens the private items (the driver, R78.2-1).
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -37,6 +38,9 @@ pub const CLAIMS_CRATE: &str = "semilla_claims";
 
 /// [R78.1-2] Saves the metadata of the members of an N0 build in its cache folder, with the
 /// identity of each member from its unit record, and the list of each library of the build.
+///
+/// # Errors
+/// Returns an error when a unit record or a library cannot be read, or when the cache folder cannot be written.
 pub fn save_libraries(cache: &Path, built: &crate::Built) -> Result<()> {
     let meta = cache.join(META);
     std::fs::create_dir_all(&meta)?;
@@ -82,6 +86,7 @@ pub struct Libraries {
 
 /// Reads the libraries that `save_libraries` saved. `None`: the cache folder has none (a
 /// cache of an older driver).
+#[must_use]
 pub fn read_libraries(cache: &Path) -> Option<Libraries> {
     let meta = cache.join(META);
     let list: Vec<Library> = serde_json::from_str(&std::fs::read_to_string(meta.join(LIBRARIES)).ok()?).ok()?;
@@ -101,6 +106,9 @@ fn crate_hash(bytes: &[u8]) -> Option<[u8; 16]> {
 /// [R78.1-2] The old members that need the second build: a member whose twin of the new tree
 /// (the same name and crate identity) has another crate hash. Rustc loads two crates only if
 /// their identities differ.
+///
+/// # Errors
+/// Returns an error when the metadata of a library cannot be read.
 pub fn renamed_members(before: &Libraries, after: &Libraries) -> Result<Vec<String>> {
     let mut names = Vec::new();
     for member in &before.members {
@@ -124,6 +132,9 @@ pub fn renamed_members(before: &Libraries, after: &Libraries) -> Result<Vec<Stri
 /// libraries, from the cache when an earlier check made them (the key has the tree, the names,
 /// and each build setting), and true if this call built them. `workspace` has the files of the
 /// old tree.
+///
+/// # Errors
+/// Returns an error when the build cannot run or fails, or when the cache folder cannot be read or written.
 pub fn second_build(
     cache_root: &Path,
     key: &str,
@@ -145,7 +156,7 @@ pub fn second_build(
     let mut list = Vec::new();
     for mut library in crate::cargo::unit_libraries(&stdout, &workspace) {
         if library.member {
-            let Some(name) = library.file.file_name().map(|name| name.to_os_string()) else {
+            let Some(name) = library.file.file_name().map(std::ffi::OsStr::to_os_string) else {
                 continue;
             };
             std::fs::copy(&library.file, meta.join(&name))?;
@@ -195,6 +206,9 @@ fn run(mut command: Command, what: &str) -> Result<()> {
 }
 
 /// [R78.1-3] The prelude crate and its attribute crate, compiled one time for each toolchain.
+///
+/// # Errors
+/// Returns an error when the compiler cannot run or fails, or when the cache folder cannot be written.
 pub fn prelude(cache_root: &Path) -> Result<PathBuf> {
     let root = crate::cargo::toolchain_root()?;
     let key = format!(
@@ -274,6 +288,7 @@ pub fn prelude(cache_root: &Path) -> Result<PathBuf> {
 
 /// The FNV-1a hash of 64 bits: a fixed function, so a key and an identity are the same on each
 /// machine.
+#[must_use]
 pub fn fnv(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
@@ -282,6 +297,9 @@ pub fn fnv(bytes: &[u8]) -> u64 {
 
 /// [R78.1-1] [R78.1-2] Prepares the open folders and the facades of a pair of trees. The key
 /// names the two builds; a second call with the same key reuses the folders (a warm check).
+///
+/// # Errors
+/// Returns an error when a library cannot be read, or when a folder cannot be written.
 pub fn prepare(cache_root: &Path, key: &str, before: &Libraries, after: &Libraries, renamed: Option<&Libraries>) -> Result<Prepared> {
     let prelude = prelude(cache_root)?;
     let folder = cache_root.join("intent").join(format!("pair-{key}"));
@@ -392,7 +410,7 @@ pub fn prepare(cache_root: &Path, key: &str, before: &Libraries, after: &Librari
         units.sort_by(|a, b| a.0.cmp(&b.0).then(b.3.cmp(&a.3)).then(a.1.cmp(&b.1)));
         units.dedup_by(|later, first| later.0 == first.0);
         for (name, path, _, _) in units {
-            text.push_str(&format!("pub extern crate {name};\n"));
+            let _ = writeln!(text, "pub extern crate {name};");
             command.arg("--extern").arg(format!("{name}={}", path.display()));
         }
         let source = folder.join("facade").join(format!("{side}.rs"));
@@ -409,6 +427,9 @@ pub fn prepare(cache_root: &Path, key: &str, before: &Libraries, after: &Librari
 
 /// [R78.3-6] The prepared folders of a pair that an earlier check made (a warm check). `None`:
 /// the folder is not complete.
+///
+/// # Errors
+/// Returns an error when a file of the folder cannot be read.
 pub fn prepared_at(cache_root: &Path, folder: &Path) -> Result<Option<Prepared>> {
     if !folder.join(".complete").exists() {
         return Ok(None);
@@ -532,13 +553,13 @@ pub struct Compiled {
 
 /// The module name of each file: the file stem if it is a Rust name and no other file has it,
 /// else `f` and the number of the file.
+#[must_use]
 pub fn module_names(files: &[Source]) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for (index, file) in files.iter().enumerate() {
         let stem = Path::new(&file.path)
             .file_stem()
-            .map(|stem| stem.to_string_lossy().replace('-', "_"))
-            .unwrap_or_default();
+            .map_or_default(|stem| stem.to_string_lossy().replace('-', "_"));
         let plain = !stem.is_empty()
             && stem.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
             && stem.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
@@ -550,12 +571,18 @@ pub fn module_names(files: &[Source]) -> Vec<String> {
 
 /// [R78.3-1] Compiles the intent crate with the driver: the errors of rustc, and the records of
 /// the claims.
+///
+/// # Errors
+/// Returns an error when the driver cannot run, or when its records cannot be read.
 pub fn compile(prepared: &Prepared, files: &[Source], workspace_root: &Path) -> Result<Compiled> {
     compile_in(prepared, files, workspace_root, true)
 }
 
 /// The same compile with no open folder: the privacy of the two versions as rustc gives it (a
 /// test of R78.2-1).
+///
+/// # Errors
+/// Returns the errors of [`compile`].
 pub fn compile_closed(prepared: &Prepared, files: &[Source], workspace_root: &Path) -> Result<Compiled> {
     compile_in(prepared, files, workspace_root, false)
 }
@@ -596,7 +623,7 @@ fn compile_in(prepared: &Prepared, files: &[Source], workspace_root: &Path, open
         };
         std::fs::write(&copy, text)?;
         // A raw name: a file stem can be a keyword of Rust (`fn.rs`, `match.rs`).
-        root.push_str(&format!("#[path = {:?}] mod r#{module};\n", copy.display().to_string()));
+        let _ = writeln!(root, "#[path = {:?}] mod r#{module};", copy.display().to_string());
         command.arg(format!("--remap-path-prefix={}={}", copy.display(), file.path));
     }
     std::fs::write(folder.join("src/lib.rs"), &root)?;
@@ -666,6 +693,7 @@ fn compile_in(prepared: &Prepared, files: &[Source], workspace_root: &Path, open
 
 /// [R78.1-4] The import of the prelude at the start of line 1 of an intent file, or `None` for a
 /// file that starts with an inner attribute or an inner doc comment (the import goes at the end).
+#[must_use]
 pub fn prelude_prefix(text: &str) -> Option<&'static str> {
     let first = text.trim_start();
     (!first.starts_with("#!") && !first.starts_with("//!") && !first.starts_with("/*!"))
@@ -699,8 +727,14 @@ pub fn parse_diagnostics(stderr: &str, files: &[(&str, &str)]) -> Vec<Diagnostic
             .flatten()
             .find(|span| span["is_primary"].as_bool() == Some(true));
         let file = primary.and_then(|span| span["file_name"].as_str()).map(str::to_string);
-        let line_number = primary.and_then(|span| span["line_start"].as_u64()).unwrap_or(0) as usize;
-        let mut column = primary.and_then(|span| span["column_start"].as_u64()).unwrap_or(0) as usize;
+        let line_number = primary
+            .and_then(|span| span["line_start"].as_u64())
+            .and_then(|line| usize::try_from(line).ok())
+            .unwrap_or(0);
+        let mut column = primary
+            .and_then(|span| span["column_start"].as_u64())
+            .and_then(|column| usize::try_from(column).ok())
+            .unwrap_or(0);
         // [R78.1-4] Line 1 of the copy starts with the import of the prelude.
         let shift = |file: Option<&str>| {
             files
@@ -712,8 +746,8 @@ pub fn parse_diagnostics(stderr: &str, files: &[(&str, &str)]) -> Vec<Diagnostic
         if line_number == 1 {
             column = column.saturating_sub(shift(file.as_deref()));
         }
-        let mut fixes = Vec::new();
-        collect_fixes(&value, files, &mut fixes);
+        let mut found_fixes = Vec::new();
+        collect_fixes(&value, files, &mut found_fixes);
         let mut rendered = value["rendered"].as_str().unwrap_or("").trim_end().to_string();
         for (path, text) in files {
             if let Some(prefix) = prelude_prefix(text) {
@@ -728,7 +762,7 @@ pub fn parse_diagnostics(stderr: &str, files: &[(&str, &str)]) -> Vec<Diagnostic
             line: line_number,
             column,
             rendered,
-            fixes,
+            fixes: found_fixes,
         });
     }
     found
@@ -767,11 +801,12 @@ fn without_prefix(rendered: &str, path: &str, prefix: &str) -> String {
                 continue;
             }
             if after_first {
-                if let Some(marks) = trimmed.strip_prefix("| ") {
-                    if marks.len() >= n && marks[..n].bytes().all(|b| b == b' ') {
-                        out.push(format!("{indent}| {}", &marks[n..]));
-                        continue;
-                    }
+                if let Some(marks) = trimmed.strip_prefix("| ")
+                    && marks.len() >= n
+                    && marks[..n].bytes().all(|b| b == b' ')
+                {
+                    out.push(format!("{indent}| {}", &marks[n..]));
+                    continue;
                 }
                 after_first = false;
             }
@@ -782,7 +817,7 @@ fn without_prefix(rendered: &str, path: &str, prefix: &str) -> String {
 }
 
 /// The machine-applicable suggestions of a message and of its children, in the files of the user.
-fn collect_fixes(value: &serde_json::Value, files: &[(&str, &str)], fixes: &mut Vec<Fix>) {
+fn collect_fixes(value: &serde_json::Value, files: &[(&str, &str)], out: &mut Vec<Fix>) {
     for span in value["spans"].as_array().into_iter().flatten() {
         let (Some(text), Some("MachineApplicable")) = (span["suggested_replacement"].as_str(), span["suggestion_applicability"].as_str()) else {
             continue;
@@ -799,10 +834,13 @@ fn collect_fixes(value: &serde_json::Value, files: &[(&str, &str)], fixes: &mut 
             .find(|(path, _)| *path == file)
             .and_then(|(_, text)| prelude_prefix(text))
             .map_or(0, str::len);
-        let (Some(start), Some(end)) = ((start as usize).checked_sub(shift), (end as usize).checked_sub(shift)) else {
+        let (Some(start), Some(end)) = (
+            usize::try_from(start).ok().and_then(|start| start.checked_sub(shift)),
+            usize::try_from(end).ok().and_then(|end| end.checked_sub(shift)),
+        ) else {
             continue;
         };
-        fixes.push(Fix {
+        out.push(Fix {
             file: file.to_string(),
             start,
             end,
@@ -810,14 +848,15 @@ fn collect_fixes(value: &serde_json::Value, files: &[(&str, &str)], fixes: &mut 
         });
     }
     for child in value["children"].as_array().into_iter().flatten() {
-        collect_fixes(child, files, fixes);
+        collect_fixes(child, files, out);
     }
 }
 
 /// Applies the fixes of one file (each range once, from the end, with no overlap).
+#[must_use]
 pub fn apply_fixes(text: &str, fixes: &[&Fix]) -> String {
     let mut sorted: Vec<&&Fix> = fixes.iter().collect();
-    sorted.sort_by(|a, b| b.start.cmp(&a.start));
+    sorted.sort_by_key(|a| std::cmp::Reverse(a.start));
     let mut out = text.to_string();
     let mut limit = usize::MAX;
     for fix in sorted {

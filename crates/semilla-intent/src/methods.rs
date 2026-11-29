@@ -13,6 +13,7 @@
 use ra_ap_syntax::ast::{self, HasArgList, HasGenericArgs, HasGenericParams, HasModuleItem, HasName};
 use ra_ap_syntax::{AstNode, Edition, TextRange};
 use serde::Serialize;
+use std::fmt::Write as _;
 
 use crate::heads::Finding;
 
@@ -60,6 +61,7 @@ pub struct Call {
 
 impl Call {
     /// The label of the statement in an output: `s.became` at the place of the call.
+    #[must_use]
     pub fn label(&self, file: &str) -> String {
         format!("s.{} at {file}:{} (group `{}`)", self.method, self.line, self.group)
     }
@@ -77,6 +79,7 @@ pub struct Lowered {
 }
 
 /// The text of the agent: the part before the marker line.
+#[must_use]
 pub fn user_part(text: &str) -> &str {
     match text.find(MARKER) {
         Some(at) => text[..at].trim_end_matches('\n'),
@@ -107,6 +110,7 @@ fn groups(file: &ast::SourceFile) -> Vec<ast::Fn> {
 }
 
 /// [R105.1-1] True for a file of the method form: it has a group function.
+#[must_use]
 pub fn is_method_form(text: &str) -> bool {
     let text = user_part(text);
     if !text.contains("Step") {
@@ -130,10 +134,7 @@ impl Lines {
     fn at(&self, text: &str, offset: usize) -> (usize, usize) {
         let line = self.starts.partition_point(|start| *start <= offset).max(1);
         let start = self.starts[line - 1];
-        (
-            line,
-            text.get(start..offset.min(text.len())).map(|part| part.chars().count()).unwrap_or(0) + 1,
-        )
+        (line, text.get(start..offset.min(text.len())).map_or(0, |part| part.chars().count()) + 1)
     }
 }
 
@@ -233,7 +234,7 @@ impl Reader<'_> {
         let shown = one_line(expr.syntax());
         match expr {
             ast::Expr::PathExpr(path) => {
-                let text = path.path().map(|path| one_line(path.syntax())).unwrap_or_default();
+                let text = path.path().map_or_default(|path| one_line(path.syntax()));
                 if !has_version(&text) {
                     self.add(OTHER_PATH, range, format!("`{text}` has no version: write the full definition path of the item with `after::` (an item of the new tree) or `before::` (an item of the old tree), for example `after::{text}`"), None);
                     return None;
@@ -251,14 +252,14 @@ impl Reader<'_> {
             }
             ast::Expr::Literal(_) if string_value(expr).is_some() && strings => Some(ItemArg::Text(string_value(expr).unwrap_or_default())),
             ast::Expr::ClosureExpr(closure) => {
-                let params: Vec<ast::Param> = closure.param_list().map(|list| list.params().collect()).unwrap_or_default();
-                let body = closure.body().map(|body| one_line(body.syntax())).unwrap_or_default();
+                let params: Vec<ast::Param> = closure.param_list().map_or_default(|list| list.params().collect());
+                let body = closure.body().map_or_default(|body| one_line(body.syntax()));
                 let [param] = params.as_slice() else {
                     self.add(NOT_AN_ITEM, range, format!("`{shown}` is not an item: a closure names a type (`|_: &after::shop::Cart| ()`) or a field (`|c: &after::shop::Cart| c.count`) with one parameter"), None);
                     return None;
                 };
-                let name = param.pat().map(|pat| one_line(pat.syntax())).unwrap_or_default();
-                let ty = param.ty().map(|ty| one_line(ty.syntax())).unwrap_or_default();
+                let name = param.pat().map_or_default(|pat| one_line(pat.syntax()));
+                let ty = param.ty().map_or_default(|ty| one_line(ty.syntax()));
                 let field = body
                     .strip_prefix(&format!("{name}."))
                     .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_alphanumeric() || c == '_'));
@@ -335,7 +336,7 @@ impl Closure {
         let mut params = Vec::new();
         for param in closure.param_list().into_iter().flat_map(|list| list.params()) {
             let name = match param.pat() {
-                Some(ast::Pat::IdentPat(pat)) if pat.name().is_some() => pat.name().map(|name| name.text().to_string()).unwrap_or_default(),
+                Some(ast::Pat::IdentPat(pat)) if pat.name().is_some() => pat.name().map_or_default(|name| name.text().to_string()),
                 _ => {
                     reader.add(
                         NOT_CODE,
@@ -360,8 +361,8 @@ impl Closure {
             };
             params.push((name, ty.syntax().text().to_string()));
         }
-        let ret = closure.ret_type().map(|ret| ret.syntax().text().to_string()).unwrap_or_default();
-        let body = closure.body().map(|body| body.syntax().text().to_string()).unwrap_or_default();
+        let ret = closure.ret_type().map_or_default(|ret| ret.syntax().text().to_string());
+        let body = closure.body().map_or_default(|body| body.syntax().text().to_string());
         Some(Closure {
             params,
             moves: closure.move_token().is_some(),
@@ -411,12 +412,16 @@ fn tail(path: &str) -> String {
 /// The module part of a path with no version prefix.
 fn module(path: &str) -> String {
     let plain = crate::heads::record_text(path);
-    plain.rsplit_once("::").map(|(module, _)| module.to_string()).unwrap_or_default()
+    plain.rsplit_once("::").map_or_default(|(module, _)| module.to_string())
 }
 
 /// [R105.1-1] [R105.4-1] Reads a file of the method form: the calls, the errors of the form, and
 /// the full text with the attribute statements after the marker. `None`: the file is not of the
 /// method form (it has no group function).
+///
+/// # Panics
+/// Does not panic: the guard of the statement match makes sure that the expression is there.
+#[must_use]
 pub fn lower(path: &str, text: &str) -> Option<Lowered> {
     let user = user_part(text);
     if !is_method_form(user) {
@@ -443,18 +448,14 @@ pub fn lower(path: &str, text: &str) -> Option<Lowered> {
         });
     }
     for function in groups(&parse.tree()) {
-        let group = function.name().map(|name| name.text().to_string()).unwrap_or_default();
-        let name_range = function
-            .name()
-            .map(|name| name.syntax().text_range())
-            .unwrap_or(function.syntax().text_range());
+        let group = function.name().map_or_default(|name| name.text().to_string());
+        let name_range = function.name().map_or(function.syntax().text_range(), |name| name.syntax().text_range());
         // [R105.1-2] The signature of a group: one parameter `s: &mut Step`, no return value.
-        let params: Vec<ast::Param> = function.param_list().map(|list| list.params().collect()).unwrap_or_default();
+        let params: Vec<ast::Param> = function.param_list().map_or_default(|list| list.params().collect());
         let receiver = params
             .first()
-            .and_then(|param| param.pat())
-            .map(|pat| pat.syntax().text().to_string())
-            .unwrap_or_default();
+            .and_then(ra_ap_syntax::ast::Param::pat)
+            .map_or_default(|pat| pat.syntax().text().to_string());
         if params.len() != 1
             || function.ret_type().is_some()
             || function.param_list().is_some_and(|list| list.self_param().is_some())
@@ -464,14 +465,8 @@ pub fn lower(path: &str, text: &str) -> Option<Lowered> {
             reader.add(GROUP_SIGNATURE, name_range, format!("the group `fn {group}` has the signature `fn {group}(s: &mut Step)`: one parameter, no return value (its generic parameters are the type holes)"), None);
             continue;
         }
-        let generics = function
-            .generic_param_list()
-            .map(|list| list.syntax().text().to_string())
-            .unwrap_or_default();
-        let wheres = function
-            .where_clause()
-            .map(|clause| format!(" {}", clause.syntax().text()))
-            .unwrap_or_default();
+        let generics = function.generic_param_list().map_or_default(|list| list.syntax().text().to_string());
+        let wheres = function.where_clause().map_or_default(|clause| format!(" {}", clause.syntax().text()));
         let sentence = doc_of(&function);
         let Some(body) = function.body() else { continue };
         let mut statements: Vec<(ast::Expr, TextRange)> = Vec::new();
@@ -512,8 +507,8 @@ pub fn lower(path: &str, text: &str) -> Option<Lowered> {
                 }
             };
             index += 1;
-            let method = call.name_ref().map(|name| name.text().to_string()).unwrap_or_default();
-            let args: Vec<ast::Expr> = call.arg_list().map(|list| list.args().collect()).unwrap_or_default();
+            let method = call.name_ref().map_or_default(|name| name.text().to_string());
+            let args: Vec<ast::Expr> = call.arg_list().map_or_default(|list| list.args().collect());
             let start = usize::from(call.syntax().text_range().start());
             let end = usize::from(call.syntax().text_range().end());
             let (call_line, column) = reader.lines.at(user, start);
@@ -554,7 +549,7 @@ pub fn lower(path: &str, text: &str) -> Option<Lowered> {
                 "intent" => reader.literal(&args[0], "the text of the intent").map(|text| {
                     entry.kind = "intent".into();
                     entry.function = String::new();
-                    entry.why = text.clone();
+                    entry.why.clone_from(&text);
                     format!("intent!({text:?});")
                 }),
                 "changed" => {
@@ -707,29 +702,33 @@ pub fn lower(path: &str, text: &str) -> Option<Lowered> {
                     // OLD) -> NEW { BODY }`, with the parameter, the types, and the body of the closure.
                     let conversion = match &args[0] {
                         ast::Expr::ClosureExpr(closure) => {
-                            let params: Vec<ast::Param> = closure.param_list().map(|list| list.params().collect()).unwrap_or_default();
+                            let params: Vec<ast::Param> = closure.param_list().map_or_default(|list| list.params().collect());
                             let generic = call
                                 .generic_arg_list()
-                                .map(|list| list.generic_args().map(|arg| one_line(arg.syntax())).collect::<Vec<_>>())
-                                .unwrap_or_default();
-                            let written = params.first().and_then(|param| param.ty()).map(|ty| ty.syntax().text().to_string());
+                                .map_or_default(|list| list.generic_args().map(|arg| one_line(arg.syntax())).collect::<Vec<_>>());
+                            let written = params
+                                .first()
+                                .and_then(ra_ap_syntax::ast::Param::ty)
+                                .map(|ty| ty.syntax().text().to_string());
                             let old = generic.first().cloned().or(written);
                             let new = generic
                                 .get(1)
                                 .cloned()
                                 .or_else(|| closure.ret_type().and_then(|ret| ret.ty()).map(|ty| ty.syntax().text().to_string()))
                                 .or_else(|| closure.body().and_then(|body| made_type(&body)));
-                            let name = params.first().and_then(|param| param.pat()).map(|pat| pat.syntax().text().to_string());
+                            let name = params
+                                .first()
+                                .and_then(ra_ap_syntax::ast::Param::pat)
+                                .map(|pat| pat.syntax().text().to_string());
                             let body = closure.body().map(|body| match body {
                                 ast::Expr::BlockExpr(block) => block.syntax().text().to_string(),
                                 other => format!("{{ {} }}", other.syntax().text()),
                             });
-                            match (params.len(), name, old, new, body) {
-                                (1, Some(name), Some(old), Some(new), Some(body)) => Some((name, old, new, body)),
-                                _ => {
-                                    reader.add(NOT_CODE, args[0].syntax().text_range(), "the conversion is a closure with one parameter: the old value with its type, and a body that makes the new value (`|old: before::shop::Pair| after::shop::Span { start: old.0, end: old.1 }`); give the new type as the return type (`-> after::shop::Bits<I>`) when the body does not name it".into(), None);
-                                    None
-                                }
+                            if let (1, Some(name), Some(old), Some(new), Some(body)) = (params.len(), name, old, new, body) {
+                                Some((name, old, new, body))
+                            } else {
+                                reader.add(NOT_CODE, args[0].syntax().text_range(), "the conversion is a closure with one parameter: the old value with its type, and a body that makes the new value (`|old: before::shop::Pair| after::shop::Span { start: old.0, end: old.1 }`); give the new type as the return type (`-> after::shop::Bits<I>`) when the body does not name it".into(), None);
+                                None
                             }
                         }
                         other => {
@@ -758,21 +757,18 @@ pub fn lower(path: &str, text: &str) -> Option<Lowered> {
                             entry.items.push(what.scope());
                             // [R105.4-1] A path: `#[new(ITEM)]` or `#[removed(ITEM)]`. A string: a sentence
                             // on the thing, and the check of R105.3-8 (present on its side only).
-                            match &what {
-                                ItemArg::Text(text) => {
-                                    entry.strings.push(text.clone());
-                                    entry.kind = "change".into();
-                                    Some(format!("#[change({}, {})]\nfn {function_name}() {{}}", what.scope(), reason(&entry)))
-                                }
-                                _ => {
-                                    entry.kind = if method == "added" { "new".into() } else { "removed".into() };
-                                    Some(format!(
-                                        "#[{}({}, {})]\nfn {function_name}() {{}}",
-                                        entry.kind,
-                                        what.scope(),
-                                        reason(&entry)
-                                    ))
-                                }
+                            if let ItemArg::Text(text) = &what {
+                                entry.strings.push(text.clone());
+                                entry.kind = "change".into();
+                                Some(format!("#[change({}, {})]\nfn {function_name}() {{}}", what.scope(), reason(&entry)))
+                            } else {
+                                entry.kind = if method == "added" { "new".into() } else { "removed".into() };
+                                Some(format!(
+                                    "#[{}({}, {})]\nfn {function_name}() {{}}",
+                                    entry.kind,
+                                    what.scope(),
+                                    reason(&entry)
+                                ))
                             }
                         }
                         _ => None,
@@ -794,8 +790,8 @@ pub fn lower(path: &str, text: &str) -> Option<Lowered> {
                 }
                 continue;
             };
-            let shown = format!("// {}:{call_line}: s.{method}(…) in `{group}`", path);
-            out.push_str(&format!("\n{shown}\n{statement}\n"));
+            let shown = format!("// {path}:{call_line}: s.{method}(…) in `{group}`");
+            let _ = write!(out, "\n{shown}\n{statement}\n");
             // An empty line, the line of the place, then the statement.
             let first = line + 3;
             let count = statement.lines().count();
@@ -842,20 +838,19 @@ fn tuple(reader: &mut Reader, method: &str, expr: &ast::Expr) -> Option<Vec<Stri
     };
     let mut out = Vec::new();
     for part in &parts {
-        match reader.item(method, part, false)? {
-            ItemArg::Path(path) => out.push(path),
-            _ => {
-                reader.add(
-                    NOT_AN_ITEM,
-                    part.syntax().text_range(),
-                    format!(
-                        "`{}` is not a function: an element of the list of `{method}` is a path",
-                        one_line(part.syntax())
-                    ),
-                    None,
-                );
-                return None;
-            }
+        if let ItemArg::Path(path) = reader.item(method, part, false)? {
+            out.push(path);
+        } else {
+            reader.add(
+                NOT_AN_ITEM,
+                part.syntax().text_range(),
+                format!(
+                    "`{}` is not a function: an element of the list of `{method}` is a path",
+                    one_line(part.syntax())
+                ),
+                None,
+            );
+            return None;
         }
     }
     (!out.is_empty()).then_some(out)
@@ -881,6 +876,7 @@ fn doc_of(function: &ast::Fn) -> String {
 /// [R105.4-1] The full text of an intent file for Semilla: a file of the method form gets its
 /// attribute statements after the marker (written again from the text of the agent); each other
 /// file stays as it is.
+#[must_use]
 pub fn full_text(path: &str, text: &str) -> String {
     // A text with the marker has its statements already (also with the definition paths of
     // R105.3-2): it stays as it is.
@@ -895,6 +891,7 @@ pub fn full_text(path: &str, text: &str) -> String {
 
 /// [R105.1-1] The call whose attribute statement has the line `line` of the full text, or whose
 /// own place has it.
+#[must_use]
 pub fn call_at(calls: &[Call], line: usize) -> Option<&Call> {
     calls
         .iter()
@@ -903,6 +900,7 @@ pub fn call_at(calls: &[Call], line: usize) -> Option<&Call> {
 }
 
 /// The call of a generated function.
+#[must_use]
 pub fn call_of<'c>(calls: &'c [Call], function: &str) -> Option<&'c Call> {
     calls.iter().find(|call| !call.function.is_empty() && call.function == function)
 }
@@ -1021,7 +1019,7 @@ mod tests {
     #[test]
     fn a_body_holds_only_direct_calls_on_the_group_parameter() {
         let good = "fn g(s: &mut Step) {\n    s.changed(after::shop::f, \"x\");\n}\n";
-        assert!(lower("step.rs", good).unwrap().findings.is_empty());
+        assert_eq!(lower("step.rs", good).unwrap().findings, [] as [Finding; 0]);
         for (body, word) in [
             ("let why = \"x\";", "a `let`"),
             ("if true { s.changed(after::shop::f, \"x\"); }", "an `if`"),
@@ -1076,7 +1074,7 @@ mod tests {
     #[test]
     fn a_path_has_a_version_prefix() {
         let good = "fn g(s: &mut Step) {\n    s.changed(<after::shop::Cart as core::fmt::Display>::fmt, \"x\");\n}\n";
-        assert!(lower("step.rs", good).unwrap().findings.is_empty());
+        assert_eq!(lower("step.rs", good).unwrap().findings, [] as [Finding; 0]);
         let bad = "fn g(s: &mut Step) {\n    s.changed(shop::total, \"x\");\n}\n";
         let found = &lower("step.rs", bad).unwrap().findings;
         assert_eq!(found.iter().map(|f| f.code).collect::<Vec<_>>(), [OTHER_PATH]);
@@ -1177,20 +1175,18 @@ pub fn documentation() -> String {
     for item in parse.tree().items() {
         match &item {
             ast::Item::Struct(found) if found.name().is_some_and(|name| name.text() == "Step") => {
-                out.push_str(&format!("\n# `Step`\n\n{}\n", doc_text(&doc_lines(found.syntax()))));
+                let _ = write!(out, "\n# `Step`\n\n{}\n", doc_text(&doc_lines(found.syntax())));
             }
             ast::Item::Impl(block) if block.self_ty().is_some_and(|ty| ty.syntax().text() == "Step") => {
                 for function in block.syntax().descendants().filter_map(ast::Fn::cast) {
-                    let name = function.name().map(|name| name.text().to_string()).unwrap_or_default();
-                    let generics = function
-                        .generic_param_list()
-                        .map(|list| list.syntax().text().to_string())
-                        .unwrap_or_default();
-                    let params = function.param_list().map(|list| list.syntax().text().to_string()).unwrap_or_default();
-                    out.push_str(&format!(
+                    let name = function.name().map_or_default(|name| name.text().to_string());
+                    let generics = function.generic_param_list().map_or_default(|list| list.syntax().text().to_string());
+                    let params = function.param_list().map_or_default(|list| list.syntax().text().to_string());
+                    let _ = write!(
+                        out,
                         "\n## `s.{name}`\n\n```rust\npub fn {name}{generics}{params}\n```\n\n{}\n",
                         doc_text(&doc_lines(function.syntax()))
-                    ));
+                    );
                 }
             }
             _ => {}

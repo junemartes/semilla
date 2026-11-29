@@ -63,6 +63,7 @@ pub enum ReviewState {
 }
 
 impl ReviewState {
+    #[must_use]
     pub fn is_reviewed(self) -> bool {
         self == ReviewState::Reviewed
     }
@@ -71,6 +72,7 @@ impl ReviewState {
 impl ReviewFile {
     /// Reads the review file. A missing file gives an empty state. A bad file gives an empty
     /// state and a warning: the next write replaces it.
+    #[must_use]
     pub fn load(path: &Path) -> ReviewFile {
         match std::fs::read_to_string(path) {
             Ok(text) => match serde_json::from_str(&text) {
@@ -94,6 +96,9 @@ impl ReviewFile {
     }
 
     /// Writes the review file. It writes a temporary file first, then renames it.
+    ///
+    /// # Errors
+    /// Returns the error of the operating system when the file cannot be written or renamed.
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir)?;
@@ -105,6 +110,7 @@ impl ReviewFile {
     }
 
     /// The state of one claim, from its current hash.
+    #[must_use]
     pub fn state(&self, claim: &str, current_hash: Option<&str>) -> ReviewState {
         match (self.claims.get(claim), current_hash) {
             (None, _) => ReviewState::NotReviewed,
@@ -128,6 +134,7 @@ impl ReviewFile {
     }
 
     /// The reviewer's decision on a pair, if any.
+    #[must_use]
     pub fn pair(&self, key: &str) -> Option<&str> {
         self.pairs.get(key).map(|d| d.decision.as_str())
     }
@@ -153,8 +160,9 @@ impl ReviewFile {
 
 /// The review hash of a claim: SHA-256 of a canonical JSON text of the op, the anchor, the
 /// arguments, and the source text before and after.
+#[must_use]
 pub fn claim_hash(ctx: &Ctx, claim: &Claim) -> String {
-    let anchor = claim.at.as_ref().map(|at| at.to_string());
+    let anchor = claim.at.as_ref().map(std::string::ToString::to_string);
     let result = ctx.results.get(&claim.id);
     let mut sources = Vec::new();
     if let Some(anchor) = &anchor {
@@ -179,7 +187,10 @@ pub fn claim_hash(ctx: &Ctx, claim: &Claim) -> String {
     let mut text = String::new();
     canonical(&content, &mut text);
     let digest = Sha256::digest(text.as_bytes());
-    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+    digest.iter().fold(String::with_capacity(2 * digest.len()), |mut out, byte| {
+        let _ = std::fmt::Write::write_fmt(&mut out, format_args!("{byte:02x}"));
+        out
+    })
 }
 
 /// Writes JSON with sorted object keys, so the hash does not depend on the key order.
@@ -214,11 +225,11 @@ fn canonical(value: &Value, out: &mut String) {
 }
 
 /// The current time in seconds since the Unix epoch.
+#[must_use]
 pub fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|time| time.as_secs())
-        .unwrap_or(0)
+        .map_or(0, |time| time.as_secs())
 }
 
 #[cfg(test)]

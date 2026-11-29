@@ -8,7 +8,7 @@ fn record(name: &str, level: &str, text: &str, callees: &[&str]) -> BodyRecord {
         level: level.to_string(),
         text: text.to_string(),
         shape: "0:return->".to_string(),
-        callees: callees.iter().map(|callee| callee.to_string()).collect(),
+        callees: callees.iter().map(std::string::ToString::to_string).collect(),
         loop_free: true,
         term: None,
         span: None,
@@ -32,8 +32,8 @@ fn record(name: &str, level: &str, text: &str, callees: &[&str]) -> BodyRecord {
         names: Vec::new(),
         elements: None,
         graph: None,
-        q: Default::default(),
-        qx: Default::default(),
+        q: crate::lazy::LazyText::default(),
+        qx: crate::lazy::LazyText::default(),
         cv: Vec::new(),
         sv: Vec::new(),
         inst: Vec::new(),
@@ -42,7 +42,7 @@ fn record(name: &str, level: &str, text: &str, callees: &[&str]) -> BodyRecord {
         def_paths: Vec::new(),
         variant_fields: Vec::new(),
         unit: String::new(),
-        known: Default::default(),
+        known: crate::index::Known::default(),
     }
 }
 
@@ -162,7 +162,7 @@ fn content_hash_sees_a_changed_callee() {
     // Without the claim, the hashes differ, so the caller is not equal.
     let results = compare(&before, &after, &no_renames(), &[]);
     assert!(matches!(status_of(&results, "k::f"), BodyStatus::Different { .. }));
-    assert!(suggest_renames(&before, &after).is_empty());
+    assert_eq!(suggest_renames(&before, &after), [] as [(std::string::String, std::string::String); 0]);
 }
 
 #[test]
@@ -528,7 +528,7 @@ fn an_ignored_test_changes_the_test_descriptor() {
 fn a_renamed_test_has_the_new_name_in_its_descriptor() {
     // The `TestName` string follows the rename map, so the rename of a test stays neutral after
     // the T5 fix (the descriptor is compared now).
-    let hex = |text: &str| text.bytes().map(|b| format!("{b:02x}")).collect::<String>();
+    let hex = |text: &str| crate::hash::hex(text.as_bytes());
     let desc = |name: &str| {
         format!(
             "fn _() -> test::TestDescAndFn {{\n_1 = adt test::TestName variant test::TestName::StaticTestName fields {{test::TestName::StaticTestName.0: const &str = [0000 @0=memory [{}] align 1 Not] align 8 Mut}};\n{}\n}}",
@@ -788,8 +788,8 @@ fn an_opaque_body_is_not_an_input_of_a_proof() {
         record("k::f", "n0", "call {k::add_one}(x)", &["k::add_one"]),
     ]);
     let marks = |opaque: &[&str], stop: &[&str]| Marks {
-        opaque: opaque.iter().map(|name| name.to_string()).collect(),
-        stop: stop.iter().map(|name| name.to_string()).collect(),
+        opaque: opaque.iter().map(std::string::ToString::to_string).collect(),
+        stop: stop.iter().map(std::string::ToString::to_string).collect(),
     };
     let results = compare_with(&before, &after, &no_renames(), &[], &Marks::default(), &marks(&["k::add_one"], &[]));
     assert!(matches!(status_of(&results, "k::f"), BodyStatus::Different { .. }), "{results:?}");
@@ -1141,12 +1141,7 @@ fn the_graph_pairs_of_a_body_do_not_depend_on_the_hash_of_a_target() {
         results[0]
             .graphs
             .iter()
-            .map(|pair| {
-                pair.old_key
-                    .as_ref()
-                    .map(|(_, target)| map[target.as_str()].to_string())
-                    .unwrap_or_default()
-            })
+            .map(|pair| pair.old_key.as_ref().map_or_default(|(_, target)| map[target.as_str()].to_string()))
             .collect()
     };
     let (h1, h2) = ("k.lib.1111111111111111", "k.lib.2222222222222222");
@@ -1263,7 +1258,7 @@ fn a_changed_form_of_the_same_size_gives_its_new_text() {
             dir.path().join("k.lib.1.jsonl"),
             format!("{{\"name\":\"k::f\",\"level\":\"n0\",\"text\":\"t\",\"q\":\"{q}\"}}\n"),
         )
-        .unwrap()
+        .unwrap();
     };
     write("form-a");
     let first = read_records(dir.path()).unwrap();

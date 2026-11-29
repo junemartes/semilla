@@ -41,10 +41,12 @@ extern crate rustc_span;
 extern crate rustc_trait_selection;
 
 // [R99.8-1] The one search of the item of a place for the key and for Semilla (design 99.8).
-#[allow(dead_code)]
+// The file is shared with semilla-normal, where its items are public and each one has a use.
+#[allow(dead_code, unreachable_pub)]
 #[path = "../../semilla-normal/src/anchors.rs"]
 mod anchors;
 mod bodykey;
+mod cast;
 mod config;
 mod consts;
 mod effects;
@@ -71,6 +73,7 @@ mod term;
 mod traits;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::fmt::Write as _;
 use std::io::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -154,8 +157,8 @@ fn inherited_checks(args: &[String]) -> Vec<String> {
     };
     let on = |text: &str| matches!(text, "" | "y" | "yes" | "on" | "true");
     let opt_zero = value("opt-level").is_none_or(|level| level == "0");
-    let debug = value("debug-assertions").map(|v| on(&v)).unwrap_or(opt_zero);
-    let overflow = value("overflow-checks").map(|v| on(&v)).unwrap_or(debug);
+    let debug = value("debug-assertions").map_or(opt_zero, |v| on(&v));
+    let overflow = value("overflow-checks").map_or(debug, |v| on(&v));
     let flag = |name: &str, on: bool| format!("-C{name}={}", if on { "on" } else { "off" });
     vec![flag("debug-assertions", debug), flag("overflow-checks", overflow)]
 }
@@ -509,14 +512,14 @@ fn is_probe(args: &[String]) -> bool {
     let query = args
         .iter()
         .any(|arg| arg == "-vV" || arg == "-V" || arg == "--version" || arg == "-" || arg.starts_with("--print"));
-    let has_source = args.iter().any(|arg| !arg.starts_with('-') && arg.ends_with(".rs"));
+    let has_source = args.iter().any(|arg| !arg.starts_with('-') && arg.as_bytes().ends_with(b".rs"));
     query || !has_source
 }
 
 /// Runs the real rustc with the same arguments, and returns its exit code.
 fn pass_through(rustc: &str, args: &[String]) -> ExitCode {
     match Command::new(rustc).args(args).status() {
-        Ok(status) => ExitCode::from(status.code().unwrap_or(1).clamp(0, 255) as u8),
+        Ok(status) => ExitCode::from(u8::try_from(status.code().unwrap_or(1).clamp(0, 255)).expect("the code is clamped to 0..=255")),
         Err(error) => {
             eprintln!("semilla-mir-driver: cannot run {rustc}: {error}");
             ExitCode::FAILURE
@@ -576,7 +579,7 @@ struct DriverTimes {
 /// flag: the line of a compile in a parallel build stays whole). An error changes nothing of
 /// the build.
 fn write_timing_line(path: &Path, name: &str, times: &DriverTimes) {
-    let nanos = |time: std::time::SystemTime| time.duration_since(std::time::UNIX_EPOCH).map(|value| value.as_nanos()).unwrap_or(0);
+    let nanos = |time: std::time::SystemTime| time.duration_since(std::time::UNIX_EPOCH).map_or(0, |value| value.as_nanos());
     let end = times.start + times.before + times.driver + times.after;
     // [R93.5-1] The parts of the time of the driver come last.
     let line = format!(
@@ -603,7 +606,7 @@ fn run_compiler(level: Level, rustc_args: &[String], output: Output, open: Optio
 fn run_compiler_timed(level: Level, rustc_args: &[String], output: Output, open: Option<Vec<PathBuf>>) -> (ExitCode, Option<DriverTimes>) {
     let mut full_args = vec!["rustc".to_string()];
     full_args.extend(rustc_args.iter().cloned());
-    full_args.extend(level.rustc_flags().iter().map(|flag| flag.to_string()));
+    full_args.extend(level.rustc_flags().iter().map(std::string::ToString::to_string));
     // A new opt-level changes the rustc defaults of the debug assertions and the overflow checks.
     // Keep the values of the build that cargo asked for (from the profile of the tree).
     full_args.extend(inherited_checks(rustc_args));
@@ -683,14 +686,14 @@ impl rustc_driver::Callbacks for Callbacks {
         }));
     }
 
-    fn after_expansion<'tcx>(&mut self, _compiler: &interface::Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
+    fn after_expansion(&mut self, _compiler: &interface::Compiler, tcx: TyCtxt<'_>) -> Compilation {
         let started = std::time::Instant::now();
         let result = self.after_expansion_work(tcx);
         self.driver += started.elapsed();
         result
     }
 
-    fn after_analysis<'tcx>(&mut self, _compiler: &interface::Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
+    fn after_analysis(&mut self, _compiler: &interface::Compiler, tcx: TyCtxt<'_>) -> Compilation {
         let started = std::time::Instant::now();
         let result = self.after_analysis_work(tcx);
         self.analysis = Some((started, std::time::Instant::now()));
@@ -724,7 +727,7 @@ impl Callbacks {
         let level = self.level;
         let target = match &self.output {
             Output::Stdout => String::new(),
-            Output::File(path) => path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default(),
+            Output::File(path) => path.file_stem().map_or_default(|stem| stem.to_string_lossy().into_owned()),
         };
         let records = rustc_public::rustc_internal::run(tcx, || collect(level, &target));
         // [R93.3-1] The interface of this crate for the keys of the crates that use it (each
@@ -782,12 +785,13 @@ impl Callbacks {
                 // [R99.8-1] The table of the items of the unit: Semilla moves the places of a
                 // stored record by the start of each item (design 99.8).
                 let anchors = bodykey::take_anchor_text().unwrap_or_else(|| "null".to_string());
-                text.push_str(&format!(
+                let _ = write!(
+                    text,
                     "{{{}:{},{}:{anchors}}}",
                     to_json(&KEYS_MEMBER),
                     to_json(&keys),
                     to_json(&ANCHORS_MEMBER)
-                ));
+                );
                 text.push('\n');
             }
         });
@@ -917,9 +921,7 @@ fn unit_record(tcx: TyCtxt<'_>, target: &str) -> UnitRecord {
     UnitRecord {
         target: target.to_string(),
         package: std::env::var("CARGO_PKG_NAME").unwrap_or_default(),
-        folder: std::env::var("CARGO_MANIFEST_DIR")
-            .map(|folder| workspace_path(std::path::Path::new(&folder)))
-            .unwrap_or_default(),
+        folder: std::env::var("CARGO_MANIFEST_DIR").map_or_default(|folder| workspace_path(std::path::Path::new(&folder))),
         cfg,
         files: files.into_iter().collect(),
         root,
@@ -1293,7 +1295,7 @@ fn config_record(name: String, identity: String, span: rustc_public::ty::Span, l
 fn harness_record(name: String, body: &Body, level: Level, target: &str) -> BodyRecord {
     let mut found = record(name, body, level, target, &[], "", None);
     if let Some(text) = harness::text(body) {
-        found.shape = text.clone();
+        found.shape.clone_from(&text);
         found.text = text;
         found.term = None;
     }
@@ -1304,7 +1306,7 @@ fn harness_record(name: String, body: &Body, level: Level, target: &str) -> Body
     found
 }
 
-/// Runs `f`. Returns `None` if it panics. A panic in rustc_public for one body must not stop the
+/// Runs `f`. Returns `None` if it panics. A panic in `rustc_public` for one body must not stop the
 /// compile of the crate.
 pub(crate) fn guarded<T>(f: impl FnOnce() -> T) -> Option<T> {
     catch_unwind(AssertUnwindSafe(f)).ok()
@@ -1525,10 +1527,10 @@ fn item_body(item: CrateItem) -> Option<Body> {
     if !item.has_body() {
         return None;
     }
-    if !item.requires_monomorphization() {
-        if let Some(body) = Instance::try_from(item).ok().and_then(|instance| instance.body()) {
-            return Some(body);
-        }
+    if !item.requires_monomorphization()
+        && let Some(body) = Instance::try_from(item).ok().and_then(|instance| instance.body())
+    {
+        return Some(body);
     }
     item.body()
 }
@@ -1644,7 +1646,7 @@ fn names_key(keys: &bodykey::Keys, file: &str, names: &[NameRecord]) -> String {
             &name.mac,
             name.count,
             rival,
-            keys.relative_line(file, name.line as i64),
+            keys.relative_line(file, crate::cast::count_i64(name.line)),
             lines,
         )));
         out.push('\n');
@@ -1679,10 +1681,10 @@ fn record_with(
     let text_started = std::time::Instant::now();
     let mut printed = normalize::canonical_text(&canonical);
     // The generic parameters go on the first line (the signature).
-    if !generics.is_empty() {
-        if let Some(end) = printed.text.find(" {\n") {
-            printed.text.insert_str(end, generics);
-        }
+    if !generics.is_empty()
+        && let Some(end) = printed.text.find(" {\n")
+    {
+        printed.text.insert_str(end, generics);
     }
     // A pattern constant that is not configuration-free has no operand: the text names it, and
     // the body gets no term (see `config.rs`).
@@ -1836,7 +1838,7 @@ pub(crate) fn is_generic<T: rustc_public::visitor::Visitable>(item: &T) -> bool 
         fn visit_ty(&mut self, ty: &rustc_public::ty::Ty) -> std::ops::ControlFlow<()> {
             match ty.kind() {
                 TyKind::Param(_) | TyKind::Alias(..) | TyKind::Bound(..) => std::ops::ControlFlow::Break(()),
-                _ => rustc_public::visitor::Visitable::super_visit(ty, self),
+                TyKind::RigidTy(_) => rustc_public::visitor::Visitable::super_visit(ty, self),
             }
         }
         // A `const` parameter is generic too (`[usize; N]`). rustc stops with an internal error
@@ -1882,7 +1884,7 @@ fn indirect_calls(body: &Body) -> Vec<String> {
                     Some(TyKind::RigidTy(RigidTy::Dynamic(..))) => found.push(format!("a call of `{}` on a trait object", def.name())),
                     Some(TyKind::RigidTy(RigidTy::FnPtr(_))) => found.push(format!("a call of `{}` on a function pointer", def.name())),
                     Some(TyKind::RigidTy(RigidTy::Ref(_, inner, _))) if matches!(inner.kind(), TyKind::RigidTy(RigidTy::Dynamic(..))) => {
-                        found.push(format!("a call of `{}` on a trait object", def.name()))
+                        found.push(format!("a call of `{}` on a trait object", def.name()));
                     }
                     _ if is_generic(&args) => found.push(format!("a call of `{}` on a type parameter", def.name())),
                     _ => {}
@@ -1911,10 +1913,10 @@ fn resolved_callees(body: &Body) -> Vec<String> {
         if !def.associated_item().is_some_and(|item| item.container == AssocContainer::Trait) || is_generic(&args) {
             continue;
         }
-        if let Ok(instance) = Instance::resolve(def, &args) {
-            if instance.def.krate().is_local {
-                found.push(instance.def.name());
-            }
+        if let Ok(instance) = Instance::resolve(def, &args)
+            && instance.def.krate().is_local
+        {
+            found.push(instance.def.name());
         }
     }
     found

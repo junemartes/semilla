@@ -117,12 +117,12 @@ fn verdict(old: &[semilla_normal::BodyRecord], new: &[semilla_normal::BodyRecord
 
 /// A dependency with the same text in the two versions: its functions have no MIR in the
 /// records of `shop` (no `#[inline]`, not generic).
-const DEPOT: &str = r##"
+const DEPOT: &str = r"
 pub fn far(x: u32) -> u32 { x.wrapping_mul(7) }
-"##;
+";
 
 /// The helpers: the same text in the two versions.
-const HELPERS: &str = r##"
+const HELPERS: &str = r"
 use std::cell::Cell;
 
 pub fn mix(x: u32) -> u32 { x.wrapping_mul(3) ^ 7 }
@@ -134,9 +134,9 @@ pub fn total(v: &[u32]) -> u32 { let mut s = 0u32; for x in v { s = s.wrapping_a
 /// A generic function with a loop: the check does not inline it, so a closure argument is an
 /// input of a call.
 pub fn apply_loop<F: Fn(u32) -> u32>(f: F, x: u32) -> u32 { let mut s = x; let mut i = 0; while i < 2 { s = f(s); i += 1; } s }
-"##;
+";
 
-const OLD: &str = r##"
+const OLD: &str = r"
 pub fn call_same(v: u32) -> u32 { let f = |x: u32| x.wrapping_add(1); f(v) }
 pub fn call_diff(v: u32) -> u32 { let f = |x: u32| x.wrapping_add(1); f(v) }
 pub fn option_map(o: Option<u32>, k: u32) -> Option<u32> { o.map(|x| x.wrapping_add(k)) }
@@ -165,9 +165,9 @@ pub fn fn_ptr_local(v: u32) -> u32 { let f: fn(u32) -> u32 = |x| x.wrapping_add(
 pub fn fn_ptr_item(v: u32) -> u32 { let f: fn(u32) -> u32 = mix; f(v) }
 pub const PICK: fn(u32) -> u32 = mix;
 pub fn fn_ptr_const(v: u32) -> u32 { PICK(v) }
-"##;
+";
 
-const NEW: &str = r##"
+const NEW: &str = r"
 pub fn call_same(v: u32) -> u32 { let g = |y: u32| y.wrapping_add(1); g(v) }
 pub fn call_diff(v: u32) -> u32 { let f = |x: u32| x.wrapping_add(2); f(v) }
 pub fn option_map(o: Option<u32>, k: u32) -> Option<u32> { match o { Some(x) => Some(x.wrapping_add(k)), None => None } }
@@ -197,7 +197,7 @@ pub fn fn_ptr_item(v: u32) -> u32 { let f: fn(u32) -> u32 = far_mix; f(v) }
 pub fn far_mix(x: u32) -> u32 { x.wrapping_mul(3) ^ 7 }
 pub const PICK: fn(u32) -> u32 = far_mix;
 pub fn fn_ptr_const(v: u32) -> u32 { PICK(v) }
-"##;
+";
 
 fn kind(verdict: &Verdict) -> &'static str {
     match verdict {

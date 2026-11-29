@@ -19,7 +19,7 @@ use rustc_span::{ExpnKind, Span};
 /// end for a span from a macro call. `file` is `-1` if the tokens have no source range. An
 /// element with no range has no entry.
 #[derive(serde::Serialize, Default)]
-pub struct Elements {
+pub(crate) struct Elements {
     /// The count of the elements of the body.
     pub n: usize,
     /// The files of the ranges (relative to the workspace root).
@@ -53,13 +53,13 @@ pub struct Elements {
 }
 
 /// The kinds of a local (design 45).
-pub const RETURN: i64 = 0;
-pub const PARAMETER: i64 = 1;
-pub const USER: i64 = 2;
-pub const TEMPORARY: i64 = 3;
+pub(crate) const RETURN: i64 = 0;
+pub(crate) const PARAMETER: i64 = 1;
+pub(crate) const USER: i64 = 2;
+pub(crate) const TEMPORARY: i64 = 3;
 
-fn is_zero(value: &u8) -> bool {
-    *value == 0
+fn is_zero<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 /// One source range: the index of the file, the start, and the end.
@@ -68,7 +68,7 @@ type Range = (i64, i64, i64);
 /// Returns the ranges of the elements of a canonical body, the symbols of each element of the
 /// body of `item` (design 44), and the declaration of each local (design 45; `original` is the
 /// body before the N0 rules, with the old number of each local).
-pub fn elements(body: &Body, item: Option<rustc_public::DefId>, original: Option<(&Body, &[usize])>) -> Elements {
+pub(crate) fn elements(body: &Body, item: Option<rustc_public::DefId>, original: Option<(&Body, &[usize])>) -> Elements {
     let mut out = Elements::default();
     let spans: Vec<rustc_public::ty::Span> = body
         .blocks
@@ -100,7 +100,7 @@ pub fn elements(body: &Body, item: Option<rustc_public::DefId>, original: Option
             last = Some(ranges);
             let (tokens, call) = ranges;
             let (file, start, end) = tokens.unwrap_or((-1, 0, 0));
-            let mut run = vec![index as i64, 1, file, start, end];
+            let mut run = vec![crate::cast::count_i64(index), 1, file, start, end];
             if let Some((file, start, end)) = call {
                 run.extend([file, start, end]);
             }
@@ -126,7 +126,7 @@ pub fn elements(body: &Body, item: Option<rustc_public::DefId>, original: Option
                 end += 1;
             }
             if !per[index].is_empty() {
-                let mut run = vec![index as u32, (end - index) as u32];
+                let mut run = vec![crate::cast::index_u32(index), crate::cast::index_u32(end - index)];
                 run.extend(&per[index]);
                 out.y.push(run);
             }
@@ -240,21 +240,20 @@ pub(crate) fn range(tcx: rustc_middle::ty::TyCtxt<'_>, span: Span, files: &mut V
     if path.is_empty() || std::path::Path::new(&path).is_absolute() {
         return None;
     }
-    let start = file.original_relative_byte_pos(span.lo()).0 as i64;
-    let end = file.original_relative_byte_pos(span.hi()).0 as i64;
-    let index = match files.iter().position(|known| *known == path) {
-        Some(index) => index,
-        None => {
-            files.push(path);
-            files.len() - 1
-        }
+    let start = i64::from(file.original_relative_byte_pos(span.lo()).0);
+    let end = i64::from(file.original_relative_byte_pos(span.hi()).0);
+    let index = if let Some(index) = files.iter().position(|known| *known == path) {
+        index
+    } else {
+        files.push(path);
+        files.len() - 1
     };
-    Some((index as i64, start, end))
+    Some((crate::cast::count_i64(index), start, end))
 }
 
 /// The byte range of the span of a body in the file as written. `None` for a span from a macro
 /// expansion and for a file outside the workspace.
-pub fn body_range(span: rustc_public::ty::Span) -> Option<(i64, i64)> {
+pub(crate) fn body_range(span: rustc_public::ty::Span) -> Option<(i64, i64)> {
     rustc_middle::ty::tls::with(|tcx| {
         let span = rustc_public::rustc_internal::internal(tcx, span);
         if span.from_expansion() {

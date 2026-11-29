@@ -64,9 +64,9 @@ fn query(trees: [&Workspace; 2], paths: &[String]) -> MapQuery {
         for (side, tree) in trees.iter().enumerate() {
             if let Some(item) = tree.items.get(path) {
                 if side == 0 {
-                    out.old.push(path.clone())
+                    out.old.push(path.clone());
                 } else {
-                    out.new.push(path.clone())
+                    out.new.push(path.clone());
                 }
                 // A public item: a different crate can call it, so it is a root.
                 if item.vis == "pub" {
@@ -127,8 +127,7 @@ fn found(answer: &MapAnswer, trees: [&Workspace; 2]) -> Found {
                 let line = at
                     .as_ref()
                     .and_then(|place| crate::transforms::line_of(trees[side], &place.0, place.1))
-                    .map(|line| format!(", line {line}"))
-                    .unwrap_or_default();
+                    .map_or_default(|line| format!(", line {line}"));
                 out.calls.push(format!(
                     "`{callee}` in the {} `{}`{line}",
                     if side == 0 { "old" } else { "new" },
@@ -176,13 +175,8 @@ fn set_nodes(input: &StepInput, outcome: &StepOutcome, paths: &[String], map: &F
     let index_of = crate::checks::BodyIndex::new(&outcome.bodies, input.after, input.before);
     let mut out = Vec::new();
     for (index, edit) in outcome.edits.iter().enumerate().filter(|(_, edit)| crate::astmap::is_node(edit)) {
-        let item = edit
-            .after
-            .as_ref()
-            .or(edit.before.as_ref())
-            .map(|anchor| anchor.item.clone())
-            .unwrap_or_default();
-        let old_item = edit.before.as_ref().map(|anchor| anchor.item.clone()).unwrap_or_default();
+        let item = edit.after.as_ref().or(edit.before.as_ref()).map_or_default(|anchor| anchor.item.clone());
+        let old_item = edit.before.as_ref().map_or_default(|anchor| anchor.item.clone());
         if !paths.iter().any(|path| under(&item, path) || under(&old_item, path)) {
             continue;
         }
@@ -198,11 +192,10 @@ fn set_nodes(input: &StepInput, outcome: &StepOutcome, paths: &[String], map: &F
         // An added or a removed member: no place in its body differs after the check, and the
         // check put some of its code in (an element of its body is explained).
         let member_clean = !whole || {
-            let side = if edit.kind == EditKind::ItemAdded { 1 } else { 0 };
+            let side = usize::from(edit.kind == EditKind::ItemAdded);
             let member = if side == 1 { &edit.after } else { &edit.before }
                 .as_ref()
-                .map(|anchor| anchor.item.clone())
-                .unwrap_or_default();
+                .map_or_default(|anchor| anchor.item.clone());
             let of_member: Vec<&crate::BodyComparison> = outcome
                 .bodies
                 .iter()
@@ -322,7 +315,7 @@ pub(crate) fn plan(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut Ste
                 .collect();
             if !edits.is_empty() {
                 outcome.transforms.applied.retain(|applied| {
-                    !(of_members(&applied.body) && of_members(&applied.callee) && !applied.body.contains(',') && !applied.callee.contains(','))
+                    !of_members(&applied.body) || !of_members(&applied.callee) || applied.body.contains(',') || applied.callee.contains(',')
                 });
                 outcome
                     .transforms
@@ -330,7 +323,7 @@ pub(crate) fn plan(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut Ste
                     .retain(|left| !(members.contains(&left.body) && members.contains(&left.callee)));
                 outcome.transforms.joins.retain(|(a, b)| !edits.contains(a) && !edits.contains(b));
             }
-            edits.sort();
+            edits.sort_unstable();
             if edits.is_empty() {
                 outcome.transforms.failed.insert(
                     key.clone(),
@@ -506,7 +499,7 @@ fn derive_moves(input: &StepInput, bodies: &dyn BodyOracle, renames: &BTreeMap<S
         for edit in removed[from].iter().chain(&added[to]) {
             let Some(mir) = outcome.report.node_mir.get(edit) else { continue };
             let old_side = outcome.edits[*edit].kind == EditKind::Deleted;
-            let places = &mir.places[if old_side { 0 } else { 1 }];
+            let places = &mir.places[usize::from(!old_side)];
             let hit = crossed.iter().any(|(_, _, old, new)| {
                 places
                     .iter()
@@ -533,7 +526,7 @@ fn derive_moves(input: &StepInput, bodies: &dyn BodyOracle, renames: &BTreeMap<S
                 crate::identity::RULE_REFUSED
             );
             let mut edits = covered.clone();
-            edits.sort();
+            edits.sort_unstable();
             for edit in &edits {
                 outcome.transforms.nodes.insert(
                     *edit,

@@ -110,7 +110,7 @@ fn verdict(old: &[semilla_normal::BodyRecord], new: &[semilla_normal::BodyRecord
     .verdict
 }
 
-const OLD: &str = r##"
+const OLD: &str = r#"
 pub struct Pad { pub a: u32, pub b: u8 }
 
 pub fn magnitude(x: i32) -> i32 { if x < 0 { -x } else { x } }
@@ -126,9 +126,9 @@ pub fn leave(x: i32) -> i32 { if x > 3 { std::process::exit(x) } x }
 pub struct Shown { pub a: u8 }
 pub fn shown(x: u8) -> Shown { Shown { a: x } }
 pub fn pad(x: u32) -> Pad { Pad { a: x, b: 0 } }
-"##;
+"#;
 
-const NEW: &str = r##"
+const NEW: &str = r#"
 pub struct Pad { pub a: u32, pub b: u8 }
 
 pub fn magnitude(x: i32) -> i32 { x.abs() }
@@ -144,7 +144,7 @@ pub fn leave(x: i32) -> i32 { if x > 3 { std::process::exit(x) } x }
 pub struct Shown { pub a: u8 }
 pub fn shown(x: u8) -> Shown { Shown { a: x.wrapping_add(1) } }
 pub fn pad(x: u32) -> Pad { Pad { a: x, b: 1 } }
-"##;
+"#;
 
 /// The records of the two versions in `dev` and in `release`.
 struct Builds {

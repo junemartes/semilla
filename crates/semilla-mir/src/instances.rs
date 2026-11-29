@@ -15,13 +15,13 @@ use rustc_public::mir::{Body, CastKind, PointerCoercion, Rvalue, StatementKind, 
 use rustc_public::ty::{RigidTy, TyKind};
 
 /// The depth of the walk through the instances.
-pub const MAX_DEPTH: usize = 3;
+pub(crate) const MAX_DEPTH: usize = 3;
 /// The most instances of one root.
 const MAX_INSTANCES: usize = 64;
 
 /// One instance of a generic body.
 #[derive(serde::Serialize, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct InstanceRecord {
+pub(crate) struct InstanceRecord {
     /// The name of the generic body (its def path).
     pub g: String,
     /// The text of the instance: the path with each generic argument.
@@ -37,7 +37,7 @@ fn std_crate(name: &str) -> bool {
 }
 
 /// The instances that a root body makes.
-pub fn of(body: &Body) -> Vec<InstanceRecord> {
+pub(crate) fn of(body: &Body) -> Vec<InstanceRecord> {
     let mut found: Vec<InstanceRecord> = Vec::new();
     let mut todo: Vec<(Body, usize)> = vec![(body.clone(), 0)];
     while let Some((current, depth)) = todo.pop() {
@@ -116,7 +116,7 @@ fn resolved_calls(poly: &Body, mono: &Body, item: rustc_public::DefId) -> Vec<(S
 }
 
 /// The target of a reference, of a raw pointer, or of a `Box` (the first type argument).
-fn pointee<'tcx>(ty: rustc_middle::ty::Ty<'tcx>) -> Option<rustc_middle::ty::Ty<'tcx>> {
+fn pointee(ty: rustc_middle::ty::Ty<'_>) -> Option<rustc_middle::ty::Ty<'_>> {
     match ty.kind() {
         rustc_middle::ty::Ref(_, inner, _) | rustc_middle::ty::RawPtr(inner, _) => Some(*inner),
         rustc_middle::ty::Adt(_, args) => args.types().next(),
@@ -125,7 +125,7 @@ fn pointee<'tcx>(ty: rustc_middle::ty::Ty<'tcx>) -> Option<rustc_middle::ty::Ty<
 }
 
 /// The conversions to `dyn Trait` in a body: the trait and the source type, sorted.
-pub fn dyn_casts(body: &Body) -> Vec<(String, String)> {
+pub(crate) fn dyn_casts(body: &Body) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     for block in &body.blocks {
         for statement in &block.statements {

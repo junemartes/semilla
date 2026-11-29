@@ -21,6 +21,7 @@ pub struct KeyChange {
 /// True for a file that Semilla reads as a TOML manifest. The legacy names `.cargo/config` and
 /// `rust-toolchain` count as `.cargo/config.toml` and `rust-toolchain.toml`: cargo and rustup
 /// still read them.
+#[must_use]
 pub fn is_manifest(file: &str) -> bool {
     let name = file.rsplit('/').next().unwrap_or(file);
     matches!(name, "Cargo.toml" | "Cargo.lock") || is_tool_config(file)
@@ -28,6 +29,7 @@ pub fn is_manifest(file: &str) -> bool {
 
 /// True for a file that cargo or rustup reads as its configuration: each file under a `.cargo`
 /// folder, and `rust-toolchain` or `rust-toolchain.toml` in each folder.
+#[must_use]
 pub fn is_tool_config(file: &str) -> bool {
     let name = file.rsplit('/').next().unwrap_or(file);
     matches!(name, "rust-toolchain" | "rust-toolchain.toml") || file.starts_with(".cargo/") || file.contains("/.cargo/")
@@ -37,11 +39,12 @@ pub fn is_tool_config(file: &str) -> bool {
 /// other file is in the spotlight. A `.gitignore` or a `.gitattributes` is not on the list: an
 /// ignored file is not in the tree of the step, but cargo still reads it, and a git filter can
 /// change the content of a checkout.
+#[must_use]
 pub fn is_inert_file(file: &str) -> bool {
     let name = file.rsplit('/').next().unwrap_or(file);
     let lower = name.to_ascii_lowercase();
     let upper = name.to_ascii_uppercase();
-    let extension = lower.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+    let extension = lower.rsplit_once('.').map_or("", |(_, e)| e);
     !is_tool_config(file)
         && (matches!(extension, "md" | "txt" | "png" | "jpg" | "jpeg" | "gif" | "svg" | "webp" | "ico" | "bmp")
             || ["LICENSE", "COPYING", "NOTICE", "CHANGELOG", "AUTHORS"]
@@ -68,6 +71,7 @@ fn parse_table(file: &str, text: &str) -> Option<toml::Table> {
 
 /// The change of a file content as text for the reviewer: a line diff with a size limit, or
 /// "binary, N bytes".
+#[must_use]
 pub fn content_change(old: Option<&str>, new: Option<&str>, old_size: Option<u64>, new_size: Option<u64>) -> String {
     const MAX_LINES: usize = 40;
     let side = |text: Option<&str>, size: Option<u64>| match (text, size) {
@@ -81,8 +85,8 @@ pub fn content_change(old: Option<&str>, new: Option<&str>, old_size: Option<u64
             (a, b) => a.or(b).unwrap_or_default(),
         };
     }
-    let a: Vec<&str> = old.map(|t| t.lines().collect()).unwrap_or_default();
-    let b: Vec<&str> = new.map(|t| t.lines().collect()).unwrap_or_default();
+    let a: Vec<&str> = old.map_or_default(|t| t.lines().collect());
+    let b: Vec<&str> = new.map_or_default(|t| t.lines().collect());
     let prefix = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
     let suffix = a[prefix..].iter().rev().zip(b[prefix..].iter().rev()).take_while(|(x, y)| x == y).count();
     let mut lines: Vec<String> = Vec::new();
@@ -136,10 +140,11 @@ fn flatten(prefix: &str, value: &toml::Value, out: &mut BTreeMap<String, String>
 
 /// The changed keys of a TOML file, or `None` if a side does not parse. An empty list means that
 /// only the format, the key order, or a comment changed.
+#[must_use]
 pub fn key_changes(file: &str, old: Option<&str>, new: Option<&str>) -> Option<Vec<KeyChange>> {
     let parse = |text: Option<&str>| -> Option<toml::Value> {
         match text {
-            None => Some(toml::Value::Table(Default::default())),
+            None => Some(toml::Value::Table(toml::map::Map::default())),
             Some(text) => parse_table(file, text).map(toml::Value::Table),
         }
     };
@@ -228,6 +233,7 @@ fn dependency(key: &str) -> Option<(String, String)> {
 /// dependency (design 38.6): a package of `Cargo.lock` (a new version, an added or a removed
 /// package), or the version of a dependency in a manifest. Semilla does not compare the code of
 /// a dependency, so such a fact has the result `no compare`.
+#[must_use]
 pub fn is_dependency_version(place: &str) -> bool {
     let Some((file, key)) = place.split_once(':') else { return false };
     if file.ends_with("Cargo.lock") {
@@ -272,8 +278,9 @@ pub fn package_key_reader(before: &Workspace, after: &Workspace, key: &str) -> O
 /// True if the manifest fact with this place (`FILE:key`) is a build input (brief 5f, B2): each
 /// key change except a descriptive package key. `package.version` is a build input: it is a part
 /// of the crate hash, so it can change the MIR of bodies with no edit.
+#[must_use]
 pub fn is_build_key(place: &str) -> bool {
-    let key = place.split_once(':').map(|(_, key)| key).unwrap_or("");
+    let key = place.split_once(':').map_or("", |(_, key)| key);
     for table in ["workspace.package", "package"] {
         if let Some(name) = key.strip_prefix(table).and_then(|rest| rest.strip_prefix('.')) {
             let name = name.split([':', '.']).next().unwrap_or(name);
@@ -408,10 +415,12 @@ pub fn is_workspace_path_dependency(changes: &[KeyChange], before: &Workspace) -
                 && dependency(&change.key).is_some_and(|(table, name)| {
                     table == "dependencies"
                         && before.crates.iter().any(|krate| krate.name == name.replace('-', "_"))
-                        && (change.key.ends_with(".path") || change.key.ends_with(".version") || change.key == format!("dependencies.{name}"))
+                        && (change.key.as_bytes().ends_with(b".path")
+                            || change.key.ends_with(".version")
+                            || change.key == format!("dependencies.{name}"))
                 })
         })
-        && changes.iter().any(|change| change.key.ends_with(".path"))
+        && changes.iter().any(|change| change.key.as_bytes().ends_with(b".path"))
 }
 
 /// True if a Rust file includes the file in a doc attribute (`#![doc = include_str!("…")]`).
@@ -435,7 +444,7 @@ pub(crate) const UNNAMED_RUST: &str =
 /// test target, a module that a macro declares). A file that an `include!` names is not a module
 /// of a unit: `None`. `units`: for each side, each unit with the files that it reads.
 pub(crate) fn unit_readers(file: &str, before: &Workspace, after: &Workspace, units: &[Vec<(String, BTreeSet<String>)>; 2]) -> Option<Vec<String>> {
-    if !file.ends_with(".rs") || crate::owners::code_readers(before, after, file).is_some() {
+    if !file.as_bytes().ends_with(b".rs") || crate::owners::code_readers(before, after, file).is_some() {
         return None;
     }
     let mut names: Vec<String> = Vec::new();
@@ -731,7 +740,7 @@ pub fn file_facts(
                     Some(reason) => Some(format!("{PARSE_ERROR}{reason}")),
                     None => why,
                 };
-                let note = edit.note.as_deref().map(|n| format!(" ({n})")).unwrap_or_default();
+                let note = edit.note.as_deref().map_or_default(|n| format!(" ({n})"));
                 fact(format!("{file}:"), format!("{file}: {what}{note}"), why);
             }
         }
@@ -758,12 +767,7 @@ mod tests107 {
             tree(&["tests/suite/main.rs", "tests/suite/beta.rs"]),
             tree(&["tests/suite/main.rs", "tests/suite/beta.rs", "tests/suite/gamma.rs"]),
         );
-        let unit = |files: &[&str]| {
-            vec![(
-                "suite".to_string(),
-                files.iter().map(|file| file.to_string()).collect::<BTreeSet<String>>(),
-            )]
-        };
+        let unit = |files: &[&str]| vec![("suite".to_string(), files.iter().map(ToString::to_string).collect::<BTreeSet<String>>())];
         let units = [
             unit(&["tests/suite/main.rs", "tests/suite/beta.rs"]),
             unit(&["tests/suite/main.rs", "tests/suite/beta.rs"]),

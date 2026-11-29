@@ -4,6 +4,7 @@
 //! because the node routes take the rest of the path.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -49,9 +50,9 @@ fn json_hidden(body: &str) -> String {
     let mut out = String::with_capacity(body.len());
     for c in body.chars() {
         if semilla_core::text::is_hidden(c) && c != '\n' {
-            out.push_str(&format!("\\u{:04x}", c as u32))
+            let _ = write!(out, "\\u{:04x}", c as u32);
         } else {
-            out.push(c)
+            out.push(c);
         }
     }
     out
@@ -72,7 +73,7 @@ fn not_found(what: impl std::fmt::Display) -> ApiError {
 
 type ApiResult = Result<Json<Value>, ApiError>;
 
-pub fn router(ctx: Ctx, review_file: PathBuf) -> Router {
+pub(crate) fn router(ctx: Ctx, review_file: PathBuf) -> Router {
     let review = ReviewFile::load(&review_file);
     let state = Arc::new(AppState {
         ctx,
@@ -97,7 +98,7 @@ pub fn router(ctx: Ctx, review_file: PathBuf) -> Router {
 }
 
 fn review_of(state: &AppState) -> std::sync::MutexGuard<'_, ReviewFile> {
-    state.review.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    state.review.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 async fn changeset(State(state): State<Shared>) -> ApiResult {
@@ -166,10 +167,7 @@ fn node_info(ctx: &Ctx, review: &ReviewFile, id: &str) -> ApiResult {
     if graph_node.is_none() && tree_node.is_none() && source.is_none() && claims.is_empty() {
         return Err(not_found(format!("node {id}")));
     }
-    let (source_key, pair) = ctx
-        .source(id)
-        .map(|(key, pair)| (Some(key.to_string()), Some(pair)))
-        .unwrap_or((None, None));
+    let (source_key, pair) = ctx.source(id).map_or((None, None), |(key, pair)| (Some(key.to_string()), Some(pair)));
     let label = graph_node
         .map(|node| node.label.clone())
         .or_else(|| tree_node.map(|node| node.label.clone()))
@@ -215,7 +213,7 @@ fn node_children(ctx: &Ctx, id: &str) -> ApiResult {
     }
     Ok(Json(json!({
         "id": id,
-        "tree": tree_node.map(|node| node.children.iter().map(shallow).collect::<Vec<_>>()).unwrap_or_default(),
+        "tree": tree_node.map_or_default(|node| node.children.iter().map(shallow).collect::<Vec<_>>()),
         "graph": graph_children,
     })))
 }
@@ -233,7 +231,7 @@ fn node_neighbors(ctx: &Ctx, id: &str) -> ApiResult {
             .collect()
     };
     let callers = ctx.callers.get(id).cloned().unwrap_or_default();
-    let callees = ctx.callees.get(id).cloned().unwrap_or_default();
+    let callee_list = ctx.callees.get(id).cloned().unwrap_or_default();
     let depends: Vec<String> = ctx
         .data
         .graph
@@ -265,7 +263,7 @@ fn node_neighbors(ctx: &Ctx, id: &str) -> ApiResult {
         "node": node,
         "parent": node.parent,
         "callers": lite(&callers),
-        "callees": lite(&callees),
+        "callees": lite(&callee_list),
         "depends_on": lite(&depends),
         "dependents": lite(&dependents),
         "children": lite(&children),

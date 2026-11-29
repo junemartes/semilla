@@ -26,6 +26,7 @@ pub static LOADED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 
 impl LazyText {
     /// A known text.
+    #[must_use]
     pub fn known(value: Option<Arc<String>>) -> LazyText {
         LazyText {
             value: OnceLock::from(value),
@@ -34,6 +35,7 @@ impl LazyText {
     }
 
     /// A text at a place of a file.
+    #[must_use]
     pub fn at(place: Place) -> LazyText {
         LazyText {
             value: OnceLock::new(),
@@ -108,10 +110,14 @@ impl<'de> Deserialize<'de> for LazyText {
     }
 }
 
+/// A member of a record line: the key, the range of the member, and the range of the value.
+pub type Member<'a> = (&'a str, std::ops::Range<usize>, std::ops::Range<usize>);
+
 /// The members of the top object of a JSON line: the key and the byte range of the member
 /// (from the key to the end of the value) and of the value. `None` if the line is not one
 /// object with keys that are plain texts.
-pub fn members(line: &[u8]) -> Option<Vec<(&str, std::ops::Range<usize>, std::ops::Range<usize>)>> {
+#[must_use]
+pub fn members(line: &[u8]) -> Option<Vec<Member<'_>>> {
     let mut at = skip_space(line, 0);
     if line.get(at) != Some(&b'{') {
         return None;

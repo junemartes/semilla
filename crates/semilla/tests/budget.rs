@@ -74,7 +74,7 @@ fn std_forms(record: &semilla_normal::BodyRecord) -> BTreeMap<String, Arc<Ir>> {
 /// A crate of the workspace with a number type like a big integer (a `Vec<u64>` inside) and
 /// methods with many checks and deep callees. `KEY` changes in the new version, so each
 /// method that reads it changes.
-const DEPOT: &str = r##"
+const DEPOT: &str = r"
 pub const KEY: u64 = 100;
 pub struct Num { pub data: Vec<u64> }
 impl Num {
@@ -101,11 +101,11 @@ impl Num {
         r
     }
 }
-"##;
+";
 
 /// A generic test helper of `shop` with the same text in the two versions: many calls of the
 /// methods of `depot`, and closures.
-const SHOP: &str = r##"
+const SHOP: &str = r"
 pub fn check<T: Copy + Into<u64>>(x: T, n: u32) -> bool {
     let big = depot::Num::from_u64(x.into());
     let r = big.root(n);
@@ -117,7 +117,7 @@ pub fn check<T: Copy + Into<u64>>(x: T, n: u32) -> bool {
     let low = |a: &depot::Num| a.lo() % 5;
     ok && low(&t) != low(&q)
 }
-"##;
+";
 
 /// Checks the body `name` with a budget in solver steps (R77.2-1). The changed bodies are the
 /// bodies with a different text.
@@ -177,6 +177,11 @@ fn check(
 // rule- R77.2-3
 #[test]
 fn a_body_check_of_many_deep_callees_is_fast_and_stops_at_its_deadline() {
+    // R66.9-2 and R77.2-1: a check stops at its budget in solver steps, with the cause of the
+    // budget. A budget of 0: no run and no solver query. A small budget: the check stops at the
+    // next part (a group of steps of a run, or a query of the solver) and gives no result of a
+    // part.
+    use semilla_smt::budget::Budget;
     if !semilla_smt::Solver::available() {
         eprintln!("no Z3 solver: the test does not run");
         return;
@@ -202,11 +207,6 @@ fn a_body_check_of_many_deep_callees_is_fast_and_stops_at_its_deadline() {
         "{:?}",
         checked.verdict
     );
-    // R66.9-2 and R77.2-1: a check stops at its budget in solver steps, with the cause of the
-    // budget. A budget of 0: no run and no solver query. A small budget: the check stops at the
-    // next part (a group of steps of a run, or a query of the solver) and gives no result of a
-    // part.
-    use semilla_smt::budget::Budget;
     let stopped = check(&old, &new, "shop::check", Some(Budget::steps(0)));
     assert_eq!(
         stopped.verdict,

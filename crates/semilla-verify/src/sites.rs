@@ -404,7 +404,7 @@ impl<'a> Scope<'a> {
                 let Lookup::Item(source) = self.use_path(module, prefix) else {
                     return Some(Lookup::Unknown);
                 };
-                match self.from_glob(module, &source, name, 4) {
+                match self.glob_lookup(module, &source, name, 4) {
                     Some(Lookup::Item(target)) => {
                         found.insert(target);
                     }
@@ -443,7 +443,7 @@ impl<'a> Scope<'a> {
     /// (design 52.3). `None`: `source` is a module or an enum of the workspace, and the list of
     /// its names does not have the name. `Unknown`: the tool cannot list the names of
     /// `source` (a macro call can make an item, a glob import of an external crate).
-    fn from_glob(&self, module: &str, source: &str, name: &str, depth: usize) -> Option<Lookup> {
+    fn glob_lookup(&self, module: &str, source: &str, name: &str, depth: usize) -> Option<Lookup> {
         let workspace = self.workspace;
         let direct = format!("{source}::{name}");
         if workspace.items.get(source).is_some_and(|item| item.kind == ItemKind::Enum) {
@@ -502,7 +502,7 @@ impl<'a> Scope<'a> {
                     self.resolve_from(source, &segments, depth - 1)
                 };
                 let Lookup::Item(next) = next else { return Some(Lookup::Unknown) };
-                match self.from_glob(module, &next, name, depth - 1) {
+                match self.glob_lookup(module, &next, name, depth - 1) {
                     Some(Lookup::Item(target)) => {
                         found.insert(target);
                     }
@@ -790,6 +790,8 @@ pub(crate) fn sure_binding(workspace: &Workspace, item: &Item, name: &str) -> bo
 /// The item of a path whose first name comes from a `use` line in a block of the body of an
 /// item (design 52.3). `None`: no such line gives the first name at a place of the body.
 /// `Some(None)`: a line gives the name, and the syntax tree cannot resolve the path.
+// The doc comment gives the meaning of each of the three states.
+#[allow(clippy::option_option)]
 pub(crate) fn block_path(workspace: &Workspace, item: &str, segments: &[&str]) -> Option<Option<String>> {
     let item = workspace.items.get(item)?;
     let mut scope = Scope::new(item, workspace);
@@ -980,22 +982,22 @@ pub fn resolve(renames: &mut Renames, before: &Workspace, after: &Workspace) {
                                 .collect();
                             let chosen: Vec<&Rule> = candidates.iter().map(|&index| &list[index]).collect();
                             let mut is_free = free(kind, &place.name, &chosen);
-                            let new = chosen.first().map(|rule| rule.new.clone()).unwrap_or_default();
+                            let new = chosen.first().map_or_default(|rule| rule.new.clone());
                             // A local of the body with the old name or the new name counts.
                             let bare = matches!(&place.kind, PlaceKind::Path { qualifier: Some(qualifier), .. } if qualifier.is_empty());
                             if is_free && (place.opaque || bare) {
-                                let after_bound = after_bound.get_or_insert_with(|| after_item.map(bound).unwrap_or_default());
+                                let after_bound = after_bound.get_or_insert_with(|| after_item.map_or_default(bound));
                                 let old_bound = scope.bound();
-                                is_free = !(place.opaque && old_bound.names.contains(&place.name))
-                                    && !old_bound.names.contains(&new)
-                                    && !after_bound.names.contains(&new)
-                                    && !after_bound.names.contains(&place.name);
+                                is_free = !((place.opaque && old_bound.names.contains(&place.name))
+                                    || old_bound.names.contains(&new)
+                                    || after_bound.names.contains(&new)
+                                    || after_bound.names.contains(&place.name));
                             }
                             // A by-name place that keeps its name is not a site (rule R4).
                             if is_free {
                                 let (kept, early) = stays.get_or_insert_with(|| {
                                     (
-                                        after_item.map(|item| key_counts(item, &wanted_old)).unwrap_or_default(),
+                                        after_item.map_or_default(|item| key_counts(item, &wanted_old)),
                                         key_counts(item, &wanted_new),
                                     )
                                 });
@@ -1030,8 +1032,7 @@ pub fn resolve(renames: &mut Renames, before: &Workspace, after: &Workspace) {
                             if place.kind != PlaceKind::Decl {
                                 let found = new_places.get_or_insert_with(|| {
                                     after_item
-                                        .map(|item| key_counts(item, &wanted_new))
-                                        .unwrap_or_default()
+                                        .map_or_default(|item| key_counts(item, &wanted_new))
                                         .keys()
                                         .map(|key| loose_key(key))
                                         .collect()
@@ -1058,7 +1059,7 @@ pub fn resolve(renames: &mut Renames, before: &Workspace, after: &Workspace) {
         }
         // The by-name places that the rename does not have: the count of the changed ones.
         if !open.is_empty() {
-            let kept = after_item.map(|item| key_counts(item, &wanted_old)).unwrap_or_default();
+            let kept = after_item.map_or_default(|item| key_counts(item, &wanted_old));
             for (key, (old_count, paths)) in open {
                 let changed = old_count.saturating_sub(kept.get(&key).copied().unwrap_or(0));
                 for path in paths {
@@ -1075,6 +1076,7 @@ pub fn resolve(renames: &mut Renames, before: &Workspace, after: &Workspace) {
 /// The line of a rename fact with the count of its by-name sites (rule R3), or `None` if the
 /// fact has no such site. With the variable `SEMILLA_SITE_COUNTS`, each rename fact has a line
 /// with the count of each class (for a measure).
+#[must_use]
 pub fn count_line(renames: &Renames, old_path: &str) -> Option<String> {
     let count = renames.counts.get(old_path).copied().unwrap_or_default();
     if std::env::var_os("SEMILLA_SITE_COUNTS").is_some() {

@@ -68,7 +68,7 @@ fn record_of(ws: &Workspace) -> semilla_core::namerec::NameIndex {
             };
             for full in paths {
                 let Some((_, last)) = full.rsplit_once("::") else { continue };
-                if let Some((name_start, _, _)) = found.iter().filter(|(s, _, word)| *s >= start && *s < end && word == last).last() {
+                if let Some((name_start, _, _)) = found.iter().rfind(|(s, _, word)| *s >= start && *s < end && word == last) {
                     let def = *by_name.entry(last.to_string()).or_insert_with(|| {
                         defs.push(serde_json::json!({"p": full, "n": last, "k": "struct"}));
                         defs.len() - 1
@@ -103,12 +103,12 @@ fn record_of(ws: &Workspace) -> semilla_core::namerec::NameIndex {
             if use_ranges.iter().any(|(s, e)| s <= start && start < e)
                 && let Some(def) = by_name.get(word)
             {
-                paths.push([0, *start as i64, *end as i64, *def as i64]);
+                paths.push([0, crate::num::count_i64(*start), crate::num::count_i64(*end), crate::num::count_i64(*def)]);
             }
             continue;
         }
         if let Some(def) = by_name.get(word) {
-            paths.push([0, *start as i64, *end as i64, *def as i64]);
+            paths.push([0, crate::num::count_i64(*start), crate::num::count_i64(*end), crate::num::count_i64(*def)]);
         }
     }
     let record: semilla_core::namerec::Record = serde_json::from_value(serde_json::json!({"f": ["src/lib.rs"], "d": defs, "p": paths})).unwrap();
@@ -143,8 +143,8 @@ fn compiled(links: &[(&str, Option<&str>)], functions: &[(&str, &[&str], &[&str]
     for (name, old, new) in functions {
         let calls = ClaimCalls {
             calls: [
-                old.iter().map(|text| text.to_string()).collect(),
-                new.iter().map(|text| text.to_string()).collect(),
+                old.iter().map(std::string::ToString::to_string).collect(),
+                new.iter().map(std::string::ToString::to_string).collect(),
             ],
             fields: Default::default(),
         };
@@ -192,10 +192,10 @@ fn run79(before: &[(&str, &str)], after: &[(&str, &str)], intent: Option<&str>, 
         claims: Vec::new(),
         tree_before: "a".into(),
         tree_after: "b".into(),
-        reasons: Default::default(),
+        reasons: BTreeMap::default(),
         syntax_only: true,
         build_check: None,
-        agent: Default::default(),
+        agent: semilla_core::AgentFacts::default(),
         tags: Vec::new(),
         configurations: None,
     };
@@ -277,7 +277,7 @@ fn a_file_edit_is_not_a_node_of_the_ast_diff() {
         run.outcome.edits
     );
     assert_eq!(run.map().nodes, 0);
-    assert!(run.map().entries.is_empty());
+    assert_eq!(run.map().entries, [] as [semilla_core::AstEntry; 0]);
 }
 
 // rule+ R79.2-1
@@ -731,10 +731,11 @@ fn the_pass_is_polynomial_on_a_large_step() {
     let mut old = String::new();
     let mut new = String::new();
     for index in 0..300 {
-        old.push_str(&format!("pub fn old_{index}(x: u32) -> u32 {{\n    let a = x + {index};\n    a\n}}\n"));
-        new.push_str(&format!(
+        let _ = write!(old, "pub fn old_{index}(x: u32) -> u32 {{\n    let a = x + {index};\n    a\n}}\n");
+        let _ = write!(
+            new,
             "pub fn new_{index}(x: u32) -> u32 {{\n    let a = x * {index};\n    let b = a + 1;\n    b\n}}\n"
-        ));
+        );
     }
     let started = std::time::Instant::now();
     let run = run79(&[("src/lib.rs", &old)], &[("src/lib.rs", &new)], None, None, true);
@@ -764,7 +765,7 @@ fn a_node_that_is_not_mapped_gives_its_texts_and_a_template() {
     let run = run79(&files(&lib(OLD)), &files(&lib(NEW)), None, None, false);
     let entry = run.entry("added", "demo::f/S1");
     assert_eq!(entry.after, "let b = a + 0;");
-    assert!(entry.before.is_empty());
+    assert_eq!(entry.before, "");
     assert_eq!(
         entry.template,
         "#[same(demo::f)] fn f(x: u32) -> bool { after::demo::f(x) == before::demo::f(x) }"

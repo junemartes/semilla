@@ -84,9 +84,9 @@ pub(crate) fn in_tag(fact: &Fact, selected: &Selected) -> InTag {
     let mut counts = [(0, 0), (0, 0)];
     for position in &fact.positions {
         for line in position.start..=position.end {
-            let side = &mut counts[position.old as usize];
+            let side = &mut counts[usize::from(position.old)];
             side.0 += 1;
-            side.1 += has(position, line) as usize;
+            side.1 += usize::from(has(position, line));
         }
     }
     if counts.iter().any(|(all, inside)| *all > 0 && all == inside) {
@@ -117,7 +117,7 @@ fn nearest(report: &StepReport, place: &Place) -> Vec<String> {
         // The line numbers of the other tree do not compare with the place: its first and
         // its last position help the agent as well as a nearer one.
         let before = if tree == old {
-            all.iter().filter(|position| position.end < start).next_back()
+            all.iter().rfind(|position| position.end < start)
         } else {
             all.first()
         };
@@ -191,7 +191,7 @@ fn one_tag(input: &StepInput, report: &StepReport, text: &str) -> Tag {
                 .hunks
                 .iter()
                 .filter(|hunk| hunk.file == place.file)
-                .map(|hunk| hunk.header())
+                .map(semilla_core::report::DiffHunk::header)
                 .collect();
             let more = if headers.len() > 6 {
                 format!(", and {} more", headers.len() - 6)

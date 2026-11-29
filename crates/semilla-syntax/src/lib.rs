@@ -18,6 +18,7 @@ pub mod graph;
 pub mod load;
 mod mapper;
 mod net;
+mod num;
 pub mod rs;
 pub mod sites;
 pub mod stored;
@@ -32,6 +33,7 @@ use semilla_core::{Anchor, Segment};
 
 /// Splits an item path at `::`, but not inside `<…>`: `a::<T as fmt::Display>::fmt` gives
 /// `a`, `<T as fmt::Display>`, `fmt`.
+#[must_use]
 pub fn split_path(path: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let (mut depth, mut start) = (0i32, 0);
@@ -56,6 +58,7 @@ pub fn split_path(path: &str) -> Vec<&str> {
 }
 
 /// The role name of an anchor segment.
+#[must_use]
 pub fn segment_role(segment: &Segment) -> String {
     segment.to_string()
 }
@@ -98,13 +101,16 @@ pub fn anchor_at(workspace: &Workspace, file: &str, line: usize, column: Option<
     anchor_in(workspace.items.values(), file, line, column)
 }
 
+/// A query of the item index: the file, the line, and the column.
+type AnchorQuery = (String, usize, Option<usize>);
+
 /// [R86.1-5] An index of the items of a workspace by their file, for many calls of
 /// [`anchor_at`]: a look-up reads only the items of its file, and a second look-up of one place
 /// gives the anchor of the first one. The items of a file keep the order of the workspace, so
 /// the result is the result of [`anchor_at`].
 pub struct ItemIndex<'a> {
     by_file: std::collections::HashMap<&'a str, Vec<&'a Item>>,
-    memo: std::cell::RefCell<std::collections::HashMap<(String, usize, Option<usize>), Option<Anchor>>>,
+    memo: std::cell::RefCell<std::collections::HashMap<AnchorQuery, Option<Anchor>>>,
 }
 
 impl<'a> ItemIndex<'a> {
@@ -115,7 +121,7 @@ impl<'a> ItemIndex<'a> {
         }
         ItemIndex {
             by_file,
-            memo: Default::default(),
+            memo: std::cell::RefCell::default(),
         }
     }
 
@@ -125,7 +131,7 @@ impl<'a> ItemIndex<'a> {
         if let Some(known) = self.memo.borrow().get(&key) {
             return known.clone();
         }
-        let items = self.by_file.get(file).map(Vec::as_slice).unwrap_or_default();
+        let items = self.by_file.get(file).map_or_default(Vec::as_slice);
         let found = anchor_in(items.iter().copied(), file, line, column);
         self.memo.borrow_mut().insert(key, found.clone());
         found
@@ -148,18 +154,17 @@ fn anchor_in<'i>(items: impl Iterator<Item = &'i Item> + Clone, file: &str, line
     if !(body.start.0 <= line && line <= body.end.0) {
         return Some(anchor);
     }
-    let roles = match column {
-        Some(column) => column_path(body, (line, column)),
-        None => {
-            let covers = |n: &Node| n.start.0 <= line && line <= n.end.0;
-            match body.children.iter().find(|s| s.stmt && covers(s)) {
-                Some(statement) => {
-                    let mut roles = vec![statement.role.clone()];
-                    roles.extend(line_path(statement, line));
-                    roles
-                }
-                None => Vec::new(),
+    let roles = if let Some(column) = column {
+        column_path(body, (line, column))
+    } else {
+        let covers = |n: &Node| n.start.0 <= line && line <= n.end.0;
+        match body.children.iter().find(|s| s.stmt && covers(s)) {
+            Some(statement) => {
+                let mut roles = vec![statement.role.clone()];
+                roles.extend(line_path(statement, line));
+                roles
             }
+            None => Vec::new(),
         }
     };
     for role in roles {
@@ -325,7 +330,7 @@ mod tests {
         let edits = diff(&old, &new, &Renames::default());
         let summary: Vec<String> = edits
             .iter()
-            .map(|e| format!("{:?} {}", e.kind, e.anchor().map(|a| a.to_string()).unwrap_or_default()))
+            .map(|e| format!("{:?} {}", e.kind, e.anchor().map_or_default(std::string::ToString::to_string)))
             .collect();
         assert_eq!(
             summary,
@@ -379,7 +384,7 @@ mod tests {
         let (_d3, new) = workspace(&[("Cargo.toml", MANIFEST), ("src/lib.rs", &changed)]);
         let edits = diff(&old, &new, &renames);
         assert_eq!(edits.len(), 1, "{edits:#?}");
-        assert_eq!(edits[0].anchor().map(|anchor| anchor.to_string()).as_deref(), Some("demo::f/tail"));
+        assert_eq!(edits[0].anchor().map(std::string::ToString::to_string).as_deref(), Some("demo::f/tail"));
     }
 
     #[test]
@@ -442,7 +447,7 @@ mod tests {
                 format!(
                     "{:?} {}",
                     e.kind,
-                    e.anchor().map(|a| a.to_string()).or(e.file.clone()).unwrap_or_default()
+                    e.anchor().map(std::string::ToString::to_string).or(e.file.clone()).unwrap_or_default()
                 )
             })
             .collect()

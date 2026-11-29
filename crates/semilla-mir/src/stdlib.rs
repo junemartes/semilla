@@ -18,7 +18,7 @@ use rustc_span::def_id::{CrateNum, LOCAL_CRATE};
 static NAMES: OnceLock<(HashSet<String>, HashSet<String>)> = OnceLock::new();
 
 /// True if the compiler loaded the crate from the sysroot of the tool chain.
-pub fn is_sysroot_crate(tcx: TyCtxt<'_>, krate: CrateNum) -> bool {
+pub(crate) fn is_sysroot_crate(tcx: TyCtxt<'_>, krate: CrateNum) -> bool {
     if krate == LOCAL_CRATE {
         return false;
     }
@@ -31,7 +31,7 @@ pub fn is_sysroot_crate(tcx: TyCtxt<'_>, krate: CrateNum) -> bool {
     let root = tcx.sess.opts.sysroot.path().to_path_buf();
     let root = std::fs::canonicalize(&root).unwrap_or(root);
     let found = tcx.used_crate_source(krate).paths().any(|path| {
-        let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.clone());
         path.starts_with(&root)
     });
     MEMO.with(|memo| memo.borrow_mut().insert(krate, found));
@@ -58,7 +58,7 @@ fn names(tcx: TyCtxt<'_>) -> &'static (HashSet<String>, HashSet<String>) {
 /// True for the name of a crate of the standard library: a crate that the compiler loaded from
 /// the sysroot, and no other loaded crate has the name. Use `is_sysroot_crate` where the crate
 /// number is known.
-pub fn is_std_name(name: &str) -> bool {
+pub(crate) fn is_std_name(name: &str) -> bool {
     rustc_middle::ty::tls::with_opt(|tcx| match tcx {
         Some(tcx) => {
             let (sysroot, other) = names(tcx);

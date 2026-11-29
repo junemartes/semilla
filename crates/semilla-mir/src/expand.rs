@@ -32,7 +32,7 @@ use rustc_span::{ExpnId, ExpnKind, Span, Symbol, SyntaxContext};
 
 /// One macro call and its expanded code.
 #[derive(Clone, serde::Serialize)]
-pub struct Expansion {
+pub(crate) struct Expansion {
     /// The place of the call: the file relative to the workspace root, the byte range, and the
     /// first and the last line and column (lines from 1, columns from 0 in characters). A call
     /// inside an expansion has the place of its tokens (in the macro definition), or no place.
@@ -215,6 +215,9 @@ fn identity(tcx: TyCtxt<'_>, def: Option<rustc_span::def_id::DefId>, name: Symbo
     ))
 }
 
+/// The name and the definition of a macro expansion, and its identity (R65.1-3).
+type ExpansionName = ([String; 2], Option<String>);
+
 struct Walk<'tcx> {
     tcx: TyCtxt<'tcx>,
     open: Vec<Open>,
@@ -224,14 +227,14 @@ struct Walk<'tcx> {
     container: String,
     self_ty: String,
     /// The name, the definition, and the identity (R65.1-3) of each macro expansion.
-    names: HashMap<ExpnId, Option<([String; 2], Option<String>)>>,
+    names: HashMap<ExpnId, Option<ExpansionName>>,
     /// The syntax contexts that `uses` has seen with the top of the stack.
     seen: std::collections::HashSet<(SyntaxContext, usize)>,
     /// The files of the workspace that are not Rust files, by the hash of their bytes.
     data_files: Option<HashMap<u64, String>>,
 }
 
-impl<'tcx> Walk<'tcx> {
+impl Walk<'_> {
     /// The expansion with a record whose root is a node with this span, if the node starts it.
     fn root(&mut self, span: Span) -> Option<usize> {
         let ctxt = span.ctxt();
@@ -268,10 +271,10 @@ impl<'tcx> Walk<'tcx> {
     }
 
     /// A file that the code of each open record reads (R63.9-6).
-    fn read(&mut self, file: String) {
+    fn read(&mut self, file: &str) {
         for at in self.stack.clone() {
-            if !self.open[at].reads.contains(&file) {
-                self.open[at].reads.push(file.clone());
+            if !self.open[at].reads.iter().any(|known| known == file) {
+                self.open[at].reads.push(file.to_string());
             }
         }
     }
@@ -331,7 +334,7 @@ impl<'tcx> Walk<'tcx> {
                         let rustc_span::FileName::Real(name) = &file.name else { continue };
                         let Some(path) = name.local_path() else { continue };
                         let relative = crate::workspace_path(path);
-                        if relative.is_empty() || std::path::Path::new(&relative).is_absolute() || relative.ends_with(".rs") {
+                        if relative.is_empty() || std::path::Path::new(&relative).is_absolute() || relative.as_bytes().ends_with(b".rs") {
                             continue;
                         }
                         if let Ok(data) = std::fs::read(path) {
@@ -394,7 +397,7 @@ impl<'tcx> Walk<'tcx> {
     }
 }
 
-impl<'a, 'tcx> Visitor<'a> for Walk<'tcx> {
+impl<'a> Visitor<'a> for Walk<'_> {
     fn visit_item(&mut self, item: &'a rustc_ast::Item) {
         self.uses(item.span);
         self.included_code(item.span);
@@ -468,7 +471,7 @@ impl<'a, 'tcx> Visitor<'a> for Walk<'tcx> {
         if !self.stack.is_empty()
             && let Some(file) = self.included(expr)
         {
-            self.read(file);
+            self.read(&file);
         }
         visit::walk_expr(self, expr);
         if root.is_some() {
@@ -580,7 +583,7 @@ struct Origins<'tcx> {
     context: Vec<[String; 2]>,
 }
 
-impl<'tcx> Origins<'tcx> {
+impl Origins<'_> {
     /// The source of a value that the compiler or a macro makes (R65.1-2). `span` is the span
     /// of the made token and `value` its printed text. `maker` is the macro that made it, with
     /// its name and its call site; `None` for a literal with the span of the call in the source
@@ -596,10 +599,7 @@ impl<'tcx> Origins<'tcx> {
             .filter(|call| !call.is_empty());
         let with_call = |source: String| match &call {
             Some(call) if call.chars().count() <= 120 => format!("{source} (`{call}`)"),
-            Some(_) => format!(
-                "{source} (a call of `{}`)",
-                maker.map(|(_, name, _)| name.to_string()).unwrap_or_default()
-            ),
+            Some(_) => format!("{source} (a call of `{}`)", maker.map_or_default(|(_, name, _)| name.to_string())),
             None => source,
         };
         // A string with the value of an environment variable that the compiler read.
@@ -635,9 +635,9 @@ impl<'tcx> Origins<'tcx> {
         }
         // A number or a text of the place of the call: the call in the source, the call of the
         // macro, or the made token.
-        let digits: String = text.chars().take_while(|c| c.is_ascii_digit()).collect();
+        let digits: String = text.chars().take_while(char::is_ascii_digit).collect();
         let suffix_only = text[digits.len()..].chars().all(|c| c.is_ascii_alphanumeric());
-        let call_span = maker.map(|(_, _, call)| call).unwrap_or(self.top);
+        let call_span = maker.map_or(self.top, |(_, _, call)| call);
         for place in [self.top, call_span, span].iter().filter(|place| !place.is_dummy()) {
             let at = map.lookup_char_pos(place.lo());
             if !quoted && !digits.is_empty() && suffix_only {
@@ -669,7 +669,7 @@ impl<'tcx> Origins<'tcx> {
     /// True if each expression inside `expr` is a token of the context too.
     fn fully_made(&self, expr: &rustc_ast::Expr) -> bool {
         struct Parts<'o, 'tcx>(&'o Origins<'tcx>, bool);
-        impl<'a, 'o, 'tcx> Visitor<'a> for Parts<'o, 'tcx> {
+        impl<'a> Visitor<'a> for Parts<'_, '_> {
             fn visit_expr(&mut self, expr: &'a rustc_ast::Expr) {
                 if self.1 && self.0.origin(expr).is_none() {
                     self.1 = false;
@@ -736,18 +736,18 @@ impl<'tcx> Origins<'tcx> {
                 context: Vec::new(),
             };
             copy.bytes = Some(bytes.as_byte_str().to_vec());
-            return copy.origin_inner(expr, snippet);
+            return copy.origin_inner(expr, &snippet);
         }
-        self.origin_inner(expr, snippet)
+        self.origin_inner(expr, &snippet)
     }
 
-    fn origin_inner(&self, expr: &rustc_ast::Expr, snippet: String) -> Option<(String, String)> {
+    fn origin_inner(&self, expr: &rustc_ast::Expr, snippet: &str) -> Option<(String, String)> {
         let span = expr.span;
         // R66.11-1: an expression that the driver cannot print has no known origin. It stays in
         // the text, so the text of its node is not known either. The print runs only when the
         // origin needs the value.
         let printed = || crate::pretty::expr(expr).ok().map(|text| flat(&text));
-        let snippet = || snippet.clone();
+        let snippet = || snippet.to_string();
         // A literal with the span of the call in the source and a different text: the compiler
         // made it for the place of the call (`line!()`, `column!()`, `file!()`).
         let top_literal =
@@ -778,7 +778,7 @@ impl<'tcx> Origins<'tcx> {
     }
 }
 
-impl<'tcx> MutVisitor for Origins<'tcx> {
+impl MutVisitor for Origins<'_> {
     fn visit_expr(&mut self, expr: &mut rustc_ast::Expr) {
         // A format string from a macro (`panic!(concat!("at ", file!(), ":", line!()))`): the
         // format arguments keep the span of the made literal. The arguments are visited.
@@ -844,7 +844,7 @@ fn cut(text: &str) -> String {
 /// Collects the texts of the expressions of the expanded code (R63.1-5).
 struct Texts<'m>(&'m mut HashMap<SpanKey, Option<String>>);
 
-impl<'a, 'm> Visitor<'a> for Texts<'m> {
+impl<'a> Visitor<'a> for Texts<'_> {
     fn visit_expr(&mut self, expr: &'a rustc_ast::Expr) {
         use rustc_ast::ExprKind;
         if expr.span.from_expansion()
@@ -866,13 +866,12 @@ impl<'a, 'm> Visitor<'a> for Texts<'m> {
         {
             // R66.11-1: an expression that the driver cannot print gives no text (the point keeps
             // its source text, as a span with two texts).
-            let text = match crate::pretty::expr(expr) {
-                Ok(text) => flat(&text),
-                Err(_) => {
-                    self.0.insert(key(expr.span), None);
-                    visit::walk_expr(self, expr);
-                    return;
-                }
+            let text = if let Ok(text) = crate::pretty::expr(expr) {
+                flat(&text)
+            } else {
+                self.0.insert(key(expr.span), None);
+                visit::walk_expr(self, expr);
+                return;
             };
             if text.chars().count() <= POINT_TEXT {
                 // The tokens of a procedural macro can share one span: a span with two texts has
@@ -947,7 +946,7 @@ fn keep_else_block(expr: &mut rustc_ast::Expr) {
         let span = alternative.span;
         let inner = (**alternative).clone();
         let mut block = rustc_ast::Block {
-            stmts: Default::default(),
+            stmts: rustc_data_structures::thin_vec::ThinVec::default(),
             id: rustc_ast::DUMMY_NODE_ID,
             rules: rustc_ast::BlockCheckMode::Default,
             span,
@@ -958,7 +957,7 @@ fn keep_else_block(expr: &mut rustc_ast::Expr) {
             span,
         });
         alternative.kind = ExprKind::Block(Box::new(block), None);
-        alternative.attrs = Default::default();
+        alternative.attrs = rustc_data_structures::thin_vec::ThinVec::default();
     }
 }
 
@@ -999,7 +998,7 @@ fn stable_paths(text: &str) -> String {
 }
 
 /// Reads the expansion of each macro call (R63.1-1). Call it after the macro expansion.
-pub fn collect(tcx: TyCtxt<'_>) -> Vec<Expansion> {
+pub(crate) fn collect(tcx: TyCtxt<'_>) -> Vec<Expansion> {
     let (_, krate) = tcx.resolver_for_lowering();
     let krate = krate.borrow();
     let mut walk = Walk {
@@ -1011,7 +1010,7 @@ pub fn collect(tcx: TyCtxt<'_>) -> Vec<Expansion> {
         container: String::new(),
         self_ty: String::new(),
         names: HashMap::new(),
-        seen: Default::default(),
+        seen: crate::HashSet::default(),
         data_files: None,
     };
     visit::walk_crate(&mut walk, &krate);
@@ -1025,7 +1024,7 @@ pub fn collect(tcx: TyCtxt<'_>) -> Vec<Expansion> {
         .iter()
         .map(|(name, value)| (name.to_string(), value.map(|value| value.to_string())))
         .collect();
-    let read: Vec<String> = tcx.sess.file_depinfo.lock().iter().map(|path| path.to_string()).collect();
+    let read: Vec<String> = tcx.sess.file_depinfo.lock().iter().map(std::string::ToString::to_string).collect();
     let index = walk.index.clone();
     let data_files = walk.data_files.take().unwrap_or_default();
     let mut out: Vec<Expansion> = Vec::with_capacity(walk.open.len());

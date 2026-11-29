@@ -251,7 +251,7 @@ impl Lowerer {
             }
             Expr::CastExpr(cast) => {
                 let value = self.expr(&inner(cast.expr(), expr)?)?;
-                let ty = cast.ty().map(|ty| semilla_syntax::rs::compare(&ty)).unwrap_or_default();
+                let ty = cast.ty().map_or_default(|ty| semilla_syntax::rs::compare(&ty));
                 let target = RustType::parse(&ty);
                 if target == RustType::Unknown {
                     return Err(Unsupported(format!("the cast to the unknown type `{ty}`")));
@@ -285,7 +285,7 @@ impl Lowerer {
             }
             ast::LiteralKind::Byte(byte) => match byte.value() {
                 Ok(value) => Ok(Node::new(NodeKind::Int {
-                    mag: value as u128,
+                    mag: u128::from(value),
                     neg: false,
                     suffix: Some(RustType::Int { bits: 8, signed: false }),
                 })),
@@ -302,13 +302,13 @@ impl Lowerer {
     }
 
     fn path(&mut self, path: &ast::PathExpr, expr: &ast::Expr) -> Node {
-        let segments = path.path().map(|path| path_segments(&path)).unwrap_or_default();
+        let segments = path.path().map_or_default(|path| path_segments(&path));
         let plain = !segments.is_empty()
             && segments
                 .iter()
                 .all(|segment| segment.type_anchor().is_none() && segment.generic_arg_list().is_none() && segment.name_ref().is_some());
         let rooted = segments.first().is_some_and(|segment| segment.coloncolon_token().is_some());
-        let name = |segment: &ast::PathSegment| segment.name_ref().map(|name| name.text().to_string()).unwrap_or_default();
+        let name = |segment: &ast::PathSegment| segment.name_ref().map_or_default(|name| name.text().to_string());
         if plain && segments.len() == 1 && !rooted {
             let name = name(&segments[0]);
             let kind = if is_constant_name(&name) { LeafKind::Const } else { LeafKind::Var };
@@ -351,7 +351,7 @@ fn int_constant(ty: RustType, name: &str) -> Option<Node> {
         ("MAX", true) => (u128::MAX >> (129 - bits), false, ty),
         ("MIN", false) => (0, false, ty),
         ("MIN", true) => (1u128 << (bits - 1), true, ty),
-        ("BITS", _) => (bits as u128, false, RustType::Int { bits: 32, signed: false }),
+        ("BITS", _) => (u128::from(bits), false, RustType::Int { bits: 32, signed: false }),
         _ => return None,
     };
     Some(Node::new(NodeKind::Int {

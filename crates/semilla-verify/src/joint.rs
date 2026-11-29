@@ -51,12 +51,15 @@ pub(crate) const GAP: &str = "not checked together: ";
 /// A proof with more atoms than this limit keeps the rule on.
 const LIMIT: usize = 6;
 
+/// The places of each owner: an optional file and line, and the set of the indexes and names.
+type PlaceSets = BTreeMap<Option<(String, usize)>, BTreeSet<(usize, String)>>;
+
 /// One body of one tree: its place and its units.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Seen {
     /// Each place of the body, with its units: the index of the checked configuration, and
     /// the name of the unit. Two twins of a body under `cfg` are at two places.
-    places: BTreeMap<Option<(String, usize)>, BTreeSet<(usize, String)>>,
+    places: PlaceSets,
 }
 
 /// The bodies of the two trees, by their record names.
@@ -161,7 +164,7 @@ impl<'a> OpaqueBases<'a> {
     }
 
     /// [R89.1-1] A stored construction with the same answers now, or `None`.
-    fn from_store(&self) -> Option<crate::opaque::Opaque<'a>> {
+    fn stored_opaque(&self) -> Option<crate::opaque::Opaque<'a>> {
         let stored = self.stored()?;
         let (queries, payload) = stored.slots.iter().find(|(queries, _)| crate::cfgcond::same_answers(queries))?;
         let opaque = semilla_core::timing::phase(STORE_PHASE, || serde_json::from_slice::<crate::opaque::StoredOpaque>(payload).ok())?;
@@ -216,7 +219,7 @@ impl<'a> OpaqueBases<'a> {
             semilla_core::timing::count(OPAQUE_PHASE, "reused", 1);
             return base.clone();
         }
-        if let Some(made) = self.from_store() {
+        if let Some(made) = self.stored_opaque() {
             semilla_core::timing::count(OPAQUE_PHASE, "from the store", 1);
             semilla_core::timing::count(semilla_core::timing::WORK_PHASE, crate::OPAQUE_FROM_STORE, 1);
             return made;
@@ -258,11 +261,11 @@ impl<'a, 'b> Recorder<'a, 'b> {
 
 impl crate::OpaqueInputs for Recorder<'_, '_> {
     fn note(&self, after: bool, name: &str, span: Option<&(String, usize)>, types: &[String]) {
-        self.opaque().note(after, name, span, types)
+        self.opaque().note(after, name, span, types);
     }
 
     fn names(&self, after: bool, name: &str, span: Option<&(String, usize)>, names: &[crate::ExpandedName]) {
-        crate::OpaqueInputs::names(self.opaque(), after, name, span, names)
+        crate::OpaqueInputs::names(self.opaque(), after, name, span, names);
     }
 
     fn callee(&self, after: bool, name: &str, span: Option<&(String, usize)>, types: &[String]) -> bool {
@@ -366,7 +369,7 @@ fn feature_table(manifest: Option<&String>) -> BTreeMap<String, BTreeSet<String>
     let direct: BTreeMap<String, BTreeSet<String>> = table
         .as_ref()
         .and_then(|table| table.get("features")?.as_table())
-        .map(|features| {
+        .map_or_default(|features| {
             features
                 .iter()
                 .map(|(name, list)| {
@@ -381,8 +384,7 @@ fn feature_table(manifest: Option<&String>) -> BTreeMap<String, BTreeSet<String>
                     (name.clone(), plain.map(str::to_string).collect())
                 })
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     let mut all = direct.clone();
     loop {
         let mut grew = false;
@@ -398,7 +400,6 @@ fn feature_table(manifest: Option<&String>) -> BTreeMap<String, BTreeSet<String>
         }
     }
 }
-
 impl Joint<'_> {
     /// The record name of a body in the tree before the step.
     fn name_before(&self, name: &str) -> String {
@@ -524,7 +525,7 @@ impl Joint<'_> {
         let mut places = [side_places(0, &self.name_before(name))?, side_places(1, name)?];
         let units: [Vec<&Unit>; 2] = [0, 1].map(|side| places[side].iter().flat_map(|place| place.units.iter().map(|(_, unit)| *unit)).collect());
         // One crate: each unit has the same root file.
-        let first = if trees[1] { 1 } else { 0 };
+        let first = usize::from(trees[1]);
         let root = units[first][0].root.clone();
         if root.is_empty() || units.iter().flatten().any(|unit| unit.root != root) {
             return Err(Gap::NoUnit);
@@ -702,7 +703,9 @@ impl Joint<'_> {
         let table = feature_table(self.manifest(1, &units[0].package));
         let set = |name: &str| -> BTreeSet<String> { table.get(name).into_iter().flatten().cloned().chain([name.to_string()]).collect() };
         let mut listed = BTreeSet::new();
-        on.iter().for_each(|name| listed.extend(set(name)));
+        for name in &on {
+            listed.extend(set(name));
+        }
         if off.iter().any(|name| listed.contains(*name)) {
             return None;
         }
@@ -712,7 +715,7 @@ impl Joint<'_> {
         let no_default = off.iter().any(|name| default.contains(*name));
         Some(Selection {
             no_default,
-            features: on.iter().map(|name| name.to_string()).collect(),
+            features: on.iter().map(std::string::ToString::to_string).collect(),
         })
     }
 
@@ -739,12 +742,14 @@ impl Joint<'_> {
         added: &[Selection],
         run: &dyn Fn(&Mode) -> anyhow::Result<Vec<BodyComparison>>,
     ) -> anyhow::Result<(Vec<BodyComparison>, Vec<Selection>)> {
-        if atoms.is_empty() {
-            return Ok((plain, Vec::new()));
-        }
         // The key of a body: its name and its place. Two twins under `cfg` have one name at
         // two places, and each twin has its own result (batch 7b, part 4).
         type Key = (String, Option<(String, usize)>);
+        /// The groups of the configurations by their sets of true and false names.
+        type ConfigGroups = BTreeMap<(BTreeSet<String>, BTreeSet<String>), Option<BTreeMap<Key, Option<BodyComparison>>>>;
+        if atoms.is_empty() {
+            return Ok((plain, Vec::new()));
+        }
         let key = |body: &BodyComparison| -> Key { (body.name.clone(), body.span.clone()) };
         // Two bodies of one run with one key (R61.16-2): the check does not choose one of them.
         // The key has no result (`None`), so no result of the run is equal to it.
@@ -784,7 +789,7 @@ impl Joint<'_> {
         for atom in atoms {
             single.push((atom, by_name(run(&Mode::Without(atom.clone()))?)));
         }
-        let mut groups: BTreeMap<(BTreeSet<String>, BTreeSet<String>), Option<BTreeMap<Key, Option<BodyComparison>>>> = BTreeMap::new();
+        let mut groups: ConfigGroups = BTreeMap::new();
         let mut out = plain;
         let mut wanted: Vec<Selection> = Vec::new();
         for at in open {
@@ -1416,7 +1421,7 @@ mod tests {
         let some = |no_default: bool, features: &[&str]| {
             Some(Selection {
                 no_default,
-                features: features.iter().map(|name| name.to_string()).collect(),
+                features: features.iter().map(std::string::ToString::to_string).collect(),
             })
         };
         let table = "fa = []\nfb = []\nfc = []\n";

@@ -266,6 +266,8 @@ pub fn same<A: ?Sized, B: ?Sized>(first: &A, second: &B) -> bool {
 /// }
 /// # fn main() {}
 /// ```
+// The intent files pass the value by value: this signature is the public API of the prelude.
+#[allow(clippy::needless_pass_by_value)]
 pub fn same_item<A, B>(value: A) -> B {
     let _ = value;
     unreachable!("Semilla never runs an intent file")

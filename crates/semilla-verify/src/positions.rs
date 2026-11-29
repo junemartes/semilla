@@ -3,6 +3,7 @@
 //! lines of the changed own tokens. No part of this module searches a source text.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use semilla_core::{Anchor, Category, Compare, Fact, Position};
 use semilla_syntax::cover::{self, LineToken, ModuleItem, Shape, TokenClass};
@@ -43,6 +44,10 @@ pub(crate) fn matches(n: usize, m: usize, eq: &dyn Fn(usize, usize) -> bool) -> 
     out
 }
 
+// The names follow the paper of Myers (1986): `n`, `m`, `k`, and the points `x`, `y`. The
+// casts follow the paper too: a position below 0 compares as a large unsigned value, so it is
+// outside the lists.
+#[allow(clippy::many_single_char_names, clippy::cast_possible_wrap, clippy::cast_sign_loss)]
 fn middle(n: usize, m: usize, eq: &dyn Fn(usize, usize) -> bool) -> Vec<(usize, usize)> {
     if n == 0 || m == 0 {
         return Vec::new();
@@ -335,17 +340,16 @@ impl FileDiff {
         for side in [NEW, OLD] {
             let pick = |pair: (usize, usize)| if side == OLD { pair.0 } else { pair.1 };
             let (lines, ends) = (&self.sides[side].lines, &self.sides[side].endings);
-            let is_good =
-                |line: usize| good[side].contains(&(line + 1)) || self.sides[side].tokens_at.get(line).is_some_and(|tokens| tokens.is_empty());
+            let is_good = |line: usize| good[side].contains(&(line + 1)) || self.sides[side].tokens_at.get(line).is_some_and(std::vec::Vec::is_empty);
             let free = |line: usize, pair: usize| lines[line] == lines[pair] && ends[line] == ends[pair] && !is_good(line) && is_good(pair);
             // The equal line after the hunk: the last line of the hunk that can replace it.
             if gap < self.pairs.len() && self.exact(self.pairs[gap]) {
                 let pair = pick(self.pairs[gap]);
                 if let Some(line) = (pick(start)..pick(after)).rev().find(|line| free(*line, pair)) {
                     if side == OLD {
-                        self.pairs[gap].0 = line
+                        self.pairs[gap].0 = line;
                     } else {
-                        self.pairs[gap].1 = line
+                        self.pairs[gap].1 = line;
                     }
                     swap(&mut self.alias[side], pair, line);
                     return true;
@@ -356,9 +360,9 @@ impl FileDiff {
                 let pair = pick(self.pairs[gap - 1]);
                 if let Some(line) = (pick(start)..pick(after)).find(|line| free(*line, pair)) {
                     if side == OLD {
-                        self.pairs[gap - 1].0 = line
+                        self.pairs[gap - 1].0 = line;
                     } else {
-                        self.pairs[gap - 1].1 = line
+                        self.pairs[gap - 1].1 = line;
                     }
                     swap(&mut self.alias[side], pair, line);
                     return true;
@@ -408,8 +412,7 @@ impl FileDiff {
             let (first, count) = (pick(start), counts[side]);
             let (lines, ends) = (&self.sides[side].lines, &self.sides[side].endings);
             let twin = |a: usize, b: usize| lines[a] == lines[b] && ends[a] == ends[b];
-            let is_good =
-                |line: usize| good[side].contains(&(line + 1)) || self.sides[side].tokens_at.get(line).is_some_and(|tokens| tokens.is_empty());
+            let is_good = |line: usize| good[side].contains(&(line + 1)) || self.sides[side].tokens_at.get(line).is_some_and(std::vec::Vec::is_empty);
             // The count of the lines that the block can go up, and that it can go down. The
             // block goes only past a pair of equal lines of the command.
             let mut up = 0;
@@ -430,9 +433,13 @@ impl FileDiff {
             {
                 down += 1;
             }
-            let score = |shift: isize| (0..count).filter(|index| is_good((first as isize + shift) as usize + index)).count();
+            let score = |shift: isize| {
+                (0..count)
+                    .filter(|index| is_good(first.checked_add_signed(shift).expect("the shift stays in the list") + index))
+                    .count()
+            };
             let mut best = (score(0), 0isize);
-            for shift in (1..=up as isize).map(|step| -step).chain(1..=down as isize) {
+            for shift in (1..=crate::num::signed(up)).map(|step| -step).chain(1..=crate::num::signed(down)) {
                 let value = score(shift);
                 if value > best.0 {
                     best = (value, shift);
@@ -442,7 +449,7 @@ impl FileDiff {
             let set = |pair: &mut (usize, usize), value: usize| if side == OLD { pair.0 = value } else { pair.1 = value };
             if shift < 0 {
                 // The equal lines before the block go after it.
-                let steps = (-shift) as usize;
+                let steps = shift.unsigned_abs();
                 for index in 0..steps {
                     let value = first + count - steps + index;
                     set(&mut self.pairs[gap - steps + index], value);
@@ -454,7 +461,7 @@ impl FileDiff {
                 }
                 gap -= steps;
             } else if shift > 0 {
-                let steps = shift as usize;
+                let steps = shift.unsigned_abs();
                 for index in 0..steps {
                     set(&mut self.pairs[gap + index], first + index);
                 }
@@ -603,9 +610,7 @@ fn node_scope(item: &Item, node: &Node, edit: &Edit, side: usize, diffs: &BTreeM
     // The statements that a move passes over, and the region of an extract or an inline.
     match &edit.refactor {
         // R72.1-1 (part d): an arm edit has the lines of the whole arm.
-        Some(Refactor::Moved { jumped: regions })
-        | Some(Refactor::Extract { region: regions, .. })
-        | Some(Refactor::Inline { region: regions, .. }) => {
+        Some(Refactor::Moved { jumped: regions } | Refactor::Extract { region: regions, .. } | Refactor::Inline { region: regions, .. }) => {
             for (from, to) in &regions[side] {
                 if from.0 > 0 {
                     lines.extend(from.0..=to.0);
@@ -689,10 +694,11 @@ fn edit_scopes(edit: &Edit, input: &StepInput, diffs: &BTreeMap<String, FileDiff
                 // in the text of the fact ("body removed from …: `{ … }`"). The position has
                 // each line of the body.
                 let node = if side == OLD { edit.node_before } else { edit.node_after };
-                if edit.kind == EditKind::Signature && node == Some("body") {
-                    if let Some(body) = item.body.as_ref().filter(|body| body.start.0 > 0) {
-                        scope.lines.extend(body.start.0..=body.end.0);
-                    }
+                if edit.kind == EditKind::Signature
+                    && node == Some("body")
+                    && let Some(body) = item.body.as_ref().filter(|body| body.start.0 > 0)
+                {
+                    scope.lines.extend(body.start.0..=body.end.0);
                 }
                 scope
             }),
@@ -884,10 +890,10 @@ fn wider_ranges(
                 item: anchor.item.clone(),
                 path: anchor.path[..depth].to_vec(),
             };
-            if let Some(semilla_syntax::Resolved::Node(_, node)) = semilla_syntax::resolve(workspace, &above) {
-                if node.start.0 > 0 {
-                    out.push((item.file.clone(), (node.start.0, node.end.0)));
-                }
+            if let Some(semilla_syntax::Resolved::Node(_, node)) = semilla_syntax::resolve(workspace, &above)
+                && node.start.0 > 0
+            {
+                out.push((item.file.clone(), (node.start.0, node.end.0)));
             }
         }
         out.push((item.file.clone(), (item.line_start, item.line_end)));
@@ -903,10 +909,10 @@ fn wider_ranges(
         out.extend(around.into_iter().map(|lines| (item.file.clone(), lines)));
         file = Some(item.file.clone());
     }
-    if let Some(file) = file {
-        if let Some(diff) = diffs.get(&file) {
-            out.push((file, (1, diff.sides[side].lines.len())));
-        }
+    if let Some(file) = file
+        && let Some(diff) = diffs.get(&file)
+    {
+        out.push((file, (1, diff.sides[side].lines.len())));
     }
     out.dedup();
     out
@@ -988,6 +994,21 @@ fn equal_token<'w>(
 fn count(value: usize, noun: &str) -> String {
     format!("{value} {noun}{}", if value == 1 { "" } else { "s" })
 }
+
+/// The ranges of the two sides of each pair.
+type RangePairs = Vec<[Vec<(String, (usize, usize))>; 2]>;
+
+/// The equal places and their partners.
+type EqualPlaces<'a> = Vec<(&'a (String, usize, usize), Option<usize>)>;
+
+/// The groups of the items of a module.
+type ItemGroups<'a> = BTreeMap<&'a str, (&'a Item, &'a Item, Vec<(String, usize, usize)>)>;
+
+/// The items in a scope: the module, the path, and the two places.
+type ScopedItems = Vec<(Option<String>, String, (usize, usize), (usize, usize))>;
+
+/// The facts of each scope.
+type ScopeFacts = Vec<(String, Option<String>, String, [BTreeSet<usize>; 2])>;
 
 /// Gives each fact its position, adds the facts of the cover check (layout, line endings, a
 /// comment that is in no item), and writes the changed lines with no fact into the report.
@@ -1073,7 +1094,7 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
         }
     }
     let none: [BTreeSet<usize>; 2] = Default::default();
-    for (file, diff) in diffs.iter_mut() {
+    for (file, diff) in &mut diffs {
         if diff.parsed {
             diff.slide(good.get(file.as_str()).unwrap_or(&none), exact.get(file.as_str()).unwrap_or(&none));
         }
@@ -1113,8 +1134,7 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
                     let lines = if wide { &scope.wide } else { &scope.lines };
                     let hit = changed
                         .get(scope.file.as_str())
-                        .map(|sides| lines.intersection(&sides[scope.side]).copied().collect())
-                        .unwrap_or_default();
+                        .map_or_default(|sides| lines.intersection(&sides[scope.side]).copied().collect());
                     (scope, hit)
                 })
                 .collect()
@@ -1180,7 +1200,7 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
                 .values()
                 .filter(|other| other.file == item.file && other.path != item.path && !owners.iter().any(|owner| owner.path == other.path))
                 .collect();
-            let text: Vec<&str> = tree.rust_files.get(&item.file).map(|text| text.lines().collect()).unwrap_or_default();
+            let text: Vec<&str> = tree.rust_files.get(&item.file).map_or_default(|text| text.lines().collect());
             let blank = |line: usize| line >= 1 && text.get(line - 1).is_some_and(|text| text.trim().is_empty());
             let mut taken: BTreeSet<usize> = BTreeSet::new();
             for line in sides[side].iter().copied() {
@@ -1273,10 +1293,10 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
             continue;
         };
         let (old_parts, new_parts): (Vec<&str>, Vec<&str>) = (at.item.split("::").collect(), new.split("::").collect());
-        if let (Some(old_name), Some(new_name)) = (old_parts.last(), new_parts.last()) {
-            if old_name != new_name {
-                words.entry((old_name.to_string(), new_name.to_string())).or_insert(index);
-            }
+        if let (Some(old_name), Some(new_name)) = (old_parts.last(), new_parts.last())
+            && old_name != new_name
+        {
+            words.entry((old_name.to_string(), new_name.to_string())).or_insert(index);
         }
         if old_parts.len() == new_parts.len() {
             for (old_part, new_part) in old_parts.iter().zip(&new_parts).filter(|(old_part, new_part)| old_part != new_part) {
@@ -1332,7 +1352,7 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
     // A line with an edit stays in the fact of the edit. The step is before step 7: a line
     // of the place is not a line of the nearest edit of its hunk.
     let mut place_facts: Vec<PlaceFact> = Vec::new();
-    let mut placed: BTreeSet<(String, usize, usize)> = BTreeSet::new();
+    let mut seen_places: BTreeSet<(String, usize, usize)> = BTreeSet::new();
     let module_paths: BTreeSet<&String> = input
         .before
         .module_files
@@ -1347,6 +1367,9 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
         )
         .collect();
     for old_path in module_paths {
+        // A token: 0 and its index in the file of the place, or 1 and its index in the file
+        // of the `mod` line.
+        type Ref = (usize, usize);
         let new_path = renames.items.get(old_path).unwrap_or(old_path);
         let (Some(old_place), Some(new_place)) = (ModulePlace::of(input.before, old_path), ModulePlace::of(input.after, new_path)) else {
             continue;
@@ -1367,18 +1390,15 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
             |side: usize, item: &Item| item.file == places[side].file && range[side].0 <= item.line_start && item.line_end <= range[side].1;
         // The `mod` line of the side with a file, if the other side has a block: its tokens
         // pair with the tokens of the start of the block.
-        let file_side = if old_place.inline != new_place.inline {
-            Some(if old_place.inline { NEW } else { OLD })
-        } else {
+        let file_side = if old_place.inline == new_place.inline {
             None
+        } else {
+            Some(if old_place.inline { NEW } else { OLD })
         };
         let header: Option<(usize, &String, &Side, usize, usize)> = file_side.and_then(|side| {
             let (file, first, last) = places[side].header.as_ref()?;
             Some((side, file, &diffs.get(file)?.sides[side], *first, *last))
         });
-        // A token: 0 and its index in the file of the place, or 1 and its index in the file
-        // of the `mod` line.
-        type Ref = (usize, usize);
         let token = |side: usize, at: Ref| -> &LineToken {
             match (at.0, header) {
                 (1, Some((_, _, source, _, _))) => &source.tokens()[at.1],
@@ -1526,14 +1546,14 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
                 .iter()
                 .flat_map(|hunk| hunk.range[side].0.max(first)..hunk.range[side].1.min(last.saturating_add(1)))
                 .map(|line| (file.clone(), side, line))
-                .filter(|key| !claims.contains_key(key) && !placed.contains(key))
+                .filter(|key| !claims.contains_key(key) && !seen_places.contains(key))
                 .collect();
             for key in keys {
                 let here: Vec<Ref> = source.tokens_at[key.2 - 1].iter().map(|index| (origin, *index)).collect();
                 if !here.iter().all(|at| state[side].contains_key(at) || frame[side].contains(at)) {
                     continue;
                 }
-                placed.insert(key.clone());
+                seen_places.insert(key.clone());
                 match here.iter().find_map(|at| state[side].get(at).copied().flatten()) {
                     Some(fact) if fact < fact_count => {
                         lines_of[fact].entry(key.0.clone()).or_default()[side].insert(key.2);
@@ -1566,7 +1586,8 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
             for line in diffs[file].hunks().iter().flat_map(|hunk| hunk.range[side].0..hunk.range[side].1) {
                 let key = (file.clone(), side, line);
                 let here = &source.tokens_at[line - 1];
-                if here.is_empty() || claims.contains_key(&key) || placed.contains(&key) || !here.iter().all(|index| source.tokens()[*index].top) {
+                if here.is_empty() || claims.contains_key(&key) || seen_places.contains(&key) || !here.iter().all(|index| source.tokens()[*index].top)
+                {
                     continue;
                 }
                 let docs = here
@@ -1656,11 +1677,12 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
             } else {
                 Category::Attribute
             };
-            description.push_str(&format!(
+            let _ = write!(
+                description,
                 "; the meaning of {} depends on the path of the file: {}",
                 count(dependent.len(), "node"),
                 dependent.join(", ")
-            ));
+            );
         }
         let item = input.before.items.contains_key(old_path).then(|| old_path.clone());
         place_facts.push(PlaceFact {
@@ -1695,7 +1717,7 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
             let free_lines: BTreeSet<(usize, usize)> = [OLD, NEW]
                 .into_iter()
                 .flat_map(|side| (hunk.range[side].0..hunk.range[side].1).map(move |line| (side, line)))
-                .filter(|(side, line)| !claims.contains_key(&(file.clone(), *side, *line)) && !placed.contains(&(file.clone(), *side, *line)))
+                .filter(|(side, line)| !claims.contains_key(&(file.clone(), *side, *line)) && !seen_places.contains(&(file.clone(), *side, *line)))
                 .collect();
             if free_lines.is_empty() {
                 continue;
@@ -1849,7 +1871,7 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
     // tokens and equal comments. The order of the items has no meaning if the file has no
     // macro in textual scope; the order of `use` items never has a meaning.
     let mut reordered: BTreeMap<String, usize> = BTreeMap::new();
-    let mut scope_facts: Vec<(String, Option<String>, String, [BTreeSet<usize>; 2])> = Vec::new();
+    let mut scope_facts: ScopeFacts = Vec::new();
     // The module items with one identity on the two sides (file, side, first line): the order
     // check of design 56.5 has each of them.
     let mut checked: BTreeSet<(String, usize, usize)> = BTreeSet::new();
@@ -1917,7 +1939,7 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
             let (old, new) = (old_shape.items[entry.0].lines, new_shape.items[entry.1].lines);
             diff.pairs
                 .iter()
-                .any(|(a, b)| old.0 <= a + 1 && a + 1 <= old.1 && new.0 <= b + 1 && b + 1 <= new.1)
+                .any(|(a, b)| old.0 <= a + 1 && *a < old.1 && new.0 <= b + 1 && *b < new.1)
         };
         let mut moves: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
         for (x, first) in common.iter().enumerate() {
@@ -1940,8 +1962,8 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
                 moves.entry(own).or_default().push(other);
             }
         }
-        let mut scoped: Vec<(Option<String>, String, (usize, usize), (usize, usize))> = Vec::new();
-        let mut moved: BTreeSet<usize> = BTreeSet::new();
+        let mut scoped_items: ScopedItems = Vec::new();
+        let mut moved_set: BTreeSet<usize> = BTreeSet::new();
         for (own, others) in &moves {
             let (old_index, new_index, gives) = common[*own];
             let name = |entry: usize| format!("`{}`", ids[OLD][common[entry].0].as_deref().unwrap_or_default());
@@ -1964,7 +1986,7 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
                 )
             };
             used[new_index] = true;
-            moved.insert(old_index);
+            moved_set.insert(old_index);
             // The item of the fact: the item at a new place. For a `use` item: the first item
             // of the list that has a path.
             let anchor = std::iter::once(own)
@@ -1972,13 +1994,13 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
                 .map(|entry| common[*entry].0)
                 .find(|index| !old_shape.items[*index].is_use)
                 .and_then(|index| ids[OLD][index].clone());
-            scoped.push((anchor, description, old_shape.items[old_index].lines, new_shape.items[new_index].lines));
+            scoped_items.push((anchor, description, old_shape.items[old_index].lines, new_shape.items[new_index].lines));
         }
         for (old_index, old_item) in old_shape
             .items
             .iter()
             .enumerate()
-            .filter(|(index, item)| !moved.contains(index) && has_open(OLD, item.lines))
+            .filter(|(index, item)| !moved_set.contains(index) && has_open(OLD, item.lines))
         {
             let same = |item: &ModuleItem| item.container == old_item.container && item.key == old_item.key && item.is_use == old_item.is_use;
             let found = match &ids[OLD][old_index] {
@@ -2006,7 +2028,7 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
         }
         // The lines of a fact of the textual scope: the open lines of the item. An item with
         // no open line has a fact for each of its changed lines: the fact gets these lines.
-        for (own, description, old_lines, new_lines) in scoped {
+        for (own, description, old_lines, new_lines) in scoped_items {
             let mut lines: [BTreeSet<usize>; 2] = Default::default();
             for (side, range) in [(OLD, old_lines), (NEW, new_lines)] {
                 let keys: Vec<(String, usize, usize)> = open
@@ -2051,7 +2073,7 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
     // part of the nearest fact of the item. An item with no fact, whose open lines have no
     // changed token, has a new layout only. A macro has a textual scope: the rule does not
     // apply to an item that can give a macro, or that moved across such an item.
-    let mut groups: BTreeMap<&str, (&Item, &Item, Vec<(String, usize, usize)>)> = BTreeMap::new();
+    let mut groups: ItemGroups<'_> = BTreeMap::new();
     for (key, state) in &open {
         if !matches!(state, Open::Token | Open::Pending) {
             continue;
@@ -2133,7 +2155,7 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
             state[NEW].insert(lists[NEW][j], fact);
         }
         // For each open line with no changed token: the fact of a rename on the line.
-        let mut equal: Vec<(&(String, usize, usize), Option<usize>)> = Vec::new();
+        let mut equal: EqualPlaces<'_> = Vec::new();
         for key in &keys {
             let here = &sides[key.1].tokens_at[key.2 - 1];
             if here.iter().all(|index| state[key.1].contains_key(index)) {
@@ -2288,7 +2310,7 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
         if list.is_empty() || !lines_of[fact].is_empty() {
             continue;
         }
-        let ranges: Vec<[Vec<(String, (usize, usize))>; 2]> = list
+        let ranges: RangePairs = list
             .iter()
             .map(|index| [OLD, NEW].map(|side| wider_ranges(&edits[*index], side, input, &diffs, &indexes)))
             .collect();
@@ -2389,15 +2411,15 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
                 lines[side].extend(&equal[side]);
             }
         }
-        if let Some(moved) = order.get(file) {
+        if let Some(moved_set) = order.get(file) {
             let items = reordered.get(file).copied().unwrap_or_default();
             proved.push(format!(
                 "{} of {} with equal tokens at a new place",
-                count(moved[OLD].len() + moved[NEW].len(), "changed line"),
+                count(moved_set[OLD].len() + moved_set[NEW].len(), "changed line"),
                 count(items, "item")
             ));
             for side in [OLD, NEW] {
-                lines[side].extend(&moved[side]);
+                lines[side].extend(&moved_set[side]);
             }
         }
         add(

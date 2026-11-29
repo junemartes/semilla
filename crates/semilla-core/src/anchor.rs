@@ -58,6 +58,7 @@ impl Anchor {
     }
 
     /// Returns a new anchor with one more segment.
+    #[must_use]
     pub fn child(&self, segment: Segment) -> Anchor {
         let mut path = self.path.clone();
         path.push(segment);
@@ -68,11 +69,13 @@ impl Anchor {
     }
 
     /// Returns true if `self` is `other` or an ancestor of `other`.
+    #[must_use]
     pub fn contains(&self, other: &Anchor) -> bool {
         self.item == other.item && other.path.starts_with(&self.path)
     }
 
     /// Returns the parent anchor, or `None` for an item anchor.
+    #[must_use]
     pub fn parent(&self) -> Option<Anchor> {
         let mut path = self.path.clone();
         path.pop()?;
@@ -83,6 +86,7 @@ impl Anchor {
     }
 
     /// The number of segments between `self` and a descendant `other`.
+    #[must_use]
     pub fn depth_to(&self, other: &Anchor) -> Option<usize> {
         self.contains(other).then(|| other.path.len() - self.path.len())
     }

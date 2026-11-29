@@ -104,7 +104,7 @@ fn verdict(old: &[semilla_normal::BodyRecord], new: &[semilla_normal::BodyRecord
     check_bodies(&solver, &old_side, &new_side, &step).verdict
 }
 
-const OLD: &str = r##"
+const OLD: &str = r"
 pub struct P { pub x: u32, pub y: u32 }
 pub fn helper(x: u32) -> u32 { x ^ 9 }
 
@@ -128,9 +128,9 @@ pub fn apply(x: u32) -> u32 { let f = |y: u32| y ^ 1; f(x) }
 pub fn set(x: &mut u32) { *x = 1; }
 pub const K: u32 = 6 * 7;
 pub fn key(x: u32) -> u32 { x ^ K }
-"##;
+";
 
-const NEW: &str = r##"
+const NEW: &str = r"
 pub struct P { pub x: u32, pub y: u32 }
 pub fn helper(x: u32) -> u32 { x ^ 9 }
 
@@ -154,7 +154,7 @@ pub fn apply(x: u32) -> u32 { let f = |y: u32| y ^ 1; f(x) ^ 0 }
 pub fn set(x: &mut u32) { *x = 2 - 1; }
 pub const K: u32 = 6 * 7;
 pub fn key(x: u32) -> u32 { x ^ 42 }
-"##;
+";
 
 fn kind(verdict: &Verdict) -> &'static str {
     match verdict {
@@ -188,7 +188,7 @@ fn each_supported_part_keeps_or_changes_the_outcome_and_each_other_part_gives_no
     // that reads no constant item has no list.
     let record = |name: &str| old.iter().find(|record| record.name == name).cloned().unwrap();
     assert_eq!(record("probe::key").cv, vec![("probe::K".to_string(), "42".to_string())]);
-    assert!(record("probe::add").cv.is_empty());
+    assert_eq!(record("probe::add").cv, [] as [(std::string::String, std::string::String); 0]);
     // Each pair: the body and the kind of its result (the dev configuration: overflow checks).
     let expected = [
         // A symmetric operation with its overflow check.
@@ -257,7 +257,8 @@ fn each_supported_part_keeps_or_changes_the_outcome_and_each_other_part_gives_no
         other => panic!("{other:?}"),
     }
     // The cause of each unsupported part.
-    for (name, cause) in [("probe::scale", "float")] {
+    {
+        let (name, cause) = ("probe::scale", "float");
         match verdict(&old, &new, name) {
             Verdict::NotDecided { cause: found } => assert!(found.contains(cause), "{name}: {found}"),
             other => panic!("{name}: {other:?}"),

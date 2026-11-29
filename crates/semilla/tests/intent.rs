@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use semilla_smt::mir::claim::{ClaimOptions, ClaimVerdict, Tree, check_claim};
+use semilla_smt::mir::claim::{ClaimOptions, ClaimVerdict, Tree, Trees, check_claim};
 use semilla_smt::mir::{Ir, Step};
 
 fn write(path: &Path, text: &str) {
@@ -148,19 +148,23 @@ impl Versions {
                     except_panic_message: claim.options.except.iter().any(|name| name == "panic_message"),
                     dry,
                 };
-                let checked = check_claim(&solver, &file, claim, &old, &new, &step, options, None);
+                let checked = check_claim(&solver, &file, claim, Trees { old: &old, new: &new }, &step, options, None);
                 let depends = checked
                     .depends
                     .iter()
                     .map(|(version, name)| format!("{}::{name}", version.prefix()))
                     .collect();
-                (checked.verdict, checked.errors.iter().map(|error| error.to_string()).collect(), depends)
+                (
+                    checked.verdict,
+                    checked.errors.iter().map(std::string::ToString::to_string).collect(),
+                    depends,
+                )
             })
             .collect()
     }
 }
 
-const OLD: &str = r##"
+const OLD: &str = r#"
 pub struct Cart { items: Vec<u32>, len: u64 }
 
 pub fn add(a: u32, b: u32) -> u32 { a + b }
@@ -181,9 +185,9 @@ pub fn uses(x: u32) -> u32 { helper(x) }
 pub fn guard(x: u32) -> u32 { assert!(x < 10, "too big"); x }
 pub fn total(v: &[u32]) -> usize { v.len() }
 pub fn small(x: u32) -> u32 { x }
-"##;
+"#;
 
-const NEW: &str = r##"
+const NEW: &str = r#"
 pub struct Cart { entries: Vec<u32>, len: u64 }
 
 pub fn add(a: u32, b: u32) -> u32 { a.wrapping_add(b) }
@@ -204,7 +208,7 @@ pub fn uses(x: u32) -> u32 { let y = x; helper(y) }
 pub fn guard(x: u32) -> u32 { assert!(x < 10, "x is too big"); x }
 pub fn total(v: &[u32]) -> usize { v.len() + 0 }
 pub fn small(x: u32) -> u32 { x }
-"##;
+"#;
 
 const CLAIMS: &str = r#"
 use semilla_intent::prelude::*;
@@ -629,19 +633,19 @@ fn a_scalar_of_another_type_is_a_type_error() {
     );
 }
 
-const DEPENDS_OLD: &str = r##"
+const DEPENDS_OLD: &str = r"
 pub fn step(x: u32) -> u32 { x + 1 }
 pub fn twice(x: u32) -> u32 { step(x) * 2 }
 pub fn noise(x: u32) -> u32 { x ^ 3 }
-"##;
+";
 
-const DEPENDS_NEW: &str = r##"
+const DEPENDS_NEW: &str = r"
 pub fn step(x: u32) -> u32 { if x < 7 { x + 1 } else { 1 + x } }
 pub fn twice(x: u32) -> u32 { step(x) * 2 }
 pub fn noise(x: u32) -> u32 { x ^ 5 }
-"##;
+";
 
-const DEPENDS_CLAIMS: &str = r#"
+const DEPENDS_CLAIMS: &str = r"
 use semilla_intent::prelude::*;
 
 #[same(shop::twice)]
@@ -663,7 +667,7 @@ fn noise_same(x: u32) -> bool {
 fn noise_float(x: f64) -> bool {
     x == x
 }
-"#;
+";
 
 // rule+ R77.1-1
 // rule- R77.1-1

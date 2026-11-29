@@ -92,24 +92,21 @@ pub fn workspace_graph(workspace: &Workspace, statuses: &BTreeMap<String, Status
         collect_calls(body, false, &mut calls);
         for call in calls {
             let target = resolve_call(&call, item, &functions);
-            match target {
-                Some(target) => {
-                    edges.insert((item.path.clone(), target));
+            if let Some(target) = target {
+                edges.insert((item.path.clone(), target));
+            } else {
+                let id = format!("ext::{}", call.name);
+                let badges = externals.entry(id.clone()).or_default();
+                if call.tried {
+                    badges.insert("err".to_string());
                 }
-                None => {
-                    let id = format!("ext::{}", call.name);
-                    let badges = externals.entry(id.clone()).or_default();
-                    if call.tried {
-                        badges.insert("err".to_string());
-                    }
-                    if call.mut_arg {
-                        badges.insert("mut".to_string());
-                    }
-                    if call.awaited {
-                        badges.insert("async".to_string());
-                    }
-                    edges.insert((item.path.clone(), id));
+                if call.mut_arg {
+                    badges.insert("mut".to_string());
                 }
+                if call.awaited {
+                    badges.insert("async".to_string());
+                }
+                edges.insert((item.path.clone(), id));
             }
         }
     }
@@ -164,6 +161,8 @@ fn owner_module(path: &str, modules: &BTreeSet<String>) -> String {
 }
 
 /// A call site in a body.
+// Each bool is an independent fact of the call site.
+#[allow(clippy::struct_excessive_bools)]
 struct Call {
     /// The callee path text (`helper`, `crate::a::f`, `Vec::new`) or the method name.
     name: String,

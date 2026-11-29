@@ -40,10 +40,12 @@ pub struct Span {
 }
 
 impl Span {
+    #[must_use]
     pub fn start(&self) -> LineColumn {
         self.start
     }
 
+    #[must_use]
     pub fn end(&self) -> LineColumn {
         self.end
     }
@@ -72,6 +74,7 @@ pub struct Group {
 }
 
 impl Group {
+    #[must_use]
     pub fn new(delimiter: Delimiter, stream: TokenStream) -> Group {
         Group {
             delimiter,
@@ -81,22 +84,27 @@ impl Group {
         }
     }
 
+    #[must_use]
     pub fn delimiter(&self) -> Delimiter {
         self.delimiter
     }
 
+    #[must_use]
     pub fn stream(&self) -> TokenStream {
         self.stream.clone()
     }
 
+    #[must_use]
     pub fn span_open(&self) -> Span {
         self.open
     }
 
+    #[must_use]
     pub fn span_close(&self) -> Span {
         self.close
     }
 
+    #[must_use]
     pub fn span(&self) -> Span {
         Span {
             start: self.open.start,
@@ -112,6 +120,7 @@ pub struct Ident {
 }
 
 impl Ident {
+    #[must_use]
     pub fn span(&self) -> Span {
         self.span
     }
@@ -131,14 +140,17 @@ pub struct Punct {
 }
 
 impl Punct {
+    #[must_use]
     pub fn as_char(&self) -> char {
         self.ch
     }
 
+    #[must_use]
     pub fn spacing(&self) -> Spacing {
         self.spacing
     }
 
+    #[must_use]
     pub fn span(&self) -> Span {
         self.span
     }
@@ -151,6 +163,7 @@ pub struct Literal {
 }
 
 impl Literal {
+    #[must_use]
     pub fn span(&self) -> Span {
         self.span
     }
@@ -165,6 +178,7 @@ pub enum TokenTree {
 }
 
 impl TokenTree {
+    #[must_use]
     pub fn span(&self) -> Span {
         match self {
             TokenTree::Group(group) => group.span(),
@@ -179,21 +193,25 @@ impl TokenTree {
 pub struct TokenStream(Vec<TokenTree>);
 
 impl TokenStream {
+    #[must_use]
     pub fn new() -> TokenStream {
         TokenStream::default()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
     /// The tokens of a node of a lossless tree. The places are unknown.
+    #[must_use]
     pub fn from_node(node: &SyntaxNode) -> TokenStream {
         build(&flat_tokens(node), None, 0)
     }
 
     /// The tokens of a node, with the places from the line index of its text. `base` is the
     /// byte offset of the tree text in the indexed text.
+    #[must_use]
     pub fn from_node_at(node: &SyntaxNode, lines: &Lines, base: usize) -> TokenStream {
         build(&flat_tokens(node), Some(lines), base)
     }
@@ -305,7 +323,7 @@ impl FromStr for TokenStream {
     fn from_str(text: &str) -> Result<TokenStream, LexError> {
         thread_local! {
             /// The token lists of the texts of this thread: the checks read one text many times.
-            static STREAMS: std::cell::RefCell<std::collections::HashMap<String, Option<TokenStream>>> = Default::default();
+            static STREAMS: std::cell::RefCell<std::collections::HashMap<String, Option<TokenStream>>> = std::cell::RefCell::default();
         }
         if let Some(found) = STREAMS.with(|cache| cache.borrow().get(text).cloned()) {
             return found.ok_or(LexError);
@@ -324,6 +342,9 @@ impl FromStr for TokenStream {
 
 impl TokenStream {
     /// The token trees of a text. The places are lines and columns in the text.
+    ///
+    /// # Errors
+    /// Returns the error of the lexer when the text is not a list of valid tokens.
     pub fn with_places(text: &str) -> Result<TokenStream, LexError> {
         lex(text, true)
     }
@@ -427,7 +448,10 @@ pub(crate) fn flat(token: &SyntaxToken, in_tree: bool) -> Option<Flat> {
 /// A token in a token tree (a macro input, an attribute input) is not in this rule: the macro
 /// can read it.
 fn no_meaning(token: &SyntaxToken) -> bool {
-    use SyntaxKind::*;
+    use SyntaxKind::{
+        COMMA, EXPR_STMT, L_CURLY, MACRO_CALL, MACRO_EXPR, MATCH_ARM, PARAM_LIST, PIPE, R_ANGLE, R_BRACK, R_CURLY, R_PAREN, SEMICOLON, STMT_LIST,
+        TUPLE_EXPR, TUPLE_PAT, TUPLE_TYPE, WHERE_CLAUSE, WHERE_PRED,
+    };
     if token.kind() == SEMICOLON {
         // The `;` of a statement is in the node of the statement. A `;` that the block has
         // comes after a full statement, after an item, or at the start of the block.
@@ -455,14 +479,14 @@ fn no_meaning(token: &SyntaxToken) -> bool {
             .skip(1)
             .all(|element| element.kind() != WHERE_PRED);
     }
-    let next = std::iter::successors(token.next_token(), |next| next.next_token()).find(|next| !next.kind().is_trivia());
+    let next = std::iter::successors(token.next_token(), SyntaxToken::next_token).find(|next| !next.kind().is_trivia());
     let Some(next) = next else { return false };
     if list.kind() == MATCH_ARM {
         // The comma is the last token of its arm.
         let with_block = match ast::MatchArm::cast(list.clone()).and_then(|arm| arm.expr()) {
             Some(ast::Expr::BlockExpr(block)) => matches!(
                 block.modifier(),
-                None | Some(ast::BlockModifier::Label(_)) | Some(ast::BlockModifier::Unsafe(_)) | Some(ast::BlockModifier::Const(_))
+                None | Some(ast::BlockModifier::Label(_) | ast::BlockModifier::Unsafe(_) | ast::BlockModifier::Const(_))
             ),
             Some(ast::Expr::IfExpr(_) | ast::Expr::MatchExpr(_) | ast::Expr::LoopExpr(_) | ast::Expr::WhileExpr(_) | ast::Expr::ForExpr(_)) => true,
             _ => false,
@@ -521,9 +545,7 @@ fn joins(tokens: &[Flat]) -> Vec<bool> {
                 .into_iter()
                 .find(|len| at + len <= end && (COMPOUND.contains(&text(*len).as_str()) || SHIFTS.contains(&text(*len).as_str())))
                 .unwrap_or(1);
-            for position in at..at + len - 1 {
-                out[position] = true;
-            }
+            out[at..at + len - 1].fill(true);
             at += len;
         }
         index = end;
@@ -532,7 +554,7 @@ fn joins(tokens: &[Flat]) -> Vec<bool> {
 }
 
 fn is_literal(kind: SyntaxKind) -> bool {
-    use SyntaxKind::*;
+    use SyntaxKind::{BYTE, BYTE_STRING, C_STRING, CHAR, FLOAT_NUMBER, INT_NUMBER, STRING};
     matches!(kind, INT_NUMBER | FLOAT_NUMBER | STRING | BYTE_STRING | C_STRING | CHAR | BYTE)
 }
 
@@ -542,7 +564,7 @@ fn is_word(text: &str) -> bool {
 
 /// The doc text of a doc comment token: (inner, text). `None` for a plain comment.
 pub(crate) fn doc_comment(kind: SyntaxKind, text: &str) -> Option<(bool, String)> {
-    use SyntaxKind::*;
+    use SyntaxKind::{INNER_DOC_COMMENT, OUTER_DOC_COMMENT};
     let inner = match kind {
         INNER_DOC_COMMENT => true,
         OUTER_DOC_COMMENT => false,
@@ -559,6 +581,7 @@ pub(crate) fn doc_comment(kind: SyntaxKind, text: &str) -> Option<(bool, String)
 }
 
 /// A string literal with the escapes of `proc_macro`.
+#[must_use]
 pub fn string_literal(value: &str) -> String {
     let mut repr = String::with_capacity(value.len() + 2);
     repr.push('"');
@@ -731,15 +754,17 @@ fn build(tokens: &[Flat], lines: Option<&Lines>, base: usize) -> TokenStream {
         let (_, _, trees) = stack.pop().expect("an open group");
         stack.last_mut().expect("the outer list").2.extend(trees);
     }
-    TokenStream(stack.pop().map(|(_, _, trees)| trees).unwrap_or_default())
+    TokenStream(stack.pop().map_or_default(|(_, _, trees)| trees))
 }
 
 /// The compare text of a node: its tokens in the text form of [`TokenStream`].
+#[must_use]
 pub fn compare_text(node: &SyntaxNode) -> String {
     flat_text(&flat_tokens(node))
 }
 
 /// The compare text of a node without the tokens in the ranges.
+#[must_use]
 pub fn text_without(node: &SyntaxNode, skip: &[ra_ap_syntax::TextRange]) -> String {
     let tokens: Vec<Flat> = flat_tokens(node)
         .into_iter()
@@ -767,11 +792,13 @@ pub(crate) fn flat_display(tokens: &[Flat]) -> String {
 }
 
 /// The display text of a node: its source text on one line, without its plain comments.
+#[must_use]
 pub fn display_text(node: &SyntaxNode) -> String {
     flat_display(&flat_tokens(node))
 }
 
 /// The display text of a node without the tokens in the ranges.
+#[must_use]
 pub fn display_without(node: &SyntaxNode, skip: &[ra_ap_syntax::TextRange]) -> String {
     let tokens: Vec<Flat> = flat_tokens(node)
         .into_iter()
@@ -830,9 +857,7 @@ pub(crate) fn flat_layout(tokens: &[Flat], mut ranges: Option<&mut Vec<(usize, u
             push(&mut out, "=", false, false, &mut glue);
             push(&mut out, &string_literal(&value), false, false, &mut glue);
             push(&mut out, "]", true, false, &mut glue);
-        } else if is_literal(token.kind) || is_word(text) {
-            push(&mut out, text, false, false, &mut glue);
-        } else if token.kind == SyntaxKind::LIFETIME_IDENT {
+        } else if is_literal(token.kind) || is_word(text) || token.kind == SyntaxKind::LIFETIME_IDENT {
             push(&mut out, text, false, false, &mut glue);
         } else if matches!(text, "(" | "[" | "{") {
             push(&mut out, text, false, text != "{", &mut glue);

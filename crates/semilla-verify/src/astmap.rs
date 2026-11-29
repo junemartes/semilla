@@ -82,6 +82,7 @@ pub const NO_COMPILED: &str = "the anchors come from the claims that rustc compi
 /// [R79.1-1] True for an edit of a node of a syntax tree. A file edit (a file that the loader
 /// does not parse: a file that is not Rust, a binary file, a build script, a new mode) has no
 /// node of a tree: it keeps its fact, and it is not a part of the AST diff.
+#[must_use]
 pub fn is_node(edit: &Edit) -> bool {
     !matches!(edit.kind, EditKind::FileAdded | EditKind::FileRemoved | EditKind::FileChanged)
 }
@@ -218,12 +219,12 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
             let added = matches!(edit.kind, EditKind::ItemAdded | EditKind::Inserted);
             let item = if added { &edit.after } else { &edit.before }
                 .as_ref()
-                .map(|anchor| anchor.item.clone())
-                .unwrap_or_default();
-            found.template = templates
-                .entry((added, item))
-                .or_insert_with(|| template(input, outcome, edit, &mut pending))
-                .clone();
+                .map_or_default(|anchor| anchor.item.clone());
+            found.template.clone_from(
+                templates
+                    .entry((added, item))
+                    .or_insert_with(|| template(input, outcome, edit, &mut pending)),
+            );
         }
         map.entries.push(found);
     }
@@ -252,7 +253,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
             &closures,
             &crate::cases::Callees::with_variants(&callees, &variant_fields),
             &links,
-        )
+        );
     });
     // [R103.4-1] The pairs of types (design 103): the kinds of the nodes of their entries.
     semilla_core::timing::phase(crate::typepair::PHASE, || crate::typepair::plan(input, outcome, &conversions));
@@ -282,22 +283,22 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
         let added = matches!(edit.kind, EditKind::ItemAdded | EditKind::Inserted);
         let item = if added { &edit.after } else { &edit.before }
             .as_ref()
-            .map(|anchor| anchor.item.clone())
-            .unwrap_or_default();
-        map.entries[place].template = templates
-            .entry((added, item))
-            .or_insert_with(|| template(input, outcome, edit, &mut pending))
-            .clone();
+            .map_or_default(|anchor| anchor.item.clone());
+        map.entries[place].template.clone_from(
+            templates
+                .entry((added, item))
+                .or_insert_with(|| template(input, outcome, edit, &mut pending)),
+        );
     }
     // [R92.6-1] [R92.7-1] The facts of one change make one fact, and each fact has one kind.
     crate::diffmap::shape(outcome, trees, &mut map, &indices);
     // [R97.4-1] The nodes of each statement `#[rewrite]` make an entry of their own.
     semilla_core::timing::phase(crate::rewrites::PHASE, || {
-        crate::rewrites::split_statements(outcome, trees, &mut AstMapRef(&mut map), &indices)
+        crate::rewrites::split_statements(outcome, trees, &mut AstMapRef(&mut map), &indices);
     });
     // [R103.4-1] The nodes of each pair of types make an entry of their own.
     semilla_core::timing::phase(crate::typepair::PHASE, || {
-        crate::typepair::split_pairs(outcome, trees, &mut AstMapRef(&mut map), &indices)
+        crate::typepair::split_pairs(outcome, trees, &mut AstMapRef(&mut map), &indices);
     });
     let nodes: Vec<&Edit> = outcome.edits.iter().filter(|edit| is_node(edit)).collect();
     let mut not_mapped = BTreeSet::new();
@@ -329,6 +330,9 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
     semilla_core::timing::phase(crate::typepair::PHASE, || crate::typepair::attach(outcome));
 }
 
+/// The place of each node: its node index, its file, and its item with the byte range.
+type NodePlaces = Vec<Option<(usize, String, (String, usize, usize))>>;
+
 /// [R79.3-6] An added or a removed container (an impl block, a trait, a module) and a member with
 /// no body of an added or a removed impl block or trait (an associated type) take the state of
 /// the members of the container with a body: each one mapped by a claim gives "mapped by claim"
@@ -349,7 +353,7 @@ fn containers(input: &StepInput, nodes: &[&Edit], entries: &mut [AstEntry]) {
         let item = trees[side].items.get(&anchor.item)?;
         Some((side, anchor.item.clone(), crate::records::item_place(trees[side], item)?))
     };
-    let places: Vec<Option<(usize, String, (String, usize, usize))>> = (0..nodes.len()).map(place).collect();
+    let places: NodePlaces = (0..nodes.len()).map(place).collect();
     let kind_of = |at: usize| {
         places[at]
             .as_ref()
@@ -371,7 +375,7 @@ fn containers(input: &StepInput, nodes: &[&Edit], entries: &mut [AstEntry]) {
     let holder = |at: usize| {
         (0..nodes.len())
             .filter(|outer| matches!(kind_of(*outer), Some(ItemKind::Impl | ItemKind::Trait)) && inside(*outer, at))
-            .min_by_key(|outer| places[*outer].as_ref().map(|(_, _, (_, start, end))| end - start).unwrap_or(usize::MAX))
+            .min_by_key(|outer| places[*outer].as_ref().map_or(usize::MAX, |(_, _, (_, start, end))| end - start))
     };
     // The holder of each associated type, one time for each node.
     let holders: Vec<Option<usize>> = (0..nodes.len())
@@ -512,6 +516,7 @@ fn plain(text: &str, side: usize) -> String {
 /// A path with no generic arguments (`shop::Bag::<T>::new` → `shop::Bag::new`,
 /// `<shop::W<B> as core::iter::Iterator>::next` → `<shop::W as core::iter::Iterator>::next`): a
 /// call of a generic claim names the instance, and its definition has the parameters.
+#[must_use]
 pub fn no_args(text: &str) -> String {
     let mut out = String::new();
     let mut depth = 0usize;
@@ -609,10 +614,10 @@ fn claim_anchors(input: &StepInput, outcome: &StepOutcome, data: &CompiledClaims
                 .unwrap_or_default();
             let id_at = |k: usize| list.get(k).or(list.first()).cloned().unwrap_or_else(|| format!("fn {}", head.function));
             let place = |k: usize| {
-                head.scope_at
-                    .get(k)
-                    .map(|(line, column, ..)| format!("{}:{line}:{column}", file.path))
-                    .unwrap_or_else(|| format!("{}:{}", file.path, head.line))
+                head.scope_at.get(k).map_or_else(
+                    || format!("{}:{}", file.path, head.line),
+                    |(line, column, ..)| format!("{}:{line}:{column}", file.path),
+                )
             };
             let calls = data
                 .functions
@@ -689,8 +694,7 @@ fn claim_anchors(input: &StepInput, outcome: &StepOutcome, data: &CompiledClaims
                                         .items
                                         .iter()
                                         .find(|(_, new)| *new == path)
-                                        .map(|(old, _)| format!(" (its partner in the old tree: `{old}`)"))
-                                        .unwrap_or_default();
+                                        .map_or_default(|(old, _)| format!(" (its partner in the old tree: `{old}`)"));
                                     error(
                                         k,
                                         format!(
@@ -708,8 +712,7 @@ fn claim_anchors(input: &StepInput, outcome: &StepOutcome, data: &CompiledClaims
                                         .renames
                                         .items
                                         .get(path)
-                                        .map(|new| format!(" (its partner in the new tree: `{new}`)"))
-                                        .unwrap_or_default();
+                                        .map_or_default(|new| format!(" (its partner in the new tree: `{new}`)"));
                                     error(
                                         k,
                                         format!(
@@ -774,8 +777,10 @@ fn claim_anchors(input: &StepInput, outcome: &StepOutcome, data: &CompiledClaims
                             .iter()
                             .rev()
                             .find(|line| line.starts_with(&format!("{}: ", id_at(0))))
-                            .map(|line| line.split_once(": ").map(|(_, rest)| rest.to_string()).unwrap_or_default())
-                            .unwrap_or_else(|| "no item of the scope is in the trees of the step".into());
+                            .map_or_else(
+                                || "no item of the scope is in the trees of the step".into(),
+                                |line| line.split_once(": ").map_or_default(|(_, rest)| rest.to_string()),
+                            );
                         map.notes.push(format!(
                             "the statement {} `#[{}({})] fn {}` maps no node: {cause}",
                             id_at(0),
@@ -790,8 +795,8 @@ fn claim_anchors(input: &StepInput, outcome: &StepOutcome, data: &CompiledClaims
                             "{}: {} {} → {}",
                             id_at(k),
                             head.kind,
-                            old.as_deref().map(|path| format!("`{path}`")).unwrap_or_else(|| "(none)".into()),
-                            new.as_deref().map(|path| format!("`{path}`")).unwrap_or_else(|| "(none)".into())
+                            old.as_deref().map_or_else(|| "(none)".into(), |path| format!("`{path}`")),
+                            new.as_deref().map_or_else(|| "(none)".into(), |path| format!("`{path}`"))
                         ));
                         out.push(ClaimAnchor {
                             id: id_at(k),
@@ -817,8 +822,10 @@ fn claim_anchors(input: &StepInput, outcome: &StepOutcome, data: &CompiledClaims
                             let def = def.strip_prefix(facade(side)).unwrap_or(def).to_string();
                             match joins[side].item(&def) {
                                 Joined::Item(path) => {
-                                    let kind = trees[side].items.get(&path).map(|item| item.kind).unwrap_or(ItemKind::Other);
-                                    if !is_type(kind) {
+                                    let kind = trees[side].items.get(&path).map_or(ItemKind::Other, |item| item.kind);
+                                    if is_type(kind) {
+                                        found[side] = Some(path);
+                                    } else {
                                         error(
                                             k,
                                             format!(
@@ -827,8 +834,6 @@ fn claim_anchors(input: &StepInput, outcome: &StepOutcome, data: &CompiledClaims
                                             ),
                                         );
                                         stop = true;
-                                    } else {
-                                        found[side] = Some(path);
                                     }
                                 }
                                 Joined::NoNode => {
@@ -925,7 +930,7 @@ enum Refs {
 
 /// The data of one tree for the rules of Semilla on pure additions and removals.
 struct Tree<'a> {
-    tree: &'a Workspace,
+    workspace: &'a Workspace,
     names: Option<Arc<NameIndex>>,
     /// The byte range of each item: the file, the start, and the end.
     ranges: BTreeMap<String, (String, usize, usize)>,
@@ -1012,7 +1017,7 @@ impl<'a> Tree<'a> {
             }
         }
         Tree {
-            tree,
+            workspace: tree,
             names,
             ranges,
             by_target,
@@ -1057,12 +1062,12 @@ impl<'a> Tree<'a> {
         let record = self
             .names
             .as_ref()
-            .and_then(|index| crate::records::item_def(self.tree, index, path))
+            .and_then(|index| crate::records::item_def(self.workspace, index, path))
             .is_some_and(|def| def.trait_ref.as_deref().is_some_and(|text| text.contains(" as ")) || def.of.is_some());
         record
             || path.contains(" as ")
             || self
-                .tree
+                .workspace
                 .items
                 .get(path)
                 .is_some_and(|item| item.kind == ItemKind::Impl && item.signature.split_whitespace().any(|word| word == "for"))
@@ -1071,10 +1076,10 @@ impl<'a> Tree<'a> {
     /// The type of a field (`m::T.f` → `m::T`; `m::T::V.f` → `m::T`).
     fn owner_type(&self, path: &str) -> Option<String> {
         let base = path.rsplit_once('.')?.0;
-        let is_variant = self.tree.items.get(base).is_some_and(|item| item.kind == ItemKind::Variant);
+        let is_variant = self.workspace.items.get(base).is_some_and(|item| item.kind == ItemKind::Variant);
         Some(
             if is_variant {
-                base.rsplit_once("::").map(|(owner, _)| owner).unwrap_or(base)
+                base.rsplit_once("::").map_or(base, |(owner, _)| owner)
             } else {
                 base
             }
@@ -1088,13 +1093,13 @@ impl<'a> Tree<'a> {
     /// the text with the name of the item. A field of a type with an attribute (a derive can
     /// read each field) is always read.
     fn refs(&self, path: &str) -> Refs {
-        let Some(item) = self.tree.items.get(path) else {
+        let Some(item) = self.workspace.items.get(path) else {
             return Refs::At(Vec::new());
         };
         if item.kind == ItemKind::Field
             && self
                 .owner_type(path)
-                .and_then(|owner| self.tree.items.get(&owner))
+                .and_then(|owner| self.workspace.items.get(&owner))
                 .is_some_and(|owner| !owner.attrs.is_empty())
         {
             return Refs::Always;
@@ -1104,7 +1109,7 @@ impl<'a> Tree<'a> {
         let def = self
             .names
             .as_ref()
-            .and_then(|index| crate::records::item_def(self.tree, index, path).map(|def| (index, def)));
+            .and_then(|index| crate::records::item_def(self.workspace, index, path).map(|def| (index, def)));
         let Some((index, def)) = def else { return Refs::At(words) };
         let prefix = format!("{}::", def.path);
         let mut spots: Vec<Spot> = Vec::new();
@@ -1115,7 +1120,7 @@ impl<'a> Tree<'a> {
         }
         // A name in a macro definition: the record has no name of an expansion.
         let macros: BTreeSet<String> = self
-            .tree
+            .workspace
             .items
             .iter()
             .filter(|(_, item)| item.macro_definition)
@@ -1128,11 +1133,11 @@ impl<'a> Tree<'a> {
     /// True if a different crate can use the item (a public item of a library).
     fn public(&self, path: &str) -> bool {
         if let Some(index) = &self.names
-            && let Some(def) = crate::records::item_def(self.tree, index, path)
+            && let Some(def) = crate::records::item_def(self.workspace, index, path)
         {
             return def.public;
         }
-        self.tree
+        self.workspace
             .items
             .get(path)
             .is_some_and(|item| item.vis.trim() == "pub" && !path.contains(" ("))
@@ -1140,7 +1145,7 @@ impl<'a> Tree<'a> {
 
     /// True for a container whose members decide its state: an `impl` block, a module, a trait.
     fn is_container(&self, path: &str) -> bool {
-        self.tree.items.get(path).is_some_and(|item| container(item.kind))
+        self.workspace.items.get(path).is_some_and(|item| container(item.kind))
     }
 
     /// True if the range of the item `inner` is inside the range of the item `outer`.
@@ -1163,7 +1168,7 @@ impl<'a> Tree<'a> {
                     && *start <= spot.1
                     && spot.1 < *end
                     && self
-                        .tree
+                        .workspace
                         .items
                         .get(*path)
                         .is_some_and(|item| !matches!(item.kind, ItemKind::Use | ItemKind::Mod))
@@ -1216,7 +1221,7 @@ impl Pure {
             };
         }
         let trees = [Tree::new(input.before), Tree::new(input.after)];
-        let is_use = |side: usize, path: &String| trees[side].tree.items.get(path).is_some_and(|item| item.kind == ItemKind::Use);
+        let is_use = |side: usize, path: &String| trees[side].workspace.items.get(path).is_some_and(|item| item.kind == ItemKind::Use);
         // [R79.3-3] The removed items with no reader: a greatest fixed point, so a group of removed
         // items that read only each other has no reader.
         let candidates: BTreeSet<String> = removed.iter().filter(|path| !is_use(0, path)).cloned().collect();
@@ -1262,7 +1267,7 @@ impl Pure {
             .filter(|path| {
                 trees[1].of_trait(path)
                     || trees[1]
-                        .tree
+                        .workspace
                         .items
                         .get(*path)
                         .is_some_and(|item| item.kind == ItemKind::Macro && !item.macro_definition)
@@ -1331,10 +1336,10 @@ impl Pure {
         // [R92.3-1] Who reaches each item that the rules above leave with a reader.
         let mut reach: [BTreeMap<String, String>; 2] = Default::default();
         for path in removed.iter().filter(|path| !dead.contains(*path) && !is_use(0, path)) {
-            reach[0].insert(path.clone(), reach_text(&trees[0], trees[1].tree, path));
+            reach[0].insert(path.clone(), reach_text(&trees[0], trees[1].workspace, path));
         }
         for path in added.iter().filter(|path| !unreached.contains(*path) && !is_use(1, path)) {
-            reach[1].insert(path.clone(), reach_text(&trees[1], trees[0].tree, path));
+            reach[1].insert(path.clone(), reach_text(&trees[1], trees[0].workspace, path));
         }
         Pure {
             dead,
@@ -1396,7 +1401,7 @@ const REACH_SPOTS: usize = 64;
 fn leaves_of(tree: &Tree, path: &str) -> Option<Vec<String>> {
     let index = tree.names.as_ref()?;
     let (file, start, end) = tree.ranges.get(path).cloned()?;
-    let text = tree.tree.rust_files.get(&file).map(String::as_str).unwrap_or("");
+    let text = tree.workspace.rust_files.get(&file).map_or("", String::as_str);
     let mut leaves: Vec<String> = Vec::new();
     for (_, name_end, target) in index.targets_in(&file, start, end) {
         let Target::Def(def) = target else { continue };
@@ -1412,7 +1417,7 @@ fn use_state(tree: &Tree, other: &Tree, side: usize, path: &str, anchors: &[Clai
     // [R92.3-1] A line that is not mapped has who reaches it in the second part.
     let reached = |cause: &str, reach: String| (AstState::NotMapped, reach, cause.to_string());
     let not_mapped = |cause: &str| reached(cause, "its names: no data of the name record".to_string());
-    let Some(item) = tree.tree.items.get(path) else {
+    let Some(item) = tree.workspace.items.get(path) else {
         return not_mapped("no claim names a `use` line");
     };
     if item.signature.contains('*') {
@@ -1429,9 +1434,9 @@ fn use_state(tree: &Tree, other: &Tree, side: usize, path: &str, anchors: &[Clai
     }
     // A name that a `use` line of the same module of the other tree (with the same visibility)
     // gives too stays imported: only the names that the step adds or removes count.
-    let module = path.rsplit_once("::").map(|(module, _)| module).unwrap_or("");
+    let module = path.rsplit_once("::").map_or("", |(module, _)| module);
     let kept: BTreeSet<String> = other
-        .tree
+        .workspace
         .items
         .iter()
         .filter(|(known, found)| {
@@ -1452,7 +1457,7 @@ fn use_state(tree: &Tree, other: &Tree, side: usize, path: &str, anchors: &[Clai
     let claims_of = |reader: &String| -> Vec<String> {
         anchors
             .iter()
-            .filter(|anchor| anchor.covers(side, reader, tree.tree))
+            .filter(|anchor| anchor.covers(side, reader, tree.workspace))
             .map(|anchor| anchor.id.clone())
             .collect()
     };
@@ -1461,10 +1466,10 @@ fn use_state(tree: &Tree, other: &Tree, side: usize, path: &str, anchors: &[Clai
     // anchor each item that it names map it.
     if !item.vis.trim().is_empty() {
         let named: BTreeSet<String> = tree
-            .tree
+            .workspace
             .items
             .keys()
-            .filter(|named_item| crate::records::item_def(tree.tree, index, named_item).is_some_and(|def| leaves.contains(&def.path)))
+            .filter(|named_item| crate::records::item_def(tree.workspace, index, named_item).is_some_and(|def| leaves.contains(&def.path)))
             .cloned()
             .collect();
         if !named.is_empty() && named.iter().all(|other| !claims_of(other).is_empty()) {
@@ -1484,9 +1489,9 @@ fn use_state(tree: &Tree, other: &Tree, side: usize, path: &str, anchors: &[Clai
         );
     }
     // The names of the module of the line and of each module below it.
-    let module = path.rsplit_once("::").map(|(module, _)| module).unwrap_or("");
+    let module = path.rsplit_once("::").map_or("", |(module, _)| module);
     let mut files: BTreeSet<String> = tree
-        .tree
+        .workspace
         .module_files
         .iter()
         .filter(|(name, _)| *name == module || name.starts_with(&format!("{module}::")))
@@ -1494,7 +1499,7 @@ fn use_state(tree: &Tree, other: &Tree, side: usize, path: &str, anchors: &[Clai
         .collect();
     files.insert(item.file.clone());
     let use_lines: BTreeSet<String> = tree
-        .tree
+        .workspace
         .items
         .iter()
         .filter(|(_, item)| item.kind == ItemKind::Use)
@@ -1583,8 +1588,7 @@ fn node_word(edit: &Edit, trees: [&Workspace; 2]) -> String {
             let last = edit
                 .anchor()
                 .and_then(|anchor| anchor.path.last())
-                .map(|segment| segment.to_string())
-                .unwrap_or_default();
+                .map_or_default(std::string::ToString::to_string);
             if matches!(edit.refactor, Some(Refactor::Arm { .. })) || kind == "arm" {
                 "match arm".into()
             } else if kind == "let" {
@@ -1611,7 +1615,7 @@ fn side_text(edit: &Edit, side: usize, trees: [&Workspace; 2]) -> String {
         return found.clone();
     }
     match anchor {
-        Some(anchor) if anchor.path.is_empty() => trees[side].items.get(&anchor.item).map(|item| item.source.clone()).unwrap_or_default(),
+        Some(anchor) if anchor.path.is_empty() => trees[side].items.get(&anchor.item).map_or_default(|item| item.source.clone()),
         _ => String::new(),
     }
 }
@@ -1630,7 +1634,7 @@ fn entry(input: &StepInput, edit: &Edit, anchors: &[ClaimAnchor], pure: &Pure) -
         edit.before.as_ref().map(|anchor| anchor.item.clone()),
         edit.after.as_ref().map(|anchor| anchor.item.clone()),
     ];
-    let at = edit.anchor().map(|anchor| anchor.to_string()).unwrap_or_default();
+    let at = edit.anchor().map_or_default(std::string::ToString::to_string);
     let added = matches!(edit.kind, EditKind::ItemAdded | EditKind::Inserted);
     // A line of the old tree has the mark `-` (the form of a position, design 55).
     let line = if matches!(edit.kind, EditKind::ItemRemoved | EditKind::Deleted) {
@@ -1694,15 +1698,14 @@ fn entry(input: &StepInput, edit: &Edit, anchors: &[ClaimAnchor], pure: &Pure) -
         // [R79.3-1] The matcher of G2: the pair of the node has one identity, equal tokens, a
         // similarity, or one place.
         EditKind::Visibility | EditKind::Signature | EditKind::Attrs | EditKind::Members => {
-            set(&mut entry, AstState::Semilla, "the identity of the item", RULE_MATCHER)
+            set(&mut entry, AstState::Semilla, "the identity of the item", RULE_MATCHER);
         }
         EditKind::Moved => {
             let key = edit
                 .note
                 .as_deref()
                 .filter(|note| note.contains("a pair by"))
-                .map(|note| note.to_string())
-                .unwrap_or_else(|| "equal tokens at a new place".into());
+                .map_or_else(|| "equal tokens at a new place".into(), std::string::ToString::to_string);
             set(&mut entry, AstState::Semilla, &key, RULE_MATCHER);
         }
         EditKind::Modified | EditKind::Replaced => set(&mut entry, AstState::Semilla, "a pair at one place", RULE_MATCHER),
@@ -1840,8 +1843,7 @@ fn template(input: &StepInput, outcome: &StepOutcome, edit: &Edit, pending: &mut
             .items
             .iter()
             .find(|(_, to)| *to == new)
-            .map(|(from, _)| from.clone())
-            .unwrap_or_else(|| new.to_string())
+            .map_or_else(|| new.to_string(), |(from, _)| from.clone())
     };
     let new_name = |old: &str| outcome.renames.items.get(old).cloned().unwrap_or_else(|| old.to_string());
     let (old, new) = if side == 1 {
@@ -1914,10 +1916,7 @@ fn template(input: &StepInput, outcome: &StepOutcome, edit: &Edit, pending: &mut
             };
             let (owner_old, owner_new) = (owner_of(&old), owner_of(&new));
             let field = if kind == ItemKind::Field && !item.split('.').next_back().unwrap_or("").chars().all(|c| c.is_ascii_digit()) {
-                item.rsplit('.')
-                    .next()
-                    .map(|name| vec![(side == 1, name.to_string())])
-                    .unwrap_or_default()
+                item.rsplit('.').next().map_or_default(|name| vec![(side == 1, name.to_string())])
             } else {
                 Vec::new()
             };
@@ -1945,9 +1944,9 @@ fn template(input: &StepInput, outcome: &StepOutcome, edit: &Edit, pending: &mut
                 found[0].map(|_| crate::template::item_names(input.before, &old)),
                 found[1].map(|_| crate::template::item_names(input.after, &new)),
             ];
-            let named = |side: usize| names[side].as_ref().and_then(|found| found.as_ref().ok());
+            let found_name = |side: usize| names[side].as_ref().and_then(|found| found.as_ref().ok());
             let expect: Vec<String> = (0..2)
-                .filter_map(|side| named(side).map(|found| format!("{}::{}", if side == 0 { "before" } else { "after" }, found.expect)))
+                .filter_map(|side| found_name(side).map(|found| format!("{}::{}", if side == 0 { "before" } else { "after" }, found.expect)))
                 .collect();
             let forms = |make: &dyn Fn(bool) -> Result<String, String>| -> Result<Vec<String>, String> {
                 let mut list = vec![make(false)?];
@@ -1958,7 +1957,7 @@ fn template(input: &StepInput, outcome: &StepOutcome, edit: &Edit, pending: &mut
                 }
                 Ok(list)
             };
-            let made = match (named(0), named(1)) {
+            let made = match (found_name(0), found_name(1)) {
                 // [R87.2-2] A pair of two paths: no scope path names the pair.
                 (Some(a), Some(b)) if a.scope != b.scope => Err(crate::template::pair_gap(&a.scope, &b.scope)),
                 (Some(a), Some(b)) => forms(&|real| {
@@ -2016,6 +2015,7 @@ fn template(input: &StepInput, outcome: &StepOutcome, edit: &Edit, pending: &mut
 /// the errors of the anchors, the cause of a step with no anchors, and each node that is not
 /// mapped with its texts and its template. With `limit`, the lines of the nodes stop after
 /// `limit`; with no limit (the full text), each entry shows with its rule.
+#[must_use]
 pub fn lines(map: &AstMap, limit: Option<usize>, step: usize) -> Vec<String> {
     // The full text gives the count of the changed nodes, and each entry its node number `nI`
     // (the order of the syntax diff): each number from 1 to the count is in exactly one line.

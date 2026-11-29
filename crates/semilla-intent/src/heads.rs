@@ -281,6 +281,7 @@ pub const CODES: &[Code] = &[
 ];
 
 /// The long text of a code of Semilla.
+#[must_use]
 pub fn explain(code: &str) -> Option<String> {
     CODES
         .iter()
@@ -306,6 +307,8 @@ pub struct Finding {
 }
 
 /// The head of one claim (one attribute of one function).
+// Each bool is a key of the JSON output of the heads.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Head {
     /// The name of the function.
@@ -355,10 +358,7 @@ impl Lines {
     fn at(&self, text: &str, offset: usize) -> (usize, usize) {
         let line = self.starts.partition_point(|start| *start <= offset).max(1);
         let start = self.starts[line - 1];
-        (
-            line,
-            text.get(start..offset.min(text.len())).map(|part| part.chars().count()).unwrap_or(0) + 1,
-        )
+        (line, text.get(start..offset.min(text.len())).map_or(0, |part| part.chars().count()) + 1)
     }
 }
 
@@ -395,8 +395,7 @@ pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
                 let first = other
                     .syntax()
                     .first_token()
-                    .map(|token| token.text_range())
-                    .unwrap_or(other.syntax().text_range());
+                    .map_or(other.syntax().text_range(), |token| token.text_range());
                 add(
                     "S0101",
                     true,
@@ -407,19 +406,19 @@ pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
                 continue;
             }
         };
-        let name = function.name().map(|name| name.text().to_string()).unwrap_or_default();
+        let name = function.name().map_or_default(|name| name.text().to_string());
         let body_empty = function
             .body()
             .is_none_or(|body| body.statements().next().is_none() && body.tail_expr().is_none());
-        let params = function.param_list().map(|list| list.params().count()).unwrap_or(0);
+        let params = function.param_list().map_or(0, |list| list.params().count());
         let signature: Vec<(String, String)> = function
             .param_list()
             .into_iter()
             .flat_map(|list| list.params())
             .map(|param| {
                 (
-                    param.pat().map(|pat| pat.syntax().text().to_string()).unwrap_or_default(),
-                    param.ty().map(|ty| ty.syntax().text().to_string()).unwrap_or_default(),
+                    param.pat().map_or_default(|pat| pat.syntax().text().to_string()),
+                    param.ty().map_or_default(|ty| ty.syntax().text().to_string()),
                 )
             })
             .collect();
@@ -457,16 +456,15 @@ pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
                 .syntax()
                 .descendants()
                 .find_map(ast::TokenTree::cast)
-                .map(|tree| arguments(&tree))
-                .unwrap_or_default();
+                .map_or_default(|tree| arguments(&tree));
             for (arg, range) in &args {
                 match arg.split_once('=').map(|(key, value)| (key.trim(), value.trim())) {
                     Some((key, value)) if !value.starts_with('=') && !key.is_empty() && key.chars().all(|c| c.is_alphanumeric() || c == '_') => {
-                        let key_range = TextRange::at(range.start(), ra_ap_syntax::TextSize::from(key.len() as u32));
+                        let key_range = TextRange::at(range.start(), text_size(key.len()));
                         match key {
                             "cfg" => {
                                 let predicate = value.trim_matches('"').to_string();
-                                if let Err(cause) = crate::cfg_holds(&predicate, &Default::default()) {
+                                if let Err(cause) = crate::cfg_holds(&predicate, &std::collections::BTreeSet::default()) {
                                     add(
                                         "S0109",
                                         true,
@@ -556,7 +554,7 @@ pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
             if kind.scope == Scope::Items {
                 for (arg, at) in head.scope.iter().zip(&head.scope_at) {
                     if let Some(plain) = bad_scope_path(arg) {
-                        let range = TextRange::new(ra_ap_syntax::TextSize::from(at.2 as u32), ra_ap_syntax::TextSize::from(at.3 as u32));
+                        let range = TextRange::new(text_size(at.2), text_size(at.3));
                         let fix = (!plain.is_empty()).then(|| (at.2, at.3, plain.clone()));
                         let help = if plain.is_empty() { String::new() } else { format!(": write `{plain}`") };
                         add(
@@ -576,16 +574,13 @@ pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
                 if let Some(ast::Expr::TupleExpr(tuple)) = function.body().and_then(|body| body.tail_expr()) {
                     for field in tuple.fields() {
                         if let ast::Expr::ClosureExpr(closure) = field {
-                            let names = closure
-                                .param_list()
-                                .map(|list| {
-                                    list.params()
-                                        .map(|param| param.pat().map(|pat| pat.syntax().text().to_string()).unwrap_or_default())
-                                        .collect()
-                                })
-                                .unwrap_or_default();
+                            let names = closure.param_list().map_or_default(|list| {
+                                list.params()
+                                    .map(|param| param.pat().map_or_default(|pat| pat.syntax().text().to_string()))
+                                    .collect()
+                            });
                             head.closures
-                                .push((names, closure.body().map(|body| body.syntax().text().to_string()).unwrap_or_default()));
+                                .push((names, closure.body().map_or_default(|body| body.syntax().text().to_string())));
                         }
                     }
                 }
@@ -593,7 +588,7 @@ pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
                     add(
                         "S0114",
                         true,
-                        function.body().map(|body| body.syntax().text_range()).unwrap_or(attr_range),
+                        function.body().map_or(attr_range, |body| body.syntax().text_range()),
                         message,
                         None,
                     );
@@ -622,7 +617,7 @@ pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
                     add(
                         "S0115",
                         true,
-                        function.name().map(|name| name.syntax().text_range()).unwrap_or(attr_range),
+                        function.name().map_or(attr_range, |name| name.syntax().text_range()),
                         message,
                         None,
                     );
@@ -667,7 +662,7 @@ pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
                 _ => {}
             }
             if kind.name == "different" && params > 0 {
-                let range = function.param_list().map(|list| list.syntax().text_range()).unwrap_or(attr_range);
+                let range = function.param_list().map_or(attr_range, |list| list.syntax().text_range());
                 add(
                     "S0104",
                     true,
@@ -683,7 +678,7 @@ pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
                 Body::Property if body_empty && kind.name == "change" => add(
                     "S0105",
                     true,
-                    function.name().map(|name| name.syntax().text_range()).unwrap_or(attr_range),
+                    function.name().map_or(attr_range, |name| name.syntax().text_range()),
                     "a `change` sentence with no body needs `reason = \"…\"` (a sentence on a scope, design 102); a property claim has a `bool` body"
                         .to_string(),
                     None,
@@ -691,14 +686,14 @@ pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
                 Body::Property if body_empty => add(
                     "S0105",
                     true,
-                    function.name().map(|name| name.syntax().text_range()).unwrap_or(attr_range),
+                    function.name().map_or(attr_range, |name| name.syntax().text_range()),
                     format!("a `{}` claim is a property: the body is a `bool` expression", kind.name),
                     None,
                 ),
                 Body::Empty if !body_empty && !closure_form => add(
                     "S0111",
                     true,
-                    function.name().map(|name| name.syntax().text_range()).unwrap_or(attr_range),
+                    function.name().map_or(attr_range, |name| name.syntax().text_range()),
                     format!("`#[{}]` is a hint: `fn {name}()` has an empty body", kind.name),
                     None,
                 ),
@@ -717,7 +712,7 @@ pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
                 add(
                     "S0106",
                     true,
-                    function.name().map(|name| name.syntax().text_range()).unwrap_or(attr_range),
+                    function.name().map_or(attr_range, |name| name.syntax().text_range()),
                     format!("the property `fn {name}` returns `bool`: write `-> bool`"),
                     fix,
                 );
@@ -744,7 +739,7 @@ pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
 /// parameter, and a body that is one tuple of two closures with the same count of typed
 /// parameters. Rustc checks the names and the types of the closures.
 fn closure_form_error(function: &ast::Fn, scope: usize) -> Option<String> {
-    let name = function.name().map(|name| name.text().to_string()).unwrap_or_default();
+    let name = function.name().map_or_default(|name| name.text().to_string());
     if scope > 1 {
         return Some(format!(
             "the closure form of `#[rewrite]` has at most one scope path (the body), not {scope}"
@@ -766,7 +761,7 @@ fn closure_form_error(function: &ast::Fn, scope: usize) -> Option<String> {
     }
     let tuple = match body.tail_expr() {
         Some(ast::Expr::TupleExpr(tuple)) => tuple,
-        Some(ast::Expr::ParenExpr(_)) | Some(ast::Expr::ClosureExpr(_)) => {
+        Some(ast::Expr::ParenExpr(_) | ast::Expr::ClosureExpr(_)) => {
             return Some(format!(
                 "the body of `fn {name}` is one closure: write the old and the new code as two closures, `(|…| OLD, |…| NEW)`"
             ));
@@ -787,7 +782,7 @@ fn closure_form_error(function: &ast::Fn, scope: usize) -> Option<String> {
     let mut counts = Vec::new();
     for expr in &closures {
         let ast::Expr::ClosureExpr(closure) = expr else { continue };
-        let params: Vec<ast::Param> = closure.param_list().map(|list| list.params().collect()).unwrap_or_default();
+        let params: Vec<ast::Param> = closure.param_list().map_or_default(|list| list.params().collect());
         if let Some(param) = params.iter().find(|param| param.ty().is_none()) {
             return Some(format!(
                 "the closure parameter `{}` has no type: write `NAME: before::TYPE` (or `after::TYPE`)",
@@ -874,7 +869,7 @@ fn arguments(tree: &ast::TokenTree) -> Vec<(String, TextRange)> {
     let tokens: Vec<_> = tree
         .syntax()
         .descendants_with_tokens()
-        .filter_map(|element| element.into_token())
+        .filter_map(ra_ap_syntax::NodeOrToken::into_token)
         .collect();
     let last = tokens.len().saturating_sub(1);
     for (index, token) in tokens.iter().enumerate() {
@@ -1024,6 +1019,7 @@ mod tests {
 /// [R97.1-1] The doc links of one scope argument of a head: the scope path of the closure form of
 /// `rewrite` has the links of a `same` scope (each version, or the written one); each other
 /// head has the links of [`scope_links`].
+#[must_use]
 pub fn head_links(head: &Head, index: usize, scope: &str) -> Vec<String> {
     if head.closure && head.kind == "rewrite" {
         return scope_links("same", index, scope);
@@ -1035,6 +1031,7 @@ pub fn head_links(head: &Head, index: usize, scope: &str) -> Vec<String> {
 /// crate `semilla-intent-macros`): the path with the prefix of each version of the kind, with no
 /// space; a qualified path `<T>::m` or `<T as Tr>::m` is `T::m`; `impl T` and a glob `P::*` name
 /// the type or the module; `callers(P)` is `P`. A text, an option, and a trait path give none.
+#[must_use]
 pub fn scope_links(kind: &str, index: usize, scope: &str) -> Vec<String> {
     let text: String = scope.chars().filter(|c| !c.is_whitespace()).collect();
     // A kind with no scope path (`lemma`, `assume`, `loop_relation`), and the text patterns of
@@ -1049,7 +1046,7 @@ pub fn scope_links(kind: &str, index: usize, scope: &str) -> Vec<String> {
     };
     let path = if let Some(rest) = text.strip_prefix("impl") {
         // `impl TRAIT for TYPE`: the type; `impl TYPE`: the type.
-        rest.rsplit_once("for").map(|(_, ty)| ty.to_string()).unwrap_or_else(|| rest.to_string())
+        rest.rsplit_once("for").map_or_else(|| rest.to_string(), |(_, ty)| ty.to_string())
     } else if text.starts_with('<') {
         // [R79.2-1] The type of `<T as Trait>::item` ends at the word `as` (a token of the scope, as
         // in the crate of the attributes), not at the letters `as` of a name (`hashbrown`).
@@ -1069,7 +1066,7 @@ pub fn scope_links(kind: &str, index: usize, scope: &str) -> Vec<String> {
     }
     let versions: &[&str] = match (kind, index) {
         ("rename" | "moved" | "extract", 0) | ("inlined", 1) | ("removed", _) => &["before"],
-        ("rename" | "moved" | "extract", _) | ("inlined", _) | ("new", _) => &["after"],
+        ("rename" | "moved" | "extract" | "inlined" | "new", _) => &["after"],
         ("invariant" | "relation" | "contract", _) => &[],
         _ => &["before", "after"],
     };
@@ -1079,6 +1076,7 @@ pub fn scope_links(kind: &str, index: usize, scope: &str) -> Vec<String> {
 /// The record name of a scope text: `<shop::Counter>::get` is `shop::Counter::get`, and each
 /// version prefix in a qualified path goes away (`<shop::S as before::shop::T>::m` is
 /// `<shop::S as shop::T>::m`, the record name of a trait method).
+#[must_use]
 pub fn record_text(scope: &str) -> String {
     let text = scope.replace("before::", "").replace("after::", "");
     if let Some(inner) = text.strip_prefix('<')
@@ -1092,6 +1090,7 @@ pub fn record_text(scope: &str) -> String {
 
 /// [R103.8-1] The value of a plain string literal (`"a \" b"` is `a " b`); `None` for each other
 /// text.
+#[must_use]
 pub fn string_value(text: &str) -> Option<String> {
     let inner = text.trim().strip_prefix('"')?.strip_suffix('"')?;
     let mut out = String::with_capacity(inner.len());
@@ -1112,6 +1111,7 @@ pub fn string_value(text: &str) -> Option<String> {
 
 /// [R80.3-1] True for a scope of more than one item: `impl TYPE`, `impl TRAIT for TYPE`, a glob
 /// `MODULE::*`, or `callers(ITEM)` (the forms of the language, not names).
+#[must_use]
 pub fn is_wide(scope: &str) -> bool {
     let scope = scope.trim();
     scope.starts_with("impl ") || scope.starts_with("callers(") || scope.ends_with("::*")
@@ -1130,7 +1130,7 @@ pub fn as_file(path: &str, text: &str) -> crate::File {
     let parse = ast::SourceFile::parse(text, Edition::Edition2024);
     for call in parse.tree().syntax().descendants().filter_map(ast::MacroCall::cast) {
         if call.path().is_some_and(|path| path.syntax().text() == "intent") {
-            let inner = call.token_tree().map(|tree| tree.syntax().text().to_string()).unwrap_or_default();
+            let inner = call.token_tree().map_or_default(|tree| tree.syntax().text().to_string());
             let value = inner
                 .trim()
                 .trim_start_matches('(')
@@ -1278,7 +1278,7 @@ mod tests103 {
             "use semilla_intent::prelude::*;\n\n#[rewrite(\"ErrorKind::ParseOther\", \"ErrorKind::ParseOther(\\\"failed\\\")\")]\nfn other() {}\n";
         let file = as_file("f.rs", text);
         let claim = file.claims().next().unwrap();
-        let names: Vec<String> = claim.targets.iter().map(|target| target.name()).collect();
+        let names: Vec<String> = claim.targets.iter().map(super::super::Target::name).collect();
         assert_eq!(names, ["ErrorKind::ParseOther", "ErrorKind::ParseOther(\"failed\")"]);
         // The negative cases: a path is not a string, and a text with an inner quote is no value.
         assert_eq!(string_value("before::shop::f"), None);
@@ -1314,4 +1314,10 @@ fn path_list(value: &str) -> Vec<String> {
     }
     out.retain(|part| !part.is_empty());
     out
+}
+
+/// A byte offset of a parsed text as a `TextSize`. The parser keeps the offsets of a text as
+/// `u32`, so a text that it reads is shorter than 4 GiB.
+fn text_size(offset: usize) -> ra_ap_syntax::TextSize {
+    ra_ap_syntax::TextSize::try_from(offset).expect("a parsed text is shorter than 4 GiB")
 }

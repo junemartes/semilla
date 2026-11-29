@@ -43,6 +43,7 @@
 //!   ends no path, and an unchecked operation wraps.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -310,7 +311,7 @@ pub enum IrTermKind {
     Ret,
     Unreach,
     Assert(IrOp, bool, String, usize, IrUnwind),
-    Call(IrCallee, Vec<IrOp>, IrPlace, Option<usize>, IrUnwind),
+    Call(Box<IrCallee>, Vec<IrOp>, IrPlace, Option<usize>, IrUnwind),
     Drop(IrPlace, usize, String, IrUnwind),
     U(String),
 }
@@ -694,7 +695,7 @@ fn discriminants(ir: &Ir, d: &[String], dt: Option<u32>) -> (u32, Vec<u128>) {
         w,
         d.iter()
             .enumerate()
-            .map(|(index, text)| text.parse::<u128>().map(|value| value & m).unwrap_or(index as u128))
+            .map(|(index, text)| text.parse::<u128>().map_or(index as u128, |value| value & m))
             .collect(),
     )
 }
@@ -718,6 +719,13 @@ impl Ty {
 
 // ---------------------------------------------------------------------------------------------
 // The shared declarations of one query.
+
+/// A constant that the compiler does not evaluate here: the side, the path, the digest, and the
+/// value.
+type GlobalConst = (bool, String, Vec<(String, String)>, V);
+
+/// The calls of one path: the name and the inputs of each call.
+type CallList = Vec<(String, String)>;
 
 #[derive(Clone, Default)]
 struct Decls {
@@ -743,7 +751,7 @@ struct Decls {
     terms: std::collections::HashMap<String, String>,
     /// The constants that the compiler does not evaluate here (design 66, part B): the side,
     /// the path, and the digest.
-    gconsts: Vec<(bool, String, Vec<(String, String)>, V)>,
+    gconsts: Vec<GlobalConst>,
     /// [R69.3-1] The symbol of each message of a panic, with the text of its literal pieces.
     messages: BTreeMap<String, String>,
     /// [R75.1-1] The message at run time of each kind of a check that a run met (`overflow add`
@@ -779,14 +787,14 @@ fn sort_of_bv(w: u32) -> String {
 
 /// A short name for a text in a symbol: the letters and digits, with a hash.
 fn sym_name(text: &str) -> String {
-    let mut hash: u64 = 1469598103934665603;
+    let mut hash: u64 = 1_469_598_103_934_665_603;
     for byte in text.bytes() {
-        hash ^= byte as u64;
-        hash = hash.wrapping_mul(1099511628211);
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(1_099_511_628_211);
     }
     let short: String = text
         .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
+        .filter(char::is_ascii_alphanumeric)
         .rev()
         .take(16)
         .collect::<String>()
@@ -1002,8 +1010,8 @@ enum LoopMode {
 const CUT: &str = "@cut";
 const BOUND: &str = "@bound";
 
-impl<'a, 'b> Run<'a, 'b> {
-    fn read(&self, state: &State, loc: &Loc) -> Result<V, Stop> {
+impl Run<'_, '_> {
+    fn read(state: &State, loc: &Loc) -> Result<V, Stop> {
         let mut value = state.slots.get(loc.slot).cloned().ok_or_else(|| Stop("a place with no slot".into()))?;
         let mut variant: Option<usize> = None;
         for step in &loc.path {
@@ -1040,7 +1048,7 @@ impl<'a, 'b> Run<'a, 'b> {
         write_path(slot, &loc.path, new, ty.as_ref())
     }
 
-    fn loc(&self, state: &State, place: &IrPlace) -> Result<Loc, Stop> {
+    fn loc(state: &State, place: &IrPlace) -> Result<Loc, Stop> {
         let frame = state.frames.last().ok_or_else(|| Stop("no frame".into()))?;
         let mut loc = Loc {
             slot: frame.base + place.l,
@@ -1048,14 +1056,14 @@ impl<'a, 'b> Run<'a, 'b> {
         };
         for projection in &place.p {
             match projection {
-                IrProj::D => match self.read(state, &loc)? {
+                IrProj::D => match Self::read(state, &loc)? {
                     V::Ptr(target) => loc = target,
                     _ => return Err(Stop("a deref of a value that is not a reference (a `Box`, a raw pointer)".into())),
                 },
                 IrProj::F(i) => loc.path.push(Step2::Field(*i)),
                 IrProj::V(v) => loc.path.push(Step2::Variant(*v)),
                 IrProj::I(local) => {
-                    let index = self.read(
+                    let index = Self::read(
                         state,
                         &Loc {
                             slot: frame.base + local,
@@ -1067,7 +1075,7 @@ impl<'a, 'b> Run<'a, 'b> {
                 }
                 IrProj::K(offset, from_end) => {
                     let index = if *from_end {
-                        let V::Seq(sq) = self.read(state, &loc)? else {
+                        let V::Seq(sq) = Self::read(state, &loc)? else {
                             return Err(Stop("an index".into()));
                         };
                         app("bvsub", &[&sq.n, &bv_lit(u128::from(*offset), 64)])
@@ -1083,7 +1091,7 @@ impl<'a, 'b> Run<'a, 'b> {
     }
 
     /// The type of a place of the current frame.
-    fn place_ty(&self, state: &State, place: &IrPlace) -> Option<Ty> {
+    fn place_ty(state: &State, place: &IrPlace) -> Option<Ty> {
         let frame = state.frames.last()?;
         let mut ty = Ty {
             ir: frame.ir.clone(),
@@ -1123,14 +1131,14 @@ impl<'a, 'b> Run<'a, 'b> {
     fn operand(&mut self, state: &mut State, operand: &IrOp) -> Result<V, Stop> {
         match operand {
             IrOp::C(place) => {
-                let loc = self.loc(state, place)?;
-                self.read(state, &loc)
+                let loc = Self::loc(state, place)?;
+                Self::read(state, &loc)
             }
             IrOp::M(place) => {
-                let loc = self.loc(state, place)?;
+                let loc = Self::loc(state, place)?;
                 // A move keeps the value in the place: MIR never reads a moved place again, and a
                 // drop of it is not on the path (drop elaboration).
-                self.read(state, &loc)
+                Self::read(state, &loc)
             }
             IrOp::K(constant) => {
                 let ir = state.frames.last().map(|frame| frame.ir.clone()).ok_or_else(|| Stop("no frame".into()))?;
@@ -1275,15 +1283,14 @@ impl<'a, 'b> Run<'a, 'b> {
         if term.s.len() <= SHARED_TERM {
             return term;
         }
-        let name = match self.decls.terms.get(&term.s) {
-            Some(name) => name.clone(),
-            None => {
-                let name = format!("|t{}|", self.decls.terms.len());
-                self.decls.lines.push(format!("(define-fun {name} () {sort} {})", term.s));
-                self.decls.names.insert(name.clone());
-                self.decls.terms.insert(term.s.clone(), name.clone());
-                name
-            }
+        let name = if let Some(name) = self.decls.terms.get(&term.s) {
+            name.clone()
+        } else {
+            let name = format!("|t{}|", self.decls.terms.len());
+            self.decls.lines.push(format!("(define-fun {name} () {sort} {})", term.s));
+            self.decls.names.insert(name.clone());
+            self.decls.terms.insert(term.s.clone(), name.clone());
+            name
         };
         tx(name, term.x)
     }
@@ -1484,7 +1491,9 @@ impl<'a, 'b> Run<'a, 'b> {
             return cause;
         }
         let Some([file, start, end]) = range else { return cause };
-        let Some(path) = ir.f.get(file.max(0) as usize) else { return cause };
+        let Some(path) = usize::try_from(file.max(0)).ok().and_then(|at| ir.f.get(at)) else {
+            return cause;
+        };
         format!("{cause} {PLACE_MARK}{}|{path}|{start}|{end}", if self.old { "o" } else { "n" })
     }
 
@@ -1516,15 +1525,15 @@ impl<'a, 'b> Run<'a, 'b> {
     fn statement(&mut self, state: &mut State, kind: &IrStmtKind) -> Result<(), Stop> {
         match kind {
             IrStmtKind::Set(place, value) => {
-                let ty = self.place_ty(state, place);
+                let ty = Self::place_ty(state, place);
                 let found = self.rvalue(state, value, ty.as_ref())?;
-                let loc = self.loc(state, place)?;
+                let loc = Self::loc(state, place)?;
                 self.write(state, &loc, found)
             }
             IrStmtKind::SetDisc(place, variant) => {
-                let ty = self.place_ty(state, place).ok_or_else(|| Stop("a place with no type".into()))?;
-                let loc = self.loc(state, place)?;
-                let current = self.read(state, &loc)?;
+                let ty = Self::place_ty(state, place).ok_or_else(|| Stop("a place with no type".into()))?;
+                let loc = Self::loc(state, place)?;
+                let current = Self::read(state, &loc)?;
                 let Some(IrTy::Adt { d, dt, v, .. }) = ty.get() else {
                     return Err(Stop("a discriminant of a value that is not an enum".into()));
                 };
@@ -1553,7 +1562,7 @@ impl<'a, 'b> Run<'a, 'b> {
         match value {
             IrRvalue::Use(operand) => self.operand(state, operand),
             IrRvalue::Bin(op, a, b) => {
-                let signed = self.op_signed(state, a);
+                let signed = Self::op_signed(state, a);
                 let (a, b) = (self.operand(state, a)?, self.operand(state, b)?);
                 binary(op, &a, &b, signed, ty)
             }
@@ -1570,7 +1579,7 @@ impl<'a, 'b> Run<'a, 'b> {
             IrRvalue::Un(op, a) if op == "meta" || op == "len" => {
                 let a = self.operand(state, a)?;
                 let target = match (op.as_str(), a) {
-                    ("meta", V::Ptr(loc)) => self.read(state, &loc)?,
+                    ("meta", V::Ptr(loc)) => Self::read(state, &loc)?,
                     ("len", value) => value,
                     _ => V::Undef,
                 };
@@ -1599,7 +1608,7 @@ impl<'a, 'b> Run<'a, 'b> {
                 let a = self.operand(state, a)?;
                 let frame_ir = state.frames.last().unwrap().ir.clone();
                 let target = frame_ir.t.get(*to as usize).cloned();
-                let from_signed = self.operand_signed(state, value);
+                let from_signed = Self::operand_signed(state, value);
                 cast(a, target.as_ref(), from_signed)
             }
             IrRvalue::Agg(kind, operands) => {
@@ -1639,7 +1648,7 @@ impl<'a, 'b> Run<'a, 'b> {
                     }
                     IrAgg::O(ty_id, variant) => {
                         let ir = state.frames.last().unwrap().ir.clone();
-                        self.opaque_aggregate(state, &Ty { ir, id: *ty_id }, *variant, operands, values)
+                        self.opaque_aggregate(state, &Ty { ir, id: *ty_id }, *variant, operands, &values)
                     }
                     IrAgg::A(ty_id, variant) => {
                         let ir = state.frames.last().unwrap().ir.clone();
@@ -1667,19 +1676,17 @@ impl<'a, 'b> Run<'a, 'b> {
             IrRvalue::Ref(_, place) => {
                 // [R78.4-6] In a claim run: a reborrow `&*x` of an opaque value (a `&str`
                 // constant, the message of `panics_with`) is the same opaque value.
-                if CLAIM_RUN.with(|cell| cell.get())
+                if CLAIM_RUN.with(std::cell::Cell::get)
                     && matches!(place.p.as_slice(), [IrProj::D])
-                    && let Ok(V::Opq(term)) = self
-                        .loc(state, &IrPlace { l: place.l, p: Vec::new() })
-                        .and_then(|loc| self.read(state, &loc))
+                    && let Ok(V::Opq(term)) = Self::loc(state, &IrPlace { l: place.l, p: Vec::new() }).and_then(|loc| Self::read(state, &loc))
                 {
                     return Ok(V::Opq(term));
                 }
-                Ok(V::Ptr(self.loc(state, place)?))
+                Ok(V::Ptr(Self::loc(state, place)?))
             }
             IrRvalue::Disc(place) => {
-                let loc = self.loc(state, place)?;
-                match self.read(state, &loc)? {
+                let loc = Self::loc(state, place)?;
+                match Self::read(state, &loc)? {
                     V::Enum { d, w, .. } => Ok(V::Bv(d, w)),
                     _ => Err(Stop("the discriminant of a value that is not a modeled enum".into())),
                 }
@@ -1694,28 +1701,28 @@ impl<'a, 'b> Run<'a, 'b> {
     /// equal operands are one value on the two sides (the congruence of an uninterpreted
     /// function); the check knows nothing else of the value, so a model of it is never exact. A
     /// `&mut` reference in an operand stops the path: a later write through it changes the value.
-    fn opaque_aggregate(&mut self, state: &State, ty: &Ty, variant: usize, operands: &[IrOp], values: Vec<V>) -> Result<V, Stop> {
+    fn opaque_aggregate(&mut self, state: &State, ty: &Ty, variant: usize, operands: &[IrOp], values: &[V]) -> Result<V, Stop> {
         // The tries of the equivalence check before the congruence try keep the cause of
         // before 13b (R80.2-1).
-        if NO_CONGRUENCE.with(|cell| cell.get()) {
+        if NO_CONGRUENCE.with(std::cell::Cell::get) {
             MET_OPAQUE.with(|cell| cell.set(true));
             return Err(Stop("a value of a type that the check does not model".into()));
         }
         let Some(IrTy::Opaque { n, .. }) = ty.get().cloned() else {
             return Err(Stop("a value of a type that the check does not model".into()));
         };
-        for (operand, value) in operands.iter().zip(&values) {
+        for (operand, value) in operands.iter().zip(values) {
             let mutable = match operand {
-                IrOp::C(place) | IrOp::M(place) => matches!(self.place_ty(state, place).as_ref().and_then(|ty| ty.get()), Some(IrTy::Ref(true, _))),
+                IrOp::C(place) | IrOp::M(place) => matches!(Self::place_ty(state, place).as_ref().and_then(|ty| ty.get()), Some(IrTy::Ref(true, _))),
                 _ => false,
             };
             if mutable || contains_mut_ref_inside(value) {
                 return Err(Stop("a `&mut` reference inside a value of a type that the check does not model".into()));
             }
         }
-        let mut deep = values.clone();
-        for value in &values {
-            self.behind(state, value, &mut deep, 0)?;
+        let mut deep = values.to_owned();
+        for value in values {
+            Self::behind(state, value, &mut deep, 0)?;
         }
         let flat: Vec<T> = deep.iter().flat_map(flatten).map(|(_, term)| term).collect();
         let sorts: Vec<String> = deep.iter().flat_map(flatten).map(|(sort, _)| sort).collect();
@@ -1728,9 +1735,9 @@ impl<'a, 'b> Run<'a, 'b> {
     }
 
     /// True if an operand has a signed integer type.
-    fn op_signed(&self, state: &State, operand: &IrOp) -> bool {
+    fn op_signed(state: &State, operand: &IrOp) -> bool {
         match operand {
-            IrOp::C(place) | IrOp::M(place) => matches!(self.place_ty(state, place).as_ref().and_then(|ty| ty.get()), Some(IrTy::Int(_, true))),
+            IrOp::C(place) | IrOp::M(place) => matches!(Self::place_ty(state, place).as_ref().and_then(|ty| ty.get()), Some(IrTy::Int(_, true))),
             IrOp::K(IrConst::I(_, ty)) => matches!(
                 state.frames.last().and_then(|frame| frame.ir.t.get(*ty as usize)),
                 Some(IrTy::Int(_, true))
@@ -1740,7 +1747,7 @@ impl<'a, 'b> Run<'a, 'b> {
     }
 
     /// The sign of the operand of a cast.
-    fn operand_signed(&self, state: &State, value: &IrRvalue) -> bool {
+    fn operand_signed(state: &State, value: &IrRvalue) -> bool {
         let IrRvalue::Cast(operand, _) = value else { return false };
         let place = match operand {
             IrOp::C(place) | IrOp::M(place) => place,
@@ -1752,7 +1759,7 @@ impl<'a, 'b> Run<'a, 'b> {
             }
             _ => return false,
         };
-        matches!(self.place_ty(state, place).as_ref().and_then(|ty| ty.get()), Some(IrTy::Int(_, true)))
+        matches!(Self::place_ty(state, place).as_ref().and_then(|ty| ty.get()), Some(IrTy::Int(_, true)))
     }
 
     fn terminator(&mut self, state: &mut State, kind: &IrTermKind, optional: bool) -> Result<Next, Stop> {
@@ -1805,7 +1812,7 @@ impl<'a, 'b> Run<'a, 'b> {
             }
             IrTermKind::Ret => {
                 let frame = state.frames.pop().unwrap();
-                let value = self.read(
+                let value = Self::read(
                     state,
                     &Loc {
                         slot: frame.base,
@@ -1838,7 +1845,7 @@ impl<'a, 'b> Run<'a, 'b> {
                             .iter()
                             .rposition(|entry| entry.frame == Some(frame.id) && entry.result.is_none())
                         {
-                            self.trace_complete(state, at, value);
+                            Self::trace_complete(state, at, value);
                         }
                         self.jump(state, target)?;
                         Ok(Next::Continue)
@@ -1862,7 +1869,7 @@ impl<'a, 'b> Run<'a, 'b> {
                 if lit_bool(&pass) != Some(true) {
                     let mut failed = state.clone();
                     failed.pc.push(not(&pass));
-                    self.panic(&mut failed, kind.clone(), Vec::new(), unwind)?;
+                    self.panic(&mut failed, kind.clone(), Vec::new(), unwind);
                 }
                 if lit_bool(&pass) != Some(false) {
                     let mut next = state.clone();
@@ -1880,10 +1887,10 @@ impl<'a, 'b> Run<'a, 'b> {
                 let (depth, traced) = (state.frames.len(), state.trace.len());
                 let mut next = self.call(state, callee, args, dest, *target, unwind)?;
                 match &mut next {
-                    Next::Continue => self.trace_done(state, depth, traced),
+                    Next::Continue => Self::trace_done(state, depth, traced),
                     Next::Fork(states) => {
                         for next in states.iter_mut() {
-                            self.trace_done(next, depth, traced);
+                            Self::trace_done(next, depth, traced);
                         }
                     }
                     Next::Done => {}
@@ -1891,8 +1898,8 @@ impl<'a, 'b> Run<'a, 'b> {
                 Ok(next)
             }
             IrTermKind::Drop(place, target, ty, unwind) => {
-                let loc = self.loc(state, place)?;
-                let value = self.read(state, &loc)?;
+                let loc = Self::loc(state, place)?;
+                let value = Self::read(state, &loc)?;
                 // A sequence of scalars only frees its memory: the check does not model an
                 // allocation (design 64, part A).
                 if matches!(value, V::Seq(_)) {
@@ -1900,7 +1907,7 @@ impl<'a, 'b> Run<'a, 'b> {
                     self.jump(state, *target)?;
                     return Ok(Next::Continue);
                 }
-                let drops = self.unwind_values(state, unwind)?;
+                let drops = Self::unwind_values(state, unwind)?;
                 let mut args = vec![value];
                 args.extend(drops);
                 let name = format!("drop {}", (self.side.rename)(ty));
@@ -1935,7 +1942,7 @@ impl<'a, 'b> Run<'a, 'b> {
                 };
                 let mut stopped = state.clone();
                 stopped.pc.push(condition.clone());
-                self.panic(&mut stopped, format!("call `{name}`"), args, unwind)?;
+                self.panic(&mut stopped, format!("call `{name}`"), args, unwind);
                 state.pc.push(tx(not(&condition).s, true));
                 self.write(state, &loc, V::Undef)?;
                 self.jump(state, *target)?;
@@ -1947,7 +1954,7 @@ impl<'a, 'b> Run<'a, 'b> {
 
     /// The values that the cleanup path of a panic drops, in this frame and in each caller frame.
     /// An abort on the way gives the marker value `abort` at the end.
-    fn unwind_values(&self, state: &State, unwind: &IrUnwind) -> Result<Vec<V>, Stop> {
+    fn unwind_values(state: &State, unwind: &IrUnwind) -> Result<Vec<V>, Stop> {
         let mut values = Vec::new();
         let mut current = unwind.clone();
         let mut depth = state.frames.len();
@@ -1957,8 +1964,8 @@ impl<'a, 'b> Run<'a, 'b> {
                     let mut probe = state.clone();
                     probe.frames.truncate(depth);
                     for place in places {
-                        let loc = self.loc(&probe, place)?;
-                        values.push(self.read(&probe, &loc)?);
+                        let loc = Self::loc(&probe, place)?;
+                        values.push(Self::read(&probe, &loc)?);
                     }
                 }
                 IrUnwind::Abort => {
@@ -1997,10 +2004,10 @@ impl<'a, 'b> Run<'a, 'b> {
         });
     }
 
-    fn panic(&mut self, state: &mut State, kind: String, args: Vec<V>, unwind: &IrUnwind) -> Result<(), Stop> {
+    fn panic(&mut self, state: &mut State, kind: String, args: Vec<V>, unwind: &IrUnwind) {
         let pc = and(&state.pc);
         if lit_bool(&pc) == Some(false) {
-            return Ok(());
+            return;
         }
         // [R78.4-6] A panic inside the closure of a prelude function is its outcome: the path
         // goes on in the caller of the prelude function (the cleanup path of the closure has no
@@ -2015,15 +2022,15 @@ impl<'a, 'b> Run<'a, 'b> {
                 Ok(Next::Done) => {}
                 Err(Stop(cause)) => self.stops.push((and(&resumed.pc), cause)),
             }
-            return Ok(());
+            return;
         }
         let mut after: Vec<V> = self.muts.iter().map(|slot| state.slots[*slot].clone()).collect();
-        let drops = match self.unwind_values(state, unwind) {
+        let drops = match Self::unwind_values(state, unwind) {
             Ok(drops) => drops,
             Err(Stop(cause)) => {
                 note_helper_stop(state);
                 self.stops.push((pc, cause));
-                return Ok(());
+                return;
             }
         };
         let msg = args.iter().find_map(|arg| match arg {
@@ -2045,7 +2052,6 @@ impl<'a, 'b> Run<'a, 'b> {
             after,
             cut: None,
         });
-        Ok(())
     }
 
     /// [R78.4-2] [R78.4-3] [R78.4-6] The meaning of a function of the prelude (design 78.4).
@@ -2054,10 +2060,10 @@ impl<'a, 'b> Run<'a, 'b> {
     /// engine runs the body of each closure (its captures and the identity of its body, design
     /// 66) and gives its outcome. Each other function of the prelude is outside the model.
     #[allow(clippy::too_many_arguments)]
-    fn prelude_call(&mut self, state: &mut State, name: &str, args: &[IrOp], values: Vec<V>, dest: Loc, target: usize) -> Result<Next, Stop> {
+    fn prelude_call(&mut self, state: &mut State, name: &str, args: &[IrOp], values: &[V], dest: &Loc, target: usize) -> Result<Next, Stop> {
         let short = name.rsplit("::").next().unwrap_or(name);
-        let ty_of = |this: &Self, state: &State, at: usize| match args.get(at) {
-            Some(IrOp::C(place) | IrOp::M(place)) => this.place_ty(state, place),
+        let ty_of = |state: &State, at: usize| match args.get(at) {
+            Some(IrOp::C(place) | IrOp::M(place)) => Run::place_ty(state, place),
             _ => None,
         };
         let first = values.first().cloned().unwrap_or(V::Undef);
@@ -2070,15 +2076,15 @@ impl<'a, 'b> Run<'a, 'b> {
         };
         match short {
             "same" => {
-                let [V::Ptr(a), V::Ptr(b)] = values.as_slice() else {
+                let [V::Ptr(a), V::Ptr(b)] = values else {
                     return Err(Stop("the prelude function `same` takes two references".into()));
                 };
-                let (a, b) = (self.read(state, a)?, self.read(state, b)?);
+                let (a, b) = (Self::read(state, a)?, Self::read(state, b)?);
                 // [R82.2-1] Two values of `effects(|| e)`: the same effects in the same order.
                 if let (Some(x), Some(y)) = (effect_set(state, &a), effect_set(state, &b)) {
                     let places = self.places_differ(state, &x.places, &y.places)?;
                     let holds = not(&or(&[effects_differ(&x.world, &y.world), places]));
-                    self.write(state, &dest, V::Bool(holds))?;
+                    self.write(state, dest, V::Bool(holds))?;
                     self.jump(state, target)?;
                     return Ok(Next::Continue);
                 }
@@ -2090,20 +2096,18 @@ impl<'a, 'b> Run<'a, 'b> {
                         _ => None,
                     })
                 };
-                let holds = match (pointee(ty_of(self, state, 0)), pointee(ty_of(self, state, 1))) {
-                    (Some(ta), Some(tb)) => self.relate(state, &a, &ta, &b, &tb, 0)?,
-                    _ => {
-                        let shape = |value: &V| flatten(value).into_iter().map(|(sort, _)| sort).collect::<Vec<_>>();
-                        if shape(&a) != shape(&b) {
-                            return Err(Stop(
-                                "the two values of `same` have other shapes, and no `#[relation]` of their two types gives their correspondence"
-                                    .into(),
-                            ));
-                        }
-                        not(&differ(&a, &b))
+                let holds = if let (Some(ta), Some(tb)) = (pointee(ty_of(state, 0)), pointee(ty_of(state, 1))) {
+                    self.relate(state, &a, &ta, &b, &tb, 0)?
+                } else {
+                    let shape = |value: &V| flatten(value).into_iter().map(|(sort, _)| sort).collect::<Vec<_>>();
+                    if shape(&a) != shape(&b) {
+                        return Err(Stop(
+                            "the two values of `same` have other shapes, and no `#[relation]` of their two types gives their correspondence".into(),
+                        ));
                     }
+                    not(&differ(&a, &b))
                 };
-                self.write(state, &dest, V::Bool(holds))?;
+                self.write(state, dest, V::Bool(holds))?;
                 self.jump(state, target)?;
                 Ok(Next::Continue)
             }
@@ -2114,7 +2118,7 @@ impl<'a, 'b> Run<'a, 'b> {
                     _ => CatchKind::PanicsWith,
                 };
                 let catch = catch(kind);
-                let ty = ty_of(self, state, 0);
+                let ty = ty_of(state, 0);
                 self.start_closure(state, first, ty, catch)
             }
             // [R82.2-2] `same_effects` compares the effects of the two calls only; `same_outcome`
@@ -2122,17 +2126,17 @@ impl<'a, 'b> Run<'a, 'b> {
             "same_outcome" | "same_effects" => {
                 let second = CatchKind::First {
                     value: values.get(1).cloned().unwrap_or(V::Undef),
-                    ty: ty_of(self, state, 1),
+                    ty: ty_of(state, 1),
                     only_effects: short == "same_effects",
                 };
                 let catch = catch(second);
-                let ty = ty_of(self, state, 0);
+                let ty = ty_of(state, 0);
                 self.start_closure(state, first, ty, catch)
             }
             // [R82.2-1] The effects of one call.
             "effects" => {
                 let catch = catch(CatchKind::Effects);
-                let ty = ty_of(self, state, 0);
+                let ty = ty_of(state, 0);
                 self.start_closure(state, first, ty, catch)
             }
             _ => Err(Stop(format!(
@@ -2210,12 +2214,12 @@ impl<'a, 'b> Run<'a, 'b> {
     /// [R78.4-6] The outcome of the closure of a prelude function: the result of the prelude
     /// function in its destination, or the run of the second closure of `same_outcome`.
     fn caught(&mut self, state: &mut State, catch: &Catch, outcome: Outcome) -> Result<Next, Stop> {
-        let effects: Vec<Effect> = state.effects.get(catch.effects..).map(<[Effect]>::to_vec).unwrap_or_default();
+        let effects: Vec<Effect> = state.effects.get(catch.effects..).map_or_default(<[Effect]>::to_vec);
         // [R82.2-1] The effects of the call: the effects on the world, and the value of each
         // place that the closure can write, after the call.
         let mut places = Vec::new();
         for (loc, ty) in &catch.places {
-            places.push((self.read(state, loc)?, ty.clone()));
+            places.push((Self::read(state, loc)?, ty.clone()));
         }
         let set = EffectSet {
             world: effects.clone(),
@@ -2288,9 +2292,9 @@ impl<'a, 'b> Run<'a, 'b> {
         for arg in args {
             values.push(self.operand(state, arg)?);
         }
-        let dest_ty = self.place_ty(state, dest);
-        let dest_loc = self.loc(state, dest)?;
-        self.trace_call(state, callee, args, &values, &dest_loc, dest_ty.as_ref());
+        let dest_ty = Self::place_ty(state, dest);
+        let dest_loc = Self::loc(state, dest)?;
+        Self::trace_call(state, callee, args, &values, &dest_loc, dest_ty.as_ref());
         // [R69.3-1] The message of a panic is a value of its literal pieces: two messages with
         // other pieces are two different values, and one text gives one value. The call has no
         // effect (a `const fn` with constant arguments).
@@ -2336,13 +2340,13 @@ impl<'a, 'b> Run<'a, 'b> {
             let Some(target) = target else {
                 return Err(Stop(format!("the prelude function `{name}` never returns")));
             };
-            return self.prelude_call(state, &name, args, values, dest_loc, target);
+            return self.prelude_call(state, &name, args, &values, &dest_loc, target);
         }
         // An operation of the sequence model (design 64, part C). [R80.1-6] `==` and `!=` of two
         // `Vec`s have the model in a check of the intent files only: the equivalence check of a
         // step keeps the call as before (its results stay).
         if let Some(model) = &callee.s
-            && (!matches!(model.as_str(), "vec_eq" | "vec_ne") || INTENT_MODEL.with(|cell| cell.get()))
+            && (!matches!(model.as_str(), "vec_eq" | "vec_ne") || INTENT_MODEL.with(std::cell::Cell::get))
         {
             return self.seq_call(state, model, &values, &dest_loc, dest_ty.as_ref(), target, unwind);
         }
@@ -2352,7 +2356,7 @@ impl<'a, 'b> Run<'a, 'b> {
             && self.inline_closure(callee, mode)
         {
             let first_ty = match args.first() {
-                Some(IrOp::C(place) | IrOp::M(place)) => self.place_ty(state, place),
+                Some(IrOp::C(place) | IrOp::M(place)) => Self::place_ty(state, place),
                 _ => None,
             };
             let helper = mode >= 10 && !self.inline_all;
@@ -2391,7 +2395,7 @@ impl<'a, 'b> Run<'a, 'b> {
             let mut places = Vec::new();
             for (arg, value) in args.iter().zip(&values) {
                 let ty = match arg {
-                    IrOp::C(place) | IrOp::M(place) => self.place_ty(state, place),
+                    IrOp::C(place) | IrOp::M(place) => Self::place_ty(state, place),
                     IrOp::K(_) | IrOp::R(_) => None,
                 };
                 if let (V::Ptr(loc), Some(ty)) = (value, ty)
@@ -2417,7 +2421,7 @@ impl<'a, 'b> Run<'a, 'b> {
             if let Some(cause) = &form.u {
                 return Err(Stop(format!("the callee `{name}` has no form ({cause})")));
             }
-            if depth >= MAX_DEPTH + 1 {
+            if depth > MAX_DEPTH {
                 if changed {
                     return Err(Stop(format!("the callee `{name}` changes in the step, and the inline step is too deep")));
                 }
@@ -2498,7 +2502,7 @@ impl<'a, 'b> Run<'a, 'b> {
             deep.insert(0, pointer);
         }
         for value in &values {
-            self.behind(state, value, &mut deep, 0)?;
+            Self::behind(state, value, &mut deep, 0)?;
         }
         // The closure types in the generic arguments of the callee (design 66, part A): the
         // identity of each body is an input of the call, so the name of the callee does not
@@ -2522,7 +2526,7 @@ impl<'a, 'b> Run<'a, 'b> {
             // An effect on the world: the k-th effect of the two sides has a result that is a
             // function of the callee, of k, and of the inputs. The two sides must make the same
             // calls of this kind in the same order.
-            let drops = self.unwind_values(state, unwind)?;
+            let drops = Self::unwind_values(state, unwind)?;
             effect_args.extend(drops);
             state.effects.push(Effect {
                 callee: renamed.clone(),
@@ -2541,7 +2545,7 @@ impl<'a, 'b> Run<'a, 'b> {
         let mut writes: Vec<(usize, Ty, Loc)> = Vec::new();
         for (position, arg) in args.iter().enumerate() {
             let Some(arg_ty) = (match arg {
-                IrOp::C(place) | IrOp::M(place) => self.place_ty(state, place),
+                IrOp::C(place) | IrOp::M(place) => Self::place_ty(state, place),
                 IrOp::K(_) | IrOp::R(_) => None,
             }) else {
                 continue;
@@ -2583,7 +2587,7 @@ impl<'a, 'b> Run<'a, 'b> {
             };
             let mut stopped = state.clone();
             stopped.pc.push(condition.clone());
-            self.panic(&mut stopped, format!("call `{renamed}`"), deep.clone(), unwind)?;
+            self.panic(&mut stopped, format!("call `{renamed}`"), deep.clone(), unwind);
             // The path on which the call returns keeps the reading of design 61.4: a model of
             // it is exact if its other parts are exact. The path that stops is never exact (the
             // check does not know if the callee stops for this input).
@@ -2592,7 +2596,7 @@ impl<'a, 'b> Run<'a, 'b> {
         for (position, inner_ty, target_loc) in writes {
             // [R82.2-3] A writer of a type that the check does not model: the place gets a value
             // with no meaning (a free function of the call), and the claim names the write.
-            if INTENT_MODEL.with(|cell| cell.get()) && has_opaque(&inner_ty, 0) {
+            if INTENT_MODEL.with(std::cell::Cell::get) && has_opaque(&inner_ty, 0) {
                 let text = format!("`{renamed}` writes a place of the type `{}`", short_type(&type_name(Some(&inner_ty))));
                 if !self.decls.unmodeled.contains(&text) {
                     self.decls.unmodeled.push(text);
@@ -2607,7 +2611,7 @@ impl<'a, 'b> Run<'a, 'b> {
                 if world.is_some() {
                     probe.effects.pop();
                 }
-                self.panic(&mut probe, format!("call `{renamed}`"), deep, unwind)?;
+                self.panic(&mut probe, format!("call `{renamed}`"), deep, unwind);
                 Ok(Next::Done)
             }
             Some(target) => {
@@ -2625,8 +2629,8 @@ impl<'a, 'b> Run<'a, 'b> {
     /// [R82.3-1] Puts a call of a version that a claim makes into the trace of the path: a call
     /// in a claim run whose callee has the prefix of a version, outside each inlined body of a
     /// tree (the claim body, its closures, and its own helpers).
-    fn trace_call(&mut self, state: &mut State, callee: &IrCallee, args: &[IrOp], values: &[V], dest: &Loc, dest_ty: Option<&Ty>) {
-        if !CLAIM_RUN.with(|cell| cell.get()) || callee.m.is_some() {
+    fn trace_call(state: &mut State, callee: &IrCallee, args: &[IrOp], values: &[V], dest: &Loc, dest_ty: Option<&Ty>) {
+        if !CLAIM_RUN.with(std::cell::Cell::get) || callee.m.is_some() {
             return;
         }
         let version = |name: &str| name.starts_with(BEFORE_PREFIX) || name.starts_with(AFTER_PREFIX);
@@ -2639,11 +2643,11 @@ impl<'a, 'b> Run<'a, 'b> {
         let mut list = Vec::new();
         for (arg, value) in args.iter().zip(values) {
             let ty = match arg {
-                IrOp::C(place) | IrOp::M(place) => self.place_ty(state, place),
+                IrOp::C(place) | IrOp::M(place) => Self::place_ty(state, place),
                 IrOp::K(_) | IrOp::R(_) => None,
             };
             let target = match value {
-                V::Ptr(loc) => self.read(state, loc).ok(),
+                V::Ptr(loc) => Self::read(state, loc).ok(),
                 _ => None,
             };
             list.push((value.clone(), ty, target));
@@ -2661,7 +2665,7 @@ impl<'a, 'b> Run<'a, 'b> {
 
     /// [R82.3-1] After the call step of a traced call: an inlined call (a new frame) is complete
     /// at the return of its frame; another call is complete now.
-    fn trace_done(&mut self, state: &mut State, depth: usize, traced: usize) {
+    fn trace_done(state: &mut State, depth: usize, traced: usize) {
         if state.trace.len() <= traced || state.trace[traced].result.is_some() || state.trace[traced].frame.is_some() {
             return;
         }
@@ -2670,17 +2674,17 @@ impl<'a, 'b> Run<'a, 'b> {
             return;
         }
         let dest = state.trace[traced].dest.clone();
-        if let Ok(value) = self.read(state, &dest) {
-            self.trace_complete(state, traced, value);
+        if let Ok(value) = Self::read(state, &dest) {
+            Self::trace_complete(state, traced, value);
         }
     }
 
     /// [R82.3-1] The result of a traced call and the value behind each `&mut` argument after it.
-    fn trace_complete(&mut self, state: &mut State, at: usize, result: V) {
+    fn trace_complete(state: &mut State, at: usize, result: V) {
         let mut after = Vec::new();
         for (position, (value, ty, _)) in state.trace[at].args.iter().enumerate() {
             if let (V::Ptr(loc), Some(IrTy::Ref(true, _))) = (value, ty.as_ref().and_then(|ty| ty.get()))
-                && let Ok(found) = self.read(state, loc)
+                && let Ok(found) = Self::read(state, loc)
             {
                 after.push((position, found));
             }
@@ -2871,9 +2875,9 @@ impl<'a, 'b> Run<'a, 'b> {
             return Err(Stop(format!("the sequence operation `{model}` never returns")));
         };
         let no_value = || Stop(format!("the sequence operation `{model}` on a value that the check does not model"));
-        let behind = |run: &Self, state: &State, at: usize| -> Result<(Loc, Sq), Stop> {
+        let behind = |state: &State, at: usize| -> Result<(Loc, Sq), Stop> {
             let Some(V::Ptr(loc)) = args.get(at) else { return Err(no_value()) };
-            match run.read(state, loc)? {
+            match Run::read(state, loc)? {
                 V::Seq(sq) => Ok((loc.clone(), sq)),
                 _ => Err(no_value()),
             }
@@ -2942,24 +2946,24 @@ impl<'a, 'b> Run<'a, 'b> {
                 V::Seq(Sq::empty(e))
             }
             "vec_push" => {
-                let (loc, sq) = behind(self, state, 0)?;
+                let (loc, sq) = behind(state, 0)?;
                 let x = sq.e.term(args.get(1).ok_or_else(no_value)?)?;
                 write = Some((loc, V::Seq(sq.then(&Sq::unit(sq.e, &x)))));
                 V::Unit
             }
             "vec_pop" => {
-                let (loc, sq) = behind(self, state, 0)?;
+                let (loc, sq) = behind(state, 0)?;
                 let some = not(&sq.is_empty());
                 let last = app("bvsub", &[&sq.n, &one]);
                 write = Some((loc, V::Seq(Sq::choose(&some, &sq.prefix(&last), &sq))));
                 option(&some, sq.at(&last))?
             }
-            "vec_len" | "slice_len" => V::Bv(behind(self, state, 0)?.1.n, 64),
-            "vec_is_empty" => V::Bool(behind(self, state, 0)?.1.is_empty()),
+            "vec_len" | "slice_len" => V::Bv(behind(state, 0)?.1.n, 64),
+            "vec_is_empty" => V::Bool(behind(state, 0)?.1.is_empty()),
             // [R80.1-6] `==` and `!=` of two `Vec`s of one scalar type: the equality of the two
             // sequences (their lengths and their elements).
             "vec_eq" | "vec_ne" => {
-                let ((_, a), (_, b)) = (behind(self, state, 0)?, behind(self, state, 1)?);
+                let ((_, a), (_, b)) = (behind(state, 0)?, behind(state, 1)?);
                 if a.e != b.e {
                     return Err(no_value());
                 }
@@ -2967,18 +2971,18 @@ impl<'a, 'b> Run<'a, 'b> {
                 V::Bool(if model == "vec_eq" { equal } else { not(&equal) })
             }
             "vec_clear" => {
-                let (loc, sq) = behind(self, state, 0)?;
+                let (loc, sq) = behind(state, 0)?;
                 write = Some((loc, V::Seq(Sq::empty(sq.e))));
                 V::Unit
             }
             "vec_truncate" => {
-                let (loc, sq) = behind(self, state, 0)?;
+                let (loc, sq) = behind(state, 0)?;
                 let k = number(1)?;
                 write = Some((loc, V::Seq(Sq::choose(&sq.has(&k), &sq.prefix(&k), &sq))));
                 V::Unit
             }
             "vec_insert" => {
-                let (loc, sq) = behind(self, state, 0)?;
+                let (loc, sq) = behind(state, 0)?;
                 let i = number(1)?;
                 let x = sq.e.term(args.get(2).ok_or_else(no_value)?)?;
                 checks.push((
@@ -2990,7 +2994,7 @@ impl<'a, 'b> Run<'a, 'b> {
                 V::Unit
             }
             "vec_remove" => {
-                let (loc, sq) = behind(self, state, 0)?;
+                let (loc, sq) = behind(state, 0)?;
                 let i = number(1)?;
                 checks.push((
                     not(&sq.has(&i)),
@@ -3002,8 +3006,8 @@ impl<'a, 'b> Run<'a, 'b> {
                 sq.at(&i)
             }
             "vec_extend_from_slice" => {
-                let (loc, sq) = behind(self, state, 0)?;
-                let (_, more) = behind(self, state, 1)?;
+                let (loc, sq) = behind(state, 0)?;
+                let (_, more) = behind(state, 1)?;
                 if sq.e != more.e {
                     return Err(no_value());
                 }
@@ -3011,17 +3015,17 @@ impl<'a, 'b> Run<'a, 'b> {
                 V::Unit
             }
             "vec_deref" => {
-                behind(self, state, 0)?;
+                behind(state, 0)?;
                 args[0].clone()
             }
             "vec_index" => {
-                let (loc, sq) = behind(self, state, 0)?;
+                let (loc, sq) = behind(state, 0)?;
                 let i = number(1)?;
                 checks.push((not(&sq.has(&i)), "bounds".into(), Vec::new()));
                 with_elem(&loc, i)
             }
             "slice_swap" => {
-                let (loc, sq) = behind(self, state, 0)?;
+                let (loc, sq) = behind(state, 0)?;
                 let (a, b) = (number(1)?, number(2)?);
                 checks.push((not(&sq.has(&a)), "bounds".into(), Vec::new()));
                 checks.push((not(&sq.has(&b)), "bounds".into(), Vec::new()));
@@ -3030,7 +3034,7 @@ impl<'a, 'b> Run<'a, 'b> {
                 V::Unit
             }
             "slice_get" => {
-                let (loc, sq) = behind(self, state, 0)?;
+                let (loc, sq) = behind(state, 0)?;
                 let i = number(1)?;
                 option(&sq.has(&i), with_elem(&loc, i))?
             }
@@ -3039,7 +3043,7 @@ impl<'a, 'b> Run<'a, 'b> {
         for (condition, kind, panic_args) in checks {
             let mut failed = state.clone();
             failed.pc.push(condition.clone());
-            self.panic(&mut failed, kind, panic_args, unwind)?;
+            self.panic(&mut failed, kind, panic_args, unwind);
             state.pc.push(not(&condition));
         }
         if let Some((loc, value)) = write {
@@ -3052,25 +3056,24 @@ impl<'a, 'b> Run<'a, 'b> {
 
     /// The values behind each reference in a value, in a fixed order (the read set of a call:
     /// a call can read each place that a reference of its arguments reaches).
-    fn behind(&self, state: &State, value: &V, out: &mut Vec<V>, depth: usize) -> Result<(), Stop> {
+    fn behind(state: &State, value: &V, out: &mut Vec<V>, depth: usize) -> Result<(), Stop> {
         match value {
             V::Ptr(loc) => {
                 if depth > 4 {
                     return Err(Stop("a chain of references in an argument of a call".into()));
                 }
-                let target = self.read(state, loc)?;
+                let target = Self::read(state, loc)?;
                 out.push(target.clone());
-                self.behind(state, &target, out, depth + 1)
+                Self::behind(state, &target, out, depth + 1)
             }
-            V::Tup(items) => items.iter().try_for_each(|item| self.behind(state, item, out, depth)),
-            V::Enum { f, .. } => f.iter().flatten().try_for_each(|item| self.behind(state, item, out, depth)),
+            V::Tup(items) => items.iter().try_for_each(|item| Self::behind(state, item, out, depth)),
+            V::Enum { f, .. } => f.iter().flatten().try_for_each(|item| Self::behind(state, item, out, depth)),
             _ => Ok(()),
         }
     }
 
     /// [R74.2-1] A call of a version of the item of a claim with a free result (in a callee of
     /// the claim): it returns the value of [`free_parts`] and has its effect.
-    #[allow(clippy::too_many_arguments)]
     #[allow(clippy::too_many_arguments)]
     fn free_call(
         &mut self,
@@ -3089,7 +3092,7 @@ impl<'a, 'b> Run<'a, 'b> {
         }
         let mut deep: Vec<V> = values.to_vec();
         for value in values {
-            self.behind(state, value, &mut deep, 0)?;
+            Self::behind(state, value, &mut deep, 0)?;
         }
         let ty = dest_ty.ok_or_else(|| Stop("a call result with no type".into()))?;
         let shown = (self.side.rename)(name);
@@ -3124,7 +3127,7 @@ fn call_value(decls: &mut Decls, ty: &Ty, name: &str, args: &[T], sorts: &[Strin
         return Err(Stop("a call result of a deep type".into()));
     }
     let apply = |decls: &mut Decls, sort: String| -> T {
-        let symbol = format!("{name}_{}", sort.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>());
+        let symbol = format!("{name}_{}", sort.chars().filter(char::is_ascii_alphanumeric).collect::<String>());
         let signature = sorts.join(" ");
         decls.declare(
             &format!("{symbol}|{signature}"),
@@ -3224,24 +3227,23 @@ fn call_value(decls: &mut Decls, ty: &Ty, name: &str, args: &[T], sorts: &[Strin
         Some(IrTy::Seq { e, n: fixed, .. }) => {
             let e = SeqE::of(&ty.at(e)).ok_or_else(|| Stop("a call result of a sequence that the check does not model".into()))?;
             let seq = apply(decls, e.sort());
-            let n = match fixed {
-                Some(fixed) => bv_lit(u128::from(fixed), 64),
-                None => {
-                    let name = format!("{name}n");
-                    let symbol = format!("{name}_{}", "BitVec64");
-                    let signature = sorts.join(" ");
-                    decls.declare(
-                        &format!("{symbol}|{signature}"),
-                        format!("(declare-fun |{symbol}| ({signature}) (_ BitVec 64))"),
-                    );
-                    if args.is_empty() {
-                        tx(format!("|{symbol}|"), false)
-                    } else {
-                        tx(
-                            format!("(|{symbol}| {})", args.iter().map(|arg| arg.s.as_str()).collect::<Vec<_>>().join(" ")),
-                            false,
-                        )
-                    }
+            let n = if let Some(fixed) = fixed {
+                bv_lit(u128::from(fixed), 64)
+            } else {
+                let name = format!("{name}n");
+                let symbol = format!("{name}_{}", "BitVec64");
+                let signature = sorts.join(" ");
+                decls.declare(
+                    &format!("{symbol}|{signature}"),
+                    format!("(declare-fun |{symbol}| ({signature}) (_ BitVec 64))"),
+                );
+                if args.is_empty() {
+                    tx(format!("|{symbol}|"), false)
+                } else {
+                    tx(
+                        format!("(|{symbol}| {})", args.iter().map(|arg| arg.s.as_str()).collect::<Vec<_>>().join(" ")),
+                        false,
+                    )
                 }
             };
             decls.assume.push(format!(
@@ -3328,10 +3330,9 @@ fn small_std(form: &Ir) -> bool {
                             IrRvalue::Bin(_, a, b) | IrRvalue::Chk(_, a, b) => op_ok(a) && op_ok(b),
                             // [R80.2-1] A value of a type that the check does not model is
                             // not an exact value of the helper.
-                            IrRvalue::Agg(IrAgg::O(..), _) => false,
+                            IrRvalue::Agg(IrAgg::O(..), _) | IrRvalue::U(_) => false,
                             IrRvalue::Agg(_, list) => list.iter().all(op_ok),
                             IrRvalue::Ref(_, place) | IrRvalue::Disc(place) => place_ok(place),
-                            IrRvalue::U(_) => false,
                         }
                 }
                 IrStmtKind::SetDisc(place, _) => place_ok(place),
@@ -3474,14 +3475,13 @@ fn flatten(value: &V) -> Vec<(String, T)> {
     match value {
         V::Bv(term, w) => vec![(sort_of_bv(*w), term.clone())],
         V::Bool(term) => vec![("Bool".into(), term.clone())],
-        V::Unit | V::Undef => Vec::new(),
+        V::Unit | V::Undef | V::Ptr(_) => Vec::new(),
         V::Tup(items) => items.iter().flat_map(flatten).collect(),
         V::Enum { d, w, f, .. } => {
             let mut out = vec![(sort_of_bv(*w), d.clone())];
             out.extend(f.iter().flatten().flat_map(flatten));
             out
         }
-        V::Ptr(_) => Vec::new(),
         V::Opq(term) => vec![("Opq".into(), term.clone())],
         V::Seq(sq) => vec![(sq.e.sort(), sq.s.clone())],
     }
@@ -3502,9 +3502,9 @@ fn fold1(op: &str, a: &T, w: u32) -> T {
 /// The value of a literal of width `w` as a signed number.
 fn signed_lit(value: u128, w: u32) -> i128 {
     if w >= 128 {
-        value as i128
+        value.cast_signed()
     } else {
-        ((value << (128 - w)) as i128) >> (128 - w)
+        (value << (128 - w)).cast_signed() >> (128 - w)
     }
 }
 
@@ -3522,8 +3522,8 @@ fn bin_bv(op: &str, a: &T, b: &T, w: u32, signed: bool) -> T {
             "bvxor" => Some(x ^ y),
             "bvudiv" if y != 0 => Some(x / y),
             "bvurem" if y != 0 => Some(x % y),
-            "bvsdiv" if sy != 0 => Some((sx.wrapping_div(sy) as u128) & m),
-            "bvsrem" if sy != 0 => Some((sx.wrapping_rem(sy) as u128) & m),
+            "bvsdiv" if sy != 0 => Some(sx.wrapping_div(sy).cast_unsigned() & m),
+            "bvsrem" if sy != 0 => Some(sx.wrapping_rem(sy).cast_unsigned() & m),
             _ => None,
         };
         if let Some(value) = folded {
@@ -3550,12 +3550,10 @@ fn bin_bv(op: &str, a: &T, b: &T, w: u32, signed: bool) -> T {
 
 /// The shift amount `b` (of width `wb`) at the width `w`, masked to the width (the MIR rule).
 fn shift_amount(b: &T, wb: u32, w: u32) -> T {
-    let resized = if wb == w {
-        b.clone()
-    } else if wb > w {
-        tx(format!("((_ extract {} 0) {})", w - 1, b.s), b.x)
-    } else {
-        tx(format!("((_ zero_extend {}) {})", w - wb, b.s), b.x)
+    let resized = match wb.cmp(&w) {
+        std::cmp::Ordering::Equal => b.clone(),
+        std::cmp::Ordering::Greater => tx(format!("((_ extract {} 0) {})", w - 1, b.s), b.x),
+        std::cmp::Ordering::Less => tx(format!("((_ zero_extend {}) {})", w - wb, b.s), b.x),
     };
     // The mask: the width is a power of two.
     bin_bv("bvand", &resized, &bv_lit(u128::from(w) - 1, w), w, false)
@@ -3564,11 +3562,11 @@ fn shift_amount(b: &T, wb: u32, w: u32) -> T {
 fn binary(op: &str, a: &V, b: &V, signed_result: bool, _ty: Option<&Ty>) -> Result<V, Stop> {
     let op = op.trim_end_matches(" unchecked");
     match (a, b) {
-        (V::Bv(x, w), V::Bv(y, wb)) => {
-            let w = *w;
+        (V::Bv(x, bits), V::Bv(y, wb)) => {
+            let bits = *bits;
             // The sign of a comparison comes from the operands; the result type is `bool`.
             let signed = signed_result;
-            let value = |name: &str| V::Bv(bin_bv(name, x, y, w, signed), w);
+            let value = |name: &str| V::Bv(bin_bv(name, x, y, bits, signed), bits);
             Ok(match op {
                 "add" => value("bvadd"),
                 "sub" => value("bvsub"),
@@ -3578,13 +3576,16 @@ fn binary(op: &str, a: &V, b: &V, signed_result: bool, _ty: Option<&Ty>) -> Resu
                 "and" => value("bvand"),
                 "or" => value("bvor"),
                 "xor" => value("bvxor"),
-                "shl" => V::Bv(bin_bv("bvshl", x, &shift_amount(y, *wb, w), w, false), w),
-                "shr" => V::Bv(bin_bv(if signed { "bvashr" } else { "bvlshr" }, x, &shift_amount(y, *wb, w), w, false), w),
+                "shl" => V::Bv(bin_bv("bvshl", x, &shift_amount(y, *wb, bits), bits, false), bits),
+                "shr" => V::Bv(
+                    bin_bv(if signed { "bvashr" } else { "bvlshr" }, x, &shift_amount(y, *wb, bits), bits, false),
+                    bits,
+                ),
                 "eq" => V::Bool(eq_t(x, y)),
                 "ne" => V::Bool(not(&eq_t(x, y))),
-                "lt" | "le" | "gt" | "ge" => compare(op, x, y, w, signed)?,
+                "lt" | "le" | "gt" | "ge" => compare(op, x, y, bits, signed)?,
                 "cmp" => {
-                    let less = compare("lt", x, y, w, signed)?;
+                    let less = compare("lt", x, y, bits, signed)?;
                     let V::Bool(less) = less else { unreachable!() };
                     let ordering = ite(&less, &bv_lit(0xff, 8), &ite(&eq_t(x, y), &bv_lit(0, 8), &bv_lit(1, 8)));
                     V::Enum {
@@ -3633,81 +3634,81 @@ fn compare(op: &str, x: &T, y: &T, w: u32, signed: bool) -> Result<V, Stop> {
 
 /// A checked operation: the wrapped value and the overflow flag.
 fn checked(op: &str, a: &V, b: &V, signed: bool) -> Result<V, Stop> {
-    let (V::Bv(x, w), V::Bv(y, wb)) = (a, b) else {
+    let (V::Bv(x, bits), V::Bv(y, wb)) = (a, b) else {
         return Err(Stop(format!("the checked operation `{op}` on values that are not integers")));
     };
-    let w = *w;
-    let sign = |term: &T| tx(format!("((_ extract {} {}) {})", w - 1, w - 1, term.s), term.x);
+    let bits = *bits;
+    let sign = |term: &T| tx(format!("((_ extract {} {}) {})", bits - 1, bits - 1, term.s), term.x);
     let (value, overflow) = match op {
         "add" => {
-            let r = bin_bv("bvadd", x, y, w, signed);
-            let o = if let (Some(_), Some(_)) = (lit_bv(x), lit_bv(y)) {
+            let result = bin_bv("bvadd", x, y, bits, signed);
+            let flag = if let (Some(_), Some(_)) = (lit_bv(x), lit_bv(y)) {
                 let (sx, sy) = (lit_bv(x).unwrap(), lit_bv(y).unwrap());
-                t(literal_overflow("add", sx, sy, w, signed).to_string())
+                t(literal_overflow("add", sx, sy, bits, signed).to_string())
             } else if signed {
-                and(&[eq_t(&sign(x), &sign(y)), not(&eq_t(&sign(x), &sign(&r)))])
+                and(&[eq_t(&sign(x), &sign(y)), not(&eq_t(&sign(x), &sign(&result)))])
             } else {
-                bin_bv("bvult", &r, x, w, false)
+                bin_bv("bvult", &result, x, bits, false)
             };
-            (r, o)
+            (result, flag)
         }
         "sub" => {
-            let r = bin_bv("bvsub", x, y, w, signed);
-            let o = if let (Some(sx), Some(sy)) = (lit_bv(x), lit_bv(y)) {
-                t(literal_overflow("sub", sx, sy, w, signed).to_string())
+            let result = bin_bv("bvsub", x, y, bits, signed);
+            let flag = if let (Some(sx), Some(sy)) = (lit_bv(x), lit_bv(y)) {
+                t(literal_overflow("sub", sx, sy, bits, signed).to_string())
             } else if signed {
-                and(&[not(&eq_t(&sign(x), &sign(y))), not(&eq_t(&sign(x), &sign(&r)))])
+                and(&[not(&eq_t(&sign(x), &sign(y))), not(&eq_t(&sign(x), &sign(&result)))])
             } else {
-                bin_bv("bvult", x, y, w, false)
+                bin_bv("bvult", x, y, bits, false)
             };
-            (r, o)
+            (result, flag)
         }
         "mul" => {
-            let r = bin_bv("bvmul", x, y, w, signed);
-            let o = if let (Some(sx), Some(sy)) = (lit_bv(x), lit_bv(y)) {
-                t(literal_overflow("mul", sx, sy, w, signed).to_string())
+            let result = bin_bv("bvmul", x, y, bits, signed);
+            let flag = if let (Some(sx), Some(sy)) = (lit_bv(x), lit_bv(y)) {
+                t(literal_overflow("mul", sx, sy, bits, signed).to_string())
             } else if signed {
                 // Z3 has the overflow tests of a product as functions.
                 or(&[not(&app("bvsmul_noovfl", &[x, y])), not(&app("bvsmul_noudfl", &[x, y]))])
             } else {
                 not(&app("bvumul_noovfl", &[x, y]))
             };
-            (r, o)
+            (result, flag)
         }
         "shl" | "shr" => {
-            let amount = if *wb == w {
-                y.clone()
-            } else if *wb > w {
+            let amount = if *wb >= bits {
                 y.clone()
             } else {
-                tx(format!("((_ zero_extend {}) {})", w - wb, y.s), y.x)
+                tx(format!("((_ zero_extend {}) {})", bits - wb, y.s), y.x)
             };
-            let width = if *wb > w { *wb } else { w };
-            let o = bin_bv("bvuge", &amount, &bv_lit(u128::from(w), width), width, false);
-            let V::Bv(r, _) = binary(op, a, b, signed, None)? else { unreachable!() };
-            (r, o)
+            let width = if *wb > bits { *wb } else { bits };
+            let flag = bin_bv("bvuge", &amount, &bv_lit(u128::from(bits), width), width, false);
+            let V::Bv(result, _) = binary(op, a, b, signed, None)? else {
+                unreachable!()
+            };
+            (result, flag)
         }
         _ => return Err(Stop(format!("the checked operation `{op}`"))),
     };
-    Ok(V::Tup(vec![V::Bv(value, w), V::Bool(overflow)]))
+    Ok(V::Tup(vec![V::Bv(value, bits), V::Bool(overflow)]))
 }
 
-fn literal_overflow(op: &str, x: u128, y: u128, w: u32, signed: bool) -> bool {
+fn literal_overflow(op: &str, x: u128, y: u128, bits: u32, signed: bool) -> bool {
     let (low, high): (i128, i128) = if signed {
-        if w >= 128 {
+        if bits >= 128 {
             (i128::MIN, i128::MAX)
         } else {
-            (-(1i128 << (w - 1)), (1i128 << (w - 1)) - 1)
+            (-(1i128 << (bits - 1)), (1i128 << (bits - 1)) - 1)
         }
-    } else if w >= 127 {
+    } else if bits >= 127 {
         (0, i128::MAX)
     } else {
-        (0, (1i128 << w) - 1)
+        (0, (1i128 << bits) - 1)
     };
     let (a, b) = if signed {
-        (signed_lit(x, w), signed_lit(y, w))
+        (signed_lit(x, bits), signed_lit(y, bits))
     } else {
-        (x as i128, y as i128)
+        (x.cast_signed(), y.cast_signed())
     };
     let result = match op {
         "add" => a.checked_add(b),
@@ -3732,7 +3733,7 @@ fn cast(value: V, target: Option<&IrTy>, from_signed: bool) -> Result<V, Stop> {
         V::Bool(term) => Ok(V::Bv(ite(&term, &bv_lit(1, to_w), &bv_lit(0, to_w)), to_w)),
         V::Bv(term, w) => {
             if let Some(x) = lit_bv(&term) {
-                let wide = if from_signed { signed_lit(x, w) as u128 } else { x };
+                let wide = if from_signed { signed_lit(x, w).cast_unsigned() } else { x };
                 return Ok(V::Bv(bv_lit(wide, to_w), to_w));
             }
             let found = if to_w == w {
@@ -3763,49 +3764,43 @@ fn intrinsic(name: &str, args: &[V], dest: Option<&Ty>) -> Result<Option<V>, Sto
         _ => false,
     };
     Ok(Some(match (name, args) {
-        ("black_box", [value]) => value.clone(),
-        ("wrapping_add", [a, b]) => binary("add", a, b, signed, None)?,
-        ("wrapping_sub", [a, b]) => binary("sub", a, b, signed, None)?,
-        ("wrapping_mul", [a, b]) => binary("mul", a, b, signed, None)?,
+        ("wrapping_add" | "unchecked_add", [a, b]) => binary("add", a, b, signed, None)?,
+        ("wrapping_sub" | "unchecked_sub", [a, b]) => binary("sub", a, b, signed, None)?,
+        ("wrapping_mul" | "unchecked_mul", [a, b]) => binary("mul", a, b, signed, None)?,
         ("add_with_overflow", [a, b]) => checked("add", a, b, signed)?,
         ("sub_with_overflow", [a, b]) => checked("sub", a, b, signed)?,
         ("mul_with_overflow", [a, b]) => checked("mul", a, b, signed)?,
         // The small helpers of the standard library (design 61.12, C4): each intrinsic with its
         // exact meaning.
-        ("unchecked_add", [a, b]) => binary("add", a, b, signed, None)?,
-        ("unchecked_sub", [a, b]) => binary("sub", a, b, signed, None)?,
-        ("unchecked_mul", [a, b]) => binary("mul", a, b, signed, None)?,
         ("saturating_add", [a, b]) => saturating("add", a, b, signed)?,
         ("saturating_sub", [a, b]) => saturating("sub", a, b, signed)?,
         ("integer_min" | "integer_max", [a, b]) => {
-            let (V::Bv(x, w), V::Bv(y, _)) = (a, b) else {
+            let (V::Bv(x, bits), V::Bv(y, _)) = (a, b) else {
                 return Err(Stop(format!("the intrinsic `{name}` on values that are not integers")));
             };
-            let V::Bool(less) = compare("lt", x, y, *w, signed)? else {
+            let V::Bool(less) = compare("lt", x, y, *bits, signed)? else {
                 return Err(Stop(format!("the intrinsic `{name}`")));
             };
             let (first, second) = if name == "integer_min" { (x, y) } else { (y, x) };
-            V::Bv(ite(&less, first, second), *w)
+            V::Bv(ite(&less, first, second), *bits)
         }
-        ("likely" | "unlikely", [value]) => value.clone(),
+        ("black_box" | "likely" | "unlikely", [value]) => value.clone(),
         ("cold_path", []) => V::Unit,
         // A rotate (design 64): the amount is taken modulo the width, as the intrinsic does.
-        ("rotate_left" | "rotate_right", [V::Bv(x, w), V::Bv(n, v)]) if w.is_power_of_two() => {
-            let amount = if v > w {
-                app(&format!("(_ extract {} 0)", w - 1), &[n])
-            } else if v < w {
-                app(&format!("(_ zero_extend {})", w - v), &[n])
-            } else {
-                n.clone()
+        ("rotate_left" | "rotate_right", [V::Bv(x, bits), V::Bv(n, v)]) if bits.is_power_of_two() => {
+            let amount = match v.cmp(bits) {
+                std::cmp::Ordering::Greater => app(&format!("(_ extract {} 0)", bits - 1), &[n]),
+                std::cmp::Ordering::Less => app(&format!("(_ zero_extend {})", bits - v), &[n]),
+                std::cmp::Ordering::Equal => n.clone(),
             };
-            let r = app("bvand", &[&amount, &bv_lit(u128::from(*w) - 1, *w)]);
-            let back = app("bvsub", &[&bv_lit(u128::from(*w), *w), &r]);
+            let shift = app("bvand", &[&amount, &bv_lit(u128::from(*bits) - 1, *bits)]);
+            let back = app("bvsub", &[&bv_lit(u128::from(*bits), *bits), &shift]);
             let (first, second) = if name == "rotate_left" {
                 ("bvshl", "bvlshr")
             } else {
                 ("bvlshr", "bvshl")
             };
-            V::Bv(app("bvor", &[&app(first, &[x, &r]), &app(second, &[x, &back])]), *w)
+            V::Bv(app("bvor", &[&app(first, &[x, &shift]), &app(second, &[x, &back])]), *bits)
         }
         _ => return Ok(None),
     }))
@@ -3957,14 +3952,13 @@ fn input(
         Some(IrTy::Seq { e, n, .. }) => {
             let e = SeqE::of(&ty.at(e)).ok_or_else(|| Stop("an input of a sequence that the check does not model".into()))?;
             decls.declare(&symbol, format!("(declare-const {symbol} {})", e.sort()));
-            let length = match n {
-                Some(n) => bv_lit(u128::from(n), 64),
-                None => {
-                    let length = format!("|in {name}.len|");
-                    decls.declare(&length, format!("(declare-const {length} (_ BitVec 64))"));
-                    decls.assume.push(format!("(bvule {length} {})", bv_lit(i64::MAX as u128, 64).s));
-                    t(length)
-                }
+            let length = if let Some(n) = n {
+                bv_lit(u128::from(n), 64)
+            } else {
+                let length = format!("|in {name}.len|");
+                decls.declare(&length, format!("(declare-const {length} (_ BitVec 64))"));
+                decls.assume.push(format!("(bvule {length} {})", bv_lit(i64::MAX as u128, 64).s));
+                t(length)
             };
             decls.assume.push(format!("(= (seq.len {symbol}) (bv2nat {}))", length.s));
             decls.seqs.push((symbol.clone(), e));
@@ -3976,13 +3970,16 @@ fn input(
 
 /// True if two types are the same type: the same structure, and the same names after the rename
 /// map of the step (`rename` maps an old text to its new text).
-fn same_type(a: &Ty, b: &Ty, depth: usize, rename: &dyn Fn(&str) -> String) -> bool {
+fn same_type(left: &Ty, right: &Ty, depth: usize, rename: &dyn Fn(&str) -> String) -> bool {
     if depth > 8 {
         return true;
     }
-    match (a.get(), b.get()) {
+    match (left.get(), right.get()) {
         (Some(IrTy::Tuple(x)), Some(IrTy::Tuple(y))) => {
-            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_type(&a.at(*p), &b.at(*q), depth + 1, rename))
+            x.len() == y.len()
+                && x.iter()
+                    .zip(y)
+                    .all(|(pl, pr)| same_type(&left.at(*pl), &right.at(*pr), depth + 1, rename))
         }
         (
             Some(IrTy::Adt {
@@ -3998,16 +3995,19 @@ fn same_type(a: &Ty, b: &Ty, depth: usize, rename: &dyn Fn(&str) -> String) -> b
                 && x.len() == y.len()
                 && x.iter()
                     .zip(y)
-                    .all(|(p, q)| p.len() == q.len() && p.iter().zip(q).all(|(r, s)| same_type(&a.at(*r), &b.at(*s), depth + 1, rename)))
+                    .all(|(pl, pr)| pl.len() == pr.len() && pl.iter().zip(pr).all(|(r, s)| same_type(&left.at(*r), &right.at(*s), depth + 1, rename)))
         }
-        (Some(IrTy::Ref(m, x)), Some(IrTy::Ref(n, y))) => m == n && same_type(&a.at(*x), &b.at(*y), depth + 1, rename),
+        (Some(IrTy::Ref(m, x)), Some(IrTy::Ref(n, y))) => m == n && same_type(&left.at(*x), &right.at(*y), depth + 1, rename),
         // Two closure types with the same captures: the inputs of the two bodies are equal
         // (design 66, part A). The bodies are not a part of the type here.
         (Some(IrTy::Clo { v: x, .. }), Some(IrTy::Clo { v: y, .. })) => {
-            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_type(&a.at(*p), &b.at(*q), depth + 1, rename))
+            x.len() == y.len()
+                && x.iter()
+                    .zip(y)
+                    .all(|(pl, pr)| same_type(&left.at(*pl), &right.at(*pr), depth + 1, rename))
         }
-        (Some(IrTy::Seq { e: x, n: m, k: p }), Some(IrTy::Seq { e: y, n, k: q })) => {
-            m == n && p == q && same_type(&a.at(*x), &b.at(*y), depth + 1, rename)
+        (Some(IrTy::Seq { e: x, n: m, k: pl }), Some(IrTy::Seq { e: y, n, k: pr })) => {
+            m == n && pl == pr && same_type(&left.at(*x), &right.at(*y), depth + 1, rename)
         }
         (Some(IrTy::Opaque { n: x, .. }), Some(IrTy::Opaque { n: y, .. })) => without_place(&rename(x)) == without_place(y),
         (Some(x), Some(y)) => x == y,
@@ -4100,9 +4100,8 @@ const MAX_MAPS: usize = 8;
 /// The successors of a terminator (no cleanup path).
 fn successors(kind: &IrTermKind) -> Vec<usize> {
     match kind {
-        IrTermKind::Goto(target) => vec![*target],
         IrTermKind::Sw(_, arms, otherwise) => arms.iter().map(|(_, target)| *target).chain(std::iter::once(*otherwise)).collect(),
-        IrTermKind::Assert(_, _, _, target, _) | IrTermKind::Drop(_, target, _, _) => vec![*target],
+        IrTermKind::Goto(target) | IrTermKind::Assert(_, _, _, target, _) | IrTermKind::Drop(_, target, _, _) => vec![*target],
         IrTermKind::Call(_, _, _, target, _) => target.iter().copied().collect(),
         IrTermKind::Ret | IrTermKind::Unreach | IrTermKind::U(_) => Vec::new(),
     }
@@ -4155,7 +4154,7 @@ fn local_maps(a: &CutState, b: &CutState, base: usize, rename: &dyn Fn(&str) -> 
     let mut maps: Vec<Vec<(usize, usize)>> = vec![Vec::new()];
     // The shared input slots map to themselves.
     for slot in 0..base.min(a.slots.len()).min(b.slots.len()) {
-        for map in maps.iter_mut() {
+        for map in &mut maps {
             map.push((slot, slot));
         }
     }
@@ -4222,16 +4221,16 @@ fn pairs_differ(solver: &Solver, decls: &Decls, a: &[PathOut], b: &[PathOut], qu
         body.push('\n');
     }
     for (i, x) in a.iter().enumerate() {
-        body.push_str(&format!("(define-fun |pa{i}| () Bool {})\n", x.pc.s));
+        let _ = writeln!(body, "(define-fun |pa{i}| () Bool {})", x.pc.s);
     }
     for (j, y) in b.iter().enumerate() {
-        body.push_str(&format!("(define-fun |pb{j}| () Bool {})\n", y.pc.s));
+        let _ = writeln!(body, "(define-fun |pb{j}| () Bool {})", y.pc.s);
     }
     for line in &decls.assume {
-        body.push_str(&format!("(assert {line})\n"));
+        let _ = writeln!(body, "(assert {line})");
     }
     if decls.consts.len() > 1 {
-        body.push_str(&format!("(assert (distinct {}))\n", decls.consts.join(" ")));
+        let _ = writeln!(body, "(assert (distinct {}))", decls.consts.join(" "));
     }
     let mut pairs = Vec::new();
     for (i, x) in a.iter().enumerate() {
@@ -4242,7 +4241,7 @@ fn pairs_differ(solver: &Solver, decls: &Decls, a: &[PathOut], b: &[PathOut], qu
             }
         }
     }
-    body.push_str(&format!("(assert (or {} false))\n", pairs.join(" ")));
+    let _ = writeln!(body, "(assert (or {} false))", pairs.join(" "));
     *queries += 1;
     match solver.check(&body, &[]) {
         Ok((_, Answer::Unsat)) => Some(false),
@@ -4269,30 +4268,29 @@ fn fresh_state(
     let mut extra_slots = Vec::new();
     let mut extra_types = Vec::new();
     let mut muts = Vec::new();
-    for slot in 0..slots.len() {
-        if matches!(slots[slot], V::Undef | V::Ptr(_)) {
+    for (slot, entry) in slots.iter_mut().enumerate() {
+        if matches!(entry, V::Undef | V::Ptr(_)) {
             continue;
         }
         let Some(Some(ty)) = types.get(slot).cloned() else { continue };
         let pair = map.iter().position(|(sa, sb)| if old { *sa == slot } else { *sb == slot });
-        let value = match pair.and_then(|index| shared.get(&index).cloned()) {
-            Some(value) => value,
-            None => {
-                let name = match pair {
-                    Some(index) => format!("@loop {index}"),
-                    None => format!("@loop {} {slot}", if old { "o" } else { "n" }),
-                };
-                let value = input(decls, &ty, &name, &mut extra_slots, &mut extra_types, &mut muts, 0)?;
-                if matches!(value, V::Ptr(_)) || !extra_slots.is_empty() {
-                    return Err(Stop("a reference in the state of the loop".into()));
-                }
-                if let Some(index) = pair {
-                    shared.insert(index, value.clone());
-                }
-                value
+        let value = if let Some(value) = pair.and_then(|index| shared.get(&index).cloned()) {
+            value
+        } else {
+            let name = match pair {
+                Some(index) => format!("@loop {index}"),
+                None => format!("@loop {} {slot}", if old { "o" } else { "n" }),
+            };
+            let value = input(decls, &ty, &name, &mut extra_slots, &mut extra_types, &mut muts, 0)?;
+            if matches!(value, V::Ptr(_)) || !extra_slots.is_empty() {
+                return Err(Stop("a reference in the state of the loop".into()));
             }
+            if let Some(index) = pair {
+                shared.insert(index, value.clone());
+            }
+            value
         };
-        slots[slot] = value;
+        *entry = value;
     }
     types.truncate(slots.len());
     // The locals of the top frame follow the input slots (`base`).
@@ -4435,7 +4433,7 @@ fn check_loop(
         LoopMode::Unroll(UNROLL),
     );
     if a.stops.is_empty() && b.stops.is_empty() && !a.outs.is_empty() && !b.outs.is_empty() {
-        let (verdict, more) = decide(solver, old, new, inline_all, queries, decls, a, b, slots, types, muts);
+        let (verdict, more) = decide(solver, old, new, inline_all, queries, &decls, &a, &b, slots, types, muts);
         inlined.extend(more);
         if let Verdict::Different { input, before, after, run } = verdict {
             return Some((
@@ -4465,9 +4463,8 @@ fn check_loop(
 /// of a reference.
 fn differ(a: &V, b: &V) -> T {
     match (a, b) {
-        (V::Bv(x, w), V::Bv(y, v)) if w == v => not(&eq_t(x, y)),
-        (V::Bool(x), V::Bool(y)) => not(&eq_t(x, y)),
-        (V::Opq(x), V::Opq(y)) => not(&eq_t(x, y)),
+        (V::Bv(x, width_x), V::Bv(y, width_y)) if width_x == width_y => not(&eq_t(x, y)),
+        (V::Bool(x), V::Bool(y)) | (V::Opq(x), V::Opq(y)) => not(&eq_t(x, y)),
         (V::Seq(x), V::Seq(y)) if x.e == y.e => not(&seq_eq(x, y)),
         (V::Unit, V::Unit) | (V::Undef, V::Undef) => t("false"),
         (V::Tup(x), V::Tup(y)) if x.len() == y.len() => or(&x.iter().zip(y).map(|(p, q)| differ(p, q)).collect::<Vec<_>>()),
@@ -4490,7 +4487,6 @@ fn differ(a: &V, b: &V) -> T {
         }
         (V::Ptr(x), V::Ptr(y)) if x == y => t("false"),
         // Two different places: the identity of a reference is not modeled.
-        (V::Ptr(_), V::Ptr(_)) => tx("true", false),
         _ => tx("true", false),
     }
 }
@@ -4539,7 +4535,7 @@ fn outcomes_differ(a: &Outcome, a_effects: &[Effect], b: &Outcome, b_effects: &[
 /// 82). The equivalence check of a step keeps its formula, so a step with no intent file keeps
 /// its queries.
 fn seq_eq(x: &Sq, y: &Sq) -> T {
-    if INTENT_MODEL.with(|cell| cell.get()) {
+    if INTENT_MODEL.with(std::cell::Cell::get) {
         and(&[eq_t(&x.s, &y.s), eq_t(&x.n, &y.n)])
     } else {
         eq_t(&x.s, &y.s)
@@ -4627,7 +4623,7 @@ fn outcome_differs(a: &PathOut, b: &PathOut) -> T {
                 return t("true");
             }
             // `except = [panic_message]` of a claim (R67.3-7): the kind decides.
-            if claim::IGNORE_PANIC_ARGS.with(|cell| cell.get()) {
+            if claim::IGNORE_PANIC_ARGS.with(std::cell::Cell::get) {
                 return or(&parts);
             }
             if a1.len() != a2.len() {
@@ -4770,7 +4766,10 @@ fn value_text(value: &V, ty: Option<&Ty>, model: &BTreeMap<String, String>) -> S
             let bits = parse_bv(&raw);
             match (bits, ty.and_then(|ty| ty.get())) {
                 (Some(v), Some(IrTy::Int(w, true))) => signed_lit(v, *w).to_string(),
-                (Some(v), Some(IrTy::Char)) => char::from_u32(v as u32).map(|c| format!("{c:?}")).unwrap_or_else(|| v.to_string()),
+                (Some(v), Some(IrTy::Char)) => u32::try_from(v)
+                    .ok()
+                    .and_then(char::from_u32)
+                    .map_or_else(|| v.to_string(), |c| format!("{c:?}")),
                 (Some(v), _) => v.to_string(),
                 (None, _) => raw,
             }
@@ -4784,10 +4783,7 @@ fn value_text(value: &V, ty: Option<&Ty>, model: &BTreeMap<String, String>) -> S
         V::Tup(items) => {
             let types: Vec<Option<Ty>> = match ty.and_then(|ty| ty.get()) {
                 Some(IrTy::Tuple(list)) => list.iter().map(|id| ty.map(|ty| ty.at(*id))).collect(),
-                Some(IrTy::Adt { v, .. }) => v
-                    .first()
-                    .map(|list| list.iter().map(|id| ty.map(|ty| ty.at(*id))).collect())
-                    .unwrap_or_default(),
+                Some(IrTy::Adt { v, .. }) => v.first().map_or_default(|list| list.iter().map(|id| ty.map(|ty| ty.at(*id))).collect()),
                 Some(IrTy::Clo { v, .. }) => v.iter().map(|id| ty.map(|ty| ty.at(*id))).collect(),
                 _ => Vec::new(),
             };
@@ -4889,7 +4885,7 @@ fn debug_text(value: &V, ty: Option<&Ty>, model: &BTreeMap<String, String>) -> O
             match ty_kind? {
                 IrTy::Int(w, true) => signed_lit(v, *w).to_string(),
                 IrTy::Int(..) => v.to_string(),
-                IrTy::Char => format!("{:?}", char::from_u32(v as u32)?),
+                IrTy::Char => format!("{:?}", u32::try_from(v).ok().and_then(char::from_u32)?),
                 _ => return None,
             }
         }
@@ -4914,7 +4910,7 @@ fn debug_text(value: &V, ty: Option<&Ty>, model: &BTreeMap<String, String>) -> O
             }
             _ => return None,
         },
-        V::Enum { .. } => return None,
+        V::Enum { .. } | V::Ptr(_) | V::Opq(_) | V::Undef => return None,
         V::Seq(Sq { s: term, e, .. }) => {
             if !term.x {
                 return None;
@@ -4934,7 +4930,6 @@ fn debug_text(value: &V, ty: Option<&Ty>, model: &BTreeMap<String, String>) -> O
                 .collect::<Option<_>>()?;
             format!("[{}]", parts.join(", "))
         }
-        V::Ptr(_) | V::Opq(_) | V::Undef => return None,
     })
 }
 
@@ -4953,7 +4948,7 @@ fn pattern(value: &V, ty: Option<&Ty>, model: &BTreeMap<String, String>, top: bo
             .collect()
     };
     match (value, kind) {
-        (V::Bv(..) | V::Bool(_), _) => debug_text(value, ty, model).map(Pat::Lit).unwrap_or(Pat::Any),
+        (V::Bv(..) | V::Bool(_), _) => debug_text(value, ty, model).map_or(Pat::Any, Pat::Lit),
         (V::Tup(items), Some(IrTy::Tuple(list))) => Pat::Tuple(parts(items, list)),
         (V::Tup(items), Some(IrTy::Adt { n, v, fs, e: false, .. })) => {
             let types = v.first().cloned().unwrap_or_default();
@@ -4976,7 +4971,7 @@ fn pattern(value: &V, ty: Option<&Ty>, model: &BTreeMap<String, String>, top: bo
             let types = v.get(index).cloned().unwrap_or_default();
             pattern_of(
                 format!("{}::{variant}", path(n)),
-                fs.get(index).map(Vec::as_slice).unwrap_or_default(),
+                fs.get(index).map_or_default(Vec::as_slice),
                 parts(fields, &types),
             )
         }
@@ -5058,7 +5053,7 @@ fn rust_expr(value: &V, ty: Option<&Ty>, model: &BTreeMap<String, String>) -> Re
                 .map(|(item, id)| rust_expr(item, ty.map(|ty| ty.at(*id)).as_ref(), model))
                 .collect::<Result<_, _>>()?;
             let variant = format!("{}::{}", path(n), vn.get(index).ok_or_else(missing)?);
-            Ok(literal_text_of(&variant, fs.get(index).map(Vec::as_slice).unwrap_or_default(), &parts))
+            Ok(literal_text_of(&variant, fs.get(index).map_or_default(Vec::as_slice), &parts))
         }
         (V::Seq(_), IrTy::Seq { k, .. }) => {
             let text = debug_text(value, ty, model).ok_or_else(missing)?;
@@ -5135,10 +5130,9 @@ fn run_case(
             .iter()
             .enumerate()
             .map(|(index, slot)| {
-                out.after
-                    .get(index)
-                    .map(|value| pattern(value, types.get(*slot).and_then(|ty| ty.as_ref()), model, true))
-                    .unwrap_or(semilla_core::run::Pat::Any)
+                out.after.get(index).map_or(semilla_core::run::Pat::Any, |value| {
+                    pattern(value, types.get(*slot).and_then(|ty| ty.as_ref()), model, true)
+                })
             })
             .collect();
         RunOut { exit, muts }
@@ -5254,7 +5248,7 @@ fn panic_text(exit: &Exit) -> String {
 fn literal_text(text: &str) -> Option<String> {
     let start = text.find("memory [")? + "memory [".len();
     let end = start + text[start..].find(']')?;
-    let hex: String = text[start..end].chars().filter(|c| c.is_ascii_hexdigit()).collect();
+    let hex: String = text[start..end].chars().filter(char::is_ascii_hexdigit).collect();
     let bytes: Option<Vec<u8>> = (0..hex.len() / 2)
         .map(|at| u8::from_str_radix(&hex[2 * at..2 * at + 2], 16).ok())
         .collect();
@@ -5379,7 +5373,10 @@ pub fn check_bodies_until(solver: &Solver, old: &Side, new: &Side, step: &Step, 
 
 fn check_bodies_in(solver: &Solver, old: &Side, new: &Side, step: &Step) -> Checked {
     // A nested check (a closure link) has its own sets of the helpers (R66.10-4).
-    let outer = (SKIPPED_HELPERS.with(|cell| cell.take()), HELPER_STOPS.with(|cell| cell.take()));
+    let outer = (
+        SKIPPED_HELPERS.with(std::cell::RefCell::take),
+        HELPER_STOPS.with(std::cell::RefCell::take),
+    );
     let checked = check_bodies_helpers(solver, old, new, step);
     SKIPPED_HELPERS.with(|cell| cell.replace(outer.0));
     HELPER_STOPS.with(|cell| cell.replace(outer.1));
@@ -5427,7 +5424,7 @@ fn check_bodies_helpers(solver: &Solver, old: &Side, new: &Side, step: &Step) ->
     // (the first try, then the second try). A try that decides gives the result; else the
     // result and its cause stay.
     NO_CONGRUENCE.with(|cell| cell.set(false));
-    let met = MET_OPAQUE.with(|cell| cell.get());
+    let met = MET_OPAQUE.with(std::cell::Cell::get);
     // The tries have their own budget, apart from the budget of the step: they never change
     // another result of the step.
     if met && matches!(&checked.verdict, Verdict::NotDecided { cause } if !crate::budget::is_stop(cause)) {
@@ -5469,7 +5466,7 @@ fn check_bodies_tries(solver: &Solver, old: &Side, new: &Side, step: &Step) -> C
         if stopped(&result.0) || !matches!(result.0, Verdict::NotDecided { .. }) {
             break;
         }
-        let found = HELPER_STOPS.with(|cell| cell.take());
+        let found = HELPER_STOPS.with(std::cell::RefCell::take);
         let skipped = SKIPPED_HELPERS.with(|cell| cell.borrow().clone());
         if found.is_subset(&skipped) {
             break;
@@ -5508,10 +5505,10 @@ fn check_bodies_tries(solver: &Solver, old: &Side, new: &Side, step: &Step) -> C
         let decides = !matches!(second.0, Verdict::NotDecided { .. });
         // The first try can inline small helpers of the standard library (design 66, part C);
         // the second try inlines each of them too.
-        if decides || second.1.len() >= first_inlined.len().max(1) {
-            if decides || matches!(&result.0, Verdict::NotDecided { cause } if cause.contains("depends on")) {
-                result = second;
-            }
+        if decides
+            || (second.1.len() >= first_inlined.len().max(1) && matches!(&result.0, Verdict::NotDecided { cause } if cause.contains("depends on")))
+        {
+            result = second;
         }
     }
     let (verdict, inlined) = result;
@@ -5603,14 +5600,13 @@ fn check_once(solver: &Solver, old: &Side, new: &Side, step: &Step, inline_all: 
         inlined.extend(b.inlined.iter().cloned());
         return (Verdict::NotDecided { cause: cause.clone() }, inlined);
     }
-    let mut decls = decls;
     closure_links(solver, old, new, step, &mut decls, &[&a.outs, &b.outs], queries);
     constant_links(&mut decls);
     let (changed, unknown) = changed_constants(&decls);
     if past_deadline() {
         return not_decided(stop_cause().into());
     }
-    let (verdict, inlined) = decide(solver, old, new, inline_all, queries, decls, a, b, &slots, &types, &muts);
+    let (verdict, inlined) = decide(solver, old, new, inline_all, queries, &decls, &a, &b, &slots, &types, &muts);
     // A difference that depends on a constant whose definition changes: the cause names the
     // constant and the changed items (design 66, part B). [R66.11-4] A constant whose definition
     // has a part that the driver cannot compute is not known to change: the cause says that the
@@ -5690,8 +5686,7 @@ fn changed_constants(decls: &Decls) -> (Vec<String>, Vec<String>) {
             for (item, hash) in after {
                 let known = before.iter().find(|(name, _)| name == item);
                 let parts: Vec<String> = known
-                    .map(|(_, value)| semilla_core::text::unknown_causes(value))
-                    .unwrap_or_default()
+                    .map_or_default(|(_, value)| semilla_core::text::unknown_causes(value))
                     .into_iter()
                     .chain(semilla_core::text::unknown_causes(hash))
                     .collect();
@@ -5752,7 +5747,7 @@ thread_local! {
 /// its limits). A pair by name or by place never makes a proof: it only gives the order of the
 /// pairs. Only the identities that an outcome uses count.
 fn closure_links(solver: &Solver, old: &Side, new: &Side, step: &Step, decls: &mut Decls, outs: &[&[PathOut]], queries: &mut usize) {
-    if decls.clos.is_empty() || LINK_DEPTH.with(|depth| depth.get()) >= MAX_LINK_DEPTH || past_deadline() {
+    if decls.clos.is_empty() || LINK_DEPTH.with(std::cell::Cell::get) >= MAX_LINK_DEPTH || past_deadline() {
         return;
     }
     let mut used = String::new();
@@ -5845,9 +5840,9 @@ fn decide(
     new: &Side,
     inline_all: bool,
     queries: &mut usize,
-    decls: Decls,
-    a: Paths,
-    b: Paths,
+    decls: &Decls,
+    a: &Paths,
+    b: &Paths,
     slots: &[V],
     types: &[Option<Ty>],
     muts: &[usize],
@@ -5857,19 +5852,19 @@ fn decide(
     // The query: an input and a pair of paths with different outcomes.
     let mut defines = Vec::new();
     let mut pairs = Vec::new();
-    for (i, x) in a.outs.iter().enumerate() {
-        defines.push(format!("(define-fun |pa{i}| () Bool {})", x.pc.s));
+    for (at_a, x) in a.outs.iter().enumerate() {
+        defines.push(format!("(define-fun |pa{at_a}| () Bool {})", x.pc.s));
     }
-    for (j, y) in b.outs.iter().enumerate() {
-        defines.push(format!("(define-fun |pb{j}| () Bool {})", y.pc.s));
+    for (at_b, y) in b.outs.iter().enumerate() {
+        defines.push(format!("(define-fun |pb{at_b}| () Bool {})", y.pc.s));
     }
     let mut differs: Vec<Vec<T>> = Vec::new();
-    for (i, x) in a.outs.iter().enumerate() {
+    for (at_a, x) in a.outs.iter().enumerate() {
         let mut row = Vec::new();
-        for (j, y) in b.outs.iter().enumerate() {
+        for (at_b, y) in b.outs.iter().enumerate() {
             let d = outcome_differs(x, y);
             if lit_bool(&d) != Some(false) {
-                pairs.push(format!("(and |pa{i}| |pb{j}| {})", d.s));
+                pairs.push(format!("(and |pa{at_a}| |pb{at_b}| {})", d.s));
             }
             row.push(d);
         }
@@ -5885,12 +5880,12 @@ fn decide(
         body.push('\n');
     }
     for line in &decls.assume {
-        body.push_str(&format!("(assert {line})\n"));
+        let _ = writeln!(body, "(assert {line})");
     }
     if decls.consts.len() > 1 {
-        body.push_str(&format!("(assert (distinct {}))\n", decls.consts.join(" ")));
+        let _ = writeln!(body, "(assert (distinct {}))", decls.consts.join(" "));
     }
-    body.push_str(&format!("(assert (or {} false))\n", pairs.join(" ")));
+    let _ = writeln!(body, "(assert (or {} false))", pairs.join(" "));
     let mut symbols: Vec<String> = Vec::new();
     for (_, value, _) in &decls.inputs {
         terms_of(value, &mut symbols);
@@ -5901,8 +5896,8 @@ fn decide(
             terms_of(target, &mut symbols);
         }
     }
-    symbols.extend((0..a.outs.len()).map(|i| format!("|pa{i}|")));
-    symbols.extend((0..b.outs.len()).map(|j| format!("|pb{j}|")));
+    symbols.extend((0..a.outs.len()).map(|at_a| format!("|pa{at_a}|")));
+    symbols.extend((0..b.outs.len()).map(|at_b| format!("|pb{at_b}|")));
     *queries += 1;
     let answer = match solver.check(&body, &symbols) {
         Ok((_, answer)) => answer,
@@ -6016,7 +6011,7 @@ fn decide(
             }
             let pick =
                 |prefix: &str, count: usize| (0..count).find(|index| model.get(&format!("|{prefix}{index}|")).map(String::as_str) == Some("true"));
-            let (Some(i), Some(j)) = (pick("pa", a.outs.len()), pick("pb", b.outs.len())) else {
+            let (Some(at_a), Some(at_b)) = (pick("pa", a.outs.len()), pick("pb", b.outs.len())) else {
                 return (
                     Verdict::NotDecided {
                         cause: "the model of the solver has no pair of paths".into(),
@@ -6024,10 +6019,10 @@ fn decide(
                     inlined,
                 );
             };
-            let (x, y) = (&a.outs[i], &b.outs[j]);
+            let (x, y) = (&a.outs[at_a], &b.outs[at_b]);
             // The model is a real input only if the two path conditions and the difference use
             // only the modeled inputs.
-            if !(x.pc.x && y.pc.x && differs[i][j].x) {
+            if !(x.pc.x && y.pc.x && differs[at_a][at_b].x) {
                 // The same calls in a different order (design 61.12, C3).
                 // The pair of the model first, then each pair of paths that return (the model can
                 // select a pair of paths that stop at different calls).
@@ -6042,8 +6037,7 @@ fn decide(
                     .into_iter()
                     .flat_map(|p| returns(&b.outs).into_iter().map(move |q| (p.clone(), q)));
                 let names = |list: &[(String, String)]| list.iter().map(|(name, _)| (name.clone(), String::new())).collect::<Vec<_>>();
-                let pairs: Vec<(Vec<(String, String)>, Vec<(String, String)>)> =
-                    std::iter::once((x.calls.clone(), y.calls.clone())).chain(others).collect();
+                let pairs: Vec<(CallList, CallList)> = std::iter::once((x.calls.clone(), y.calls.clone())).chain(others).collect();
                 // The names first (two calls that read each other's write have other inputs on
                 // the two sides), then the names with the inputs (one callee with other inputs).
                 let by_name = pairs.iter().find_map(|(p, q)| call_order(&names(p), &names(q)));
@@ -6083,7 +6077,7 @@ fn decide(
             // The assumptions fix the parts of an input that the model does not give (the length
             // of a sequence, design 64).
             for line in &decls.assume {
-                fixed.push_str(&format!("(assert {line})\n"));
+                let _ = writeln!(fixed, "(assert {line})");
             }
             for symbol in &symbols {
                 // A value of an opaque sort (`Opaque!val!0`) has no text for an assertion.
@@ -6091,7 +6085,7 @@ fn decide(
                     && symbol.starts_with("|in ")
                     && !value.contains("!val!")
                 {
-                    fixed.push_str(&format!("(assert (= {symbol} {value}))\n"));
+                    let _ = writeln!(fixed, "(assert (= {symbol} {value}))");
                 }
             }
             let mut values = model.clone();
@@ -6102,15 +6096,15 @@ fn decide(
                 // A name for each term: the solver gives the value of a name.
                 let mut names = Vec::new();
                 for (index, term) in wanted.iter().enumerate() {
-                    let sort = [x, y].iter().find_map(|out| {
+                    let sort_text = [x, y].iter().find_map(|out| {
                         let mut all: Vec<(String, T)> = out.after.iter().flat_map(flatten).collect();
                         if let Exit::Return(value) = &out.exit {
                             all.extend(flatten(value));
                         }
-                        all.into_iter().find(|(_, found)| found.s == *term).map(|(sort, _)| sort)
+                        all.into_iter().find(|(_, found)| found.s == *term).map(|(sort_text, _)| sort_text)
                     });
-                    let Some(sort) = sort else { continue };
-                    fixed.push_str(&format!("(define-fun |w{index}| () {sort} {term})\n"));
+                    let Some(sort_text) = sort_text else { continue };
+                    let _ = writeln!(fixed, "(define-fun |w{index}| () {sort_text} {term})");
                     names.push((format!("|w{index}|"), term.clone()));
                 }
                 *queries += 1;
@@ -6152,8 +6146,7 @@ fn decide(
                             .mut_names
                             .iter()
                             .find(|(at, _)| at == slot)
-                            .map(|(_, name)| name.clone())
-                            .unwrap_or_else(|| "*_".into()),
+                            .map_or_else(|| "*_".into(), |(_, name)| name.clone()),
                         types[*slot].clone(),
                     )
                 })
@@ -6177,7 +6170,7 @@ fn decide(
             // [R75.1-1] The calls of the suggested test of the difference: the input as Rust
             // expressions, and the pattern of the outcome of each version.
             let run = run_case(
-                &decls,
+                decls,
                 slots,
                 types,
                 muts,
@@ -6238,6 +6231,7 @@ impl Relation {
     }
 
     /// The short name of the function (`cart`).
+    #[must_use]
     pub fn short(&self) -> &str {
         self.name.rsplit("::").next().unwrap_or(&self.name)
     }
@@ -6274,6 +6268,7 @@ pub fn with_used_relations<R>(f: impl FnOnce() -> R) -> (R, Vec<String>) {
 /// a body of the old tree, its new type for a body of the new tree): an aggregate or a constant
 /// of the type, a write into a place of the type, or a `&mut` borrow of a part of such a place.
 /// The rule reads the compiler types of the form, never a name.
+#[must_use]
 pub fn makes_or_changes(ir: &Arc<Ir>, relation: &Relation, old: bool) -> bool {
     let Some((a, b)) = relation.types() else { return false };
     if ir.u.is_some() {
@@ -6287,8 +6282,7 @@ pub fn makes_or_changes(ir: &Arc<Ir>, relation: &Relation, old: bool) -> bool {
                 IrStmtKind::Set(place, value) => {
                     place_writes(ir, place, &wanted)
                         || match value {
-                            IrRvalue::Agg(IrAgg::A(ty, _), _) => is(*ty),
-                            IrRvalue::Use(IrOp::K(IrConst::A(ty, ..))) => is(*ty),
+                            IrRvalue::Agg(IrAgg::A(ty, _), _) | IrRvalue::Use(IrOp::K(IrConst::A(ty, ..))) => is(*ty),
                             IrRvalue::Ref(true, borrowed) => place_part(ir, borrowed, &wanted),
                             _ => false,
                         }
@@ -6369,6 +6363,7 @@ fn relations() -> Arc<Vec<Relation>> {
 }
 
 /// The relations of the check that runs on this thread.
+#[must_use]
 pub fn relations_now() -> Vec<Relation> {
     relations().to_vec()
 }
@@ -6402,12 +6397,12 @@ fn type_key(text: &str) -> String {
 /// [R80.1-1] True if two types are one type: the same structure, the same names (the key of
 /// [`type_key`]), and the same names of the fields and of the variants. A type of the claim
 /// crate and a type of a tree fit when the tree has the definition that the claim names.
-fn fits(a: &Ty, b: &Ty, depth: usize) -> bool {
+fn fits(left: &Ty, right: &Ty, depth: usize) -> bool {
     if depth > 8 {
         return true;
     }
-    let all = |x: &[u32], y: &[u32]| x.len() == y.len() && x.iter().zip(y).all(|(p, q)| fits(&a.at(*p), &b.at(*q), depth + 1));
-    match (a.get(), b.get()) {
+    let all = |x: &[u32], y: &[u32]| x.len() == y.len() && x.iter().zip(y).all(|(pl, pr)| fits(&left.at(*pl), &right.at(*pr), depth + 1));
+    match (left.get(), right.get()) {
         (
             Some(IrTy::Adt {
                 n: nx,
@@ -6434,11 +6429,13 @@ fn fits(a: &Ty, b: &Ty, depth: usize) -> bool {
                 && fx == fy
                 && vx == vy
                 && x.len() == y.len()
-                && x.iter().zip(y).all(|(p, q)| all(p, q))
+                && x.iter().zip(y).all(|(pl, pr)| all(pl, pr))
         }
         (Some(IrTy::Tuple(x)), Some(IrTy::Tuple(y))) => all(x, y),
-        (Some(IrTy::Ref(m, x)), Some(IrTy::Ref(n, y))) => m == n && fits(&a.at(*x), &b.at(*y), depth + 1),
-        (Some(IrTy::Seq { e: x, n: m, k: p }), Some(IrTy::Seq { e: y, n, k: q })) => m == n && p == q && fits(&a.at(*x), &b.at(*y), depth + 1),
+        (Some(IrTy::Ref(m, x)), Some(IrTy::Ref(n, y))) => m == n && fits(&left.at(*x), &right.at(*y), depth + 1),
+        (Some(IrTy::Seq { e: x, n: m, k: pl }), Some(IrTy::Seq { e: y, n, k: pr })) => {
+            m == n && pl == pr && fits(&left.at(*x), &right.at(*y), depth + 1)
+        }
         (Some(IrTy::Clo { v: x, n: nx, .. }), Some(IrTy::Clo { v: y, n: ny, .. })) => nx == ny && all(x, y),
         (Some(IrTy::Opaque { n: x, .. }), Some(IrTy::Opaque { n: y, .. })) => type_key(x) == type_key(y),
         (Some(x), Some(y)) => x == y,
@@ -6473,6 +6470,7 @@ fn relation_for(old: &Ty, new: &Ty) -> Option<Relation> {
 /// inside a tuple, a reference, a sequence, or a struct or an enum of one definition (an
 /// `Option<T>`). Then equal MIR of the two versions is no proof: the two bodies read and write
 /// values of two types, and only the relation tells if the outcomes correspond.
+#[must_use]
 pub fn relation_applies(old: &Arc<Ir>, new: &Arc<Ir>) -> bool {
     !relations().is_empty() && (0..=old.a.min(new.a)).any(|local| local_fits(old, new, local))
 }
@@ -6495,9 +6493,10 @@ fn relation_inside(a: &Ty, b: &Ty, depth: usize) -> bool {
     }
     let all = |x: &[u32], y: &[u32]| x.len() == y.len() && x.iter().zip(y).any(|(p, q)| relation_inside(&a.at(*p), &b.at(*q), depth + 1));
     match (a.get(), b.get()) {
-        (Some(IrTy::Ref(_, x)), Some(IrTy::Ref(_, y))) => relation_inside(&a.at(*x), &b.at(*y), depth + 1),
         (Some(IrTy::Tuple(x)), Some(IrTy::Tuple(y))) => all(x, y),
-        (Some(IrTy::Seq { e: x, .. }), Some(IrTy::Seq { e: y, .. })) => relation_inside(&a.at(*x), &b.at(*y), depth + 1),
+        (Some(IrTy::Ref(_, x)), Some(IrTy::Ref(_, y))) | (Some(IrTy::Seq { e: x, .. }), Some(IrTy::Seq { e: y, .. })) => {
+            relation_inside(&a.at(*x), &b.at(*y), depth + 1)
+        }
         (Some(IrTy::Adt { n: nx, v: x, .. }), Some(IrTy::Adt { n: ny, v: y, .. }))
             if definition_of(nx) == definition_of(ny) && x.len() == y.len() =>
         {
@@ -6693,7 +6692,7 @@ impl Run<'_, '_> {
         };
         match (tx.get().cloned(), ty.get().cloned(), x, y) {
             (Some(IrTy::Ref(_, a)), Some(IrTy::Ref(_, b)), V::Ptr(la), V::Ptr(lb)) => {
-                let (va, vb) = (self.read(state, la)?, self.read(state, lb)?);
+                let (va, vb) = (Self::read(state, la)?, Self::read(state, lb)?);
                 self.relate(state, &va, &tx.at(a), &vb, &ty.at(b), depth + 1)
             }
             (Some(IrTy::Tuple(a)), Some(IrTy::Tuple(b)), V::Tup(va), V::Tup(vb))
@@ -6960,7 +6959,7 @@ mod tests {
             seq_units("(seq.++ (seq.unit #x00000001) (seq.unit (_ bv2 32)))"),
             ["#x00000001", "(_ bv2 32)"]
         );
-        assert!(seq_units("(as seq.empty (Seq (_ BitVec 32)))").is_empty());
+        assert_eq!(seq_units("(as seq.empty (Seq (_ BitVec 32)))"), [] as [std::string::String; 0]);
         let mut model = BTreeMap::new();
         model.insert("s".to_string(), "(seq.++ (seq.unit #x00000002) (seq.unit #x00000001))".to_string());
         let ty = Ty {
@@ -7106,7 +7105,7 @@ mod tests {
             s: Vec::new(),
             t: IrTerm {
                 k: IrTermKind::Call(
-                    callee,
+                    Box::new(callee),
                     vec![local(arg)],
                     IrPlace { l: dest, p: Vec::new() },
                     Some(target),
@@ -7345,7 +7344,7 @@ mod tests {
                         d: Vec::new(),
                         dt: None,
                         e: false,
-                        fs: vec![fields.iter().map(|f| f.to_string()).collect()],
+                        fs: vec![fields.iter().map(std::string::ToString::to_string).collect()],
                     },
                 ],
                 ..Ir::default()
@@ -7369,7 +7368,7 @@ mod tests {
                         d: Vec::new(),
                         dt: None,
                         e: false,
-                        fs: vec![fields.iter().map(|f| f.to_string()).collect()],
+                        fs: vec![fields.iter().map(std::string::ToString::to_string).collect()],
                     },
                 ],
                 ..Ir::default()

@@ -15,6 +15,7 @@
 
 use anyhow::Result;
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -83,17 +84,17 @@ pub(crate) const READ_PHASE: &str = "read the records of a cache folder";
 
 impl FileStore {
     fn memory(&self) -> std::sync::MutexGuard<'_, Memory> {
-        self.memory.lock().unwrap_or_else(|error| error.into_inner())
+        self.memory.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The value of a folder in memory, or a new read that goes into memory. With no key (the
     /// folder is not complete), each call reads again.
     fn cached<T: Clone>(&self, folder: &Path, map: fn(&mut Memory) -> &mut BTreeMap<FolderKey, T>, read: impl FnOnce() -> T) -> T {
         let key = self.key(folder);
-        if let Some(key) = &key {
-            if let Some(known) = map(&mut self.memory()).get(key) {
-                return known.clone();
-            }
+        if let Some(key) = &key
+            && let Some(known) = map(&mut self.memory()).get(key)
+        {
+            return known.clone();
         }
         let value = read();
         if let Some(key) = key {
@@ -352,7 +353,7 @@ impl Db {
     }
 
     /// Writes each entry in one write transaction.
-    pub(crate) fn put(&self, entries: Vec<Put>) -> Result<()> {
+    pub(crate) fn put(&self, entries: &[Put]) -> Result<()> {
         if entries.is_empty() {
             return Ok(());
         }
@@ -520,11 +521,10 @@ fn keeps(key: &str, identity: &str, live: &Live) -> bool {
     let words: Vec<&str> = key.split(' ').collect();
     match words.as_slice() {
         // `opaque DIGEST BINARY OLD:NEW SLOT` (R89.1-1 with the pair of R91.4-1).
-        ["opaque", _, binary, pair, _] => *binary == identity && live.pairs.contains(*pair),
         // `file-syntax TEXT CONTEXT BINARY` (R91.2-1).
         [FILE_PHASE, text, _, binary] => *binary == identity && live.texts.contains(*text),
         // `step OLD:NEW DIGEST BINARY` (R93.1-1).
-        [STEP_PHASE, pair, _, binary] => *binary == identity && live.pairs.contains(*pair),
+        ["opaque", _, binary, pair, _] | [STEP_PHASE, pair, _, binary] => *binary == identity && live.pairs.contains(*pair),
         _ => false,
     }
 }
@@ -563,8 +563,11 @@ fn join_value(format: &str, key: &str, payload: &[u8]) -> Vec<u8> {
     value
 }
 
+/// The parts of a stored value: the format and the key, and the payload.
+type ValueParts<'a> = Option<((&'a [u8], &'a [u8]), &'a [u8])>;
+
 /// The format key and the key text of a value, and its payload.
-fn split_value(value: &[u8]) -> Option<((&[u8], &[u8]), &[u8])> {
+fn split_value(value: &[u8]) -> ValueParts<'_> {
     let first = value.iter().position(|byte| *byte == b'\n')?;
     let rest = &value[first + 1..];
     let second = rest.iter().position(|byte| *byte == b'\n')?;
@@ -612,7 +615,7 @@ impl ContentStore for FileStore {
 
     fn put_content(&self, cache: &Path, kind: Kind, key: &str, format: &'static str, payload: Vec<u8>) -> Result<()> {
         match database_for(cache) {
-            Some(db) => db.put(vec![(kind, key.to_string(), format, payload)]),
+            Some(db) => db.put(&[(kind, key.to_string(), format, payload)]),
             None => Ok(()),
         }
     }
@@ -658,10 +661,7 @@ impl semilla_verify::PhaseStore for PhaseDb {
             all.extend_from_slice(&(input.len() as u64).to_le_bytes());
             all.extend_from_slice(input);
         }
-        let digest: String = semilla_normal::index::digest_bytes(&all)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
+        let digest: String = semilla_normal::hash::hex(&semilla_normal::index::digest_bytes(&all));
         format!("{} {digest} {} {}", PhaseDb::kind(kind).1, crate::store::binary_identity(), self.pair)
     }
 
@@ -672,17 +672,14 @@ impl semilla_verify::PhaseStore for PhaseDb {
 
     fn put(&self, kind: semilla_verify::PhaseKind, key: &str, payload: Vec<u8>) {
         let (kind, _, format) = PhaseDb::kind(kind);
-        let _ = self.db.put(vec![(kind, key.to_string(), format, payload)]);
+        let _ = self.db.put(&[(kind, key.to_string(), format, payload)]);
     }
 }
 
 /// [R91.1-1] The text of a digest of the stored results of design 91: the first 16 bytes of
 /// SHA-256, as hexadecimal.
 pub(crate) fn hex_digest(bytes: &[u8]) -> String {
-    semilla_normal::index::digest_bytes(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    semilla_normal::hash::hex(&semilla_normal::index::digest_bytes(bytes))
 }
 
 /// [R93.1-1] The name of the kind of a stored step result in its key text.
@@ -752,7 +749,7 @@ pub(crate) fn resolve_bodies(db: &Arc<Db>, file: &Path, keys: &Path) -> Result<(
     use std::io::{BufRead as _, Write as _};
     // [R93.7-1] A stream of the lines: the file is read two times (the place of the last line,
     // then each line), and no text of the whole file is in memory.
-    let mut last = 0u64;
+    let mut last_seen = 0u64;
     let mut count = 0usize;
     {
         let mut reader = std::io::BufReader::new(std::fs::File::open(file)?);
@@ -764,7 +761,7 @@ pub(crate) fn resolve_bodies(db: &Arc<Db>, file: &Path, keys: &Path) -> Result<(
             if read == 0 {
                 break;
             }
-            last = at;
+            last_seen = at;
             at += read as u64;
             count += 1;
         }
@@ -772,7 +769,7 @@ pub(crate) fn resolve_bodies(db: &Arc<Db>, file: &Path, keys: &Path) -> Result<(
     let tail = {
         use std::io::{Read as _, Seek as _};
         let mut handle = std::fs::File::open(file)?;
-        handle.seek(std::io::SeekFrom::Start(last))?;
+        handle.seek(std::io::SeekFrom::Start(last_seen))?;
         let mut text = String::new();
         handle.read_to_string(&mut text)?;
         text
@@ -855,7 +852,10 @@ pub(crate) fn resolve_bodies(db: &Arc<Db>, file: &Path, keys: &Path) -> Result<(
     }
     std::fs::write(
         keys,
-        list.iter().map(|key| format!("{}\n", key.as_deref().unwrap_or("-"))).collect::<String>(),
+        list.iter().fold(String::new(), |mut out, key| {
+            let _ = writeln!(out, "{}", key.as_deref().unwrap_or("-"));
+            out
+        }),
     )?;
     store_fresh(db, table, fresh);
     semilla_core::timing::count(BODY_STORE_PHASE, "records from the store", from_store);
@@ -887,11 +887,11 @@ fn store_fresh(db: &Arc<Db>, table: semilla_normal::anchors::Table, fresh: Vec<(
             waiting += payload.len();
             puts.push((Kind::Body, format!("{BODY_PHASE} {key}"), BODY_FORMAT, payload));
             if waiting > MOST_WAITING {
-                let _ = db.put(std::mem::take(&mut puts));
+                let _ = db.put(&std::mem::take(&mut puts));
                 waiting = 0;
             }
         }
-        let _ = db.put(puts);
+        let _ = db.put(&puts);
     };
     if !ASYNC_WRITES.load(std::sync::atomic::Ordering::SeqCst) {
         work(db);
@@ -902,7 +902,7 @@ fn store_fresh(db: &Arc<Db>, table: semilla_normal::anchors::Table, fresh: Vec<(
         let _span = semilla_core::tasks::span("the write of the new body records");
         work(&db);
     });
-    BODY_WRITES.lock().unwrap_or_else(|error| error.into_inner()).push(write);
+    BODY_WRITES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(write);
 }
 
 /// [R99.8-1] The writes of new body records that run in their own threads.
@@ -911,7 +911,7 @@ static BODY_WRITES: Mutex<Vec<std::thread::JoinHandle<()>>> = Mutex::new(Vec::ne
 /// [R99.8-1] Waits for each write of new body records: the file of the known keys of a build
 /// then has each record of the builds before it, and the end of a command has each write.
 pub(crate) fn join_body_writes() {
-    let writes = std::mem::take(&mut *BODY_WRITES.lock().unwrap_or_else(|error| error.into_inner()));
+    let writes = std::mem::take(&mut *BODY_WRITES.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
     for write in writes {
         let _ = write.join();
     }
@@ -931,7 +931,7 @@ const ANCHORS_MEMBER: &str = "semilla-anchors";
 /// [R96.2-1] The size and the time (nanoseconds) of a file: a change of the file changes them.
 fn plain_state(file: &Path) -> Option<[u64; 2]> {
     let meta = std::fs::metadata(file).ok()?;
-    let time = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos() as u64;
+    let time = crate::num::time_u64(meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos());
     Some([meta.len(), time])
 }
 
@@ -966,7 +966,7 @@ pub(crate) fn unit_task(db: &Arc<Db>, file: &Path, keys: &Path) -> Result<()> {
     }
     UNIT_DONE
         .lock()
-        .unwrap_or_else(|error| error.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .insert(file.to_path_buf(), (state, index));
     semilla_core::timing::add(UNIT_PHASE, started);
     semilla_core::timing::count(UNIT_PHASE, "units done during the build", 1);
@@ -975,7 +975,7 @@ pub(crate) fn unit_task(db: &Arc<Db>, file: &Path, keys: &Path) -> Result<()> {
 
 /// [R96.2-1] True if a unit task resolved the file and the file did not change after the task.
 pub(crate) fn resolved_by_task(file: &Path) -> bool {
-    let done = UNIT_DONE.lock().unwrap_or_else(|error| error.into_inner());
+    let done = UNIT_DONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     done.get(file).is_some_and(|(state, _)| plain_state(file).as_ref() == Some(state))
 }
 
@@ -984,7 +984,7 @@ pub(crate) fn resolved_by_task(file: &Path) -> bool {
 pub(crate) fn forget_unit_tasks(folder: &Path) {
     UNIT_DONE
         .lock()
-        .unwrap_or_else(|error| error.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .retain(|file, _| !file.starts_with(folder));
 }
 
@@ -992,21 +992,23 @@ pub(crate) fn forget_unit_tasks(folder: &Path) {
 /// the index of `from`, and `from` did not change after the task, the index is the index of
 /// the copy (the copy has the same bytes).
 pub(crate) fn index_for_copy(from: &Path, to: &Path) {
-    let found = UNIT_DONE.lock().unwrap_or_else(|error| error.into_inner()).remove(from);
+    let found = UNIT_DONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(from);
     let Some((state, index)) = found else { return };
     if plain_state(from) != Some(state) {
         return;
     }
     COPY_INDEX
         .lock()
-        .unwrap_or_else(|error| error.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .insert(to.to_path_buf(), (state[0], index));
 }
 
 /// [R96.2-1] The index of a unit task for a file of a cache folder, if the file has the size of
 /// the bytes of the task. `None`: no such index (the caller makes the index).
+// The doc comment gives the meaning of each of the three states.
+#[allow(clippy::option_option)]
 fn take_copy_index(file: &Path, size: u64) -> Option<Option<semilla_normal::index::UnitIndex>> {
-    let (known, index) = COPY_INDEX.lock().unwrap_or_else(|error| error.into_inner()).remove(file)?;
+    let (known, index) = COPY_INDEX.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(file)?;
     (known == size).then_some(index)
 }
 
@@ -1034,9 +1036,9 @@ impl FileSyntaxDb {
     pub(crate) fn of(cache: &Path) -> Option<FileSyntaxDb> {
         Some(FileSyntaxDb {
             db: database_for(cache)?,
-            puts: Default::default(),
-            waiting: Default::default(),
-            counts: Default::default(),
+            puts: std::cell::RefCell::default(),
+            waiting: std::cell::Cell::default(),
+            counts: std::cell::Cell::default(),
         })
     }
 
@@ -1056,7 +1058,7 @@ impl FileSyntaxDb {
     /// Writes the parts of the parsed files (one transaction), and gives the count of the files
     /// from the store and of the files parsed.
     pub(crate) fn finish(self) -> (u64, u64) {
-        let _ = self.db.put(self.puts.take());
+        let _ = self.db.put(&self.puts.take());
         self.counts.get()
     }
 }
@@ -1078,7 +1080,7 @@ impl semilla_syntax::load::FileSyntaxStore for FileSyntaxDb {
             .push((Kind::Item, FileSyntaxDb::key(context, text), semilla_syntax::stored::FILE_FORMAT, bytes));
         if self.waiting.get() > MOST_WAITING {
             self.waiting.set(0);
-            let _ = self.db.put(self.puts.take());
+            let _ = self.db.put(&self.puts.take());
         }
     }
 
@@ -1094,7 +1096,7 @@ static DATABASES: Mutex<Vec<(PathBuf, Option<Arc<Db>>)>> = Mutex::new(Vec::new()
 /// Opens the database of the cache folder of a repository, one time in a process. A database
 /// that does not open gives one note, and the store works with the files only.
 pub(crate) fn open_database(cache: &Path) -> Option<Arc<Db>> {
-    let mut all = DATABASES.lock().unwrap_or_else(|error| error.into_inner());
+    let mut all = DATABASES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some((_, db)) = all.iter().find(|(dir, _)| dir == cache) {
         return db.clone();
     }
@@ -1124,7 +1126,7 @@ pub(crate) fn open_database(cache: &Path) -> Option<Arc<Db>> {
 /// The database of the cache folder that has the path (the longest cache folder that is a
 /// start of the path), or `None`.
 pub(crate) fn database_for(path: &Path) -> Option<Arc<Db>> {
-    let all = DATABASES.lock().unwrap_or_else(|error| error.into_inner());
+    let all = DATABASES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     all.iter()
         .filter(|(dir, _)| path.starts_with(dir))
         .max_by_key(|(dir, _)| dir.as_os_str().len())
@@ -1135,7 +1137,11 @@ pub(crate) fn database_for(path: &Path) -> Option<Arc<Db>> {
 /// the file, and the time of the `.complete` file of its folder (in nanoseconds).
 fn file_state(file: &Path, complete: std::time::SystemTime) -> Option<[u64; 3]> {
     let meta = std::fs::metadata(file).ok()?;
-    let nanos = |time: std::time::SystemTime| time.duration_since(std::time::UNIX_EPOCH).ok().map(|since| since.as_nanos() as u64);
+    let nanos = |time: std::time::SystemTime| {
+        time.duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .map(|since| crate::num::time_u64(since.as_nanos()))
+    };
     Some([meta.len(), nanos(meta.modified().ok()?)?, nanos(complete)?])
 }
 
@@ -1193,7 +1199,7 @@ fn index_folder(db: &Arc<Db>, folder: &Path, key: &FolderKey) {
             ));
             INDEXED
                 .lock()
-                .unwrap_or_else(|error| error.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .insert(file.clone(), (state, Arc::new(index)));
         }
     }
@@ -1201,15 +1207,15 @@ fn index_folder(db: &Arc<Db>, folder: &Path, key: &FolderKey) {
     // [R96.9-2] The write of the index goes to a thread of its own: this process reads the
     // index from memory, and the end of the command waits for the write (`join_writes`).
     if !ASYNC_WRITES.load(std::sync::atomic::Ordering::SeqCst) {
-        let _ = db.put(puts);
+        let _ = db.put(&puts);
         return;
     }
     let db = db.clone();
     let write = std::thread::spawn(move || {
         let _span = semilla_core::tasks::span("the write of the index of a record folder");
-        let _ = db.put(puts);
+        let _ = db.put(&puts);
     });
-    WRITES.lock().unwrap_or_else(|error| error.into_inner()).push(write);
+    WRITES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(write);
 }
 
 /// [R96.9-2] True if the writes of the index run in their own threads: the command turns it on
@@ -1221,9 +1227,12 @@ pub(crate) fn async_writes() {
     ASYNC_WRITES.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
+/// The index of each file with its state.
+type IndexMemo = Mutex<BTreeMap<PathBuf, ([u64; 3], Arc<semilla_normal::index::UnitIndex>)>>;
+
 /// [R96.9-2] The index of each record file of a folder that this process completed, by the
 /// file: the state of the file (as in the database) and the index.
-static INDEXED: Mutex<BTreeMap<PathBuf, ([u64; 3], Arc<semilla_normal::index::UnitIndex>)>> = Mutex::new(BTreeMap::new());
+static INDEXED: IndexMemo = Mutex::new(BTreeMap::new());
 
 /// [R96.9-2] The writes of the store that run in their own threads.
 static WRITES: Mutex<Vec<std::thread::JoinHandle<()>>> = Mutex::new(Vec::new());
@@ -1232,7 +1241,7 @@ static WRITES: Mutex<Vec<std::thread::JoinHandle<()>>> = Mutex::new(Vec::new());
 /// command calls it.
 pub(crate) fn join_writes() {
     join_body_writes();
-    let writes = std::mem::take(&mut *WRITES.lock().unwrap_or_else(|error| error.into_inner()));
+    let writes = std::mem::take(&mut *WRITES.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
     for write in writes {
         let _ = write.join();
     }
@@ -1265,10 +1274,9 @@ fn read_indexed(db: &Arc<Db>, folder: &Path, key: Option<&FolderKey>) -> Result<
     for (_, read) in results {
         let read = read?;
         match &read.put {
-            Some(_) => indexed += 1,
             None if read.full => full += 1,
             None if read.from_index => from_index += 1,
-            None => indexed += 1,
+            Some(_) | None => indexed += 1,
         }
         puts.extend(read.put);
         let mut found = read.records;
@@ -1279,7 +1287,7 @@ fn read_indexed(db: &Arc<Db>, folder: &Path, key: Option<&FolderKey>) -> Result<
     if full > 0 {
         semilla_core::timing::count(READ_PHASE, "units with the full parse", full);
     }
-    let _ = db.put(puts);
+    let _ = db.put(&puts);
     Ok(records)
 }
 
@@ -1307,19 +1315,19 @@ fn read_unit(db: &Db, file: &Path, key: Option<&FolderKey>) -> Result<UnitRead> 
     // the same state. The read takes it (the memory of the store keeps the records of the
     // folder), so the index is not in memory for the rest of the command.
     let made = state.and_then(|state| {
-        let mut indexed = INDEXED.lock().unwrap_or_else(|error| error.into_inner());
+        let mut indexed = INDEXED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (known, _) = indexed.get(file)?;
         (*known == state).then(|| indexed.remove(file)).flatten().map(|(_, index)| index)
     });
-    if let Some(index) = made {
-        if let Some(records) = semilla_normal::index::records(&index, Some(&handle()?)) {
-            return Ok(UnitRead {
-                records,
-                put: None,
-                from_index: true,
-                full: false,
-            });
-        }
+    if let Some(index) = made
+        && let Some(records) = semilla_normal::index::records(&index, Some(&handle()?))
+    {
+        return Ok(UnitRead {
+            records,
+            put: None,
+            from_index: true,
+            full: false,
+        });
     }
     let stored = state.and_then(|state| {
         db.get(Kind::Index, &index_key(db, file), semilla_normal::index::FORMAT, |payload| {
@@ -1331,15 +1339,15 @@ fn read_unit(db: &Db, file: &Path, key: Option<&FolderKey>) -> Result<UnitRead> 
             (known == state).then(|| semilla_normal::index::decode(rest)).flatten()
         })
     });
-    if let Some(index) = stored {
-        if let Some(records) = semilla_normal::index::records(&index, Some(&handle()?)) {
-            return Ok(UnitRead {
-                records,
-                put: None,
-                from_index: true,
-                full: false,
-            });
-        }
+    if let Some(index) = stored
+        && let Some(records) = semilla_normal::index::records(&index, Some(&handle()?))
+    {
+        return Ok(UnitRead {
+            records,
+            put: None,
+            from_index: true,
+            full: false,
+        });
     }
     let bytes = std::fs::read(file).with_context(|| format!("cannot read {}", file.display()))?;
     if let Some((index, records)) = semilla_normal::index::build(&bytes, Some(&handle()?)) {
@@ -1361,7 +1369,7 @@ fn read_unit(db: &Db, file: &Path, key: Option<&FolderKey>) -> Result<UnitRead> 
     let text = String::from_utf8(bytes).with_context(|| format!("cannot read {}", file.display()))?;
     let unit = semilla_normal::unit_settings(&text);
     let mut records = semilla_normal::parse_records(&text).with_context(|| format!("in {}", file.display()))?;
-    for record in records.iter_mut() {
+    for record in &mut records {
         record.unit.clone_from(&unit);
     }
     Ok(UnitRead {
@@ -1509,7 +1517,7 @@ mod tests {
     fn the_database_gives_the_entry_of_a_key() {
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
-        db.put(entries("a", 3)).unwrap();
+        db.put(&entries("a", 3)).unwrap();
         assert_eq!(read(&db, "a 1").unwrap(), "a payload 1".repeat(50).into_bytes());
         assert!(database_for(&dir.path().join("shared/x/mir")).is_some_and(|found| Arc::ptr_eq(&found, &db)));
     }
@@ -1519,7 +1527,7 @@ mod tests {
     fn another_key_or_another_kind_gives_no_entry() {
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
-        db.put(entries("a", 1)).unwrap();
+        db.put(&entries("a", 1)).unwrap();
         assert!(read(&db, "a 2").is_none());
         assert!(db.get(Kind::Index, "a 0", "test-format-1", |payload| Some(payload.to_vec())).is_none());
         // A folder outside each cache folder has no database.
@@ -1547,7 +1555,7 @@ mod tests {
     fn an_entry_of_this_format_is_read() {
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
-        db.put(vec![(Kind::Syntax, "k".to_string(), "test-format-1", b"one".to_vec())]).unwrap();
+        db.put(&[(Kind::Syntax, "k".to_string(), "test-format-1", b"one".to_vec())]).unwrap();
         assert_eq!(read(&db, "k").as_deref(), Some(&b"one"[..]));
     }
 
@@ -1556,7 +1564,7 @@ mod tests {
     fn an_entry_of_another_format_is_not_read() {
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
-        db.put(vec![(Kind::Syntax, "k".to_string(), "test-format-0", b"old".to_vec())]).unwrap();
+        db.put(&[(Kind::Syntax, "k".to_string(), "test-format-0", b"old".to_vec())]).unwrap();
         let before = semilla_core::timing::total(DB_PHASE)
             .counts
             .get("entries of another format")
@@ -1581,7 +1589,7 @@ mod tests {
             return;
         }
         let db = open_database(Path::new(&dir)).unwrap();
-        let _ = db.put(entries("new", 5));
+        let _ = db.put(&entries("new", 5));
         // The stop point ends the process before this line.
         std::process::exit(3);
     }
@@ -1594,7 +1602,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         {
             let db = Db::open(dir.path()).unwrap();
-            db.put(entries("old", 2)).unwrap();
+            db.put(&entries("old", 2)).unwrap();
         }
         let status = child("recstore::tests::child_stop_in_the_middle_of_a_write", "stop-after-2", dir.path())
             .wait()
@@ -1605,7 +1613,7 @@ mod tests {
             assert!(read(&db, &format!("new {at}")).is_none(), "entry {at} of the stopped write");
         }
         assert!(read(&db, "old 1").is_some());
-        db.put(entries("new", 5)).unwrap();
+        db.put(&entries("new", 5)).unwrap();
         assert_eq!(read(&db, "new 4").unwrap(), "new payload 4".repeat(50).into_bytes());
     }
 
@@ -1635,12 +1643,12 @@ mod tests {
         let db = open_database(Path::new(&dir)).unwrap();
         let other = if me == "a" { "b" } else { "a" };
         for round in 0..40 {
-            db.put(entries(&format!("{me} {round}"), 5)).unwrap();
+            db.put(&entries(&format!("{me} {round}"), 5)).unwrap();
             for at in 0..5 {
-                if let Some(found) = read(&db, &format!("{other} {round} {at}")) {
-                    if found != format!("{other} {round} payload {at}").repeat(50).into_bytes() {
-                        std::process::exit(4);
-                    }
+                if let Some(found) = read(&db, &format!("{other} {round} {at}"))
+                    && found != format!("{other} {round} payload {at}").repeat(50).into_bytes()
+                {
+                    std::process::exit(4);
                 }
             }
         }
@@ -1958,10 +1966,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         {
             let db = Db::open(dir.path()).unwrap();
-            let puts = (0..3)
+            let puts: Vec<_> = (0..3)
                 .map(|at| (Kind::Index, format!("index shared/x/{at}.jsonl"), "test-format-1", b"p".to_vec()))
                 .collect();
-            db.put(puts).unwrap();
+            db.put(&puts).unwrap();
             assert_eq!(db.remove_where(Kind::Index, &|key| key.starts_with("index shared/y/")).unwrap(), 0);
         }
         let status = child("recstore::tests::child_stop_in_the_middle_of_a_remove", "stop-after-0", dir.path())
@@ -1980,7 +1988,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
         let folder = indexed_folder(dir.path(), RECORDS);
-        db.put(vec![
+        db.put(&[
             (Kind::Opaque, "opaque 00 other-binary".to_string(), OPAQUE_FORMAT, b"x".to_vec()),
             (Kind::Syntax, "syntax t m other-binary".to_string(), "f", b"x".to_vec()),
         ])
@@ -2004,11 +2012,11 @@ mod tests {
         // of R89.1-1; the test of batch 14g had no slot, and the clean of 14g removed each real
         // construction).
         let own = format!("opaque 00 {} a:b 0", crate::store::binary_identity());
-        db.put(vec![(Kind::Opaque, own.clone(), OPAQUE_FORMAT, b"x".to_vec())]).unwrap();
+        db.put(&[(Kind::Opaque, own.clone(), OPAQUE_FORMAT, b"x".to_vec())]).unwrap();
         let live = Live {
             pairs: ["a:b".to_string()].into_iter().collect(),
-            texts: Default::default(),
-            bodies: Default::default(),
+            texts: std::collections::BTreeSet::default(),
+            bodies: std::collections::BTreeSet::default(),
         };
         assert_eq!(clean_database(dir.path(), &live).unwrap(), 0);
         assert_eq!(index_entries(&db, "index "), 1);
@@ -2019,7 +2027,7 @@ mod tests {
     /// the entry.
     fn file_entry(db: &Db, text: &str) -> String {
         let key = FileSyntaxDb::key("src/lib.rs\ndepot\nfalse\nsrc\nEdition2021\ndepot", text);
-        db.put(vec![(Kind::Item, key.clone(), semilla_syntax::stored::FILE_FORMAT, b"x".to_vec())])
+        db.put(&[(Kind::Item, key.clone(), semilla_syntax::stored::FILE_FORMAT, b"x".to_vec())])
             .unwrap();
         key
     }
@@ -2034,8 +2042,8 @@ mod tests {
         let db = open_database(dir.path()).unwrap();
         let identity = crate::store::binary_identity();
         let gone = format!("opaque 00 {identity} old:new 0");
-        let other = format!("opaque 00 other-binary a:b 0");
-        db.put(vec![
+        let other = "opaque 00 other-binary a:b 0".to_string();
+        db.put(&[
             (Kind::Opaque, gone.clone(), OPAQUE_FORMAT, b"x".to_vec()),
             (Kind::Opaque, other.clone(), OPAQUE_FORMAT, b"x".to_vec()),
         ])
@@ -2044,7 +2052,7 @@ mod tests {
         let live = Live {
             pairs: ["a:b".to_string()].into_iter().collect(),
             texts: [hex_digest(b"pub fn kept() {}\n")].into_iter().collect(),
-            bodies: Default::default(),
+            bodies: std::collections::BTreeSet::default(),
         };
         assert_eq!(clean_database(dir.path(), &live).unwrap(), 3);
         for (kind, key, format) in [
@@ -2064,12 +2072,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
         let kept = format!("opaque 00 {} a:b 3", crate::store::binary_identity());
-        db.put(vec![(Kind::Opaque, kept.clone(), OPAQUE_FORMAT, b"x".to_vec())]).unwrap();
+        db.put(&[(Kind::Opaque, kept.clone(), OPAQUE_FORMAT, b"x".to_vec())]).unwrap();
         let file = file_entry(&db, "pub fn kept() {}\n");
         let live = Live {
             pairs: ["a:b".to_string()].into_iter().collect(),
             texts: [hex_digest(b"pub fn kept() {}\n")].into_iter().collect(),
-            bodies: Default::default(),
+            bodies: std::collections::BTreeSet::default(),
         };
         assert_eq!(clean_database(dir.path(), &live).unwrap(), 0);
         assert!(db.get(Kind::Opaque, &kept, OPAQUE_FORMAT, |_| Some(())).is_some());
@@ -2104,7 +2112,7 @@ mod tests {
         assert_ne!(key, store.key(semilla_verify::PhaseKind::Opaque, &[b"ab", b"d"]));
         store.put(semilla_verify::PhaseKind::Opaque, &key, b"payload".to_vec());
         assert_eq!(store.get(semilla_verify::PhaseKind::Opaque, &key).as_deref(), Some(&b"payload"[..]));
-        db.put(vec![(Kind::Opaque, key.clone(), "semilla-opaque-0", b"old".to_vec())]).unwrap();
+        db.put(&[(Kind::Opaque, key.clone(), "semilla-opaque-0", b"old".to_vec())]).unwrap();
         assert!(store.get(semilla_verify::PhaseKind::Opaque, &key).is_none());
     }
 
@@ -2151,13 +2159,8 @@ mod tests {
         assert_eq!(store.get("context", "text 2"), None);
         assert_eq!(store.get("context 2", "text"), None);
         assert_ne!(FileSyntaxDb::key("a", "bc"), FileSyntaxDb::key("ab", "c"));
-        db.put(vec![(
-            Kind::Item,
-            FileSyntaxDb::key("context", "text"),
-            "semilla-file-syntax-0",
-            b"old".to_vec(),
-        )])
-        .unwrap();
+        db.put(&[(Kind::Item, FileSyntaxDb::key("context", "text"), "semilla-file-syntax-0", b"old".to_vec())])
+            .unwrap();
         assert_eq!(store.get("context", "text"), None, "an entry of another format is not read");
     }
 
@@ -2179,7 +2182,7 @@ mod tests {
         let db = open_database(dir).unwrap();
         let payload: Vec<u8> = (0..48u32 << 20).map(|at| (at % 251) as u8).collect();
         let sum = payload.iter().map(|byte| u64::from(*byte)).sum();
-        db.put(vec![(Kind::Syntax, "large".to_string(), "test-format-1", payload)]).unwrap();
+        db.put(&[(Kind::Syntax, "large".to_string(), "test-format-1", payload)]).unwrap();
         (db, sum)
     }
 
@@ -2188,7 +2191,7 @@ mod tests {
     // rule+ R89.7-1
     #[test]
     fn a_read_of_the_database_keeps_no_pages_of_the_value() {
-        let _one = PAGES.lock().unwrap_or_else(|error| error.into_inner());
+        let _one = PAGES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let dir = tempfile::tempdir().unwrap();
         let (db, sum) = large_entry(dir.path());
         let before = file_pages();
@@ -2208,7 +2211,7 @@ mod tests {
     // rule- R89.7-1
     #[test]
     fn a_read_with_no_release_keeps_the_pages_of_the_value() {
-        let _one = PAGES.lock().unwrap_or_else(|error| error.into_inner());
+        let _one = PAGES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let dir = tempfile::tempdir().unwrap();
         let (db, sum) = large_entry(dir.path());
         let before = file_pages();
@@ -2251,7 +2254,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
         let stored = r#"{"name":"k::old","level":"n0","text":"fn old() {}"}"#;
-        db.put(vec![(Kind::Body, format!("{BODY_PHASE} aa11"), BODY_FORMAT, stored_payload(stored))])
+        db.put(&[(Kind::Body, format!("{BODY_PHASE} aa11"), BODY_FORMAT, stored_payload(stored))])
             .unwrap();
         let file = keyed_file(dir.path(), "aa11");
         let keys = dir.path().join("keys/k.lib.1.jsonl");
@@ -2279,7 +2282,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
         let stored = r#"{"name":"k::old","level":"n0","text":"fn old() {}"}"#;
-        db.put(vec![(Kind::Body, format!("{BODY_PHASE} aa11"), BODY_FORMAT, stored_payload(stored))])
+        db.put(&[(Kind::Body, format!("{BODY_PHASE} aa11"), BODY_FORMAT, stored_payload(stored))])
             .unwrap();
         let file = keyed_file(dir.path(), "aa11");
         let keys = dir.path().join("keys/k.lib.1.jsonl");
@@ -2306,7 +2309,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
         let stored = r#"{"name":"k::old","level":"n0","text":"fn old() {}"}"#;
-        db.put(vec![(Kind::Body, format!("{BODY_PHASE} bb22"), BODY_FORMAT, stored_payload(stored))])
+        db.put(&[(Kind::Body, format!("{BODY_PHASE} bb22"), BODY_FORMAT, stored_payload(stored))])
             .unwrap();
         let file = keyed_file(dir.path(), "bb22");
         let keys = dir.path().join("keys/k.lib.1.jsonl");
@@ -2402,9 +2405,9 @@ mod tests {
         let identity = crate::store::binary_identity();
         let steps = [format!("{STEP_PHASE} old:new 00 {identity}"), format!("{STEP_PHASE} a:b 00 other-binary")];
         for key in &steps {
-            db.put(vec![(Kind::Step, key.clone(), STEP_FORMAT, b"{}".to_vec())]).unwrap();
+            db.put(&[(Kind::Step, key.clone(), STEP_FORMAT, b"{}".to_vec())]).unwrap();
         }
-        db.put(vec![(Kind::Body, format!("{BODY_PHASE} dead"), BODY_FORMAT, b"{}".to_vec())])
+        db.put(&[(Kind::Body, format!("{BODY_PHASE} dead"), BODY_FORMAT, b"{}".to_vec())])
             .unwrap();
         let live = Live {
             pairs: ["a:b".to_string()].into_iter().collect(),
@@ -2424,7 +2427,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
         let step = step_key("a", "b", "inputs");
-        db.put(vec![
+        db.put(&[
             (Kind::Step, step.clone(), STEP_FORMAT, b"{}".to_vec()),
             (Kind::Body, format!("{BODY_PHASE} kept"), BODY_FORMAT, b"{}".to_vec()),
         ])
@@ -2452,7 +2455,7 @@ mod tests {
             key.starts_with(&format!("{STEP_PHASE} a:b ")) && key.ends_with(&crate::store::binary_identity()),
             "{key}"
         );
-        db.put(vec![(Kind::Step, key.clone(), STEP_FORMAT, b"{}".to_vec())]).unwrap();
+        db.put(&[(Kind::Step, key.clone(), STEP_FORMAT, b"{}".to_vec())]).unwrap();
         assert!(db.get(Kind::Step, &key, STEP_FORMAT, |_| Some(())).is_some());
     }
 
@@ -2462,7 +2465,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
         let key = step_key("a", "b", "inputs");
-        db.put(vec![(Kind::Step, key.clone(), STEP_FORMAT, b"{}".to_vec())]).unwrap();
+        db.put(&[(Kind::Step, key.clone(), STEP_FORMAT, b"{}".to_vec())]).unwrap();
         for other in [step_key("a", "c", "inputs"), step_key("a", "b", "inputs 2")] {
             assert_ne!(other, key);
             assert!(db.get(Kind::Step, &other, STEP_FORMAT, |_| Some(())).is_none(), "{other}");
@@ -2487,7 +2490,7 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        std::process::exit(count as i32);
+        std::process::exit(i32::try_from(count).expect("the count of the child is small"));
     }
 
     fn steady_points(no_sync: bool) -> i32 {

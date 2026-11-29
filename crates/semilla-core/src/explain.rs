@@ -38,6 +38,7 @@ pub enum State {
 
 impl State {
     /// The word of the state in an output.
+    #[must_use]
     pub fn word(self) -> &'static str {
         match self {
             State::Derived => "derived by Semilla",
@@ -79,6 +80,7 @@ pub struct EntryState {
 
 impl EntryState {
     /// The line below an entry: the state, the source, and what Semilla found.
+    #[must_use]
     pub fn line(&self) -> String {
         let line = self.state_line();
         match self.state {
@@ -185,11 +187,13 @@ pub struct Explained {
 
 impl Explained {
     /// The count of the lines of one group.
+    #[must_use]
     pub fn count(&self, group: Group) -> usize {
         self.lines.iter().filter(|line| line.group == group).count()
     }
 
     /// The count of the lines that follow another entry (a part of the group "derived").
+    #[must_use]
     pub fn follows(&self) -> usize {
         self.lines.iter().filter(|line| line.follows).count()
     }
@@ -200,11 +204,13 @@ impl Explained {
     }
 
     /// The count of the lines that a statement (or an entry) explains.
+    #[must_use]
     pub fn by(&self, id: &str) -> usize {
         self.lines.iter().filter(|line| line.by == id && line.group != Group::Remaining).count()
     }
 
     /// The distinct sources of the lines of one group, in the order of the lines.
+    #[must_use]
     pub fn sources(&self, group: Group) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         for line in self.lines.iter().filter(|line| line.group == group && !line.by.is_empty()) {
@@ -218,6 +224,7 @@ impl Explained {
 
 /// The changed lines of a step, one position for each line: the lines of the hunks of the line
 /// diff command (design 55.8), the coordinates of the positions of the facts.
+#[must_use]
 pub fn changed_lines(step: &StepReport) -> Vec<Position> {
     let ranges: Vec<Position> = step
         .hunks
@@ -259,6 +266,7 @@ fn has_line(fact: &Fact, line: &Position) -> bool {
 /// follows, form). Else the narrowest sentence whose scope has the line explains it ("stated,
 /// not checked"). Else the line is remaining. A line that no entry holds is remaining too: no
 /// changed line goes away from the two parts (the soundness rule of design 102).
+#[must_use]
 pub fn explain(step: &StepReport) -> Explained {
     let changed = changed_lines(step);
     // The entries of each file, so that a large step does not compare each line with each fact.
@@ -348,6 +356,7 @@ fn plural(count: usize, noun: &str) -> String {
 /// [R102.8-1] The coverage line of a step: `changed lines: T; derived by Semilla: D (E
 /// entries); stated: S (form: F, sentence only: Q; N statements); remaining: R (H hunks)`. The
 /// sum holds: each changed line is in exactly one group.
+#[must_use]
 pub fn coverage_line(step: &StepReport, explained: &Explained) -> String {
     let total = explained.lines.len();
     let derived = explained.count(Group::Derived);
@@ -400,6 +409,7 @@ pub fn coverage_line(step: &StepReport, explained: &Explained) -> String {
 
 /// [R106.1-2] The count of the changed lines that no statement explains: the rest after phase 1
 /// of a step (design 106). Semilla works on these lines only.
+#[must_use]
 pub fn after_intent(explained: &Explained) -> usize {
     explained.lines.len() - explained.count(Group::Form) - explained.count(Group::Sentence)
 }
@@ -407,6 +417,7 @@ pub fn after_intent(explained: &Explained) -> usize {
 /// [R106.1-2] The line of the phases of a step with statements: `phases: the statements explain S
 /// of T changed line(s); Semilla gives the other R below`, between the statements and what Semilla gives for the rest. A step with no
 /// statement has no line: phase 1 is empty, and the rest is the full diff.
+#[must_use]
 pub fn after_intent_line(step: &StepReport, explained: &Explained) -> Option<String> {
     if step.agent_facts.is_empty() && step.intent_claims.is_empty() {
         return None;
@@ -424,6 +435,7 @@ pub fn after_intent_line(step: &StepReport, explained: &Explained) -> Option<Str
 
 /// [R102.7-3] The last line of `semilla step` and `semilla fact`: `remaining diff: H hunk(s), L of
 /// T changed line(s)`.
+#[must_use]
 pub fn remaining_line(step: &StepReport, explained: &Explained) -> String {
     format!(
         "remaining diff: {} hunk(s), {} of {} changed line(s)",
@@ -464,6 +476,7 @@ pub struct RemainingHunk {
 impl RemainingHunk {
     /// The lines of the hunk in an output: the head, the diff lines, the cause, the nearest
     /// statement, and the hints.
+    #[must_use]
     pub fn text(&self) -> Vec<String> {
         let mut out = vec![
             format!(
@@ -497,6 +510,7 @@ impl RemainingHunk {
 
 /// [R102.7-1] The lines of the remaining diff by file and by item, with at most `limit` diff
 /// lines (the cut names the command of the full diff).
+#[must_use]
 pub fn remaining_lines(step: &StepReport, limit: Option<usize>, command: &str) -> Vec<String> {
     let mut out = Vec::new();
     if step.remaining.is_empty() {
@@ -528,6 +542,7 @@ pub fn remaining_lines(step: &StepReport, limit: Option<usize>, command: &str) -
 
 /// [R102.6-2] The line of each sentence: the count of the lines that only it explains, and a
 /// note for a sentence that explains no line.
+#[must_use]
 pub fn sentence_lines(step: &StepReport, explained: &Explained) -> Vec<String> {
     step.sentences
         .iter()
@@ -552,6 +567,7 @@ pub fn sentence_lines(step: &StepReport, explained: &Explained) -> Vec<String> {
 /// [R105.6-1] The block "what it proves" of a step: the messages of a compiler error of the
 /// intent files (R105.7-3), then for each statement of each form at most four lines; then the remaining diff before and after the file (`before`: the remaining
 /// count of the step with no statement of the file, when the caller has it).
+#[must_use]
 pub fn proves_lines(report: &StepReport, before: Option<usize>) -> Vec<String> {
     if report.method_calls.is_empty() && report.intent_messages.is_empty() {
         return Vec::new();
@@ -615,7 +631,7 @@ pub fn proves_lines(report: &StepReport, before: Option<usize>) -> Vec<String> {
             let binding = report
                 .facts
                 .iter()
-                .filter(|fact| statement.check.contains("closure pair fits") && fact.source.iter().any(|source| *source == statement.id))
+                .filter(|fact| statement.check.contains("closure pair fits") && fact.source.contains(&statement.id))
                 .find_map(|fact| {
                     fact.check
                         .split_once("at the first site ")

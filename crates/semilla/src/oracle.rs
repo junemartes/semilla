@@ -1,6 +1,7 @@
 //! The adapters from the verifier traits to the real normal forms and the real SMT solver.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 use anyhow::Result;
 use semilla_core::Step;
@@ -29,7 +30,7 @@ pub(crate) mod suggest;
 /// 28). It has a separate folder set, `build-code/<key>/`, with its own build folders,
 /// target folders, and records. A command with `--no-build-code` does not build such a tree and
 /// does not read its records.
-pub struct NormalOracle {
+pub(crate) struct NormalOracle {
     pub repo: Repo,
     /// The build code state of each tree of the change set.
     pub code: crate::buildcode::BuildCode,
@@ -74,14 +75,26 @@ pub(crate) fn missing_module_note(repo: &Repo, error: &str, tree: &str) -> Optio
     (!notes.is_empty()).then(|| notes.join(" "))
 }
 
+/// The expansions of each list of folder keys.
+type ExpansionMemo = BTreeMap<Vec<Option<crate::recstore::FolderKey>>, Option<std::sync::Arc<[Vec<semilla_verify::expand::ExpansionUnit>; 2]>>>;
+
+/// The walks of each pair of trees.
+type ReachMemo = BTreeMap<(String, String), std::sync::Arc<Vec<(String, reach::ConfigReach)>>>;
+
+/// The memo of the configurations of each pair of trees.
+type ConfigMemo = Vec<((String, String), Vec<Features>, Vec<Configuration>, StepConfigs)>;
+
+/// The moved bodies of each pair of sides.
+type MovedMemo = Vec<(SidesKey, BTreeMap<String, String>, Vec<String>, BTreeMap<String, String>)>;
+
 /// The added feature selections of the steps of one oracle (batch 5u, part C).
 #[derive(Debug, Default)]
-pub struct Added {
+pub(crate) struct Added {
     /// The feature selections that the verifier set for a step, by the two trees of the step.
     selections: BTreeMap<(String, String), Vec<Features>>,
     /// The result of `checked` for the two trees of a step and a list of added selections. The
     /// records of a tree do not change in the time of one process.
-    memo: Vec<((String, String), Vec<Features>, Vec<Configuration>, StepConfigs)>,
+    memo: ConfigMemo,
     /// The steps that have the builds of the hint.
     hinted: std::collections::BTreeSet<(String, String)>,
     /// The comparison of one configuration of a step, by its inputs (batch 5x, part F). The
@@ -93,20 +106,20 @@ pub struct Added {
     sides: BTreeMap<SidesKey, std::sync::Arc<Sides>>,
     /// The rename map with the moved closures, by the record set, the rename map, and the
     /// added items (design 37.20).
-    moved: Vec<(SidesKey, BTreeMap<String, String>, Vec<String>, BTreeMap<String, String>)>,
+    moved: MovedMemo,
     /// The variant trees of the equivalence check of one fact (design 61, part D): each has the
     /// build code of the base, because the two trees of its step have it.
     variants: std::collections::BTreeSet<String>,
     /// The walk of the reverse call graph of each configuration of a step (design 61.10, part
     /// A), by the two trees of the step.
-    reached: BTreeMap<(String, String), std::sync::Arc<Vec<(String, reach::ConfigReach)>>>,
+    reached: ReachMemo,
     /// [R79.2-1] The compile of the intent crate of a step, by the two trees and the texts of the
     /// intent files: the AST pass and the check of the claims read one compile.
     intent_checks: BTreeMap<(String, String, u64), std::sync::Arc<std::result::Result<crate::intentcrate::Check, String>>>,
     /// [R86.1-1] The expansions of a step, by the key of each folder that they come from (the
     /// folder and the time of its `.complete` file, in the order of the checked configurations
     /// and of the trees). A folder that a build makes again gives a new key.
-    expansions: BTreeMap<Vec<Option<crate::recstore::FolderKey>>, Option<std::sync::Arc<[Vec<semilla_verify::expand::ExpansionUnit>; 2]>>>,
+    expansions: ExpansionMemo,
     /// [R96.1-2] One task at a time for each key of a shared result (the builds of a step, the
     /// records of a configuration): a second reader waits for the first one, then reads the
     /// result in memory.
@@ -235,7 +248,7 @@ type Compared = (std::sync::Arc<Vec<semilla_normal::BodyComparison>>, BTreeMap<S
 /// The name of the hint file in the cache folder (batch 5u, part C): the feature selections
 /// that the last step with an added configuration needed. Semilla builds them with the default
 /// list, so the builds are ready if the step needs them. The hint has no part in a decision.
-pub const HINT_FILE: &str = "added-configurations.json";
+pub(crate) const HINT_FILE: &str = "added-configurations.json";
 
 /// The feature selections of a hint text. A text with a bad form gives no selection.
 fn parse_hint(text: &str) -> Vec<Features> {
@@ -280,7 +293,7 @@ fn hint_text(list: &[Features]) -> String {
 
 /// The configurations of one compared step (batch 5s, B1): the data of the output.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub struct StepConfigs {
+pub(crate) struct StepConfigs {
     /// The names of the checked configurations.
     pub checked: Vec<String>,
     /// The configurations of the default list that Semilla did not check, each with the cause.
@@ -301,7 +314,7 @@ pub struct StepConfigs {
 }
 
 /// The configurations of each compared step, by the two trees of the step.
-pub type ConfigLog = std::sync::Arc<std::sync::Mutex<BTreeMap<(String, String), StepConfigs>>>;
+pub(crate) type ConfigLog = std::sync::Arc<std::sync::Mutex<BTreeMap<(String, String), StepConfigs>>>;
 
 /// [R93.3-1] A variable for the tests only: with it, the driver runs in full (no keys of the
 /// store), as the driver of batch 14h.
@@ -382,17 +395,16 @@ fn package_folders(metadata: &serde_json::Value) -> BTreeMap<String, String> {
         let folder = std::path::Path::new(manifest)
             .parent()
             .and_then(|folder| folder.strip_prefix(root).ok())
-            .map(|folder| folder.to_string_lossy().to_string())
-            .unwrap_or_default();
+            .map_or_default(|folder| folder.to_string_lossy().to_string());
         out.insert(folder, name.to_string());
     }
     out
 }
 
 /// The causes of a configuration with no check: the side that does not build (design 62).
-pub const BEFORE_SIDE: &str = "it does not build before the step";
-pub const AFTER_SIDE: &str = "it does not build after the step";
-pub const BOTH_SIDES: &str = "it does not build before the step and after it";
+pub(crate) const BEFORE_SIDE: &str = "it does not build before the step";
+pub(crate) const AFTER_SIDE: &str = "it does not build after the step";
+pub(crate) const BOTH_SIDES: &str = "it does not build before the step and after it";
 
 /// The first error line of a build error text.
 fn first_error_line(text: &str) -> String {
@@ -410,12 +422,12 @@ static METADATA: std::sync::Mutex<BTreeMap<String, Option<serde_json::Value>>> =
 
 /// The name of the file that marks the records of a tree with changed build code. The file
 /// holds the base tree of the change set.
-pub const BUILD_CODE_FILE: &str = ".build-code";
+pub(crate) const BUILD_CODE_FILE: &str = ".build-code";
 
 /// The folder set of the trees with one build code state (design 28.9, batch 5v). `marked` is
 /// true for the trees with changed build code. A build can write its target folder and its
 /// records folder, so two builds share a folder set only if they run the same build code.
-pub fn folder_set(repo: &Repo, marked: bool, key: &str) -> std::path::PathBuf {
+pub(crate) fn folder_set(repo: &Repo, marked: bool, key: &str) -> std::path::PathBuf {
     repo.cache_dir().join(if marked { "build-code" } else { "shared" }).join(key)
 }
 
@@ -436,13 +448,13 @@ const OTHER_FILES_FILE: &str = ".other-files";
 
 /// The warning for a result, if a build of its records ran with a limit of the sandbox missing.
 /// The line names each missing limit.
-pub fn no_sandbox_warning() -> Option<String> {
+pub(crate) fn no_sandbox_warning() -> Option<String> {
     NO_SANDBOX.lock().ok()?.clone()
 }
 
 /// The warning for a result, if a build of its records left a file in the records folder that
 /// is not the record file of a unit. Semilla does not copy such a file. The line names each.
-pub fn other_files_warning() -> Option<String> {
+pub(crate) fn other_files_warning() -> Option<String> {
     let files = OTHER_FILES.lock().ok()?;
     if files.is_empty() {
         return None;
@@ -457,7 +469,7 @@ pub fn other_files_warning() -> Option<String> {
 }
 
 /// The warnings of the builds of the records that this process used.
-pub fn build_warnings() -> Vec<String> {
+pub(crate) fn build_warnings() -> Vec<String> {
     no_sandbox_warning().into_iter().chain(other_files_warning()).collect()
 }
 
@@ -469,12 +481,12 @@ static NOTED: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(
 /// [R93.1-2] The count of the folders that the process read: the start of the list of one
 /// step check.
 pub(crate) fn noted_count() -> usize {
-    NOTED.lock().map(|noted| noted.len()).unwrap_or(0)
+    NOTED.lock().map_or(0, |noted| noted.len())
 }
 
 /// [R93.1-2] The folders that the process read since `start`, each one time.
 pub(crate) fn noted_since(start: usize) -> Vec<std::path::PathBuf> {
-    let noted = NOTED.lock().map(|noted| noted.clone()).unwrap_or_default();
+    let noted = NOTED.lock().map_or_default(|noted| noted.clone());
     let mut found: Vec<std::path::PathBuf> = Vec::new();
     for folder in noted.into_iter().skip(start) {
         if !found.contains(&folder) {
@@ -587,8 +599,7 @@ impl NormalOracle {
                 .iter()
                 .map(|data| {
                     data.as_ref()
-                        .map(|data| semilla_normal::cargo::missing_features(data, &config.features))
-                        .unwrap_or_default()
+                        .map_or_default(|data| semilla_normal::cargo::missing_features(data, &config.features))
                 })
                 .collect();
             // A tree that cargo cannot read has no list of features: the build gives the error.
@@ -598,8 +609,7 @@ impl NormalOracle {
             };
             let names: Vec<String> = self
                 .configurations_with(&step.tree_before, &step.tree_after, &[])
-                .map(|(list, _)| list.into_iter().map(|(config, _)| format!("`{}`", config.name())).collect())
-                .unwrap_or_default();
+                .map_or_default(|(list, _)| list.into_iter().map(|(config, _)| format!("`{}`", config.name())).collect());
             let features = self.feature_names(&step.tree_after);
             anyhow::bail!(
                 "the configuration `{}` has the feature `{bad}`, and no tree of the step has it (the features: {}). The configurations of the full list: {}",
@@ -623,6 +633,8 @@ impl NormalOracle {
     /// `debug_assertions` on only for `dev`. The data comes from the manifests and the
     /// compiler, not from a list of names. Empty with the full list.
     fn predicted(&self, step: &Step) -> Result<Vec<semilla_verify::OtherConfig>> {
+        // The most features that the search tries one at a time.
+        const MOST_FEATURES: usize = 64;
         if self.list_of(step)?.is_none() {
             return Ok(Vec::new());
         }
@@ -631,8 +643,6 @@ impl NormalOracle {
         let trees = [&step.tree_before, &step.tree_after];
         let truths = trees.map(|tree| self.truth(tree, base));
         let metadata = trees.map(|tree| self.metadata(tree));
-        // The most features that the search tries one at a time.
-        const MOST_FEATURES: usize = 64;
         let features: Vec<String> = self.feature_names(&step.tree_after).into_iter().take(MOST_FEATURES).collect();
         let mut candidates: Vec<Configuration> = Vec::new();
         candidates.extend(
@@ -651,7 +661,7 @@ impl NormalOracle {
             candidates.extend([false, true].map(|release| Configuration::new(release, Features::Listed(set.clone()))));
         }
         candidates.extend([false, true].map(|release| Configuration::new(release, Features::All)));
-        let names: Vec<String> = checked.iter().map(|config| config.name()).collect();
+        let names: Vec<String> = checked.iter().map(semilla_normal::Configuration::name).collect();
         candidates.retain(|config| !names.contains(&config.name()));
         candidates.dedup();
         let mut out = Vec::new();
@@ -727,7 +737,7 @@ impl NormalOracle {
                     }
                 }
             }
-            let states = [0, 1].map(|side| metadata[side].as_ref().map(|data| by_folder(data, &config.features)).unwrap_or_default());
+            let states = [0, 1].map(|side| metadata[side].as_ref().map_or_default(|data| by_folder(data, &config.features)));
             out.push(semilla_verify::OtherConfig {
                 name: config.name(),
                 option: crate::configs::option_of(&config),
@@ -811,16 +821,16 @@ impl NormalOracle {
                 .iter()
                 .map(|data| data.as_ref().map(|data| semilla_normal::cargo::feature_state(data, &selection)))
                 .collect();
-            if state.iter().all(Option::is_some) {
-                if let Some((_, first)) = seen.iter().find(|(known, _)| *known == state) {
-                    if !added {
-                        same.push((
-                            Configuration::new(false, selection.clone()).name(),
-                            Configuration::new(false, first.clone()).name(),
-                        ));
-                    }
-                    continue;
+            if state.iter().all(Option::is_some)
+                && let Some((_, first)) = seen.iter().find(|(known, _)| *known == state)
+            {
+                if !added {
+                    same.push((
+                        Configuration::new(false, selection.clone()).name(),
+                        Configuration::new(false, first.clone()).name(),
+                    ));
                 }
+                continue;
             }
             seen.push((state, selection.clone()));
             kept.push((selection, added));
@@ -914,8 +924,15 @@ impl NormalOracle {
     ///
     /// The shared folders (`shared/<key>`) serve only a tree with the build code of the base.
     /// The key is the digest of that build code. A tree with no state is never built.
-    pub fn root(&self, tree: &str) -> Result<(std::path::PathBuf, bool)> {
-        if self.code.clean.contains(tree) || self.added.lock().unwrap_or_else(|error| error.into_inner()).variants.contains(tree) {
+    pub(crate) fn root(&self, tree: &str) -> Result<(std::path::PathBuf, bool)> {
+        if self.code.clean.contains(tree)
+            || self
+                .added
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .variants
+                .contains(tree)
+        {
             let key = if self.code.shared.is_empty() {
                 format!("tree-{}", self.code.base)
             } else {
@@ -934,7 +951,7 @@ impl NormalOracle {
     }
 
     /// The records of a tree at a level, with the default features.
-    pub fn records(&self, tree: &str, level: &str) -> Result<semilla_normal::Records> {
+    pub(crate) fn records(&self, tree: &str, level: &str) -> Result<semilla_normal::Records> {
         self.records_with(tree, level, &Configuration::DEV)
     }
 
@@ -986,19 +1003,19 @@ impl NormalOracle {
             note_sandbox(&cache);
             return read_cached(&cache);
         }
-        let build = base.join(&name);
+        let build_dir = base.join(&name);
         let records = base.join(format!("{name}-records"));
         // The sandbox write set of the build is the target folder and the records folder. For a
         // tree with changed build code, the two are in the separate folder set.
         let target = root.join("target").join(&name);
         std::fs::create_dir_all(root.join("target"))?;
         let started = std::time::Instant::now();
-        self.repo.checkout_build(&build, tree)?;
+        self.repo.checkout_build(&build_dir, tree)?;
         let keys = base.join(format!("{name}-records.bodies"));
         // [R96.5-1] While the build runs, the tasks of Semilla use a limited count of threads.
         let building = semilla_core::tasks::Building::start();
         let span = semilla_core::tasks::span("a build");
-        let built = self.build_with_bodies(&build, level, &records, &target, &keys, config);
+        let built = self.build_with_bodies(&build_dir, level, &records, &target, &keys, config);
         drop((building, span));
         let built = match built {
             Ok(built) => built,
@@ -1048,11 +1065,10 @@ impl NormalOracle {
             store.set_mark(
                 &cache,
                 OTHER_FILES_FILE,
-                &built
-                    .other
-                    .iter()
-                    .map(|name| format!("{}\n", semilla_core::text::inline(name).replace('`', "'")))
-                    .collect::<String>(),
+                &built.other.iter().fold(String::new(), |mut out, name| {
+                    let _ = writeln!(out, "{}", semilla_core::text::inline(name).replace('`', "'"));
+                    out
+                }),
             )?;
         }
         // The sandbox state of the build stays with the records: a later result that uses them
@@ -1075,7 +1091,7 @@ impl NormalOracle {
     /// store does not have (a clean of another process) gives a new build with no keys.
     fn build_with_bodies(
         &self,
-        build: &std::path::Path,
+        build_dir: &std::path::Path,
         level: &str,
         records: &std::path::Path,
         target: &std::path::Path,
@@ -1084,7 +1100,7 @@ impl NormalOracle {
     ) -> Result<semilla_normal::Built> {
         let db = crate::recstore::database_for(&self.repo.cache_dir()).filter(|_| level == "n0" && std::env::var_os(FULL_DRIVER).is_none());
         let Some(db) = db else {
-            return semilla_normal::run_cargo_check_delta_config(build, level, records, target, config);
+            return semilla_normal::run_cargo_check_delta_config(build_dir, level, records, target, config);
         };
         let file = target.join("tmp").join(format!("semilla-known-{}.txt", std::process::id()));
         std::fs::create_dir_all(target.join("tmp"))?;
@@ -1096,7 +1112,7 @@ impl NormalOracle {
         // [R96.2-1] The task of each unit starts at the message of the unit, while cargo builds
         // the other units.
         let (built, missing) = UnitWork::run(&db, records, keys, |work| {
-            semilla_normal::cargo::run_cargo_check_delta_config_with(build, level, records, target, config, Some(work))
+            semilla_normal::cargo::run_cargo_check_delta_config_with(build_dir, level, records, target, config, Some(work))
         });
         semilla_normal::cargo::set_known_file(target, None);
         let _ = std::fs::remove_file(&file);
@@ -1123,7 +1139,7 @@ impl NormalOracle {
                     }
                 }
                 let _ = std::fs::remove_dir_all(keys);
-                semilla_normal::run_cargo_check_delta_config(build, level, records, target, config)
+                semilla_normal::run_cargo_check_delta_config(build_dir, level, records, target, config)
             }
             Err(error) => Err(error),
         }
@@ -1207,12 +1223,11 @@ impl NormalOracle {
                                 return Err(error);
                             }
                             // Design 62: a tag after the commit names each side that does not build.
-                            if self.after_commit {
-                                if let Err(after) = self.records_or_build(&step.tree_after, "n0", config, false) {
-                                    if is_compile_error(&format!("{after:#}")) {
-                                        return Ok(Some(format!("{BOTH_SIDES}: {}", first_error_line(&text))));
-                                    }
-                                }
+                            if self.after_commit
+                                && let Err(after) = self.records_or_build(&step.tree_after, "n0", config, false)
+                                && is_compile_error(&format!("{after:#}"))
+                            {
+                                return Ok(Some(format!("{BOTH_SIDES}: {}", first_error_line(&text))));
                             }
                             return Ok(Some(format!("{BEFORE_SIDE}: {}", first_error_line(&text))));
                         }
@@ -1224,8 +1239,7 @@ impl NormalOracle {
                             Err(error) if is_compile_error(&format!("{error:#}")) => {
                                 // A module file that the folder has and the tree does not have.
                                 let ignored = missing_module_note(&self.repo, &format!("{error:#}"), &step.tree_after)
-                                    .map(|note| format!(". {note} The output of the build"))
-                                    .unwrap_or_default();
+                                    .map_or_default(|note| format!(". {note} The output of the build"));
                                 Err(error.context(format!(
                                     "the code after the step does not compile in the configuration `{}` (it compiles before the step){ignored}",
                                     config.name()
@@ -1247,7 +1261,7 @@ impl NormalOracle {
     /// [`BodyCache::levels`] (design 37.20).
     fn sides(&self, step: &Step, features: &Configuration) -> Result<std::sync::Arc<Sides>> {
         // [R96.1-2] A second reader of the record set waits for the read of the first one.
-        let waits = self.added.lock().unwrap_or_else(|error| error.into_inner()).waits.clone();
+        let waits = self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner).waits.clone();
         waits.alone(&format!("sides {} {} {features:?}", step.tree_before, step.tree_after), || {
             self.sides_now(step, features)
         })
@@ -1256,13 +1270,19 @@ impl NormalOracle {
     /// The work of [`NormalOracle::sides`].
     fn sides_now(&self, step: &Step, features: &Configuration) -> Result<std::sync::Arc<Sides>> {
         let key: SidesKey = (step.tree_before.clone(), step.tree_after.clone(), features.clone());
-        let known = self.added.lock().unwrap_or_else(|error| error.into_inner()).sides.get(&key).cloned();
+        let known = self
+            .added
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .sides
+            .get(&key)
+            .cloned();
         if let Some(sides) = known {
             return Ok(sides);
         }
         let (before, after) = self.levels(&step.tree_before, &step.tree_after, &["n0"], features)?;
         let sides = std::sync::Arc::new(Sides::new(before, after));
-        let mut added = self.added.lock().unwrap_or_else(|error| error.into_inner());
+        let mut added = self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if added.sides.len() >= MOST_SIDES {
             added.sides.clear();
             added.moved.clear();
@@ -1275,7 +1295,7 @@ impl NormalOracle {
     /// thread (design 37.20). An error stays for the caller that asks for the record set.
     fn read_sides(&self, step: &Step, configs: &[Configuration]) {
         let known = |config: &Configuration| {
-            self.added.lock().unwrap_or_else(|error| error.into_inner()).sides.contains_key(&(
+            self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner).sides.contains_key(&(
                 step.tree_before.clone(),
                 step.tree_after.clone(),
                 config.clone(),
@@ -1374,8 +1394,7 @@ impl NormalOracle {
         let configs: Vec<Configuration> = match self.list_of(step) {
             Ok(None) => self
                 .configurations_with(&step.tree_before, &step.tree_after, &[])
-                .map(|(found, _)| found)
-                .unwrap_or_default(),
+                .map_or_default(|(found, _)| found),
             Ok(Some(list)) => self.configurations_of(&step.tree_before, &step.tree_after, &list).0,
             Err(_) => Vec::new(),
         }
@@ -1401,7 +1420,7 @@ impl NormalOracle {
 
     /// True if the record set of a configuration of the step is in memory.
     fn has_sides(&self, step: &Step, config: &Configuration) -> bool {
-        self.added.lock().unwrap_or_else(|error| error.into_inner()).sides.contains_key(&(
+        self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner).sides.contains_key(&(
             step.tree_before.clone(),
             step.tree_after.clone(),
             config.clone(),
@@ -1438,7 +1457,14 @@ impl NormalOracle {
         let fits = |entry: &&(SidesKey, BTreeMap<String, String>, Vec<String>, BTreeMap<String, String>)| {
             entry.0 == key && entry.1 == *renames && entry.2 == added
         };
-        if let Some(entry) = self.added.lock().unwrap_or_else(|error| error.into_inner()).moved.iter().find(fits) {
+        if let Some(entry) = self
+            .added
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .moved
+            .iter()
+            .find(fits)
+        {
             return entry.3.clone();
         }
         let made = with_nested_pairs(
@@ -1448,7 +1474,7 @@ impl NormalOracle {
         );
         self.added
             .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .moved
             .push((key, renames.clone(), added.to_vec(), made.clone()));
         made
@@ -1507,7 +1533,13 @@ impl NormalOracle {
                 after_marks.stop.clone(),
             ],
         );
-        let known = self.added.lock().unwrap_or_else(|error| error.into_inner()).compared.get(&key).cloned();
+        let known = self
+            .added
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .compared
+            .get(&key)
+            .cloned();
         if let Some((comparisons, spans)) = known {
             semilla_core::timing::count("the compare of the configurations at N0 (wall time)", "results from memory", 1);
             return Ok(SetState {
@@ -1527,7 +1559,7 @@ impl NormalOracle {
             sides,
             before_marks,
             after_marks,
-            comparisons: Default::default(),
+            comparisons: std::sync::Arc::default(),
             done: None,
         })
     }
@@ -1560,15 +1592,15 @@ struct UnitJobs {
 impl UnitJobs {
     /// Waits for the end of each given file.
     fn wait(&self) {
-        let mut open = self.open.lock().unwrap_or_else(|error| error.into_inner());
+        let mut open = self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         while *open > 0 {
-            open = self.ended.wait(open).unwrap_or_else(|error| error.into_inner());
+            open = self.ended.wait(open).unwrap_or_else(std::sync::PoisonError::into_inner);
         }
     }
 
     /// The end of one given file.
     fn end(&self) {
-        let mut open = self.open.lock().unwrap_or_else(|error| error.into_inner());
+        let mut open = self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         *open = open.saturating_sub(1);
         self.ended.notify_all();
     }
@@ -1581,7 +1613,7 @@ impl UnitWork {
         db: &std::sync::Arc<crate::recstore::Db>,
         records: &std::path::Path,
         keys: &std::path::Path,
-        build: impl FnOnce(&UnitWork) -> T,
+        run_build: impl FnOnce(&UnitWork) -> T,
     ) -> (T, Option<String>) {
         crate::recstore::forget_unit_tasks(records);
         let work = UnitWork {
@@ -1589,12 +1621,12 @@ impl UnitWork {
             records: records.to_path_buf(),
             keys: keys.to_path_buf(),
             accepting: std::sync::Mutex::new(true),
-            jobs: Default::default(),
+            jobs: std::sync::Arc::default(),
         };
-        let built = build(&work);
-        *work.accepting.lock().unwrap_or_else(|error| error.into_inner()) = false;
+        let built = run_build(&work);
+        *work.accepting.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = false;
         work.jobs.wait();
-        let missing = work.jobs.missing.lock().unwrap_or_else(|error| error.into_inner()).take();
+        let missing = work.jobs.missing.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
         (built, missing)
     }
 
@@ -1610,7 +1642,7 @@ impl UnitWork {
             if let Some(missing) = error.downcast_ref::<crate::recstore::MissingBody>() {
                 jobs.missing
                     .lock()
-                    .unwrap_or_else(|error| error.into_inner())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .get_or_insert_with(|| missing.0.clone());
             }
         }
@@ -1624,11 +1656,11 @@ impl semilla_normal::cargo::UnitListener for UnitWork {
             if !file.is_file() {
                 continue;
             }
-            let accepting = self.accepting.lock().unwrap_or_else(|error| error.into_inner());
+            let accepting = self.accepting.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if !*accepting {
                 return;
             }
-            *self.jobs.open.lock().unwrap_or_else(|error| error.into_inner()) += 1;
+            *self.jobs.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner) += 1;
             drop(accepting);
             let (db, keys, jobs) = (self.db.clone(), self.keys.join(&name), self.jobs.clone());
             // [R99.5-1] The job owns its data; the receiver of its result is not read (the job
@@ -1650,7 +1682,7 @@ impl semilla_normal::cargo::UnitListener for UnitWork {
 /// the time in rustc after the driver (sums over the crates), and the rest of the cargo
 /// command (the build of the dependencies, and cargo). The totals of the process get the parts.
 pub(crate) fn split_line(build: &str, split: &semilla_normal::cargo::DriverSplit) {
-    let seconds = |nanos: u64| nanos as f64 / 1e9;
+    let seconds = |nanos: u64| crate::num::in_unit(nanos, 1e9);
     for (phase, nanos) in [
         (BUILD_BEFORE, split.before),
         (BUILD_DRIVER, split.driver),
@@ -1867,6 +1899,7 @@ fn with_nested_pairs(
     before: &semilla_normal::Levels,
     after: &semilla_normal::Levels,
 ) -> BTreeMap<String, String> {
+    type Groups<'r> = BTreeMap<(String, String), [Vec<&'r semilla_normal::BodyRecord>; 2]>;
     use semilla_core::matcher::{Ladder, Thing};
     let mut out = renames.clone();
     let (Some(old), Some(new)) = (before.get("n0"), after.get("n0")) else {
@@ -1883,7 +1916,6 @@ fn with_nested_pairs(
             .unwrap_or(0)
     };
     let list: Vec<(String, String)> = renames.iter().map(|(from, to)| (from.clone(), to.clone())).collect();
-    type Groups<'r> = BTreeMap<(String, String), [Vec<&'r semilla_normal::BodyRecord>; 2]>;
     let mut groups: Groups = BTreeMap::new();
     let mut seen: [std::collections::BTreeSet<&str>; 2] = Default::default();
     for (side, records) in [old, new].into_iter().enumerate() {
@@ -2174,11 +2206,14 @@ fn changed_consts(old: Option<&Vec<(String, String)>>, new: Option<&Vec<(String,
 /// The key of a body: its name and its place (see `compare_with`).
 type BodyKey = (String, Option<(String, usize)>);
 
+/// The prepared state of each configuration with its spans.
+type PreparedSets = Vec<(SetState, BTreeMap<String, (String, usize)>)>;
+
 /// The comparisons of the checked configurations as one list for the verifier: one comparison
 /// for each body key, with the status, the graphs, the span, and the elements over the
 /// configurations. `prepared` has the state of each configuration and its spans; `many` has
 /// the names with two places in one configuration.
-fn merge_prepared(prepared: Vec<(SetState, BTreeMap<String, (String, usize)>)>, many: std::collections::BTreeSet<String>) -> Vec<BodyComparison> {
+fn merge_prepared(prepared: PreparedSets, many: &std::collections::BTreeSet<String>) -> Vec<BodyComparison> {
     let mut spans: BTreeMap<String, (String, usize)> = BTreeMap::new();
     let mut combined: BTreeMap<BodyKey, BodyStatus> = BTreeMap::new();
     // The configurations of each body: those that compile it, and those where it is not equal.
@@ -2477,7 +2512,7 @@ fn variant_builds() -> usize {
 }
 /// [R77.2-3] The safety time limit of the equivalence check of one step (the body checks, the
 /// walk, and the builds of the variants). It never decides a result on a usual machine.
-pub(crate) const SAFETY_STEP: std::time::Duration = std::time::Duration::from_secs(1200);
+pub(crate) const SAFETY_STEP: std::time::Duration = std::time::Duration::from_mins(20);
 
 /// The budget of the equivalence check of a step in solver steps.
 pub(crate) fn equiv_steps() -> u64 {
@@ -2534,8 +2569,8 @@ impl<'a> EquivSide<'a> {
         let rules: [&dyn Fn(&str) -> bool; 4] = [
             &|found| semilla_normal::target_stem(found) == stem && same_unit(found),
             &|found| semilla_normal::target_stem(found) == stem,
-            &|found| semilla_normal::target_stem(found).ends_with(".lib") && same_unit(found),
-            &|found| semilla_normal::target_stem(found).ends_with(".lib"),
+            &|found| semilla_normal::target_stem(found).as_bytes().ends_with(b".lib") && same_unit(found),
+            &|found| semilla_normal::target_stem(found).as_bytes().ends_with(b".lib"),
         ];
         for rule in rules {
             if let Some(found) = one_target(rule) {
@@ -2569,14 +2604,18 @@ impl<'a> EquivSide<'a> {
 /// The forms of the callees of a record (`qx`), each one read one time.
 type StdForms = std::sync::Arc<Vec<(String, std::sync::Arc<semilla_smt::mir::Ir>)>>;
 
+/// The forms of each text key.
+type FormMemo = std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<(usize, u64, u64), std::sync::Arc<semilla_smt::mir::Ir>>>>;
+
 /// The forms that the process read, by the key of their text (design 66, part D). The body
 /// checks of a step read the same texts again and again (each callee record of each check), and
 /// a read of a large text costs more than its key. The key is the length and two hashes of the
 /// text (128 bits): two texts with one key are equal texts.
-static FORMS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<(usize, u64, u64), std::sync::Arc<semilla_smt::mir::Ir>>>> =
-    std::sync::LazyLock::new(Default::default);
-static STD_FORMS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<(usize, u64, u64), StdForms>>> =
-    std::sync::LazyLock::new(Default::default);
+static FORMS: FormMemo = std::sync::LazyLock::new(Default::default);
+/// The forms of the standard library of each text key.
+type StdFormMemo = std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<(usize, u64, u64), StdForms>>>;
+
+static STD_FORMS: StdFormMemo = std::sync::LazyLock::new(Default::default);
 
 /// The key of a text for the caches of the forms.
 fn text_key(text: &str) -> (usize, u64, u64) {
@@ -2593,21 +2632,21 @@ fn text_key(text: &str) -> (usize, u64, u64) {
 pub(crate) fn record_form(record: &semilla_normal::BodyRecord) -> Option<std::sync::Arc<semilla_smt::mir::Ir>> {
     let text = record.q.as_ref()?;
     let key = text_key(text);
-    if let Some(found) = FORMS.lock().unwrap_or_else(|error| error.into_inner()).get(&key) {
+    if let Some(found) = FORMS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key) {
         return Some(found.clone());
     }
     let form = std::sync::Arc::new(serde_json::from_str(text).unwrap_or_else(|error| semilla_smt::mir::Ir {
         u: Some(format!("the form cannot be read: {error}")),
         ..Default::default()
     }));
-    FORMS.lock().unwrap_or_else(|error| error.into_inner()).insert(key, form.clone());
+    FORMS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(key, form.clone());
     Some(form)
 }
 
 /// The forms of the callees of one record (`qx`), read one time for each text.
 fn record_std_forms(text: &str) -> StdForms {
     let key = text_key(text);
-    if let Some(found) = STD_FORMS.lock().unwrap_or_else(|error| error.into_inner()).get(&key) {
+    if let Some(found) = STD_FORMS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key) {
         return found.clone();
     }
     let list: Vec<(String, std::sync::Arc<semilla_smt::mir::Ir>)> = match serde_json::from_str::<BTreeMap<String, semilla_smt::mir::Ir>>(text) {
@@ -2615,7 +2654,10 @@ fn record_std_forms(text: &str) -> StdForms {
         Err(_) => Vec::new(),
     };
     let found = std::sync::Arc::new(list);
-    STD_FORMS.lock().unwrap_or_else(|error| error.into_inner()).insert(key, found.clone());
+    STD_FORMS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(key, found.clone());
     found
 }
 
@@ -2714,14 +2756,14 @@ fn equal_mir(
     old: &EquivSide,
     new: &EquivSide,
     renames: &[(String, String)],
-    renamed: bool,
+    with_renames: bool,
     closure: &reach::ConfigReach,
 ) -> Option<semilla_verify::equiv::Answer> {
     use semilla_verify::equiv::{Answer, Verdict};
     let a = old.find(&query.old.0, &query.old.1, "")?;
     let b = new.find(&query.new.0, &query.new.1, &a.unit)?;
     let rename_text = |text: &str| {
-        if renamed {
+        if with_renames {
             semilla_normal::paths::rename(text, renames)
         } else {
             text.to_string()
@@ -2730,7 +2772,7 @@ fn equal_mir(
     let callees = changed_callees(a, b, &closure.must_inline, &closure.trait_methods, &rename_text);
     let consts = changed_consts(Some(&a.cv), Some(&b.cv));
     let quoted = |list: Vec<String>| list.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
-    let verdict = if !semilla_normal::same_after_renames(a, b, if renamed { renames } else { &[] }) {
+    let verdict = if !semilla_normal::same_after_renames(a, b, if with_renames { renames } else { &[] }) {
         Verdict::MirChanges(String::new())
     } else if !callees.is_empty() {
         Verdict::MirChanges(format!("the same MIR text; a changed callee: {}", quoted(callees)))
@@ -2756,21 +2798,20 @@ impl NormalOracle {
     /// at N0 is a proof (only for a body with no changed callee).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn check_pair(
-        &self,
         solver: &semilla_smt::Solver,
         a: &semilla_normal::BodyRecord,
         b: &semilla_normal::BodyRecord,
         old: &EquivSide,
         new: &EquivSide,
         renames: &[(String, String)],
-        renamed: bool,
+        with_renames: bool,
         changed: &std::sync::Arc<std::collections::BTreeSet<String>>,
         equal_proof: bool,
         budget: Option<semilla_smt::budget::Budget>,
-    ) -> Option<semilla_verify::equiv::Answer> {
+    ) -> semilla_verify::equiv::Answer {
         use semilla_verify::equiv::{Answer, Verdict};
         let rename_text = |text: &str| {
-            if renamed {
+            if with_renames {
                 semilla_normal::paths::rename(text, renames)
             } else {
                 text.to_string()
@@ -2779,13 +2820,13 @@ impl NormalOracle {
         // An equal text is a proof only if each constant item that the two texts name by its
         // path has the same values (design 64, part D, R64.5-2).
         if equal_proof && rename_text(&a.text) == b.text && changed_consts(Some(&a.cv), Some(&b.cv)).is_empty() {
-            return Some(Answer {
+            return Answer {
                 verdict: Verdict::Equivalent("equal MIR".into()),
                 inlined: Vec::new(),
                 queries: 0,
                 millis: 0,
                 local: None,
-            });
+            };
         }
         // [R66.10-5] The budget stops only the costly part: the compare of two equal MIR texts
         // above needs no solver, so it gives its proof also past the budget (R77.2-2: a budget of
@@ -2797,26 +2838,26 @@ impl NormalOracle {
                 (budget.steps == 0).then_some(semilla_verify::equiv::BUDGET_CAUSE)
             };
             if let Some(cause) = cause {
-                return Some(Answer {
+                return Answer {
                     verdict: Verdict::NotChecked(cause.into()),
                     inlined: Vec::new(),
                     queries: 0,
                     millis: 0,
                     local: None,
-                });
+                };
             }
         }
         let form_started = std::time::Instant::now();
         let forms = (record_form(a), record_form(b));
         FORM_TIME.add(form_started);
         let (Some(form_a), Some(form_b)) = forms else {
-            return Some(Answer {
+            return Answer {
                 verdict: Verdict::NotDecided("a record has no form (an old record)".into()),
                 inlined: Vec::new(),
                 queries: 0,
                 millis: 0,
                 local: None,
-            });
+            };
         };
         let changed_names: Vec<String> = changed.iter().cloned().collect();
         // The forms of the standard library and of the instances: of the body and of each
@@ -2890,11 +2931,11 @@ impl NormalOracle {
                     Some(mut case) => {
                         for call in &mut case.calls {
                             let record = if call.side == semilla_core::run::RunSide::Before { a } else { b };
-                            call.name = record.name.clone();
-                            call.target = record.target.clone();
+                            call.name.clone_from(&record.name);
+                            call.target.clone_from(&record.target);
                             call.value = record.value;
                             if let Some(span) = &record.span {
-                                call.file = span.file.clone();
+                                call.file.clone_from(&span.file);
                                 call.line = span.line_start;
                             }
                         }
@@ -2909,20 +2950,27 @@ impl NormalOracle {
             semilla_smt::mir::Verdict::NotDecided { cause } if semilla_smt::budget::is_stop(&cause) => Verdict::NotChecked(cause),
             semilla_smt::mir::Verdict::NotDecided { cause } => Verdict::NotDecided(cause),
         };
-        Some(Answer {
+        Answer {
             verdict,
             inlined: checked.inlined,
             queries: checked.queries,
             millis: checked.millis,
             local: None,
-        })
+        }
     }
 
     /// The walk of each checked configuration of a step, one time for the step (design 61.10,
     /// part A), in the time `limit`.
     fn reach_all(&self, step: &Step, renames: &BTreeMap<String, String>, limit: u64) -> Option<std::sync::Arc<Vec<(String, reach::ConfigReach)>>> {
         let key = (step.tree_before.clone(), step.tree_after.clone());
-        if let Some(found) = self.added.lock().unwrap_or_else(|error| error.into_inner()).reached.get(&key).cloned() {
+        if let Some(found) = self
+            .added
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .reached
+            .get(&key)
+            .cloned()
+        {
             return Some(found);
         }
         let solver = semilla_smt::Solver::find_for(&crate::store::tool_dirs(&self.repo.root), Some(&self.repo.root))
@@ -2938,12 +2986,25 @@ impl NormalOracle {
             let empty = semilla_normal::Records::default();
             let old = EquivSide::new(sides.before.get("n0").unwrap_or(&empty));
             let new = EquivSide::new(sides.after.get("n0").unwrap_or(&empty));
-            out.push((config.name(), self.reach_config(&solver, &old, &new, &renames, &mut spent, limit, safety)));
+            out.push((
+                config.name(),
+                Self::reach_config(
+                    &solver,
+                    &old,
+                    &new,
+                    &renames,
+                    reach::ReachLimits {
+                        spent: &mut spent,
+                        limit,
+                        safety,
+                    },
+                ),
+            ));
         }
         let found = std::sync::Arc::new(out);
         self.added
             .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .reached
             .insert(key, found.clone());
         Some(found)
@@ -3055,8 +3116,7 @@ impl BodyOracle for NormalOracle {
             let text = sources
                 .iter()
                 .find(|source| source.path == finding.file)
-                .map(|source| source.text.as_str())
-                .unwrap_or("");
+                .map_or("", |source| source.text.as_str());
             out.push((finding.file.clone(), finding.line, crate::intentcrate::render_finding(finding, text)));
         }
         out
@@ -3083,15 +3143,15 @@ impl BodyOracle for NormalOracle {
             })
         };
         for config in &checked {
-            let Ok(sides) = self.sides(step, config) else { continue };
-            let empty = semilla_normal::Records::default();
-            let (old, new) = (sides.before.get("n0").unwrap_or(&empty), sides.after.get("n0").unwrap_or(&empty));
             // The instances by the root, the generic body (the names of the new tree), and the
             // source body of the root: its file, if the root name has more than one source
             // body (two packages can each have a target with one kind and one name, R61.14-1).
             type Instances = BTreeMap<(String, String, String), BTreeMap<String, Vec<(String, String)>>>;
+            let Ok(sides) = self.sides(step, config) else { continue };
+            let empty = semilla_normal::Records::default();
+            let (old, new) = (sides.before.get("n0").unwrap_or(&empty), sides.after.get("n0").unwrap_or(&empty));
             let collect = |records: &[semilla_normal::BodyRecord], map: &dyn Fn(&str) -> String| -> Instances {
-                let file_of = |record: &semilla_normal::BodyRecord| record.span.as_ref().map(|span| span.file.clone()).unwrap_or_default();
+                let file_of = |record: &semilla_normal::BodyRecord| record.span.as_ref().map_or_default(|span| span.file.clone());
                 let mut files: BTreeMap<&str, std::collections::BTreeSet<String>> = BTreeMap::new();
                 for record in records.iter().filter(|record| !record.inst.is_empty()) {
                     files.entry(record.name.as_str()).or_default().insert(file_of(record));
@@ -3127,8 +3187,7 @@ impl BodyOracle for NormalOracle {
                             let was = before
                                 .iter()
                                 .find(|(other, _)| other == call)
-                                .map(|(_, target)| format!(" (before: `{target}`)"))
-                                .unwrap_or_default();
+                                .map_or_default(|(_, target)| format!(" (before: `{target}`)"));
                             push(InstanceLine {
                                 body: generic.clone(),
                                 text: format!("instance {}: call `{call}` resolves to `{target}`{was}", short(text)),
@@ -3297,7 +3356,11 @@ impl BodyOracle for NormalOracle {
             let found = config.filter(|_| clean).and_then(|config| {
                 let files: BTreeMap<String, Option<String>> = key.1.iter().map(|(path, text)| (path.clone(), Some(text.clone()))).collect();
                 let tree = self.repo.tree_with(&step.tree_before, &files).ok()?;
-                self.added.lock().unwrap_or_else(|error| error.into_inner()).variants.insert(tree.clone());
+                self.added
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .variants
+                    .insert(tree.clone());
                 let records = self.records_with(&tree, "n0", config).ok()?;
                 let sides = self.sides(step, config).ok()?;
                 Some((records, sides))
@@ -3340,7 +3403,7 @@ impl BodyOracle for NormalOracle {
             let mut map = semilla_verify::DefMap::new();
             for config in &checked {
                 for unit in self.units(tree, config).iter().flat_map(|units| units.iter()) {
-                    for (own, named) in unit.defs.iter().flat_map(|defs| defs.entries()) {
+                    for (own, named) in unit.defs.iter().flat_map(semilla_normal::elements::RecordDefs::entries) {
                         let def = map.entry(own.path).or_default();
                         // A path of two targets (two units): the first place in the order of the
                         // places, not of the units (R61.16-2).
@@ -3440,36 +3503,35 @@ impl BodyOracle for NormalOracle {
         let mut many: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
         let mut prepared = Vec::new();
         for mut state in states {
-            let own = match state.done.take() {
-                Some(own) => own,
-                None => {
-                    let mut own = BTreeMap::new();
-                    state.spans(&mut own);
-                    let key: CompareKey = (
-                        step.tree_before.clone(),
-                        step.tree_after.clone(),
-                        state.config.clone(),
-                        state.renames.clone(),
-                        added.to_vec(),
-                        [
-                            state.before_marks.opaque.clone(),
-                            state.before_marks.stop.clone(),
-                            state.after_marks.opaque.clone(),
-                            state.after_marks.stop.clone(),
-                        ],
-                    );
-                    self.added
-                        .lock()
-                        .unwrap_or_else(|error| error.into_inner())
-                        .compared
-                        .insert(key, (state.comparisons.clone(), own.clone()));
-                    own
-                }
+            let own = if let Some(own) = state.done.take() {
+                own
+            } else {
+                let mut own = BTreeMap::new();
+                state.spans(&mut own);
+                let key: CompareKey = (
+                    step.tree_before.clone(),
+                    step.tree_after.clone(),
+                    state.config.clone(),
+                    state.renames.clone(),
+                    added.to_vec(),
+                    [
+                        state.before_marks.opaque.clone(),
+                        state.before_marks.stop.clone(),
+                        state.after_marks.opaque.clone(),
+                        state.after_marks.stop.clone(),
+                    ],
+                );
+                self.added
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .compared
+                    .insert(key, (state.comparisons.clone(), own.clone()));
+                own
             };
             many.extend(state.sides.two_places.iter().cloned());
             prepared.push((state, own));
         }
-        Ok(merge_prepared(prepared, many))
+        Ok(merge_prepared(prepared, &many))
     }
 
     fn truths(&self, step: &Step) -> Result<[Vec<semilla_verify::ConfigTruth>; 2]> {
@@ -3621,11 +3683,14 @@ impl BodyOracle for NormalOracle {
                 )
             })
             .collect();
-        if let Some(found) = key
-            .as_ref()
-            .filter(|key| key.iter().all(Option::is_some))
-            .and_then(|key| self.added.lock().unwrap_or_else(|error| error.into_inner()).expansions.get(key).cloned())
-        {
+        if let Some(found) = key.as_ref().filter(|key| key.iter().all(Option::is_some)).and_then(|key| {
+            self.added
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .expansions
+                .get(key)
+                .cloned()
+        }) {
             semilla_core::timing::count(crate::recstore::EXPANSIONS_PHASE, "reads from memory", 1);
             return found;
         }
@@ -3668,7 +3733,7 @@ impl BodyOracle for NormalOracle {
         if key.iter().all(Option::is_some) {
             self.added
                 .lock()
-                .unwrap_or_else(|error| error.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .expansions
                 .insert(key, result.clone());
         }
@@ -3714,7 +3779,7 @@ impl BodyOracle for NormalOracle {
             })
             .collect();
         let key = (step.tree_before.clone(), step.tree_after.clone());
-        let mut state = self.added.lock().unwrap_or_else(|error| error.into_inner());
+        let mut state = self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // The log has the data of this list, if this process has it: the output shows the
         // configurations of the last list.
         if let Some((_, _, _, log)) = state.memo.iter().find(|(step, extra, _, _)| *step == key && *extra == list)
@@ -3745,7 +3810,7 @@ impl NormalOracle {
     pub(crate) fn checked(&self, step: &Step) -> Result<Vec<Configuration>> {
         // [R96.1-2] The builds of a step run one time: a second reader (the check of the step
         // and the task of its builds) waits for the first one, then takes the memo.
-        let waits = self.added.lock().unwrap_or_else(|error| error.into_inner()).waits.clone();
+        let waits = self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner).waits.clone();
         waits.alone(&format!("checked {} {}", step.tree_before, step.tree_after), || self.checked_now(step))
     }
 
@@ -3758,7 +3823,7 @@ impl NormalOracle {
         // The feature selections that the verifier added for a proof in this step (batch 5u,
         // part C). An added configuration is a configuration of the list as each other one.
         let (extra, hint) = {
-            let mut state = self.added.lock().unwrap_or_else(|error| error.into_inner());
+            let mut state = self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let extra = state.selections.get(&key).cloned().unwrap_or_default();
             if let Some((_, _, checked, log)) = state.memo.iter().find(|(step, list, _, _)| *step == key && *list == extra) {
                 if let Ok(mut all) = self.log.lock() {
@@ -3768,9 +3833,7 @@ impl NormalOracle {
             }
             // The hint: only with the first builds of a step, and only with the full list.
             let hint = if list.is_none() && state.hinted.insert(key.clone()) {
-                std::fs::read_to_string(self.repo.cache_dir().join(HINT_FILE))
-                    .map(|text| parse_hint(&text))
-                    .unwrap_or_default()
+                std::fs::read_to_string(self.repo.cache_dir().join(HINT_FILE)).map_or_default(|text| parse_hint(&text))
             } else {
                 Vec::new()
             };
@@ -3788,8 +3851,7 @@ impl NormalOracle {
                 .iter()
                 .map(|data| {
                     data.as_ref()
-                        .map(|data| semilla_normal::cargo::missing_features(data, &config.features))
-                        .unwrap_or_default()
+                        .map_or_default(|data| semilla_normal::cargo::missing_features(data, &config.features))
                 })
                 .collect();
             one_side_cause(&missing[0], &missing[1])
@@ -3861,13 +3923,12 @@ impl NormalOracle {
             let causes: Vec<String> = log.not_checked.iter().map(|(name, cause)| format!("`{name}`: {cause}")).collect();
             let names: Vec<String> = self
                 .configurations_with(&step.tree_before, &step.tree_after, &[])
-                .map(|(list, _)| {
+                .map_or_default(|(list, _)| {
                     list.into_iter()
                         .map(|(config, _)| format!("`{}`", config.name()))
                         .filter(|name| !log.not_checked.iter().any(|(gap, _)| format!("`{gap}`") == *name))
                         .collect()
-                })
-                .unwrap_or_default();
+                });
             let side = if self.after_commit {
                 "before the step and after it"
             } else {
@@ -3903,7 +3964,7 @@ impl NormalOracle {
         }
         self.added
             .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .memo
             .push((key, extra, checked.clone(), log));
         Ok(checked)
@@ -3971,7 +4032,7 @@ impl NormalOracle {
 /// [R84.7-1] The path of the solver for a check of `repo`, with no run of it (design 84): only a
 /// claim of an intent file starts the solver. The search never takes a solver from the
 /// repository folder (I5): see [`semilla_smt::Solver::find_for`].
-pub fn solver_path(repo: &Repo) -> Option<std::path::PathBuf> {
+pub(crate) fn solver_path(repo: &Repo) -> Option<std::path::PathBuf> {
     semilla_smt::Solver::locate_for(&crate::store::tool_dirs(&repo.root), Some(&repo.root))
 }
 
@@ -4190,7 +4251,10 @@ mod tests {
             changed_target_spans(&old, &new),
             [("demo::main".to_string(), ("src/main.rs".to_string(), 3))]
         );
-        assert!(changed_target_spans(&old, &old).is_empty());
+        assert_eq!(
+            changed_target_spans(&old, &old),
+            [] as [(std::string::String, (std::string::String, usize)); 0]
+        );
     }
 
     // R66.11-3: the variant of each fact in the first configuration comes before each variant in
@@ -4305,7 +4369,7 @@ mod tests {
         let mut own = BTreeMap::new();
         state.spans(&mut own);
         assert!(own.contains_key("probe::hash"), "{own:?}");
-        let merged = merge_prepared(vec![(state, own)], std::collections::BTreeSet::new());
+        let merged = merge_prepared(vec![(state, own)], &std::collections::BTreeSet::new());
         let span = |name: &str| merged.iter().find(|found| found.name == name).map(|found| found.span.clone());
         assert_eq!(span("probe::hash"), Some(None));
         assert_eq!(span("probe::only"), Some(Some(("tests/probe.rs".to_string(), 1))));
@@ -4371,7 +4435,12 @@ mod tests {
             { "name": "rich", "features": { "default": ["std"], "std": [], "extra": ["std"] }, "dependencies": [{ "name": "serde", "optional": true }] },
         ]});
         let state = |features: Features| feature_state(&metadata, &features);
-        let set = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<std::collections::BTreeSet<String>>();
+        let set = |names: &[&str]| {
+            names
+                .iter()
+                .map(std::string::ToString::to_string)
+                .collect::<std::collections::BTreeSet<String>>()
+        };
         assert_eq!(state(Features::Default)["plain"], set(&[]));
         assert_eq!(state(Features::NoDefault)["plain"], state(Features::All)["plain"]);
         assert_eq!(state(Features::Default)["rich"], set(&["default", "std"]));
@@ -4393,16 +4462,16 @@ mod tests {
             { "name": "plain", "features": {}, "dependencies": [] },
             { "name": "rich", "features": { "default": ["std"], "std": [] }, "dependencies": [{ "name": "serde", "optional": true }, { "name": "real", "rename": "alias", "optional": true }, { "name": "log" }] },
         ]});
-        let missing = |names: &[&str]| missing_features(&metadata, &Features::Listed(names.iter().map(|name| name.to_string()).collect()));
+        let missing = |names: &[&str]| missing_features(&metadata, &Features::Listed(names.iter().map(std::string::ToString::to_string).collect()));
         // A feature of the table, and an optional dependency with its name in the manifest.
-        assert!(missing(&["std", "serde", "alias"]).is_empty());
+        assert_eq!(missing(&["std", "serde", "alias"]), [] as [std::string::String; 0]);
         assert_eq!(missing(&["std", "serde1", "real", "log"]), ["serde1", "real", "log"]);
         // `package/feature`: a feature of one package. A package of a different workspace is not known.
         assert_eq!(missing(&["rich/std", "plain/std", "other/std"]), ["plain/std"]);
-        assert!(missing_features(&metadata, &Features::All).is_empty());
+        assert_eq!(missing_features(&metadata, &Features::All), [] as [std::string::String; 0]);
         assert_eq!(missing_features(&metadata, &Features::NoDefaultListed(vec!["none".into()])), ["none"]);
 
-        let list = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<Vec<String>>();
+        let list = |names: &[&str]| names.iter().map(std::string::ToString::to_string).collect::<Vec<String>>();
         assert_eq!(
             one_side_cause(&[], &list(&["serde1"])).unwrap(),
             "only the code before the step has the feature `serde1`. The code after the step has no such configuration: no compare"

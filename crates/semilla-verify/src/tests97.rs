@@ -59,7 +59,10 @@ fn the_old_closure_fits_the_old_body_with_one_binding_from_the_elements() {
     // Negative: the old closure does not fit at an other start, and the near data names the
     // element that differs.
     let mut near = Near::default();
-    assert!(matches_at(&body, &old, 2, &Binding::default(), &mut near).is_empty());
+    assert_eq!(
+        matches_at(&body, &old, 2, &Binding::default(), &mut near),
+        [] as [crate::rewrites::Found; 0]
+    );
     assert_eq!(near.fits, 0);
 }
 

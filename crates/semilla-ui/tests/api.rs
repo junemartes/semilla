@@ -1,5 +1,6 @@
 //! Integration tests: build the router with the demo data and call every endpoint.
 
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -20,7 +21,9 @@ fn enc(text: &str) -> String {
     for byte in text.bytes() {
         match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(byte as char),
-            other => out.push_str(&format!("%{other:02X}")),
+            other => {
+                let _ = write!(out, "%{other:02X}");
+            }
         }
     }
     out
@@ -59,8 +62,7 @@ async fn call(app: &Router, method: &str, uri: &str) -> Reply {
     let content_type = response
         .headers()
         .get(header::CONTENT_TYPE)
-        .map(|value| value.to_str().unwrap().to_string())
-        .unwrap_or_default();
+        .map_or_default(|value| value.to_str().unwrap().to_string());
     let body = response.into_body().collect().await.unwrap().to_bytes().to_vec();
     Reply { status, content_type, body }
 }
@@ -439,7 +441,10 @@ async fn search_fuzzy_and_text() {
     assert!(found.contains(&format!("{TOTAL}/S2/body/S0/cond")));
     let total_hit = result["results"].as_array().unwrap().iter().find(|hit| hit["id"] == TOTAL).unwrap();
     assert!(total_hit["matched"].as_array().unwrap().iter().any(|m| m == "source after"));
-    assert!(search(&app, "").await["results"].as_array().unwrap().is_empty());
+    assert_eq!(
+        search(&app, "").await["results"].as_array().unwrap().as_slice(),
+        [] as [serde_json::Value; 0]
+    );
 }
 
 #[tokio::test]
@@ -503,14 +508,14 @@ async fn search_graph_terms() {
             "shop_core::report::summary"
         ]
     );
-    let mut callees = hit_ids(&search(&app, "callees:shop_cli::run").await);
-    callees.sort();
-    assert_eq!(callees, ["shop_cli::load_cart", TOTAL, "shop_core::report::summary"]);
+    let mut callee_ids = hit_ids(&search(&app, "callees:shop_cli::run").await);
+    callee_ids.sort();
+    assert_eq!(callee_ids, ["shop_cli::load_cart", TOTAL, "shop_core::report::summary"]);
     // Graph terms and other filters together.
     assert_eq!(hit_ids(&search(&app, "callers:Cart::total kind:err").await), ["shop_cli::run"]);
 
     let paths = search(&app, "path:main -> Cart::total").await;
-    assert!(paths["results"].as_array().unwrap().is_empty());
+    assert_eq!(paths["results"].as_array().unwrap().as_slice(), [] as [serde_json::Value; 0]);
     assert!(
         paths["paths"]
             .as_array()
@@ -534,7 +539,7 @@ async fn search_errors() {
         let result = search(&app, query).await;
         assert!(!result["query"]["errors"].as_array().unwrap().is_empty(), "no error for {query}");
     }
-    assert!(hit_ids(&search(&app, "callers:no_such_fn").await).is_empty());
+    assert_eq!(hit_ids(&search(&app, "callers:no_such_fn").await), [] as [std::string::String; 0]);
 }
 
 // ------------------------------------------------------------------ review state
@@ -803,7 +808,10 @@ async fn empty_data_works() {
     assert_eq!(cs["groups"], serde_json::json!([]));
     assert_eq!(cs["api_level"], "none");
     assert_eq!(cs["panic_delta"], 0);
-    assert!(search(&app, "total").await["results"].as_array().unwrap().is_empty());
+    assert_eq!(
+        search(&app, "total").await["results"].as_array().unwrap().as_slice(),
+        [] as [serde_json::Value; 0]
+    );
     assert_eq!(get(&app, "/api/graph").await["nodes"], serde_json::json!([]));
 }
 
@@ -948,7 +956,7 @@ async fn a_property_claim_is_a_checked_fact() {
         id: "c99".into(),
         op: "no-unsafe".into(),
         at: at.parse().ok(),
-        args: Default::default(),
+        args: serde_json::Map::default(),
     });
     let report = data.report.steps.iter_mut().find(|s| s.step == step).unwrap();
     report.claims.push(semilla_core::ClaimResult {

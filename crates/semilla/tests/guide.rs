@@ -84,8 +84,7 @@ fn the_example_of_the_loop_in_the_guide_runs() {
         found
             .iter()
             .find(|(name, _)| name == mark)
-            .map(|(_, text)| text.clone())
-            .unwrap_or_else(|| panic!("the guide has no block `{mark}`"))
+            .map_or_else(|| panic!("the guide has no block `{mark}`"), |(_, text)| text.clone())
     };
     let dir = common::TestDir::new();
     let repo = dir.path().join("repo");

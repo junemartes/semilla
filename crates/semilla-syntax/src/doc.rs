@@ -47,6 +47,7 @@ fn fence(content: &str) -> Option<&str> {
 
 /// The code part of a doc text: the lines that can be code of a doc test, and the attributes of
 /// the code blocks.
+#[must_use]
 pub fn code_part(docs: &str) -> (Vec<String>, Vec<String>) {
     let lines: Vec<&str> = docs.lines().collect();
     let contents: Vec<Option<&str>> = lines.iter().map(|line| doc_content(line)).collect();
@@ -85,6 +86,7 @@ pub fn code_part(docs: &str) -> (Vec<String>, Vec<String>) {
 
 /// The doc test change between two doc texts, or `None` if the code part is equal (a change of
 /// the text only).
+#[must_use]
 pub fn doc_test_change(before: &str, after: &str) -> Option<DocTestChange> {
     let ((old, old_attributes), (new, attributes)) = (code_part(before), code_part(after));
     if old == new {

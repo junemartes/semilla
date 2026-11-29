@@ -111,7 +111,7 @@ fn verdict(old: &[semilla_normal::BodyRecord], new: &[semilla_normal::BodyRecord
 }
 
 /// The helpers: the same text in the two versions.
-const HELPERS: &str = r##"
+const HELPERS: &str = r#"
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -161,9 +161,9 @@ pub fn bump_with(a: u32) -> u32 { let mut x = a; let mut inc = || x = x.wrapping
 /// A value with a destructor that has an effect (it can also panic).
 pub struct Noisy(pub u32);
 impl Drop for Noisy { fn drop(&mut self) { println!("{}", self.0); } }
-"##;
+"#;
 
-const OLD: &str = r##"
+const OLD: &str = r"
 pub fn pure_pair(x: u32, y: u32) -> (u32, u32) { let a = mix(x); let b = fold(y); (a, b) }
 pub fn two_muts(a: &mut u32, b: &mut u32) { inc(a); dbl(b); }
 pub fn one_mut(a: &mut u32) { inc(a); dbl(a); }
@@ -229,9 +229,9 @@ pub fn hook_order(x: u32) -> u32 { let _ = std::panic::take_hook(); say(x); x }
 pub fn set_order(x: u32) -> u32 { std::panic::set_hook(Box::new(quiet)); say(x); x }
 pub fn hook_pure(x: u32) -> u32 { let _ = std::panic::take_hook(); mix(x) }
 pub fn fail_order(x: u32, y: u32) -> u32 { if x > 9 { give_up() } mix(y) }
-"##;
+";
 
-const NEW: &str = r##"
+const NEW: &str = r"
 pub fn pure_pair(x: u32, y: u32) -> (u32, u32) { let b = fold(y); let a = mix(x); (a, b) }
 pub fn two_muts(a: &mut u32, b: &mut u32) { dbl(b); inc(a); }
 pub fn one_mut(a: &mut u32) { dbl(a); inc(a); }
@@ -297,7 +297,7 @@ pub fn hook_order(x: u32) -> u32 { say(x); let _ = std::panic::take_hook(); x }
 pub fn set_order(x: u32) -> u32 { say(x); std::panic::set_hook(Box::new(quiet)); x }
 pub fn hook_pure(x: u32) -> u32 { let m = mix(x); let _ = std::panic::take_hook(); m }
 pub fn fail_order(x: u32, y: u32) -> u32 { let m = mix(y); if x > 9 { give_up() } m }
-"##;
+";
 
 fn kind(verdict: &Verdict) -> &'static str {
     match verdict {

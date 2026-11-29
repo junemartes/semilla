@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::fmt::Write as _;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -53,6 +54,9 @@ pub(crate) enum Answer {
 impl Solver {
     /// Finds the solver binary for a tool that checks no repository (the tests of this crate).
     /// See [`Solver::find_for`].
+    ///
+    /// # Errors
+    /// Returns the errors of [`Solver::find_for`].
     pub fn find() -> Result<Solver> {
         Solver::find_for(&[], None)
     }
@@ -70,12 +74,15 @@ impl Solver {
     /// file there (invariant I5). So the search never takes a solver from that folder: a
     /// candidate of step 2, 3, or 4 in the folder is skipped. The search does not look at the
     /// current folder or its parents.
+    ///
+    /// # Errors
+    /// Returns an error when no solver binary is found, or when the binary does not run.
     pub fn find_for(tool_dirs: &[PathBuf], repository: Option<&Path>) -> Result<Solver> {
         let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(TOOLS_PATH);
         Solver::at(locate(
             std::env::var_os(SOLVER_ENV),
             tool_dirs,
-            std::env::var_os("PATH"),
+            std::env::var_os("PATH").as_ref(),
             Some(&own),
             repository,
         )?)
@@ -84,17 +91,29 @@ impl Solver {
     /// [R84.7-1] The path of the solver binary by the search of [`Solver::find_for`], with no run
     /// of the binary: a step with no claim of an intent file starts no solver process (design
     /// 84), and the key of a stored result names the solver by its path.
+    #[must_use]
     pub fn locate_for(tool_dirs: &[PathBuf], repository: Option<&Path>) -> Option<PathBuf> {
         let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(TOOLS_PATH);
-        locate(std::env::var_os(SOLVER_ENV), tool_dirs, std::env::var_os("PATH"), Some(&own), repository).ok()
+        locate(
+            std::env::var_os(SOLVER_ENV),
+            tool_dirs,
+            std::env::var_os("PATH").as_ref(),
+            Some(&own),
+            repository,
+        )
+        .ok()
     }
 
     /// Returns true if [`Solver::find`] finds a solver that runs.
+    #[must_use]
     pub fn available() -> bool {
         Solver::find().is_ok()
     }
 
     /// Uses the solver binary at `path`. The function makes sure that the binary runs.
+    ///
+    /// # Errors
+    /// Returns an error when the binary does not run.
     pub fn at(path: impl Into<PathBuf>) -> Result<Solver> {
         let path = path.into();
         let output = Command::new(&path)
@@ -121,12 +140,14 @@ impl Solver {
     }
 
     /// Sets the safety time limit of one query.
+    #[must_use]
     pub fn with_timeout(mut self, timeout: Duration) -> Solver {
         self.timeout = timeout;
         self
     }
 
     /// [R77.2-1] Sets the most solver steps of one query.
+    #[must_use]
     pub fn with_steps(mut self, steps: u64) -> Solver {
         self.steps = steps.max(1);
         self
@@ -138,6 +159,7 @@ impl Solver {
     }
 
     /// Sets the random seed of the solver.
+    #[must_use]
     pub fn with_seed(mut self, seed: u32) -> Solver {
         self.seed = seed;
         self
@@ -188,42 +210,41 @@ impl Solver {
         if let Some(cause) = budget::stop() {
             return Ok((String::new(), Answer::Unknown(cause.into())));
         }
-        let steps = rest.map(|rest| rest.min(self.steps)).unwrap_or(self.steps).max(1);
+        let steps = rest.map_or(self.steps, |rest| rest.min(self.steps)).max(1);
         let by_budget = steps < self.steps;
         let mut query = self.header(steps);
         query.push_str(body);
         query.push_str("(check-sat)\n(get-info :reason-unknown)\n(get-info :rlimit)\n");
         if !symbols.is_empty() {
-            query.push_str(&format!("(get-value ({}))\n", symbols.join(" ")));
+            let _ = writeln!(query, "(get-value ({}))", symbols.join(" "));
         }
         let cached = self.cache.lock().unwrap().get(&query).cloned();
-        let (answer, cost) = match cached {
-            Some(found) => found,
-            None => {
-                let started = Instant::now();
-                let (answer, cost) = self.run(&query)?;
-                // [R77.2-1] Z3 gives the reason "canceled" for each of its two stops, so the counts
-                // decide: a count at the limit is the step limit; a time at the time limit is the
-                // safety stop.
-                let answer = match answer {
-                    Answer::Unknown(reason) if reason != budget::SAFETY_CAUSE && cost >= steps => {
-                        let _ = reason;
-                        Answer::Unknown(budget::QUERY_LIMIT_CAUSE.into())
-                    }
-                    Answer::Unknown(reason) if reason == budget::QUERY_LIMIT_CAUSE || reason == "canceled" || reason == "timeout" => {
-                        if started.elapsed() >= self.timeout {
-                            Answer::Unknown(budget::SAFETY_CAUSE.into())
-                        } else {
-                            Answer::Unknown(reason)
-                        }
-                    }
-                    other => other,
-                };
-                if !matches!(&answer, Answer::Unknown(reason) if reason == budget::SAFETY_CAUSE) {
-                    self.cache.lock().unwrap().insert(query.clone(), (answer.clone(), cost));
+        let (answer, cost) = if let Some(found) = cached {
+            found
+        } else {
+            let started = Instant::now();
+            let (answer, cost) = self.run(&query)?;
+            // [R77.2-1] Z3 gives the reason "canceled" for each of its two stops, so the counts
+            // decide: a count at the limit is the step limit; a time at the time limit is the
+            // safety stop.
+            let answer = match answer {
+                Answer::Unknown(reason) if reason != budget::SAFETY_CAUSE && cost >= steps => {
+                    let _ = reason;
+                    Answer::Unknown(budget::QUERY_LIMIT_CAUSE.into())
                 }
-                (answer, cost)
+                Answer::Unknown(reason) if reason == budget::QUERY_LIMIT_CAUSE || reason == "canceled" || reason == "timeout" => {
+                    if started.elapsed() >= self.timeout {
+                        Answer::Unknown(budget::SAFETY_CAUSE.into())
+                    } else {
+                        Answer::Unknown(reason)
+                    }
+                }
+                other => other,
+            };
+            if !matches!(&answer, Answer::Unknown(reason) if reason == budget::SAFETY_CAUSE) {
+                self.cache.lock().unwrap().insert(query.clone(), (answer.clone(), cost));
             }
+            (answer, cost)
         };
         budget::charge(cost);
         let answer = match answer {
@@ -285,7 +306,7 @@ impl Solver {
 pub(crate) fn locate(
     env_value: Option<OsString>,
     tool_dirs: &[PathBuf],
-    path_var: Option<OsString>,
+    path_var: Option<&OsString>,
     build_time: Option<&Path>,
     repository: Option<&Path>,
 ) -> Result<PathBuf> {
@@ -325,9 +346,7 @@ pub(crate) fn locate(
 
 fn is_executable(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(path)
-        .map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-        .unwrap_or(false)
+    std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
 }
 
 /// [R77.2-1] The solver steps of one query: the value of `(get-info :rlimit)` in the output.
@@ -400,7 +419,7 @@ pub(crate) mod sexp {
     use std::fmt;
 
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub enum Sexp {
+    pub(crate) enum Sexp {
         Atom(String),
         List(Vec<Sexp>),
     }
@@ -423,7 +442,7 @@ pub(crate) mod sexp {
         }
     }
 
-    pub fn parse_all(text: &str) -> Vec<Sexp> {
+    pub(crate) fn parse_all(text: &str) -> Vec<Sexp> {
         let tokens = tokenize(text);
         let mut pos = 0;
         let mut out = Vec::new();
@@ -436,7 +455,7 @@ pub(crate) mod sexp {
         out
     }
 
-    pub fn parse_one(text: &str) -> Option<Sexp> {
+    pub(crate) fn parse_one(text: &str) -> Option<Sexp> {
         parse_all(text).into_iter().next()
     }
 
@@ -532,7 +551,7 @@ mod tests {
 
     #[test]
     fn missing_solver_gives_a_clear_error() {
-        let error = locate(None, &[], Some(OsStr::new("").to_os_string()), None, None).unwrap_err();
+        let error = locate(None, &[], Some(&OsStr::new("").to_os_string()), None, None).unwrap_err();
         let text = error.to_string();
         assert!(text.contains("no Z3 SMT solver found"), "{text}");
         assert!(text.contains("SEMILLA_Z3"), "{text}");
@@ -560,10 +579,12 @@ mod tests {
         };
         let repo = base.join("repo");
         let inside = [repo.join(".semilla/tools/z3"), repo.join("bin/z3")];
-        inside.iter().for_each(|path| program(path));
+        for path in &inside {
+            program(path);
+        }
         let path_var = std::env::join_paths([repo.join("bin"), PathBuf::from("relative")]).unwrap();
         let tool_dirs = [repo.join(".semilla/tools")];
-        let error = locate(None, &tool_dirs, Some(path_var.clone()), Some(&inside[0]), Some(&repo))
+        let error = locate(None, &tool_dirs, Some(&path_var), Some(&inside[0]), Some(&repo))
             .unwrap_err()
             .to_string();
         assert!(error.contains("never takes a solver from the repository"), "{error}");
@@ -574,11 +595,11 @@ mod tests {
         let outside = base.join("cache/tools/z3");
         program(&outside);
         assert_eq!(
-            locate(None, &[base.join("cache/tools")], Some(path_var.clone()), None, Some(&repo)).unwrap(),
+            locate(None, &[base.join("cache/tools")], Some(&path_var), None, Some(&repo)).unwrap(),
             outside
         );
         let on_path = std::env::join_paths([repo.join("bin"), base.join("cache/tools")]).unwrap();
-        assert_eq!(locate(None, &[], Some(on_path), None, Some(&repo)).unwrap(), outside);
+        assert_eq!(locate(None, &[], Some(&on_path), None, Some(&repo)).unwrap(), outside);
         let _ = std::fs::remove_dir_all(&base);
     }
 

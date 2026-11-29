@@ -70,6 +70,8 @@ pub struct RecordCfg {
 }
 
 /// A definition of the index.
+// Each bool is an independent fact of the definition from the record.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Def {
     /// The def path of the compiler, with the crate name first.
@@ -141,16 +143,27 @@ fn library_unit(target: &str) -> bool {
     !kind.is_empty() && kind != "test" && kind != "bin"
 }
 
+/// The key of a definition: its path, its kind, its file, and its span.
+type DefKey = (String, String, Option<String>, Option<(usize, usize)>);
+
+/// A byte offset or an index of a record as a `usize`, with the bits of the `i64`. The driver
+/// writes no negative offset.
+fn record_offset(value: i64) -> usize {
+    usize::try_from(value.cast_unsigned()).unwrap_or(usize::MAX)
+}
+
 impl NameIndex {
     /// Joins the records of the units of one tree. `units` has the target of each unit
     /// (`<crate>.<kind>.<hash>`) and its record.
     pub fn new<'a>(units: impl IntoIterator<Item = (&'a str, &'a Record)>) -> NameIndex {
         let mut index = NameIndex::default();
-        let mut known: BTreeMap<(String, String, Option<String>, Option<(usize, usize)>), usize> = BTreeMap::new();
+        let mut known: BTreeMap<DefKey, usize> = BTreeMap::new();
         for (target, record) in units {
             let library = library_unit(target);
             let file = |index: i64| record.f.get(usize::try_from(index).ok()?).cloned();
-            let place = |range: &Option<[i64; 3]>| range.and_then(|[f, start, end]| Some((file(f)?, (start.max(0) as usize, end.max(0) as usize))));
+            let place = |range: &Option<[i64; 3]>| {
+                range.and_then(|[f, start, end]| Some((file(f)?, (record_offset(start.max(0)), record_offset(end.max(0))))))
+            };
             let mut local: Vec<usize> = Vec::with_capacity(record.d.len());
             for def in &record.d {
                 let at = place(&def.s);
@@ -195,16 +208,24 @@ impl NameIndex {
                 let target = if *target < 0 {
                     Target::Local
                 } else {
-                    match local.get(*target as usize) {
+                    match local.get(record_offset(*target)) {
                         Some(found) => Target::Def(*found),
                         None => continue,
                     }
                 };
-                index.paths.entry(name).or_default().push((*start as usize, *end as usize, target));
+                index
+                    .paths
+                    .entry(name)
+                    .or_default()
+                    .push((record_offset(*start), record_offset(*end), target));
             }
             for [f, start, end] in &record.u {
                 if let Some(name) = file(*f) {
-                    index.unsafe_blocks.entry(name).or_default().push((*start as usize, *end as usize));
+                    index
+                        .unsafe_blocks
+                        .entry(name)
+                        .or_default()
+                        .push((record_offset(*start), record_offset(*end)));
                 }
             }
             for cfg in &record.c {
@@ -213,8 +234,8 @@ impl NameIndex {
                     index.removed.insert(cfg.s.clone());
                 }
                 index.cfgs.entry(name).or_default().push(Cfg {
-                    start: cfg.r[1] as usize,
-                    end: cfg.r[2] as usize,
+                    start: record_offset(cfg.r[1]),
+                    end: record_offset(cfg.r[2]),
                     value: cfg.v,
                     kind: cfg.k.clone(),
                     text: cfg.t.clone(),
@@ -232,7 +253,7 @@ impl NameIndex {
             list.dedup();
         }
         for list in index.unsafe_blocks.values_mut() {
-            list.sort();
+            list.sort_unstable();
             list.dedup();
         }
         for list in index.cfgs.values_mut() {
@@ -250,6 +271,7 @@ impl NameIndex {
     /// True if the compiler built code at the range: a definition that is not a module has a
     /// place that contains it. Code under a `cfg` that the configuration turns off, a macro
     /// definition, and a file that no unit compiles are not built.
+    #[must_use]
     pub fn built(&self, file: &str, start: usize, end: usize) -> bool {
         self.defs_in(file).any(|def| {
             def.kind != "module" && def.kind != "macro" && !def.kind.ends_with("macro") && def.span.is_some_and(|(s, e)| s <= start && end <= e)
@@ -259,6 +281,7 @@ impl NameIndex {
     /// The definition of an item of the syntax tree: the definition with the name whose name
     /// is in the range (the outermost one). An impl has no name: the outermost impl whose
     /// place starts in the range.
+    #[must_use]
     pub fn def_of(&self, file: &str, start: usize, end: usize, name: &str, impl_item: bool) -> Option<&Def> {
         self.defs_in(file)
             .filter(|def| {
@@ -268,7 +291,7 @@ impl NameIndex {
                     def.name == name && def.ident.is_some_and(|(s, e)| start <= s && e <= end)
                 }
             })
-            .max_by_key(|def| def.span.map(|(s, e)| e - s).unwrap_or(0))
+            .max_by_key(|def| def.span.map_or(0, |(s, e)| e - s))
     }
 
     /// What the compiler resolves each name of the range to.
@@ -283,6 +306,7 @@ impl NameIndex {
 
     /// True if an `unsafe` block that the author wrote meets the range, or if the range has
     /// the name of an `unsafe fn`, an `unsafe impl`, or an `unsafe trait` (R70.2-1 (a)).
+    #[must_use]
     pub fn unsafe_in(&self, file: &str, start: usize, end: usize) -> bool {
         let meets = |(s, e): (usize, usize)| s < end.max(start + 1) && start < e;
         self.unsafe_blocks.get(file).into_iter().flatten().any(|block| meets(*block))
@@ -305,6 +329,7 @@ impl NameIndex {
     }
 
     /// True if a false `cfg` removes an item with this name in this configuration.
+    #[must_use]
     pub fn removes(&self, name: &str) -> bool {
         self.removed.contains(name)
     }
@@ -312,6 +337,7 @@ impl NameIndex {
 
 /// The byte offset of a line (from 1) and a column (a count of characters from 0) in a text.
 /// `None` for a place outside the text.
+#[must_use]
 pub fn offset(text: &str, line: usize, column: usize) -> Option<usize> {
     let mut start = 0;
     for _ in 1..line {

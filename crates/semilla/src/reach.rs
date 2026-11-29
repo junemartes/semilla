@@ -27,19 +27,19 @@ use semilla_verify::equiv::Verdict;
 use super::{EquivSide, NormalOracle};
 
 /// The depth limit of the walk: a caller further from the start set gets no check.
-pub const MAX_DEPTH: usize = 4;
+pub(crate) const MAX_DEPTH: usize = 4;
 /// The most checked bodies of one configuration.
-pub const MAX_BODIES: usize = 64;
+pub(crate) const MAX_BODIES: usize = 64;
 /// [R77.2-2] The budget of the walk of one step in solver steps (each configuration, in their
 /// order). The checks of one round run in parallel; the costs of the rounds before decide if a
 /// round starts, so the result does not depend on the threads.
-pub const WALK_STEPS: u64 = 60_000_000;
+pub(crate) const WALK_STEPS: u64 = 60_000_000;
 /// The most bodies of the reverse closure (a guard for a very large workspace).
 const MAX_CLOSURE: usize = 20_000;
 
 /// The walk of one configuration.
 #[derive(Clone, Debug, Default)]
-pub struct ConfigReach {
+pub(crate) struct ConfigReach {
     /// The names that each check must inline: the start set and each body of the reverse
     /// closure that the walk did not prove equivalent. Both the old and the new names.
     pub must_inline: Arc<BTreeSet<String>>,
@@ -139,7 +139,7 @@ impl Sources {
         if !self.names.contains(name) {
             return vec![name.to_string()];
         }
-        let list = side.records.get(raw).map(Vec::as_slice).unwrap_or_default();
+        let list = side.records.get(raw).map_or_default(Vec::as_slice);
         let own: BTreeSet<String> = list
             .iter()
             .filter(|record| record.target == target)
@@ -222,12 +222,12 @@ impl Graph {
         graph
     }
 
-    fn add(&mut self, callee: String, caller: String) {
-        if callee == caller {
+    fn add(&mut self, callee: String, calling: String) {
+        if callee == calling {
             return;
         }
-        self.callees.entry(caller.clone()).or_default().insert(callee.clone());
-        self.callers.entry(callee).or_default().insert(caller);
+        self.callees.entry(calling.clone()).or_default().insert(callee.clone());
+        self.callers.entry(callee).or_default().insert(calling);
     }
 
     /// The direct callers of a body: the callers of its name, and for an impl method the
@@ -313,11 +313,11 @@ fn start_nodes(
 ) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for name in start {
+        type Content = BTreeSet<(String, Vec<(String, String)>)>;
         if !sources.names.contains(name) {
             out.insert(name.clone());
             continue;
         }
-        type Content = BTreeSet<(String, Vec<(String, String)>)>;
         let by_file = |list: Option<&Vec<&semilla_normal::BodyRecord>>, map: &dyn Fn(&str) -> String| -> BTreeMap<String, Content> {
             let mut files: BTreeMap<String, Content> = BTreeMap::new();
             for record in list.into_iter().flatten() {
@@ -392,8 +392,8 @@ pub(super) fn closure_config(old: &EquivSide, new: &EquivSide, renames: &[(Strin
             }
         }
     } else {
-        names.extend(old.records.keys().map(|name| name.to_string()));
-        names.extend(new.records.keys().map(|name| name.to_string()));
+        names.extend(old.records.keys().map(std::string::ToString::to_string));
+        names.extend(new.records.keys().map(std::string::ToString::to_string));
     }
     ConfigReach {
         must_inline: Arc::new(names),
@@ -402,20 +402,26 @@ pub(super) fn closure_config(old: &EquivSide, new: &EquivSide, renames: &[(Strin
     }
 }
 
+/// The limits of the walks of a step: the time that the walks used, the time limit, and the
+/// safety time limit.
+pub(super) struct ReachLimits<'a> {
+    pub spent: &'a mut u64,
+    pub limit: u64,
+    pub safety: std::time::Instant,
+}
+
 impl NormalOracle {
     /// The walk of one configuration (design 61.10, part A). The nodes of the walk are the
     /// source bodies (R61.16-1): a name with records in two files is a node for each file, so a
     /// change of one of them reaches only the callers of that one.
     pub(super) fn reach_config(
-        &self,
         solver: &semilla_smt::Solver,
         old: &EquivSide,
         new: &EquivSide,
         renames: &[(String, String)],
-        spent: &mut u64,
-        limit: u64,
-        safety: std::time::Instant,
+        limits: ReachLimits<'_>,
     ) -> ConfigReach {
+        let ReachLimits { spent, limit, safety } = limits;
         let rename = |text: &str| {
             if renames.is_empty() {
                 text.to_string()
@@ -529,7 +535,7 @@ impl NormalOracle {
                 checked += 1;
                 jobs.push((name.clone(), through));
             }
-            let results = self.reach_checks(
+            let results = Self::reach_checks(
                 solver,
                 old,
                 new,
@@ -551,7 +557,7 @@ impl NormalOracle {
                     open.insert(name.clone());
                 }
                 let mut chain = vec![name.clone()];
-                while let Some(next) = parent.get(chain.last().map(String::as_str).unwrap_or_default()) {
+                while let Some(next) = parent.get(chain.last().map_or_default(String::as_str)) {
                     chain.push(next.clone());
                 }
                 let chain: Vec<String> = chain.iter().map(|node| name_of(node).to_string()).collect();
@@ -610,7 +616,6 @@ impl NormalOracle {
     /// `must` inlined, and no proof by an equal MIR text.
     #[allow(clippy::too_many_arguments)]
     fn reach_checks(
-        &self,
         solver: &semilla_smt::Solver,
         old: &EquivSide,
         new: &EquivSide,
@@ -623,8 +628,7 @@ impl NormalOracle {
         let next = std::sync::atomic::AtomicUsize::new(0);
         let results: std::sync::Mutex<Vec<(usize, (Verdict, u64))>> = std::sync::Mutex::new(Vec::new());
         let threads = std::thread::available_parallelism()
-            .map(|count| count.get())
-            .unwrap_or(4)
+            .map_or(4, std::num::NonZero::get)
             .clamp(1, 8)
             .min(jobs.len().max(1));
         std::thread::scope(|scope| {
@@ -634,14 +638,17 @@ impl NormalOracle {
                         let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let Some((name, _)) = jobs.get(at) else { break };
                         let before = semilla_smt::budget::used();
-                        let verdict = self.reach_one(solver, old, new, renames, must, name, sources, budget);
+                        let verdict = Self::reach_one(solver, old, new, renames, must, name, sources, budget);
                         let cost = semilla_smt::budget::used() - before;
-                        results.lock().unwrap_or_else(|error| error.into_inner()).push((at, (verdict, cost)));
+                        results
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .push((at, (verdict, cost)));
                     }
                 });
             }
         });
-        let mut results = results.into_inner().unwrap_or_else(|error| error.into_inner());
+        let mut results = results.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
         results.sort_by_key(|(at, _)| *at);
         results.into_iter().map(|(_, verdict)| verdict).collect()
     }
@@ -651,7 +658,6 @@ impl NormalOracle {
     /// equivalent only if each one is, and a difference of one is the result.
     #[allow(clippy::too_many_arguments)]
     fn reach_one(
-        &self,
         solver: &semilla_smt::Solver,
         old: &EquivSide,
         new: &EquivSide,
@@ -675,10 +681,7 @@ impl NormalOracle {
         for b in bodies {
             let verdict = match old.find(&rename_back(name, renames), &b.target, &b.unit) {
                 None => Verdict::NotDecided("the old tree has no record of the body".into()),
-                Some(a) => match self.check_pair(solver, a, b, old, new, renames, true, must, false, Some(budget)) {
-                    Some(answer) => answer.verdict,
-                    None => Verdict::NotDecided("no check".into()),
-                },
+                Some(a) => Self::check_pair(solver, a, b, old, new, renames, true, must, false, Some(budget)).verdict,
             };
             let rank = |verdict: &Verdict| match verdict {
                 Verdict::Different { .. } => 2,

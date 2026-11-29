@@ -98,7 +98,7 @@ fn count(stderr: &str, phase: &str, name: &str) -> u64 {
     else {
         return 0;
     };
-    let inner = inner.rsplit_once(')').map(|(inner, _)| inner).unwrap_or(inner);
+    let inner = inner.rsplit_once(')').map_or(inner, |(inner, _)| inner);
     inner
         .split(", ")
         .find_map(|part| part.strip_suffix(name).and_then(|number| number.trim().parse().ok()))

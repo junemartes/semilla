@@ -5,6 +5,7 @@
 //! `semilla-smt` compares each pair of bodies (as in `tests/effects.rs`).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -116,12 +117,12 @@ fn verdict(old: &[semilla_normal::BodyRecord], new: &[semilla_normal::BodyRecord
 }
 
 /// A dependency with the same text in the two versions.
-const DEPOT: &str = r##"
+const DEPOT: &str = r"
 pub fn far(x: u32) -> u32 { x.wrapping_mul(7) }
-"##;
+";
 
 /// The helpers: the same text in the two versions.
-const HELPERS: &str = r##"
+const HELPERS: &str = r"
 pub struct Grid<T>(pub T);
 impl<T> Grid<T> {
     /// A constant of a generic impl with no change.
@@ -143,9 +144,9 @@ pub trait Depth { const D: u32; }
 impl Depth for u8 { const D: u32 = 3; }
 /// A loop: the check does not inline it.
 pub fn spin(x: u32) -> u32 { let mut s = x; let mut i = 0; while i < 3 { s = s.rotate_left(1); i += 1; } s }
-"##;
+";
 
-const OLD: &str = r##"
+const OLD: &str = r"
 impl<T> Grid<T> {
     /// A constant whose definition changes.
     pub const ROWS: usize = 2 * core::mem::size_of::<T>();
@@ -169,9 +170,9 @@ pub fn large_std(c: char, y: &mut u32) -> Option<u32> { *y = spin(*y); c.to_digi
 pub unsafe fn helper_stop_diff(p: *mut u32, n: usize, a: u32, b: u32) -> (*mut u32, u32) { (unsafe { p.add(n) }, a ^ b) }
 pub unsafe fn helper_stop_same(p: *mut u32, n: usize, a: u32, b: u32) -> (*mut u32, u32) { (unsafe { p.add(n) }, a ^ b) }
 pub unsafe fn helper_stop_arg(p: *mut u32, n: usize, a: u32, b: u32) -> (*mut u32, u32) { (unsafe { p.add(n) }, a ^ b) }
-"##;
+";
 
-const NEW: &str = r##"
+const NEW: &str = r"
 impl<T> Grid<T> {
     /// A constant whose definition changes.
     pub const ROWS: usize = 3 * core::mem::size_of::<T>();
@@ -196,7 +197,7 @@ pub fn large_std(c: char, y: &mut u32) -> Option<u32> { *y = spin(*y); c.to_digi
 pub unsafe fn helper_stop_diff(p: *mut u32, n: usize, a: u32, b: u32) -> (*mut u32, u32) { (unsafe { p.add(n) }, a | b) }
 pub unsafe fn helper_stop_same(p: *mut u32, n: usize, a: u32, b: u32) -> (*mut u32, u32) { (unsafe { p.add(n) }, b ^ a) }
 pub unsafe fn helper_stop_arg(p: *mut u32, n: usize, a: u32, b: u32) -> (*mut u32, u32) { (unsafe { p.add(n | 1) }, a ^ b) }
-"##;
+";
 
 /// The helpers of the parts of a digest that the driver cannot compute (R66.10-1), the same text
 /// in the two versions: a chain of functions longer than the limit of the digest and a shorter
@@ -206,12 +207,12 @@ fn limit_helpers() -> String {
     let mut text = String::new();
     // A chain of 60 functions: more items than the limit of the digest (48).
     for index in 0..60 {
-        text.push_str(&format!("pub const fn k{index}() -> usize {{ k{}() + 1 }}\n", index + 1));
+        let _ = writeln!(text, "pub const fn k{index}() -> usize {{ k{}() + 1 }}", index + 1);
     }
     text.push_str("pub const fn k60() -> usize { 1 }\n");
     // A chain of 10 functions: fewer items than the limit.
     for index in 0..10 {
-        text.push_str(&format!("pub const fn j{index}() -> usize {{ j{}() + 1 }}\n", index + 1));
+        let _ = writeln!(text, "pub const fn j{index}() -> usize {{ j{}() + 1 }}", index + 1);
     }
     text.push_str("pub const fn j10() -> usize { 1 }\n");
     text.push_str("pub struct Big<T>(pub T);\nimpl<T> Big<T> {\n    pub const FAR: usize = k0() * core::mem::size_of::<T>();\n    pub const NEAR: usize = j0() * core::mem::size_of::<T>();\n}\n");
@@ -222,9 +223,10 @@ fn limit_helpers() -> String {
         } else {
             format!("<u8 as L{}>::X + 1", index + 1)
         };
-        text.push_str(&format!(
+        let _ = write!(
+            text,
             "pub trait L{index} {{ const X: u32; }}\nimpl L{index} for u8 {{ const X: u32 = {value}; }}\n"
-        ));
+        );
     }
     for index in 0..2 {
         let value = if index == 1 {
@@ -232,28 +234,29 @@ fn limit_helpers() -> String {
         } else {
             format!("<u8 as M{}>::X + 1", index + 1)
         };
-        text.push_str(&format!(
+        let _ = write!(
+            text,
             "pub trait M{index} {{ const X: u32; }}\nimpl M{index} for u8 {{ const X: u32 = {value}; }}\n"
-        ));
+        );
     }
     text
 }
 
-const LIMIT_OLD: &str = r##"
+const LIMIT_OLD: &str = r"
 pub fn digest_far<T>(x: usize) -> usize { x.wrapping_add(Big::<T>::FAR) }
 pub fn digest_near<T>(x: usize) -> usize { x.wrapping_add(Big::<T>::NEAR) }
 pub fn depth_far<T: L0>(x: u32) -> u32 { x ^ T::X }
 pub fn depth_near<T: M0>(x: u32) -> u32 { x ^ T::X }
 pub fn inline_const<T>(x: usize) -> usize { x.wrapping_add(const { core::mem::size_of::<T>() + 1 }) }
-"##;
+";
 
-const LIMIT_NEW: &str = r##"
+const LIMIT_NEW: &str = r"
 pub fn digest_far<T>(x: usize) -> usize { Big::<T>::FAR.wrapping_add(x) }
 pub fn digest_near<T>(x: usize) -> usize { Big::<T>::NEAR.wrapping_add(x) }
 pub fn depth_far<T: L0>(x: u32) -> u32 { T::X ^ x }
 pub fn depth_near<T: M0>(x: u32) -> u32 { T::X ^ x }
 pub fn inline_const<T>(x: usize) -> usize { const { core::mem::size_of::<T>() + 1 }.wrapping_add(x) }
-"##;
+";
 
 fn kind(verdict: &Verdict) -> &'static str {
     match verdict {

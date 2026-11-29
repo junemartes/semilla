@@ -11,6 +11,10 @@ const TOOLCHAIN_FILE: &str = include_str!("../../../rust-toolchain.toml");
 
 /// Returns the toolchain name of the driver: `SEMILLA_TOOLCHAIN` if it is set, else the channel in
 /// the semilla `rust-toolchain.toml`.
+///
+/// # Panics
+/// Panics if the `rust-toolchain.toml` of Semilla has no channel. The build includes that file, so a test finds this defect.
+#[must_use]
 pub fn toolchain() -> String {
     if let Ok(name) = std::env::var("SEMILLA_TOOLCHAIN") {
         return name;
@@ -27,6 +31,9 @@ pub fn toolchain() -> String {
 /// Finds the driver binary: `SEMILLA_MIR_DRIVER`, else next to the current executable (or one
 /// folder up, for test binaries in `target/debug/deps`), else `target/debug` of the semilla
 /// workspace.
+///
+/// # Errors
+/// Returns an error when no driver binary is at one of these places.
 pub fn find_driver() -> Result<PathBuf> {
     const NAME: &str = "semilla-mir-driver";
     if let Some(path) = std::env::var_os("SEMILLA_MIR_DRIVER") {
@@ -37,12 +44,12 @@ pub fn find_driver() -> Result<PathBuf> {
         bail!("SEMILLA_MIR_DRIVER is {}, but that file does not exist", path.display());
     }
     let mut candidates = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join(NAME));
-            if let Some(up) = dir.parent() {
-                candidates.push(up.join(NAME));
-            }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        candidates.push(dir.join(NAME));
+        if let Some(up) = dir.parent() {
+            candidates.push(up.join(NAME));
         }
     }
     candidates.push(semilla_workspace().join("target/debug").join(NAME));
@@ -55,6 +62,7 @@ pub fn find_driver() -> Result<PathBuf> {
 /// The cargo home folder of the builds: `CARGO_HOME` if it is an absolute path, else
 /// `$HOME/.cargo`. The path is part of [`settings_key`]: a different cargo home has different
 /// records.
+#[must_use]
 pub fn cargo_home() -> Option<PathBuf> {
     let absolute = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute());
     let home = absolute("CARGO_HOME").or_else(|| absolute("HOME").map(|home| home.join(".cargo")))?;
@@ -68,6 +76,9 @@ pub fn cargo_home() -> Option<PathBuf> {
 /// The folder is `toolchains/<name>` of the rustup home (`RUSTUP_HOME` if it is an absolute
 /// path, else `$HOME/.rustup`), or the one folder there whose name starts with `<name>-`. The
 /// path, and the size and the time of `bin/rustc`, are part of [`settings_key`].
+///
+/// # Errors
+/// Returns an error when the rustup home or the toolchain folder is not found.
 pub fn toolchain_root() -> Result<PathBuf> {
     static ROOT: std::sync::OnceLock<Result<PathBuf, String>> = std::sync::OnceLock::new();
     ROOT.get_or_init(|| {
@@ -144,6 +155,9 @@ fn is_toolchain(path: &Path) -> bool {
 ///
 /// Semilla starts no program of rustup, so it never downloads a toolchain. A toolchain that is
 /// not on the machine is an error with the command that installs it.
+///
+/// # Errors
+/// Returns an error when the toolchain is not on the machine. The error gives the command that installs it.
 pub fn check_toolchain(tree: Option<(&TreeToolchain, &str)>) -> Result<CheckToolchain> {
     let variable = std::env::var("RUSTUP_TOOLCHAIN").ok().filter(|name| !name.is_empty());
     let home = rustup_home();
@@ -248,6 +262,7 @@ fn path_toolchain() -> Result<CheckToolchain> {
 /// The key of a stored result of the build check (design 53.2): [`settings_key`] with no driver,
 /// and the identity of the toolchain of the check (its folder, and the size and the time of its
 /// compiler binary). So a different toolchain runs the check again.
+#[must_use]
 pub fn check_settings_key(build_base: &Path, toolchain: &CheckToolchain) -> String {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -265,6 +280,7 @@ pub fn check_settings_key(build_base: &Path, toolchain: &CheckToolchain) -> Stri
 /// `.cargo/config.toml` and `.cargo/config` of `build_base` and of each parent folder, and the
 /// two files of the cargo home. Only the files that exist are in the list. The sandbox lets a
 /// build read exactly these files, and [`settings_key`] has the content of each of them.
+#[must_use]
 pub fn outer_configs(build_base: &Path) -> Vec<PathBuf> {
     let mut configs: Vec<PathBuf> = build_base
         .ancestors()
@@ -289,6 +305,7 @@ pub static CARGO_RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU
 /// same key. So a record that a different driver or a different toolchain wrote is never read
 /// (batch 5h), and a record of a build with a missing limit of the sandbox is never read by a
 /// command with the full sandbox (batch 5v, part D).
+#[must_use]
 pub fn settings_key(build_base: &Path, driver: Option<&Path>) -> String {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -320,11 +337,15 @@ pub fn settings_key(build_base: &Path, driver: Option<&Path>) -> String {
 }
 
 /// The root folder of the semilla workspace (where this crate was compiled).
+#[must_use]
 pub fn semilla_workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 /// Returns the `lib` folder of the toolchain sysroot. The driver needs it at run time.
+///
+/// # Errors
+/// Returns an error when the toolchain or its sysroot is not found.
 pub fn sysroot_lib() -> Result<PathBuf> {
     Ok(toolchain_root()?.join("lib"))
 }
@@ -369,9 +390,7 @@ pub fn host_target() -> String {
         let mut command = Command::new(root.join("bin/rustc"));
         build_environment(&mut command, &root, None);
         let output = command.arg("-vV").output();
-        let text = output
-            .map(|output| String::from_utf8_lossy(&output.stdout).to_string())
-            .unwrap_or_default();
+        let text = output.map_or_default(|output| String::from_utf8_lossy(&output.stdout).to_string());
         text.lines().find_map(|line| line.strip_prefix("host: ")).unwrap_or("").trim().to_string()
     })
     .clone()
@@ -419,6 +438,7 @@ impl Configuration {
     pub const NARROW: &'static str = " (libraries and binaries only)";
 
     /// A configuration with the build of each target.
+    #[must_use]
     pub fn new(release: bool, features: Features) -> Configuration {
         Configuration {
             release,
@@ -428,6 +448,7 @@ impl Configuration {
     }
 
     /// The smaller build of this configuration: the libraries and the binaries only.
+    #[must_use]
     pub fn narrowed(&self) -> Configuration {
         Configuration {
             narrow: true,
@@ -438,6 +459,7 @@ impl Configuration {
     /// The short fixed name: `dev`, `release`, `dev, no default features`,
     /// `release, all features`, `dev, features a,b`. The name of a smaller build ends with
     /// [`Configuration::NARROW`].
+    #[must_use]
     pub fn name(&self) -> String {
         let profile = if self.release { "release" } else { "dev" };
         let name = match &self.features {
@@ -451,6 +473,7 @@ impl Configuration {
     }
 
     /// The suffix of each folder name of the configuration. It is empty for `dev`.
+    #[must_use]
     pub fn suffix(&self) -> String {
         let profile = if self.release { "-release" } else { "" };
         let features = match &self.features {
@@ -469,11 +492,13 @@ impl Configuration {
     }
 
     /// The cargo arguments that select the targets of the build.
+    #[must_use]
     pub fn target_args(&self) -> &'static [&'static str] {
         if self.narrow { &["--lib", "--bins"] } else { &["--all-targets"] }
     }
 
     /// The cargo arguments that select the configuration.
+    #[must_use]
     pub fn cargo_args(&self) -> Vec<String> {
         let mut args = Vec::new();
         if self.release {
@@ -501,6 +526,7 @@ impl Configuration {
 /// metadata --no-deps`). Cargo stops with "does not contain this feature" for such a selection
 /// (design 37.7). A feature is the name of an entry of the feature table, or the name of an
 /// optional dependency. `package/feature` names a feature of one package.
+#[must_use]
 pub fn missing_features(metadata: &serde_json::Value, features: &Features) -> Vec<String> {
     let (Features::Listed(list) | Features::NoDefaultListed(list)) = features else {
         return Vec::new();
@@ -531,6 +557,7 @@ pub fn missing_features(metadata: &serde_json::Value, features: &Features) -> Ve
 ///
 /// Two selections with the same state give the same build: cargo computes each feature of the
 /// build from this state and the manifests. So Semilla checks only one of them (batch 5s, A2).
+#[must_use]
 pub fn feature_state(metadata: &serde_json::Value, features: &Features) -> std::collections::BTreeMap<String, std::collections::BTreeSet<String>> {
     let mut state = std::collections::BTreeMap::new();
     for package in metadata["packages"].as_array().into_iter().flatten() {
@@ -548,7 +575,7 @@ pub fn feature_state(metadata: &serde_json::Value, features: &Features) -> std::
             Features::Default => todo.extend(default),
             Features::NoDefault => {}
             Features::All => {
-                todo.extend(table.keys().map(|key| key.to_string()));
+                todo.extend(table.keys().map(std::string::ToString::to_string));
                 // An optional dependency is a feature, also when the table does not list it.
                 for dependency in package["dependencies"].as_array().into_iter().flatten() {
                     if dependency["optional"].as_bool() == Some(true) {
@@ -574,7 +601,7 @@ pub fn feature_state(metadata: &serde_json::Value, features: &Features) -> std::
         }
         while let Some(feature) = todo.pop() {
             if on.insert(feature.clone()) {
-                todo.extend(table.get(feature.as_str()).into_iter().flatten().map(|f| f.to_string()));
+                todo.extend(table.get(feature.as_str()).into_iter().flatten().map(std::string::ToString::to_string));
             }
         }
         state.insert(name, on);
@@ -587,36 +614,42 @@ pub fn feature_state(metadata: &serde_json::Value, features: &Features) -> std::
 /// target to `out`. Each call compiles all workspace crates again (a new `SEMILLA_MIR_RUN`
 /// value), so `out` gets a full set of records. The dependencies outside the workspace stay in
 /// the cache of `target_dir`.
+///
+/// # Errors
+/// Returns an error when the driver or the toolchain is not found, when the sandbox cannot start, or when the build fails.
 pub fn run_cargo_check(workspace: &Path, level: &str, out: &Path, target_dir: &Path) -> Result<()> {
-    run_check_command(
+    run_check_command(CheckRun {
         workspace,
         level,
         out,
         target_dir,
-        &new_run(),
-        Mode::Plain,
-        &Configuration::DEV,
-        false,
-        None,
-    )
+        nonce: &new_run(),
+        mode: Mode::Plain,
+        config: &Configuration::DEV,
+        trait_table: false,
+        listener: None,
+    })
     .map(|_| ())
 }
 
 /// [`run_cargo_check`] for the test of the trait table: the driver also writes the trait table
 /// of each crate to `out`. The environment of a build is new (batch 5v, part A), so a test
 /// cannot give `SEMILLA_TRAIT_TABLE` to the driver through its own environment.
+///
+/// # Errors
+/// Returns the errors of [`run_cargo_check`].
 pub fn run_cargo_check_with_trait_table(workspace: &Path, level: &str, out: &Path, target_dir: &Path) -> Result<()> {
-    run_check_command(
+    run_check_command(CheckRun {
         workspace,
         level,
         out,
         target_dir,
-        &new_run(),
-        Mode::Plain,
-        &Configuration::DEV,
-        true,
-        None,
-    )
+        nonce: &new_run(),
+        mode: Mode::Plain,
+        config: &Configuration::DEV,
+        trait_table: true,
+        listener: None,
+    })
     .map(|_| ())
 }
 
@@ -624,8 +657,7 @@ pub fn run_cargo_check_with_trait_table(workspace: &Path, level: &str, out: &Pat
 fn new_run() -> String {
     let time = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|time| time.as_nanos())
-        .unwrap_or(0);
+        .map_or(0, |time| time.as_nanos());
     format!("{}-{time}", std::process::id())
 }
 
@@ -637,12 +669,18 @@ fn new_run() -> String {
 /// the same sources, flags, dependencies, toolchain, and tracked environment. `SEMILLA_MIR_RUN`
 /// is a fingerprint of the driver binary, so a new driver compiles all crates again. After the
 /// build, the record files of units that are not in this build are removed.
+///
+/// # Errors
+/// Returns the errors of [`run_cargo_check`], and an error when a record file cannot be removed.
 pub fn run_cargo_check_delta(workspace: &Path, level: &str, out: &Path, target_dir: &Path) -> Result<()> {
     run_cargo_check_delta_features(workspace, level, out, target_dir, &[])
 }
 
 /// [`run_cargo_check_delta`] with a list of features (`--features`). An empty list builds the
 /// default features. Use one build folder and one records folder for each feature set.
+///
+/// # Errors
+/// Returns the errors of [`run_cargo_check_delta`].
 pub fn run_cargo_check_delta_features(workspace: &Path, level: &str, out: &Path, target_dir: &Path, features: &[String]) -> Result<()> {
     let features = if features.is_empty() {
         Features::Default
@@ -688,6 +726,7 @@ pub struct Library {
 
 /// [R78.1-2] The library files of each unit of the messages of a build. A build script, a
 /// binary, and a test unit have no library file.
+#[must_use]
 pub fn unit_libraries(stdout: &str, workspace: &Path) -> Vec<Library> {
     let mut found = Vec::new();
     for line in stdout.lines() {
@@ -721,9 +760,9 @@ pub fn unit_libraries(stdout: &str, workspace: &Path) -> Vec<Library> {
             .filter_map(|file| file.as_str())
         {
             let wanted = if proc_macro {
-                !file.ends_with(".rmeta")
+                !file.as_bytes().ends_with(b".rmeta")
             } else {
-                file.ends_with(".rmeta")
+                file.as_bytes().ends_with(b".rmeta")
             };
             if wanted {
                 found.push(Library {
@@ -745,15 +784,13 @@ pub fn unit_libraries(stdout: &str, workspace: &Path) -> Vec<Library> {
 /// The file with the names of the record files that Semilla knows from the builds of a records
 /// folder. It is next to the records folder, in a folder that no build can write.
 fn known_file(out: &Path) -> PathBuf {
-    let mut name = out.file_name().map(|name| name.to_os_string()).unwrap_or_default();
+    let mut name = out.file_name().map_or_default(std::ffi::OsStr::to_os_string);
     name.push(".known");
     out.with_file_name(name)
 }
 
 fn read_known(out: &Path) -> std::collections::BTreeSet<String> {
-    std::fs::read_to_string(known_file(out))
-        .map(|text| text.lines().map(str::to_string).collect())
-        .unwrap_or_default()
+    std::fs::read_to_string(known_file(out)).map_or_default(|text| text.lines().map(str::to_string).collect())
 }
 
 /// [`run_cargo_check_delta`] for one build configuration. Use one build folder, one target
@@ -764,6 +801,9 @@ fn read_known(out: &Path) -> std::collections::BTreeSet<String> {
 /// the unit messages of cargo. A file of the records folder with a different name is removed.
 /// If no earlier build of the folder has a unit with that name, the result names the file: a
 /// program of the build, and not the driver, made it.
+///
+/// # Errors
+/// Returns the errors of [`run_cargo_check_delta`].
 pub fn run_cargo_check_delta_config(workspace: &Path, level: &str, out: &Path, target_dir: &Path, config: &Configuration) -> Result<Built> {
     run_cargo_check_delta_config_with(workspace, level, out, target_dir, config, None)
 }
@@ -782,6 +822,7 @@ pub trait UnitListener: Sync {
 /// for the full output. Each other line gives no name. Cargo writes the message of a unit when
 /// the compile of the unit ends (the driver ends with the compiler process), so each file of
 /// the list is complete.
+#[must_use]
 pub fn message_units(line: &str) -> std::collections::BTreeSet<String> {
     if !line.starts_with('{') || !line.contains("\"compiler-artifact\"") {
         return std::collections::BTreeSet::new();
@@ -790,6 +831,9 @@ pub fn message_units(line: &str) -> std::collections::BTreeSet<String> {
 }
 
 /// [`run_cargo_check_delta_config`] with a reader of the messages of cargo (R96.2-1).
+///
+/// # Errors
+/// Returns the errors of [`run_cargo_check_delta_config`].
 pub fn run_cargo_check_delta_config_with(
     workspace: &Path,
     level: &str,
@@ -801,20 +845,19 @@ pub fn run_cargo_check_delta_config_with(
     let driver = find_driver()?;
     let fingerprint = driver_fingerprint(&driver)?;
     let mut known = read_known(out);
-    let save = |known: &std::collections::BTreeSet<String>| {
-        std::fs::write(known_file(out), known.iter().map(|name| format!("{name}\n")).collect::<String>())
-    };
-    let check = |known: &mut std::collections::BTreeSet<String>| match run_check_command(
+    let save =
+        |known: &std::collections::BTreeSet<String>| std::fs::write(known_file(out), known.iter().fold(String::new(), |out, name| out + name + "\n"));
+    let check = |known: &mut std::collections::BTreeSet<String>| match run_check_command(CheckRun {
         workspace,
         level,
         out,
         target_dir,
-        &fingerprint,
-        Mode::Json,
+        nonce: &fingerprint,
+        mode: Mode::Json,
         config,
-        false,
+        trait_table: false,
         listener,
-    ) {
+    }) {
         Ok(stdout) => Ok(stdout),
         Err(error) => {
             // The units that a failed build compiled have record files too.
@@ -882,6 +925,9 @@ pub fn run_cargo_check_delta_config_with(
 ///
 /// [R107.1-1] `config` selects the configuration of the build (the profile and the features of
 /// the configuration of the intent crate).
+///
+/// # Errors
+/// Returns an error when the driver or the sandbox cannot start, or when the build fails.
 pub fn intent_second_build(workspace: &Path, target_dir: &Path, names: &[String], config: &Configuration) -> Result<String> {
     let driver = find_driver()?;
     let root = toolchain_root()?;
@@ -1096,6 +1142,9 @@ pub(crate) fn one_file_each(names: Vec<String>) -> (Vec<String>, Vec<String>) {
 /// `--no-deps`, cargo does not start the compiler, so it starts no program that a configuration
 /// file names (batch 5i, A2: tested with `build.rustc` and `build.rustc-wrapper`). The command
 /// runs in the sandbox with an empty write set.
+///
+/// # Errors
+/// Returns an error when the sandbox cannot start, when cargo fails, or when its output is not JSON.
 pub fn cargo_metadata(workspace: &Path) -> Result<serde_json::Value> {
     metadata_command(workspace, Graph::NoDeps, &crate::sandbox::Sandbox::default())
 }
@@ -1114,6 +1163,9 @@ pub fn cargo_metadata(workspace: &Path) -> Result<serde_json::Value> {
 ///
 /// A tree with a lock file: the command has `--locked`, so cargo does not write the lock file.
 /// A lock file that does not agree with the manifests gives the error [`StaleLock`].
+///
+/// # Errors
+/// Returns [`StaleLock`] for a lock file that does not agree with the manifests, and the errors of [`cargo_metadata`].
 pub fn cargo_metadata_full(workspace: &Path, scratch: &Path) -> Result<serde_json::Value> {
     if workspace.join("Cargo.lock").is_file() {
         return metadata_command(workspace, Graph::Locked, &crate::sandbox::Sandbox::default());
@@ -1233,6 +1285,7 @@ pub const MISSING_DEPENDENCY: &str = "Semilla has no result for the bodies: the 
 /// True if the error text of cargo says that cargo cannot get a dependency. The list has the
 /// texts of cargo for a package that is not in the cache and for a registry that cargo cannot
 /// read. Each other error stays a failed build.
+#[must_use]
 pub fn missing_dependency(text: &str) -> bool {
     [
         "failed to download",
@@ -1262,6 +1315,7 @@ pub struct BuildError {
 impl BuildError {
     /// True if the error can be an error of the build unit `unit`, in the words of cargo: for
     /// example `` `demo` (lib test) `` or `` `demo` (test "api") ``.
+    #[must_use]
     pub fn in_unit(&self, unit: &str) -> bool {
         let Some((package, rest)) = unit.strip_prefix('`').and_then(|rest| rest.split_once("` (")) else {
             return false;
@@ -1323,6 +1377,7 @@ impl BuildRun {
     /// The state of a build unit in this run. The facts are the failed list, the
     /// `compiler-artifact` messages, and the target list of the tree. If cargo started no build
     /// (a manifest that it cannot read), no unit of the tree was checked.
+    #[must_use]
     pub fn state(&self, unit: &str) -> UnitState {
         let has = |list: &[String]| list.iter().any(|known| known == unit);
         if has(&self.failed) {
@@ -1394,13 +1449,12 @@ fn built_units(stdout: &str, names: &std::collections::BTreeMap<String, String>)
                 let kinds: Vec<&str> = target
                     .get("kind")
                     .and_then(|kinds| kinds.as_array())
-                    .map(|kinds| kinds.iter().filter_map(|kind| kind.as_str()).collect())
-                    .unwrap_or_default();
+                    .map_or_default(|kinds| kinds.iter().filter_map(|kind| kind.as_str()).collect());
                 let name = target.get("name").and_then(|name| name.as_str()).unwrap_or_default();
                 let test = message
                     .get("profile")
                     .and_then(|profile| profile.get("test"))
-                    .and_then(|test| test.as_bool())
+                    .and_then(serde_json::Value::as_bool)
                     .unwrap_or(false);
                 units.insert(unit_name(&package, &kinds, name, test));
             }
@@ -1427,12 +1481,11 @@ fn target_units(metadata: &serde_json::Value) -> (std::collections::BTreeMap<Str
             let kinds: Vec<&str> = target
                 .get("kind")
                 .and_then(|kinds| kinds.as_array())
-                .map(|kinds| kinds.iter().filter_map(|kind| kind.as_str()).collect())
-                .unwrap_or_default();
+                .map_or_default(|kinds| kinds.iter().filter_map(|kind| kind.as_str()).collect());
             let name = target.get("name").and_then(|name| name.as_str()).unwrap_or_default();
             units.insert(unit_name(package_name, &kinds, name, false));
             // A target with the test mode has a second unit. A build script has the unit of its run.
-            if target.get("test").and_then(|test| test.as_bool()).unwrap_or(false) {
+            if target.get("test").and_then(serde_json::Value::as_bool).unwrap_or(false) {
                 units.insert(unit_name(package_name, &kinds, name, true));
             }
             if kinds.contains(&"custom-build") {
@@ -1505,8 +1558,7 @@ fn build_errors(stdout: &str) -> Vec<BuildError> {
         let kinds = target
             .and_then(|target| target.get("kind"))
             .and_then(|kinds| kinds.as_array())
-            .map(|kinds| kinds.iter().filter_map(|kind| kind.as_str().map(str::to_string)).collect())
-            .unwrap_or_default();
+            .map_or_default(|kinds| kinds.iter().filter_map(|kind| kind.as_str().map(str::to_string)).collect());
         let error = BuildError {
             package: message.get("package_id").and_then(|id| id.as_str()).unwrap_or_default().to_string(),
             kinds,
@@ -1526,6 +1578,9 @@ fn build_errors(stdout: &str) -> Vec<BuildError> {
 
 /// The fingerprint of the driver binary (its size and its time): the value of
 /// `SEMILLA_MIR_RUN`, so a new driver compiles each crate of the workspace again.
+///
+/// # Errors
+/// Returns an error when the metadata of `driver` cannot be read.
 pub fn driver_fingerprint(driver: &Path) -> Result<String> {
     let meta = std::fs::metadata(driver)?;
     let modified = meta.modified()?.duration_since(std::time::UNIX_EPOCH)?.as_nanos();
@@ -1540,6 +1595,9 @@ pub fn driver_fingerprint(driver: &Path) -> Result<String> {
 /// `Ok` is a result of the code: the units that do not build, and their errors. `Err` is a
 /// check that cannot run: no sandbox, a dependency that is not in the cargo cache, or a disk
 /// with no space.
+///
+/// # Errors
+/// Returns an error when the check cannot run (see above).
 pub fn build_check(workspace: &Path, target_dir: &Path, toolchain: &CheckToolchain) -> Result<BuildRun> {
     let root = toolchain.root.clone();
     std::fs::create_dir_all(target_dir).with_context(|| format!("cannot create {}", target_dir.display()))?;
@@ -1634,8 +1692,7 @@ pub fn build_check(workspace: &Path, target_dir: &Path, toolchain: &CheckToolcha
     // The facts for the state of each unit (design 53.4): the units that cargo built, and the
     // target list of the tree. `cargo metadata --no-deps` starts no compiler and runs no code.
     let (names, targets) = metadata_command_with(&root, workspace, Graph::NoDeps, &crate::sandbox::Sandbox::default())
-        .map(|metadata| target_units(&metadata))
-        .unwrap_or_default();
+        .map_or_default(|metadata| target_units(&metadata));
     let built = built_units(&stdout, &names);
     Ok(BuildRun {
         failed,
@@ -1667,7 +1724,7 @@ fn outside_files(text: &str) -> Option<String> {
         })
         .filter_map(|rest| rest.split_once("`: ").or_else(|| rest.split_once(": ")).map(|(path, _)| path))
         .collect();
-    files.sort();
+    files.sort_unstable();
     files.dedup();
     if files.is_empty() {
         return None;
@@ -1711,11 +1768,11 @@ pub struct DriverSplit {
 impl DriverSplit {
     /// The split of the timing lines of one build (nanoseconds). A line of another form does not
     /// count.
+    #[must_use]
     pub fn of(lines: &str, started: std::time::SystemTime, ended: std::time::SystemTime) -> DriverSplit {
         let nanos = |time: std::time::SystemTime| {
             time.duration_since(std::time::UNIX_EPOCH)
-                .map(|value| value.as_nanos() as u64)
-                .unwrap_or(0)
+                .map_or(0, |value| crate::num::nanos_u64(value.as_nanos()))
         };
         let mut split = DriverSplit {
             total: nanos(ended).saturating_sub(nanos(started)),
@@ -1742,7 +1799,7 @@ impl DriverSplit {
                 split.add_parts(field);
             }
         }
-        spans.sort();
+        spans.sort_unstable();
         let mut end = 0;
         for (start, stop) in spans {
             if stop > end {
@@ -1795,7 +1852,7 @@ pub const KNOWN_ENV: &str = "SEMILLA_MIR_KNOWN";
 /// [R93.3-1] Gives the builds in a target folder the file of the known keys (`None`: no file).
 pub fn set_known_file(target_dir: &Path, file: Option<&Path>) {
     let target = std::fs::canonicalize(target_dir).unwrap_or_else(|_| target_dir.to_path_buf());
-    let mut all = KNOWN_FILES.lock().unwrap_or_else(|error| error.into_inner());
+    let mut all = KNOWN_FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     all.retain(|(folder, _)| *folder != target);
     if let Some(file) = file {
         all.push((target, file.to_path_buf()));
@@ -1803,7 +1860,7 @@ pub fn set_known_file(target_dir: &Path, file: Option<&Path>) {
 }
 
 fn known_keys_file(target_dir: &Path) -> Option<PathBuf> {
-    let all = KNOWN_FILES.lock().unwrap_or_else(|error| error.into_inner());
+    let all = KNOWN_FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     all.iter().find(|(folder, _)| folder == target_dir).map(|(_, file)| file.clone())
 }
 
@@ -1814,7 +1871,7 @@ static DRIVER_SPLITS: std::sync::Mutex<Vec<(PathBuf, DriverSplit)>> = std::sync:
 /// than one build since the last call). `None`: no build with the timing lines.
 pub fn take_driver_split(target_dir: &Path) -> Option<DriverSplit> {
     let target = std::fs::canonicalize(target_dir).unwrap_or_else(|_| target_dir.to_path_buf());
-    let mut all = DRIVER_SPLITS.lock().unwrap_or_else(|error| error.into_inner());
+    let mut all = DRIVER_SPLITS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut found: Option<DriverSplit> = None;
     all.retain(|(folder, split)| {
         if *folder != target {
@@ -1826,20 +1883,25 @@ pub fn take_driver_split(target_dir: &Path) -> Option<DriverSplit> {
     found
 }
 
-fn run_check_command(
-    workspace: &Path,
-    level: &str,
-    out: &Path,
-    target_dir: &Path,
-    nonce: &str,
+/// The inputs of one check build.
+#[derive(Clone, Copy)]
+struct CheckRun<'a> {
+    workspace: &'a Path,
+    level: &'a str,
+    out: &'a Path,
+    target_dir: &'a Path,
+    nonce: &'a str,
     mode: Mode,
-    config: &Configuration,
+    config: &'a Configuration,
     trait_table: bool,
-    listener: Option<&dyn UnitListener>,
-) -> Result<String> {
+    listener: Option<&'a dyn UnitListener>,
+}
+
+fn run_check_command(run: CheckRun<'_>) -> Result<String> {
+    let CheckRun { level, listener, .. } = run;
     // [R96.2-1] The reader ends its tasks after each run: the second run writes the files again.
     let once = |forms: bool| {
-        let result = run_check_once(workspace, level, out, target_dir, nonce, mode, config, trait_table, forms, listener);
+        let result = run_check_once(run, forms);
         if let Some(listener) = listener {
             listener.finish();
         }
@@ -1858,19 +1920,18 @@ fn run_check_command(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn run_check_once(
-    workspace: &Path,
-    level: &str,
-    out: &Path,
-    target_dir: &Path,
-    nonce: &str,
-    mode: Mode,
-    config: &Configuration,
-    trait_table: bool,
-    forms: bool,
-    listener: Option<&dyn UnitListener>,
-) -> Result<String> {
+fn run_check_once(run: CheckRun<'_>, forms: bool) -> Result<String> {
+    let CheckRun {
+        workspace,
+        level,
+        out,
+        target_dir,
+        nonce,
+        mode,
+        config,
+        trait_table,
+        listener,
+    } = run;
     if !matches!(level, "n0" | "n2" | "n3") {
         bail!("unknown level {level:?}: use n0, n2, or n3");
     }
@@ -1967,7 +2028,7 @@ fn run_check_once(
         let split = DriverSplit::of(&lines, started, std::time::SystemTime::now());
         DRIVER_SPLITS
             .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push((target_dir.clone(), split));
     }
     if !output.status.success() {
@@ -1982,7 +2043,7 @@ fn run_check_once(
             );
         }
         // A read or a write that the sandbox stops shows as "Permission denied".
-        let limits = crate::sandbox::missing().map(|missing| missing.limits).unwrap_or_default();
+        let limits = crate::sandbox::missing().map_or_default(|missing| missing.limits);
         let hint = if limits.contains(&crate::sandbox::Limit::Write) || !text.contains("Permission denied") {
             String::new()
         } else if let Some(outside) = outside_files(&text) {
@@ -2097,7 +2158,7 @@ mod build_check_tests {
     }
 
     fn words(list: &[&str]) -> Vec<String> {
-        list.iter().map(|word| word.to_string()).collect()
+        list.iter().map(std::string::ToString::to_string).collect()
     }
 
     #[test]

@@ -170,7 +170,7 @@ fn an_unknown_integer_type_gives_no_panic_example() {
     );
     let witness = result.panic_witness.unwrap();
     let cents: u128 = value(&witness, "account . cents").parse().unwrap();
-    assert!(cents + 100 > u64::MAX as u128, "{witness}");
+    assert!(cents + 100 > u128::from(u64::MAX), "{witness}");
 }
 
 #[test]

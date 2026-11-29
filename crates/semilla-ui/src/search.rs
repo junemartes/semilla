@@ -65,6 +65,7 @@ pub struct Query {
 const KEYS: &[&str] = &["changed", "category", "compare", "step", "group", "kind", "callers", "callees", "path"];
 
 /// Parses a query. Unknown `key:` prefixes are plain words, so `Cart::total` is a symbol.
+#[must_use]
 pub fn parse(text: &str) -> Query {
     let mut query = Query::default();
     let chars: Vec<char> = text.chars().collect();
@@ -267,7 +268,7 @@ fn entities(ctx: &Ctx) -> BTreeMap<String, Entity> {
             .and_then(|value| value.as_str().map(str::to_string))
             .unwrap_or_default();
         let entity = add(&mut out, &node.id, &node.label, &kind, Some(node.status));
-        entity.badges = node.badges.clone();
+        entity.badges.clone_from(&node.badges);
     }
     let mut stack = vec![&ctx.data.tree];
     while let Some(node) = stack.pop() {
@@ -304,6 +305,10 @@ fn entities(ctx: &Ctx) -> BTreeMap<String, Entity> {
 }
 
 /// The fuzzy score of a symbol name: exact, suffix, prefix, substring, then subsequence.
+///
+/// # Panics
+/// Does not panic: each matched character is a character of the name, so the share is at most 20.
+#[must_use]
 pub fn fuzzy_score(query: &str, id: &str) -> u32 {
     let query = query.to_lowercase();
     let full = item_of(id).to_lowercase();
@@ -336,7 +341,8 @@ pub fn fuzzy_score(query: &str, id: &str) -> u32 {
             return 0;
         }
     }
-    10 + (matched * 20 / full.chars().count().max(1)) as u32
+    // Each matched character is a character of `full`, so the share is at most 20.
+    10 + u32::try_from(matched * 20 / full.chars().count().max(1)).expect("the share is at most 20")
 }
 
 /// The source text for the `kind:` checks: the after version, else the before version.
@@ -356,6 +362,7 @@ fn site_text<'a>(ctx: &'a Ctx, entity: &'a Entity) -> Vec<(&'static str, &'a str
 }
 
 /// True if the text has a site of this kind.
+#[must_use]
 pub fn has_site(kind: SiteKind, text: &str) -> bool {
     match kind {
         SiteKind::Panic => ["unwrap(", "expect(", "panic!", "unreachable!", "todo!", "unimplemented!"]
@@ -429,16 +436,13 @@ pub fn search(ctx: &Ctx, text: &str) -> SearchResult {
             }
             _ => continue,
         };
-        match graph::resolve(ctx, &symbol) {
-            Some(id) => {
-                let map = if callers { &ctx.callers } else { &ctx.callees };
-                let set = map.get(&id).cloned().unwrap_or_default().into_iter().collect();
-                restrict(set, &mut allowed);
-            }
-            None => {
-                query.errors.push(format!("unknown symbol `{symbol}`"));
-                restrict(BTreeSet::new(), &mut allowed);
-            }
+        if let Some(id) = graph::resolve(ctx, &symbol) {
+            let map = if callers { &ctx.callers } else { &ctx.callees };
+            let set = map.get(&id).cloned().unwrap_or_default().into_iter().collect();
+            restrict(set, &mut allowed);
+        } else {
+            query.errors.push(format!("unknown symbol `{symbol}`"));
+            restrict(BTreeSet::new(), &mut allowed);
         }
     }
 
@@ -528,15 +532,15 @@ pub fn search(ctx: &Ctx, text: &str) -> SearchResult {
                             SiteKind::Unsafe => "unsafe",
                             SiteKind::Err => "err",
                         };
-                        let found = entity.badges.iter().any(|known| known == badge)
+
+                        entity.badges.iter().any(|known| known == badge)
                             || site_text(ctx, &entity).iter().any(|(name, text)| {
                                 let hit = has_site(*kind, text);
                                 if hit {
                                     matched.push(name.to_string());
                                 }
                                 hit
-                            });
-                        found
+                            })
                     }
                     Term::Callers(_) | Term::Callees(_) => {
                         matched.push("graph".to_string());
@@ -643,13 +647,13 @@ mod tests {
                 to: "Cart::total".into()
             }]
         );
-        assert!(!parse("path:main").errors.is_empty());
-        assert!(!parse("category:huge").errors.is_empty());
-        assert!(!parse("compare:neutral").errors.is_empty());
+        assert_ne!(parse("path:main").errors, [] as [std::string::String; 0]);
+        assert_ne!(parse("category:huge").errors, [] as [std::string::String; 0]);
+        assert_ne!(parse("compare:neutral").errors, [] as [std::string::String; 0]);
         // The key `class` is gone (design 35): it is a symbol search now.
         assert_eq!(parse("class:logic").terms, vec![Term::Fuzzy("class:logic".into())]);
-        assert!(!parse("step:x").errors.is_empty());
-        assert!(!parse("kind:leak").errors.is_empty());
+        assert_ne!(parse("step:x").errors, [] as [std::string::String; 0]);
+        assert_ne!(parse("kind:leak").errors, [] as [std::string::String; 0]);
     }
 
     #[test]

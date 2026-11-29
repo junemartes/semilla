@@ -49,6 +49,7 @@ fn mix(mut value: u64) -> u64 {
 
 /// [R96.6-1] The wait of the test mode for the task `task` with the seed `seed`, and the count
 /// of the tasks that started before it in this process.
+#[must_use]
 pub fn delay_of(seed: u64, task: &str, count: u64) -> Duration {
     Duration::from_millis(mix(seed ^ fnv(task) ^ mix(count)) % (MOST_DELAY_MS + 1))
 }
@@ -85,6 +86,7 @@ impl<K: Ord + Clone, T: Clone> Default for Keyed<K, T> {
 }
 
 impl<K: Ord + Clone, T: Clone> Keyed<K, T> {
+    #[must_use]
     pub const fn new() -> Self {
         Keyed {
             slots: Mutex::new(BTreeMap::new()),
@@ -93,15 +95,18 @@ impl<K: Ord + Clone, T: Clone> Keyed<K, T> {
 
     /// The result of the key: the kept result, or the result of `run` (the task) now. Only one
     /// reader of a key runs `run` at a time.
+    ///
+    /// # Errors
+    /// Returns the error of `run`, or the kept error of the key.
     pub fn get_or_run<E>(&self, key: &K, run: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
         let slot = self
             .slots
             .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .entry(key.clone())
             .or_default()
             .clone();
-        let mut kept = slot.lock().unwrap_or_else(|error| error.into_inner());
+        let mut kept = slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(found) = kept.as_ref() {
             return Ok(found.clone());
         }
@@ -116,17 +121,17 @@ impl<K: Ord + Clone, T: Clone> Keyed<K, T> {
         let slot = self
             .slots
             .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .entry(key.clone())
             .or_default()
             .clone();
-        let _kept = slot.lock().unwrap_or_else(|error| error.into_inner());
+        let _kept = slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         run()
     }
 
     /// Removes each kept result (for a test).
     pub fn clear(&self) {
-        self.slots.lock().unwrap_or_else(|error| error.into_inner()).clear();
+        self.slots.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
     }
 }
 
@@ -157,13 +162,15 @@ pub fn building() -> bool {
 
 /// [R96.5-1] The most threads of the tasks of Semilla while a build runs: a third of the CPUs of
 /// this process, and at least one. Cargo uses the other CPUs.
+#[must_use]
 pub fn limit() -> usize {
-    let cpus = std::thread::available_parallelism().map_or(1, |count| count.get());
+    let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     (cpus / 3).max(1)
 }
 
 /// [R96.5-1] The count of threads for a task of Semilla that can use `most` threads: the limit
 /// while a build runs, else `most`.
+#[must_use]
 pub fn threads(most: usize) -> usize {
     let most = most.max(1);
     if building() { most.min(limit()) } else { most }
@@ -186,6 +193,7 @@ std::thread_local! {
 
 /// [R99.5-1] The count of the worker threads of the pool: the CPU share of R96.5-1 ([`limit`]).
 /// The count is fixed for the process.
+#[must_use]
 pub fn pool_size() -> usize {
     limit()
 }
@@ -203,7 +211,7 @@ fn pool() -> &'static Pool {
             let started = std::thread::Builder::new().name(format!("semilla-task-{index}")).spawn(move || {
                 IN_POOL.with(|flag| flag.set(true));
                 loop {
-                    let next = receiver.lock().unwrap_or_else(|error| error.into_inner()).recv();
+                    let next = receiver.lock().unwrap_or_else(std::sync::PoisonError::into_inner).recv();
                     let Ok(job) = next else { break };
                     job();
                 }
@@ -225,7 +233,7 @@ pub fn submit<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> st
     let wrapped: Job = Box::new(move || {
         let _ = sender.send(std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)));
     });
-    if IN_POOL.with(|flag| flag.get()) {
+    if IN_POOL.with(std::cell::Cell::get) {
         wrapped();
         return receiver;
     }
@@ -234,7 +242,7 @@ pub fn submit<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> st
         wrapped();
         return receiver;
     }
-    let queue = pool.queue.lock().unwrap_or_else(|error| error.into_inner());
+    let queue = pool.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Err(std::sync::mpsc::SendError(job)) = queue.send(wrapped) {
         drop(queue);
         job();
@@ -253,8 +261,9 @@ pub fn run_all<T: Send + 'static>(jobs: Vec<Box<dyn FnOnce() -> T + Send + 'stat
 }
 
 /// [R99.5-1] True if the thread of the caller is a worker of the pool (for a test).
+#[must_use]
 pub fn on_pool_thread() -> bool {
-    IN_POOL.with(|flag| flag.get())
+    IN_POOL.with(std::cell::Cell::get)
 }
 
 /// The start of the time line of this process.
@@ -279,6 +288,7 @@ pub struct Span {
 
 /// [R96.7-1] Starts one run of the task `name` on the time line. With no timing lines, the
 /// run is not kept.
+#[must_use]
 pub fn span(name: &'static str) -> Option<Span> {
     crate::timing::enabled().then(|| Span {
         name,
@@ -290,7 +300,7 @@ impl Drop for Span {
     fn drop(&mut self) {
         let ended = origin().elapsed();
         LINE.lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push((self.name, self.started, ended));
     }
 }
@@ -299,14 +309,14 @@ impl Drop for Span {
 pub fn add_run(name: &'static str, started: Instant) {
     let start = started.saturating_duration_since(origin());
     LINE.lock()
-        .unwrap_or_else(|error| error.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .push((name, start, origin().elapsed()));
 }
 
 /// [R96.7-1] Prints one timing line for each run of a task, in the order of the starts, and
 /// starts a new time line.
 pub fn print_line() {
-    let runs = std::mem::take(&mut *LINE.lock().unwrap_or_else(|error| error.into_inner()));
+    let runs = std::mem::take(&mut *LINE.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
     if !crate::timing::enabled() {
         return;
     }
@@ -403,7 +413,7 @@ mod tests {
         if !crate::timing::enabled() {
             assert!(span("a task").is_none());
         }
-        assert!(line_texts(Vec::new()).is_empty());
+        assert_eq!(line_texts(Vec::new()), [] as [std::string::String; 0]);
     }
 
     // [R99.5-1] Each job runs on a long-lived thread of the pool (at most `pool_size` threads),
@@ -463,7 +473,7 @@ mod tests {
             assert_eq!(threads(most), most);
         }
         let build = Building::start();
-        let cpus = std::thread::available_parallelism().map_or(1, |count| count.get());
+        let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
         assert_eq!(limit(), (cpus / 3).max(1));
         assert_eq!(threads(most), limit().min(most));
         assert!(building());

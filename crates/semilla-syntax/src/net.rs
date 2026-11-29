@@ -55,10 +55,11 @@ impl Files {
         let tokens = self
             .tokens
             .entry(file.to_string())
-            .or_insert_with(|| file_tokens(workspace.rust_files.get(file).map(|text| text.as_str()).unwrap_or("")));
-        let range = match tokens.sorted {
-            true => tokens.list.partition_point(|token| token.at < start)..tokens.list.partition_point(|token| token.at < end),
-            false => 0..tokens.list.len(),
+            .or_insert_with(|| file_tokens(workspace.rust_files.get(file).map_or("", std::string::String::as_str)));
+        let range = if tokens.sorted {
+            tokens.list.partition_point(|token| token.at < start)..tokens.list.partition_point(|token| token.at < end)
+        } else {
+            0..tokens.list.len()
         };
         tokens.list[range].iter().filter(move |token| token.at >= start && token.at < end)
     }
@@ -72,7 +73,7 @@ impl Files {
             }
             map
         });
-        spans.get(file).map(|list| list.as_slice()).unwrap_or(&[])
+        spans.get(file).map_or(&[][..], Vec::as_slice)
     }
 }
 
@@ -354,7 +355,7 @@ fn general(
             .to_string()
     };
     let (old_name, new_name) = (own_name(before), own_name(after));
-    let renamed: Vec<String> = if renames.exact() {
+    let renamed_texts: Vec<String> = if renames.exact() {
         // The map of references (design section 51) needs the place of each token: it reads the
         // text of all tokens. A token that the map changes gets the new text.
         let mut starts = Vec::with_capacity(old.len());
@@ -378,7 +379,7 @@ fn general(
             .position(|text| *text == old_name)
             .filter(|index| out[*index] == old_name)
         {
-            out[index] = new_name.clone();
+            out[index].clone_from(&new_name);
         }
         out
     } else {
@@ -395,7 +396,7 @@ fn general(
     };
     let with_name: Vec<Token> = old
         .iter()
-        .zip(&renamed)
+        .zip(&renamed_texts)
         .map(|(token, text)| Token {
             text: text.clone(),
             ..token.clone()
@@ -409,18 +410,18 @@ fn general(
     } else {
         renames.apply(&before.path, &join(&with_name)) == join(&new)
     };
-    if renamed == new_texts || same_text {
+    if renamed_texts == new_texts || same_text {
         return None;
     }
     // The common start and the common end keep the table of the compare small.
-    let head = renamed.iter().zip(&new_texts).take_while(|(a, b)| a == b).count();
-    let tail = renamed[head..]
+    let head = renamed_texts.iter().zip(&new_texts).take_while(|(a, b)| a == b).count();
+    let tail = renamed_texts[head..]
         .iter()
         .rev()
         .zip(new_texts[head..].iter().rev())
         .take_while(|(a, b)| a == b)
         .count();
-    let (old_mid, new_mid) = (&renamed[head..renamed.len() - tail], &new_texts[head..new_texts.len() - tail]);
+    let (old_mid, new_mid) = (&renamed_texts[head..renamed_texts.len() - tail], &new_texts[head..new_texts.len() - tail]);
     let same = crate::diff::lcs(old_mid, new_mid, |a, b| a == b);
     let runs = |length: usize, kept: Vec<usize>| -> Vec<(usize, usize)> {
         let mut out = Vec::new();
@@ -464,7 +465,7 @@ fn general(
     }
     // The compare above uses one alignment of the tokens. With a token run that the item has two
     // times (a bound that moves), a different alignment of the same length is correct.
-    if !order && renamed == old_texts && explained(&compact(&join(&old)), &compact(&join(&new)), pair_edits) {
+    if !order && renamed_texts == old_texts && explained(&compact(&join(&old)), &compact(&join(&new)), pair_edits) {
         return None;
     }
     let full = |own: &[Token], is_new: bool| -> Vec<Token> {
@@ -482,7 +483,7 @@ fn general(
         after,
         old_shown,
         new_shown,
-        new.get(head).map(|token| token.at.0).unwrap_or(after.line_start),
+        new.get(head).map_or(after.line_start, |token| token.at.0),
     ))
 }
 
@@ -491,24 +492,6 @@ fn general(
 /// have no white space and no commas. The search can skip an edit (a body edit has no text
 /// here). A mark replaces each text, thus two edits cannot use the same tokens.
 fn explained(old: &str, new: &str, edits: &[Edit]) -> bool {
-    let texts: Vec<(String, String)> = edits
-        .iter()
-        .map(|edit| {
-            let text = |text: &Option<String>| {
-                let text = text.as_deref().unwrap_or("");
-                compact(&if edit.kind == EditKind::Comment {
-                    text.lines().filter(|line| line.starts_with('#')).collect::<Vec<_>>().join("\n")
-                } else {
-                    text.to_string()
-                })
-            };
-            (text(&edit.text_before), text(&edit.text_after))
-        })
-        .filter(|(a, b)| a != b)
-        .collect();
-    if texts.len() > 6 || old.contains(['\u{0}', '\u{1}']) || new.contains(['\u{0}', '\u{1}']) {
-        return false;
-    }
     fn places(text: &str, part: &str) -> Vec<Option<usize>> {
         if part.is_empty() {
             vec![None]
@@ -551,6 +534,24 @@ fn explained(old: &str, new: &str, edits: &[Edit]) -> bool {
             }
         }
         search(old, new, texts, index + 1, budget)
+    }
+    let texts: Vec<(String, String)> = edits
+        .iter()
+        .map(|edit| {
+            let text = |text: &Option<String>| {
+                let text = text.as_deref().unwrap_or("");
+                compact(&if edit.kind == EditKind::Comment {
+                    text.lines().filter(|line| line.starts_with('#')).collect::<Vec<_>>().join("\n")
+                } else {
+                    text.to_string()
+                })
+            };
+            (text(&edit.text_before), text(&edit.text_after))
+        })
+        .filter(|(a, b)| a != b)
+        .collect();
+    if texts.len() > 6 || old.contains(['\u{0}', '\u{1}']) || new.contains(['\u{0}', '\u{1}']) {
+        return false;
     }
     search(old, new, &texts, 0, &mut 4000)
 }

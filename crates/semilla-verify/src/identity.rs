@@ -54,12 +54,12 @@ pub(crate) fn owner(path: &str) -> &str {
         let _ = field;
         return owner;
     }
-    path.rsplit_once("::").map(|(parent, _)| parent).unwrap_or("")
+    path.rsplit_once("::").map_or("", |(parent, _)| parent)
 }
 
 pub(crate) fn name(path: &str) -> &str {
     let last = path.rsplit("::").next().unwrap_or(path);
-    last.rsplit_once('.').map(|(_, field)| field).unwrap_or(last)
+    last.rsplit_once('.').map_or(last, |(_, field)| field)
 }
 
 pub(crate) fn kind_name(kind: ItemKind) -> &'static str {
@@ -193,7 +193,7 @@ fn without_free_parts(text: &str) -> Vec<String> {
             "#" if tokens.get(at + 1) == Some(&"[") => at = group_end(at + 1, "[", "]"),
             "#" if tokens.get(at + 1) == Some(&"!") && tokens.get(at + 2) == Some(&"[") => at = group_end(at + 2, "[", "]"),
             "pub" if tokens.get(at + 1) == Some(&"(") && matches!(tokens.get(at + 2), Some(&"crate" | &"super" | &"self" | &"in")) => {
-                at = group_end(at + 1, "(", ")")
+                at = group_end(at + 1, "(", ")");
             }
             "pub" => at += 1,
             token => {
@@ -230,7 +230,7 @@ fn similarity(a: &semilla_syntax::Item, b: &semilla_syntax::Item) -> f64 {
         }
         previous = current;
     }
-    2.0 * previous[y.len()] as f64 / (x.len() + y.len()) as f64
+    2.0 * crate::num::count_f64(previous[y.len()]) / crate::num::count_f64(x.len() + y.len())
 }
 
 /// The most pairs of a removed and an added item of one kind that the search for a rename plus a
@@ -540,7 +540,7 @@ fn one_map(
         let other = assign(Some((pair.old, pair.new)));
         if (sum(&other) - best).abs() <= TIE_MARGIN {
             // The pair, and the pairs of the other assignment of its two items.
-            let tied: Vec<Candidate> = std::iter::once((pair.old, pair.new))
+            let tie_group: Vec<Candidate> = std::iter::once((pair.old, pair.new))
                 .chain(
                     other
                         .iter()
@@ -549,7 +549,7 @@ fn one_map(
                 )
                 .filter_map(|(i, j)| candidate(i, j).cloned())
                 .collect();
-            ties.push(tied);
+            ties.push(tie_group);
             continue;
         }
         if let Some(found) = candidate(pair.old, pair.new) {
@@ -694,7 +694,7 @@ pub(crate) fn plan(input: &StepInput, relations: bool) -> Plan {
     let follows = if pairs.is_empty() {
         BTreeSet::new()
     } else {
-        followed_names(&semilla_syntax::diff(input.before, input.after, &Default::default()))
+        followed_names(&semilla_syntax::diff(input.before, input.after, &semilla_syntax::Renames::default()))
     };
     let (own, mut ties) = if pairs.is_empty() {
         (Vec::new(), Vec::new())
@@ -899,7 +899,7 @@ pub(crate) fn settle<'a>(
     bodies: &dyn BodyOracle,
     exprs: &dyn ExprOracle,
     plan: Plan,
-    claims: Vec<Claim>,
+    claims: &[Claim],
     first: StepOutcome,
     bases: &crate::joint::OpaqueBases<'a>,
 ) -> StepOutcome {
@@ -917,7 +917,7 @@ pub(crate) fn settle<'a>(
     } = plan;
     let finish = |mut outcome: StepOutcome, notes: Vec<String>, templates: &[Candidate], causes: BTreeMap<usize, String>| {
         outcome.report.identity_candidates |= candidates;
-        outcome.pair_gates = gates.clone();
+        outcome.pair_gates.clone_from(&gates);
         for note in notes {
             if !outcome.report.notes.contains(&note) {
                 outcome.report.notes.push(note);
@@ -945,17 +945,17 @@ pub(crate) fn settle<'a>(
     // Phase 1 of a step has no MIR: phase 2 checks each pair. A syntax-only check (the virtual
     // crate of an expansion compare, R83.1-3) checks on the syntax tree.
     if first.bodies.is_empty() && !input.step.syntax_only {
-        let plain = crate::verify_core(input, bodies, exprs, true, false, bases);
+        let plain_outcome = crate::verify_core(input, bodies, exprs, true, false, bases);
         if !own.is_empty() {
             notes.push(format!(
                 "a rename or a move is possible ({}): phase 2 tries the derivation",
                 pair_text(&own)
             ));
         }
-        return finish(plain, notes, &templates, causes);
+        return finish(plain_outcome, notes, &templates, causes);
     }
     let hinted: Vec<Candidate> = options.keys().cloned().collect();
-    let mut failed = failed_pairs(input, &map, &claims, &first, &hinted);
+    let mut failed = failed_pairs(input, &map, claims, &first, &hinted);
     // A child of a pair that does not pass does not pass.
     loop {
         let more: Vec<(usize, String)> = map
@@ -975,7 +975,7 @@ pub(crate) fn settle<'a>(
         failed.extend(more);
     }
     if failed.is_empty() {
-        let outcome = convert(input, &map, &claims, first);
+        let outcome = convert(input, &map, claims, first);
         return finish(outcome, notes, &templates, causes);
     }
     // [R90.8-3] A pair that does not pass stays "delete" and "add": the cause, a template, and
@@ -1219,10 +1219,9 @@ fn evidence(input: &StepInput, map: &[Candidate], outcome: &StepOutcome, pair: &
     let lost = |item: &str| -> usize {
         let edits = outcome.edits.iter().filter(|edit| edit.before.as_ref().is_some_and(|at| at.item == item));
         let open = edits.filter(|edit| {
-            !edit
-                .text_after
+            edit.text_after
                 .as_deref()
-                .is_some_and(|text| crate::sites::name_places(text, &[new_name]) > 0)
+                .is_none_or(|text| crate::sites::name_places(text, &[new_name]) == 0)
         });
         open.filter_map(|edit| edit.text_before.as_deref())
             .map(|text| crate::sites::name_places(text, &[old_name, new_name]))
@@ -1358,7 +1357,7 @@ fn convert(input: &StepInput, map: &[Candidate], claims: &[Claim], mut outcome: 
     // A rename or a move changes the text of each body that has the name. Each such body gives
     // its conditions to the note of the first fact of the rename or the move (design 35).
     let body_index = crate::checks::BodyIndex::new(&outcome.bodies, input.after, input.before);
-    let mut note = crate::facts::stop_note(body_index.stopped_items(), &body_index, &Default::default());
+    let mut note = crate::facts::stop_note(body_index.stopped_items(), &body_index, &BTreeSet::default());
     for (index, (pair, claim)) in map.iter().zip(claims).enumerate() {
         let result = report.claims.iter().find(|r| r.claim == claim.id).cloned();
         let Some(result) = result else { continue };
@@ -1545,9 +1544,7 @@ pub(crate) fn target_in(module: &str, name: &str, workspace: &Workspace, depth: 
         .values()
         .filter(|item| item.kind == ItemKind::Use && owner(&item.path) == module)
     {
-        let Some(parsed) = semilla_syntax::rs::parse_use(&import.source) else {
-            return None;
-        };
+        let parsed = semilla_syntax::rs::parse_use(&import.source)?;
         let mut names = Vec::new();
         use_names(&parsed.tree, &[], &mut names);
         found.extend(names.into_iter().filter(|(local, _)| local == name).map(|(_, path)| path));
@@ -1607,7 +1604,7 @@ pub fn name_targets(item: &semilla_syntax::Item, workspace: &Workspace) -> BTree
             if let Some(name) = first
                 .as_ref()
                 .filter(|segment| segment.coloncolon_token().is_none())
-                .and_then(|segment| segment.name_ref())
+                .and_then(semilla_syntax::rs::ast::PathSegment::name_ref)
             {
                 used.insert(name.text().to_string());
             }
@@ -1706,11 +1703,11 @@ pub(crate) fn twin_keys(before: &Workspace, after: &Workspace) -> Option<(Worksp
         let mut ws = ws.clone();
         for (base, key, _) in keys {
             if let Some(mut item) = ws.items.remove(key) {
-                item.path = base.clone();
+                item.path.clone_from(base);
                 ws.items.insert(base.clone(), item);
             }
         }
-        ws.body_index = Default::default();
+        ws.body_index = semilla_syntax::load::BodyIndex::default();
         ws
     };
     // R72.1-3: the note of each pair names the twin and the key of the ladder.
@@ -1738,17 +1735,13 @@ fn twin_number(path: &str) -> usize {
 /// sorted. A `cfg_attr` does not decide if the item exists, so it is not in the key. A part of
 /// the identity of a twin (R72.1-1, part a).
 fn cfg_key(ws: &Workspace, path: &str) -> Vec<String> {
-    let mut key: Vec<String> = ws
-        .items
-        .get(path)
-        .map(|item| {
-            item.attrs
-                .iter()
-                .filter(|text| crate::facts::attribute_name(text).as_deref() == Some("cfg"))
-                .map(|text| text.split_whitespace().collect::<String>())
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut key: Vec<String> = ws.items.get(path).map_or_default(|item| {
+        item.attrs
+            .iter()
+            .filter(|text| crate::facts::attribute_name(text).as_deref() == Some("cfg"))
+            .map(|text| text.split_whitespace().collect::<String>())
+            .collect()
+    });
     key.sort();
     key
 }
@@ -1793,11 +1786,7 @@ fn twin_identities(ws: &Workspace, paths: &[String]) -> Vec<String> {
         .map(|(at, path)| {
             let header = blocks[at].as_ref().map(|block| match (&records[at], all_records) {
                 (Some(record), true) => record.clone(),
-                _ => ws
-                    .items
-                    .get(block)
-                    .map(|item| without_free_parts(&item.signature).join(" "))
-                    .unwrap_or_default(),
+                _ => ws.items.get(block).map_or_default(|item| without_free_parts(&item.signature).join(" ")),
             });
             let own = ws.items.get(path).is_some_and(|item| item.kind == ItemKind::Impl);
             match header {
@@ -1813,6 +1802,9 @@ fn twin_identities(ws: &Workspace, paths: &[String]) -> Vec<String> {
 /// compare, and the key of the ladder that made the pair. A twin with no pair and a free number
 /// for the compare has an empty path on the other side and no key.
 pub(crate) type TwinPair = (String, String, String, Option<Key>);
+
+/// One side of the rename lists: the side, and the two lists of the places and the names.
+type RenameSide<'a> = (usize, &'a Vec<(usize, String)>, &'a Vec<(usize, String)>);
 
 /// The pairs of the twins of a step (design 59, part C, and R72.1-1, part a). Twins are the
 /// items of one parent with one path and one kind (the suffix `#N` in source order). The twins of
@@ -1895,8 +1887,7 @@ pub(crate) fn twin_pairs(before: &Workspace, after: &Workspace) -> (Option<(Work
         let tokens = |ws: &Workspace, path: &str| {
             ws.items
                 .get(path)
-                .map(|item| item.text.split(' ').map(str::to_string).collect::<Vec<_>>())
-                .unwrap_or_default()
+                .map_or_default(|item| item.text.split(' ').map(str::to_string).collect::<Vec<_>>())
         };
         let (old_tokens, new_tokens): (Vec<Vec<String>>, Vec<Vec<String>>) = (
             old_list.iter().map(|(_, path)| tokens(before, path)).collect(),
@@ -1911,7 +1902,7 @@ pub(crate) fn twin_pairs(before: &Workspace, after: &Workspace) -> (Option<(Work
         let found = semilla_core::matcher::pair(&old_things, &new_things, &ladder);
         let pairs: Vec<(usize, usize, Key)> = found.iter().map(|pair| (pair.old, pair.new, pair.key)).collect();
         // The tree with fewer twins takes the numbers of the other tree.
-        let (side, from, to): (usize, &Vec<(usize, String)>, &Vec<(usize, String)>) = if old_list.len() <= new_list.len() {
+        let (side, from, to): RenameSide<'_> = if old_list.len() <= new_list.len() {
             (0, old_list, new_list)
         } else {
             (1, new_list, old_list)
@@ -2025,7 +2016,7 @@ fn rekeyed(ws: &Workspace, map: &BTreeMap<String, String>) -> Workspace {
         .into_iter()
         .map(|(key, value)| (rekey(&key), value))
         .collect();
-    ws.body_index = Default::default();
+    ws.body_index = semilla_syntax::load::BodyIndex::default();
     ws
 }
 

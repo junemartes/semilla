@@ -9,7 +9,7 @@ fn spotlights(before: &str, after: &str, records: Option<(&[TestDef], &[TestDef]
         give(&old, old_defs, &[]);
         give(&new, new_defs, &[]);
     }
-    let edits = semilla_syntax::diff(&old, &new, &Default::default());
+    let edits = semilla_syntax::diff(&old, &new, &semilla_syntax::Renames::default());
     crate::spotlight(&edits, &old, &new)
 }
 
@@ -78,7 +78,7 @@ fn the_record_of_an_unsafe_block_gives_the_spotlight() {
         ],
         &[],
     );
-    let edits = semilla_syntax::diff(&old, &new, &Default::default());
+    let edits = semilla_syntax::diff(&old, &new, &semilla_syntax::Renames::default());
     let found = crate::spotlight(&edits, &old, &new);
     assert!(found.iter().any(|line| line == "unsafe code: demo::inc2"), "{found:?}");
     // The record of the built code has no `unsafe`, and the tokens have it: the line stays
@@ -206,7 +206,7 @@ const LOCAL_NAME: &str = "pub type Block = usize;\n\npub fn width(b: Block) -> B
 fn a_use_that_the_compiler_resolves_to_built_code_gives_no_cfg_note() {
     let (_dir, ws) = crate::tests::load(LOCAL_NAME);
     let text = ws.rust_files["src/lib.rs"].clone();
-    let at = |word: &str, nth: usize| text.match_indices(word).nth(nth).map(|(at, _)| at).unwrap() as i64;
+    let at = |word: &str, nth: usize| text.match_indices(word).nth(nth).map(|(at, _)| at).map(crate::num::count_i64).unwrap();
     let item = &ws.items["demo::width"];
     let (_, start, end) = crate::records::item_place(&ws, item).unwrap();
     let (alias_start, alias_end) = crate::records::item_place(&ws, &ws.items["demo::Block"]).map(|(_, s, e)| (s, e)).unwrap();
@@ -287,7 +287,7 @@ fn an_attribute_that_the_compiler_keeps_on_the_item_is_no_macro() {
     assert!(crate::facts::attribute_macro_moves(old, new, Some(&kept)).is_none());
     // A record with no such attribute: the attribute was a macro call (the compiler took it
     // from the item).
-    assert!(crate::facts::attribute_macro_moves(old, new, Some(&Default::default())).is_some());
+    assert!(crate::facts::attribute_macro_moves(old, new, Some(&crate::BTreeSet::default())).is_some());
     // The record of the item gives the set.
     let (_old_dir, old_ws) = crate::tests::load(HELPER_OLD);
     let (_new_dir, new_ws) = crate::tests::load(HELPER_NEW);
@@ -393,13 +393,13 @@ fn a_cfg_of_the_record_in_the_place_of_the_edit_gives_the_spotlight() {
         &[],
     );
     give_cfg(&new, &["demo::inc", "demo::inc2"], "demo::inc2", "unix");
-    let edits = semilla_syntax::diff(&old, &new, &Default::default());
+    let edits = semilla_syntax::diff(&old, &new, &semilla_syntax::Renames::default());
     let found = crate::spotlight(&edits, &old, &new);
     assert!(found.iter().any(|line| line == "cfg attribute: demo::inc2"), "{found:?}");
     // A `cfg(test)` of the record only selects test code: no line.
     let (_new_dir, new) = crate::tests::load(&CFG_ITEM.replace("#[cfg(unix)]", "#[cfg(test)]"));
     give_cfg(&new, &["demo::inc", "demo::inc2"], "demo::inc2", "test");
-    let edits = semilla_syntax::diff(&old, &new, &Default::default());
+    let edits = semilla_syntax::diff(&old, &new, &semilla_syntax::Renames::default());
     let found = crate::spotlight(&edits, &old, &new);
     assert!(found.iter().all(|line| !line.starts_with("cfg attribute")), "{found:?}");
 }
@@ -541,11 +541,11 @@ fn an_item_with_doc_comments_has_the_record_of_its_definition() {
     // `pub fn`. The uses of `Block` resolve.
     let (_dir, ws) = crate::tests::load(DOCUMENTED);
     let text = ws.rust_files["src/lib.rs"].clone();
-    let def_start = text.find("pub fn").unwrap() as i64;
-    let at = |nth: usize| text.match_indices("Block").nth(nth).map(|(at, _)| at).unwrap() as i64;
+    let def_start = crate::num::count_i64(text.find("pub fn").unwrap());
+    let at = |nth: usize| text.match_indices("Block").nth(nth).map(|(at, _)| at).map(crate::num::count_i64).unwrap();
     let record: semilla_core::namerec::Record = serde_json::from_value(serde_json::json!({
         "f": ["src/lib.rs"],
-        "d": [{"p": "demo::width", "n": "width", "k": "function", "s": [0, def_start, text.len() as i64 - 1], "i": [0, def_start + 7, def_start + 12]},
+        "d": [{"p": "demo::width", "n": "width", "k": "function", "s": [0, def_start, crate::num::count_i64(text.len()) - 1], "i": [0, def_start + 7, def_start + 12]},
               {"p": "demo::Block", "n": "Block", "k": "type alias", "s": [0, 0, 23], "i": [0, 9, 14]}],
         "p": [[0, at(2), at(2) + 5, 1], [0, at(3), at(3) + 5, 1]]
     })).unwrap();

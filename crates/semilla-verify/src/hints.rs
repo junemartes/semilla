@@ -9,25 +9,26 @@ use semilla_syntax::{Edit, EditKind};
 use crate::checks;
 
 /// A one-line description of an edit.
+#[must_use]
 pub fn describe(edit: &Edit) -> String {
-    let short = |text: &Option<String>| text.as_deref().map(semilla_syntax::tree::one_line).unwrap_or_default();
+    let short = |text: &Option<String>| text.as_deref().map_or_default(semilla_syntax::tree::one_line);
     // The two sides of a change: the one function of batch 6a, A2.
     let pair = || crate::edits::sides_text(edit.text_before.as_deref().unwrap_or(""), edit.text_after.as_deref().unwrap_or(""));
     match edit.kind {
         EditKind::ItemAdded => format!(
             "new {} `{}`",
             edit.attr_after.as_deref().unwrap_or("item"),
-            edit.after.as_ref().map(|a| a.item.as_str()).unwrap_or("")
+            edit.after.as_ref().map_or("", |a| a.item.as_str())
         ),
         EditKind::ItemRemoved => format!(
             "removed {} `{}`",
             edit.attr_before.as_deref().unwrap_or("item"),
-            edit.before.as_ref().map(|a| a.item.as_str()).unwrap_or("")
+            edit.before.as_ref().map_or("", |a| a.item.as_str())
         ),
         EditKind::Visibility => format!("visibility: {}", pair()),
         EditKind::Signature => match edit.node_after.or(edit.node_before) {
             Some("param") => {
-                let role = edit.anchor().and_then(|a| a.path.last()).map(|s| s.to_string()).unwrap_or_default();
+                let role = edit.anchor().and_then(|a| a.path.last()).map_or_default(std::string::ToString::to_string);
                 let name = role.trim_start_matches("param[").trim_end_matches(']');
                 match (&edit.text_before, &edit.text_after) {
                     (None, Some(new)) => format!("parameter `{name}` added: `{}`", short(&Some(new.clone()))),
@@ -41,7 +42,7 @@ pub fn describe(edit: &Edit) -> String {
             Some("where") => format!("`where` clause: {}", pair()),
             Some("qualifiers") => format!("qualifiers: {}", pair()),
             // The view of the line is "signature" already.
-            _ => format!("{}", pair()),
+            _ => pair().clone(),
         },
         EditKind::Docs if crate::facts::doc_test_change(edit).is_some() => "doc test changed (a code block in a doc comment)".to_string(),
         EditKind::Docs => "doc comments changed".to_string(),
@@ -58,14 +59,14 @@ pub fn describe(edit: &Edit) -> String {
         EditKind::Inserted => format!("new statement: `{}`", short(&edit.text_after)),
         EditKind::Deleted => format!("removed statement: `{}`", short(&edit.text_before)),
         EditKind::Moved => format!("moved statement: `{}`", short(&edit.text_before)),
-        EditKind::Modified | EditKind::Replaced => format!("{}", pair()),
+        EditKind::Modified | EditKind::Replaced => pair().clone(),
         EditKind::FileAdded | EditKind::FileRemoved | EditKind::FileChanged => {
             let what = match edit.kind {
                 EditKind::FileAdded => "new",
                 EditKind::FileRemoved => "removed",
                 _ => "changed",
             };
-            let note = edit.note.as_deref().map(|note| format!(" ({note})")).unwrap_or_default();
+            let note = edit.note.as_deref().map_or_default(|note| format!(" ({note})"));
             format!("{what} file `{}`{note}", edit.file.as_deref().unwrap_or(""))
         }
     }
@@ -107,11 +108,15 @@ fn arm_op(edit: &Edit) -> Option<&'static str> {
 }
 
 /// The name of the op that most likely explains an edit.
+///
+/// # Panics
+/// Does not panic: the guard of the `match` arm makes sure that `arm_op` gives a name.
+#[must_use]
 pub fn suggest(edit: &Edit) -> &'static str {
     let in_condition = edit.before.as_ref().is_some_and(|a| {
         a.path
             .iter()
-            .any(|s| matches!(s, Segment::Role(r) if r == "cond" || r.ends_with(".guard")))
+            .any(|s| matches!(s, Segment::Role(r) if r == "cond" || r.as_bytes().ends_with(b".guard")))
     });
     let owner = edit.attr_after.as_deref().or(edit.attr_before.as_deref()).unwrap_or("");
     if crate::facts::is_fact_edit(edit) {
@@ -190,12 +195,14 @@ pub fn suggest(edit: &Edit) -> &'static str {
 }
 
 /// Builds claim suggestions for the uncovered edits of a step (the `suggest_claims` helper).
+#[must_use]
 pub fn suggest_claims(edits: &[Edit], owners: &[Option<usize>]) -> Vec<Claim> {
     suggest_claims_with_renames(edits, owners, &[])
 }
 
 /// Like [`suggest_claims`], with the likely renames: a rename claim replaces the pair of a
 /// removed and an added item.
+#[must_use]
 pub fn suggest_claims_with_renames(edits: &[Edit], owners: &[Option<usize>], renames: &[(String, String)]) -> Vec<Claim> {
     let mut claims = Vec::new();
     for (old, new) in renames {
@@ -231,7 +238,7 @@ pub fn suggest_claims_with_renames(edits: &[Edit], owners: &[Option<usize>], ren
                 args.insert("file".into(), edit.file.clone().unwrap_or_default().into());
             }
             "move-statement" => {
-                args.insert("to".into(), edit.after.as_ref().map(|a| a.to_string()).unwrap_or_default().into());
+                args.insert("to".into(), edit.after.as_ref().map_or_default(std::string::ToString::to_string).into());
             }
             _ => {}
         }
@@ -451,6 +458,7 @@ pub(crate) fn code_words(text: &str) -> Vec<&str> {
 /// 36.1, rule 7). `pairs` are the name changes of the binding places: a parameter rename, or
 /// an edit of a pattern that changes only one name. A pair counts when the old name is not in
 /// the new text, the new name is not in the old text, and each use can be a local.
+#[must_use]
 pub fn local_renames_with_edits(
     old_item: &semilla_syntax::Item,
     new_item: &semilla_syntax::Item,
@@ -556,6 +564,7 @@ pub(crate) fn words(text: &str) -> Vec<&str> {
 }
 
 /// The `rename-local` claims of [`likely_local_renames`]: the function is the anchor, `from` is the old name.
+#[must_use]
 pub fn local_rename_claims(renames: &[(String, String, String)]) -> Vec<Claim> {
     renames
         .iter()
@@ -576,6 +585,7 @@ pub fn local_rename_claims(renames: &[(String, String, String)]) -> Vec<Claim> {
 
 /// The similarity of two items, from 0 to 1: the longest common token sequence of their texts,
 /// with the item names replaced by one token. Large items use the token sets.
+#[must_use]
 pub fn similarity(a: &semilla_syntax::Item, b: &semilla_syntax::Item) -> f64 {
     let name = |item: &semilla_syntax::Item| item.path.rsplit("::").next().unwrap_or("").to_string();
     let tokens = |item: &semilla_syntax::Item| -> Vec<String> {
@@ -592,7 +602,7 @@ pub fn similarity(a: &semilla_syntax::Item, b: &semilla_syntax::Item) -> f64 {
     }
     if x.len() * y.len() > 4_000_000 {
         let (sx, sy): (std::collections::BTreeSet<&String>, std::collections::BTreeSet<&String>) = (x.iter().collect(), y.iter().collect());
-        return sx.intersection(&sy).count() as f64 / sx.union(&sy).count() as f64;
+        return crate::num::count_f64(sx.intersection(&sy).count()) / crate::num::count_f64(sx.union(&sy).count());
     }
     let mut previous = vec![0usize; y.len() + 1];
     for token in &x {
@@ -606,5 +616,5 @@ pub fn similarity(a: &semilla_syntax::Item, b: &semilla_syntax::Item) -> f64 {
         }
         previous = current;
     }
-    2.0 * previous[y.len()] as f64 / (x.len() + y.len()) as f64
+    2.0 * crate::num::count_f64(previous[y.len()]) / crate::num::count_f64(x.len() + y.len())
 }

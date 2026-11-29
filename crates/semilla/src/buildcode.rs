@@ -13,6 +13,7 @@
 //! tree is clean only if each changed path is on the list of [`changed_build_code`].
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -20,7 +21,7 @@ use semilla_syntax::Workspace;
 use serde::{Deserialize, Serialize};
 
 /// The cause of a changed file of a host package.
-pub const HOST_FILE: &str = "a file of a host package (a proc macro crate, or a crate that a proc macro crate or a build script uses)";
+pub(crate) const HOST_FILE: &str = "a file of a host package (a proc macro crate, or a crate that a proc macro crate or a build script uses)";
 
 /// The cause of a changed configuration file, and of a file that a configuration file names.
 /// With one of these parts, the test stops: the list of the parts is then not complete.
@@ -29,7 +30,7 @@ const CONFIG_NAME: &str = "a configuration file of the tree has this file name";
 
 /// One changed part of the build code: the path, and why the path is build code.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct Part {
+pub(crate) struct Part {
     pub path: String,
     pub why: String,
     /// True if the path alone tells the reviewer what the part is (a build script, a file of a
@@ -55,7 +56,7 @@ impl Part {
     }
 
     /// The part in a message.
-    pub fn label(&self) -> String {
+    pub(crate) fn label(&self) -> String {
         if self.plain {
             self.path.clone()
         } else {
@@ -68,7 +69,7 @@ impl Part {
 /// build code: the cause can be a package that is not in the cargo cache (cargo runs with
 /// `--offline`). The command stops with its own message, and nothing goes into the cache.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GraphFailure {
+pub(crate) struct GraphFailure {
     /// True: the base tree. False: the tree of the step.
     pub base: bool,
     /// The first error line of cargo.
@@ -89,27 +90,27 @@ impl std::fmt::Display for GraphFailure {
 impl std::error::Error for GraphFailure {}
 
 /// The parts in a message: at most four, then the count of the others.
-pub fn labels(parts: &[Part]) -> String {
+pub(crate) fn labels(parts: &[Part]) -> String {
     let mut seen = BTreeSet::new();
     let labels: Vec<String> = parts.iter().map(Part::label).filter(|label| seen.insert(label.clone())).collect();
     let more = labels.len().saturating_sub(4);
     let mut text = labels.into_iter().take(4).collect::<Vec<_>>().join(", ");
     if more > 0 {
-        text.push_str(&format!(", and {more} more"));
+        let _ = write!(text, ", and {more} more");
     }
     text
 }
 
 /// One tree for the test: its snapshot folder, and its workspace (with the entries of the git
 /// tree in `files`).
-pub struct Side<'a> {
+pub(crate) struct Side<'a> {
     pub dir: &'a Path,
     pub ws: &'a Workspace,
 }
 
 /// The host packages of a tree, from `cargo metadata` with the dependency graph.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct HostInfo {
+pub(crate) struct HostInfo {
     /// Each host package (name, version, and source or folder), with its checksum from the lock
     /// file and its features.
     pub packages: BTreeMap<String, (Option<String>, Vec<String>)>,
@@ -127,7 +128,7 @@ pub struct HostInfo {
 impl HostInfo {
     /// Reads the host packages from the output of `cargo metadata` (with the dependency graph)
     /// and from the text of the lock file of the tree.
-    pub fn from_metadata(metadata: &serde_json::Value, lock: Option<&str>) -> Result<HostInfo> {
+    pub(crate) fn from_metadata(metadata: &serde_json::Value, lock: Option<&str>) -> Result<HostInfo> {
         let root = metadata
             .get("workspace_root")
             .and_then(|r| r.as_str())
@@ -169,22 +170,18 @@ impl HostInfo {
             let id = text(package, "id");
             let manifest = text(package, "manifest_path");
             let source = package.get("source").and_then(|s| s.as_str());
-            let folder = Path::new(&manifest)
-                .parent()
-                .map(|dir| dir.to_string_lossy().into_owned())
-                .unwrap_or_default();
+            let folder = Path::new(&manifest).parent().map_or_default(|dir| dir.to_string_lossy().into_owned());
             let key = match source {
                 Some(source) => format!("{} {} {source}", text(package, "name"), text(package, "version")),
-                None => match relative(&folder) {
-                    Some(dir) => {
+                None => {
+                    if let Some(dir) = relative(&folder) {
                         folders.insert(id.clone(), dir.clone());
                         format!("{} {} path:{dir}", text(package, "name"), text(package, "version"))
-                    }
-                    None => {
+                    } else {
                         info.outside.push(format!("{} ({folder})", text(package, "name")));
                         format!("{} {} outside:{folder}", text(package, "name"), text(package, "version"))
                     }
-                },
+                }
             };
             for target in package.get("targets").and_then(|t| t.as_array()).into_iter().flatten() {
                 let kinds: Vec<&str> = target
@@ -332,12 +329,12 @@ fn is_manifest_or_lock(path: &str) -> bool {
 /// A failed read of the dependency graph is not a decision about build code (batch 5n, A6): the
 /// cause can be a package that is not in the cargo cache. The result is then a [`GraphFailure`],
 /// and the caller must not store it.
-pub fn changed_build_code(base: &Side, tree: &Side, full: &mut dyn FnMut(&Path) -> Result<HostInfo>) -> Result<Vec<Part>, GraphFailure> {
+pub(crate) fn changed_build_code(base: &Side, tree: &Side, full: &mut dyn FnMut(&Path) -> Result<HostInfo>) -> Result<Vec<Part>, GraphFailure> {
     let paths: BTreeSet<&String> = base.ws.files.keys().chain(tree.ws.files.keys()).collect();
     let changed: Vec<&str> = paths
         .into_iter()
         .filter(|path| base.ws.files.get(*path) != tree.ws.files.get(*path))
-        .map(|path| path.as_str())
+        .map(std::string::String::as_str)
         .collect();
     if changed.is_empty() {
         return Ok(Vec::new());
@@ -482,8 +479,8 @@ pub fn changed_build_code(base: &Side, tree: &Side, full: &mut dyn FnMut(&Path) 
             let new = tree.ws.files.contains_key(*path).then(|| read(tree, path));
             match semilla_verify::files::key_changes(path, old.as_deref(), new.as_deref()) {
                 None => parts.push(Part::other(path, "Semilla cannot decide: the manifest does not parse")),
-                Some(changes) => {
-                    for change in changes.iter().filter(|change| !is_plain_manifest_key(&change.key)) {
+                Some(found_parts) => {
+                    for change in found_parts.iter().filter(|change| !is_plain_manifest_key(&change.key)) {
                         parts.push(Part::other(
                             path,
                             format!("the manifest key `{}` is not on the list of keys that name no program", change.key),
@@ -517,7 +514,7 @@ pub fn changed_build_code(base: &Side, tree: &Side, full: &mut dyn FnMut(&Path) 
     // 5. Each other changed path must be on the allow list.
     let has_build_code = |side: &Side, host: &HostInfo| {
         let mut kinds = Vec::new();
-        if side.ws.code_files.values().any(|code| code.is_build_script()) {
+        if side.ws.code_files.values().any(semilla_syntax::CodeFile::is_build_script) {
             kinds.push("a build script");
         }
         if host.dirs.values().any(|is_host| *is_host) {
@@ -547,7 +544,7 @@ pub fn changed_build_code(base: &Side, tree: &Side, full: &mut dyn FnMut(&Path) 
                 .keys()
                 .chain(tree.ws.files.keys())
                 .filter(inside)
-                .filter(|path| path.ends_with(".rs") || path.ends_with("Cargo.toml"))
+                .filter(|path| path.as_bytes().ends_with(b".rs") || path.ends_with("Cargo.toml"))
                 .cloned(),
         );
     }
@@ -596,7 +593,7 @@ pub fn changed_build_code(base: &Side, tree: &Side, full: &mut dyn FnMut(&Path) 
 /// outside the host packages. The build scripts, the files of the host packages, the manifests,
 /// the lock file, the configuration files, and each other file are in the digest. Two trees
 /// with the same digest have the same build code.
-pub fn state_digest(side: &Side, host: &HostInfo) -> String {
+pub(crate) fn state_digest(side: &Side, host: &HostInfo) -> String {
     let mut host_files: BTreeSet<String> = BTreeSet::new();
     for root in &host.roots {
         host_files.extend(semilla_syntax::load::module_files(side.dir, &side.dir.join(root)));
@@ -604,13 +601,13 @@ pub fn state_digest(side: &Side, host: &HostInfo) -> String {
     let mut text = String::from("build code state 1\n");
     for (path, entry) in &side.ws.files {
         let plain = entry.mode == "100644" || entry.mode == "100755";
-        let owned = path.ends_with(".rs") && (side.ws.parsed_files.contains(path) || side.ws.code_files.contains_key(path));
-        let script = side.ws.code_files.get(path).is_some_and(|code| code.is_build_script());
+        let owned = path.as_bytes().ends_with(b".rs") && (side.ws.parsed_files.contains(path) || side.ws.code_files.contains_key(path));
+        let script = side.ws.code_files.get(path).is_some_and(semilla_syntax::CodeFile::is_build_script);
         let of_host = host.package_of(path).is_some_and(|(_, is_host)| is_host) || host_files.contains(path);
         if plain && owned && !script && !of_host {
             continue;
         }
-        text.push_str(&format!("{path}\0{}\0{}\n", entry.mode, entry.hash));
+        let _ = writeln!(text, "{path}\0{}\0{}", entry.mode, entry.hash);
     }
     semilla_normal::hash::sha(&text)[..32].to_string()
 }
@@ -621,7 +618,13 @@ pub fn state_digest(side: &Side, host: &HostInfo) -> String {
 /// part, so the two trees have the same build code. The key is the tree itself (`strict`) if
 /// the base is not trusted, if Semilla cannot read the entries of the tree, or if the test
 /// stopped at a configuration file: the list of the parts is then not complete.
-pub fn marked_key(base: &str, tree: &str, parts: &[Part], files: Option<&BTreeMap<String, semilla_syntax::load::FileEntry>>, strict: bool) -> String {
+pub(crate) fn marked_key(
+    base: &str,
+    tree: &str,
+    parts: &[Part],
+    files: Option<&BTreeMap<String, semilla_syntax::load::FileEntry>>,
+    strict: bool,
+) -> String {
     let files = match files {
         Some(files) if !strict && !parts.iter().any(|part| part.why == CONFIG_FILE || part.why == CONFIG_NAME) => files,
         _ => return format!("tree-{tree}"),
@@ -629,15 +632,14 @@ pub fn marked_key(base: &str, tree: &str, parts: &[Part], files: Option<&BTreeMa
     let entry = |path: &str| {
         files
             .get(path)
-            .map(|entry| format!("{}\0{}", entry.mode, entry.hash))
-            .unwrap_or_else(|| "-".to_string())
+            .map_or_else(|| "-".to_string(), |entry| format!("{}\0{}", entry.mode, entry.hash))
     };
     let mut text = format!("changed build code 1\n{base}\n");
     for part in parts {
-        text.push_str(&format!("{}\0{}\0{}\n", part.path, part.why, entry(&part.path)));
+        let _ = writeln!(text, "{}\0{}\0{}", part.path, part.why, entry(&part.path));
     }
     for path in files.keys().filter(|path| is_manifest_or_lock(path)) {
-        text.push_str(&format!("{path}\0{}\n", entry(path)));
+        let _ = writeln!(text, "{path}\0{}", entry(path));
     }
     semilla_normal::hash::sha(&text)[..32].to_string()
 }
@@ -669,7 +671,7 @@ fn feature_change(old: &[String], new: &[String]) -> String {
 /// What a command does with the build code that the change set changes (design 28).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Mode {
+pub(crate) enum Mode {
     /// The default of each command. The command runs the changed build code in the sandbox and
     /// in separate folders. Each proof that depends on it gets the mark (invariant I6).
     #[default]
@@ -682,13 +684,13 @@ pub enum Mode {
 }
 
 impl Mode {
-    pub fn runs_build_code(self) -> bool {
+    pub(crate) fn runs_build_code(self) -> bool {
         self == Mode::Run
     }
 
     /// The suffix of a queue file of this mode. A job of one mode never replaces a job of
     /// the other mode.
-    pub fn suffix(self) -> &'static str {
+    pub(crate) fn suffix(self) -> &'static str {
         match self {
             Mode::Run => "",
             Mode::NoBuildCode => ".no-build-code",
@@ -698,18 +700,18 @@ impl Mode {
 
 /// The bound of the base line (design 28.5): the number of commits before a change set that
 /// Semilla examines for a change of build code.
-pub const BASE_WALK: usize = 20;
+pub(crate) const BASE_WALK: usize = 20;
 
 /// The line about the build code of the base (design 28.5). `commits` are the commits before the
 /// change set that changed build code, from the newest commit back, each with its files.
 /// `stopped` is true if the history has more commits than the bound. No line: no commit changed
 /// build code, and Semilla examined each commit after the first commit of the history.
-pub fn base_code_line(commits: &[(String, Vec<String>)], stopped: bool) -> Option<String> {
+pub(crate) fn base_code_line(commits: &[(String, Vec<String>)], stopped: bool) -> Option<String> {
     let list = |items: Vec<String>, sep: &str| {
         let more = items.len().saturating_sub(3);
         let mut text = items.into_iter().take(3).collect::<Vec<_>>().join(sep);
         if more > 0 {
-            text.push_str(&format!("{sep}and {more} more"));
+            let _ = write!(text, "{sep}and {more} more");
         }
         text
     };
@@ -736,7 +738,7 @@ pub fn base_code_line(commits: &[(String, Vec<String>)], stopped: bool) -> Optio
 
 /// The option of a reviewer command that runs changed build code with a limit of the sandbox
 /// missing (design 28.2).
-pub const ANYWAY_OPTION: &str = "--build-code-no-sandbox";
+pub(crate) const ANYWAY_OPTION: &str = "--build-code-no-sandbox";
 
 /// The mode of a reviewer command (design 28.2). The sandbox is the one protection for the
 /// default. A reviewer command runs the changed build code of a different person only with the
@@ -745,7 +747,7 @@ pub const ANYWAY_OPTION: &str = "--build-code-no-sandbox";
 /// that of `--no-build-code`, and the line says why. The option [`ANYWAY_OPTION`] (`anyway`)
 /// runs the code with the limits that the machine has. A variable does not have that effect:
 /// the agent can control the environment of a command.
-pub fn sandbox_guard(mode: Mode, missing: Option<&semilla_normal::sandbox::Missing>, anyway: bool) -> (Mode, Option<String>) {
+pub(crate) fn sandbox_guard(mode: Mode, missing: Option<&semilla_normal::sandbox::Missing>, anyway: bool) -> (Mode, Option<String>) {
     match missing {
         Some(missing) if mode == Mode::Run && !anyway => {
             let verb = if missing.limits.len() == 1 { "is" } else { "are" };
@@ -763,13 +765,13 @@ pub fn sandbox_guard(mode: Mode, missing: Option<&semilla_normal::sandbox::Missi
 }
 
 /// [`sandbox_guard`] with the state of this machine and this process.
-pub fn reviewer_mode(mode: Mode, anyway: bool) -> (Mode, Option<String>) {
+pub(crate) fn reviewer_mode(mode: Mode, anyway: bool) -> (Mode, Option<String>) {
     sandbox_guard(mode, semilla_normal::sandbox::missing().as_ref(), anyway)
 }
 
 /// The build code state of one step.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct StepCode {
+pub(crate) struct StepCode {
     pub index: usize,
     /// True if the old tree of the step has changed build code.
     pub before: bool,
@@ -780,7 +782,7 @@ pub struct StepCode {
 impl StepCode {
     /// True if the check of the step uses a tree with changed build code: its old tree or its
     /// new tree.
-    pub fn uses(&self) -> bool {
+    pub(crate) fn uses(&self) -> bool {
         self.before || !self.parts.is_empty()
     }
 }
@@ -788,7 +790,7 @@ impl StepCode {
 /// The build code state of a change set: for each tree, if its build code is the build code of
 /// the base tree.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct BuildCode {
+pub(crate) struct BuildCode {
     pub steps: Vec<StepCode>,
     /// The trees with changed build code. Only the separate folder set of the change set builds
     /// them, and not for a command with `--no-build-code`.
@@ -809,7 +811,7 @@ pub struct BuildCode {
 
 impl BuildCode {
     /// The changed files of a step that are files of a host package: the path and the cause.
-    pub fn host_files(&self, step: &semilla_core::Step) -> Vec<(String, String)> {
+    pub(crate) fn host_files(&self, step: &semilla_core::Step) -> Vec<(String, String)> {
         let Some(code) = self.steps.iter().find(|code| code.index == step.index) else {
             return Vec::new();
         };
@@ -822,7 +824,7 @@ impl BuildCode {
 
     /// The paths of the build code that a step can change: the changed parts of its new tree
     /// and of its old tree. A fact of the step for one of these files is a build code change.
-    pub fn change_paths(&self, step: usize) -> BTreeSet<String> {
+    pub(crate) fn change_paths(&self, step: usize) -> BTreeSet<String> {
         let position = self.steps.iter().position(|code| code.index == step);
         let previous = position.and_then(|position| position.checked_sub(1));
         [position, previous]
@@ -835,7 +837,7 @@ impl BuildCode {
     /// The note for a result, or `None` if no step uses changed build code. Each run of steps
     /// that use changed build code is one entry: its first step changes the build code. `ran` is
     /// true if the command runs the changed build code.
-    pub fn note(&self, ran: bool) -> Option<semilla_core::report::BuildCodeNote> {
+    pub(crate) fn note(&self, ran: bool) -> Option<semilla_core::report::BuildCodeNote> {
         let mut changes: Vec<semilla_core::report::BuildCodeChange> = Vec::new();
         let mut open = false;
         for step in &self.steps {
@@ -951,8 +953,10 @@ mod tests {
         let mut info = HostInfo::default();
         info.dirs.insert(String::new(), host);
         if host {
-            info.packages
-                .insert("p 0.1.0 path:".into(), (None, features.iter().map(|f| f.to_string()).collect()));
+            info.packages.insert(
+                "p 0.1.0 path:".into(),
+                (None, features.iter().map(std::string::ToString::to_string).collect()),
+            );
         }
         if let Some(script) = script {
             info.scripts.insert("p 0.1.0 path:".into(), script.to_string());
@@ -1111,7 +1115,10 @@ mod tests {
         let tree = Tree::new()
             .file("Cargo.toml", "[package]\nname='p'\n")
             .rust("src/lib.rs", "pub fn f(x: u64) -> u64 { x / 10 }\n");
-        assert!(changed(&base, &tree, |_| Ok(root_host(false, None, &[]))).is_empty());
+        assert_eq!(
+            changed(&base, &tree, |_| Ok(root_host(false, None, &[]))),
+            [] as [crate::buildcode::Part; 0]
+        );
     }
 
     // Decision 3 of batch 5j: a change of `package.version` stays clean.
@@ -1157,7 +1164,7 @@ mod tests {
     fn clean_when_nothing_changes() {
         let base = plain_base();
         let tree = plain_base();
-        assert!(changed(&base, &tree, no_full()).is_empty());
+        assert_eq!(changed(&base, &tree, no_full()), [] as [crate::buildcode::Part; 0]);
     }
 
     // 1. An edit of `build.rs`.
@@ -1410,7 +1417,7 @@ mod tests {
         };
         let note = code.note(true).unwrap();
         assert_eq!(note.changes[0].span(), "from step 1 on");
-        assert!(note.not_checked().is_empty());
+        assert_eq!(note.not_checked(), [] as [usize; 0]);
         assert_eq!(note.tag_text(), "build code changed from step 1");
         assert!(note.step_line(1).unwrap().starts_with(
             "! build code changed in step 1: build.rs. It runs in the sandbox during each check, and it can change each result from step 1 on."

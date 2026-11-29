@@ -5,9 +5,11 @@
 //! must not read them as commands or as layout. Each output uses the functions of this module:
 //! a hidden character shows as an escape (`\n`, `\r`, `\t`, `\u{1b}`).
 
+use std::fmt::Write as _;
 /// True for a character that a terminal or a viewer does not show as a mark: the C0 and C1
 /// control characters, DEL, the bidirectional controls, the zero-width characters, the line
 /// and paragraph separators, and the byte order mark.
+#[must_use]
 pub fn is_hidden(c: char) -> bool {
     matches!(c,
         '\u{0}'..='\u{1f}' | '\u{7f}'..='\u{9f}'
@@ -21,12 +23,15 @@ fn push_escape(out: &mut String, c: char) {
         '\n' => out.push_str("\\n"),
         '\r' => out.push_str("\\r"),
         '\t' => out.push_str("\\t"),
-        c => out.push_str(&format!("\\u{{{:x}}}", c as u32)),
+        c => {
+            let _ = write!(out, "\\u{{{:x}}}", c as u32);
+        }
     }
 }
 
 /// Text for one line: each hidden character is an escape, also a line break. The result
 /// never starts a new output line.
+#[must_use]
 pub fn inline(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -44,13 +49,14 @@ pub fn put_line(out: &mut String, line: &str) {
 
 /// Text for a block (a diff, a source text, the output of a tool): the line breaks stay, and
 /// each other hidden character is an escape.
+#[must_use]
 pub fn block(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         if c != '\n' && is_hidden(c) {
-            push_escape(&mut out, c)
+            push_escape(&mut out, c);
         } else {
-            out.push(c)
+            out.push(c);
         }
     }
     out
@@ -58,6 +64,7 @@ pub fn block(text: &str) -> String {
 
 /// A block inside a line of a report: each line after the first one starts with `indent`, so
 /// no line of the block is at the start of an output line.
+#[must_use]
 pub fn block_indent(text: &str, indent: &str) -> String {
     block(text).replace('\n', &format!("\n{indent}"))
 }
@@ -123,6 +130,7 @@ fn one_row(text: &str) -> String {
 
 /// A fact text with no line mark, for an output that has one line only. Each character of
 /// the code stays.
+#[must_use]
 pub fn flat_text(text: &str) -> String {
     parts(text)
         .into_iter()
@@ -136,6 +144,7 @@ pub fn flat_text(text: &str) -> String {
 /// text is in the fact line or in a block: the layout hides nothing. Each line of a block is
 /// a full line; no line has a cut. An old block text and a new block text with more than one
 /// line each go in one block, a line diff (design 54.15).
+#[must_use]
 pub fn fact_layout(text: &str) -> (String, Vec<String>) {
     fact_layout_with(text, None)
 }
@@ -150,6 +159,7 @@ pub struct Budget<'a> {
 
 /// The layout of a fact text with the size rule of R71.1-1: a text over the budget shows the
 /// changed part, the sizes, and the command. `None` gives the full texts (the layout of 54.7).
+#[must_use]
 pub fn fact_layout_with(text: &str, budget: Option<Budget>) -> (String, Vec<String>) {
     let parts = parts(text);
     let (mut head, mut blocks, mut number, mut index) = (String::new(), Vec::new(), 0, 0);
@@ -165,35 +175,37 @@ pub fn fact_layout_with(text: &str, budget: Option<Budget>) -> (String, Vec<Stri
         let pad = " ".repeat(format!("[{number}] ").len());
         // Design 54.15: an old text and a new text with more than one line each are one
         // block, a line diff. Each line of the two texts is in the block.
-        if let (Some(&(false, between)), Some(&(true, new))) = (parts.get(index), parts.get(index + 1)) {
-            if between == CHANGE_ARROW && lines_of(part) > 1 && lines_of(new) > 1 {
-                // R71.1-1: two texts over the budget show the changed lines with their context.
-                if let Some(crate::budget::Form::Block(note, rows)) =
-                    budget.and_then(|budget| crate::budget::pair(part, new, budget.command, budget.keep))
-                {
-                    head.push_str(&format!("[{number}] {DIFF_NOTE} {note}"));
-                    for (row, line) in rows.iter().enumerate() {
-                        blocks.push(if row == 0 {
-                            format!("[{number}] {line}")
-                        } else {
-                            format!("{pad}{line}")
-                        });
-                    }
-                    index += 2;
-                    continue;
-                }
-                head.push_str(&format!("[{number}] {DIFF_NOTE}"));
-                for (row, (mark, line)) in line_diff(part, new).into_iter().enumerate() {
-                    let line = format!("{mark} {line}");
+        if let (Some(&(false, between)), Some(&(true, new))) = (parts.get(index), parts.get(index + 1))
+            && between == CHANGE_ARROW
+            && lines_of(part) > 1
+            && lines_of(new) > 1
+        {
+            // R71.1-1: two texts over the budget show the changed lines with their context.
+            if let Some(crate::budget::Form::Block(note, rows)) =
+                budget.and_then(|budget| crate::budget::pair(part, new, budget.command, budget.keep))
+            {
+                let _ = write!(head, "[{number}] {DIFF_NOTE} {note}");
+                for (row, line) in rows.iter().enumerate() {
                     blocks.push(if row == 0 {
-                        format!("[{number}] {}", line.trim_end())
+                        format!("[{number}] {line}")
                     } else {
-                        format!("{pad}{line}").trim_end().to_string()
+                        format!("{pad}{line}")
                     });
                 }
                 index += 2;
                 continue;
             }
+            let _ = write!(head, "[{number}] {DIFF_NOTE}");
+            for (row, (mark, line)) in line_diff(part, new).into_iter().enumerate() {
+                let line = format!("{mark} {line}");
+                blocks.push(if row == 0 {
+                    format!("[{number}] {}", line.trim_end())
+                } else {
+                    format!("{pad}{line}").trim_end().to_string()
+                });
+            }
+            index += 2;
+            continue;
         }
         // R71.1-1: a block text with no other block (an added or a deleted text) is a change: it
         // shows in full, and only over the limit of the user its first lines.
@@ -201,7 +213,7 @@ pub fn fact_layout_with(text: &str, budget: Option<Budget>) -> (String, Vec<Stri
             .filter(|budget| !budget.keep)
             .and_then(|budget| crate::budget::changed_single(part, budget.command))
         {
-            head.push_str(&format!("[{number}] {note}"));
+            let _ = write!(head, "[{number}] {note}");
             for (row, line) in rows.iter().enumerate() {
                 blocks.push(if row == 0 {
                     format!("[{number}] {line}")
@@ -211,7 +223,7 @@ pub fn fact_layout_with(text: &str, budget: Option<Budget>) -> (String, Vec<Stri
             }
             continue;
         }
-        head.push_str(&format!("[{number}]"));
+        let _ = write!(head, "[{number}]");
         for (row, line) in part.split(LINE_MARK).enumerate() {
             blocks.push(if row == 0 {
                 format!("[{number}] {line}")
@@ -240,12 +252,18 @@ const DIFF_CELLS: usize = 1_000_000;
 /// The line diff of two block texts (design 54.15): each line of the old text and of the new
 /// text, in order, with the mark ` ` (in the two texts), `-` (old only), or `+` (new only).
 /// A line is equal to a line only if each character is equal, the indent too.
+#[must_use]
 pub fn line_diff<'a>(old: &'a str, new: &'a str) -> Vec<(char, &'a str)> {
-    let (a, b): (Vec<&str>, Vec<&str>) = (old.split(LINE_MARK).collect(), new.split(LINE_MARK).collect());
-    let start = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
-    let end = a[start..].iter().rev().zip(b[start..].iter().rev()).take_while(|(x, y)| x == y).count();
-    let (x, y) = (&a[start..a.len() - end], &b[start..b.len() - end]);
-    let mut out: Vec<(char, &str)> = a[..start].iter().map(|line| (' ', *line)).collect();
+    let (old_lines, new_lines): (Vec<&str>, Vec<&str>) = (old.split(LINE_MARK).collect(), new.split(LINE_MARK).collect());
+    let start = old_lines.iter().zip(&new_lines).take_while(|(x, y)| x == y).count();
+    let end = old_lines[start..]
+        .iter()
+        .rev()
+        .zip(new_lines[start..].iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    let (x, y) = (&old_lines[start..old_lines.len() - end], &new_lines[start..new_lines.len() - end]);
+    let mut out: Vec<(char, &str)> = old_lines[..start].iter().map(|line| (' ', *line)).collect();
     if x.len().saturating_mul(y.len()) > DIFF_CELLS {
         out.extend(x.iter().map(|line| ('-', *line)));
         out.extend(y.iter().map(|line| ('+', *line)));
@@ -277,12 +295,13 @@ pub fn line_diff<'a>(old: &'a str, new: &'a str) -> Vec<(char, &'a str)> {
             }
         }
     }
-    out.extend(a[a.len() - end..].iter().map(|line| (' ', *line)));
+    out.extend(old_lines[old_lines.len() - end..].iter().map(|line| (' ', *line)));
     out
 }
 
 /// The words of the agent, in quote marks (batch 5k, A3). A quote mark and a backslash in the
 /// text get a backslash, so the text cannot close the quote.
+#[must_use]
 pub fn quoted(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');
@@ -302,6 +321,7 @@ pub fn quoted(text: &str) -> String {
 
 /// The escape form of a name with characters outside ASCII: `сharge` gives `\u{441}harge`.
 /// `None` for a name of ASCII characters only.
+#[must_use]
 pub fn ascii_form(name: &str) -> Option<String> {
     if name.is_ascii() {
         return None;
@@ -317,6 +337,7 @@ pub fn ascii_form(name: &str) -> Option<String> {
 /// a value that it cannot compute a unique word (`unknown_WHAT#…`), so that the value is never
 /// equal to another value; the line shows only the cause: `not known: the limit of the digest
 /// (unknown_digest#4.2.17)` gives `not known: the limit of the digest`.
+#[must_use]
 pub fn without_unique(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -337,6 +358,7 @@ pub fn without_unique(text: &str) -> String {
 /// The causes of the parts of a text that the driver cannot compute or print (R66.10-1,
 /// R66.11-1): each part `not known: CAUSE (unknown_WHAT#…)` gives `CAUSE`, in the order of the
 /// text, each cause one time. A text with no such part gives an empty list.
+#[must_use]
 pub fn unknown_causes(text: &str) -> Vec<String> {
     let mut causes: Vec<String> = Vec::new();
     let mut rest = text;
@@ -373,8 +395,8 @@ mod tests {
             ),
             vec!["the printer of the compiler cannot print an `else` that is not a block", "x"]
         );
-        assert!(unknown_causes("definition #7bc0ee4d6f74515f").is_empty());
-        assert!(unknown_causes("the value is not known: a text (b)").is_empty());
+        assert_eq!(unknown_causes("definition #7bc0ee4d6f74515f"), [] as [std::string::String; 0]);
+        assert_eq!(unknown_causes("the value is not known: a text (b)"), [] as [std::string::String; 0]);
     }
 
     #[test]

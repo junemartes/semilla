@@ -53,8 +53,7 @@ fn scratch() -> Option<Scratch> {
     for _ in 0..16 {
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map(|time| time.subsec_nanos())
-            .unwrap_or(0);
+            .map_or(0, |time| time.subsec_nanos());
         let dir = std::env::temp_dir().join(format!(
             "semilla-linediff-{}-{}-{stamp}",
             std::process::id(),
@@ -160,7 +159,7 @@ fn run(root: &Path) -> Option<String> {
     command.current_dir(root).stdin(Stdio::null()).stderr(Stdio::null());
     let output = command.output().ok()?;
     // The exit code of `git diff --no-index`: 0 (no difference) or 1 (a difference).
-    if !matches!(output.status.code(), Some(0) | Some(1)) {
+    if !matches!(output.status.code(), Some(0 | 1)) {
         return None;
     }
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
@@ -168,7 +167,7 @@ fn run(root: &Path) -> Option<String> {
 
 /// The lines of a text, each with its line ending.
 pub(crate) fn full_lines(text: Option<&str>) -> Vec<&str> {
-    text.map(|text| text.split_inclusive('\n').collect()).unwrap_or_default()
+    text.map_or_default(|text| text.split_inclusive('\n').collect())
 }
 
 /// True if the hunks are a diff of the two texts: the hunks are in order, and each line that is

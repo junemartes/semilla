@@ -3,7 +3,7 @@
 use crate::facts::const_parts;
 
 fn parts(text: &str) -> Option<(String, String)> {
-    const_parts(&Some(text.to_string()))
+    const_parts(Some(text.to_string()).as_deref())
 }
 
 // rule+ R68.2-2

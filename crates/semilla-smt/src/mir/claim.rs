@@ -24,8 +24,13 @@
 //!   outside the model.
 
 use semilla_intent::{BinOp, Claim, Error, Expr, ExprKind, File, Func, IPath, Lit, Stmt, Target, Type, UnOp, Version};
+use std::fmt::Write as _;
 
-use super::*;
+use super::{
+    Answer, Arc, BTreeMap, BTreeSet, Decls, Effect, Exit, Instant, Ir, IrTy, Loc, LoopMode, PathOut, SeqE, Side, Solver, Sq, Step, Step2, Stop, T,
+    Ty, V, and, app, binary, bv_lit, cast, checked, differ, discriminants, eq_t, flatten, free_parts, input, lit_bool, lit_bv, method, not,
+    outcome_differs, past_deadline, pattern, run_state, rust_expr, same_type, start_state, stop_cause, t, terms_of, tx, value_text, with_free,
+};
 
 /// One tree of the step for the check of a claim.
 pub struct Tree<'a> {
@@ -98,13 +103,19 @@ const MAX_RELATIONS: usize = 8;
 /// one more run of the claim). A body past the limit is not in the dependence set.
 pub const MAX_DEPENDENCE: usize = 16;
 
+/// The two trees of a claim check: the tree before the step and the tree after it.
+#[derive(Clone, Copy)]
+pub struct Trees<'a> {
+    pub old: &'a Tree<'a>,
+    pub new: &'a Tree<'a>,
+}
+
 /// Checks one claim with a property body against the two trees.
 pub fn check_claim(
     solver: &Solver,
     file: &File,
     claim: &Claim,
-    old: &Tree,
-    new: &Tree,
+    Trees { old, new }: Trees<'_>,
     step: &Step,
     options: ClaimOptions,
     budget: Option<crate::budget::Budget>,
@@ -133,7 +144,7 @@ fn check_claim_in(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: 
     if matches!(first.verdict, ClaimVerdict::Proved { .. }) {
         let ev = Eval::new(file, old, new, step, options, false);
         let (old_name, new_name) = ev.item_versions(claim);
-        let item = claim.targets.first().map(Target::text).unwrap_or_default();
+        let item = claim.targets.first().map_or_default(Target::text);
         let missing: Vec<String> = [(Version::Before, old_name), (Version::After, new_name)]
             .into_iter()
             .filter(|(version, name)| name.as_ref().is_none_or(|name| !first.reads.contains(&(*version, name.clone()))))
@@ -166,7 +177,7 @@ fn check_claim_in(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: 
     if matches!(first.verdict, ClaimVerdict::Proved { .. }) {
         let ev = Eval::new(file, old, new, step, options, false);
         let (old_name, new_name) = ev.item_versions(claim);
-        let item = claim.targets.first().map(Target::text).unwrap_or_default();
+        let item = claim.targets.first().map_or_default(Target::text);
         let item = item.trim_start_matches("before::").trim_start_matches("after::").to_string();
         for (version, name) in [(Version::Before, old_name), (Version::After, new_name)] {
             let Some(name) = name else { continue };
@@ -204,7 +215,7 @@ fn check_claim_in(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: 
     if matches!(first.verdict, ClaimVerdict::Proved { .. }) && !options.dry {
         let ev = Eval::new(file, old, new, step, options, false);
         let (old_name, new_name) = ev.item_versions(claim);
-        let item = claim.targets.first().map(Target::text).unwrap_or_default();
+        let item = claim.targets.first().map_or_default(Target::text);
         let item = item.trim_start_matches("before::").trim_start_matches("after::").to_string();
         for (version, name) in [(Version::Before, old_name), (Version::After, new_name)] {
             if let Some(name) = name {
@@ -422,6 +433,11 @@ struct Eval<'a, 'b> {
     free: Option<(Version, String, String)>,
 }
 
+/// The id of a value of the arena: the arena of one check holds fewer than 2^32 values.
+fn arena_id(index: usize) -> u32 {
+    u32::try_from(index).expect("an arena holds fewer than 2^32 values")
+}
+
 fn fail(place: &semilla_intent::Place, message: impl Into<String>) -> Fail {
     Fail::Error(Error {
         place: place.clone(),
@@ -479,7 +495,7 @@ fn ty_text_in(ty: &Ty, depth: usize) -> String {
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
-        Some(IrTy::Adt { n, .. }) | Some(IrTy::Opaque { n, .. }) | Some(IrTy::Clo { n, .. }) => n.clone(),
+        Some(IrTy::Adt { n, .. } | IrTy::Opaque { n, .. } | IrTy::Clo { n, .. }) => n.clone(),
         Some(IrTy::Ref(true, inner)) => format!("&mut {}", ty_text_in(&ty.at(*inner), depth + 1)),
         Some(IrTy::Ref(false, inner)) => format!("&{}", ty_text_in(&ty.at(*inner), depth + 1)),
         Some(IrTy::Seq { e, n, k }) => match (k.as_str(), n) {
@@ -514,8 +530,7 @@ fn filler(ty: &Ty, depth: usize) -> V {
         Some(IrTy::Tuple(items)) => V::Tup(items.iter().map(|item| filler(&ty.at(*item), depth + 1)).collect()),
         Some(IrTy::Adt { e: false, v, .. }) => V::Tup(
             v.first()
-                .map(|list| list.iter().map(|item| filler(&ty.at(*item), depth + 1)).collect())
-                .unwrap_or_default(),
+                .map_or_default(|list| list.iter().map(|item| filler(&ty.at(*item), depth + 1)).collect()),
         ),
         Some(IrTy::Adt { e: true, v, d, dt, .. }) => {
             let (w, ds) = discriminants(&ty.ir, d, *dt);
@@ -577,7 +592,7 @@ impl<'a, 'b> Eval<'a, 'b> {
         });
         Ty {
             ir: self.arena_ir.clone(),
-            id: (self.arena.len() - 1) as u32,
+            id: arena_id(self.arena.len() - 1),
         }
     }
 
@@ -591,7 +606,7 @@ impl<'a, 'b> Eval<'a, 'b> {
         if let Some(found) = self.imported.get(&key) {
             return *found;
         }
-        let id = self.arena.len() as u32;
+        let id = arena_id(self.arena.len());
         self.arena.push(IrTy::Unit);
         self.imported.insert(key, id);
         let copied = match ty.get().cloned() {
@@ -667,14 +682,13 @@ impl<'a, 'b> Eval<'a, 'b> {
         'search: for name in names {
             let Some(form) = (tree.workspace)(&name) else { continue };
             for (index, item) in form.t.iter().enumerate() {
-                let n = match item {
-                    IrTy::Adt { n, .. } | IrTy::Opaque { n, .. } => n,
-                    _ => continue,
+                let (IrTy::Adt { n, .. } | IrTy::Opaque { n, .. }) = item else {
+                    continue;
                 };
                 if n == text {
                     found = Some(Ty {
                         ir: form.clone(),
-                        id: index as u32,
+                        id: arena_id(index),
                     });
                     break 'search;
                 }
@@ -688,7 +702,7 @@ impl<'a, 'b> Eval<'a, 'b> {
     fn type_candidates(&self, version: Version, wanted: &str) -> Vec<String> {
         let tree = self.tree(version);
         let mut names: BTreeSet<String> = BTreeSet::new();
-        for name in tree.names.iter() {
+        for name in tree.names {
             let Some(form) = (tree.workspace)(name) else { continue };
             for item in &form.t {
                 if let IrTy::Adt { n, .. } = item
@@ -794,49 +808,47 @@ impl<'a, 'b> Eval<'a, 'b> {
                 }
                 ("Option", [item]) => {
                     let text = format!("std::option::Option<{}>", ty_text(item));
-                    let found = match ver
+                    let found = if let Some(found) = ver
                         .and_then(|ver| self.named_type(ver, &text))
                         .or_else(|| self.named_type(Version::After, &text))
                         .or_else(|| self.named_type(Version::Before, &text))
                     {
-                        Some(found) => found,
-                        None => {
-                            let item = self.import(item);
-                            let dt = self.add(IrTy::Int(64, true)).id;
-                            self.add(IrTy::Adt {
-                                n: text,
-                                v: vec![Vec::new(), vec![item]],
-                                vn: vec!["None".into(), "Some".into()],
-                                d: vec!["0".into(), "1".into()],
-                                dt: Some(dt),
-                                e: true,
-                                fs: vec![Vec::new(), vec!["0".into()]],
-                            })
-                        }
+                        found
+                    } else {
+                        let item = self.import(item);
+                        let dt = self.add(IrTy::Int(64, true)).id;
+                        self.add(IrTy::Adt {
+                            n: text,
+                            v: vec![Vec::new(), vec![item]],
+                            vn: vec!["None".into(), "Some".into()],
+                            d: vec!["0".into(), "1".into()],
+                            dt: Some(dt),
+                            e: true,
+                            fs: vec![Vec::new(), vec!["0".into()]],
+                        })
                     };
                     return Ok((found, ver));
                 }
                 ("Result", [ok, err]) => {
                     let text = format!("std::result::Result<{}, {}>", ty_text(ok), ty_text(err));
-                    let found = match ver
+                    let found = if let Some(found) = ver
                         .and_then(|ver| self.named_type(ver, &text))
                         .or_else(|| self.named_type(Version::After, &text))
                         .or_else(|| self.named_type(Version::Before, &text))
                     {
-                        Some(found) => found,
-                        None => {
-                            let (ok, err) = (self.import(ok), self.import(err));
-                            let dt = self.add(IrTy::Int(64, true)).id;
-                            self.add(IrTy::Adt {
-                                n: text,
-                                v: vec![vec![ok], vec![err]],
-                                vn: vec!["Ok".into(), "Err".into()],
-                                d: vec!["0".into(), "1".into()],
-                                dt: Some(dt),
-                                e: true,
-                                fs: vec![vec!["0".into()], vec!["0".into()]],
-                            })
-                        }
+                        found
+                    } else {
+                        let (ok, err) = (self.import(ok), self.import(err));
+                        let dt = self.add(IrTy::Int(64, true)).id;
+                        self.add(IrTy::Adt {
+                            n: text,
+                            v: vec![vec![ok], vec![err]],
+                            vn: vec!["Ok".into(), "Err".into()],
+                            d: vec!["0".into(), "1".into()],
+                            dt: Some(dt),
+                            e: true,
+                            fs: vec![vec!["0".into()], vec!["0".into()]],
+                        })
                     };
                     return Ok((found, ver));
                 }
@@ -856,47 +868,45 @@ impl<'a, 'b> Eval<'a, 'b> {
         } else {
             format!("{name}<{}>", path.generics.iter().map(Type::text).collect::<Vec<_>>().join(", "))
         };
-        match path.version {
-            Some(version) => match self.named_type(version, &text) {
-                Some(found) => Ok((found, Some(version))),
-                None => {
-                    let candidates = self.type_candidates(version, &name);
+        if let Some(version) = path.version {
+            if let Some(found) = self.named_type(version, &text) {
+                Ok((found, Some(version)))
+            } else {
+                let candidates = self.type_candidates(version, &name);
+                Err(fail(
+                    &path.place,
+                    format!(
+                        "`{}`: the {} version has no type `{text}` in the compiler data of its bodies{}",
+                        path.text(),
+                        version.word(),
+                        candidate_text(&candidates)
+                    ),
+                ))
+            }
+        } else {
+            let (a, b) = (self.named_type(Version::Before, &text), self.named_type(Version::After, &text));
+            match (a, b) {
+                (Some(a), Some(b)) if same_type(&a, &b, 0, self.old.rename) => Ok((b, Some(Version::After))),
+                (Some(_), Some(_)) => Err(fail(
+                    &path.place,
+                    format!("`{text}` is a different type in the two versions: write `before::{text}` or `after::{text}`"),
+                )),
+                (Some(_), None) => Err(fail(
+                    &path.place,
+                    format!("only the old version has the type `{text}`: write `before::{text}`"),
+                )),
+                (None, Some(_)) => Err(fail(
+                    &path.place,
+                    format!("only the new version has the type `{text}`: write `after::{text}`"),
+                )),
+                (None, None) if self.is_workspace_crate(&path.segments[0]) => {
+                    let candidates = self.type_candidates(Version::After, &name);
                     Err(fail(
                         &path.place,
-                        format!(
-                            "`{}`: the {} version has no type `{text}` in the compiler data of its bodies{}",
-                            path.text(),
-                            version.word(),
-                            candidate_text(&candidates)
-                        ),
+                        format!("no version has the type `{text}`{}", candidate_text(&candidates)),
                     ))
                 }
-            },
-            None => {
-                let (a, b) = (self.named_type(Version::Before, &text), self.named_type(Version::After, &text));
-                match (a, b) {
-                    (Some(a), Some(b)) if same_type(&a, &b, 0, self.old.rename) => Ok((b, Some(Version::After))),
-                    (Some(_), Some(_)) => Err(fail(
-                        &path.place,
-                        format!("`{text}` is a different type in the two versions: write `before::{text}` or `after::{text}`"),
-                    )),
-                    (Some(_), None) => Err(fail(
-                        &path.place,
-                        format!("only the old version has the type `{text}`: write `before::{text}`"),
-                    )),
-                    (None, Some(_)) => Err(fail(
-                        &path.place,
-                        format!("only the new version has the type `{text}`: write `after::{text}`"),
-                    )),
-                    (None, None) if self.is_workspace_crate(&path.segments[0]) => {
-                        let candidates = self.type_candidates(Version::After, &name);
-                        Err(fail(
-                            &path.place,
-                            format!("no version has the type `{text}`{}", candidate_text(&candidates)),
-                        ))
-                    }
-                    (None, None) => Err(Fail::Claimed(format!("the type `{text}` is outside the model of this batch"))),
-                }
+                (None, None) => Err(Fail::Claimed(format!("the type `{text}` is outside the model of this batch"))),
             }
         }
     }
@@ -926,7 +936,7 @@ impl<'a, 'b> Eval<'a, 'b> {
                     }
                     Fail::Error(error)
                 }
-                other => other,
+                other @ Fail::Claimed(_) => other,
             })?;
             let value = input(&mut self.decls, &ty, name, &mut world.slots, &mut world.types, &mut muts, 0)
                 .map_err(|Stop(cause)| Fail::Claimed(format!("the parameter `{name}`: {cause}")))?;
@@ -973,18 +983,19 @@ impl<'a, 'b> Eval<'a, 'b> {
             text.push('\n');
         }
         for (index, (failed, _, _)) in fails.iter().enumerate() {
-            text.push_str(&format!("(define-fun |f{index}| () Bool {})\n", failed.s));
+            let _ = writeln!(text, "(define-fun |f{index}| () Bool {})", failed.s);
         }
         for line in &self.decls.assume {
-            text.push_str(&format!("(assert {line})\n"));
+            let _ = writeln!(text, "(assert {line})");
         }
         if self.decls.consts.len() > 1 {
-            text.push_str(&format!("(assert (distinct {}))\n", self.decls.consts.join(" ")));
+            let _ = writeln!(text, "(assert (distinct {}))", self.decls.consts.join(" "));
         }
-        text.push_str(&format!(
-            "(assert (or {} false))\n",
+        let _ = writeln!(
+            text,
+            "(assert (or {} false))",
             (0..fails.len()).map(|index| format!("|f{index}|")).collect::<Vec<_>>().join(" ")
-        ));
+        );
         let mut symbols: Vec<String> = Vec::new();
         for (_, value, _) in &self.decls.inputs {
             terms_of(value, &mut symbols);
@@ -1030,10 +1041,11 @@ impl<'a, 'b> Eval<'a, 'b> {
             let mut found = None;
             if !exact.is_empty() {
                 let mut only = text.clone();
-                only.push_str(&format!(
-                    "(assert (or {} false))\n",
+                let _ = writeln!(
+                    only,
+                    "(assert (or {} false))",
                     exact.iter().map(|index| format!("|f{index}|")).collect::<Vec<_>>().join(" ")
-                ));
+                );
                 *queries += 1;
                 if let Ok((_, Answer::Sat(other))) = solver.check(&only, &symbols) {
                     let other: BTreeMap<String, String> = other.into_iter().collect();
@@ -1130,19 +1142,19 @@ impl<'a, 'b> Eval<'a, 'b> {
                 fixed.push('\n');
             }
             for line in &self.decls.assume {
-                fixed.push_str(&format!("(assert {line})\n"));
+                let _ = writeln!(fixed, "(assert {line})");
             }
             for symbol in &symbols {
                 if let Some(value) = model.get(symbol)
                     && symbol.starts_with("|in ")
                     && !value.contains("!val!")
                 {
-                    fixed.push_str(&format!("(assert (= {symbol} {value}))\n"));
+                    let _ = writeln!(fixed, "(assert (= {symbol} {value}))");
                 }
             }
             let mut request = Vec::new();
             for (at, (sort, term)) in wanted.iter().enumerate() {
-                fixed.push_str(&format!("(define-fun |w{at}| () {sort} {term})\n"));
+                let _ = writeln!(fixed, "(define-fun |w{at}| () {sort} {term})");
                 request.push(format!("|w{at}|"));
             }
             *queries += 1;
@@ -1162,8 +1174,7 @@ impl<'a, 'b> Eval<'a, 'b> {
                     world
                         .slots
                         .get(loc.slot)
-                        .map(|target| value_text(target, Some(&ty.at(*inner)), &values))
-                        .unwrap_or_else(|| "?".into())
+                        .map_or_else(|| "?".into(), |target| value_text(target, Some(&ty.at(*inner)), &values))
                 ),
                 _ => value_text(value, Some(ty), &values),
             }
@@ -1324,13 +1335,13 @@ impl<'a, 'b> Eval<'a, 'b> {
             ExprKind::Call(path, args) => self.call(e, path, args, world, want),
             ExprKind::Method(receiver, name, args) => {
                 let branches = self.eval(receiver, world, None)?;
-                self.bind(branches, |ev, world, value| ev.method(e, value, name, args, world))
+                self.bind(branches, |ev, world, value| ev.method(e, &value, name, args, world))
             }
             ExprKind::Field(inner, name) => {
                 let branches = self.eval(inner, world, None)?;
-                self.bind(branches, |ev, world, value| {
-                    let (world, value) = ev.deref_all(world, value);
-                    let found = ev.field(e, &value, name)?;
+                self.bind(branches, |_ev, world, value| {
+                    let (world, value) = Self::deref_all(world, value);
+                    let found = Self::field(e, &value, name)?;
                     Ok(vec![(world, Out::Val(found))])
                 })
             }
@@ -1340,8 +1351,8 @@ impl<'a, 'b> Eval<'a, 'b> {
                     let usize_ty = ev.usize_ty();
                     let branches = ev.eval(index, world, Some(&usize_ty))?;
                     let base_value = base_value.clone();
-                    ev.bind(branches, |ev, world, at| {
-                        let (world, seq) = ev.deref_all(world, base_value.clone());
+                    ev.bind(branches, |_ev, world, at| {
+                        let (world, seq) = Self::deref_all(world, base_value.clone());
                         let (V::Seq(sq), Some(IrTy::Seq { e: elem, .. })) = (&seq.v, seq.ty.get().cloned()) else {
                             return Err(fail(
                                 &e.place,
@@ -1389,12 +1400,11 @@ impl<'a, 'b> Eval<'a, 'b> {
                         out.extend(ev.eval(then, next, want)?);
                     }
                     if let Some(next) = Self::with(&world, &not(c)) {
-                        match other {
-                            Some(other) => out.extend(ev.eval(other, next, want)?),
-                            None => {
-                                let unit = ev.add(IrTy::Unit);
-                                out.push((next, Self::val(V::Unit, unit, None)));
-                            }
+                        if let Some(other) = other {
+                            out.extend(ev.eval(other, next, want)?);
+                        } else {
+                            let unit = ev.add(IrTy::Unit);
+                            out.push((next, Self::val(V::Unit, unit, None)));
                         }
                     }
                     Ok(out)
@@ -1521,7 +1531,7 @@ impl<'a, 'b> Eval<'a, 'b> {
         items: &[Expr],
         wants: &[Option<Ty>],
         world: World,
-        then: &mut dyn FnMut(&mut Self, World, Vec<Val>) -> Result<Branches, Fail>,
+        then: &mut impl FnMut(&mut Self, World, Vec<Val>) -> Result<Branches, Fail>,
     ) -> Result<Branches, Fail> {
         let mut partial: Vec<(World, Vec<Val>)> = vec![(world, Vec::new())];
         let mut done: Branches = Vec::new();
@@ -1559,12 +1569,11 @@ impl<'a, 'b> Eval<'a, 'b> {
             branches
         };
         let Some(stmt) = stmts.get(at) else {
-            return Ok(restore(match tail {
-                Some(tail) => self.eval(tail, world, want)?,
-                None => {
-                    let unit = self.add(IrTy::Unit);
-                    vec![(world, Self::val(V::Unit, unit, None))]
-                }
+            return Ok(restore(if let Some(tail) = tail {
+                self.eval(tail, world, want)?
+            } else {
+                let unit = self.add(IrTy::Unit);
+                vec![(world, Self::val(V::Unit, unit, None))]
             }));
         };
         let branches = match stmt {
@@ -1682,7 +1691,7 @@ impl<'a, 'b> Eval<'a, 'b> {
                         e.text
                     ))
                 })?;
-                let value = self.variant_value(&ty, 0, Vec::new())?;
+                let value = Self::variant_value(&ty, 0, Vec::new())?;
                 return Ok(vec![(world, Self::val(value, ty, None))]);
             }
             if self.file.relation(name).is_some() {
@@ -1695,7 +1704,7 @@ impl<'a, 'b> Eval<'a, 'b> {
         }
         // A unit variant of an enum of a version: `after::shop::Kind::A`.
         if let Some((ty, index, ver)) = self.variant_of(path)? {
-            let value = self.variant_value(&ty, index, Vec::new())?;
+            let value = Self::variant_value(&ty, index, Vec::new())?;
             return Ok(vec![(world, Self::val(value, ty, ver))]);
         }
         Err(Fail::Claimed(format!(
@@ -1743,7 +1752,7 @@ impl<'a, 'b> Eval<'a, 'b> {
 
     /// The value of a variant of an enum type with its fields (the other variants get a value
     /// with no meaning).
-    fn variant_value(&mut self, ty: &Ty, index: usize, fields: Vec<V>) -> Result<V, Fail> {
+    fn variant_value(ty: &Ty, index: usize, fields: Vec<V>) -> Result<V, Fail> {
         let Some(IrTy::Adt { e: true, v, d, dt, .. }) = ty.get() else {
             return Err(Fail::Claimed("a variant of a type that is not an enum".into()));
         };
@@ -1768,7 +1777,7 @@ impl<'a, 'b> Eval<'a, 'b> {
     }
 
     /// Reads through each reference of a value (a field read and a method call auto-deref).
-    fn deref_all(&self, world: World, mut value: Val) -> (World, Val) {
+    fn deref_all(world: World, mut value: Val) -> (World, Val) {
         for _ in 0..8 {
             match (&value.v, value.ty.get()) {
                 (V::Ptr(loc), Some(IrTy::Ref(_, inner))) => {
@@ -1786,7 +1795,7 @@ impl<'a, 'b> Eval<'a, 'b> {
         (world, value)
     }
 
-    fn field(&mut self, e: &Expr, value: &Val, name: &str) -> Result<Val, Fail> {
+    fn field(e: &Expr, value: &Val, name: &str) -> Result<Val, Fail> {
         let index_of = |names: &[String]| names.iter().position(|known| known == name);
         let (index, field_ty) = match value.ty.get() {
             Some(IrTy::Tuple(items)) => {
@@ -1805,26 +1814,24 @@ impl<'a, 'b> Eval<'a, 'b> {
                         "the records of `{n}` have no field names (a record of an earlier driver)"
                     )));
                 }
-                match index_of(&names) {
-                    Some(index) => (index, value.ty.at(fields[index])),
-                    None => {
-                        let which = value.ver.map(|ver| format!("the {} ", ver.word())).unwrap_or_else(|| "the type ".into());
-                        let path = value
-                            .ver
-                            .map(|ver| format!("{}::{n}.{name}", ver.prefix()))
-                            .unwrap_or_else(|| format!("{n}.{name}"));
-                        return Err(fail(
-                            &e.place,
-                            format!(
-                                "`{path}`: {which}`{n}` has no field `{name}`; its fields: {}",
-                                if names.is_empty() {
-                                    "none".to_string()
-                                } else {
-                                    semilla_intent::quoted_list(&names)
-                                }
-                            ),
-                        ));
-                    }
+                if let Some(index) = index_of(&names) {
+                    (index, value.ty.at(fields[index]))
+                } else {
+                    let which = value.ver.map_or_else(|| "the type ".into(), |ver| format!("the {} ", ver.word()));
+                    let path = value
+                        .ver
+                        .map_or_else(|| format!("{n}.{name}"), |ver| format!("{}::{n}.{name}", ver.prefix()));
+                    return Err(fail(
+                        &e.place,
+                        format!(
+                            "`{path}`: {which}`{n}` has no field `{name}`; its fields: {}",
+                            if names.is_empty() {
+                                "none".to_string()
+                            } else {
+                                semilla_intent::quoted_list(&names)
+                            }
+                        ),
+                    ));
                 }
             }
             Some(IrTy::Adt { n, e: true, .. }) => {
@@ -1965,10 +1972,10 @@ impl<'a, 'b> Eval<'a, 'b> {
         })
     }
 
-    fn operate(&mut self, e: &Expr, op: BinOp, a: Val, b: Val, world: World) -> Result<Branches, Fail> {
+    fn operate(&mut self, expr: &Expr, op: BinOp, a: Val, b: Val, world: World) -> Result<Branches, Fail> {
         match op {
             BinOp::Eq | BinOp::Ne => {
-                let branches = self.equal(e, a, b, world)?;
+                let branches = self.equal(expr, a, b, world)?;
                 if op == BinOp::Eq {
                     return Ok(branches);
                 }
@@ -1978,7 +1985,7 @@ impl<'a, 'b> Eval<'a, 'b> {
                 })
             }
             _ => {
-                let (Some((w, signed)), Some((wb, _))) = (int_of(&a.ty), int_of(&b.ty)) else {
+                let (Some((bits, signed)), Some((wb, _))) = (int_of(&a.ty), int_of(&b.ty)) else {
                     if let (V::Bool(_), V::Bool(_), BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor) = (&a.v, &b.v, op) {
                         let name = match op {
                             BinOp::BitAnd => "and",
@@ -1989,14 +1996,14 @@ impl<'a, 'b> Eval<'a, 'b> {
                         return Ok(vec![(world, Self::val(found, a.ty.clone(), None))]);
                     }
                     return Err(fail(
-                        &e.place,
+                        &expr.place,
                         format!("`{}` needs integers, not `{}` and `{}`", op.text(), ty_text(&a.ty), ty_text(&b.ty)),
                     ));
                 };
                 let shift = matches!(op, BinOp::Shl | BinOp::Shr);
-                if !shift && (w != wb || int_of(&a.ty) != int_of(&b.ty)) {
+                if !shift && (bits != wb || int_of(&a.ty) != int_of(&b.ty)) {
                     return Err(fail(
-                        &e.place,
+                        &expr.place,
                         format!(
                             "the two sides of `{}` have the types `{}` and `{}`",
                             op.text(),
@@ -2037,11 +2044,11 @@ impl<'a, 'b> Eval<'a, 'b> {
                 let (V::Bv(x, _), V::Bv(y, _)) = (&a.v, &b.v) else { unreachable!() };
                 let (value, fails, kind) = match op {
                     BinOp::Div | BinOp::Rem => {
-                        let zero = eq_t(y, &bv_lit(0, w));
+                        let zero = eq_t(y, &bv_lit(0, bits));
                         let overflow = if signed {
                             and(&[
-                                eq_t(x, &bv_lit(1u128 << (w - 1), w)),
-                                eq_t(y, &bv_lit(if w >= 128 { u128::MAX } else { (1u128 << w) - 1 }, w)),
+                                eq_t(x, &bv_lit(1u128 << (bits - 1), bits)),
+                                eq_t(y, &bv_lit(if bits >= 128 { u128::MAX } else { (1u128 << bits) - 1 }, bits)),
                             ])
                         } else {
                             t("false")
@@ -2059,7 +2066,7 @@ impl<'a, 'b> Eval<'a, 'b> {
                                     },
                                     args: Vec::new(),
                                     msg: None,
-                                    at: e.text.clone(),
+                                    at: expr.text.clone(),
                                 },
                             ));
                         }
@@ -2071,7 +2078,7 @@ impl<'a, 'b> Eval<'a, 'b> {
                                     kind: format!("overflow {name}"),
                                     args: Vec::new(),
                                     msg: None,
-                                    at: e.text.clone(),
+                                    at: expr.text.clone(),
                                 },
                             ));
                         }
@@ -2095,7 +2102,7 @@ impl<'a, 'b> Eval<'a, 'b> {
                             kind,
                             args: Vec::new(),
                             msg: None,
-                            at: e.text.clone(),
+                            at: expr.text.clone(),
                         },
                     ));
                 }
@@ -2110,13 +2117,13 @@ impl<'a, 'b> Eval<'a, 'b> {
     /// `a == b` (design 67, R67.3-4).
     fn equal(&mut self, e: &Expr, a: Val, b: Val, world: World) -> Result<Branches, Fail> {
         // `&a == &b` compares the values behind the references.
-        let (world, a) = self.deref_all(world, a);
-        let (world, b) = self.deref_all(world, b);
+        let (world, a) = Self::deref_all(world, a);
+        let (world, b) = Self::deref_all(world, b);
         let bool_ty = self.bool_ty();
         let rename_old = self.old.rename;
         let same = |x: &Val, y: &Val| match (x.ver, y.ver) {
-            (Some(Version::Before), Some(Version::After)) | (Some(Version::Before), None) => same_type(&x.ty, &y.ty, 0, rename_old),
-            (Some(Version::After), Some(Version::Before)) | (None, Some(Version::Before)) => same_type(&y.ty, &x.ty, 0, rename_old),
+            (Some(Version::Before), Some(Version::After) | None) => same_type(&x.ty, &y.ty, 0, rename_old),
+            (Some(Version::After) | None, Some(Version::Before)) => same_type(&y.ty, &x.ty, 0, rename_old),
             _ => same_type(&x.ty, &y.ty, 0, &|text: &str| text.to_string()),
         };
         if !same(&a, &b) {
@@ -2125,7 +2132,7 @@ impl<'a, 'b> Eval<'a, 'b> {
                 format!("the two sides of `==` have the types `{}` and `{}`", ty_text(&a.ty), ty_text(&b.ty)),
             ));
         }
-        match self.value_compare(&a.ty, 0) {
+        match Self::value_compare(&a.ty, 0) {
             Compare::Values => {
                 let d = differ(&a.v, &b.v);
                 Ok(vec![(world, Self::val(V::Bool(not(&d)), bool_ty, None))])
@@ -2170,14 +2177,14 @@ impl<'a, 'b> Eval<'a, 'b> {
                         ver: value.ver,
                     });
                 }
-                self.run_call(world, version, &method, form, args, &e.text)
+                self.run_call(world, version, &method, &form, &args, &e.text)
             }
             Compare::Outside(cause) => Err(Fail::Claimed(format!("`==` on `{}`: {cause}", ty_text(&a.ty)))),
         }
     }
 
     /// How `==` compares two values of a type.
-    fn value_compare(&self, ty: &Ty, depth: usize) -> Compare {
+    fn value_compare(ty: &Ty, depth: usize) -> Compare {
         if depth > 6 {
             return Compare::Outside("a type that is too deep".into());
         }
@@ -2185,20 +2192,20 @@ impl<'a, 'b> Eval<'a, 'b> {
             Some(IrTy::Bool | IrTy::Char | IrTy::Int(..) | IrTy::Unit | IrTy::Seq { .. }) => Compare::Values,
             Some(IrTy::Tuple(items)) => {
                 for item in items {
-                    match self.value_compare(&ty.at(*item), depth + 1) {
+                    match Self::value_compare(&ty.at(*item), depth + 1) {
                         Compare::Values => {}
                         Compare::Workspace(name) => return Compare::Outside(format!("a tuple with the type `{name}` of the workspace in it")),
-                        other => return other,
+                        other @ Compare::Outside(_) => return other,
                     }
                 }
                 Compare::Values
             }
             Some(IrTy::Adt { n, v, .. }) if variant_kind(ty).is_some() => {
                 for item in v.iter().flatten() {
-                    match self.value_compare(&ty.at(*item), depth + 1) {
+                    match Self::value_compare(&ty.at(*item), depth + 1) {
                         Compare::Values => {}
                         Compare::Workspace(name) => return Compare::Outside(format!("`{n}` with the type `{name}` of the workspace in it")),
-                        other => return other,
+                        other @ Compare::Outside(_) => return other,
                     }
                 }
                 Compare::Values
@@ -2209,8 +2216,8 @@ impl<'a, 'b> Eval<'a, 'b> {
         }
     }
 
-    fn method(&mut self, e: &Expr, receiver: Val, name: &str, args: &[Expr], world: World) -> Result<Branches, Fail> {
-        let (world, value) = self.deref_all(world, receiver.clone());
+    fn method(&mut self, e: &Expr, receiver: &Val, name: &str, args: &[Expr], world: World) -> Result<Branches, Fail> {
+        let (world, value) = Self::deref_all(world, receiver.clone());
         // The methods of the modeled types of the prelude.
         let modeled = semilla_intent::prelude::METHODS.iter().any(|(known, _)| *known == name);
         if modeled && args.is_empty() {
@@ -2225,7 +2232,7 @@ impl<'a, 'b> Eval<'a, 'b> {
             }
             if let (Some(kind), V::Enum { d, w, ds, f }) = (variant_kind(&value.ty), &value.v) {
                 let is = |index: usize| eq_t(d, &bv_lit(ds.get(index).copied().unwrap_or(index as u128), *w));
-                let good = if kind == "Option" { 1 } else { 0 };
+                let good = usize::from(kind == "Option");
                 let bool_ty = self.bool_ty();
                 match name {
                     "is_some" | "is_ok" if (name == "is_some") == (kind == "Option") => {
@@ -2326,7 +2333,7 @@ impl<'a, 'b> Eval<'a, 'b> {
                 }
                 _ => value.clone(),
             };
-            return self.call_form(e, world, version, &method, form, vec![receiver_value], args);
+            return self.call_form(e, world, version, &method, &form, &[receiver_value], args);
         }
         if modeled {
             return Err(fail(
@@ -2336,8 +2343,7 @@ impl<'a, 'b> Eval<'a, 'b> {
                     semilla_intent::prelude::METHODS
                         .iter()
                         .find(|(known, _)| *known == name)
-                        .map(|(_, types)| *types)
-                        .unwrap_or(""),
+                        .map_or("", |(_, types)| *types),
                     ty_text(&value.ty)
                 ),
             ));
@@ -2362,7 +2368,7 @@ impl<'a, 'b> Eval<'a, 'b> {
                         format!("`{name}` takes {count} argument(s); the claim gives {}", args.len()),
                     ));
                 }
-                return self.prelude(e, &name, args, world);
+                return self.prelude(e, &name, args, &world);
             }
             // `Some(x)`, `Ok(x)`, `Err(x)`.
             if let Some((_, kind)) = semilla_intent::prelude::VARIANTS.iter().find(|(known, _)| *known == name) {
@@ -2372,70 +2378,67 @@ impl<'a, 'b> Eval<'a, 'b> {
                 return self.relation(e, func, args, world);
             }
         }
-        match path.version {
-            Some(version) => {
-                let tree = self.tree(version);
-                if let Some((found, form)) = self.function(version, &name, &path.place)? {
-                    return self.call_form(e, world, version, &found, form, Vec::new(), args);
-                }
-                if let Some((ty, index, ver)) = self.variant_of(path)? {
-                    return self.variant_call(e, ty, index, ver, args, world);
-                }
-                let candidates = semilla_intent::candidates(&name, tree.names, 6);
-                Err(fail(
-                    &path.place,
-                    format!(
-                        "`{}`: the {} version has no function `{name}`{}",
-                        path.text(),
-                        version.word(),
-                        candidate_text(&candidates)
-                    ),
-                ))
+        if let Some(version) = path.version {
+            let tree = self.tree(version);
+            if let Some((found, form)) = self.function(version, &name, &path.place)? {
+                return self.call_form(e, world, version, &found, &form, &Vec::new(), args);
             }
-            None => {
-                let (a, b) = (
-                    self.function(Version::Before, &name, &path.place)?,
-                    self.function(Version::After, &name, &path.place)?,
-                );
-                match (a, b) {
-                    (Some((old_name, _)), Some((found, form))) if !(self.step.changed)(&found) && !(self.step.changed)(&old_name) => {
-                        self.call_form(e, world, Version::After, &found, form, Vec::new(), args)
+            if let Some((ty, index, ver)) = self.variant_of(path)? {
+                return self.variant_call(e, &ty, index, ver, args, world);
+            }
+            let candidates = semilla_intent::candidates(&name, tree.names, 6);
+            Err(fail(
+                &path.place,
+                format!(
+                    "`{}`: the {} version has no function `{name}`{}",
+                    path.text(),
+                    version.word(),
+                    candidate_text(&candidates)
+                ),
+            ))
+        } else {
+            let (a, b) = (
+                self.function(Version::Before, &name, &path.place)?,
+                self.function(Version::After, &name, &path.place)?,
+            );
+            match (a, b) {
+                (Some((old_name, _)), Some((found, form))) if !(self.step.changed)(&found) && !(self.step.changed)(&old_name) => {
+                    self.call_form(e, world, Version::After, &found, &form, &Vec::new(), args)
+                }
+                (Some(_), Some(_)) => Err(fail(
+                    &path.place,
+                    format!("`{name}` has a different body in the two versions: write `before::{name}` or `after::{name}`"),
+                )),
+                (Some(_), None) => Err(fail(
+                    &path.place,
+                    format!("only the old version has the function `{name}`: write `before::{name}`"),
+                )),
+                (None, Some(_)) => Err(fail(
+                    &path.place,
+                    format!("only the new version has the function `{name}`: write `after::{name}`"),
+                )),
+                (None, None) => {
+                    if let Some((ty, index, ver)) = self.variant_of(path)? {
+                        return self.variant_call(e, &ty, index, ver, args, world);
                     }
-                    (Some(_), Some(_)) => Err(fail(
-                        &path.place,
-                        format!("`{name}` has a different body in the two versions: write `before::{name}` or `after::{name}`"),
-                    )),
-                    (Some(_), None) => Err(fail(
-                        &path.place,
-                        format!("only the old version has the function `{name}`: write `before::{name}`"),
-                    )),
-                    (None, Some(_)) => Err(fail(
-                        &path.place,
-                        format!("only the new version has the function `{name}`: write `after::{name}`"),
-                    )),
-                    (None, None) => {
-                        if let Some((ty, index, ver)) = self.variant_of(path)? {
-                            return self.variant_call(e, ty, index, ver, args, world);
-                        }
-                        if self.is_workspace_crate(&path.segments[0]) || path.segments.len() == 1 {
-                            let mut names: Vec<String> = self.new.names.to_vec();
-                            names.extend(self.file.items.iter().filter_map(|item| match item {
-                                semilla_intent::Item::Relation(func) => Some(func.name.clone()),
-                                _ => None,
-                            }));
-                            let candidates = semilla_intent::candidates(&name, &names, 6);
-                            return Err(fail(
-                                &path.place,
-                                format!(
-                                    "no function `{name}` in the two versions, in the relations of the file, or in the prelude{}",
-                                    candidate_text(&candidates)
-                                ),
-                            ));
-                        }
-                        Err(Fail::Claimed(format!(
-                            "the call of `{name}` (a function outside the workspace) is outside the model of this batch"
-                        )))
+                    if self.is_workspace_crate(&path.segments[0]) || path.segments.len() == 1 {
+                        let mut names: Vec<String> = self.new.names.to_vec();
+                        names.extend(self.file.items.iter().filter_map(|item| match item {
+                            semilla_intent::Item::Relation(func) => Some(func.name.clone()),
+                            _ => None,
+                        }));
+                        let candidates = semilla_intent::candidates(&name, &names, 6);
+                        return Err(fail(
+                            &path.place,
+                            format!(
+                                "no function `{name}` in the two versions, in the relations of the file, or in the prelude{}",
+                                candidate_text(&candidates)
+                            ),
+                        ));
                     }
+                    Err(Fail::Claimed(format!(
+                        "the call of `{name}` (a function outside the workspace) is outside the model of this batch"
+                    )))
                 }
             }
         }
@@ -2471,8 +2474,8 @@ impl<'a, 'b> Eval<'a, 'b> {
         world: World,
         version: Version,
         name: &str,
-        form: Arc<Ir>,
-        first: Vec<Val>,
+        form: &Arc<Ir>,
+        first: &[Val],
         args: &[Expr],
     ) -> Result<Branches, Fail> {
         if let Some(cause) = &form.u {
@@ -2489,7 +2492,7 @@ impl<'a, 'b> Eval<'a, 'b> {
         let place = e.place.clone();
         let text = e.text.clone();
         self.sequence(args, &wants, world, &mut |ev, world, values| {
-            let mut all = first.clone();
+            let mut all = first.to_vec();
             all.extend(values);
             // The type of each argument must be the type of the parameter.
             for (index, value) in all.iter().enumerate() {
@@ -2537,7 +2540,7 @@ impl<'a, 'b> Eval<'a, 'b> {
                     )));
                 }
             }
-            ev.run_call(world, version, name, form.clone(), all, &text)
+            ev.run_call(world, version, name, &form.clone(), &all, &text)
         })
     }
 
@@ -2551,25 +2554,22 @@ impl<'a, 'b> Eval<'a, 'b> {
         };
         let place = semilla_intent::Place::default();
         let find = |version: Version, name: &str| self.function(version, name, &place).ok().flatten().map(|(found, _)| found);
-        match version {
-            Some(Version::Before) => {
-                let old = find(Version::Before, &name);
-                let new = old.as_ref().and_then(|old| find(Version::After, &(self.old.rename)(old)));
-                (old, new)
-            }
-            _ => {
-                let new = find(Version::After, &name);
-                let renamed = new
-                    .as_ref()
-                    .and_then(|new| self.old.names.iter().find(|old| (self.old.rename)(old) == *new && *old != new).cloned());
-                let old = renamed.or_else(|| find(Version::Before, &name));
-                (old, new)
-            }
+        if let Some(Version::Before) = version {
+            let old = find(Version::Before, &name);
+            let new = old.as_ref().and_then(|old| find(Version::After, &(self.old.rename)(old)));
+            (old, new)
+        } else {
+            let new = find(Version::After, &name);
+            let renamed = new
+                .as_ref()
+                .and_then(|new| self.old.names.iter().find(|old| (self.old.rename)(old) == *new && *old != new).cloned());
+            let old = renamed.or_else(|| find(Version::Before, &name));
+            (old, new)
         }
     }
 
     /// Runs the body of a version with the arguments (R67.3-5).
-    fn run_call(&mut self, world: World, version: Version, name: &str, form: Arc<Ir>, args: Vec<Val>, text: &str) -> Result<Branches, Fail> {
+    fn run_call(&mut self, world: World, version: Version, name: &str, form: &Arc<Ir>, args: &[Val], text: &str) -> Result<Branches, Fail> {
         self.reads.insert((version, name.to_string()));
         let ret = Ty {
             ir: form.clone(),
@@ -2600,7 +2600,7 @@ impl<'a, 'b> Eval<'a, 'b> {
         };
         let inputs: Vec<V> = args.iter().map(|value| value.v.clone()).collect();
         let mut state = start_state(&side, &inputs, &world.slots, &world.types);
-        state.pc = world.pc.clone();
+        state.pc.clone_from(&world.pc);
         state.frames[0].name = name.to_string();
         let paths = run_state(
             &side,
@@ -2627,7 +2627,7 @@ impl<'a, 'b> Eval<'a, 'b> {
             next.runs.push(CallRun {
                 version,
                 name: name.to_string(),
-                args: args.clone(),
+                args: args.to_vec(),
                 exit: path.exit.clone(),
                 ret: ret.clone(),
             });
@@ -2666,7 +2666,7 @@ impl<'a, 'b> Eval<'a, 'b> {
     /// one effect, each a free function of the inputs of the call (each argument and the value
     /// behind each reference), other functions for each version. So two calls of one version
     /// with equal inputs have one result, as a call of a claim starts in the world of the input.
-    fn free_call(&mut self, world: World, version: Version, name: &str, args: Vec<Val>, ret: Ty, text: &str) -> Result<Branches, Fail> {
+    fn free_call(&mut self, world: World, version: Version, name: &str, args: &[Val], ret: Ty, text: &str) -> Result<Branches, Fail> {
         // The inputs: each argument and each value behind a reference in it (as a call in the
         // machine, so a direct call and a call in a callee have one behavior).
         fn behind(world: &World, value: &V, out: &mut Vec<V>, depth: usize) {
@@ -2683,7 +2683,7 @@ impl<'a, 'b> Eval<'a, 'b> {
             }
         }
         let mut deep: Vec<V> = args.iter().map(|arg| arg.v.clone()).collect();
-        for arg in &args {
+        for arg in args {
             behind(&world, &arg.v, &mut deep, 0);
         }
         let shown = if version == Version::Before {
@@ -2699,7 +2699,7 @@ impl<'a, 'b> Eval<'a, 'b> {
         Ok(vec![(next, Self::val(parts.value, ret, Some(version)))])
     }
 
-    fn variant_call(&mut self, e: &Expr, ty: Ty, index: usize, ver: Option<Version>, args: &[Expr], world: World) -> Result<Branches, Fail> {
+    fn variant_call(&mut self, e: &Expr, ty: &Ty, index: usize, ver: Option<Version>, args: &[Expr], world: World) -> Result<Branches, Fail> {
         let Some(IrTy::Adt { v, .. }) = ty.get().cloned() else { unreachable!() };
         let fields = v.get(index).cloned().unwrap_or_default();
         if fields.len() != args.len() {
@@ -2709,7 +2709,7 @@ impl<'a, 'b> Eval<'a, 'b> {
             ));
         }
         let wants: Vec<Option<Ty>> = fields.iter().map(|id| Some(ty.at(*id))).collect();
-        self.sequence(args, &wants, world, &mut |ev, world, values| {
+        self.sequence(args, &wants, world, &mut |_ev, world, values| {
             for (value, want) in values.iter().zip(&wants) {
                 if let Some(want) = want
                     && !same_type(&value.ty, want, 0, &|text: &str| text.to_string())
@@ -2724,7 +2724,7 @@ impl<'a, 'b> Eval<'a, 'b> {
                     ));
                 }
             }
-            let value = ev.variant_value(&ty, index, values.into_iter().map(|value| value.v).collect())?;
+            let value = Eval::<'_, '_>::variant_value(ty, index, values.into_iter().map(|value| value.v).collect())?;
             Ok(vec![(world, Self::val(value, ty.clone(), ver))])
         })
     }
@@ -2767,7 +2767,7 @@ impl<'a, 'b> Eval<'a, 'b> {
                     )));
                 }
             };
-            let v = ev.variant_value(&ty, index, vec![value.v.clone()])?;
+            let v = Self::variant_value(&ty, index, vec![value.v.clone()])?;
             Ok(vec![(world, Self::val(v, ty, value.ver))])
         })
     }
@@ -2864,13 +2864,13 @@ impl<'a, 'b> Eval<'a, 'b> {
             ev.relations -= 1;
             let mut found = found?;
             for (world, _) in &mut found {
-                world.env = outer_env.clone();
+                world.env.clone_from(&outer_env);
             }
             Ok(found)
         })
     }
 
-    fn prelude(&mut self, e: &Expr, name: &str, args: &[Expr], world: World) -> Result<Branches, Fail> {
+    fn prelude(&mut self, e: &Expr, name: &str, args: &[Expr], world: &World) -> Result<Branches, Fail> {
         let closure = |arg: &Expr| -> Result<Expr, Fail> {
             match &arg.kind {
                 ExprKind::Closure(body) => Ok((**body).clone()),
@@ -2888,7 +2888,7 @@ impl<'a, 'b> Eval<'a, 'b> {
                 let mut out = Vec::new();
                 for (mut next, outcome) in branches {
                     // The values of the closure stay in the closure.
-                    next.env = world.env.clone();
+                    next.env.clone_from(&world.env);
                     let value = match (&outcome, name) {
                         (Out::Abort(_), _) => {
                             out.push((next, outcome));
@@ -2926,10 +2926,10 @@ impl<'a, 'b> Eval<'a, 'b> {
                 let mut out = Vec::new();
                 for (left_world, left) in first {
                     let mut from = world.clone();
-                    from.pc = left_world.pc.clone();
-                    from.slots = left_world.slots.clone();
-                    from.types = left_world.types.clone();
-                    from.shown = left_world.shown.clone();
+                    from.pc.clone_from(&left_world.pc);
+                    from.slots.clone_from(&left_world.slots);
+                    from.types.clone_from(&left_world.types);
+                    from.shown.clone_from(&left_world.shown);
                     let want = match &left {
                         Out::Val(value) => Some(value.ty.clone()),
                         _ => None,
@@ -2973,8 +2973,8 @@ impl<'a, 'b> Eval<'a, 'b> {
                             &as_path(&right, &right_world.effects[start.min(right_world.effects.len())..]),
                         );
                         let mut next = right_world.clone();
-                        next.env = world.env.clone();
-                        next.effects = world.effects.clone();
+                        next.env.clone_from(&world.env);
+                        next.effects.clone_from(&world.effects);
                         out.push((next, Self::val(V::Bool(not(&d)), bool_ty.clone(), None)));
                     }
                     if out.len() > MAX_CLAIM_PATHS {

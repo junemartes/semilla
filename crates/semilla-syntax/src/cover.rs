@@ -69,17 +69,19 @@ pub struct Shape {
 /// The tokens and the plain comments of a file, in source order. A file with a syntax error
 /// gives the tokens of the tree that the parser makes: each character of the file that is not
 /// white space is in a token.
+#[must_use]
 pub fn line_tokens(text: &str, edition: Edition) -> Vec<LineToken> {
     shape(text, edition).tokens
 }
 
 /// The tokens and the module items of a file.
+#[must_use]
 pub fn shape(text: &str, edition: Edition) -> Shape {
     let (file, _) = rs::parse_checked(text, edition);
     let lines = Lines::new(text);
     let mut tokens = Vec::new();
     let mut offsets = Vec::new();
-    for token in file.syntax().descendants_with_tokens().filter_map(|element| element.into_token()) {
+    for token in file.syntax().descendants_with_tokens().filter_map(ra_ap_syntax::NodeOrToken::into_token) {
         let kind = token.kind();
         if kind == SyntaxKind::WHITESPACE {
             continue;
@@ -126,7 +128,7 @@ fn macro_source(item: &SyntaxNode) -> bool {
             SyntaxKind::MACRO_RULES => true,
             SyntaxKind::ATTR => node
                 .descendants_with_tokens()
-                .filter_map(|element| element.into_token())
+                .filter_map(ra_ap_syntax::NodeOrToken::into_token)
                 .find(|token| token.kind() == SyntaxKind::IDENT)
                 .is_some_and(|name| name.text() == "macro_use"),
             _ => false,
@@ -164,12 +166,12 @@ fn module_items(owner: &SyntaxNode, container: &str, tokens: &[LineToken], offse
                 barrier: before,
             });
         }
-        if let Some(module) = ast::Module::cast(node.clone()) {
-            if let Some(list) = module.item_list() {
-                let name = module.name().map(|name| name.syntax().text().to_string()).unwrap_or_default();
-                let inner = if container.is_empty() { name } else { format!("{container}::{name}") };
-                module_items(list.syntax(), &inner, tokens, offsets, out);
-            }
+        if let Some(module) = ast::Module::cast(node.clone())
+            && let Some(list) = module.item_list()
+        {
+            let name = module.name().map_or_default(|name| name.syntax().text().to_string());
+            let inner = if container.is_empty() { name } else { format!("{container}::{name}") };
+            module_items(list.syntax(), &inner, tokens, offsets, out);
         }
     }
 }

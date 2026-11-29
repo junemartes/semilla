@@ -57,7 +57,7 @@ fn items(tcx: TyCtxt<'_>, def_id: DefId) -> Vec<String> {
 }
 
 /// Writes the trait table of the crate to the folder of `SEMILLA_TRAIT_TABLE`.
-pub fn write(tcx: TyCtxt<'_>) -> std::io::Result<()> {
+pub(crate) fn write(tcx: TyCtxt<'_>) -> std::io::Result<()> {
     let Some(folder) = std::env::var_os("SEMILLA_TRAIT_TABLE") else {
         return Ok(());
     };
@@ -75,7 +75,7 @@ pub fn write(tcx: TyCtxt<'_>) -> std::io::Result<()> {
                 .clauses
                 .into_iter()
                 .filter_map(|clause| clause.skip_norm_wip().as_trait_clause())
-                .map(|clause| clause.def_id())
+                .map(|clause| clause.skip_binder().def_id())
                 .filter(|bound| Some(*bound) != sized)
                 .map(|bound| tcx.def_path_str(bound))
                 .collect();

@@ -27,7 +27,7 @@ fn step(agent: AgentFacts) -> Step {
         claims: Vec::new(),
         tree_before: "a".into(),
         tree_after: "b".into(),
-        reasons: Default::default(),
+        reasons: BTreeMap::default(),
         syntax_only: true,
         build_check: None,
         agent,

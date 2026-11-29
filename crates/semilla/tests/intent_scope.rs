@@ -129,7 +129,7 @@ fn two_items() {}
 /// The line of a claim and the lines under it (its items).
 fn claim_block(text: &str, id: &str) -> String {
     let start = text.find(&format!(" {id} ")).unwrap_or_else(|| panic!("no line of {id}:\n{text}"));
-    let start = text[..start].rfind('\n').map(|at| at + 1).unwrap_or(0);
+    let start = text[..start].rfind('\n').map_or(0, |at| at + 1);
     let rest = &text[start..];
     let mut lines = rest.lines();
     let mut out = vec![lines.next().unwrap_or("").to_string()];
@@ -146,8 +146,7 @@ fn semantic_section(text: &str) -> String {
         .lines()
         .skip(1)
         .position(|line| !line.starts_with("    "))
-        .map(|at| rest.lines().take(at + 1).map(|line| line.len() + 1).sum())
-        .unwrap_or(rest.len());
+        .map_or(rest.len(), |at| rest.lines().take(at + 1).map(|line| line.len() + 1).sum());
     rest[..end].to_string()
 }
 

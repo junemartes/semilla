@@ -75,6 +75,7 @@ impl Category {
     ];
 
     /// The text of the category in each output.
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Category::Rename => "rename",
@@ -99,6 +100,7 @@ impl Category {
 
     /// The category with this text, or `None`. The old names `value`, `logic`, and
     /// `control flow` (before design 42) give `semantics`: a saved search can have them.
+    #[must_use]
     pub fn from_name(name: &str) -> Option<Category> {
         match name {
             "value" | "logic" | "control flow" => Some(Category::Semantics),
@@ -108,6 +110,7 @@ impl Category {
 
     /// True if the text of the change gives no cause for different compiled code. Such a fact
     /// with the result `code different` gets the mismatch mark (design 35.2).
+    #[must_use]
     pub fn expects_equal(self) -> bool {
         matches!(
             self,
@@ -118,6 +121,7 @@ impl Category {
     /// The table of design 54.2, column 1: true if an edit with this category can change the
     /// behavior of existing code. A `change` fact of the agent holds for an item with such an
     /// edit. `added` and `removed` are not in the column: the code is new, or it is gone.
+    #[must_use]
     pub fn can_change_behavior(self) -> bool {
         match self {
             Category::Semantics
@@ -145,6 +149,7 @@ impl Category {
     /// item that declares the name a changed item. The fact of a new item and of a removed
     /// item is the full item. A fact of the other categories with `false` has no edit in the
     /// body or the declaration of an item.
+    #[must_use]
     pub fn changes_item(self) -> bool {
         match self {
             Category::Semantics
@@ -170,11 +175,13 @@ impl Category {
     /// The table of design 54.2, column 2: true if an edit with this category is in the gap
     /// list when the agent states no fact for it. The agent writes no fact for a declaration,
     /// an attribute, or a build input (design 48.2): Semilla shows them alone.
+    #[must_use]
     pub fn agent_states(self) -> bool {
         matches!(self, Category::Semantics | Category::Macro | Category::Text)
     }
 
     /// The role of the subgroup of a fact with this category (design 35.7).
+    #[must_use]
     pub fn role(self) -> Role {
         match self {
             Category::Rename | Category::Move | Category::Import | Category::Visibility => Role::Mechanical,
@@ -188,6 +195,7 @@ impl Category {
 
     /// The weight of the category in a merge of many facts on one tree node: the node shows
     /// the category with the highest weight.
+    #[must_use]
     pub fn weight(self) -> u8 {
         match self {
             Category::Docs | Category::Layout => 0,
@@ -229,11 +237,13 @@ pub enum Compare {
 
 impl Compare {
     /// The value of a fact with no `compare` field (design 50).
+    #[must_use]
     pub fn off() -> Compare {
         Compare::Off
     }
 
     /// True for a fact of a step with no compiled check.
+    #[must_use]
     pub fn is_off(&self) -> bool {
         *self == Compare::Off
     }
@@ -250,6 +260,7 @@ impl Compare {
     ];
 
     /// The text of the compare result in each output.
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Compare::CodeEqual => "code equal",
@@ -263,21 +274,22 @@ impl Compare {
     }
 
     /// The compare result with this text, or `None`.
+    #[must_use]
     pub fn from_name(name: &str) -> Option<Compare> {
         Compare::ALL.iter().copied().find(|compare| compare.name() == name)
     }
 
     /// The place of the compare result in a group of the review report (design 35.7).
+    #[must_use]
     pub fn order(self) -> u8 {
         match self {
             Compare::CodeDifferent => 0,
             Compare::NoCompare => 1,
-            Compare::Pending => 2,
+            Compare::Pending | Compare::Off => 2,
             Compare::NotChecked => 3,
             Compare::CodeEqual => 4,
             Compare::NoCode => 5,
             // Each fact of a step with no compiled check has the same place.
-            Compare::Off => 2,
         }
     }
 }
@@ -428,22 +440,24 @@ ops! {
 }
 
 /// Finds an operation by name.
+#[must_use]
 pub fn op(name: &str) -> Option<&'static OpInfo> {
     OPS.iter().find(|info| info.name == name)
 }
 
 /// The optional arguments of an op, in addition to its required arguments. Each argument has a
 /// check in the verifier; a claim with another argument name is malformed.
+#[must_use]
 pub fn optional_args(name: &str) -> Vec<&'static str> {
     let mut args = Vec::new();
     args.extend(match name {
-        "extract-function" => &["count"][..],
         "inline-function" => &["count", "removes"][..],
         "add-if" | "add-early-exit" => &["cond"][..],
         "rewrite-pattern" => &["sites"][..],
         "rewrite-item" => &["new"][..],
         "rename-local" => &["from"][..],
-        "extract-variable"
+        "extract-function"
+        | "extract-variable"
         | "inline-variable"
         | "change-mutability"
         | "change-type-annotation"
@@ -474,10 +488,12 @@ pub const RETIRED: &[&str] = &[
 /// The error for a retired op, or `None` for an op that is not retired.
 /// The message for a retired argument, or `None`. `affects` is retired: Semilla derives the
 /// affected bodies (design 8.16).
+#[must_use]
 pub fn retired_arg(name: &str) -> Option<String> {
     (name == "affects").then(|| "the argument `affects` is retired: Semilla derives the affected bodies; remove the argument".to_string())
 }
 
+#[must_use]
 pub fn retired(name: &str) -> Option<String> {
     RETIRED.contains(&name).then(|| {
         format!("the op `{name}` is retired: Semilla derives the fact from the diff (the output of `semilla step` shows it); remove the claim")
@@ -491,7 +507,7 @@ mod tests {
     #[test]
     fn names_are_unique() {
         let mut names: Vec<_> = OPS.iter().map(|info| info.name).collect();
-        names.sort();
+        names.sort_unstable();
         let count = names.len();
         names.dedup();
         assert_eq!(names.len(), count);
@@ -540,7 +556,7 @@ mod tests {
     fn the_category_list_is_closed_and_each_name_is_unique() {
         assert!(Category::ALL.len() <= 20);
         let mut names: Vec<_> = Category::ALL.iter().map(|category| category.name()).collect();
-        names.sort();
+        names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), Category::ALL.len());
         assert_eq!(Category::from_name("semantics"), Some(Category::Semantics));
@@ -575,7 +591,7 @@ mod tests {
         assert_eq!(Category::Semantics.weight(), 6);
         assert!(Category::Semantics.weight() > Category::Indirect.weight() && Category::Semantics.weight() < Category::BuildCode.weight());
         // Each op that is not a property has a fixed category.
-        for info in OPS.iter() {
+        for info in OPS {
             assert_eq!(info.category.is_none(), info.kind == OpKind::Property, "{}", info.name);
         }
     }

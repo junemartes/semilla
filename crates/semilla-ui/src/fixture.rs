@@ -30,7 +30,7 @@ fn claim(id: &str, op: &str, at: Option<&str>, args: Value) -> Claim {
         at: at.map(|at| at.parse().expect("the fixture anchors are valid")),
         args: match args {
             Value::Object(map) => map,
-            _ => Default::default(),
+            _ => serde_json::Map::default(),
         },
     }
 }
@@ -69,10 +69,10 @@ fn step(index: usize, intent: &str, claims: Vec<Claim>) -> Step {
         claims,
         tree_before: format!("{:040x}", index * 0x1111),
         tree_after: format!("{:040x}", (index + 1) * 0x1111),
-        reasons: Default::default(),
+        reasons: BTreeMap::default(),
         syntax_only: false,
         build_check: None,
-        agent: Default::default(),
+        agent: semilla_core::AgentFacts::default(),
         tags: Vec::new(),
         configurations: None,
     }
@@ -90,13 +90,14 @@ fn subgroup(group: &str, role: Role, title: &str, claims: &[&str], edited: bool,
         role,
         title: title.to_string(),
         why: why.to_string(),
-        claims: claims.iter().map(|claim| claim.to_string()).collect(),
+        claims: claims.iter().map(std::string::ToString::to_string).collect(),
         edited,
         new_claims: Vec::new(),
     }
 }
 
 /// Builds the change set: 7 steps, 18 claims, 3 groups, and 10 subgroups.
+#[must_use]
 pub fn demo_changeset() -> ChangeSet {
     let steps = vec![
         step(
@@ -292,6 +293,10 @@ pub fn demo_changeset() -> ChangeSet {
 }
 
 /// Builds the verification report for [`demo_changeset`].
+///
+/// # Panics
+/// Does not panic: each anchor text of the fixture is valid.
+#[must_use]
 pub fn demo_report() -> Report {
     let mut c4 = texts(verified("c4", 2, "smt", Category::Semantics), "item.qty > MAX_QTY", "item.qty >= MAX_QTY");
     c4.effect = Some(Effect::Widen);
@@ -457,7 +462,7 @@ impl TreeExt for TreeNode {
         self
     }
     fn claims(mut self, claims: &[&str]) -> Self {
-        self.claims = claims.iter().map(|claim| claim.to_string()).collect();
+        self.claims = claims.iter().map(std::string::ToString::to_string).collect();
         self
     }
     fn diff(mut self, diff: &str) -> Self {
@@ -475,6 +480,7 @@ impl TreeExt for TreeNode {
 }
 
 /// Builds the change tree of the whole change set (design section 11.4).
+#[must_use]
 pub fn demo_tree() -> TreeNode {
     let t = |path: &str| format!("{TOTAL}/{path}");
     let total = tree(TOTAL, "fn Cart::sum → Cart::total", Status::Changed)
@@ -607,9 +613,10 @@ fn flow_edge(from: &str, to: &str, label: Option<&str>, status: Status) -> FlowE
 }
 
 /// Builds two flow views: `Cart::total` and `shop_cli::run`.
+#[must_use]
 pub fn demo_flows() -> Vec<FlowGraph> {
-    use FlowKind::*;
-    use Status::*;
+    use FlowKind::{Branch, Entry, Exit, Loop, Statement, Stub, Summary};
+    use Status::{Added, Changed, Extracted, Removed, Same, Uncovered};
     let t = |path: &str| format!("{TOTAL}/{path}");
     let total = FlowGraph {
         function: TOTAL.to_string(),
@@ -729,7 +736,7 @@ fn file_of(id: &str) -> Option<String> {
 
 fn external(id: &str, badges: &[&str]) -> GraphNode {
     let mut node = graph_node(id, id, GraphNodeKind::External, None, Status::Same, 0, false, false);
-    node.badges = badges.iter().map(|badge| badge.to_string()).collect();
+    node.badges = badges.iter().map(std::string::ToString::to_string).collect();
     node
 }
 
@@ -743,9 +750,10 @@ fn edge(from: &str, to: &str, kind: GraphEdgeKind, status: Status) -> GraphEdge 
 }
 
 /// Builds the workspace graph: 2 crates, 5 modules, 13 items, and 3 external functions.
+#[must_use]
 pub fn demo_graph() -> WorkspaceGraph {
-    use GraphNodeKind::*;
-    use Status::*;
+    use GraphNodeKind::{Crate, Function, Module, Other, Type};
+    use Status::{Added, Changed, Extracted, Moved, Removed, Same, Uncovered};
     let nodes = vec![
         graph_node("shop_core", "shop_core", Crate, None, Changed, 16, false, false),
         graph_node("shop_cli", "shop_cli", Crate, None, Changed, 2, false, false),
@@ -893,6 +901,7 @@ fn pair(before: Option<&str>, after: Option<&str>) -> SourcePair {
 }
 
 /// Builds the source text before and after, by anchor text.
+#[must_use]
 pub fn demo_sources() -> BTreeMap<String, SourcePair> {
     let mut sources = BTreeMap::new();
     let mut add = |key: &str, value: SourcePair| {
@@ -989,6 +998,7 @@ pub fn demo_sources() -> BTreeMap<String, SourcePair> {
 }
 
 /// Builds the full demo data set.
+#[must_use]
 pub fn demo_data() -> UiData {
     UiData {
         changeset: demo_changeset(),
@@ -997,6 +1007,6 @@ pub fn demo_data() -> UiData {
         flows: demo_flows(),
         graph: demo_graph(),
         sources: demo_sources(),
-        fact_sources: Default::default(),
+        fact_sources: BTreeMap::default(),
     }
 }

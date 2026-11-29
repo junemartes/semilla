@@ -110,6 +110,7 @@ pub struct Table {
 }
 
 impl Table {
+    #[must_use]
     pub fn new(files: Vec<FileAnchors>) -> Table {
         let mut by_name = HashMap::new();
         let mut by_id = HashMap::new();
@@ -134,6 +135,7 @@ impl Table {
 
     /// The innermost item of the file `file` that holds the place `at`: the index of the file
     /// and of the item. `None` for a file with no item in the table, or a place out of each item.
+    #[must_use]
     pub fn find(&self, kind: Kind, file: &str, at: i64) -> Option<(usize, usize)> {
         let index = *self.by_name.get(file)?;
         let chain = match kind {
@@ -143,16 +145,19 @@ impl Table {
         chain.find(at).map(|anchor| (index, anchor))
     }
 
+    #[must_use]
     pub fn anchor(&self, at: (usize, usize)) -> &Anchor {
         &self.files[at.0].anchors[at.1]
     }
 
     /// The item with an identity.
+    #[must_use]
     pub fn by_id(&self, id: &str) -> Option<&Anchor> {
         self.by_id.get(id).map(|at| self.anchor(*at))
     }
 
     /// The start of an item for a kind of place.
+    #[must_use]
     pub fn start(anchor: &Anchor, kind: Kind) -> i64 {
         match kind {
             Kind::Byte => anchor.lo,

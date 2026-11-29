@@ -8,6 +8,7 @@
 mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
@@ -55,7 +56,7 @@ fn type_name(module: usize) -> String {
 /// The mark of a function: a literal that only this function has. Each other literal of the
 /// generator is less than 1000. A test finds a function by its mark.
 fn mark(module: usize, slot: u32) -> u32 {
-    1000 + 20 * module as u32 + slot
+    1000 + 20 * u32::try_from(module).expect("a test has few modules") + slot
 }
 
 // The slots of the functions of a module.
@@ -72,10 +73,10 @@ const SUM: u32 = 12;
 /// The lines of a body with the result `acc`: a start value from `a` and `b`, the mark line,
 /// some blocks, and the result line. `calls` are functions `fn(u32, u32) -> u32` that a block
 /// can call.
-fn body(module: usize, slot: u32, a: &str, b: &str, blocks: usize, indent: &str, calls: &[String]) -> String {
+fn body(module: usize, slot: u32, first: &str, second: &str, blocks: usize, indent: &str, calls: &[String]) -> String {
     let mut numbers = Numbers::of(module, slot);
     let mut lines = vec![
-        format!("let mut acc = {a}.wrapping_mul({}).wrapping_add({b});", numbers.range(3, 900)),
+        format!("let mut acc = {first}.wrapping_mul({}).wrapping_add({second});", numbers.range(3, 900)),
         format!("acc = acc.wrapping_add({});", mark(module, slot)),
     ];
     for (index, call) in calls.iter().enumerate() {
@@ -109,14 +110,17 @@ fn body(module: usize, slot: u32, a: &str, b: &str, blocks: usize, indent: &str,
                 lines.push(format!("if acc % {} < {} {{", k + 2, numbers.range(1, k + 1)));
                 lines.push(format!("    acc = acc.wrapping_mul({c});"));
                 lines.push("} else {".to_string());
-                lines.push(format!("    acc = acc.wrapping_sub({b});"));
+                lines.push(format!("    acc = acc.wrapping_sub({second});"));
                 lines.push("}".to_string());
             }
-            _ => lines.push(format!("acc = acc.wrapping_mul({c}).wrapping_add({b} ^ {d});")),
+            _ => lines.push(format!("acc = acc.wrapping_mul({c}).wrapping_add({second} ^ {d});")),
         }
     }
     lines.push("acc".to_string());
-    lines.iter().map(|line| format!("{indent}{line}\n")).collect()
+    lines.iter().fold(String::new(), |mut out, line| {
+        let _ = writeln!(out, "{indent}{line}");
+        out
+    })
 }
 
 /// The text of one module of the base tree.
@@ -126,77 +130,94 @@ fn module_text(module: usize) -> String {
     let before = MODULES[(module + MODULES.len() - 1) % MODULES.len()];
     let mut numbers = Numbers::of(module, 99);
     let mut out = String::new();
-    out += &format!("//! The {name} part of the depot. The numbers have no meaning.\n\n");
-    out += &format!("use crate::{before}::{before}_step0;\nuse std::fmt;\n\n");
+    let _ = write!(out, "//! The {name} part of the depot. The numbers have no meaning.\n\n");
+    let _ = write!(out, "use crate::{before}::{before}_step0;\nuse std::fmt;\n\n");
 
     // The record, its impl, and a trait impl of the standard library.
-    out += &format!(
+    let _ = write!(
+        out,
         "/// A record of the {name} part.\n#[derive(Debug, Clone, PartialEq)]\npub struct {ty}Record {{\n    pub id: u32,\n    pub weight: u32,\n    pub marks: Vec<u32>,\n}}\n\n"
     );
-    out += &format!(
+    let _ = write!(
+        out,
         "impl {ty}Record {{\n    /// Makes a record with no marks.\n    pub fn new(id: u32, weight: u32) -> Self {{\n        Self {{ id, weight, marks: Vec::new() }}\n    }}\n\n"
     );
-    out += &format!(
+    let _ = write!(
+        out,
         "    /// Gives the total of the marks that are less than the limit.\n    pub fn total(&self, limit: u32) -> u32 {{\n        let mut sum = {};\n        for value in &self.marks {{\n            if *value < limit {{\n                sum += *value;\n            }}\n        }}\n        sum\n    }}\n\n",
         mark(module, TOTAL)
     );
-    out += &format!(
+    let _ = write!(
+        out,
         "    /// Mixes the weight with a factor, and keeps the result as the new weight.\n    pub fn scale(&mut self, factor: u32) -> u32 {{\n{}        self.weight = acc;\n        self.weight\n    }}\n}}\n\n",
         body(module, SCALE, "self.weight", "factor", 1, "        ", &[]).replace("        acc\n", "")
     );
-    out += &format!(
+    let _ = write!(
+        out,
         "impl fmt::Display for {ty}Record {{\n    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {{\n        write!(f, \"{{}}:{{}}\", self.id, self.weight)\n    }}\n}}\n\n"
     );
 
     // A trait with a default method, and its impl.
-    out += &format!(
+    let _ = write!(
+        out,
         "/// The score of a value of the {name} part.\npub trait {ty}Score {{\n    /// Gives the score for a seed.\n    fn score(&self, seed: u32) -> u32;\n\n    /// Gives the grade: a small number from the score.\n    fn grade(&self, seed: u32) -> u32 {{\n        let mut acc = self.score(seed);\n        acc = acc.wrapping_add({});\n        acc % {}\n    }}\n}}\n\n",
         mark(module, GRADE),
         numbers.range(5, 40)
     );
-    out += &format!(
+    let _ = write!(
+        out,
         "impl {ty}Score for {ty}Record {{\n    fn score(&self, seed: u32) -> u32 {{\n{}    }}\n}}\n\n",
         body(module, SCORE, "self.weight", "seed", 1, "        ", &[])
     );
 
     // A generic type with a generic impl.
-    out += &format!(
+    let _ = write!(
+        out,
         "/// Two values of one type.\n#[derive(Debug, Clone, Copy)]\npub struct {ty}Pair<T> {{\n    pub left: T,\n    pub right: T,\n}}\n\n"
     );
-    out += &format!(
+    let _ = write!(
+        out,
         "impl<T: Copy + PartialOrd> {ty}Pair<T> {{\n    /// Gives the larger value.\n    pub fn larger(&self) -> T {{\n        if self.left < self.right {{ self.right }} else {{ self.left }}\n    }}\n\n"
     );
-    out += &format!(
+    let _ = write!(
+        out,
         "    /// Counts the values that are above the limit, with a fixed start.\n    pub fn count_above(&self, limit: T) -> u32 {{\n        let mut acc = {};\n        if self.left > limit {{\n            acc += 1;\n        }}\n        if self.right > limit {{\n            acc += {};\n        }}\n        acc\n    }}\n}}\n\n",
         mark(module, COUNT_ABOVE),
         numbers.range(2, 9)
     );
-    out += &format!(
+    let _ = write!(
+        out,
         "/// Uses a pair of two numbers.\npub fn {name}_pair_use(a: u32, b: u32) -> u32 {{\n    let pair = {ty}Pair {{ left: a, right: b }};\n    pair.count_above({}).wrapping_add(pair.larger())\n}}\n\n",
         numbers.range(2, 90)
     );
 
     // A type that holds a value.
-    out += &format!(
+    let _ = write!(
+        out,
         "/// A value with a count of its reads.\n#[derive(Debug, Clone)]\npub struct {ty}Holder {{\n    pub value: u32,\n    pub count: u32,\n}}\n\n"
     );
-    out += &format!(
+    let _ = write!(
+        out,
         "impl {ty}Holder {{\n    /// Makes a holder with no reads.\n    pub fn new(value: u32) -> Self {{\n        Self {{ value, count: 0 }}\n    }}\n\n    /// Reads the value.\n    pub fn get(&mut self) -> u32 {{\n        self.count += 1;\n        self.value\n    }}\n\n"
     );
-    out += &format!(
+    let _ = write!(
+        out,
         "    /// Mixes the count with a value.\n    pub fn bump(&mut self, value: u32) -> u32 {{\n{}    }}\n}}\n\n",
         body(module, BUMP, "self.count", "value", 1, "        ", &[])
     );
-    out += &format!(
+    let _ = write!(
+        out,
         "/// Uses a holder of a number.\npub fn {name}_holder_use(x: u32) -> u32 {{\n    let mut holder = {ty}Holder::new(x);\n    holder.bump({}).wrapping_add(holder.get())\n}}\n\n",
         numbers.range(2, 90)
     );
 
     // Generic functions.
-    out += &format!(
+    let _ = write!(
+        out,
         "/// Gives the larger of two values.\npub fn {name}_pick<T: Copy + PartialOrd>(a: T, b: T) -> T {{\n    if a < b {{ b }} else {{ a }}\n}}\n\n"
     );
-    out += &format!(
+    let _ = write!(
+        out,
         "/// Mixes each item into one number.\npub fn {name}_fold<T: Copy + Into<u64>>(items: &[T]) -> u64 {{\n    let mut acc = {}u64;\n    for item in items {{\n        acc = acc.wrapping_mul({}).wrapping_add((*item).into());\n    }}\n    acc\n}}\n\n",
         mark(module, FOLD),
         numbers.range(3, 900)
@@ -211,32 +232,38 @@ fn module_text(module: usize) -> String {
         if step == 2 {
             calls.push(format!("{before}_step0"));
         }
-        out += &format!(
+        let _ = write!(
+            out,
             "/// Step {step} of the {name} part.\npub fn {name}_step{step}(x: u32, y: u32) -> u32 {{\n{}}}\n\n",
             body(module, STEP0 + step, "x", "y", 1 + (step / 2) as usize, "    ", &calls)
         );
     }
 
     // A macro and its calls.
-    out += &format!(
+    let _ = write!(
+        out,
         "/// Adds each value to a fixed start value.\nmacro_rules! {name}_sum {{\n    ($($value:expr),*) => {{\n        {}u32$(.wrapping_add($value))*\n    }};\n}}\n\n",
         mark(module, SUM)
     );
-    out += &format!(
+    let _ = write!(
+        out,
         "/// Adds two numbers and a fixed number to the start value.\npub fn {name}_sum_of(x: u32, y: u32) -> u32 {{\n    {name}_sum!(x, y, {})\n}}\n\n/// Adds a number two times to the start value.\npub fn {name}_sum_twice(x: u32) -> u32 {{\n    {name}_sum!(x, x)\n}}\n\n",
         numbers.range(2, 90)
     );
 
     // The tests of the module.
     out += "#[cfg(test)]\nmod tests {\n    use super::*;\n\n";
-    out += &format!(
+    let _ = write!(
+        out,
         "    #[test]\n    fn the_record_keeps_its_fields() {{\n        let record = {ty}Record::new(3, 4);\n        assert_eq!(record.id, 3);\n        assert_eq!(record.weight, 4);\n        assert_eq!(record.total(9), {});\n    }}\n\n",
         mark(module, TOTAL)
     );
-    out += &format!(
+    let _ = write!(
+        out,
         "    #[test]\n    fn each_step_gives_the_same_result_for_the_same_input() {{\n        for x in 0..5 {{\n            assert_eq!({name}_step0(x, 2), {name}_step0(x, 2));\n            assert_eq!({name}_step2(x, 2), {name}_step2(x, 2));\n        }}\n    }}\n\n"
     );
-    out += &format!(
+    let _ = write!(
+        out,
         "    #[test]\n    fn the_sum_starts_at_the_fixed_value() {{\n        assert_eq!({name}_sum_twice(0), {});\n    }}\n}}\n",
         mark(module, SUM)
     );
@@ -257,11 +284,11 @@ fn base_tree() -> Tree {
     );
     let mut lib = "//! The depot crate: a fixture that a generator makes.\n\n".to_string();
     for name in MODULES {
-        lib += &format!("pub mod {name};\n");
+        let _ = writeln!(lib, "pub mod {name};");
     }
     lib += "\n/// Runs the last step of each part.\npub fn run(seed: u32) -> u32 {\n    let mut acc = seed;\n";
     for name in MODULES {
-        lib += &format!("    acc = {name}::{name}_step2(acc, 1);\n");
+        let _ = writeln!(lib, "    acc = {name}::{name}_step2(acc, 1);");
     }
     lib += "    acc\n}\n";
     tree.insert("depot/src/lib.rs".to_string(), lib);
@@ -319,8 +346,8 @@ fn item_range(text: &str, head: &str) -> (usize, usize) {
     let first_end = at + text[at..].find('\n').unwrap();
     let first_line = &text[at..first_end];
     let mut end = first_end + 1;
-    if !first_line.ends_with(';')
-        && !(first_line.ends_with('}') && !first_line.ends_with("{}") && first_line.matches('{').count() == first_line.matches('}').count())
+    if !(first_line.ends_with(';')
+        || (first_line.ends_with('}') && !first_line.ends_with("{}") && first_line.matches('{').count() == first_line.matches('}').count()))
     {
         let close = format!("\n{indent}}}\n");
         end = first_end + text[first_end..].find(&close).unwrap_or_else(|| panic!("no end of `{head}`")) + close.len();
@@ -378,7 +405,7 @@ fn expect(category: &'static str, compare: &'static str, has: &[&str]) -> Expect
     Expect {
         category,
         compare,
-        has: has.iter().map(|text| text.to_string()).collect(),
+        has: has.iter().map(std::string::ToString::to_string).collect(),
     }
 }
 
@@ -649,10 +676,10 @@ fn changed_tree() -> (Tree, Vec<Change>) {
         let test = format!(
             "\n    #[test]\n    fn {name}() {{\n        let mut seen = Vec::new();\n        for x in 0..7 {{\n            let value = {call}(x, 3);\n            assert_eq!(value, {call}(x, 3));\n            seen.push(value);\n        }}\n        assert_eq!(seen.len(), 7);\n        seen.dedup();\n        assert!(!seen.is_empty());\n    }}\n}}\n"
         );
-        let text = t.get_mut(path).unwrap();
-        assert!(text.ends_with("    }\n}\n"), "{path}");
-        text.truncate(text.len() - 2);
-        text.push_str(&test);
+        let file_text = t.get_mut(path).unwrap();
+        assert!(file_text.ends_with("    }\n}\n"), "{path}");
+        file_text.truncate(file_text.len() - 2);
+        file_text.push_str(&test);
     }
     changes.push(Change {
         name: "add a test",
@@ -704,9 +731,13 @@ fn changed_tree() -> (Tree, Vec<Change>) {
         "pub fn ledger_sum_of(x: u32, y: u32) -> u32 {",
         "pub fn ledger_sum_of(x: u32, y: u32, z: u32) -> u32 {",
     );
-    let text = t.get(&ledger).unwrap().clone();
-    let (start, end) = item_range(&text, "pub fn ledger_sum_of(");
-    let call = text[start..end].lines().find(|line| line.contains("ledger_sum!(")).unwrap().to_string();
+    let file_text = t.get(&ledger).unwrap().clone();
+    let (start, end) = item_range(&file_text, "pub fn ledger_sum_of(");
+    let call = file_text[start..end]
+        .lines()
+        .find(|line| line.contains("ledger_sum!("))
+        .unwrap()
+        .to_string();
     replace_one(t, &ledger, &call, "    ledger_sum!(x, y, z)");
     changes.push(Change {
         name: "declaration: a function gets a parameter",
@@ -1249,18 +1280,18 @@ fn check_step(repo: &Path, changes: &[Change]) -> (usize, Vec<Fact>) {
 
 #[test]
 fn the_generator_gives_the_same_tree_for_the_same_seed() {
-    let (base, (changed, changes)) = (base_tree(), changed_tree());
+    let (base, (changed, edits)) = (base_tree(), changed_tree());
     assert_eq!(base, base_tree());
     assert_eq!(changed, changed_tree().0);
     assert_eq!(base.len(), 4 + MODULES.len());
     let lines = |tree: &Tree| tree.values().map(|text| text.lines().count()).sum::<usize>();
     assert!((2500..=3100).contains(&lines(&base)), "{}", lines(&base));
     // The list has each kind of change that the test needs.
-    let count = |start: &str| changes.iter().filter(|change| change.name.starts_with(start)).count();
+    let count = |start: &str| edits.iter().filter(|change| change.name.starts_with(start)).count();
     assert!(
         count("rename") >= 3 && count("move") >= 2 && count("body edit") >= 6 && count("add") >= 5 && count("remove") >= 3,
         "{:?}",
-        changes.iter().map(|change| change.name).collect::<Vec<_>>()
+        edits.iter().map(|change| change.name).collect::<Vec<_>>()
     );
     assert!(
         count("declaration") >= 4
@@ -1270,7 +1301,7 @@ fn the_generator_gives_the_same_tree_for_the_same_seed() {
             && count("a type gets a generic parameter") == 1
     );
     // A different seed gives a different tree: the seed is in use.
-    assert!(Numbers::of(0, 0).next() != Numbers(SEED ^ 1).next());
+    assert_ne!(Numbers::of(0, 0).next(), Numbers(SEED ^ 1).next());
     // A developer can look at the trees: `SEMILLA_LARGE_DUMP=<folder>` writes them.
     if let Ok(folder) = std::env::var("SEMILLA_LARGE_DUMP") {
         write_tree(&Path::new(&folder).join("base"), &base);

@@ -100,7 +100,7 @@ fn claim(kind: &str, versions: Versions, attr: TokenStream, item: TokenStream) -
         // `rename(A, B)` and `moved(A, B)`: the first path is old, the second path is new.
         let versions = match (kind, index) {
             ("rename" | "moved" | "extract", 0) | ("inlined", 1) => Versions::Before,
-            ("rename" | "moved" | "extract", _) | ("inlined", _) => Versions::After,
+            ("rename" | "moved" | "extract" | "inlined", _) => Versions::After,
             _ => versions,
         };
         // The second path of `extract` (`into = PATH`) and of `inlined` (`from = PATH`).
@@ -311,7 +311,7 @@ fn type_code(versions: Versions, path: &[TokenTree], body: &mut Vec<TokenTree>) 
     if plain.is_empty() || matches!(plain.as_slice(), [TokenTree::Punct(p)] if p.as_char() == '*') {
         return;
     }
-    let span = plain.first().map(TokenTree::span).unwrap_or_else(Span::call_site);
+    let span = plain.first().map_or_else(Span::call_site, TokenTree::span);
     let spanned = |text: &str| -> Vec<TokenTree> {
         parse(text)
             .into_iter()
@@ -343,7 +343,7 @@ fn prefixes(versions: Versions, path: &[TokenTree]) -> Vec<Vec<TokenTree>> {
     };
     // The prefix has the place of the path, so an error of rustc marks the path in the
     // attribute.
-    let span = path.first().map(TokenTree::span).unwrap_or_else(Span::call_site);
+    let span = path.first().map_or_else(Span::call_site, TokenTree::span);
     words
         .iter()
         .map(|word| {
@@ -375,5 +375,5 @@ fn split_word(tokens: &[TokenTree], word: &str) -> Vec<Vec<TokenTree>> {
 }
 
 fn parse(text: &str) -> Vec<TokenTree> {
-    text.parse::<TokenStream>().map(|stream| stream.into_iter().collect()).unwrap_or_default()
+    text.parse::<TokenStream>().map_or_default(|stream| stream.into_iter().collect())
 }

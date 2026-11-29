@@ -16,6 +16,7 @@
 //! assertion [`check`] makes sure that no path removes a changed body from the report.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use semilla_core::{Anchor, Category, ClaimStatus, Fact, Step, StepReport};
 use semilla_syntax::{Edit, EditKind, ItemKind, Workspace};
@@ -93,11 +94,17 @@ fn changed(bodies: &[BodyComparison]) -> impl Iterator<Item = &BodyComparison> {
     bodies.iter().filter(|body| !matches!(body.status, BodyStatus::Equal { .. }))
 }
 
+/// The changed bodies with no edit for each item.
+type NoEdit = BTreeMap<String, Vec<(String, BTreeSet<(usize, crate::mirmap::Mapped)>)>>;
+
+/// The unowned edits of an item and the edits with no node.
+type Unowned = BTreeMap<String, (BTreeSet<(usize, crate::mirmap::Mapped)>, BTreeSet<usize>)>;
+
 /// Assigns an owner to each changed body. It adds the body to the `affected` list of its fact or
 /// claim, and adds the facts for the bodies with no known cause.
 pub fn assign(input: &Input, report: &mut StepReport) {
     // The items whose MIR changed, with the owner, for the evidence of the named consts.
-    let mut owned: BTreeMap<String, Owner> = BTreeMap::new();
+    let mut owner_map: BTreeMap<String, Owner> = BTreeMap::new();
     let mut pending: Vec<(&BodyComparison, String)> = Vec::new();
     // The changed bodies that are associated constants: the name, the parent item, and the text
     // of the constant (batch 5n, A2).
@@ -171,7 +178,7 @@ pub fn assign(input: &Input, report: &mut StepReport) {
     let mut branch_of: BTreeMap<usize, [Vec<crate::MirElement>; 2]> = BTreeMap::new();
     // The nodes of the elements with no owner: the body, and true if the body has an edit.
     // The nodes of the elements with no owner of each body with an edit, and the edits of the body.
-    let mut unowned_of: BTreeMap<String, (BTreeSet<(usize, crate::mirmap::Mapped)>, BTreeSet<usize>)> = BTreeMap::new();
+    let mut unowned_of: Unowned = BTreeMap::new();
     for body in changed(input.bodies) {
         let item = input.body_index.item_of(body);
         if is_harness(body) {
@@ -194,7 +201,7 @@ pub fn assign(input: &Input, report: &mut StepReport) {
             .filter(|index| input.made_listed.contains(index))
         {
             record(report, Owner::Fact(index), &name);
-            owned.insert(name, Owner::Fact(index));
+            owner_map.insert(name, Owner::Fact(index));
             continue;
         }
         let text_edits = text_edits(input, body, &name);
@@ -271,8 +278,8 @@ pub fn assign(input: &Input, report: &mut StepReport) {
                 .iter()
                 .filter(|(edit, _)| own.positional.contains(*edit) && !refactoring.contains(*edit))
             {
-                for side in 0..2 {
-                    for place in elements[side].iter().filter_map(|element| element.tokens.as_ref()) {
+                for (side, list) in elements.iter().enumerate() {
+                    for place in list.iter().filter_map(|element| element.tokens.as_ref()) {
                         by_element.entry((side, place)).or_default().insert(*edit);
                     }
                 }
@@ -396,7 +403,7 @@ pub fn assign(input: &Input, report: &mut StepReport) {
                 record(report, *owner, &name);
             }
             if !owning.is_empty() && own.unowned.is_empty() && own.lost == 0 && other_owned {
-                owned.insert(name, owning[0]);
+                owner_map.insert(name, owning[0]);
                 continue;
             }
         }
@@ -421,7 +428,7 @@ pub fn assign(input: &Input, report: &mut StepReport) {
             for owner in &found {
                 record(report, *owner, &name);
             }
-            owned.insert(name, found[0]);
+            owner_map.insert(name, found[0]);
             continue;
         }
         // A body of a renamed or moved item with no edit fact goes to its identity claim
@@ -431,24 +438,24 @@ pub fn assign(input: &Input, report: &mut StepReport) {
             .iter()
             .find(|(_, _, new)| name == *new || name.strip_prefix(new.as_str()).is_some_and(|rest| rest.starts_with("::")))
             .map(|(claim, _, _)| *claim);
-        if target.is_some() || input.rename_targets.contains(&name) || input.identity_derived.contains(&body.name) {
-            if let Some(claim) = target.or(input.identity_claim) {
-                record(report, Owner::Claim(claim), &name);
-                owned.insert(name, Owner::Claim(claim));
-                continue;
-            }
+        if (target.is_some() || input.rename_targets.contains(&name) || input.identity_derived.contains(&body.name))
+            && let Some(claim) = target.or(input.identity_claim)
+        {
+            record(report, Owner::Claim(claim), &name);
+            owner_map.insert(name, Owner::Claim(claim));
+            continue;
         }
         // F5: a fact whose entity the body uses (computed in `facts::derive`). Since design 44,
         // only for a body with no symbol data: else the links decide.
         if let Some(index) = report.facts.iter().position(|fact| fact.affected.contains(&name)).filter(|_| !symbols) {
-            owned.insert(name, Owner::Fact(index));
+            owner_map.insert(name, Owner::Fact(index));
             continue;
         }
         // A body with no text edit that has the old name or the new name of a pair in its text
         // (a string, a macro call): the identity claim owns it (design 36.1).
         if let Some(claim) = names_pair(input, &name) {
             record(report, Owner::Claim(claim), &name);
-            owned.insert(name, Owner::Claim(claim));
+            owner_map.insert(name, Owner::Claim(claim));
             continue;
         }
         pending.push((body, name));
@@ -458,7 +465,7 @@ pub fn assign(input: &Input, report: &mut StepReport) {
     // this loop, so the loop runs until no new owner appears.
     // The build input facts that own bodies: the fact, the count of its bodies, the count of its
     // bodies that have more than one possible cause, and the group of facts that can be the cause.
-    let mut caused: BTreeMap<usize, (usize, usize, BTreeSet<usize>)> = BTreeMap::new();
+    let mut cause_count: BTreeMap<usize, (usize, usize, BTreeSet<usize>)> = BTreeMap::new();
     loop {
         let mut progress = false;
         let mut rest = Vec::new();
@@ -468,11 +475,11 @@ pub fn assign(input: &Input, report: &mut StepReport) {
             // Since design 44, a body with symbol data has the links: the named constants, the
             // `const fn` chain, a new callee, and a changed MIR signature are symbol links.
             let symbols = matches!(&body.elements, Some(diff) if !diff.no_symbols) && matches!(body.status, BodyStatus::Different { .. });
-            let found = evidence(input, report, body, &name, &owned, &assoc, symbols).or_else(|| {
+            let found = evidence(input, report, body, &name, &owner_map, &assoc, symbols).or_else(|| {
                 if symbols {
                     return None;
                 }
-                let (owner, callee) = changed_callee(input, &name, &owned)?;
+                let (owner, callee) = changed_callee(input, &name, &owner_map)?;
                 note_signature(report, owner, &callee);
                 Some(owner)
             });
@@ -481,19 +488,18 @@ pub fn assign(input: &Input, report: &mut StepReport) {
                     // A manifest key that owns a changed body is a build input (brief 5h, B3):
                     // it has the same spotlight as each other build input, and it needs a reason
                     // (`package.description` that `env!` reads, as `package.version`).
-                    if let Owner::Fact(index) = owner {
-                        if report
+                    if let Owner::Fact(index) = owner
+                        && report
                             .facts
                             .get(index)
                             .is_some_and(|fact| fact.file.as_deref().is_some_and(crate::files::is_manifest))
-                        {
-                            let entry = caused.entry(index).or_default();
-                            entry.0 += 1;
-                            entry.2.insert(index);
-                        }
+                    {
+                        let entry = cause_count.entry(index).or_default();
+                        entry.0 += 1;
+                        entry.2.insert(index);
                     }
                     record(report, owner, &name);
-                    owned.insert(name, owner);
+                    owner_map.insert(name, owner);
                     progress = true;
                 }
                 None => rest.push((body, name)),
@@ -506,7 +512,7 @@ pub fn assign(input: &Input, report: &mut StepReport) {
     }
 
     // The bodies that a macro call makes (batch 6a, B2).
-    let pending = macro_bodies(input, report, pending, &mut owned);
+    let pending = macro_bodies(input, report, pending, &mut owner_map);
 
     // A build input fact that can reach the crate of the body is the cause (brief 5f, B2). With
     // more than one such fact, the body goes under each of them.
@@ -535,15 +541,15 @@ pub fn assign(input: &Input, report: &mut StepReport) {
         }
         for cause in &causes {
             record(report, Owner::Fact(*cause), &name);
-            let entry = caused.entry(*cause).or_default();
+            let entry = cause_count.entry(*cause).or_default();
             entry.0 += 1;
             entry.1 += usize::from(causes.len() > 1);
             entry.2.extend(causes.iter().copied());
         }
-        owned.insert(name, Owner::Fact(causes[0]));
+        owner_map.insert(name, Owner::Fact(causes[0]));
     }
     let pending = rest;
-    for (index, (count, shared, group)) in caused {
+    for (index, (count, shared, group)) in cause_count {
         let mut why = if count == 1 {
             "a build input: the MIR of 1 body changed with no edit of its text, and this change can reach its crate".to_string()
         } else {
@@ -574,12 +580,13 @@ pub fn assign(input: &Input, report: &mut StepReport) {
                 list.join(", ")
             };
             if shared == count {
-                why.push_str(&format!(". The bodies have one of these causes: {short}"));
+                let _ = write!(why, ". The bodies have one of these causes: {short}");
             } else {
-                why.push_str(&format!(
+                let _ = write!(
+                    why,
                     ". {shared} of the bodies have one of these causes: {short}. This change is the only cause of the other {}",
                     count - shared
-                ));
+                );
             }
             if list.len() > limit {
                 causes = list;
@@ -655,7 +662,7 @@ pub fn assign(input: &Input, report: &mut StepReport) {
     }
     // The bodies with no edit and with nodes: one fact for each body, at most `CRATE_BODIES`
     // in a crate; else one fact for the crate (design 40.3).
-    let mut no_edit: BTreeMap<String, Vec<(String, BTreeSet<(usize, crate::mirmap::Mapped)>)>> = BTreeMap::new();
+    let mut no_edit: NoEdit = BTreeMap::new();
     for (body, name) in pending {
         let nodes = match (&body.status, &body.elements) {
             (BodyStatus::Different { .. }, Some(diff)) => Some(map.own(diff).unowned).filter(|nodes| !nodes.is_empty()),
@@ -722,7 +729,7 @@ pub fn assign(input: &Input, report: &mut StepReport) {
             causes: Vec::new(),
             reason_covers: 0,
             branches: None,
-            through: Default::default(),
+            through: BTreeMap::default(),
             test: false,
             unsafe_code: false,
             other_edits: 0,
@@ -735,7 +742,7 @@ pub fn assign(input: &Input, report: &mut StepReport) {
             description,
             status: "derived".into(),
             category: Category::Indirect,
-            compare: Default::default(),
+            compare: crate::Compare::default(),
             affected: vec![name.clone()],
             spotlight: true,
             spotlight_why: Some(why),
@@ -843,7 +850,7 @@ pub fn assign(input: &Input, report: &mut StepReport) {
         .count();
     map.counts.errors = map.errors;
     map.counts.examples = std::mem::take(&mut map.examples);
-    map.counts.mapper_skipped = input.maps.over_limit.clone();
+    map.counts.mapper_skipped.clone_from(&input.maps.over_limit);
     (map.counts.round3, map.counts.composites, map.counts.gap_pairs) = (input.maps.round3, input.maps.composites, input.maps.gap_pairs);
     report.mir_map = map.counts;
 }
@@ -890,13 +897,11 @@ fn remote_form(edit: &Edit) -> bool {
     let role = edit
         .anchor()
         .and_then(|anchor| anchor.path.last())
-        .map(|segment| segment.to_string())
-        .unwrap_or_default();
+        .map_or_default(std::string::ToString::to_string);
     let first = edit
         .anchor()
         .and_then(|anchor| anchor.path.first())
-        .map(|segment| segment.to_string())
-        .unwrap_or_default();
+        .map_or_default(std::string::ToString::to_string);
     kinds
         .iter()
         .flatten()
@@ -920,7 +925,7 @@ fn binding_form(edit: &Edit) -> bool {
         .into_iter()
         .flatten()
         .flat_map(|anchor| anchor.path.iter())
-        .map(|segment| segment.to_string())
+        .map(std::string::ToString::to_string)
         .collect();
     if roles.iter().any(|role| role == "pat") {
         return true;
@@ -1001,7 +1006,7 @@ fn body_fact(input: &Input, report: &mut StepReport, name: &str, nodes: &BTreeSe
     };
     let lines = |side: usize| -> Vec<String> {
         let mut lines: Vec<usize> = kept.iter().filter(|(found, _)| *found == side).map(|(_, node)| node.start.0).collect();
-        lines.sort();
+        lines.sort_unstable();
         lines.dedup();
         lines.iter().map(usize::to_string).collect()
     };
@@ -1059,6 +1064,8 @@ fn call_fact(report: &StepReport, item: &semilla_syntax::Item) -> Option<usize> 
 
 /// The macro call item that makes a body, by the place of the call from the compiler (batch
 /// 6b, part 2). `None`: the compiler gives no place. `Some(None)`: no call item is at the place.
+// The doc comment gives the meaning of each of the three states.
+#[allow(clippy::option_option)]
 fn site_call<'a>(input: &'a Input, body: &BodyComparison, name: &str) -> Option<Option<&'a semilla_syntax::Item>> {
     let (ws, side) = if body.status == BodyStatus::BeforeOnly {
         (input.before, 0)
@@ -1130,7 +1137,7 @@ fn macro_cause(input: &Input, report: &StepReport, body: &BodyComparison, name: 
     let has_ident = |text: &str| text.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|word| word == ident);
     let is_call = |item: &&semilla_syntax::Item| {
         let last = item.path.rsplit("::").next().unwrap_or("");
-        let module = item.path.rsplit_once("::").map(|(owner, _)| owner).unwrap_or("");
+        let module = item.path.rsplit_once("::").map_or("", |(owner, _)| owner);
         item.kind == semilla_syntax::ItemKind::Macro
             && !is_macro_definition(item)
             && last.split('!').next() == Some(macro_name)
@@ -1187,7 +1194,7 @@ fn macro_bodies<'a>(
     let list = |names: &BTreeSet<String>| {
         let mut text = names.iter().take(5).map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
         if names.len() > 5 {
-            text.push_str(&format!(", and {} more", names.len() - 5));
+            let _ = write!(text, ", and {} more", names.len() - 5);
         }
         text
     };
@@ -1197,8 +1204,7 @@ fn macro_bodies<'a>(
             continue;
         }
         if let Some(fact) = report.facts.get_mut(index) {
-            fact.description
-                .push_str(&format!(" ({}: {})", if removed { "made" } else { "makes" }, list(&names)));
+            let _ = write!(fact.description, " ({}: {})", if removed { "made" } else { "makes" }, list(&names));
         }
     }
     for (index, count) in definitions {
@@ -1229,16 +1235,16 @@ fn macro_bodies<'a>(
             if count == 1 { "body" } else { "bodies" }
         );
         if !gone.is_empty() {
-            why.push_str(&format!("; {} of the bodies no longer exist: {}", gone.len(), list(&gone)));
+            let _ = write!(why, "; {} of the bodies no longer exist: {}", gone.len(), list(&gone));
         }
         if let Some([before, after]) = input.tests {
-            let lost = short(functions.iter().filter(|name| before.contains(*name) && !after.contains(*name)).collect());
+            let lost_names = short(functions.iter().filter(|name| before.contains(*name) && !after.contains(*name)).collect());
             let new = short(functions.iter().filter(|name| !before.contains(*name) && after.contains(*name)).collect());
-            if !lost.is_empty() {
-                why.push_str(&format!("; {} test(s) no longer exist: {}", lost.len(), list(&lost)));
+            if !lost_names.is_empty() {
+                let _ = write!(why, "; {} test(s) no longer exist: {}", lost_names.len(), list(&lost_names));
             }
             if !new.is_empty() {
-                why.push_str(&format!("; {} new test(s): {}", new.len(), list(&new)));
+                let _ = write!(why, "; {} new test(s): {}", new.len(), list(&new));
             }
         }
         let Some(fact) = report.facts.get_mut(index) else { continue };
@@ -1298,7 +1304,7 @@ pub fn source_files(input: &Input, report: &mut StepReport) {
             causes: Vec::new(),
             reason_covers: 0,
             branches: None,
-            through: Default::default(),
+            through: BTreeMap::default(),
             test: false,
             unsafe_code: false,
             other_edits: 0,
@@ -1311,7 +1317,7 @@ pub fn source_files(input: &Input, report: &mut StepReport) {
             description: format!("the compiler reads this item from another file: `{name}` ({file})"),
             status: "derived".into(),
             category: Category::File,
-            compare: Default::default(),
+            compare: crate::Compare::default(),
             affected: vec![name.clone()],
             spotlight: true,
             spotlight_why: Some(why),
@@ -1446,12 +1452,12 @@ fn evidence(
 
     // 0. The compiler reads the body from a changed file that the loader does not parse (a file
     //    that `include!` reads): the file fact owns it.
-    if let Some((file, _)) = &body.span {
-        if let Some(index) = report.facts.iter().position(|fact| {
+    if let Some((file, _)) = &body.span
+        && let Some(index) = report.facts.iter().position(|fact| {
             fact.file.as_deref() == Some(file.as_str()) && fact.at.is_none() && !crate::files::is_mode_fact(input.before, input.after, fact)
-        }) {
-            return Some(Owner::Fact(index));
-        }
+        })
+    {
+        return Some(Owner::Fact(index));
     }
 
     // 1. A named const or static whose MIR changed: its value is inside this body. Since design
@@ -1529,7 +1535,7 @@ fn evidence(
                 && fact
                     .file
                     .as_deref()
-                    .is_some_and(|file| !file.ends_with(".rs") && reads_file(&item.text, &item.file, file))
+                    .is_some_and(|file| !file.as_bytes().ends_with(b".rs") && reads_file(&item.text, &item.file, file))
         }) {
             return Some(Owner::Fact(index));
         }
@@ -1676,8 +1682,8 @@ fn assoc_text_owners(input: &Input, name: &str, parent: &str) -> Vec<Owner> {
     let mut found = Vec::new();
     for (index, edit) in input.edits.iter().enumerate() {
         let names = |text: &Option<String>| text.as_deref().is_some_and(|text| crate::hints::words(text).contains(&short));
-        let named = names(&edit.source_before) || names(&edit.source_after) || names(&edit.text_before) || names(&edit.text_after);
-        if edit.item() != Some(parent) || matches!(edit.kind, EditKind::Docs | EditKind::Comment | EditKind::Visibility) || !named {
+        let has_name = names(&edit.source_before) || names(&edit.source_after) || names(&edit.text_before) || names(&edit.text_after);
+        if edit.item() != Some(parent) || matches!(edit.kind, EditKind::Docs | EditKind::Comment | EditKind::Visibility) || !has_name {
             continue;
         }
         let owner = owner_of_edit(input, index);
@@ -1695,10 +1701,10 @@ fn assoc_text_owners(input: &Input, name: &str, parent: &str) -> Vec<Owner> {
 ///
 /// A callee with the same MIR signature is not a cause: its body is not a part of the MIR of
 /// the caller, so the body gets the fact "indirect change, cause not known".
-fn changed_callee(input: &Input, name: &str, owned: &BTreeMap<String, Owner>) -> Option<(Owner, String)> {
+fn changed_callee(input: &Input, name: &str, owner_map: &BTreeMap<String, Owner>) -> Option<(Owner, String)> {
     let map = input.callees?;
     map.get(name)?.callees.iter().find_map(|callee| {
-        let owner = owned.get(callee)?;
+        let owner = owner_map.get(callee)?;
         map.get(callee).filter(|facts| facts.signature_changed).map(|_| (*owner, callee.clone()))
     })
 }
@@ -1709,7 +1715,7 @@ fn note_signature(report: &mut StepReport, owner: Owner, callee: &str) {
     let Some(fact) = report.facts.get_mut(index) else { return };
     let note = format!("the MIR signature of `{callee}` changed (the type behind `impl Trait`), so the MIR of each caller changed");
     if !fact.description.contains(&note) {
-        fact.description.push_str(&format!("; {note}"));
+        let _ = write!(fact.description, "; {note}");
     }
 }
 
@@ -1759,7 +1765,7 @@ fn build_inputs(input: &Input, report: &StepReport) -> Vec<(usize, Option<BTreeS
         }
         let name = file.rsplit('/').next().unwrap_or(file);
         if crate::files::is_manifest(file) {
-            let key = fact.part.split_once(':').map(|(_, key)| key).unwrap_or("");
+            let key = fact.part.split_once(':').map_or("", |(_, key)| key);
             let read = crate::files::package_key_reader(input.before, input.after, key).is_some();
             if fact.description.ends_with(": format only") || !(crate::files::is_build_key(&fact.part) || read) {
                 continue;
@@ -1770,10 +1776,10 @@ fn build_inputs(input: &Input, report: &StepReport) -> Vec<(usize, Option<BTreeS
             }
         } else if let Some(krate) = crate::files::build_script_of(input.after, file).or_else(|| crate::files::build_script_of(input.before, file)) {
             out.push((index, Some(dependents(krate))));
-        } else if !file.ends_with(".rs") {
-            if let Some((reader, _)) = build_reader(input.before, input.after, file) {
-                out.push((index, package(&reader).map(dependents)));
-            }
+        } else if !file.as_bytes().ends_with(b".rs")
+            && let Some((reader, _)) = build_reader(input.before, input.after, file)
+        {
+            out.push((index, package(&reader).map(dependents)));
         }
     }
     out
@@ -1790,6 +1796,7 @@ fn owner_of_edit(input: &Input, index: usize) -> Owner {
 
 /// The files that an item includes, relative to the workspace root. The path of the macro is
 /// relative to the folder of the file that contains the call.
+#[must_use]
 pub fn included_files(text: &str, file: &str) -> Vec<String> {
     let mut found = Vec::new();
     for name in ["include_str", "include_bytes", "include"] {
@@ -1804,7 +1811,7 @@ pub fn included_files(text: &str, file: &str) -> Vec<String> {
             let Some(rest) = rest.strip_prefix('"') else { continue };
             let Some(end) = rest.find('"') else { continue };
             let relative = &rest[..end];
-            let dir = file.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("");
+            let dir = file.rsplit_once('/').map_or("", |(dir, _)| dir);
             found.push(normalize(&if dir.is_empty() {
                 relative.to_string()
             } else {
@@ -1870,7 +1877,7 @@ pub fn code_readers(before: &Workspace, after: &Workspace, file: &str) -> Option
             let Some(relative) = rest.strip_prefix('"').and_then(|rest| rest.split('"').next()) else {
                 return false;
             };
-            let dir = path.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("");
+            let dir = path.rsplit_once('/').map_or("", |(dir, _)| dir);
             normalize(&if dir.is_empty() {
                 relative.to_string()
             } else {
@@ -1909,6 +1916,7 @@ fn normalize(path: &str) -> String {
 /// The final assertion (invariant I1): each changed body has an owner in the report. An owner is
 /// a fact or a claim that lists the body in its `affected` list, an uncovered entry, or a
 /// rejected claim. Returns the bodies with no owner.
+#[must_use]
 pub fn check(input: &Input, report: &StepReport) -> Vec<String> {
     let mut missing = Vec::new();
     for body in changed(input.bodies) {

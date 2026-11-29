@@ -81,18 +81,18 @@ const FALSE: &str = "const bool = false";
 const MAX_STEPS: usize = 4000;
 
 /// The term of a body, with the names of the build rules that changed it.
-pub struct BodyTerm {
+pub(crate) struct BodyTerm {
     pub text: String,
     pub rules: Vec<String>,
 }
 
 /// Returns the term of a loop-free body, or `None` if the body uses a part that the builder does
 /// not model, or if the body has too many paths.
-pub fn body_term(body: &Body, generics: &str) -> Option<BodyTerm> {
+pub(crate) fn body_term(body: &Body, generics: &str) -> Option<BodyTerm> {
     let mut builder = Builder::new(body);
     builder.generics = generics.to_string();
     let root = builder.root().ok()?;
-    let rules = builder.rules.iter().map(|rule| rule.to_string()).collect();
+    let rules = builder.rules.iter().map(std::string::ToString::to_string).collect();
     Some(BodyTerm {
         text: builder.nodes.render(root),
         rules,
@@ -665,7 +665,7 @@ impl<'a> Builder<'a> {
             Rvalue::CopyForDeref(place) => self.read(place, env)?,
             Rvalue::Ref(_, kind, place) => {
                 let address = self.address(place, env)?;
-                self.app(format!("ref {}", borrow_kind_text(kind)), vec![address])
+                self.app(format!("ref {}", borrow_kind_text(*kind)), vec![address])
             }
             Rvalue::AddressOf(kind, place) => {
                 let address = self.address(place, env)?;
@@ -682,10 +682,10 @@ impl<'a> Builder<'a> {
             }
             Rvalue::Cast(kind, operand, ty) => {
                 let source = operand.ty(self.body.locals()).map_err(|_| Unsupported)?;
-                let note = cast_note(kind, source, *ty);
+                let note = cast_note(*kind, source, *ty);
                 let value = self.operand(operand, env)?;
                 let ty = self.ty_leaf(*ty);
-                self.app(format!("cast {}{note}", cast_kind_text(kind)), vec![value, ty])
+                self.app(format!("cast {}{note}", cast_kind_text(*kind)), vec![value, ty])
             }
             Rvalue::BinaryOp(op, left, right) => {
                 let left_ty = left.ty(self.body.locals()).map_err(|_| Unsupported)?;
@@ -812,6 +812,7 @@ impl<'a> Builder<'a> {
     /// `discriminant`: the switches test the variants by name. Another discriminant of an enum
     /// has the value of each variant in its name, because its value matters (see `print.rs`).
     fn discriminant_name(&mut self, ty: Ty, local: Option<Local>) -> String {
+        use rustc_public::CrateDef;
         let TyKind::RigidTy(RigidTy::Adt(def, _)) = ty.kind() else {
             return "discriminant".into();
         };
@@ -823,7 +824,6 @@ impl<'a> Builder<'a> {
             Some(DiscriminantUse::Value { cast }) => *cast,
             None => false,
         };
-        use rustc_public::CrateDef;
         let table = table_text(&discriminant_table(def));
         format!("discriminant{} of {} values {table}", if cast { " cast" } else { "" }, def.name())
     }
@@ -870,7 +870,7 @@ impl<'a> Builder<'a> {
         let mut variant = None;
         for elem in &place.projection {
             if let ProjectionElem::Deref = elem {
-                let pointer = self.read_location(&location, ty, env)?;
+                let pointer = self.read_location(&location, ty, env);
                 location = Location::Memory(self.app("deref", vec![pointer]));
             } else {
                 let projection = self.projection(elem, ty, variant, env)?;
@@ -938,11 +938,11 @@ impl<'a> Builder<'a> {
     fn read(&mut self, place: &Place, env: &mut Env) -> Result<Id> {
         let ty = place.ty(self.body.locals()).map_err(|_| Unsupported)?;
         let location = self.locate(place, env)?;
-        self.read_location(&location, ty, env)
+        Ok(self.read_location(&location, ty, env))
     }
 
-    fn read_location(&mut self, location: &Location, ty: Ty, env: &mut Env) -> Result<Id> {
-        Ok(match location {
+    fn read_location(&mut self, location: &Location, ty: Ty, env: &mut Env) -> Id {
+        match location {
             Location::Value(local, path) => {
                 let base = match env.locals[*local] {
                     Some(value) => value,
@@ -954,7 +954,7 @@ impl<'a> Builder<'a> {
                 let ty = self.ty_leaf(ty);
                 self.nodes.add(Node::Load(ty, *address, env.state))
             }
-        })
+        }
     }
 
     /// Reads a path of projections from a value. It uses rules 2 and 3.
@@ -973,11 +973,11 @@ impl<'a> Builder<'a> {
             let common = path.iter().zip(&written).take_while(|(a, b)| a == b).count();
             if common < written.len() && common < path.len() {
                 let (a, b) = (path[common], written[common]);
-                if let (Some(x), Some(y)) = (self.struct_fields.get(&a), self.struct_fields.get(&b)) {
-                    if x != y {
-                        self.rules.insert("read-after-write");
-                        return self.get_path(old, path);
-                    }
+                if let (Some(x), Some(y)) = (self.struct_fields.get(&a), self.struct_fields.get(&b))
+                    && x != y
+                {
+                    self.rules.insert("read-after-write");
+                    return self.get_path(old, path);
                 }
             }
         }
@@ -985,23 +985,21 @@ impl<'a> Builder<'a> {
             // Rule 3: a field of an aggregate that the body built.
             match info {
                 AggregateInfo::Fields(operands) => {
-                    if let Some(&index) = self.struct_fields.get(&first) {
-                        if let Some(&operand) = operands.get(index) {
-                            self.rules.insert("aggregate-field");
-                            return self.get_path(operand, rest);
-                        }
+                    if let Some(&index) = self.struct_fields.get(&first)
+                        && let Some(&operand) = operands.get(index)
+                    {
+                        self.rules.insert("aggregate-field");
+                        return self.get_path(operand, rest);
                     }
                 }
                 AggregateInfo::Variant(variant, operands) => {
-                    if self.downcasts.get(&first) == Some(&variant) {
-                        if let Some((&field, after)) = rest.split_first() {
-                            if let Some(&index) = self.struct_fields.get(&field) {
-                                if let Some(&operand) = operands.get(index) {
-                                    self.rules.insert("aggregate-field");
-                                    return self.get_path(operand, after);
-                                }
-                            }
-                        }
+                    if self.downcasts.get(&first) == Some(&variant)
+                        && let Some((&field, after)) = rest.split_first()
+                        && let Some(&index) = self.struct_fields.get(&field)
+                        && let Some(&operand) = operands.get(index)
+                    {
+                        self.rules.insert("aggregate-field");
+                        return self.get_path(operand, after);
                     }
                 }
             }
@@ -1093,14 +1091,13 @@ fn is_integer(ty: Ty) -> bool {
 
 /// Returns the locals whose storage the body borrows (a reference or a raw pointer to the local
 /// or to a part of it, without a deref in the place).
-pub fn address_taken_locals(body: &Body) -> Vec<Local> {
+pub(crate) fn address_taken_locals(body: &Body) -> Vec<Local> {
     let mut taken = vec![false; body.locals().len()];
     for block in &body.blocks {
         for statement in &block.statements {
             if let StatementKind::Assign(_, rvalue) = &statement.kind {
-                let place = match rvalue {
-                    Rvalue::Ref(_, _, place) | Rvalue::AddressOf(_, place) | Rvalue::Reborrow(_, _, place) => place,
-                    _ => continue,
+                let (Rvalue::Ref(_, _, place) | Rvalue::AddressOf(_, place) | Rvalue::Reborrow(_, _, place)) = rvalue else {
+                    continue;
                 };
                 if !place.projection.iter().any(|elem| matches!(elem, ProjectionElem::Deref)) {
                     taken[place.local] = true;

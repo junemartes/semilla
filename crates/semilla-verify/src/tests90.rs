@@ -24,7 +24,7 @@ fn step(agent: AgentFacts) -> Step {
         claims: Vec::new(),
         tree_before: "a".into(),
         tree_after: "b".into(),
-        reasons: Default::default(),
+        reasons: BTreeMap::default(),
         syntax_only: true,
         build_check: None,
         agent,
@@ -55,7 +55,7 @@ fn run(before: &str, after: &str, agent: AgentFacts) -> StepReport {
 fn edits(before: &str, after: &str) -> (Vec<semilla_syntax::Edit>, [Workspace; 2], [tempfile::TempDir; 2]) {
     let (d1, old) = load(before);
     let (d2, new) = load(after);
-    let edits = semilla_syntax::diff::diff(&old, &new, &Default::default());
+    let edits = semilla_syntax::diff::diff(&old, &new, &semilla_syntax::Renames::default());
     (edits, [old, new], [d1, d2])
 }
 
@@ -166,7 +166,7 @@ fn the_properties_of_the_map_find_a_node_in_two_entries_and_an_entry_with_no_che
         fact("f1", Some(EntryKind::SameCode), vec![1], "demo::f"),
         fact("f2", Some(EntryKind::Replace), vec![2], "demo::g"),
     ];
-    assert!(diffmap::problems(&map(2, &["f1", "f2"]), &facts).is_empty());
+    assert_eq!(diffmap::problems(&map(2, &["f1", "f2"]), &facts), [] as [std::string::String; 0]);
     let twice = vec![
         fact("f1", Some(EntryKind::SameCode), vec![1, 2], "demo::f"),
         fact("f2", Some(EntryKind::Replace), vec![2], "demo::g"),

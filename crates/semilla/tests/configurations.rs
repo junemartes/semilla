@@ -71,8 +71,7 @@ fn checked_line(text: &str) -> String {
     text.lines()
         .map(|line| line.trim().trim_start_matches("> "))
         .find(|line| line.starts_with("checked configurations (target `"))
-        .map(|line| line.split_once("): ").map(|(_, list)| list.to_string()).unwrap_or_default())
-        .unwrap_or_default()
+        .map_or_default(|line| line.split_once("): ").map_or_default(|(_, list)| list.to_string()))
 }
 
 const OLD: &str = "pub fn limit() -> u32 {\n    10\n}\n\n#[cfg(feature = \"fast\")]\npub fn fast() -> u32 {\n    1\n}\n";
@@ -292,10 +291,10 @@ fn no_configuration_of_the_list_builds_before_the_step() {
 // rule- R85.2-4
 #[test]
 fn the_mcp_tools_take_the_list_as_arguments() {
+    use std::io::{BufRead, Write};
     let dir = common::TestDir::new();
     let repo = repository(dir.path(), &manifest(""), OLD, &OLD.replace("10", "20"));
     let mut child = command(&repo).arg("mcp").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-    use std::io::{BufRead, Write};
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = std::io::BufReader::new(child.stdout.take().unwrap());
     let mut ask = |message: serde_json::Value| -> serde_json::Value {
@@ -366,8 +365,7 @@ fn a_list_that_is_not_the_full_list_adds_no_configuration_for_a_joint_state() {
             .unwrap()
             .join("cache")
             .read_dir()
-            .map(|mut dir| dir.any(|entry| entry.is_ok_and(|entry| entry.path().join("added-configurations.json").exists())))
-            .unwrap_or(false)
+            .is_ok_and(|mut dir| dir.any(|entry| entry.is_ok_and(|entry| entry.path().join("added-configurations.json").exists())))
     );
     semilla(&repo, &["undo"]);
     // The full list adds the configurations of the joint state (batch 5u).

@@ -11,6 +11,7 @@
 //!   A moved statement has the category of its statement form; a variable has `move`.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use semilla_core::{Anchor, Category, Claim, Compare, Fact};
 use semilla_syntax::tree::one_line;
@@ -54,6 +55,7 @@ fn words(op: &str) -> String {
 
 /// The text of an edit for a fact with no check of the op: the words of the suggested op (or
 /// "changed NODE") and the two sides, with the place.
+#[must_use]
 pub fn display_text(edit: &Edit) -> String {
     if let Some((text, _)) = edit.anchor().and_then(|anchor| crate::facts::doc_test_fact(&anchor.item, edit)) {
         return text;
@@ -73,15 +75,10 @@ pub fn display_text(edit: &Edit) -> String {
             "changed {}:",
             edit.node_after
                 .or(edit.node_before)
-                .map(|node| if node == "item_stmt" { "item" } else { node })
-                .unwrap_or("code")
+                .map_or("code", |node| if node == "item_stmt" { "item" } else { node })
         )
     };
-    let location = edit
-        .anchor()
-        .filter(|a| !a.path.is_empty())
-        .map(|a| format!(" at `{a}`"))
-        .unwrap_or_default();
+    let location = edit.anchor().filter(|a| !a.path.is_empty()).map_or_default(|a| format!(" at `{a}`"));
     if let Some(note) = operand_note(edit) {
         return format!("{note}{location}");
     }
@@ -123,8 +120,8 @@ fn operand_note(edit: &Edit) -> Option<&str> {
 
 /// The full source text for a fact (design 54.7: a fact text has no cut): the source when it
 /// exists (D9: the display shows the source, not a const value), else the token text.
-fn short(source: &Option<String>, text: &Option<String>) -> String {
-    semilla_syntax::tree::full(&source.clone().or_else(|| text.clone()).unwrap_or_default())
+fn short(source: Option<&str>, text: Option<&str>) -> String {
+    semilla_syntax::tree::full(source.or(text).unwrap_or_default())
 }
 
 /// The text of a moved node (batch 5n, B1): the node and its two places. The two sides of a move
@@ -137,14 +134,14 @@ fn moved_text(edit: &Edit) -> Option<String> {
     if edit.kind != EditKind::Moved && (old.is_empty() || old != new) {
         return None;
     }
-    let mut text = short(&edit.source_after, &edit.text_after);
+    let mut text = short(edit.source_after.as_deref(), edit.text_after.as_deref());
     // Design 54.7: a statement that only gets or loses its `;` shows the two sides. The source
     // text of an expression statement stops before the `;` (design 52.1), and the token text
     // of the statement has it.
     let has = |text: &Option<String>| text.as_deref().is_some_and(|text| text.trim_end().ends_with(';'));
     if has(&edit.text_before) != has(&edit.text_after) {
         let side = |source: &Option<String>, token_text: &Option<String>| {
-            let side = short(source, token_text);
+            let side = short(source.as_deref(), token_text.as_deref());
             // The `;` goes before the end mark of a block text.
             let mark = semilla_core::text::LINE_MARK;
             let (body, end) = match side.strip_suffix(mark) {
@@ -163,7 +160,7 @@ fn moved_text(edit: &Edit) -> Option<String> {
             side(&edit.source_after, &edit.text_after)
         );
     }
-    let place = |anchor: &Anchor| anchor.path.iter().map(|segment| segment.to_string()).collect::<Vec<_>>().join("/");
+    let place = |anchor: &Anchor| anchor.path.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join("/");
     Some(if before == after {
         format!("`{text}` in `{before}` (line {} after the step)", edit.line)
     } else if before.item == after.item {
@@ -185,7 +182,7 @@ pub(crate) fn stale_site(renames: &semilla_syntax::Renames, tree_after: &Workspa
         return None;
     }
     let (start, end, to) = renames.spans(&before.item, old).into_iter().next()?;
-    let (text, name) = (short(&edit.source_before, &edit.text_before), &old[start..end]);
+    let (text, name) = (short(edit.source_before.as_deref(), edit.text_before.as_deref()), &old[start..end]);
     // The path that ends at the name. A member after `.` and a path with a generic argument
     // have no path that the tree resolves.
     let mut segments = vec![name];
@@ -224,7 +221,10 @@ pub(crate) fn stale_site(renames: &semilla_syntax::Renames, tree_after: &Workspa
 }
 
 fn short_pair(edit: &Edit) -> (String, String) {
-    (short(&edit.source_before, &edit.text_before), short(&edit.source_after, &edit.text_after))
+    (
+        short(edit.source_before.as_deref(), edit.text_before.as_deref()),
+        short(edit.source_after.as_deref(), edit.text_after.as_deref()),
+    )
 }
 
 /// The texts of a pair of texts with one line each. Design 54.7: a fact text has no cut, so
@@ -261,7 +261,7 @@ fn inserted(edit: &Edit) -> Option<String> {
     let (a, b): (Vec<&str>, Vec<&str>) = (old.split(' ').collect(), new.split(' ').collect());
     let prefix = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
     let suffix = a[prefix..].iter().rev().zip(b[prefix..].iter().rev()).take_while(|(x, y)| x == y).count();
-    (prefix + suffix == a.len() && b.len() > a.len()).then(|| short(&Some(b[prefix..b.len() - suffix].join(" ")), &None))
+    (prefix + suffix == a.len() && b.len() > a.len()).then(|| short(Some(b[prefix..b.len() - suffix].join(" ")).as_deref(), None))
 }
 
 /// The path of a `use` line before its last part (batch 6a, A4): `crate :: a ::` for
@@ -270,12 +270,12 @@ fn inserted(edit: &Edit) -> Option<String> {
 fn use_prefix(signature: &str) -> String {
     // The token `use`, not the letters: an attribute can have them (`unused_imports`).
     let tokens: Vec<&str> = signature.split_whitespace().collect();
-    let start = tokens.iter().position(|token| *token == "use").map(|at| at + 1).unwrap_or(0);
+    let start = tokens.iter().position(|token| *token == "use").map_or(0, |at| at + 1);
     let text: String = tokens[start..].concat();
     let text = text.as_str();
     match text.split_once('{') {
         Some((prefix, _)) => prefix.to_string(),
-        None => text.rsplit_once("::").map(|(prefix, _)| format!("{prefix}::")).unwrap_or_default(),
+        None => text.rsplit_once("::").map_or_default(|(prefix, _)| format!("{prefix}::")),
     }
 }
 
@@ -307,11 +307,10 @@ pub fn derive(context: &Context, owners: &[Option<usize>], fact_of: &mut [Option
     // variable, and an inlined variable. Each one is one fact with the category `move`. Each
     // other change of the statements has its own edit, so its own fact.
     let mut variables: BTreeMap<(String, bool, String), Vec<usize>> = BTreeMap::new();
-    for index in 0..edits.len() {
+    for (index, edit) in edits.iter().enumerate() {
         if !free(fact_of, index) {
             continue;
         }
-        let edit = &edits[index];
         let Some(item) = item_of(edit) else { continue };
         match &edit.refactor {
             // A move of a body above the limit of the mapper (the rules of 8b) has no mark: it
@@ -324,7 +323,7 @@ pub fn derive(context: &Context, owners: &[Option<usize>], fact_of: &mut [Option
                 if let Some(new) = context.renames.items.get(&after.item) {
                     after.item = new.clone();
                 }
-                let text = short(&edit.source_before, &edit.text_before);
+                let text = short(edit.source_before.as_deref(), edit.text_before.as_deref());
                 push(
                     facts,
                     fact_of,
@@ -339,7 +338,7 @@ pub fn derive(context: &Context, owners: &[Option<usize>], fact_of: &mut [Option
                         description: format!(
                             "moved {} `{text}` from `{before}` to `{after}`{}",
                             if edit.node_before == Some("arm") { "match arm" } else { "statement" },
-                            edit.note.as_deref().map(|note| format!(" ({note})")).unwrap_or_default()
+                            edit.note.as_deref().map_or_default(|label| format!(" ({label})"))
                         ),
                         // Fix round 2 of 8c (design 41.7, 42): a move changes the order of
                         // execution, so a moved statement is `semantics`, as an added statement.
@@ -375,7 +374,7 @@ pub fn derive(context: &Context, owners: &[Option<usize>], fact_of: &mut [Option
             }
             anchor
         });
-        let place = anchor.as_ref().map(|anchor| format!(" at `{anchor}`")).unwrap_or_default();
+        let place = anchor.as_ref().map_or_default(|anchor| format!(" at `{anchor}`"));
         let what = if *inline { "inlined variable" } else { "extracted variable" };
         push(
             facts,
@@ -469,7 +468,7 @@ pub fn derive(context: &Context, owners: &[Option<usize>], fact_of: &mut [Option
                     anchor
                         .path
                         .last()
-                        .is_some_and(|last| last.to_string() == "pat" || last.to_string().ends_with(".pat"))
+                        .is_some_and(|last| last.to_string() == "pat" || last.to_string().as_bytes().ends_with(b".pat"))
                 })
             };
             places.extend(
@@ -551,7 +550,7 @@ pub fn derive(context: &Context, owners: &[Option<usize>], fact_of: &mut [Option
     for &index in use_edits.iter().filter(|&&i| edits[i].kind == EditKind::ItemRemoved) {
         let edit = &edits[index];
         let item = item_of(edit).unwrap_or_default();
-        let module = item.rsplit_once("::").map(|(owner, _)| owner.to_string()).unwrap_or_default();
+        let module = item.rsplit_once("::").map_or_default(|(owner, _)| owner.to_string());
         let key = use_item(edit).map(|item| (item.vis.replace(' ', ""), use_prefix(&item.signature)));
         let same_module = |j: usize| {
             edits[j].kind == EditKind::ItemAdded
@@ -654,11 +653,10 @@ pub fn derive(context: &Context, owners: &[Option<usize>], fact_of: &mut [Option
         .filter(|edit| edit.kind == EditKind::Moved)
         .filter_map(|edit| edit.before.as_ref())
         .collect();
-    for index in 0..edits.len() {
+    for (index, edit) in edits.iter().enumerate() {
         if !free(fact_of, index) {
             continue;
         }
-        let edit = &edits[index];
         let Some(item) = item_of(edit) else { continue };
         // A removed and an added item with the same path (a changed `use` line): one fact (D12).
         if edit.kind == EditKind::ItemRemoved {
@@ -758,7 +756,7 @@ pub fn derive(context: &Context, owners: &[Option<usize>], fact_of: &mut [Option
                 fact_of,
                 &[index],
                 Fact {
-                    at: edit.before.clone().or(edit.after.clone()).or_else(|| edit.anchor().map(|a| a.clone())),
+                    at: edit.before.clone().or(edit.after.clone()).or_else(|| edit.anchor().cloned()),
                     file: edit.file.clone(),
                     part: "comment".into(),
                     description: text,
@@ -796,12 +794,12 @@ pub fn derive(context: &Context, owners: &[Option<usize>], fact_of: &mut [Option
                 id: "derived".into(),
                 op: op.to_string(),
                 at: claim_at,
-                args: Default::default(),
+                args: serde_json::Map::default(),
             };
-            if matches!(op, "add-early-exit" | "add-if") {
-                if let Some(cond) = edit.text_after.as_deref().and_then(condition) {
-                    claim.args.insert("cond".into(), serde_json::Value::String(cond));
-                }
+            if matches!(op, "add-early-exit" | "add-if")
+                && let Some(cond) = edit.text_after.as_deref().and_then(condition)
+            {
+                claim.args.insert("cond".into(), serde_json::Value::String(cond));
             }
             let outcome = checks::check(context, &claim);
             if outcome.status.is_verified() && outcome.explains.contains(&index) {
@@ -819,21 +817,18 @@ pub fn derive(context: &Context, owners: &[Option<usize>], fact_of: &mut [Option
                             .items
                             .get(item.as_str())
                             .filter(|found| found.kind == semilla_syntax::ItemKind::Impl)
-                            .map(crate::impl_members_text)
-                            .unwrap_or_default();
+                            .map_or_default(crate::impl_members_text);
                         // A new or removed item that a different crate can use (design 36.2).
                         let twin = crate::identity::twin_text(ws, &item).map(|(text, _)| text);
                         // A twin has the path of an item of the other tree: a different crate
                         // can use the path before and after the step (design 38.3).
                         let api = crate::item_api_note(ws, &item, edit.kind == EditKind::ItemAdded)
                             .filter(|_| twin.is_none())
-                            .map(|note| format!(" ({note})"))
-                            .unwrap_or_default();
+                            .map_or_default(|label| format!(" ({label})"));
                         // The kind of the entity, if the other side has a different entity
                         // with the same path (design 37.1).
                         let kind = different_entities(context, &item)
-                            .map(|(old, new)| format!(" ({})", if edit.kind == EditKind::ItemAdded { new } else { old }))
-                            .unwrap_or_default();
+                            .map_or_default(|(old, new)| format!(" ({})", if edit.kind == EditKind::ItemAdded { new } else { old }));
                         // A twin that the step adds or removes (design 38.3): its condition
                         // and its body.
                         let twin = twin.unwrap_or_default();
@@ -847,12 +842,12 @@ pub fn derive(context: &Context, owners: &[Option<usize>], fact_of: &mut [Option
                         let (old, new) = short_pair(edit);
                         format!("`{old}` → `{new}`")
                     }
-                    (_, None, Some(_)) => format!("`{}`", short(&edit.source_after, &edit.text_after)),
-                    (_, Some(_), None) => format!("`{}`", short(&edit.source_before, &edit.text_before)),
+                    (_, None, Some(_)) => format!("`{}`", short(edit.source_after.as_deref(), edit.text_after.as_deref())),
+                    (_, Some(_), None) => format!("`{}`", short(edit.source_before.as_deref(), edit.text_before.as_deref())),
                     _ => String::new(),
                 };
                 let mut text = match operand_note(edit) {
-                    Some(note) => note.to_string(),
+                    Some(label) => label.to_string(),
                     None if stale_site(context.renames, context.after, edit).is_some() => {
                         format!("{}: {}", words(op), stale_site(context.renames, context.after, edit).unwrap_or_default())
                     }
@@ -870,8 +865,12 @@ pub fn derive(context: &Context, owners: &[Option<usize>], fact_of: &mut [Option
                 if let Some(effect) = outcome.effect {
                     let name = format!("{effect:?}").to_lowercase();
                     match &outcome.witness {
-                        Some(witness) => text.push_str(&format!(" (effect hint: {name}, example: {witness})")),
-                        None => text.push_str(&format!(" (effect hint: {name})")),
+                        Some(witness) => {
+                            let _ = write!(text, " (effect hint: {name}, example: {witness})");
+                        }
+                        None => {
+                            let _ = write!(text, " (effect hint: {name})");
+                        }
                     }
                 }
                 description = Some(text);
@@ -884,7 +883,7 @@ pub fn derive(context: &Context, owners: &[Option<usize>], fact_of: &mut [Option
                     id: "derived".into(),
                     op: "remove-if".into(),
                     at: anchor.clone(),
-                    args: Default::default(),
+                    args: serde_json::Map::default(),
                 };
                 claim.args.insert("keep".into(), serde_json::Value::String(keep.into()));
                 let outcome = checks::check(context, &claim);
@@ -918,7 +917,7 @@ pub fn derive(context: &Context, owners: &[Option<usize>], fact_of: &mut [Option
             let node = edit.node_after.or(edit.node_before).unwrap_or("code");
             let (old, new) = short_pair(edit);
             match operand_note(edit) {
-                Some(note) => note.to_string(),
+                Some(label) => label.to_string(),
                 None if stale_site(context.renames, context.after, edit).is_some() => {
                     format!("changed {node}: {}", stale_site(context.renames, context.after, edit).unwrap_or_default())
                 }
@@ -972,7 +971,7 @@ pub fn derive(context: &Context, owners: &[Option<usize>], fact_of: &mut [Option
             }
             anchor
         });
-        let place = anchor.clone().map(|a| a.to_string()).unwrap_or_else(|| item.clone());
+        let place = anchor.clone().map_or_else(|| item.clone(), |a| a.to_string());
         // The text of a move has its two places.
         let location = anchor
             .as_ref()
@@ -982,8 +981,7 @@ pub fn derive(context: &Context, owners: &[Option<usize>], fact_of: &mut [Option
                     && !is_local_const
                     && !is_local_order
             })
-            .map(|a| format!(" at `{a}`"))
-            .unwrap_or_default();
+            .map_or_default(|a| format!(" at `{a}`"));
         // C1: a doc edit has no MIR: its category is `docs`, also in a body that changed.
         let category = if matches!(edit.kind, EditKind::Docs | EditKind::Comment) {
             Category::Docs
@@ -1022,7 +1020,7 @@ pub fn derive(context: &Context, owners: &[Option<usize>], fact_of: &mut [Option
 /// The module of a `use` line for its fact text (design 38.8): " in `a::b`". The path of a
 /// `use` item is its module and a position (`a::b::use#3`).
 fn in_module(item: &str) -> String {
-    item.rsplit_once("::").map(|(module, _)| format!(" in `{module}`")).unwrap_or_default()
+    item.rsplit_once("::").map_or_default(|(module, _)| format!(" in `{module}`"))
 }
 
 /// The kind words of the two entities with the path `item`, if the path names an entity of a
@@ -1134,11 +1132,11 @@ fn local_member_order(edit: &Edit, function: &str) -> Option<(String, Option<Str
                 let list = item.variant_list()?;
                 let names: Vec<String> = list
                     .variants()
-                    .map(|variant| variant.name().map(|name| name.text().to_string()).unwrap_or_default())
+                    .map(|variant| variant.name().map_or_default(|name| name.text().to_string()))
                     .collect();
                 let members = list
                     .variants()
-                    .map(|variant| (variant.name().map(|name| name.text().to_string()).unwrap_or_default(), compare(&variant)))
+                    .map(|variant| (variant.name().map_or_default(|name| name.text().to_string()), compare(&variant)))
                     .collect();
                 Some((
                     item.name()?.text().to_string(),
@@ -1158,7 +1156,7 @@ fn local_member_order(edit: &Edit, function: &str) -> Option<(String, Option<Str
                     .collect();
                 let members = list
                     .fields()
-                    .map(|field| (field.name().map(|name| name.text().to_string()).unwrap_or_default(), compare(&field)))
+                    .map(|field| (field.name().map_or_default(|name| name.text().to_string()), compare(&field)))
                     .collect();
                 Some((
                     item.name()?.text().to_string(),
@@ -1197,7 +1195,7 @@ fn local_member_order(edit: &Edit, function: &str) -> Option<(String, Option<Str
     // A second change of the item: the fact shows the two sides of the full item.
     if old.4 != new.4 {
         let (before, after) = full_pair(edit);
-        text.push_str(&format!("; the item has a second change: {}", sides_text(&before, &after)));
+        let _ = write!(text, "; the item has a second change: {}", sides_text(&before, &after));
     }
     // R65.3-3: a derive, an attribute macro, or `#[repr]` reads the order.
     let why = crate::facts::order_reader(&old.3).or_else(|| crate::facts::order_reader(&new.3));
@@ -1259,8 +1257,8 @@ fn type_change(fact: &Fact) -> Option<(String, String, Vec<String>)> {
             let ((old_name, old_type), (new_name, new_type)) = (split(&old)?, split(&new)?);
             (old_name == new_name).then(|| {
                 (
-                    old_type.to_string(),
-                    new_type.to_string(),
+                    old_type.clone(),
+                    new_type.clone(),
                     vec![format!("parameter `{old_name}` of `{}`", at.item)],
                 )
             })
@@ -1367,7 +1365,7 @@ pub fn fold_macro_renames(facts: &mut Vec<Fact>, fact_of: &mut [Option<usize>], 
         let path = item.path.strip_suffix('!').filter(|_| crate::owners::is_macro_definition(item))?;
         Some((path.to_string(), item.text.clone()))
     };
-    let owner = |path: &str| path.rsplit_once("::").map(|(owner, _)| owner.to_string()).unwrap_or_default();
+    let owner = |path: &str| path.rsplit_once("::").map_or_default(|(owner, _)| owner.to_string());
     let name = |path: &str| path.rsplit("::").next().unwrap_or(path).to_string();
     let removed: Vec<(usize, String, String)> = facts
         .iter()
@@ -1496,7 +1494,7 @@ pub fn fold(facts: &mut Vec<Fact>, fact_of: &mut [Option<usize>]) {
             }
             "body" => {
                 let text = fact.description.strip_prefix(&format!("`{}`: ", at.item))?;
-                let text = text.rsplit_once(", ").map(|(proof, _)| proof).unwrap_or(text);
+                let text = text.rsplit_once(", ").map_or(text, |(proof, _)| proof);
                 Some((format!("body {class} {text}"), text.to_string()))
             }
             _ => None,
@@ -1603,16 +1601,16 @@ mod tests {
     fn a_text_with_more_than_one_line_keeps_its_lines() {
         let source = "for item in items.iter().filter(|item| **item > 0) {\n        if *item > limit {\n            total += item;\n        }\n        count += 1;\n    }";
         assert_eq!(
-            short(&Some(source.into()), &None),
+            short(Some(source), None),
             "⏎for item in items.iter().filter(|item| **item > 0) {⏎    if *item > limit {⏎        total += item;⏎    }⏎    count += 1;⏎}⏎"
         );
         // A text with more than one line that is short on one line stays in the fact line.
-        assert_eq!(short(&Some("if a {\n        b();\n    }".into()), &None), "if a { b(); }");
-        assert_eq!(short(&Some("let pad  = \"  \";".into()), &None), "let pad = \"  \";");
+        assert_eq!(short(Some("if a {\n        b();\n    }"), None), "if a { b(); }");
+        assert_eq!(short(Some("let pad  = \"  \";"), None), "let pad = \"  \";");
         let text = "let text = \"a\n    b\";";
-        assert_eq!(short(&Some(text.into()), &None), one_line(text));
+        assert_eq!(short(Some(text), None), one_line(text));
         // A long statement with one line: the full text, no cut. It is a block text.
-        let long = format!("let total = {};", vec!["a_long_name_of_a_value"; 12].join(" + "));
-        assert_eq!(short(&Some(long.clone()), &None), format!("⏎{long}⏎"));
+        let long = format!("let total = {};", ["a_long_name_of_a_value"; 12].join(" + "));
+        assert_eq!(short(Some(long.clone()).as_deref(), None), format!("⏎{long}⏎"));
     }
 }

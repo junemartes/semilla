@@ -1,6 +1,7 @@
 //! The check of the intent files with the oracle (design 78, part C): the builds of the two
 //! trees, then the intent crate of `semilla_normal::intent`.
 
+use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
@@ -26,7 +27,7 @@ pub(crate) struct Check {
 
 impl Check {
     /// The errors of rustc and of Semilla.
-    pub fn errors(&self) -> (usize, usize) {
+    pub(crate) fn errors(&self) -> (usize, usize) {
         let rustc = self.compiled.diagnostics.iter().filter(|d| d.level == "error").count();
         let semilla = self.findings.iter().filter(|f| f.error).count();
         (rustc, semilla)
@@ -91,7 +92,7 @@ fn full_texts(files: &[Source]) -> Vec<Source> {
 /// the method form goes to the place of its call: the agent never sees a line that it did not
 /// write. A message of rustc there that the call has already (an error of rustc in the lines of
 /// the call) goes away: the two compiles of one text give one error.
-fn generated_places(compiled: &mut Compiled, findings: &mut Vec<semilla_intent::heads::Finding>, files: &[Source]) {
+fn generated_places(compiled: &mut Compiled, findings: &mut [semilla_intent::heads::Finding], files: &[Source]) {
     for file in files {
         let Some(lowered) = semilla_intent::methods::lower(&file.path, &file.text) else {
             continue;
@@ -219,8 +220,7 @@ fn pair_key(oracle: &crate::oracle::NormalOracle, before: &str, after: &str, con
         let cache = oracle.cache_folder(tree, "n0", config)?.1;
         let time = std::fs::metadata(cache.join(".complete"))
             .and_then(|meta| meta.modified())
-            .map(|time| format!("{time:?}"))
-            .unwrap_or_default();
+            .map_or_default(|time| format!("{time:?}"));
         Ok(format!("{} {time}", cache.display()))
     };
     Ok(format!("{}\n{}\n{}", oracle.repo.cache_dir().display(), folder(before)?, folder(after)?))
@@ -250,9 +250,7 @@ pub(crate) fn intent_configuration(oracle: &crate::oracle::NormalOracle, step: &
         let Ok((_, cache, _, _)) = oracle.cache_folder(&step.tree_after, "n0", config) else {
             return 0;
         };
-        read_libraries(&cache)
-            .map(|found| found.members.iter().map(|member| member.features.len()).sum())
-            .unwrap_or(0)
+        read_libraries(&cache).map_or(0, |found| found.members.iter().map(|member| member.features.len()).sum())
     };
     choose_configuration(&checked, features)
 }
@@ -270,7 +268,7 @@ fn choose_configuration(
             best = Some((config, count));
         }
     }
-    best.map(|(config, _)| config.clone()).unwrap_or(semilla_normal::Configuration::DEV)
+    best.map_or(semilla_normal::Configuration::DEV, |(config, _)| config.clone())
 }
 
 /// [R107.1-1] The text of the list of the configurations of a step for the key of a warm check.
@@ -413,11 +411,7 @@ pub(crate) fn impl_trait(name: &str) -> Option<String> {
 /// (a trait of the standard library has a path in `core`, `alloc`, and `std`: one definition,
 /// design 68.9).
 pub(crate) fn same_trait(a: &str, b: &str) -> bool {
-    let tail = |path: &str| {
-        path.split_once("::")
-            .map(|(_, rest)| rest.to_string())
-            .unwrap_or_else(|| path.to_string())
-    };
+    let tail = |path: &str| path.split_once("::").map_or_else(|| path.to_string(), |(_, rest)| rest.to_string());
     a == b || (a.contains("::") && b.contains("::") && tail(a) == tail(b))
 }
 
@@ -450,13 +444,12 @@ fn pair(oracle: &crate::oracle::NormalOracle, step: &semilla_core::Step, config:
         })?;
         let time = std::fs::metadata(cache.join(".complete"))
             .and_then(|meta| meta.modified())
-            .map(|time| format!("{time:?}"))
-            .unwrap_or_default();
-        keys.push_str(&format!("{}\n{time}\n", cache.display()));
+            .map_or_default(|time| format!("{time:?}"));
+        let _ = write!(keys, "{}\n{time}\n", cache.display());
         libraries.push(found);
     }
     drop(builds_span);
-    let build = started.elapsed();
+    let build_time = started.elapsed();
     let checking = Instant::now();
     let key = format!("{:016x}", fnv(keys.as_bytes()));
     // [R78.1-2] The members of the old tree with the identity of a new member and another crate
@@ -512,7 +505,7 @@ fn pair(oracle: &crate::oracle::NormalOracle, step: &semilla_core::Step, config:
     }
     Ok(Pair {
         prepared,
-        build,
+        build: build_time,
         checking,
         second,
     })
@@ -638,17 +631,16 @@ fn clean_panic(
         .diagnostics
         .iter()
         .find(|d| d.level == "error" && (is_panic(&d.message) || is_panic(&d.rendered)))
-        .map(|d| d.message.lines().next().unwrap_or("").to_string())
-        .unwrap_or_default();
+        .map_or_default(|d| d.message.lines().next().unwrap_or("").to_string());
     let _ = message;
     compiled
         .diagnostics
-        .retain(|d| !(is_panic(&d.message) || is_panic(&d.rendered)) && !(d.level != "error" && d.file.is_none()));
+        .retain(|d| !(is_panic(&d.message) || is_panic(&d.rendered) || (d.level != "error" && d.file.is_none())));
     let (file, line, function) = match set.first().and_then(|at| units.get(*at)) {
         Some((file_at, line, _, function)) if set.len() == 1 => (Some(files[*file_at].path.clone()), *line, format!("the claim `fn {function}`")),
         _ => (None, 0, "a claim of the intent files (the search found no one claim)".to_string()),
     };
-    let place = file.as_ref().map(|file| format!("\n  --> {file}:{line}:1")).unwrap_or_default();
+    let place = file.as_ref().map_or_default(|file| format!("\n  --> {file}:{line}:1"));
     let text =
         format!("the compiler stopped with an internal error at {function}; Semilla does not check this claim (`semilla intent explain S0121`)");
     compiled.diagnostics.insert(
@@ -675,8 +667,7 @@ pub(crate) fn render_finding(finding: &semilla_intent::heads::Finding, text: &st
     let start_column = finding.column.saturating_sub(1);
     let length = text
         .get(finding.start..finding.end)
-        .map(|part| part.lines().next().unwrap_or("").chars().count())
-        .unwrap_or(1)
+        .map_or(1, |part| part.lines().next().unwrap_or("").chars().count())
         .max(1);
     let mut out = format!(
         "{word}[{}]: {}\n{pad}--> {}:{}:{}\n{pad} |\n{} | {line_text}\n{pad} | {}{}\n",
@@ -690,9 +681,9 @@ pub(crate) fn render_finding(finding: &semilla_intent::heads::Finding, text: &st
         "^".repeat(length)
     );
     if let Some((_, _, replacement)) = &finding.fix {
-        out.push_str(&format!("{pad} = help: write `{}`\n", replacement.trim()));
+        let _ = writeln!(out, "{pad} = help: write `{}`", replacement.trim());
     }
-    out.push_str(&format!("{pad} = note: `semilla intent explain {}`\n", finding.code));
+    let _ = writeln!(out, "{pad} = note: `semilla intent explain {}`", finding.code);
     out
 }
 
@@ -752,7 +743,7 @@ mod tests {
         let (heads, _) = heads_of(&clean);
         let mut compiled = fake(&clean);
         clean_panic(&mut compiled, &heads, &clean, &|sources| Some(fake(sources)));
-        assert!(compiled.diagnostics.is_empty());
+        assert_eq!(compiled.diagnostics, [] as [semilla_normal::intent::Diagnostic; 0]);
     }
 }
 
@@ -873,6 +864,6 @@ mod tests107 {
             compiled.diagnostics[0].rendered
         );
         // Negative: another error gets no note.
-        assert!(gated_features("error[E0425]: cannot find value `x` in this scope").is_empty());
+        assert_eq!(gated_features("error[E0425]: cannot find value `x` in this scope"), [] as [String; 0]);
     }
 }

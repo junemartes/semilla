@@ -46,6 +46,7 @@ pub enum Version {
 
 impl Version {
     /// The prefix of a path of this version.
+    #[must_use]
     pub fn prefix(self) -> &'static str {
         match self {
             Version::Before => "before",
@@ -54,6 +55,7 @@ impl Version {
     }
 
     /// The adjective of the version in a message: "old" or "new".
+    #[must_use]
     pub fn word(self) -> &'static str {
         match self {
             Version::Before => "old",
@@ -76,11 +78,13 @@ pub struct IPath {
 
 impl IPath {
     /// The path without the prefix: `shop::Cart`.
+    #[must_use]
     pub fn name(&self) -> String {
         self.segments.join("::")
     }
 
     /// The path as written, with the prefix.
+    #[must_use]
     pub fn text(&self) -> String {
         match self.version {
             Some(version) => format!("{}::{}", version.prefix(), self.name()),
@@ -168,6 +172,7 @@ pub enum BinOp {
 
 impl BinOp {
     /// The operator as Rust writes it.
+    #[must_use]
     pub fn text(self) -> &'static str {
         match self {
             BinOp::Add => "+",
@@ -266,6 +271,7 @@ pub enum ClaimKind {
 }
 
 impl ClaimKind {
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             ClaimKind::Same => "same",
@@ -290,6 +296,7 @@ pub enum Target {
 
 impl Target {
     /// The text of the target.
+    #[must_use]
     pub fn text(&self) -> String {
         match self {
             Target::Path(path) => path.text(),
@@ -298,6 +305,7 @@ impl Target {
     }
 
     /// The text without a version prefix.
+    #[must_use]
     pub fn name(&self) -> String {
         match self {
             Target::Path(path) => path.name(),
@@ -359,6 +367,7 @@ impl Claim {
     }
 
     /// True if the claim has a property body (a body that is not empty).
+    #[must_use]
     pub fn has_body(&self) -> bool {
         self.func.body.is_some()
     }
@@ -391,6 +400,7 @@ impl File {
     }
 
     /// The relation with a name.
+    #[must_use]
     pub fn relation(&self, name: &str) -> Option<&Func> {
         self.items.iter().find_map(|item| match item {
             Item::Relation(func) if func.name == name => Some(func),
@@ -420,12 +430,14 @@ pub struct Source {
 }
 
 /// The names in a list, each in back quotes: "`a`, `b`".
+#[must_use]
 pub fn quoted_list(names: &[String]) -> String {
     names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")
 }
 
 /// The candidates for a name that does not resolve: each name of the list that ends with the
 /// same last segment, else the names with the smallest edit distance (at most `most`).
+#[must_use]
 pub fn candidates(wanted: &str, names: &[String], most: usize) -> Vec<String> {
     let last = wanted.rsplit("::").next().unwrap_or(wanted);
     let mut found: Vec<String> = names
@@ -452,6 +464,7 @@ pub fn candidates(wanted: &str, names: &[String], most: usize) -> Vec<String> {
 
 /// The edit distance of two texts (Levenshtein, by characters).
 /// The edit distance of two names (for the candidates of an error).
+#[must_use]
 pub fn distance_of(a: &str, b: &str) -> usize {
     distance(a, b)
 }
@@ -474,6 +487,7 @@ fn distance(a: &str, b: &str) -> usize {
 /// The plain form of a body name for a loose match (R67.2-4): no generic arguments, and the
 /// type in place of `<Type as Trait>`: `<shop::Cart<T> as Clone>::clone` gives
 /// `shop::Cart::clone`, and `shop::Bag::<T>::len` gives `shop::Bag::len`.
+#[must_use]
 pub fn plain_name(name: &str) -> String {
     let name = name.trim();
     // A method of an impl block in a module: `m::<impl shop::Cart>::len` (or `<impl Trait for
@@ -488,7 +502,7 @@ pub fn plain_name(name: &str) -> String {
                     depth -= 1;
                     if depth == 0 {
                         let inner = &rest[..end];
-                        let ty = top_level_split(inner, " for ").map(|(_, ty)| ty).unwrap_or(inner);
+                        let ty = top_level_split(inner, " for ").map_or(inner, |(_, ty)| ty);
                         return format!("{}{}", strip_generics(ty.trim()), strip_generics(&rest[end + 1..]));
                     }
                 }
@@ -505,7 +519,7 @@ pub fn plain_name(name: &str) -> String {
                     depth -= 1;
                     if depth == 0 {
                         let inner = &rest[..at];
-                        let base = top_level_split(inner, " as ").map(|(base, _)| base).unwrap_or(inner);
+                        let base = top_level_split(inner, " as ").map_or(inner, |(base, _)| base);
                         return format!("{}{}", strip_generics(base), strip_generics(&rest[at + 1..]));
                     }
                 }
@@ -549,6 +563,9 @@ fn strip_generics(text: &str) -> String {
 /// The body name of a list that a claim path names (R67.2-4): the name itself; else the one name
 /// with the same plain form. `Err` gives the names with that plain form when there are two or
 /// more.
+///
+/// # Errors
+/// Returns the names with the plain form of `wanted` when two or more names have it.
 pub fn loose_match<'a>(wanted: &str, names: impl IntoIterator<Item = &'a String>) -> Result<Option<String>, Vec<String>> {
     let plain = plain_name(wanted);
     let mut found: Vec<String> = Vec::new();
@@ -572,6 +589,9 @@ pub fn loose_match<'a>(wanted: &str, names: impl IntoIterator<Item = &'a String>
 /// True if a `cfg` predicate (`debug_assertions`, `feature = "std"`, `all(…)`, `any(…)`,
 /// `not(…)`) holds for a set of true atoms (`debug_assertions`, `feature="std"`). An error
 /// names the part that the parser does not read.
+///
+/// # Errors
+/// Returns the part of `predicate` that the parser does not read.
 pub fn cfg_holds(predicate: &str, atoms: &std::collections::BTreeSet<String>) -> Result<bool, String> {
     let tokens = cfg_tokens(predicate)?;
     let mut at = 0;
@@ -645,6 +665,7 @@ fn cfg_expr(tokens: &[String], at: &mut usize, atoms: &std::collections::BTreeSe
 
 /// [R77.3-2] The kind of a literal that the language has no value for, from the Rust syntax of
 /// its text: "a byte string", "a byte", "a C string", "a raw text", or "a float".
+#[must_use]
 pub fn literal_kind(text: &str) -> &'static str {
     if text.starts_with("br") || text.starts_with("b\"") {
         "a byte string"
@@ -673,7 +694,7 @@ pub fn calls_of(e: &Expr, out: &mut Vec<(Version, String)>) {
             }
         }
         ExprKind::Unary(_, inner) | ExprKind::Field(inner, _) | ExprKind::Closure(inner) | ExprKind::Ref(_, inner) | ExprKind::Cast(inner, _) => {
-            calls_of(inner, out)
+            calls_of(inner, out);
         }
         ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
             calls_of(a, out);
@@ -787,6 +808,6 @@ mod tests {
             vec!["depot::total".to_string(), "shop::Cart::total".to_string()]
         );
         assert_eq!(candidates("shop::summ", &names, 5), vec!["shop::sum".to_string()]);
-        assert!(candidates("shop::xyzzyq", &names, 5).is_empty());
+        assert_eq!(candidates("shop::xyzzyq", &names, 5), [] as [std::string::String; 0]);
     }
 }

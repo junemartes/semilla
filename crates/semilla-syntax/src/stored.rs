@@ -81,15 +81,20 @@ impl Stored for String {
     }
 }
 
+/// The stored form of an optional value: a 0 byte, or a 1 byte and the value.
+fn put_option<T: Stored>(value: Option<&T>, out: &mut Vec<u8>) {
+    match value {
+        None => out.push(0),
+        Some(value) => {
+            out.push(1);
+            value.put(out);
+        }
+    }
+}
+
 impl<T: Stored> Stored for Option<T> {
     fn put(&self, out: &mut Vec<u8>) {
-        match self {
-            None => out.push(0),
-            Some(value) => {
-                out.push(1);
-                value.put(out);
-            }
-        }
+        put_option(self.as_ref(), out);
     }
     fn take(reader: &mut Reader<'_>) -> Option<Option<T>> {
         match reader.bytes(1)?[0] {
@@ -218,7 +223,7 @@ impl Stored for ItemKind {
 /// time.
 fn static_kind(kind: String) -> &'static str {
     static KINDS: std::sync::Mutex<BTreeSet<&'static str>> = std::sync::Mutex::new(BTreeSet::new());
-    let mut kinds = KINDS.lock().unwrap_or_else(|error| error.into_inner());
+    let mut kinds = KINDS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(known) = kinds.get(kind.as_str()) {
         return known;
     }
@@ -467,9 +472,9 @@ pub(crate) fn encode_file(load: &FileLoad) -> Vec<u8> {
 
 /// [R91.2-1] The bytes of the part of one file that the loader recorded: the items of an
 /// event are a range of `items`. The bytes are those of [`encode_file`] for the same part.
-pub(crate) fn encode_recorded(inner: &Option<(Vec<String>, Vec<String>)>, events: &[Recorded], items: &[Item], probes: &[(String, bool)]) -> Vec<u8> {
+pub(crate) fn encode_recorded(inner: Option<&(Vec<String>, Vec<String>)>, events: &[Recorded], items: &[Item], probes: &[(String, bool)]) -> Vec<u8> {
     let mut out = vec![1];
-    inner.put(&mut out);
+    put_option(inner, &mut out);
     events.len().put(&mut out);
     for event in events {
         match event {
@@ -524,6 +529,7 @@ pub fn encode(workspace: &Workspace) -> Vec<u8> {
 }
 
 /// The workspace of its bytes. `None` if the bytes are not a workspace of this format.
+#[must_use]
 pub fn decode(bytes: &[u8]) -> Option<Workspace> {
     let mut reader = Reader { bytes, at: 0 };
     let reader = &mut reader;

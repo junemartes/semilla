@@ -24,6 +24,7 @@ use crate::mapper::{BodyMap, at};
 use crate::tree::{Node, Pos};
 
 /// True for a doc line (`///`, `//!`, or a `#[doc]` attribute). A plain `//` comment is not one.
+#[must_use]
 pub fn is_doc_line(line: &str) -> bool {
     line.starts_with("///") || line.starts_with("//!") || (crate::doc::code_part(line).0.len() == 1 && line.starts_with('#'))
 }
@@ -257,11 +258,13 @@ impl Edit {
     }
 
     /// The anchor of the edit on the "after" side, else on the "before" side.
+    #[must_use]
     pub fn anchor(&self) -> Option<&Anchor> {
         self.after.as_ref().or(self.before.as_ref())
     }
 
     /// The item path on the "after" side, else on the "before" side.
+    #[must_use]
     pub fn item(&self) -> Option<&str> {
         self.anchor().map(|anchor| anchor.item.as_str())
     }
@@ -306,6 +309,7 @@ pub struct SiteCount {
 
 impl Renames {
     /// Applies the renames to a token text, for an item on the "before" side.
+    #[must_use]
     pub fn apply(&self, item: &str, text: &str) -> String {
         if self.sites.is_none() {
             return self.apply_words(item, text);
@@ -326,12 +330,14 @@ impl Renames {
     }
 
     /// True if the map has a site table. Then a text is equal only after the map.
+    #[must_use]
     pub fn exact(&self) -> bool {
         self.sites.is_some()
     }
 
     /// The parts of `text` that the map changes: (start, end, new text). A renamed local
     /// changes at a bare name only. Each other name changes only at a site of the table.
+    #[must_use]
     pub fn spans(&self, item: &str, text: &str) -> Vec<(usize, usize, String)> {
         use crate::sites::PlaceKind;
         let Some(sites) = &self.sites else { return Vec::new() };
@@ -447,7 +453,7 @@ impl Renames {
         let mut pending: Vec<(usize, bool)> = Vec::new();
         let mut out: Vec<String> = Vec::with_capacity(words.len());
         for (index, word) in words.iter().enumerate() {
-            let prev = index.checked_sub(1).map(|i| words[i]).unwrap_or("");
+            let prev = index.checked_sub(1).map_or("", |i| words[i]);
             let next = words.get(index + 1).copied().unwrap_or("");
             match *word {
                 "if" | "while" | "match" => pending.push((stack.len(), false)),
@@ -548,7 +554,7 @@ pub fn diff_maps(before: &Workspace, after: &Workspace, renames: &Renames) -> (V
                 && after.items.get(*new).is_some_and(|item| item.kind == ItemKind::Mod)
         })
     };
-    let renamed_modules: BTreeSet<&String> = before_uses.keys().filter_map(|module| module_pair(module)).collect();
+    let renamed_modules: BTreeSet<&String> = before_uses.keys().filter_map(&module_pair).collect();
     let modules: BTreeSet<&String> = before_uses
         .keys()
         .chain(after_uses.keys().filter(|module| !renamed_modules.contains(module)))
@@ -646,14 +652,12 @@ pub fn diff_maps(before: &Workspace, after: &Workspace, renames: &Renames) -> (V
         let is_doc = |attr: &String| attr.starts_with("//!") || crate::doc::code_part(attr).0.len() == 1 && attr.starts_with('#');
         for docs in [true, false] {
             let texts = |entry: Option<&(String, Vec<String>)>| {
-                entry
-                    .map(|(_, attrs)| attrs.iter().filter(|attr| is_doc(attr) == docs).cloned().collect::<Vec<_>>().join("\n"))
-                    .unwrap_or_default()
+                entry.map_or_default(|(_, attrs)| attrs.iter().filter(|attr| is_doc(attr) == docs).cloned().collect::<Vec<_>>().join("\n"))
             };
             if texts(old) == texts(new) {
                 continue;
             }
-            let file = new.or(old).map(|(file, _)| file.as_str()).unwrap_or("");
+            let file = new.or(old).map_or("", |(file, _)| file.as_str());
             let mut edit = Edit::file_edit(if docs { EditKind::Docs } else { EditKind::Attrs }, file);
             edit.view = View::Syntax;
             edit.before = Some(Anchor::item(module.as_str()));
@@ -748,10 +752,8 @@ fn file_edits(before: &Workspace, after: &Workspace) -> Vec<Edit> {
             EditKind::FileAdded => notes.extend(what(new, &new_text).map(|w| format!("new {w}"))),
             EditKind::FileRemoved => notes.extend(what(old, &old_text).map(|w| format!("removed {w}"))),
             _ => {
-                if content_changed {
-                    if let Some(w) = what(old, &old_text).or(what(new, &new_text)) {
-                        notes.push(format!("{w} changed"));
-                    }
+                if content_changed && let Some(w) = what(old, &old_text).or(what(new, &new_text)) {
+                    notes.push(format!("{w} changed"));
                 }
                 if let (true, Some(a), Some(b)) = (mode_changed, old, new) {
                     notes.push(format!("mode {} → {}", a.mode, b.mode));
@@ -776,7 +778,7 @@ pub fn in_trait(workspace: &Workspace, path: &str) -> bool {
 fn uses_by_module(workspace: &Workspace) -> BTreeMap<String, Vec<&Item>> {
     let mut map: BTreeMap<String, Vec<&Item>> = BTreeMap::new();
     for item in workspace.items.values().filter(|item| item.kind == ItemKind::Use) {
-        let module = item.path.rsplit_once("::").map(|(module, _)| module.to_string()).unwrap_or_default();
+        let module = item.path.rsplit_once("::").map_or_default(|(module, _)| module.to_string());
         map.entry(module).or_default().push(item);
     }
     map
@@ -806,6 +808,7 @@ fn item_edit(kind: EditKind, before: Option<&Item>, after: Option<&Item>) -> Edi
 }
 
 /// The name of an item kind, as in the JSON form.
+#[must_use]
 pub fn kind_name(kind: ItemKind) -> &'static str {
     match kind {
         ItemKind::Fn => "fn",
@@ -1076,7 +1079,7 @@ fn signature_parts(before: &Item, after: &Item, old: &Node, new: &Node, renames:
         source_after: new_node.map(|n| part_source(after, n)),
         block_like: false,
         file: Some(after.file.clone()),
-        line: new_node.or(old_node).map(|n| n.start.0).unwrap_or(after.line_start),
+        line: new_node.or(old_node).map_or(after.line_start, |n| n.start.0),
         note: None,
         refactor: None,
     };
@@ -1084,7 +1087,7 @@ fn signature_parts(before: &Item, after: &Item, old: &Node, new: &Node, renames:
     for role in ["qualifiers", "generics", "where"] {
         let (a, b) = (old.child(role), new.child(role));
         if a.map(|n| apply(&n.text)) != b.map(|n| n.text.clone()) {
-            edits.push(edit(role, a.or(b).map(|n| n.kind).unwrap_or("part"), a, b));
+            edits.push(edit(role, a.or(b).map_or("part", |n| n.kind), a, b));
         }
     }
     // The parameters by name. A renamed parameter (`rename-local`) has its new name.
@@ -1129,9 +1132,7 @@ fn part_source(item: &Item, node: &Node) -> String {
     if node.kind == "qualifiers" || node.text.is_empty() {
         return node.text.clone();
     }
-    node_source(item, node)
-        .map(|text| crate::tree::one_line(&text))
-        .unwrap_or_else(|| node.text.clone())
+    node_source(item, node).map_or_else(|| node.text.clone(), |text| crate::tree::one_line(&text))
 }
 
 struct Context<'a> {
@@ -1261,9 +1262,12 @@ fn arm_own_tokens(node: &Node, arms: &[Vec<(&str, &Node)>]) -> Option<Vec<String
     (tokens.get(at) == Some(&"}")).then_some(out)
 }
 
+/// The parts of one arm of a `match` node: the role of each part and its node.
+type ArmParts<'a> = Vec<(&'a str, &'a Node)>;
+
 /// The scrutinee of a `match` node, and the parts of each arm, by the index in the role
 /// `arm[N].part`.
-fn arms(node: &Node) -> (Option<&Node>, Vec<Vec<(&str, &Node)>>) {
+fn arms(node: &Node) -> (Option<&Node>, Vec<ArmParts<'_>>) {
     let mut scrutinee = None;
     let mut out: Vec<Vec<(&str, &Node)>> = Vec::new();
     for child in &node.children {
@@ -1533,7 +1537,7 @@ impl Context<'_> {
                 .find_map(|at| partners[at])
                 .and_then(|at| other_places.get(at).map(|place| place.1))
                 .or(other_scrutinee.map(|node| node.end));
-            end.filter(|end| end.0 > 0).map(|end| vec![(end, end)]).unwrap_or_default()
+            end.filter(|end| end.0 > 0).map_or_default(|end| vec![(end, end)])
         };
         for (i, arm) in old.iter().enumerate().filter(|(i, _)| partner[*i].is_none()) {
             let region = [vec![old_places[i]], point(i, &partner, &new_places, new_scrutinee)];
@@ -1617,7 +1621,7 @@ impl Context<'_> {
         };
         let text = |arm: &Vec<(&str, &Node)>| -> String {
             let part = |name: &str| arm.iter().find(|(part, _)| *part == name).map(|(_, node)| node.text.clone());
-            let guard = part("guard").map(|guard| format!(" if {guard}")).unwrap_or_default();
+            let guard = part("guard").map_or_default(|guard| format!(" if {guard}"));
             format!("{}{guard} => {}", part("pat").unwrap_or_default(), part("body").unwrap_or_default())
         };
         let (old_head, new_head) = (old.and_then(head), new.and_then(head));
@@ -1654,14 +1658,14 @@ impl Context<'_> {
     /// Compares two children of a node: two blocks by their statements, else two nodes.
     fn child(&mut self, old_child: &Node, new_child: &Node, bp: &[String], ap: &[String]) {
         if old_child.kind == "block" && new_child.kind == "block" {
-            if !self.same(old_child, new_child) {
+            if self.same(old_child, new_child) {
+                self.pair(old_child, new_child, true);
+                self.mark_visited(old_child, new_child);
+            } else {
                 if self.own_changed(old_child, new_child, false) {
                     self.own_edit(old_child, new_child, bp, ap);
                 }
                 self.block(old_child, new_child, bp, ap);
-            } else {
-                self.pair(old_child, new_child, true);
-                self.mark_visited(old_child, new_child);
             }
         } else {
             self.node(old_child, new_child, bp, ap);
@@ -1720,7 +1724,7 @@ impl Context<'_> {
     }
 
     fn edit(&mut self, kind: EditKind, before: Option<(&Node, &[String])>, after: Option<(&Node, &[String])>) {
-        let line = after.or(before).map(|(node, _)| node.start.0).unwrap_or(0);
+        let line = after.or(before).map_or(0, |(node, _)| node.start.0);
         // The statements inside an inserted, a deleted, or a replaced node show in its text.
         if self.map.is_some() && matches!(kind, EditKind::Inserted | EditKind::Deleted | EditKind::Replaced) {
             for (side, found) in [before, after].into_iter().enumerate() {
@@ -1822,8 +1826,8 @@ impl Context<'_> {
                 self.visit(
                     old[k],
                     new[*j],
-                    child_path(before_path, old[k]),
-                    child_path(after_path, new[*j]),
+                    &child_path(before_path, old[k]),
+                    &child_path(after_path, new[*j]),
                     !in_order.contains(&k),
                 );
             }
@@ -1924,7 +1928,7 @@ impl Context<'_> {
 
     /// Compares a mapped pair. A moved pair gets a move edit; then the compare of the two nodes
     /// gives an edit for each other change.
-    fn visit(&mut self, old: &Node, new: &Node, before_path: Vec<String>, after_path: Vec<String>, moved: bool) {
+    fn visit(&mut self, old: &Node, new: &Node, before_path: &[String], after_path: &[String], moved: bool) {
         let Some(map) = self.map.as_ref() else { return };
         let (Some(&o), Some(&n)) = (map.old_at.get(&at(old)), map.new_at.get(&at(new))) else {
             return;
@@ -1941,13 +1945,13 @@ impl Context<'_> {
         if moved || !same {
             let anchor = |item: &str, path: &[String]| Self::anchor(item, path);
             self.maps.push(StatementMap {
-                before: anchor(self.item_before, &before_path),
-                after: anchor(self.item_after, &after_path),
+                before: anchor(self.item_before, before_path),
+                after: anchor(self.item_after, after_path),
                 moved,
             });
         }
         if moved {
-            self.edit(EditKind::Moved, Some((old, &before_path)), Some((new, &after_path)));
+            self.edit(EditKind::Moved, Some((old, before_path)), Some((new, after_path)));
             if let Some(edit) = self.edits.last_mut() {
                 edit.refactor = Some(Refactor::Moved {
                     jumped: [Vec::new(), Vec::new()],
@@ -1957,7 +1961,7 @@ impl Context<'_> {
             }
             self.moves.push((self.edits.len() - 1, o, n));
         }
-        self.node(old, new, &before_path, &after_path);
+        self.node(old, new, before_path, after_path);
     }
 
     /// The mapped pairs that the walk of the blocks did not reach: a statement that moves to a
@@ -1974,7 +1978,7 @@ impl Context<'_> {
                 continue;
             }
             let (before_path, after_path) = (map.old[o].path.clone(), map.new[n].path.clone());
-            self.visit(old, new, before_path, after_path, true);
+            self.visit(old, new, &before_path, &after_path, true);
         }
         for (edit, o, n) in std::mem::take(&mut self.moves) {
             let jumped = self.jumped(o, n);
@@ -1988,7 +1992,7 @@ impl Context<'_> {
     /// the lowest block pair that contains the two places: each statement from the first
     /// statement whose order to the moved statement changes to the end of the block, and the
     /// statement that the move leaves or enters.
-    fn jumped(&self, o: usize, n: usize) -> [Vec<(Pos, Pos)>; 2] {
+    fn jumped(&self, old_stmt: usize, new_stmt: usize) -> [Vec<(Pos, Pos)>; 2] {
         let Some(map) = self.map.as_ref() else { return [Vec::new(), Vec::new()] };
         let partner = |x: usize| map.pair_old[x].or_else(|| self.gap_pairs.get(&x).copied());
         let partner_new = |y: usize| map.pair_new[y].or_else(|| self.gap_pairs.iter().find(|(_, b)| **b == y).map(|(a, _)| *a));
@@ -2000,7 +2004,7 @@ impl Context<'_> {
             }
             out
         };
-        let (old_chain, new_chain) = (chain(&map.old, o), chain(&map.new, n));
+        let (old_chain, new_chain) = (chain(&map.old, old_stmt), chain(&map.new, new_stmt));
         // The lowest old ancestor whose partner is an ancestor of the new statement.
         let mut top = (old_chain.len() - 1, new_chain.len() - 1);
         for (a, &ancestor) in old_chain.iter().enumerate().skip(1) {
@@ -2036,12 +2040,12 @@ impl Context<'_> {
             }
         }
         // The statement that the move leaves or enters, on its other side too.
-        if x != o
+        if x != old_stmt
             && let Some(t) = partner(x)
         {
             out[1].push((map.new[t].node.start, map.new[t].node.end));
         }
-        if y != n
+        if y != new_stmt
             && let Some(s) = partner_new(y)
         {
             out[0].push((map.old[s].node.start, map.old[s].node.end));
@@ -2237,7 +2241,7 @@ impl Context<'_> {
                 let mut found = false;
                 for child in &node.children {
                     child.walk(&mut Vec::new(), &mut |_, inner| {
-                        found |= (if rename { old_text(inner) } else { inner.text.clone() }) == text
+                        found |= (if rename { old_text(inner) } else { inner.text.clone() }) == text;
                     });
                 }
                 found
@@ -2325,13 +2329,13 @@ pub(crate) fn same_kind(a: &Node, b: &Node) -> bool {
 /// The share of tokens that two texts have in common (0 to 1).
 fn similarity<'a>(a: &'a str, b: &'a str) -> f64 {
     // Only identifiers and literals count. Punctuation is common to most statements.
-    let words = |text: &'a str| -> BTreeSet<&'a str> { text.split(' ').filter(|t| t.chars().any(|c| c.is_alphanumeric())).collect() };
+    let words = |text: &'a str| -> BTreeSet<&'a str> { text.split(' ').filter(|t| t.chars().any(char::is_alphanumeric)).collect() };
     let (left, right) = (words(a), words(b));
     let union = left.union(&right).count();
     if union == 0 {
         1.0
     } else {
-        left.intersection(&right).count() as f64 / union as f64
+        crate::num::count_f64(left.intersection(&right).count()) / crate::num::count_f64(union)
     }
 }
 
@@ -2359,10 +2363,10 @@ fn detect_moves(edits: &mut Vec<Edit>) {
 
 /// The longest common subsequence of two lists, as index pairs.
 pub(crate) fn lcs<T>(a: &[T], b: &[T], equal: impl Fn(&T, &T) -> bool) -> Vec<(usize, usize)> {
-    let (n, m) = (a.len(), b.len());
-    let mut table = vec![vec![0usize; m + 1]; n + 1];
-    for i in (0..n).rev() {
-        for j in (0..m).rev() {
+    let (len_a, len_b) = (a.len(), b.len());
+    let mut table = vec![vec![0usize; len_b + 1]; len_a + 1];
+    for i in (0..len_a).rev() {
+        for j in (0..len_b).rev() {
             table[i][j] = if equal(&a[i], &b[j]) {
                 table[i + 1][j + 1] + 1
             } else {
@@ -2371,7 +2375,7 @@ pub(crate) fn lcs<T>(a: &[T], b: &[T], equal: impl Fn(&T, &T) -> bool) -> Vec<(u
         }
     }
     let (mut i, mut j, mut pairs) = (0, 0, Vec::new());
-    while i < n && j < m {
+    while i < len_a && j < len_b {
         if equal(&a[i], &b[j]) {
             pairs.push((i, j));
             i += 1;

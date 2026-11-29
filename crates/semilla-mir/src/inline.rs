@@ -2,7 +2,7 @@
 //!
 //! Inlining keeps the behavior the same: a call runs the body of the callee with the arguments,
 //! and the inlined code runs the same statements in the same order. The inliner works on the
-//! rustc_public body, before the N0 normalization.
+//! `rustc_public` body, before the N0 normalization.
 //!
 //! What the inliner inlines:
 //!
@@ -50,16 +50,16 @@ use crate::normalize::remap_targets;
 use crate::term::address_taken_locals;
 
 /// The inlining depth: a call in inlined code can be inlined once more.
-pub const MAX_DEPTH: usize = 2;
+pub(crate) const MAX_DEPTH: usize = 2;
 /// The largest callee (blocks) that the inliner inlines.
-pub const MAX_CALLEE_BLOCKS: usize = 64;
+pub(crate) const MAX_CALLEE_BLOCKS: usize = 64;
 /// The largest callee (statements) that the inliner inlines.
-pub const MAX_CALLEE_STATEMENTS: usize = 256;
+pub(crate) const MAX_CALLEE_STATEMENTS: usize = 256;
 /// The inliner stops when the body has this number of blocks.
 const MAX_BODY_BLOCKS: usize = 2000;
 
 /// The callees that the inliner can inline, by def path. The bodies are the N2 bodies.
-pub struct Callees {
+pub(crate) struct Callees {
     pub bodies: HashMap<String, Body>,
     /// The callees whose N2 body has no cycle in its control flow graph.
     pub loop_free: std::collections::HashSet<String>,
@@ -67,7 +67,7 @@ pub struct Callees {
 
 /// Which callees an inlining run inlines.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Scope {
+pub(crate) enum Scope {
     /// All callees (the N3 text).
     All,
     /// Only the loop-free callees, so a loop-free caller stays loop-free (the N3 term).
@@ -80,14 +80,14 @@ pub enum Scope {
 }
 
 /// The largest callee (blocks) of `Scope::SmallLoopFree`.
-pub const MAX_SMALL_CALLEE_BLOCKS: usize = 16;
+pub(crate) const MAX_SMALL_CALLEE_BLOCKS: usize = 16;
 /// The largest callee (blocks) of `Scope::TinyLoopFree`. A helper that returns a bool from a
 /// short circuit (`a && b`) has about 5 blocks.
-pub const MAX_TINY_CALLEE_BLOCKS: usize = 6;
+pub(crate) const MAX_TINY_CALLEE_BLOCKS: usize = 6;
 
 /// Returns the def path of the local function that a call calls directly, if the call is a
 /// direct call of a local function item without generic arguments.
-pub fn direct_local_callee(kind: &TerminatorKind) -> Option<String> {
+pub(crate) fn direct_local_callee(kind: &TerminatorKind) -> Option<String> {
     let TerminatorKind::Call {
         func: Operand::Constant(constant),
         ..
@@ -103,12 +103,12 @@ pub fn direct_local_callee(kind: &TerminatorKind) -> Option<String> {
 
 /// Inlines the calls of a body. Returns the new body, or `None` if no call qualifies (then the
 /// N3 body is the N2 body).
-pub fn inline_calls(body: &Body, callees: &Callees, scope: Scope) -> Option<Body> {
+pub(crate) fn inline_calls(body: &Body, callees: &Callees, scope: Scope) -> Option<Body> {
     inline_calls_named(body, callees, scope, &mut Vec::new())
 }
 
 /// `inline_calls`, and the name of each callee that it inlined goes into `names`.
-pub fn inline_calls_named(body: &Body, callees: &Callees, scope: Scope, names: &mut Vec<String>) -> Option<Body> {
+pub(crate) fn inline_calls_named(body: &Body, callees: &Callees, scope: Scope, names: &mut Vec<String>) -> Option<Body> {
     let mut blocks = body.blocks.clone();
     let mut locals = body.locals().to_vec();
     let arg_count = body.arg_locals().len();
@@ -138,11 +138,11 @@ pub fn inline_calls_named(body: &Body, callees: &Callees, scope: Scope, names: &
                 });
             if let Some((name, callee)) = callee {
                 let before = blocks.len();
-                let borrows = Borrows {
+                let mut borrows = Borrows {
                     taken: &mut taken,
                     mut_taken: &mut mut_taken,
                 };
-                if inline_one(&mut blocks, &mut locals, borrows, index, callee) {
+                if inline_one(&mut blocks, &mut locals, &mut borrows, index, callee) {
                     if !names.contains(name) {
                         names.push(name.clone());
                     }
@@ -159,7 +159,7 @@ pub fn inline_calls_named(body: &Body, callees: &Callees, scope: Scope, names: &
 
 /// Inlines the call at the end of block `at`, in place. Returns false (and changes nothing) if
 /// the call does not qualify. `borrows` holds the locals whose address the body takes.
-fn inline_one(blocks: &mut Vec<BasicBlock>, locals: &mut Vec<LocalDecl>, borrows: Borrows<'_>, at: usize, callee: &Body) -> bool {
+fn inline_one(blocks: &mut Vec<BasicBlock>, locals: &mut Vec<LocalDecl>, borrows: &mut Borrows<'_>, at: usize, callee: &Body) -> bool {
     let call = blocks[at].terminator.clone();
     let TerminatorKind::Call {
         args,
@@ -237,11 +237,11 @@ fn inline_one(blocks: &mut Vec<BasicBlock>, locals: &mut Vec<LocalDecl>, borrows
     }
     for (position, arg) in args.iter().enumerate() {
         let callee_local = position + 1;
-        let caller_local = map[callee_local];
-        let is_new = caller_local.is_some_and(|local| local >= old_local_count);
+        let mapped_local = map[callee_local];
+        let is_new = mapped_local.is_some_and(|local| local >= old_local_count);
         if is_new {
             arg_statements.push(Statement {
-                kind: StatementKind::Assign(Place::from(caller_local.unwrap()), Rvalue::Use(arg.clone(), WithRetag::Yes)),
+                kind: StatementKind::Assign(Place::from(mapped_local.unwrap()), Rvalue::Use(arg.clone(), WithRetag::Yes)),
                 source_info: call.source_info.clone(),
             });
         }
@@ -287,10 +287,10 @@ fn inline_one(blocks: &mut Vec<BasicBlock>, locals: &mut Vec<LocalDecl>, borrows
             }
             _ => {
                 remap_targets(kind, |target| target + base_block);
-                if let Some(callee_unwind) = unwind_mut(kind) {
-                    if *callee_unwind == UnwindAction::Continue {
-                        *callee_unwind = *unwind;
-                    }
+                if let Some(callee_unwind) = unwind_mut(kind)
+                    && *callee_unwind == UnwindAction::Continue
+                {
+                    *callee_unwind = *unwind;
                 }
             }
         }
@@ -353,10 +353,10 @@ fn is_read_only(body: &Body, local: Local, moved: bool) -> bool {
                         if own(place) && !freeze {
                             return false;
                         }
-                    } else if let Rvalue::Ref(_, _, place) | Rvalue::AddressOf(_, place) | Rvalue::Reborrow(_, _, place) = rvalue {
-                        if own(place) {
-                            return false;
-                        }
+                    } else if let Rvalue::Ref(_, _, place) | Rvalue::AddressOf(_, place) | Rvalue::Reborrow(_, _, place) = rvalue
+                        && own(place)
+                    {
+                        return false;
                     }
                 }
                 StatementKind::SetDiscriminant { place, .. } if own(place) => return false,
@@ -406,8 +406,8 @@ fn mutably_borrowed_locals(body: &Body) -> Vec<Local> {
 /// cannot change a value of it. A generic or unknown type gives false.
 fn is_freeze(ty: rustc_public::ty::Ty) -> bool {
     rustc_middle::ty::tls::with(|tcx| {
-        let ty = rustc_public::rustc_internal::internal(tcx, ty);
         use rustc_middle::ty::TypeVisitableExt;
+        let ty = rustc_public::rustc_internal::internal(tcx, ty);
         !ty.has_param() && ty.is_freeze(tcx, rustc_middle::ty::TypingEnv::fully_monomorphized())
     })
 }
@@ -421,10 +421,11 @@ fn only_plain_reads(body: &Body, local: Local) -> bool {
     }
     impl MirVisitor for Uses {
         fn visit_operand(&mut self, operand: &Operand, location: Location) {
-            if let Operand::Copy(place) | Operand::Move(place) = operand {
-                if place.local == self.local && place.projection.is_empty() {
-                    return;
-                }
+            if let Operand::Copy(place) | Operand::Move(place) = operand
+                && place.local == self.local
+                && place.projection.is_empty()
+            {
+                return;
             }
             self.super_operand(operand, location);
         }
@@ -470,13 +471,12 @@ struct Remap {
 
 impl MutMirVisitor for Remap {
     fn visit_operand(&mut self, operand: &mut Operand, location: Location) {
-        if let Operand::Copy(place) | Operand::Move(place) = operand {
-            if place.projection.is_empty() {
-                if let Some(constant) = &self.constants[place.local] {
-                    *operand = constant.clone();
-                    return;
-                }
-            }
+        if let Operand::Copy(place) | Operand::Move(place) = operand
+            && place.projection.is_empty()
+            && let Some(constant) = &self.constants[place.local]
+        {
+            *operand = constant.clone();
+            return;
         }
         self.super_operand(operand, location);
     }

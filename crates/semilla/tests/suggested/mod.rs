@@ -3,16 +3,17 @@
 
 #![allow(dead_code)]
 
+use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
 
 /// The manifest of a fixture crate `depot`.
-pub const MANIFEST: &str = "[package]\nname = \"depot\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n";
+pub(crate) const MANIFEST: &str = "[package]\nname = \"depot\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n";
 
 /// One suggested test of the output: its name, the function of its module, its cargo flags, and
 /// its text.
 #[derive(Clone, Debug)]
-pub struct Suggested {
+pub(crate) struct Suggested {
     pub name: String,
     pub function: String,
     /// The cargo flags of each configuration where the test applies (empty: `dev`).
@@ -21,7 +22,7 @@ pub struct Suggested {
 }
 
 /// The suggested tests of the part `suggested tests:` of a step output.
-pub fn suggested(output: &str) -> Vec<Suggested> {
+pub(crate) fn suggested(output: &str) -> Vec<Suggested> {
     let mut found: Vec<Suggested> = Vec::new();
     let mut inside: Option<usize> = None;
     let mut code = 0;
@@ -85,7 +86,7 @@ pub fn suggested(output: &str) -> Vec<Suggested> {
 /// [R75.1-1] Adds each test to its module (the crate root, or the block of an inline module with
 /// the marker comment `// tests of mod NAME`), runs `cargo test` with the flags of each test, and
 /// gives the name of each test that passes.
-pub fn passing(dir: &Path, label: &str, source: &str, tests: &[Suggested]) -> Vec<String> {
+pub(crate) fn passing(dir: &Path, label: &str, source: &str, tests: &[Suggested]) -> Vec<String> {
     let crate_dir = dir.join(format!("tree-{label}"));
     std::fs::create_dir_all(crate_dir.join("src")).unwrap();
     std::fs::write(crate_dir.join("Cargo.toml"), MANIFEST).unwrap();
@@ -99,7 +100,9 @@ pub fn passing(dir: &Path, label: &str, source: &str, tests: &[Suggested]) -> Ve
             .filter(|part| test.function.split("::").count() > 2 && source.contains(&format!("// tests of mod {part}")));
         match module {
             Some(name) => text = text.replace(&format!("// tests of mod {name}"), &format!("// tests of mod {name}\n{}", test.text)),
-            None => text.push_str(&format!("\n{}", test.text)),
+            None => {
+                let _ = write!(text, "\n{}", test.text);
+            }
         }
     }
     std::fs::write(crate_dir.join("src/lib.rs"), &text).unwrap();
