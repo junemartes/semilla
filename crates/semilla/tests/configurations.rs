@@ -124,7 +124,7 @@ fn the_default_list_is_dev_and_each_line_of_code_that_it_does_not_compile_names_
     let dir = common::TestDir::new();
     let repo = repository(dir.path(), &manifest(""), OLD, &new_code());
     let (code, stdout, stderr) = semilla(&repo, &["step", "the change"]);
-    assert_eq!(code, Some(1), "{stdout}\n{stderr}");
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
     assert_eq!(checked_line(&stdout), "`dev`", "{stdout}");
     assert!(
         stdout.contains(
@@ -138,7 +138,15 @@ fn the_default_list_is_dev_and_each_line_of_code_that_it_does_not_compile_names_
         ),
         "{stdout}"
     );
-    // The option of the line checks the code: the step has no line of code that is not compiled.
+    // [R106.4-3] The step is accepted: the code that no checked configuration compiles is a
+    // proposal with its cause. The option of the line checks the code: the same step again (after
+    // `undo`) has no line of code that is not compiled.
+    assert!(
+        stdout.starts_with("accepted: step 0") && stdout.contains("proposed by Semilla, not confirmed by the agent: a spotlight: "),
+        "{stdout}"
+    );
+    let (code, _, _) = semilla(&repo, &["undo"]);
+    assert_eq!(code, Some(0));
     let (code, stdout, stderr) = semilla(&repo, &["step", "the change", "--features", "fast"]);
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
     assert_eq!(checked_line(&stdout), "`dev, features fast`", "{stdout}");
@@ -158,7 +166,7 @@ fn the_full_list_has_the_lines_of_batch_14b() {
     let old = "pub fn limit() -> u32 {\n    10\n}\n\n#[cfg(target_os = \"none_such_os\")]\npub fn there() -> u32 {\n    1\n}\n";
     let repo = repository(dir.path(), &manifest(""), old, &old.replace("10", "20").replace("    1\n", "    2\n"));
     let (code, stdout, stderr) = semilla(&repo, &["step", "the change", "--configuration", "full"]);
-    assert_eq!(code, Some(1), "{stdout}\n{stderr}");
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
     // No line of the checked configurations in the step output, and no option in a line.
     assert_eq!(checked_line(&stdout), "", "{stdout}");
     assert!(
@@ -167,11 +175,16 @@ fn the_full_list_has_the_lines_of_batch_14b() {
             && !stdout.contains("not on this target"),
         "{stdout}"
     );
+    // [R106.4-3] The spotlight is a proposal: its line names the reason that confirms it.
     assert!(
-        stdout.contains("run again: semilla step 'the change' --reason 'depot::there=<why>' --configuration full"),
+        stdout.contains("it needs a reason: --reason 'depot::there/tail=…'")
+            && stdout.contains("to confirm it: `s.reason_for(\"depot::there\", \"\");`"),
         "{stdout}"
     );
-    // The default list on the same change: the line says what checks the code.
+    // The default list on the same change: the line says what checks the code. The first
+    // step is accepted and stored, so `undo` removes it first.
+    let (code, _, _) = semilla(&repo, &["undo"]);
+    assert_eq!(code, Some(0));
     let (_, stdout, _) = semilla(&repo, &["step", "the change"]);
     assert!(stdout.contains("at src/lib.rs:5; not on this target), so Semilla"), "{stdout}");
 }
@@ -262,7 +275,7 @@ fn the_setting_of_the_manifest_gives_the_default_list_and_an_option_replaces_it(
     assert_eq!(checked_line(&stdout), "`release`, `dev, features fast`", "{stdout}");
     semilla(&repo, &["undo"]);
     let (code, stdout, stderr) = semilla(&repo, &["step", "the change", "--configuration", "dev"]);
-    assert_eq!(code, Some(1), "{stdout}\n{stderr}");
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
     assert_eq!(checked_line(&stdout), "`dev`", "{stdout}");
 }
 

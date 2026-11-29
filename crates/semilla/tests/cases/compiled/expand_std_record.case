@@ -34,11 +34,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `shop::check` (src/lib.rs:5): the full compare: `#[same(shop::check)] fn check_same() {}`; a difference: `#[change(shop::check)] fn check_change() -> bool { … }` or `#[different(shop::check)] fn check_different() -> bool { … }`
-  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 2 in entries (2 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 2 in entries (2 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::check`:
   ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements; 2 nodes; one change (R92.6-1)): changed literal `2` → `3` at `shop::check/S0/args[0]/args[0]`; changed literal `4` → `6` at `shop::check/S0/args[1]` [semantics · code different]
-      derived by Semilla: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(total(2), 4)` → `assert_eq!(total(3), 6)`, implicit), 1 changed panic call (`assert_eq!(total(2), 4)` → `assert_eq!(total(3), 6)`, implicit))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(total(2), 4)` → `assert_eq!(total(3), 6)`, implicit), 1 changed panic call (`assert_eq!(total(2), 4)` → `assert_eq!(total(3), 6)`, implicit)); to confirm it: `s.changed(after::shop::check, "");`
       affected bodies: shop::check
       graph: same structure: 1 changed condition (`assert_eq!(total(2), 4)` → `assert_eq!(total(3), 6)`, implicit), 1 changed panic call (`assert_eq!(total(2), 4)` → `assert_eq!(total(3), 6)`, implicit)
       control flow: ~ branch `assert_eq!(total(2), 4)` → `assert_eq!(total(3), 6)` (src/lib.rs:-6, src/lib.rs:6)
@@ -52,7 +52,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `assert_eq!(total(3), 6)` at `shop::check/S0` (src/lib.rs:6): expansion changed: `macro assert_eq` (crate core): changed literal `2` → `3` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]; changed literal `4` → `6` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics]; the input of the call changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s)
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements; 2 nodes; one change (R92.6-1)): changed literal `2` → `3` at `shop::check/S0/args[0]/args[0]`; changed literal `4` → `6` at `shop::check/S0/args[1]` [semantics · code different]
     lines: src/lib.rs:6, src/lib.rs:-6

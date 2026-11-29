@@ -26,11 +26,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `depot::run` (src/lib.rs:1): the same MIR text; a changed callee: `depot::run::{closure#0}`; the full compare: `#[same(depot::run)] fn run_same() {}`; a difference: `#[change(depot::run)] fn run_change() -> bool { … }` or `#[different(depot::run)] fn run_different() -> bool { … }`
     MIR changes with no claim: `depot::run::{closure#0} async { 2 }` (src/lib.rs:2): the template of `depot::run` covers its item `depot::run`
-  changed lines: 4; derived by Semilla: 4 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::run`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::run/tail/body/tail` [semantics · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed("depot::run", "");`
       affected bodies: depot::run
       graph: same graph (the edit keeps the control flow)
       equivalence: `depot::run`: no result alone (the body has 2 edits); the body: MIR changes: the same MIR text; a changed callee: `depot::run::{closure#0}` (the same line for f1)
@@ -38,7 +38,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `depot::run`:
   ◆ f1 same code (Semilla; R90.2-1, equal MIR): changed async: `async move {▫}` → `async {▫}` at `depot::run/tail` [semantics · code equal]
-      derived by Semilla: same code
+      guaranteed by Semilla: same code
       equivalence: the same line as f2
       equivalence: `depot::run::{closure#0} async { 2 }`: equivalent alone (proved by equal MIR); the body: MIR changes
   cover: each of the 4 changed line(s) is in a fact
@@ -48,7 +48,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   note: `▫` is in place of a child of the node (a condition, a block, an argument). It is not a cut: each edit in the child has its own fact.
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s)
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
 ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::run/tail/body/tail` [semantics · code different]
     lines: src/lib.rs:3, src/lib.rs:-3

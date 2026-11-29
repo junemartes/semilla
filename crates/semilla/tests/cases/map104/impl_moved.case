@@ -51,25 +51,25 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `depot::c::<impl std::convert::From<depot::a::Tag> for u32>::from` (src/lib.rs:11): no template: the item is in the crate `u32 as core`, which is not a library of the workspace (a test, a bench, an example, or a binary target)
     MIR changes with no claim: `depot::d::<impl std::convert::From<depot::b::Tag> for u32>::from` (src/lib.rs:13): no template: the item is in the crate `u32 as core`, which is not a library of the workspace (a test, a bench, an example, or a binary target)
-  changed lines: 12; derived by Semilla: 9 (3 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 3 (2 hunks); changed nodes: 6 in 6 entries, 0 real edits, 0 not mapped; control-flow changes: 14 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 12; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 12; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 9 (3 statements); no proposal: 3 (2 hunks); changed nodes: 6 in 6 entries, 0 real edits, 0 not mapped; control-flow changes: 14 in entries (0 implicit), 0 in the section of R92.4-1
   compiled code that changes with no edit:
   item `depot::b::Tag`:
   ◆ f6 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::a::Tag` is now `depot::b::Tag` (a different crate can no longer use the old path) [move · no code]
-      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
   transformations:
   item `depot::a::Tag`:
   ◆ f1 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `depot::a::Tag` → `depot::b::Tag` [move · code equal]
-      derived by Semilla: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot::a::Tag depot::b::Tag --reason '…'` (R104.3-4)
+      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot::a::Tag depot::b::Tag --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::a::Tag` → `depot::b::Tag` (by similarity); to confirm it: `s.became(before::depot::a::Tag, after::depot::b::Tag, "");`
   item `depot::c::impl <u32 as From>`:
   ◆ f2 move (Semilla; R104.3-3, an impl block with an equal header moves to another module (the only candidate); equal tokens (R104.1-3): the compare finds no compiled body of the blocks, and the token texts of the two blocks are equal; no guarantee of the compiled code; one move with f3): moved impl block `depot::c::impl <u32 as From>` → `depot::d::impl <u32 as From>`: trait impl `<u32 as From<Tag>>` removed with: `fn from` (the public API can change: a different crate can use the item) [removed · code different]
-      derived by Semilla: a move whose check holds, with each use
+      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; pair chosen by Semilla: `depot::c::impl <u32 as From>` → `depot::d::impl <u32 as From>` (by similarity); to confirm it: `s.changed("depot::c::impl <u32 as From>", "");`
       affected bodies: depot::c::<u32 as From>::from
       graph: −1 body, −2 calls, −1 return, −3 arrows
       control flow: − graph of `depot::c::<impl std::convert::From<depot::a::Tag> for u32>::from`: 4 points, 3 arrows (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   item `depot::d::impl <u32 as From>`:
   ◆ f3 move (Semilla; R104.3-3, an impl block with an equal header moves to another module (the only candidate); equal tokens (R104.1-3): the compare finds no compiled body of the blocks, and the token texts of the two blocks are equal; no guarantee of the compiled code; one move with f2): moved impl block `depot::c::impl <u32 as From>` → `depot::d::impl <u32 as From>`: trait impl `<u32 as From<Tag>>` added with: `fn from` (the public API can change: a different crate can use the item) [added · code different]
-      derived by Semilla: a move whose check holds, with each use
+      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; pair chosen by Semilla: `depot::c::impl <u32 as From>` → `depot::d::impl <u32 as From>` (by similarity); to confirm it: `s.changed("depot::d::impl <u32 as From>", "");`
       affected bodies: depot::d::<u32 as From>::from
       graph: +1 body, +2 calls, +1 return, +3 arrows
       control flow: + graph of `depot::d::<impl std::convert::From<depot::b::Tag> for u32>::from`: 4 points, 3 arrows (semilla expand --step 0)
@@ -107,7 +107,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::d::<impl std::convert::From<depot::b::Tag> for u32>::from (src/lib.rs:13): graph added: 4 points, 3 arrows
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 2 hunk(s), 3 of 12 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 2 hunk(s), 3 of 12 changed line(s) with no proposal; 9 proposed by Semilla (3 statements) (`semilla remaining --step 0` prints it)
 === positions
 ◆ f6 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::a::Tag` is now `depot::b::Tag` (a different crate can no longer use the old path) [move · no code]
     no position

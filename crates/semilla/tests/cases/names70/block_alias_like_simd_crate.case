@@ -169,11 +169,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `shop::Bits::with_capacity_and_blocks` (src/lib.rs:15): the full compare: `#[same(shop::Bits::with_capacity_and_blocks)] fn with_capacity_and_blocks_same() {}`; a difference: `#[change(shop::Bits::with_capacity_and_blocks)] fn with_capacity_and_blocks_change() -> bool { … }` or `#[different(shop::Bits::with_capacity_and_blocks)] fn with_capacity_and_blocks_different() -> bool { … }`
     equal MIR: `shop::Bits::blocks` (src/lib.rs:40)
     equal MIR: `shop::Bits::get_unchecked` (src/lib.rs:24)
-  changed lines: 18; derived by Semilla: 16 (5 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 8 in 6 entries, 4 real edits, 0 not mapped; control-flow changes: 34 in entries (13 implicit, 3 explained by the check of a transformation), 0 in the section of R92.4-1
+  changed lines: 18; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 18; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 16 (5 statements); no proposal: 0 (0 hunks); changed nodes: 8 in 6 entries, 4 real edits, 0 not mapped; control-flow changes: 34 in entries (13 implicit, 3 explained by the check of a transformation), 0 in the section of R92.4-1
   real edits:
   item `shop::Bits::first_block`:
   ◆ f6 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::Bits::first_block` (the public API changes: a different crate can now use the item) [added · code different]
-      derived by Semilla: added code with no partner: the item `shop::Bits::first_block`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::Bits::first_block`; Semilla found no partner; to confirm it: `s.added(after::shop::Bits::first_block, "");`
       affected bodies: shop::Bits::first_block
       graph: +1 body, +6 calls, +2 branches, +1 return, +1 bounds check (implicit), +1 panic (implicit), +13 arrows (2 implicit)
       control flow: + graph of `shop::Bits::first_block`: 12 points, 13 arrows (semilla expand --step 0)
@@ -181,7 +181,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! unsafe code: the changed body has an `unsafe` block
   item `shop::Bits::get_unchecked`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): parameter `subblock` of `shop::Bits::get_unchecked` renamed to `index`: `usize` [rename · code equal]
-      derived by Semilla: a changed declaration; each use whose only change is the counterpart follows it
+      proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; to confirm it: `s.changed("shop::Bits::get_unchecked", "");`
       equivalence: no result alone (the body has 2 edits); the body: equivalent (proved by equal MIR)
       docs of `shop::Bits::get_unchecked`, no edit in this step (src/lib.rs:22-23):
           | /// # Safety
@@ -189,12 +189,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
   item `shop::Bits::with_capacity_and_blocks`:
   ◆ f4 add (Semilla; R90.2-3, 1 new MIR element): added `let` `let first: Block = 0;` at `shop::Bits::with_capacity_and_blocks/S1` [semantics · code different]
-      derived by Semilla: added code with no partner: a part of `shop::Bits::with_capacity_and_blocks`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::Bits::with_capacity_and_blocks`; Semilla found no partner; to confirm it: `s.changed("shop::Bits::with_capacity_and_blocks", "");`
       affected bodies: shop::Bits::with_capacity_and_blocks (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
   ◆ f5 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `words * BITS` → `words * BITS + first` at `shop::Bits::with_capacity_and_blocks/S1/init/args[0]` [semantics · code different]
-      remaining: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit))
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.changed("shop::Bits::with_capacity_and_blocks", "");`
       affected bodies: shop::Bits::with_capacity_and_blocks (with 1 other edit of this body)
       graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
       control flow: + check `overflow: words * BITS + first` (src/lib.rs:18): ok → call `impls::<impl Ord for usize>::min`, fail → panic `overflow`
@@ -205,31 +205,15 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `shop::Bits::blocks`:
   ◆ f2 extract (Semilla; R94.3-1, equal MIR after the normal form (the copy and move chains of a local); 2 nodes): extracted variable `count` = `self.data.len()` (1 use) at `shop::Bits::blocks/S0` [move · code equal]
-      derived by Semilla: a extract whose check holds
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed("shop::Bits::blocks", "");`
       graph: no change after the check: the equal MIR at `n0` explains 1 graph change(s)
       equivalence: equivalent (proved by equal MIR)
   item `shop::Bits::get_unchecked`:
   ◆ f3 same code (Semilla; R90.2-1, equal MIR): `shop::Bits::get_unchecked`: renamed local `subblock` → `index`, 1 edit(s) [rename · code equal]
-      derived by Semilla: same code
+      guaranteed by Semilla: same code
       graph: no change after the check: the equal MIR at `n0` explains 2 graph change(s)
       equivalence: no result alone (the body has 2 edits); the body: equivalent (proved by equal MIR)
   cover: each of the 18 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -14,8 +14,8 @@ `shop::Bits::with_capacity_and_blocks`
-   impl Bits {
-       pub fn with_capacity_and_blocks<I: IntoIterator<Item = Block>>(bits: usize, blocks: I) -> Self {
-           let words = blocks.into_iter().count();
-  -        let length = bits.min(words * BITS);
-           let first: Block = 0;
-  +        let length = bits.min(words * BITS + first);
-           Bits { data: vec![SimdBlock::NONE; length / SimdBlock::BITS + 1], length }
-       }
-   
-    cause (f5): a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit))
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::Bits::with_capacity_and_blocks=TEXT'; if it does not change, --same 'rewrite $a * $b => $a * $b + first', and a `--same` fact (rename, move, or rewrite) that explains each other edit (one statement for 2 places: f4, f5)
-    to explain it: `s.changed("shop::Bits::with_capacity_and_blocks", "…");` (a sentence: stated, not checked)
   control flow: 4 bodies
     shop::Bits::blocks (src/lib.rs:40): same structure: explained by f2 (1 graph change); equivalent (proved by equal MIR)
     shop::Bits::first_block (src/lib.rs:32): graph added: 12 points, 13 arrows
@@ -239,7 +223,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   comments: 1 comment(s) of the changed items have no edit in this step
   ! spotlight: unsafe code: shop::Bits::first_block
 
-remaining diff: 1 hunk(s), 2 of 18 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no proposal; 16 proposed by Semilla (5 statements)
 === positions
 ◆ f6 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::Bits::first_block` (the public API changes: a different crate can now use the item) [added · code different]
     lines: src/lib.rs:32-39

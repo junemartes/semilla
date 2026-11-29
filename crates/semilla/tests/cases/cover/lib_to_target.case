@@ -76,11 +76,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `depot::checks::one::{closure#0} #[test]` (src/checks.rs:-3): the template of `depot::checks::one` covers its item `depot::checks::one`
     MIR changes with no claim: `depot::checks::two` (src/checks.rs:10): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
     MIR changes with no claim: `depot::checks::two::{closure#0} #[test]` (src/checks.rs:-9): the template of `depot::checks::two` covers its item `depot::checks::two`
-  changed lines: 28; derived by Semilla: 28 (5 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 7 in 5 entries, 3 real edits, 0 not mapped; control-flow changes: 40 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 28; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 28; guaranteed by Semilla: 4 (2 entries); proposed by Semilla: 24 (3 statements); no proposal: 0 (0 hunks); changed nodes: 7 in 5 entries, 3 real edits, 0 not mapped; control-flow changes: 40 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot (test "checks")::one`:
   ◆ f4 add (Semilla; R90.2-3, a body of the new MIR only): added `depot (test "checks")::one` [added · code different]
-      derived by Semilla: added code with no partner: the item `depot (test "checks")::one`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot (test "checks")::one`; Semilla found no partner; to confirm it: `s.added("depot (test \"checks\")::one", "");`
       affected bodies: depot (test "checks")::one
       graph: +2 bodys, +2 returns, +2 calls, +4 arrows
       control flow: + graph of `checks::one`: 2 points, 1 arrow (semilla expand --step 0)
@@ -88,7 +88,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       expansion: `#[test]` at `depot (test "checks")::one` (tests/checks.rs:3): expansion added: makes `checks::test`, `checks::one`
   item `depot (test "checks")::two`:
   ◆ f5 add (Semilla; R90.2-3, a body of the new MIR only): added `depot (test "checks")::two` [added · code different]
-      derived by Semilla: added code with no partner: the item `depot (test "checks")::two`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot (test "checks")::two`; Semilla found no partner; to confirm it: `s.added("depot (test \"checks\")::two", "");`
       affected bodies: depot (test "checks")::two
       graph: +2 bodys, +2 returns, +2 calls, +4 arrows
       control flow: + graph of `checks::two`: 2 points, 1 arrow (semilla expand --step 0)
@@ -96,7 +96,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       expansion: `#[test]` at `depot (test "checks")::two` (tests/checks.rs:9): expansion added: makes `checks::test`, `checks::two`
   item `depot::checks`:
   ◆ f3 delete (Semilla; R90.2-3, a body of the old MIR only; 3 nodes): removed `depot::checks` [removed · code different]
-      derived by Semilla: removed code with no partner: the item `depot::checks`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::checks`; Semilla found no partner; to confirm it: `s.removed(before::depot::checks, "");`
       affected bodies: depot::checks::one, depot::checks::two
       graph: −4 bodys, −4 returns, −4 calls, −8 arrows
       control flow: − graph of `depot::checks::one`: 2 points, 1 arrow (semilla expand --step 0)
@@ -108,10 +108,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `depot (test "checks")::use#0`:
   ◆ f2 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `use` line: `use depot::list::first;` in `depot (test "checks")` [import · code equal]
-      derived by Semilla: syntax only: no MIR element (import)
+      guaranteed by Semilla: syntax only: no MIR element (import)
   item `depot::checks::use#0`:
   ◆ f1 delete, syntax only (Semilla; R90.2-6, no MIR element; the matcher): removed `use` line: `use crate::list::first;` in `depot::checks` [import · code equal]
-      derived by Semilla: syntax only: no MIR element (import)
+      guaranteed by Semilla: syntax only: no MIR element (import)
   cover: each of the 28 changed line(s) is in a fact
   control flow: 9 bodies
     checks::one (tests/checks.rs:4): graph added: 2 points, 1 arrow
@@ -134,7 +134,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
   ! pair: `depot::checks::one` (removed) and `depot (test "checks")::one` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
   ! pair: `depot::checks::two` (removed) and `depot (test "checks")::two` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-remaining diff: 0 hunk(s), 0 of 28 changed line(s)
+remaining diff: 0 hunk(s), 0 of 28 changed line(s) with no proposal; 24 proposed by Semilla (3 statements)
 === positions
 ◆ f4 add (Semilla; R90.2-3, a body of the new MIR only): added `depot (test "checks")::one` [added · code different]
     lines: tests/checks.rs:3-8

@@ -24,14 +24,14 @@ make!(three);
 
 pub fn last_item() -> u32 { 0 }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::three` (src/lib.rs:5): no template: `depot::three` is no item of the syntax tree and no definition of the name record (a body that the compiler makes)
-  changed lines: 4; derived by Semilla: 4 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 3 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 3 in the section of R92.4-1
   compiled code that changes with no edit:
   body `depot::three` (src/lib.rs:5): graph: +1 body, +1 return, +1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
       control flow: + entry (src/lib.rs:9): → return
@@ -39,10 +39,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `depot::make!#0`:
   ◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; no item of the other tree names it (the name record)): added macro call `make!(three)` (makes: `pub fn three`) [added · code different]
-      derived by Semilla: syntax only: no MIR element (added)
+      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::make!#0`; to confirm it: `s.reason_for("depot::make!#0", "");`
       affected bodies: depot::three
       expansion: `make!(three)` at `depot::make!#0` (src/lib.rs:9): expansion added: makes `depot::three`
-      ✗ spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::make!#0`; it needs a reason: --reason 'depot::make!#0=…'
+      ! spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::make!#0`; it needs a reason: --reason 'depot::make!#0=…'
   cover: each of the 4 changed line(s) is in a fact
   control flow: 1 body
     depot::three (src/lib.rs:5): graph added: 2 points, 1 arrow; no edit in the body
@@ -50,8 +50,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `make!(three)` at `depot::make!#0` (src/lib.rs:9): expansion added: `macro_rules! make` (src/lib.rs:5): makes `depot::three`; the step adds the call or its input
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: cfg attribute: depot::make!#0
-run again: semilla step 'the change' --reason 'depot::make!#0=<why>'
+
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)
 === positions
-the step is not accepted; the positions are from: semilla step 'the change' --reason 'depot::make!#0=the reason of the test'
 ◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; no item of the other tree names it (the name record)): added macro call `make!(three)` (makes: `pub fn three`) [added · code different]
     lines: src/lib.rs:6-9

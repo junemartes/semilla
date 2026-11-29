@@ -49,21 +49,20 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 0 MIR changes with no claim, 2 MIR changes that the claims on the item do not explain
       not explained by its claims: `shop::big` (src/lib.rs:1): MIR changes: the same MIR text; a changed callee: `shop::big::{closure#0}`
       not explained by its claims: `shop::big::{closure#0} |x| *x >= 9` (src/lib.rs:2): MIR changes
-  phases: the statements explain 0 of 2 changed line(s); Semilla gives the other 2 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 2 statements, 2 explain no line); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  i1 `#[same(shop::big)] fn same_0()` (claimed): stated, not checked; note: it explains no line (each changed line of its anchors has another explanation)
+  changed lines: 2; stated: 2 (form: 0, sentence only: 2; 2 statements, 1 explain no line); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  i1 `#[same(shop::big)] fn same_0()` (claimed): stated, not checked; only it explains 2 changed lines
   what each statement proves:
-  #[same(shop::big)] fn same_0 at .semilla/intent/step.rs:3 (i1): stated; only it explains 0 changed line(s)
+  #[same(shop::big)] fn same_0 at .semilla/intent/step.rs:3 (i1): stated; only it explains 2 changed line(s): src/lib.rs:2, src/lib.rs:-2
   check: claimed: a raw pointer
   judgment: not decided: the claim is not checked
   #[same(shop::report)] fn same_1 at .semilla/intent/step.rs:6 (i2): stated; only it explains 0 changed line(s)
   check: claimed: a raw pointer
   judgment: not decided: the claim is not checked
-  remaining lines: 0 of 2 changed line(s) after the file
+  no proposal: 0 of 2 changed line(s) after the file
   real edits:
   item `shop::big`:
   ◆ f1 replace (i1; R90.2-2, 1 changed MIR element): changed operator `*x > 9` → `*x >= 9` at `shop::big/tail/args[0]/body` [semantics · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
+      stated by i1, not checked (a sentence on a scope); confirms the proposal of Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
       affected bodies: shop::big
       graph: same graph (the edit keeps the control flow)
       equivalence: `shop::big`: MIR changes: the same MIR text; a changed callee: `shop::big::{closure#0}`
@@ -74,7 +73,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     shop::big::{closure#0} |x| *x >= 9 (src/lib.rs:2): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s)
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
 ◆ f1 replace (i1; R90.2-2, 1 changed MIR element): changed operator `*x > 9` → `*x >= 9` at `shop::big/tail/args[0]/body` [semantics · code different]
     lines: src/lib.rs:2, src/lib.rs:-2

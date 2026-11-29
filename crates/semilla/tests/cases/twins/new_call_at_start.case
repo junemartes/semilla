@@ -31,18 +31,18 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 1; derived by Semilla: 1 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
+  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
   syntax only:
   item `depot::a::table!#0`:
   ◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; no item of the other tree names it (the name record)): added macro call `table!(Z = 9,)` (makes: `pub const Z`) [added · no code]
-      derived by Semilla: syntax only: no MIR element (added)
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added("depot::a::table!#0", "");`
       expansion: `table!(Z = 9,)` at `depot::a::table!#0` (src/lib.rs:5): expansion added: makes `depot::a::Z`
   cover: each of the 1 changed line(s) is in a fact
   expansions: 1 added, 2 equal
     `table!(Z = 9,)` at `depot::a::table!#0` (src/lib.rs:5): expansion added: `macro_rules! table` (src/lib.rs:1): makes `depot::a::Z`; the step adds the call or its input
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 1 changed line(s)
+remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
 === positions
 ◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; no item of the other tree names it (the name record)): added macro call `table!(Z = 9,)` (makes: `pub const Z`) [added · no code]
     lines: src/lib.rs:5

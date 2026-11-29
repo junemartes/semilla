@@ -43,11 +43,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `shop::first` (src/lib.rs:6): the full compare: `#[same(shop::first)] fn first_same() {}`; a difference: `#[change(shop::first)] fn first_change(c_before: &before::shop::Cart, c_after: &after::shop::Cart) -> bool { … }` or `#[different(shop::first)] fn first_different() -> bool { … }`
     MIR changes with no claim: `shop::second` (src/lib.rs:10): the full compare: `#[same(shop::second)] fn second_same() {}`; a difference: `#[change(shop::second)] fn second_change(other_before: &before::shop::Cart, other_after: &after::shop::Cart) -> bool { … }` or `#[different(shop::second)] fn second_different() -> bool { … }`
-  changed lines: 4; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 4 (1 hunk); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 10 in entries (2 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 10 in entries (2 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::first`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `c.items.len()` → `c.count` at `shop::first/tail/lhs` [semantics · code different]
-      remaining: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`Vec::<u32>::len`), 1 changed check (`overflow: c.items.len() + 1` → `overflow: c.count + 1`, implicit), +1 arrow, −2 arrows)
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`Vec::<u32>::len`), 1 changed check (`overflow: c.items.len() + 1` → `overflow: c.count + 1`, implicit), +1 arrow, −2 arrows); to confirm it: `s.changed(after::shop::first, "");`
       affected bodies: shop::first
       graph: −1 call (`Vec::<u32>::len`), 1 changed check (`overflow: c.items.len() + 1` → `overflow: c.count + 1`, implicit), +1 arrow, −2 arrows
       control flow: − call `Vec::<u32>::len` (src/lib.rs:-7): return → check `overflow: c.items.len() + 1`
@@ -57,7 +57,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   item `shop::second`:
   ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `other.items.capacity()` → `other.count` at `shop::second/tail/lhs` [semantics · code different]
-      remaining: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`Vec::<u32>::capacity`), 1 changed check (`overflow: other.items.capacity() * 2` → `overflow: other.count * 2`, implicit), +1 arrow, −2 arrows)
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`Vec::<u32>::capacity`), 1 changed check (`overflow: other.items.capacity() * 2` → `overflow: other.count * 2`, implicit), +1 arrow, −2 arrows); to confirm it: `s.changed(after::shop::second, "");`
       affected bodies: shop::second
       graph: −1 call (`Vec::<u32>::capacity`), 1 changed check (`overflow: other.items.capacity() * 2` → `overflow: other.count * 2`, implicit), +1 arrow, −2 arrows
       control flow: − call `Vec::<u32>::capacity` (src/lib.rs:-11): return → check `overflow: other.items.capacity() * 2`
@@ -66,32 +66,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: MIR changes
   cover: each of the 4 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -4,9 +4,9 @@ `shop::first`
-   }
-   
-   pub fn first(c: &Cart) -> usize {
-  -    c.items.len() + 1
-  +    c.count + 1
-   }
-   
-   pub fn second(other: &Cart) -> usize {
-  -    other.items.capacity() * 2
-  +    other.count * 2
-   }
-    cause (f1, f2): a new shape of the control flow: 1 point(s) go away (graph: −1 call (`Vec::<u32>::len`), 1 changed check (`overflow: c.items.len() + 1` → `overflow: c.count + 1`, implicit), +1 arrow, −2 arrows); a new shape of the control flow: 1 point(s) go away (graph: −1 call (`Vec::<u32>::capacity`), 1 changed check (`overflow: other.items.capacity() * 2` → `overflow: other.count * 2`, implicit), +1 arrow, −2 arrows)
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::first=TEXT'; if it does not change, --same 'rewrite $a.items.len() => $a.count'
-    to explain it: `s.changed(after::shop::first, "…");` (a sentence: stated, not checked)
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::second=TEXT'; if it does not change, --same 'rewrite $a.items.capacity() => $a.count'
-    to explain it: `s.changed(after::shop::second, "…");` (a sentence: stated, not checked)
   control flow: 2 bodies
     shop::first (src/lib.rs:6): graph changes: −1 call, 1 changed check, +1 arrow, −2 arrows; MIR changes
     shop::second (src/lib.rs:10): graph changes: −1 call, 1 changed check, +1 arrow, −2 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 1 hunk(s), 4 of 4 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `c.items.len()` → `c.count` at `shop::first/tail/lhs` [semantics · code different]
     lines: src/lib.rs:7, src/lib.rs:-7

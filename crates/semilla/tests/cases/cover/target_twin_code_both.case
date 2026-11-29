@@ -65,11 +65,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `depot::list::first` (src/list.rs:8): the full compare: `#[same(depot::list::first)] fn first_same() {}`; a difference: `#[change(depot::list::first)] fn first_change(v: &[u32]) -> bool { … }` or `#[different(depot::list::first)] fn first_different() -> bool { … }`
     MIR changes with no claim: `list::first` (tests/list.rs:4): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 4; derived by Semilla: 4 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 2 in entries (2 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 2 in entries (2 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot (test "list")::first`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `0` → `2` at `depot (test "list")::first/tail/index` [semantics · code different]
-      derived by Semilla: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`bounds: v[0]` → `bounds: v[2]`, implicit))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`bounds: v[0]` → `bounds: v[2]`, implicit)); to confirm it: `s.changed("depot (test \"list\")::first", "");`
       affected bodies: depot (test "list")::first
       graph: same structure: 1 changed check (`bounds: v[0]` → `bounds: v[2]`, implicit)
       control flow: ~ check `bounds: v[0]` → `bounds: v[2]` (tests/list.rs:-4, tests/list.rs:4)
@@ -78,7 +78,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
   item `depot::list::first`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `0` → `1` at `depot::list::first/tail/index` [semantics · code different]
-      derived by Semilla: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`bounds: v[0]` → `bounds: v[1]`, implicit))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`bounds: v[0]` → `bounds: v[1]`, implicit)); to confirm it: `s.changed(after::depot::list::first, "");`
       affected bodies: depot::list::first
       graph: same structure: 1 changed check (`bounds: v[0]` → `bounds: v[1]`, implicit)
       control flow: ~ check `bounds: v[0]` → `bounds: v[1]` (src/list.rs:-8, src/list.rs:8)
@@ -91,7 +91,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   comments: 2 comment(s) of the changed items have no edit in this step
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s)
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `0` → `2` at `depot (test "list")::first/tail/index` [semantics · code different]
     lines: tests/list.rs:4, tests/list.rs:-4

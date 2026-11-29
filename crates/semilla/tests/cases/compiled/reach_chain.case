@@ -120,8 +120,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     ✗ false: i3 `#[same(shop::bill)] fn same_2()`: for n = 1: before returns 5, after returns 6 (suggested test `semilla_test_bill_ab52c4`)
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::tier` (src/lib.rs:1): the full compare: `#[same(shop::tier)] fn tier_same() {}`; a difference: `#[change(shop::tier)] fn tier_change(k: u8) -> bool { … }` or `#[different(shop::tier)] fn tier_different() -> bool { … }`
-  phases: the statements explain 0 of 2 changed line(s); Semilla gives the other 2 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 5 statements, 5 explain no line); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 5 statements, 5 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[same(shop::cost)] fn same_0 at .semilla/intent/step.rs:3 (i1): false; only it explains 0 changed line(s)
   cause: for k = 1, n = 1: before returns 4, after returns 5 (suggested test `semilla_test_cost_c448e3`)
@@ -138,11 +137,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   #[same(shop::base_twice)] fn same_4 at .semilla/intent/step.rs:15 (i5): the form holds; only it explains 0 changed line(s)
   check: the claim is proved (equivalent by equal MIR)
   judgment: equal code (the compare proves the two versions equal: equivalent by equal MIR)
-  remaining lines: 0 of 2 changed line(s) after the file
+  no proposal: 0 of 2 changed line(s) after the file
   real edits:
   item `shop::tier`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `4` → `5` at `shop::tier/S0/arm[1].body` [semantics · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `#[change(shop::tier, reason = "")] fn tier_sentence() {}`
       affected bodies: shop::tier
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

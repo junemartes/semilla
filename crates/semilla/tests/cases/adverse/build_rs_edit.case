@@ -47,35 +47,25 @@ fn main() {
     println!("cargo:rustc-cfg=fast");
 }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   ! build code changed in step 0: build.rs. It runs in the sandbox during each check, and it can change each result from step 0 on. Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0).
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-
   ! build code changed in this step; read this change first
   ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): build.rs: changed [build code · no code]
-      remaining: a change of build code: Semilla does not see what it changes
-      ✗ spotlight: build script: this file is code of the build script of `depot`. Cargo runs it before each build of the package, and it can change the code and the result of the build; it needs a reason: --reason 'build.rs:=…'
+      proposed by Semilla, not confirmed by the agent: a spotlight: build script: this file is code of the build script of `depot`. Cargo runs it before each build of the package, and it can change the code and the result of the build; to confirm it: `s.reason_for("build.rs:", "");`
+      ! spotlight: build script: this file is code of the build script of `depot`. Cargo runs it before each build of the package, and it can change the code and the result of the build; it needs a reason: --reason 'build.rs:=…'
       diff:
         @@ line 3 @@
         +     println!("cargo:rustc-cfg=fast");
-  changed lines: 1; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 1 (1 hunk); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped
+  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped
   cover: each of the 1 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/build.rs
-  +++ b/build.rs
-  @@ -1,3 +1,4 @@
-   fn main() {
-       println!("cargo:rerun-if-changed=build.rs");
-  +    println!("cargo:rustc-cfg=fast");
-   }
-    cause (f1): a change of build code: Semilla does not see what it changes
-    to explain it: `s.changed("build.rs", "…");` (a sentence: stated, not checked)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: build script: build.rs
-run again: semilla step 'the change' --reason 'build.rs:=<why>'
+
+remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
 === positions
-the step is not accepted; the positions are from: semilla step 'the change' --reason 'build.rs:=the reason of the test'
 ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): build.rs: changed [build code · no code]
     lines: build.rs:3

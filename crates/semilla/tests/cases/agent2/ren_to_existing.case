@@ -120,12 +120,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       Semilla sees: f1 changed path `wrap` → `wrap2` at `depot::a/tail/callee` [semantics]
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::a` (src/lib.rs:30): the full compare: `#[same(depot::a)] fn a_same() {}`; a difference: `#[change(depot::a)] fn a_change(c_before: &before::depot::Cart, c_after: &after::depot::Cart) -> bool { … }` or `#[different(depot::a)] fn a_different() -> bool { … }`
-  phases: the statements explain 0 of 2 changed line(s); Semilla gives the other 2 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 1 in entries (0 implicit, 1 explained by the check of a transformation), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 1 in entries (0 implicit, 1 explained by the check of a transformation), 0 in the section of R92.4-1
   transformations:
   item `depot::a`:
   ◆ f1 same code (Semilla; R90.2-1, equal MIR): changed path `wrap` → `wrap2` at `depot::a/tail/callee` [semantics · code equal]
-      derived by Semilla: same code
+      guaranteed by Semilla: same code
       graph: no change after the check: the equal MIR of the node (same code) explains 1 graph change(s)
       equivalence: MIR changes
   cover: each of the 2 changed line(s) is in a fact

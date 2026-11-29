@@ -254,7 +254,9 @@ fn a_rejected_step_stores_no_result_of_its_change_set() {
     let dir = common::TestDir::new();
     let new = format!("{OLD}\n#[cfg(feature = \"x\")]\npub fn host() {{}}\n");
     let repo = repository(dir.path(), OLD, &new);
-    let (code, out, err) = semilla(&repo, &["step", "add a host"]);
+    // [R106.4-3] An open spotlight no longer rejects a step (design 106): a false fact of the
+    // agent does.
+    let (code, out, err) = semilla(&repo, &["step", "add a host", "--same", "rename depot::host depot::other_host"]);
     assert_eq!(code, Some(1), "{out}\n{err}");
     assert!(out.starts_with("rejected"), "{out}");
     assert!(task(&runs(&err), "the store of the result of the change set").is_empty(), "{err}");

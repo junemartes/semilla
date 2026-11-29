@@ -24,11 +24,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::size` (src/lib.rs:1): the full compare: `#[same(depot::size)] fn size_same() {}`; a difference: `#[change(depot::size)] fn size_change(n: usize) -> bool { … }` or `#[different(depot::size)] fn size_different() -> bool { … }`
-  changed lines: 3; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 3 (1 hunk); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 12 in entries (4 implicit), 0 in the section of R92.4-1
+  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 12 in entries (4 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::size`:
   ◆ f1 add (Semilla; R90.2-3, 2 new MIR elements): added `let` `let text = String::from("x");` at `depot::size/S0` [semantics · code different]
-      remaining: a body that Semilla pairs with low confidence: 5 of the 9 control-flow points of `depot::size` have no pair (the limit: more than 1 of 2)
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 5 of the 9 control-flow points of `depot::size` have no pair (the limit: more than 1 of 2); to confirm it: `s.changed(after::depot::size, "");`
       affected bodies: depot::size (with 1 other edit of this body)
       graph: +1 call (`<String as From<&str>>::from`), +1 drop (`text: std::string::String`), +3 arrows, −1 arrow
       control flow: + call `<String as From<&str>>::from` (src/lib.rs:2): return → call `String::len`
@@ -37,7 +37,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
   ◆ f2 replace (Semilla; R90.2-2, 5 changed MIR elements): changed expression `n` → `n + text.len()` at `depot::size/tail` [semantics · code different]
-      remaining: a body that Semilla pairs with low confidence: 5 of the 9 control-flow points of `depot::size` have no pair (the limit: more than 1 of 2)
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 5 of the 9 control-flow points of `depot::size` have no pair (the limit: more than 1 of 2); to confirm it: `s.changed(after::depot::size, "");`
       affected bodies: depot::size (with 1 other edit of this body)
       graph: +1 call (`String::len`), +1 overflow check (implicit), +1 panic (implicit), +3 arrows (2 implicit)
       control flow: + call `String::len` (src/lib.rs:3): return → check `overflow: n + text.len()`
@@ -45,23 +45,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + panic `overflow` (src/lib.rs:3)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   cover: each of the 3 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,3 +1,4 @@ `depot::size`
-   pub fn size(n: usize) -> usize {
-  -    n
-  +    let text = String::from("x");
-  +    n + text.len()
-   }
-    cause (f2, f1): a body that Semilla pairs with low confidence: 5 of the 9 control-flow points of `depot::size` have no pair (the limit: more than 1 of 2)
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::size=TEXT'; if it does not change, --same 'rewrite n => n + text.len()', and a `--same` fact (rename, move, or rewrite) that explains each other edit (one statement for 2 places: f1, f2)
-    to explain it: `s.changed(after::depot::size, "…");` (a sentence: stated, not checked)
   control flow: 1 body
     depot::size (src/lib.rs:1): graph changes: +2 calls, +1 check, +1 drop, +1 panic, +6 arrows, −1 arrow; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 1 hunk(s), 3 of 3 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (2 statements)
 === positions
 ◆ f1 add (Semilla; R90.2-3, 2 new MIR elements): added `let` `let text = String::from("x");` at `depot::size/S0` [semantics · code different]
     lines: src/lib.rs:2

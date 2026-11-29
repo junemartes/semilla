@@ -47,20 +47,20 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 30; derived by Semilla: 30 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped
+  changed lines: 30; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 30; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 30 (2 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped
   real edits:
   item `depot::list::S`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): value of `depot::list::S` changed: "a b" → "a  b" (the public API can change: a different crate can use the item) [semantics · code equal]
-      derived by Semilla: a changed declaration; each use whose only change is the counterpart follows it
+      proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; to confirm it: `s.changed(after::depot::list::S, "");`
       ! public API: the compare does not cover the code of a different crate
   transformations:
   item `depot::list`:
   ◆ f2 move (Semilla; R90.2-5, the pair check holds): source place of `depot::list`: file `src/list.rs` → file `src/list/mod.rs`; 2 of 3 items and 14 lines keep their tokens [move · no code]
-      derived by Semilla: a move whose check holds, with each use
+      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; pair chosen by Semilla: `depot::list` → `src/list.rs` (by similarity); to confirm it: `s.changed("depot::list", "");`
   cover: each of the 30 changed line(s) is in a fact
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 30 changed line(s)
+remaining diff: 0 hunk(s), 0 of 30 changed line(s) with no proposal; 30 proposed by Semilla (2 statements)
 === positions
 ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): value of `depot::list::S` changed: "a b" → "a  b" (the public API can change: a different crate can use the item) [semantics · code equal]
     lines: src/list.rs:-15, src/list/mod.rs:15

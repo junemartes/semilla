@@ -1,7 +1,7 @@
 note: the fields of a struct with a derived `Ord` in another order: the derived bodies read the order, a real edit
 rule+: R94.4-3
 rule-: R94.4-1
-exit: 1
+exit: 0
 must_match: ◆ f\d+ reorder, the order can matter \(Semilla; R94\.4-3, the MIR of 3 body\(ies\) reads the order
 must_not_match: R94\.4-1
 === both Cargo.toml
@@ -30,21 +30,21 @@ pub fn make(x: u32) -> Pair {
     Pair { a: x, b: 2 }
 }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-
   changed bodies: 0 equal MIR, 0 explained by claims, 4 MIR changes with no claim
     MIR changes with no claim: `<depot::Pair as std::cmp::Ord>::cmp` (src/lib.rs:1): the full compare: `#[same(<depot::Pair as core::cmp::Ord>::cmp)] fn cmp_same() {}`; a difference: `#[change(<depot::Pair as core::cmp::Ord>::cmp)] fn cmp_change() -> bool { … }` or `#[different(<depot::Pair as core::cmp::Ord>::cmp)] fn cmp_different() -> bool { … }`
     MIR changes with no claim: `<depot::Pair as std::cmp::PartialEq>::eq` (src/lib.rs:1): the full compare: `#[same(<depot::Pair as core::cmp::PartialEq>::eq)] fn eq_same() {}`; a difference: `#[change(<depot::Pair as core::cmp::PartialEq>::eq)] fn eq_change() -> bool { … }` or `#[different(<depot::Pair as core::cmp::PartialEq>::eq)] fn eq_different() -> bool { … }`
     MIR changes with no claim: `<depot::Pair as std::fmt::Debug>::fmt` (src/lib.rs:1): the full compare: `#[same(<depot::Pair as core::fmt::Debug>::fmt)] fn fmt_same() {}`; a difference: `#[change(<depot::Pair as core::fmt::Debug>::fmt)] fn fmt_change() -> bool { … }` or `#[different(<depot::Pair as core::fmt::Debug>::fmt)] fn fmt_different() -> bool { … }`
     MIR changes with no claim: `dyn std::fmt::Debug` (no place): no result of the equivalence check; no template: `dyn std::fmt::Debug` is no item of the syntax tree and no definition of the name record (a body that the compiler makes)
-  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 10 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 10 in the section of R92.4-1
   real edits:
   item `depot::Pair`:
   ◆ f1 reorder, the order can matter (Semilla; R94.4-3, the MIR of 3 body(ies) reads the order of the fields: `<depot::Pair as std::cmp::Ord>::cmp`, `<depot::Pair as std::cmp::PartialEq>::eq`, `<depot::Pair as std::fmt::Debug>::fmt`): member order of `depot::Pair`: `a, b` → `b, a` [declaration · code different]
-      remaining: a new shape of the control flow: a reorder whose order can matter (the MIR of 3 body(ies) reads the order of the fields: `<depot::Pair as std::cmp::Ord>::cmp`, `<depot::Pair as std::cmp::PartialEq>::eq`, `<depot::Pair as std::fmt::Debug>::fmt`)
+      proposed by Semilla, not confirmed by the agent: a spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`Debug`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`): the code that it makes reads the members in order; to confirm it: `s.reason_for("depot::Pair", "");`
       affected bodies: <depot::Pair as std::cmp::Ord>::cmp, <depot::Pair as std::cmp::PartialEq>::eq, <depot::Pair as std::fmt::Debug>::fmt
       through: `depot::Pair` (3 bodies)
       graph: no graph change of its own
@@ -52,7 +52,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       expansion: derived `PartialEq` of `depot::Pair`: expansion changed: changed expression `self.a` → `self.b` at `depot::<Pair as ::core::cmp::PartialEq>::eq/tail/lhs/lhs` [semantics]; changed expression `other.a` → `other.b` at `depot::<Pair as ::core::cmp::PartialEq>::eq/tail/lhs/rhs` [semantic… (132 characters more; `semilla expand f1 --step 0` shows the full line) …sion `other.b` → `other.a` at `depot::<Pair as ::core::cmp::PartialEq>::eq/tail/rhs/rhs` [semantics]
       expansion: derived `Eq` of `depot::Pair`: expansion changed: moved statement `let _: ::core::cmp::AssertParamIsEq<u32>;` from `depot::<Pair as ::core::cmp::Eq>::assert_fields_are_eq/S0` to `depot::<Pair as ::core::cmp::Eq>::assert_fields_are_eq/S1` [semantics]
       expansion: … 1 more (semilla expand --step 0)
-      ✗ spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`Debug`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`): the code that it makes reads the members in order; it needs a reason: --reason 'depot::Pair=…'
+      ! spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`Debug`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`): the code that it makes reads the members in order; it needs a reason: --reason 'depot::Pair=…'
   compiled code that changes with no edit:
   body `<depot::Pair as std::cmp::Ord>::cmp` (src/lib.rs:1): graph: 1 changed condition (`Ord: pub a: u32` → `Ord: pub b: u64`), +4 arrows, −4 arrows (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
       control flow: ~ branch `Ord: pub a: u32` → `Ord: pub b: u64` (src/lib.rs:-1, src/lib.rs:1)
@@ -61,20 +61,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   body `<depot::Pair as std::cmp::PartialEq>::eq` (src/lib.rs:1): graph: 1 changed condition (`PartialEq: pub a: u32` → `PartialEq: pub b: u64`) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
       control flow: ~ branch `PartialEq: pub a: u32` → `PartialEq: pub b: u64` (src/lib.rs:-1, src/lib.rs:1)
   cover: each of the 2 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,7 +1,7 @@ `depot::Pair.a`
-   #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
-   pub struct Pair {
-  -    pub a: u32,
-       pub b: u64,
-  +    pub a: u32,
-   }
-   
-   pub fn make(x: u32) -> Pair {
-    cause (f1): a new shape of the control flow: a reorder whose order can matter (the MIR of 3 body(ies) reads the order of the fields: `<depot::Pair as std::cmp::Ord>::cmp`, `<depot::Pair as std::cmp::PartialEq>::eq`, `<depot::Pair as std::fmt::Debug>::fmt`)
-    to explain it: `s.changed("depot::Pair", "…");` (a sentence: stated, not checked)
   control flow: 4 bodies
     <depot::Pair as std::cmp::Ord>::cmp (src/lib.rs:1): graph changes: 1 changed condition, +4 arrows, −4 arrows; no edit in the body; MIR changes; the expansion of derive `Ord` changes (semilla expand src/lib.rs:1 --step 0)
     <depot::Pair as std::cmp::PartialEq>::eq (src/lib.rs:1): same structure: 1 changed condition; no edit in the body; MIR changes; the expansion of derive `PartialEq` changes (semilla expand src/lib.rs:1 --step 0)
@@ -86,8 +72,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     derive `Eq` at `depot::Pair` (src/lib.rs:1): expansion changed: `derive Eq` (crate core): moved statement `let _: ::core::cmp::AssertParamIsEq<u32>;` from `depot::<Pair as ::core::cmp::Eq>::assert_fields_are_eq/S0` to `depot::<Pair as ::core::cmp::Eq>::assert_fields_are_eq/S1` [semantics]; the input of the call changes
     derive `Ord` at `depot::Pair` (src/lib.rs:1): expansion changed: `derive Ord` (crate core): changed expression `self.a` → `self.b` at `depot::<Pair as ::core::cmp::Ord>::cmp/S0/scrutinee/args[0]/operand` [semantics]; changed expression `other.a` → `other.b` at `depot::<Pair as ::core::cmp::Ord>:… (233 characters more; `semilla expand --step 0` shows the full line) …as ::core::cmp::Ord>::cmp/S0/arm[0].body/args[1]/operand` [semantics]; the input of the call changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-run again: semilla step 'the change' --reason 'depot::Pair=<why>'
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
-the step is not accepted; the positions are from: semilla step 'the change' --reason 'depot::Pair=the reason of the test'
 ◆ f1 reorder, the order can matter (Semilla; R94.4-3, the MIR of 3 body(ies) reads the order of the fields: `<depot::Pair as std::cmp::Ord>::cmp`, `<depot::Pair as std::cmp::PartialEq>::eq`, `<depot::Pair as std::fmt::Debug>::fmt`): member order of `depot::Pair`: `a, b` → `b, a` [declaration · code different]
     lines: src/lib.rs:4, src/lib.rs:-3

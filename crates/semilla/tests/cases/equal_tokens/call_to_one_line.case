@@ -24,11 +24,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::pad` (src/lib.rs:1): the full compare: `#[same(depot::pad)] fn pad_same() {}`; a difference: `#[change(depot::pad)] fn pad_change(mut f_before: Vec<u32>, mut f_after: Vec<u32>, a: u32, b: u32) -> bool { … }` or `#[different(depot::pad)] fn pad_different() -> bool { … }`
-  changed lines: 6; derived by Semilla: 6 (3 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 4 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 6 in entries (6 implicit), 0 in the section of R92.4-1
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (3 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 6 in entries (6 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::pad`:
   ◆ f1 add (Semilla; R90.2-3, 2 new MIR elements): added `let` `let c = a + b;` at `depot::pad/S0` [semantics · code different]
-      derived by Semilla: added code with no partner: a part of `depot::pad`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::pad`; Semilla found no partner; to confirm it: `s.changed(after::depot::pad, "");`
       affected bodies: depot::pad (with 3 other edits of this body)
       graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
       control flow: + check `overflow: a + b` (src/lib.rs:2): ok → call `Vec::<u32>::splice::<Range<usize>, [u32; 2]>`, fail → panic `overflow`
@@ -37,12 +37,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: no result alone (the body has 4 edits; an edit of the fact adds or removes a node); the body: MIR changes
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element; 2 nodes; one change (R92.6-1)): changed literal `0` → `1` at `depot::pad/S0/args[0]/start`; changed literal `1` → `2` at `depot::pad/S0/args[0]/end` [semantics · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own)
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::depot::pad, "");`
       affected bodies: depot::pad (with 2 other edits of this body)
       graph: no graph change of its own
       equivalence: MIR changes alone; the body: MIR changes
   ◆ f4 replace (Semilla; R90.2-2, 1 changed MIR element): changed path `a` → `c` at `depot::pad/S0/args[1]/elems[0]` [semantics · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own)
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::depot::pad, "");`
       affected bodies: depot::pad (with 3 other edits of this body)
       graph: no graph change of its own
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
@@ -51,7 +51,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::pad (src/lib.rs:1): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s)
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (3 statements)
 === positions
 ◆ f1 add (Semilla; R90.2-3, 2 new MIR elements): added `let` `let c = a + b;` at `depot::pad/S0` [semantics · code different]
     lines: src/lib.rs:2

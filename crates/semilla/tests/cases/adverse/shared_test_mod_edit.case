@@ -57,36 +57,23 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `a::common::setup` (tests/common/mod.rs:1): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
     MIR changes with no claim: `b::common::setup` (tests/common/mod.rs:1): the template of `a::common::setup` covers its item `depot (test "a")::common::setup`
-  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot (test "a")::common::setup`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements; 2 nodes): 2 site(s): changed literal `1` → `2` [semantics · code different]
-      remaining: no graph data: Semilla is not sure that the edit keeps the shape of the control flow
+      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.changed("depot (test \"a\")::common::setup", "");`
       in: depot (test "a")::common::setup, depot (test "b")::common::setup
       affected bodies: depot (test "a")::common::setup
       equivalence: `a::common::setup`: MIR changes
       equivalence: `b::common::setup`: MIR changes
   cover: each of the 2 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/tests/common/mod.rs
-  +++ b/tests/common/mod.rs
-  @@ -1,6 +1,6 @@ `depot (test "a")::common::setup`
-   pub fn setup() -> u32 {
-       let base = 2;
-  -    base + 1
-  +    base + 2
-   }
-   
-   pub fn extra() -> u32 { 5 }
-    cause (f1): no graph data: Semilla is not sure that the edit keeps the shape of the control flow
-    to explain it: `s.changed("depot (test \"a\")::common::setup", "…");` (a sentence: stated, not checked)
   control flow: 2 bodies
     a::common::setup (tests/common/mod.rs:1): same graph (the edit keeps the control flow); MIR changes
     b::common::setup (tests/common/mod.rs:1): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: inactive code: depot (test "b")::common::setup/tail/rhs (no checked configuration compiles `depot (test "b")::common::setup`)
 
-remaining diff: 1 hunk(s), 2 of 2 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements; 2 nodes): 2 site(s): changed literal `1` → `2` [semantics · code different]
     lines: tests/common/mod.rs:3, tests/common/mod.rs:-3

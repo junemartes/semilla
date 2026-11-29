@@ -19,18 +19,18 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
   syntax only:
   item `shop::twice!`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `twice`: `macro_rules! twice { ($n:expr) => {{ let value = $n; value + value }} }` → `macro_rules! twice { ($n:expr) => {{ let amount = $n; amount + amount }} }` [declaration · code equal]
-      derived by Semilla: syntax only: no MIR element (declaration)
+      guaranteed by Semilla: syntax only: no MIR element (declaration)
       expansion: `twice!(n)` at `shop::f/tail` (src/lib.rs:3): expansion changed: `expansion`: renamed local `value` → `amount`, 3 edit(s) [rename]
   cover: each of the 2 changed line(s) is in a fact
   expansions: 1 changed
     `twice!(n)` at `shop::f/tail` (src/lib.rs:3): expansion changed: `macro_rules! twice` (src/lib.rs:1): `expansion`: renamed local `value` → `amount`, 3 edit(s) [rename]; from `macro_rules! twice` (src/lib.rs:1)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s)
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
 ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `twice`: `macro_rules! twice { ($n:expr) => {{ let value = $n; value + value }} }` → `macro_rules! twice { ($n:expr) => {{ let amount = $n; amount + amount }} }` [declaration · code equal]
     lines: src/lib.rs:1, src/lib.rs:-1

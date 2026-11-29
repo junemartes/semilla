@@ -56,22 +56,21 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `clamp::clamp::{closure#0} #[test]` (tests/clamp.rs:1): the template of `clamp::clamp` covers its item `shop (test "clamp")::clamp`
       MIR changes with no claim: `clamp::{test-harness-main}` (no place): no result of the equivalence check; no template: `clamp` is no item of the syntax tree and no definition of the name record (a body that the compiler makes)
       MIR changes with no claim: `shop::clamp` (src/lib.rs:5): an added body: `#[new(shop::clamp)] fn clamp_new(x: u32) -> bool { let new = after::shop::clamp(x); true }`
-  phases: the statements explain 0 of 8 changed line(s); Semilla gives the other 8 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 8; derived by Semilla: 8 (2 entries); stated: 0 (form: 0, sentence only: 0; 2 statements, 2 explain no line); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 15 in entries (0 implicit), 0 in the section of R92.4-1
-  a1 sentence on `tests/clamp.rs`: stated, not checked; note: the sentence explains no line (each changed line of its scope has another explanation, or the scope has no changed line)
-  a2 sentence on `src/lib.rs`: stated, not checked; note: the sentence explains no line (each changed line of its scope has another explanation, or the scope has no changed line)
+  changed lines: 8; stated: 8 (form: 0, sentence only: 8; 2 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 15 in entries (0 implicit), 0 in the section of R92.4-1
+  a1 sentence on `tests/clamp.rs`: stated, not checked; only it explains 4 changed lines
+  a2 sentence on `src/lib.rs`: stated, not checked; only it explains 4 changed lines
   what each statement proves:
-  s.added at .semilla/intent/step.rs:3 (group `limit`, a1): stated; only it explains 0 changed line(s)
+  s.added at .semilla/intent/step.rs:3 (group `limit`, a1): stated; only it explains 4 changed line(s): tests/clamp.rs:1, tests/clamp.rs:2, tests/clamp.rs:3, tests/clamp.rs:4
   check: a sentence (no reject)
   judgment: not decided: a sentence has no form check
-  s.changed at .semilla/intent/step.rs:4 (group `limit`, a2): stated; only it explains 0 changed line(s)
+  s.changed at .semilla/intent/step.rs:4 (group `limit`, a2): stated; only it explains 4 changed line(s): src/lib.rs:4, src/lib.rs:5, src/lib.rs:6, src/lib.rs:7
   check: a sentence (no reject)
   judgment: not decided: a sentence has no form check
-  remaining lines: 0 of 8 changed line(s) after the file
+  no proposal: 0 of 8 changed line(s) after the file
   real edits:
   item `shop (test "clamp")::clamp`:
   ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): added `shop (test "clamp")::clamp` [added · code different]
-      derived by Semilla: added code with no partner: the item `shop (test "clamp")::clamp`
+      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: added code with no partner: the item `shop (test "clamp")::clamp`; Semilla found no partner
       affected bodies: shop (test "clamp")::clamp
       graph: +2 bodys, +2 returns, +2 calls, +4 arrows
       control flow: + graph of `clamp::clamp`: 2 points, 1 arrow (semilla expand --step 0)
@@ -79,7 +78,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       expansion: `#[test]` at `shop (test "clamp")::clamp` (tests/clamp.rs:1): expansion added: makes `clamp::test`, `clamp::clamp`
   item `shop::clamp`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::clamp` (the public API changes: a different crate can now use the item) [added · code different]
-      derived by Semilla: added code with no partner: the item `shop::clamp`
+      stated by a2, not checked (a sentence on a scope); confirms the proposal of Semilla: added code with no partner: the item `shop::clamp`; Semilla found no partner
       affected bodies: shop::clamp
       graph: +1 body, +1 call (`impls::<impl Ord for u32>::min`), +1 return, +2 arrows
       control flow: + graph of `shop::clamp`: 3 points, 2 arrows (semilla expand --step 0)
@@ -95,7 +94,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `assert_eq!(shop::clamp(200), 100)` at `shop (test "clamp")::clamp/S0` (tests/clamp.rs:3): expansion added: `macro assert_eq` (crate core): 11 line(s) of code; the step adds the call or its input
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 8 changed line(s)
+remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
 ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): added `shop (test "clamp")::clamp` [added · code different]
     lines: tests/clamp.rs:1-4

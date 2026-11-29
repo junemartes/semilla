@@ -20,21 +20,21 @@ pub fn limit() -> u32 { 10 }
 #[cfg(windows)]
 pub fn limit() -> u32 { 10 }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::limit` (src/lib.rs:5): no template: error[S0112]: the scope path `after::depot::limit` names no item of the version
-  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 3 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 3 in the section of R92.4-1
   real edits:
   item `depot::limit`:
   ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): attributes of `depot::limit`: changed `#[cfg(unix)]` → `#[cfg(windows)]` [attribute · code different]
-      derived by Semilla: added code with no partner: the item `depot::limit`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.reason_for("depot::limit", "");`
       ! the compiled code changes: depot::limit
       graph: no graph change of its own
-      ✗ spotlight: a changed `cfg` attribute (`cfg`); it needs a reason: --reason 'depot::limit=…'
+      ! spotlight: a changed `cfg` attribute (`cfg`); it needs a reason: --reason 'depot::limit=…'
   compiled code that changes with no edit:
   body `depot::limit` (src/lib.rs:5): graph: −1 body, −1 return, −1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
       control flow: − entry (src/lib.rs:-5): → return
@@ -44,8 +44,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::limit (src/lib.rs:5): graph removed: 2 points, 1 arrow; no edit in the body
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: cfg attribute: depot::limit
-run again: semilla step 'the change' --reason 'depot::limit=<why>'
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
-the step is not accepted; the positions are from: semilla step 'the change' --reason 'depot::limit=the reason of the test'
 ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): attributes of `depot::limit`: changed `#[cfg(unix)]` → `#[cfg(windows)]` [attribute · code different]
     lines: src/lib.rs:4, src/lib.rs:-4

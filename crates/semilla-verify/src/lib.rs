@@ -1173,6 +1173,17 @@ fn verify_step_records<'a>(
     };
     // A reason with no text is not a reason (brief 5f, A4: an empty value proves nothing).
     let mut step = input.step.clone();
+    // [R106.4-3] The reason for a spotlight in the method form (`s.reason_for(KEY, WHY)`) is the
+    // same entry as the option `--reason 'KEY=WHY'` (design 106); the option wins for one key.
+    for file in &input.step.agent.intent {
+        if let Some(lowered) = semilla_intent::methods::lower(&file.path, &file.text) {
+            for call in lowered.calls.iter().filter(|call| call.kind == "reason") {
+                if let Some(key) = call.strings.first() {
+                    step.reasons.entry(key.clone()).or_insert_with(|| call.why.clone());
+                }
+            }
+        }
+    }
     step.reasons.retain(|_, reason| !reason.trim().is_empty());
     // Design 59: the name of a macro call with a path has no space (`depot::crate::table!#0`).
     // A record of an earlier version has the key with spaces (`depot::crate :: table!#0`).

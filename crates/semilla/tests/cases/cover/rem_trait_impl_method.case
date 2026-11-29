@@ -39,11 +39,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `<depot::Sq as depot::Sides>::m` (src/lib.rs:11): a removed body: `#[removed(<depot::Sq as depot::Sides>::m)] fn m_removed() -> bool { … }`
-  changed lines: 4; derived by Semilla: 4 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::<Sq as Sides>::m`:
   ◆ f1 delete (Semilla; R90.2-3, a body of the old MIR only): `depot::<Sq as Sides>::m` is removed: the impl now uses the default body of `depot::Sides::m`: `/// The new doc. /// One more line. #[cfg(all())] fn m(&self) -> u32 { 5 }` → `pub trait Sides { fn m(&self) -> u32 { 0 } fn n(&self) -> u32; }` [semantics · code different]
-      derived by Semilla: removed code with no partner: the item `depot::<Sq as Sides>::m`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::<Sq as Sides>::m`; Semilla found no partner; to confirm it: `s.removed("depot::<Sq as Sides>::m", "");`
       affected bodies: depot::<Sq as Sides>::m
       graph: −1 body, −1 return, −1 arrow
       control flow: − graph of `<depot::Sq as depot::Sides>::m`: 2 points, 1 arrow (semilla expand --step 0)
@@ -53,7 +53,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: cfg attribute: depot::<Sq as Sides>::m
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s)
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)
 === positions
 ◆ f1 delete (Semilla; R90.2-3, a body of the old MIR only): `depot::<Sq as Sides>::m` is removed: the impl now uses the default body of `depot::Sides::m`: `/// The new doc. /// One more line. #[cfg(all())] fn m(&self) -> u32 { 5 }` → `pub trait Sides { fn m(&self) -> u32 { 0 } fn n(&self) -> u32; }` [semantics · code different]
     lines: src/lib.rs:-8-11

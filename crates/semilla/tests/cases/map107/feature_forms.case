@@ -109,8 +109,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `shop::extra::run` (src/lib.rs:25): the full compare: `#[same(shop::extra::run)] fn run_same() {}`; a difference: `#[change(shop::extra::run)] fn run_change(input: u32) -> bool { … }` or `#[different(shop::extra::run)] fn run_different() -> bool { … }`
       MIR changes with no claim: `shop::extra::start` (src/lib.rs:13): the signature changes (`fn start (input : u32) -> (u32 , usize)` → `fn start (input : u32) -> Bits`): `#[same(shop::extra::start)] fn start(input: u32) -> bool { let old = before::shop::extra::start(input); let new = after::shop::extra::start(input); true }`; a difference: `#[change(shop::extra::start)] fn start_change() -> bool { … }` or `#[different(shop::extra::start)] fn start_different() -> bool { … }`
       MIR changes with no claim: `shop::extra::web` (src/lib.rs:21): the full compare: `#[same(shop::extra::web)] fn web_same() {}`; a difference: `#[change(shop::extra::web)] fn web_change(x: u32) -> bool { … }` or `#[different(shop::extra::web)] fn web_different() -> bool { … }`
-  phases: the statements explain 12 of 12 changed line(s); Semilla gives the other 0 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 12; derived by Semilla: 0 (0 entries); stated: 12 (form: 10, sentence only: 2; 3 statements); remaining: 0 (0 hunks); changed nodes: 8 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 10 in entries (6 implicit), 0 in the section of R92.4-1
+  changed lines: 12; stated: 12 (form: 10, sentence only: 2; 3 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 8 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 10 in entries (6 implicit), 0 in the section of R92.4-1
   a1 sentence on `shop::extra::run`: stated, not checked; only it explains 2 changed lines
   what each statement proves:
   s.changed at .semilla/intent/step.rs:3 (group `extra`, a1): stated; only it explains 2 changed line(s): src/lib.rs:27, src/lib.rs:-25
@@ -122,7 +121,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   s.reshaped at .semilla/intent/step.rs:5 (group `extra`, a3): the form holds; only it explains 8 changed line(s): src/lib.rs:11, src/lib.rs:12, src/lib.rs:13, src/lib.rs:14, src/lib.rs:17, src/lib.rs:-11, and 2 more
   check: `(u32, usize)` → `shop::extra::Bits`, 2 field line(s); 3 node(s) follow in 3 body(ies) (R103.3-1)
   judgment: equal code under the map for each use that follows (R103.3-1); not decided for each other use
-  remaining lines: 0 of 12 changed line(s) after the file
+  no proposal: 0 of 12 changed line(s) after the file
   real edits:
   item `shop::extra::offset`:
   ◆ f1 type change (a3; R103.4-1, the pair of types `fn extra__reshaped_3` holds: `(u32, usize)` → `shop::extra::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 1 use(s) that do more (statement 1); 6 nodes; one change (R92.6-1)): changed signature `shop::extra::offset/sig/param[b]`: `b : & (u32 , usize)` → `b : & Bits`; changed signature `shop::extra::start/sig/ret`: `-> (u32 , usize)` → `-> Bits`; changed statement `shop::extra::start/tail`: `(input , 0)` → `Bits (input , 0)`; added struct `shop::extra::Bits`: `    pub struct Bits(pub u32, pub usize);`; added field `shop::extra::Bits.0`: `    pub struct Bits(pub u32, pub usize);`; added field `shop::extra::Bits.1`: `    pub struct Bits(pub u32, pub usize);` [declaration · code different]
@@ -141,7 +140,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   item `shop::extra::run`:
   ◆ f3 replace (a1, i1; R90.2-2, 4 changed MIR elements): changed expression `offset(&b)` → `offset(&b) + 1` at `shop::extra::run/tail` [semantics · code different]
-      stated by a1, not checked (a sentence on a scope); Semilla alone: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit))
+      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit))
       affected bodies: shop::extra::run
       graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
       control flow: + check `overflow: offset(&b) + 1` (src/lib.rs:27): ok → return, fail → panic `overflow`
@@ -166,7 +165,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     shop::extra::web (src/lib.rs:21): same structure: 1 changed call target; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 12 changed line(s)
+remaining diff: 0 hunk(s), 0 of 12 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
 ◆ f1 type change (a3; R103.4-1, the pair of types `fn extra__reshaped_3` holds: `(u32, usize)` → `shop::extra::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 1 use(s) that do more (statement 1); 6 nodes; one change (R92.6-1)): changed signature `shop::extra::offset/sig/param[b]`: `b : & (u32 , usize)` → `b : & Bits`; changed signature `shop::extra::start/sig/ret`: `-> (u32 , usize)` → `-> Bits`; changed statement `shop::extra::start/tail`: `(input , 0)` → `Bits (input , 0)`; added struct `shop::extra::Bits`: `    pub struct Bits(pub u32, pub usize);`; added field `shop::extra::Bits.0`: `    pub struct Bits(pub u32, pub usize);`; added field `shop::extra::Bits.1`: `    pub struct Bits(pub u32, pub usize);` [declaration · code different]
     lines: src/lib.rs:11-14, src/lib.rs:17, src/lib.rs:-11-12, src/lib.rs:-15

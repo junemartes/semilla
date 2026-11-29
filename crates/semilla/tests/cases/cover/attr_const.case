@@ -23,31 +23,31 @@ pub const TOP: u32 = 9;
 
 pub fn last_item() -> u32 { 0 }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-
-  changed lines: 1; derived by Semilla: 1 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped
+  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped
   real edits:
   item `depot::TOP`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `depot::TOP`: `const TOP: u32 = 9;` → `#[cfg(all())] const TOP: u32 = 9;` (the public API can change: a different crate can use the item) [declaration · code equal]
-      derived by Semilla: a changed declaration; each use whose only change is the counterpart follows it
+      proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; to confirm it: `s.changed(after::depot::TOP, "");`
       ! public API: the compare does not cover the code of a different crate
       docs of `depot::TOP`, no edit in this step (src/lib.rs:5): `/// The old doc.`
       note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
   syntax only:
   item `depot::TOP`:
   ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::TOP`: added `#[cfg(all())]` [attribute · code equal]
-      derived by Semilla: syntax only: no MIR element (attribute)
-      ✗ spotlight: a changed `cfg` attribute (`cfg`); it needs a reason: --reason 'depot::TOP=…'
+      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.reason_for("depot::TOP", "");`
+      ! spotlight: a changed `cfg` attribute (`cfg`); it needs a reason: --reason 'depot::TOP=…'
   cover: each of the 1 changed line(s) is in a fact
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   comments: 1 comment(s) of the changed items have no edit in this step
   ! spotlight: cfg attribute: depot::TOP
-run again: semilla step 'the change' --reason 'depot::TOP=<why>'
+
+remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
 === positions
-the step is not accepted; the positions are from: semilla step 'the change' --reason 'depot::TOP=the reason of the test'
 ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `depot::TOP`: `const TOP: u32 = 9;` → `#[cfg(all())] const TOP: u32 = 9;` (the public API can change: a different crate can use the item) [declaration · code equal]
     lines: src/lib.rs:6
 ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::TOP`: added `#[cfg(all())]` [attribute · code equal]

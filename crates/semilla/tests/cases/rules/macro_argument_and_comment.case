@@ -78,11 +78,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::show` (src/lib.rs:20): the full compare: `#[same(depot::show)] fn show_same() {}`; a difference: `#[change(depot::show)] fn show_change(c_before: &before::depot::Cart, c_after: &after::depot::Cart) -> bool { … }` or `#[different(depot::show)] fn show_different() -> bool { … }`
-  changed lines: 4; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 3 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 12 in entries (12 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 3 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 12 in entries (12 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::show`:
   ◆ f2 replace (Semilla; R90.2-2, 7 changed MIR elements; 2 nodes; one change (R92.6-1)): changed expression `c.total` → `c.total + 1` at `depot::show/tail/args[1]`; changed expression `c.items.len()` → `c.items.len() * 2` at `depot::show/tail/args[2]` [semantics · code different]
-      remaining: a new shape of the control flow: 4 point(s) come in (graph: +2 overflow checks (implicit), +2 panics (implicit), +6 arrows (implicit), −2 arrows (implicit))
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 4 point(s) come in (graph: +2 overflow checks (implicit), +2 panics (implicit), +6 arrows (implicit), −2 arrows (implicit)); to confirm it: `s.changed(after::depot::show, "");`
       affected bodies: depot::show
       graph: +2 overflow checks (implicit), +2 panics (implicit), +6 arrows (implicit), −2 arrows (implicit)
       control flow: + check `overflow: c.total + 1` (src/lib.rs:22): ok → call `Vec::<u32>::len`, fail → panic `overflow`
@@ -95,31 +95,15 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `depot::show`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed comment `// the text of the cart` → `// the full text of the cart` [docs · no code]
-      derived by Semilla: syntax only: no MIR element (docs)
+      guaranteed by Semilla: syntax only: no MIR element (docs)
   cover: each of the 4 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -18,8 +18,8 @@ `depot::show`
-   #[cfg(test)]
-   mod tests { use super::*; #[test] fn t_limit() { assert_eq!(limit(), 10); } }
-   pub fn show(c: &Cart) -> String {
-  -    format!("{} {}", c.total, c.items.len())
-       // the full text of the cart
-  +    format!("{} {}", c.total + 1, c.items.len() * 2)
-   }
-   pub fn keep(c: &Cart) -> String {
-       // the same text
-    cause (f2): a new shape of the control flow: 4 point(s) come in (graph: +2 overflow checks (implicit), +2 panics (implicit), +6 arrows (implicit), −2 arrows (implicit))
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::show=TEXT'; if it does not change, --same 'rewrite $a.total => $a.total + 1' --same 'rewrite $a.len() => $a.len() * 2' (one statement for 2 places: f2)
-    to explain it: `s.changed(after::depot::show, "…");` (a sentence: stated, not checked)
   control flow: 1 body
     depot::show (src/lib.rs:20): graph changes: +2 checks, +2 panics, +6 arrows, −2 arrows; MIR changes
   expansions: 1 changed, 3 equal
     `format!("{} {}", c.total + 1, c.items.len() * 2)` at `depot::show/tail` (src/lib.rs:22): expansion changed: `macro format` (crate alloc): changed expression `c.total` → `c.total + 1` at `expansion/args[0]/body/tail/args[0]/args[1]` [semantics]; changed expression `c.items.len()` → `c.items.len() * 2` at `expansion/args[0]/body/tail/args[0]/args[2]` [semantics]; the input of the call changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 1 hunk(s), 2 of 4 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
 ◆ f2 replace (Semilla; R90.2-2, 7 changed MIR elements; 2 nodes; one change (R92.6-1)): changed expression `c.total` → `c.total + 1` at `depot::show/tail/args[1]`; changed expression `c.items.len()` → `c.items.len() * 2` at `depot::show/tail/args[2]` [semantics · code different]
     lines: src/lib.rs:22, src/lib.rs:-22

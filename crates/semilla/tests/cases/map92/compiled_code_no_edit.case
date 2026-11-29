@@ -58,16 +58,16 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `<depot::f::Local as depot::Value>::get` (src/lib.rs:9): no template: error[S0112]: the scope path `before::depot::f::Local::get` names no item of the version
     MIR changes with no claim: `depot::f` (src/lib.rs:16): the full compare: `#[same(depot::f)] fn f_same() {}`; a difference: `#[change(depot::f)] fn f_change() -> bool { … }` or `#[different(depot::f)] fn f_different() -> bool { … }`
-  changed lines: 4; derived by Semilla: 4 (4 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 4 in 5 entries, 2 real edits, 0 not mapped; control-flow changes: 4 in entries (0 implicit), 3 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 2 (2 entries); proposed by Semilla: 2 (2 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 5 entries, 2 real edits, 0 not mapped; control-flow changes: 4 in entries (0 implicit), 3 in the section of R92.4-1
   real edits:
   item `depot::f`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `1` at `depot::f/tail` [semantics · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own)
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::depot::f, "");`
       affected bodies: depot::f (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: MIR changes
   ◆ f4 add (Semilla; R90.2-3, 1 new MIR element): added statement `Local.get()` at `depot::f/tail` [semantics · code different]
-      derived by Semilla: added code with no partner: a part of `depot::f`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::f`; Semilla found no partner; to confirm it: `s.changed(after::depot::f, "");`
       affected bodies: depot::f (with 1 other edit of this body)
       graph: +1 call (`<Local as Value>::get`), +2 arrows, −1 arrow
       control flow: + call `<Local as Value>::get` (src/lib.rs:19): return → return
@@ -77,7 +77,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   compiled code that changes with no edit:
   item `<depot::f::Local as depot::Value>::get`:
   ◆ f5 replace (Semilla; R92.4-1, no node and no changed line of its own): code that Semilla does not see: `<depot::f::Local as depot::Value>::get` (the body exists only after the step) [indirect · code different]
-      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+      stated by the reason of the agent: Semilla does not check it (a spotlight with the reason "the macro makes the impl" (R106.4-3))
       affected bodies: <depot::f::Local as depot::Value>::get
       graph: +1 body, +1 return, +1 arrow
       control flow: + graph of `<depot::f::Local as depot::Value>::get`: 2 points, 1 arrow (semilla expand --step 0)
@@ -85,10 +85,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `depot::f`:
   ◆ f2 same code (Semilla; R90.2-1, equal MIR): added item `use crate::Value;` at `depot::f/S0` [semantics · code equal]
-      derived by Semilla: same code
+      guaranteed by Semilla: same code
       equivalence: MIR changes
   ◆ f3 same code (Semilla; R90.2-1, equal MIR): added macro statement `make!(Local);` at `depot::f/S1` [semantics · code equal]
-      derived by Semilla: same code
+      guaranteed by Semilla: same code
       equivalence: MIR changes
   cover: each of the 4 changed line(s) is in a fact
   control flow: 2 bodies
@@ -98,7 +98,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `make!(Local)` at `depot::f/S1` (src/lib.rs:18): expansion added: `macro_rules! make` (src/lib.rs:5): 4 line(s) of code; the step adds the call or its input
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s)
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 2 proposed by Semilla (2 statements)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `1` at `depot::f/tail` [semantics · code different]
     lines: src/lib.rs:-17

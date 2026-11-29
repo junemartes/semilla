@@ -43,11 +43,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `depot::Cart::subtotal` (src/lib.rs:11): an added body: `#[new(depot::Cart::subtotal)] fn subtotal_new(this: &after::depot::Cart) -> bool { let new = after::depot::Cart::subtotal(this); true }`
     MIR changes with no claim: `depot::Cart::total` (src/lib.rs:7): the full compare: `#[same(depot::Cart::total)] fn total_same() {}`; a difference: `#[change(depot::Cart::total)] fn total_change(this_before: &before::depot::Cart, this_after: &after::depot::Cart) -> bool { … }` or `#[different(depot::Cart::total)] fn total_different() -> bool { … }`
-  changed lines: 7; derived by Semilla: 7 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 3 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 20 in entries (1 implicit, 20 explained by the check of a transformation), 0 in the section of R92.4-1
+  changed lines: 7; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 7; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 7 (1 statement); no proposal: 0 (0 hunks); changed nodes: 3 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 20 in entries (1 implicit, 20 explained by the check of a transformation), 0 in the section of R92.4-1
   transformations:
   item `depot::Cart::total`:
   ◆ f1 extract (Semilla; R94.1-1, the MIR of `depot::Cart::subtotal` put in at the call is the MIR of the old code (3 element place(s) explained); 3 nodes; one change (R92.6-1)): changed expression `sum` → `self.subtotal()` at `depot::Cart::total/tail/lhs`; deleted statement `let sum: u32 = self.items.iter().sum();` at `depot::Cart::total/S0`; added `depot::Cart::subtotal` [semantics · code different]
-      derived by Semilla: a extract whose check holds
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed("depot::Cart::total", ""); s.changed("depot::impl Cart", ""); s.changed("depot::Cart::subtotal", "");`
       affected bodies: depot::Cart::total, depot::Cart::subtotal
       graph: no change after the check: the check of the extract explains 20 graph change(s)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
@@ -58,7 +58,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::Cart::total (src/lib.rs:7): graph changes: explained by f1 (11 graph changes); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 7 changed line(s)
+remaining diff: 0 hunk(s), 0 of 7 changed line(s) with no proposal; 7 proposed by Semilla (1 statement)
 === positions
 ◆ f1 extract (Semilla; R94.1-1, the MIR of `depot::Cart::subtotal` put in at the call is the MIR of the old code (3 element place(s) explained); 3 nodes; one change (R92.6-1)): changed expression `sum` → `self.subtotal()` at `depot::Cart::total/tail/lhs`; deleted statement `let sum: u32 = self.items.iter().sum();` at `depot::Cart::total/S0`; added `depot::Cart::subtotal` [semantics · code different]
     lines: src/lib.rs:8-12, src/lib.rs:-8-9

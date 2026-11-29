@@ -244,7 +244,9 @@ fn a_step_with_no_claim_gives_equal_mir_or_mir_changes_and_starts_no_solver() {
     // [R92.5-1] The line of the gap list is below the entry (design 92).
     // [R102.7-2] The option of the gap list is a hint of the remaining diff (design 102).
     assert!(
-        text.contains("to explain it: the check did not decide if the behavior changes") || text.contains("      derived by Semilla: "),
+        text.contains("to explain it: the check did not decide if the behavior changes")
+            || text.contains("      derived by Semilla: ")
+            || text.contains("      proposed by Semilla, not confirmed by the agent: "),
         "{text}"
     );
     assert!(text.contains("    equal MIR: `shop::quiet`"), "{text}");

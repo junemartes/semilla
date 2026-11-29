@@ -29,11 +29,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `shop::apply::{closure#0}::{closure#0}` (no place): no result of the equivalence check; the template of `shop::apply` covers its item `shop::apply`
     MIR changes with no claim: `shop::apply::{closure#0}::{closure#0}::{closure#0} x + 2` (src/lib.rs:2): the template of `shop::apply` covers its item `shop::apply`
     MIR changes with no claim: `shop::apply::{closure#0}::{closure#0}::{synthetic#0} x + 2` (src/lib.rs:2): the template of `shop::apply` covers its item `shop::apply`
-  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 2 in entries (2 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 2 in entries (2 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::apply`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed literal `1` → `2` at `shop::apply/S0/init/body/rhs` [semantics · code different]
-      derived by Semilla: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 2 changed checks (implicit))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 2 changed checks (implicit)); to confirm it: `s.changed(after::shop::apply, "");`
       affected bodies: shop::apply
       graph: same structure: 2 changed checks (implicit)
       control flow: ~ check `overflow: x + 1` → `overflow: x + 2` (src/lib.rs:-2, src/lib.rs:2)
@@ -49,7 +49,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     shop::apply::{closure#0}::{closure#0}::{synthetic#0} x + 2 (src/lib.rs:2): same structure: 1 changed check; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s)
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed literal `1` → `2` at `shop::apply/S0/init/body/rhs` [semantics · code different]
     lines: src/lib.rs:2, src/lib.rs:-2

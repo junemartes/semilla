@@ -68,8 +68,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `shop::first` (src/lib.rs:6): the full compare: `#[same(shop::first)] fn first_same() {}`; a difference: `#[change(shop::first)] fn first_change(c_before: &before::shop::Cart, c_after: &after::shop::Cart) -> bool { … }` or `#[different(shop::first)] fn first_different() -> bool { … }`
       MIR changes with no claim: `shop::second` (src/lib.rs:10): the full compare: `#[same(shop::second)] fn second_same() {}`; a difference: `#[change(shop::second)] fn second_change(c_before: &before::shop::Cart, c_after: &after::shop::Cart) -> bool { … }` or `#[different(shop::second)] fn second_different() -> bool { … }`
-  phases: the statements explain 4 of 4 changed line(s); Semilla gives the other 0 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 4; derived by Semilla: 0 (0 entries); stated: 4 (form: 4, sentence only: 0; 2 statements); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 10 in entries (2 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 4 (form: 4, sentence only: 0; 2 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 10 in entries (2 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[rewrite(shop::first)] fn in_first at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 2 changed line(s): src/lib.rs:7, src/lib.rs:-7
   check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::first` (src/lib.rs:-7); at the first site the parameter `c` binds to `c`; case table: 1 changed
@@ -77,7 +76,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   #[rewrite] fn everywhere at .semilla/intent/step.rs:8 (a2): the form holds; only it explains 2 changed line(s): src/lib.rs:11, src/lib.rs:-11
   check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::second` (src/lib.rs:-11); 1 site(s) belong to another statement (R106.2-4): `shop::first` (src/lib.rs:7) belongs to `fn in_first` (the narrower scope); at the first site the parameter `c` binds to `c`; case table: 1 changed
   judgment: different: f1: case 1 (each input): changed (the result: `(((*c).Cart.items: Vec<u32>).Vec.len: usize)` → `((*c).Cart.count: usize)`; the effects: assume(Le((((*c).Cart.items: Vec<u32>).Vec.len: usize), const usize = unevaluated MAX_SLICE_LEN::<T> @MAX_SLICE_LEN)) → none)
-  remaining lines: 0 of 4 changed line(s) after the file
+  no proposal: 0 of 4 changed line(s) after the file
   real edits:
   item `shop::first`:
   ◆ f2 replace (a1; R97.3-1, the form of `fn in_first` holds at 1 site(s): `shop::first` (src/lib.rs:7); 1 case(s): 1 changed (form); at the first site the parameter `c` binds to `c`; a real edit that the statement states (statement 1)): changed expression `shop::first/tail/lhs`: `c . items . len ()` → `c . count` [semantics · code different]
@@ -107,7 +106,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     shop::second (src/lib.rs:10): graph changes: −1 call, 1 changed check, +1 arrow, −2 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s)
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
 ◆ f2 replace (a1; R97.3-1, the form of `fn in_first` holds at 1 site(s): `shop::first` (src/lib.rs:7); 1 case(s): 1 changed (form); at the first site the parameter `c` binds to `c`; a real edit that the statement states (statement 1)): changed expression `shop::first/tail/lhs`: `c . items . len ()` → `c . count` [semantics · code different]
     lines: src/lib.rs:7, src/lib.rs:-7

@@ -45,11 +45,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `suite::beta::four::{closure#0}` (tests/suite/beta.rs:2): the template of `suite::beta::four` covers its item `suite::beta::four`
     MIR changes with no claim: `suite::beta::six` (tests/suite/beta.rs:2): no template: `suite::beta::six` is no item of the syntax tree and no definition of the name record (a body that the compiler makes)
     MIR changes with no claim: `suite::beta::six::{closure#0}` (tests/suite/beta.rs:2): the template of `suite::beta::six` covers its item `suite::beta::six`
-  changed lines: 4; derived by Semilla: 4 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 0 in 5 entries, 5 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 20 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 5 entries, 5 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 20 in the section of R92.4-1
   real edits:
   file `tests/suite/beta.rs`:
   ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): tests/suite/beta.rs: changed [file · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own)
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed("tests/suite/beta.rs", "");`
       affected bodies: suite::beta::four, suite::beta::four::{closure#0}, suite::beta::six, suite::beta::six::{closure#0}
       graph: no graph change of its own
       expansion: `assert_eq!(shop::double(3), 6)` at `beta (no item)` (tests/suite/beta.rs:3): expansion changed: changed literal `2` → `3` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]; changed literal `4` → `6` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics] (also the change of f2, f3, f4, and 1 more)
@@ -57,25 +57,25 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: a source file of the test target `suite` (the compiler reads it; the compare of the compiled bodies covers its code; R107.2-1) (the same line for f2 to f5)
   item `suite::beta::four::{closure#0}`:
   ◆ f3 replace (Semilla; R90.3-2, no changed node (the fact of today)): the compiler reads this item from another file: `suite::beta::four::{closure#0}` (tests/suite/beta.rs) [file · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own)
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed("suite::beta::four::{closure#0}", "");`
       affected bodies: suite::beta::four::{closure#0}
       graph: no graph change of its own
       note: the same line as f1
   item `suite::beta::four`:
   ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): the compiler reads this item from another file: `suite::beta::four` (tests/suite/beta.rs) [file · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own)
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed("suite::beta::four", "");`
       affected bodies: suite::beta::four
       graph: no graph change of its own
       note: the same line as f1
   item `suite::beta::six::{closure#0}`:
   ◆ f5 replace (Semilla; R90.3-2, no changed node (the fact of today)): the compiler reads this item from another file: `suite::beta::six::{closure#0}` (tests/suite/beta.rs) [file · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own)
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed("suite::beta::six::{closure#0}", "");`
       affected bodies: suite::beta::six::{closure#0}
       graph: no graph change of its own
       note: the same line as f1
   item `suite::beta::six`:
   ◆ f4 replace (Semilla; R90.3-2, no changed node (the fact of today)): the compiler reads this item from another file: `suite::beta::six` (tests/suite/beta.rs) [file · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own)
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed("suite::beta::six", "");`
       affected bodies: suite::beta::six
       graph: no graph change of its own
       note: the same line as f1
@@ -106,7 +106,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `modules!(alpha, … (29 items more; `semilla expand --step 0` shows the full line) …, which the step changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s)
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)
 === positions
 ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): tests/suite/beta.rs: changed [file · code different]
     lines: tests/suite/beta.rs:2-3, tests/suite/beta.rs:-2-3

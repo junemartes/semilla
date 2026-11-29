@@ -78,38 +78,38 @@ fn the_remaining_diff_of_a_stored_step_with_a_new_intent_file_and_no_new_build()
     );
     let error = run(&repo, &["remaining", "--intent", ".semilla/intent/step.rs"], 2);
     assert!(error.contains("no stored step"), "{error}");
+    // [R106.4-4] Each entry of the step is a proposal (two edits with a new shape of the control
+    // flow and a changed declaration): no line has "no proposal" (design 106).
     let step = run(&repo, &["step", "pick with unwrap_or"], 0);
-    assert!(
-        step.trim_end()
-            .ends_with("remaining diff: 1 hunk(s), 5 of 7 changed line(s) (`semilla remaining --step 0` prints it)"),
-        "{step}"
-    );
-    // R102.7-4 (positive): the stored step: the hunk with its cause and a statement; no build.
+    let proposed = "remaining diff: 0 hunk(s), 0 of 7 changed line(s) with no proposal; 7 proposed by Semilla (3 statements)";
+    assert!(step.trim_end().ends_with(proposed), "{step}");
+    // R102.7-4 (positive): the stored step: the count line and the last line; no build.
     let text = run(&repo, &["remaining"], 0);
-    assert!(
-        text.contains("@@ -1,8 +1,5 @@ `shop::pick`\n pub fn pick(o: Option<u32>) -> u32 {\n-    match o {"),
-        "{text}"
-    );
-    assert!(text.contains("cause (f"), "{text}");
-    assert!(text.trim_end().ends_with("remaining diff: 1 hunk(s), 5 of 7 changed line(s)"), "{text}");
-    // A new intent file: the sentence explains the lines, and nothing is stored.
+    assert!(text.contains("proposed by Semilla: 7 (3 statements); no proposal: 0 (0 hunks)"), "{text}");
+    assert!(text.trim_end().ends_with(proposed), "{text}");
+    // A new intent file: the sentence confirms the proposals of `pick`, and nothing is stored.
     let checked = run(&repo, &["remaining", "--intent", ".semilla/intent/step.rs"], 0);
     assert!(checked.contains("sentence only: 5"), "{checked}");
     assert!(
-        checked.trim_end().ends_with("remaining diff: 0 hunk(s), 0 of 7 changed line(s)"),
+        checked
+            .trim_end()
+            .ends_with("remaining diff: 0 hunk(s), 0 of 7 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)"),
         "{checked}"
     );
     let again = run(&repo, &["remaining"], 0);
-    assert!(again.trim_end().ends_with("remaining diff: 1 hunk(s), 5 of 7 changed line(s)"), "{again}");
+    assert!(again.trim_end().ends_with(proposed), "{again}");
     // The JSON has the same data: each line in one group.
     let json: serde_json::Value = serde_json::from_str(&run(&repo, &["remaining", "--json"], 0)).unwrap();
-    assert_eq!(json["remaining_lines"], 5);
+    assert_eq!(json["remaining_lines"], 0);
+    assert_eq!(json["proposed"], 7);
+    assert_eq!(json["proposals"], 3);
     assert_eq!(json["changed_lines"], 7);
-    assert_eq!(json["remaining"].as_array().map(Vec::len), Some(1));
+    assert_eq!(json["remaining"].as_array().map(Vec::len), Some(0));
     // `--full`: the one list with the state of each entry.
     let full = run(&repo, &["remaining", "--full"], 0);
     assert!(
-        full.contains("the one list (each entry, its source, and its state):") && full.contains(": derived by Semilla: "),
+        full.contains("the one list (each entry, its source, and its state):")
+            && full.contains(": proposed by Semilla, not confirmed by the agent: "),
         "{full}"
     );
 }

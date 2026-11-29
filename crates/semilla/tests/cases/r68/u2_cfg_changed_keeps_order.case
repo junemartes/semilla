@@ -25,24 +25,24 @@ pub fn sep() -> char {
     '\\'
 }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-
-  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
   syntax only:
   item `depot::sep#1`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::sep#1`: changed `#[cfg(windows)]` → `#[cfg(not(unix))]` [attribute · no compare]
-      derived by Semilla: syntax only: no MIR element (attribute)
+      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.reason_for("depot::sep#1", "");`
       note: no compare: no checked configuration compiles `depot::sep#1`
-      ✗ spotlight: a changed `cfg` attribute (`cfg`); it needs a reason: --reason 'depot::sep#1=…'
+      ! spotlight: a changed `cfg` attribute (`cfg`); it needs a reason: --reason 'depot::sep#1=…'
   cover: each of the 2 changed line(s) is in a fact
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: cfg attribute: depot::sep#1
   ! spotlight: inactive code: depot::sep#1 (no checked configuration compiles `depot::sep#1`)
-run again: semilla step 'the change' --reason 'depot::sep#1=<why>'
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
-the step is not accepted; the positions are from: semilla step 'the change' --reason 'depot::sep#1=the reason of the test'
 ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::sep#1`: changed `#[cfg(windows)]` → `#[cfg(not(unix))]` [attribute · no compare]
     lines: src/lib.rs:5, src/lib.rs:-5

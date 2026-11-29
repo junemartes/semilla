@@ -32,28 +32,28 @@ impl Seq for Up {
 
 pub fn last_item() -> u32 { 0 }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-
-  changed lines: 6; derived by Semilla: 6 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 0 real edits, 0 not mapped
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 0 real edits, 0 not mapped
   syntax only:
   item `depot::<Up as Seq>::Item`:
   ◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; a use of its trait reaches it): added `depot::<Up as Seq>::Item` (the public API changes: a different crate can now use the item) [added · no code]
-      derived by Semilla: syntax only: no MIR element (added)
+      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::<Up as Seq>::Item`; to confirm it: `s.reason_for("depot::<Up as Seq>::Item", "");`
       ! public API: the compare does not cover the code of a different crate
-      ✗ spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::<Up as Seq>::Item`; it needs a reason: --reason 'depot::<Up as Seq>::Item=…'
+      ! spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::<Up as Seq>::Item`; it needs a reason: --reason 'depot::<Up as Seq>::Item=…'
   item `depot::Seq::Item`:
   ◆ f2 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `depot::Seq::Item` (the public API changes: a different crate can now use the item) [added · no code]
-      derived by Semilla: syntax only: no MIR element (added)
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added(after::depot::Seq::Item, "");`
       ! public API: the compare does not cover the code of a different crate
   cover: each of the 6 changed line(s) is in a fact
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: cfg attribute: depot::<Up as Seq>::Item
-run again: semilla step 'the change' --reason 'depot::<Up as Seq>::Item=<why>'
+
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (2 statements)
 === positions
-the step is not accepted; the positions are from: semilla step 'the change' --reason 'depot::<Up as Seq>::Item=the reason of the test'
 ◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; a use of its trait reaches it): added `depot::<Up as Seq>::Item` (the public API changes: a different crate can now use the item) [added · no code]
     lines: src/lib.rs:8-11
 ◆ f2 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `depot::Seq::Item` (the public API changes: a different crate can now use the item) [added · no code]

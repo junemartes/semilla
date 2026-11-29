@@ -31,40 +31,26 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `<shop::Food as shop::Tax>::rate` (src/lib.rs:3): the full compare: `#[same(<shop::Food as shop::Tax>::rate)] fn rate_same() {}`; a difference: `#[change(<shop::Food as shop::Tax>::rate)] fn rate_change() -> bool { … }` or `#[different(<shop::Food as shop::Tax>::rate)] fn rate_different() -> bool { … }`
     MIR changes with no claim: `shop::rated` (src/lib.rs:5): the full compare: `#[same(shop::rated)] fn rated_same() {}`; a difference: `#[change(shop::rated)] fn rated_change() -> bool { … }` or `#[different(shop::rated)] fn rated_different() -> bool { … }`
-  changed lines: 4; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::<Food as Tax>::rate`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `5` → `6` at `shop::<Food as Tax>::rate/tail` [semantics · code different]
-      remaining: no graph data: Semilla is not sure that the edit keeps the shape of the control flow
+      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.changed("shop::<Food as Tax>::rate", "");`
       affected bodies: shop::<Food as Tax>::rate
       equivalence: MIR changes
   item `shop::rated`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `shop::rated/tail/rhs` [semantics · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::rated, "");`
       affected bodies: shop::rated
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
   cover: each of the 4 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,6 +1,6 @@ `shop::impl <Food as Tax>`
-   pub trait Tax { fn rate(&self) -> u32; }
-   pub struct Food;
-  -impl Tax for Food { fn rate(&self) -> u32 { 5 } }
-  +impl Tax for Food { fn rate(&self) -> u32 { 6 } }
-   
-   pub fn rated<T: Tax>(t: &T) -> u32 {
-       t.rate() ^ 2
-    cause (f1): no graph data: Semilla is not sure that the edit keeps the shape of the control flow
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::<Food as Tax>::rate=TEXT'; if it does not change, --same 'rewrite 5 => 6'
-    to explain it: `s.changed("shop::<Food as Tax>::rate", "…");` (a sentence: stated, not checked)
   control flow: 2 bodies
     <shop::Food as shop::Tax>::rate (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
     shop::rated (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 1 hunk(s), 2 of 4 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `5` → `6` at `shop::<Food as Tax>::rate/tail` [semantics · code different]
     lines: src/lib.rs:3, src/lib.rs:-3

@@ -67,11 +67,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `depot::tests::made::made_type` (src/tests/made.rs:4): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
     MIR changes with no claim: `depot::tests::made::made_type::Flags` (src/lib.rs:10): no template: `depot::tests::made::made_type::Flags` is no item of the syntax tree and no definition of the name record (a body that the compiler makes)
     MIR changes with no claim: `depot::tests::made::made_type::{closure#0} #[test]` (src/tests/made.rs:3): the template of `depot::tests::made::made_type` covers its item `depot::tests::made::made_type`
-  changed lines: 9; derived by Semilla: 9 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 3 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 10 in entries (0 implicit), 17 in the section of R92.4-1
+  changed lines: 9; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 9; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 7 (1 statement); no proposal: 0 (0 hunks); changed nodes: 3 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 10 in entries (0 implicit), 17 in the section of R92.4-1
   real edits:
   item `depot::tests::made`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only; 2 nodes): added `depot::tests::made` (makes: `assert_fields_are_eq`, `clone`, `eq`, `size`) [added · code different]
-      derived by Semilla: added code with no partner: the item `depot::tests::made`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::tests::made`; Semilla found no partner; to confirm it: `s.added(after::depot::tests::made, "");`
       affected bodies: <depot::tests::made::made_type::Flags as depot::Named>::size, <depot::tests::made::made_type::Flags as std::clone::Clone>::clone, <depot::tests::made::made_type::Flags as std::cmp::Eq>::assert_fields_are_eq, <depot::tests::made::made_type::Flags as std::cmp::PartialEq>::eq, depot::tests::made::made_type, depot::tests::made::made_type::Flags
       graph: +2 bodys, +2 returns, +2 calls, +4 arrows
       control flow: + graph of `depot::tests::made::made_type`: 2 points, 1 arrow (semilla expand --step 0)
@@ -97,7 +97,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `depot::tests::made::use#0`:
   ◆ f1 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `use` line: `use crate::Named;` in `depot::tests::made` [import · code equal]
-      derived by Semilla: syntax only: no MIR element (import)
+      guaranteed by Semilla: syntax only: no MIR element (import)
   cover: each of the 9 changed line(s) is in a fact
   control flow: 7 bodies
     <depot::tests::made::made_type::Flags as depot::Named>::size (src/lib.rs:13): graph added: 2 points, 1 arrow; no edit in the body
@@ -114,7 +114,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `assert!(Flags(3).clone() == Flags(3) && Flags(3).size() == 3 && Flags::NAME == "Flags")` at `depot::tests::made::made_type/S1` (src/tests/made.rs:6): expansion added: `macro assert` (crate core): 4 line(s) of code; the step adds the call or its input
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 9 changed line(s)
+remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no proposal; 7 proposed by Semilla (1 statement)
 === positions
 ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only; 2 nodes): added `depot::tests::made` (makes: `assert_fields_are_eq`, `clone`, `eq`, `size`) [added · code different]
     lines: src/tests.rs:1-2, src/tests/made.rs:3-7

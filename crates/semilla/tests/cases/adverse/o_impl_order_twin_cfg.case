@@ -20,54 +20,36 @@ impl T {
     pub fn a(&self) -> u32 { 2 }
 }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::T::a` (src/lib.rs:6): the full compare: `#[same(depot::T::a)] fn a_same() {}`; a difference: `#[change(depot::T::a)] fn a_change(this_before: &before::depot::T, this_after: &after::depot::T) -> bool { … }` or `#[different(depot::T::a)] fn a_different() -> bool { … }`
-  changed lines: 4; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 4 (1 hunk); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::T::a#1`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::T::a#1/tail` [semantics · code different]
-      remaining: no graph data: Semilla is not sure that the edit keeps the shape of the control flow
+      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.changed("depot::T::a#1", "");`
       affected bodies: depot::T::a#1
       equivalence: MIR changes
   syntax only:
   item `depot::T::a#0`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed literal `2` → `1` at `depot::T::a#0/tail` [semantics · no compare]
-      remaining: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element)
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:3; not on this target), so Semilla did not compare the edit; to confirm it: `s.reason_for("depot::T::a#0", "");`
       note: no compare: no checked configuration compiles `depot::T::a#0`
-      ✗ spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:3; not on this target), so Semilla did not compare the edit; it needs a reason: --reason 'depot::T::a#0/tail=…'
+      ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:3; not on this target), so Semilla did not compare the edit; it needs a reason: --reason 'depot::T::a#0/tail=…'
   cover: each of the 4 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,7 +1,7 @@ `depot::T::a#1`
-   pub struct T;
-   impl T {
-  -    #[cfg(unix)]
-  -    pub fn a(&self) -> u32 { 1 }
-       #[cfg(windows)]
-  +    pub fn a(&self) -> u32 { 1 }
-  +    #[cfg(unix)]
-       pub fn a(&self) -> u32 { 2 }
-   }
-    cause (f2, f1): no graph data: Semilla is not sure that the edit keeps the shape of the control flow; no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element)
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::T::a#1=TEXT'; if it does not change, --same 'rewrite 1 => 2'
-    to explain it: `s.changed("depot::T::a#1", "…");` (a sentence: stated, not checked)
-    to explain it: --change 'depot::T::a#0=TEXT'
-    to explain it: `s.changed("depot::T::a#0", "…");` (a sentence: stated, not checked)
   control flow: 1 body
     depot::T::a (src/lib.rs:6): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: inactive code: depot::T::a#0/tail (no checked configuration compiles `depot::T::a#0`)
   note: twins: `depot::T::a#0` of the old tree and `depot::T::a#1` of the new tree are one pair (a pair by its identity); the facts name the pair `depot::T::a#1`
   note: twins: `depot::T::a#1` of the old tree and `depot::T::a#0` of the new tree are one pair (a pair by its identity); the facts name the pair `depot::T::a#0`
-run again: semilla step 'the change' --reason 'depot::T::a#0=<why>'
+
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
 === positions
-the step is not accepted; the positions are from: semilla step 'the change' --reason 'depot::T::a#0=the reason of the test'
 ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::T::a#1/tail` [semantics · code different]
     lines: src/lib.rs:5, src/lib.rs:-3-4
 ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed literal `2` → `1` at `depot::T::a#0/tail` [semantics · no compare]

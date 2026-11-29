@@ -837,7 +837,7 @@ pub const SAME_LINE_AS: &str = "the same line as ";
 /// state in full, so the line is never shared.
 fn is_state_line(line: &str) -> bool {
     let line = line.trim_start();
-    ["derived by Semilla: ", "follows ", "stated by ", "remaining: "]
+    ["guaranteed by Semilla: ", "proposed by Semilla", "follows ", "stated by ", "remaining: "]
         .iter()
         .any(|head| line.starts_with(head))
 }
@@ -1191,8 +1191,9 @@ fn fact_lines(fact: &semilla_core::report::Fact, shared: &Shared, names: bool) -
             ),
             // Design 62: in a tag after the commit, the spotlight is an open item.
             None if shared.after_commit => put(&format!("      ! spotlight: {why}; {}", semilla_core::report::OPEN_SPOTLIGHT), false),
+            // [R106.4-3] An open spotlight is a proposal of Semilla: no mark of a failure.
             None => put(
-                &format!("      ✗ spotlight: {why}; it needs a reason: --reason '{}=…'", fact.reason_place()),
+                &format!("      ! spotlight: {why}; it needs a reason: --reason '{}=…'", fact.reason_place()),
                 false,
             ),
         }

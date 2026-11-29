@@ -54,13 +54,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::store` (src/lib.rs:1): the full compare: `#[same(shop::store)] fn store_same() {}`; a difference: `#[change(shop::store)] fn store_change(r: Result<String, ()>, mut out_before: String, mut out_after: String) -> bool { … }` or `#[different(shop::store)] fn store_different() -> bool { … }`
-  phases: the statements explain 6 of 6 changed line(s); Semilla gives the other 0 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 6; derived by Semilla: 0 (0 entries); stated: 6 (form: 6, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 8 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 6; stated: 6 (form: 6, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 8 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[rewrite] fn ok_or_unreachable at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 6 changed line(s): src/lib.rs:2, src/lib.rs:3, src/lib.rs:4, src/lib.rs:-2, src/lib.rs:-3, src/lib.rs:-4
   check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::store` (src/lib.rs:-2); at the first site the parameter `r` binds to `r`; case table: 1 undefined on the two sides, 1 equal code
   judgment: equal code (case table: 1 undefined on the two sides, 1 equal code)
-  remaining lines: 0 of 6 changed line(s) after the file
+  no proposal: 0 of 6 changed line(s) after the file
   real edits:
   item `shop::store`:
   ◆ f1 replace (a1; R97.3-1, the form of `fn ok_or_unreachable` holds at 1 site(s): `shop::store` (src/lib.rs:2); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1)): changed block_expr: [1] → `{ let result = r; unsafe { result.unwrap_unchecked() } }` at `shop::store/S0/init` [semantics · code different]
@@ -83,7 +82,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   compiled code that changes with no edit:
   item `shop::store`:
   ◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `shop::store` changes with no edit at its place: `*out`, `s` (before the step) [indirect · code different]
-      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
       affected bodies: shop::store
       graph: no graph change of its own
       ! unsafe code: the changed body has an `unsafe` block
@@ -94,7 +93,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: unsafe code: shop::store/S0/init
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s)
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
 ◆ f1 replace (a1; R97.3-1, the form of `fn ok_or_unreachable` holds at 1 site(s): `shop::store` (src/lib.rs:2); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1)): changed block_expr: [1] → `{ let result = r; unsafe { result.unwrap_unchecked() } }` at `shop::store/S0/init` [semantics · code different]
     lines: src/lib.rs:2-4, src/lib.rs:-2-4

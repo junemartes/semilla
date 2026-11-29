@@ -1094,14 +1094,8 @@ impl App {
             }
             // `tag` and `status` say this cause, and not "run `semilla step`" (batch 5x, part C).
             let failed = report.claims.iter().filter(|c| !c.status.is_verified()).count();
+            // [R106.4-3] An open spotlight is a proposal, not a cause of the reject.
             let mut causes = Vec::new();
-            if !missing.is_empty() {
-                causes.push(format!(
-                    "{} spotlight{} with no reason",
-                    missing.len(),
-                    if missing.len() == 1 { "" } else { "s" }
-                ));
-            }
             if failed > 0 {
                 causes.push(format!("{failed} claim{} not verified", if failed == 1 { "" } else { "s" }));
             }

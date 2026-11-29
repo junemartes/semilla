@@ -1,0 +1,58 @@
+note: a doc comment edit is syntax only: a guarantee of Semilla (its line counts as guaranteed); the edit of `keep` is a proposal
+must_match: guaranteed by Semilla: 2 \(1 entry\); proposed by Semilla: 2 \(1 statement\)
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+/// The sum.
+pub fn total(v: &[u32]) -> u32 {
+    v.iter().sum()
+}
+
+pub fn keep(x: u32) -> u32 {
+    x
+}
+=== new src/lib.rs
+/// The sum of the values.
+pub fn total(v: &[u32]) -> u32 {
+    v.iter().sum()
+}
+
+pub fn keep(x: u32) -> u32 {
+    x ^ 1
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+    MIR changes with no claim: `shop::keep` (src/lib.rs:6): the full compare: `#[same(shop::keep)] fn keep_same() {}`; a difference: `#[change(shop::keep)] fn keep_change(x: u32) -> bool { … }` or `#[different(shop::keep)] fn keep_different() -> bool { … }`
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `shop::keep`:
+  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed expression `x` → `x ^ 1` at `shop::keep/tail` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::keep, "");`
+      affected bodies: shop::keep
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes
+  syntax only:
+  item `shop::total`:
+  ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed docs `/// The sum.` → `/// The sum of the values.` [docs · no code]
+      guaranteed by Semilla: syntax only: no MIR element (docs)
+  cover: each of the 4 changed line(s) is in a fact
+  control flow: 1 body
+    shop::keep (src/lib.rs:6): same graph (the edit keeps the control flow); MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+=== positions
+◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed expression `x` → `x ^ 1` at `shop::keep/tail` [semantics · code different]
+    lines: src/lib.rs:7, src/lib.rs:-7
+◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed docs `/// The sum.` → `/// The sum of the values.` [docs · no code]
+    lines: src/lib.rs:1, src/lib.rs:-1

@@ -54,13 +54,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `shop::line` (src/lib.rs:7): a type of the signature changes (the type `Pos` changes: `shop::Pos`: − `line: u32`, + `row: u32`): `#[same(shop::line)] fn line(p_before: &before::shop::Pos, p_after: &after::shop::Pos) -> bool { !(same(p_before, p_after)) || after::shop::line(p_after) == before::shop::line(p_before) }`; a difference: `#[change(shop::line)] fn line_change() -> bool { … }` or `#[different(shop::line)] fn line_different() -> bool { … }`
       MIR changes with no claim: `shop::make` (src/lib.rs:3): a type of the signature changes (the type `Pos` changes: `shop::Pos`: − `line: u32`, + `row: u32`): `#[same(shop::make)] fn make(line: u32) -> bool { let old = before::shop::make(line); let new = after::shop::make(line); true }`; a difference: `#[change(shop::make)] fn make_change() -> bool { … }` or `#[different(shop::make)] fn make_different() -> bool { … }`
-  phases: the statements explain 6 of 6 changed line(s); Semilla gives the other 0 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 6; derived by Semilla: 0 (0 entries); stated: 6 (form: 6, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 5 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 6; stated: 6 (form: 6, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 5 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[relation] fn pos at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 6 changed line(s): src/lib.rs:1, src/lib.rs:4, src/lib.rs:8, src/lib.rs:-1, src/lib.rs:-4, src/lib.rs:-8
   check: `shop::Pos` → `shop::Pos`, 2 field line(s); 2 node(s) follow in 2 body(ies) (R103.3-1)
   judgment: equal code under the map for each use that follows (R103.3-1); not decided for each other use
-  remaining lines: 0 of 6 changed line(s) after the file
+  no proposal: 0 of 6 changed line(s) after the file
   real edits:
   item `shop::Pos`:
   ◆ f1 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 2 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 5 nodes; one change (R92.6-1)): changed members `shop::Pos`: `line\ncol` → `row\ncol`; removed field `shop::Pos.line`: `pub struct Pos { pub line: u32, pub col: u32 }`; changed statement `shop::line/tail`: `p . line` → `p . row`; changed statement `shop::make/tail`: `Pos { line , col : 0 }` → `Pos { row : line , col : 0 }`; added field `shop::Pos.row`: `pub struct Pos { pub row: u32, pub col: u32 }` [removed · code different]
@@ -78,7 +77,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     shop::make (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s)
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
 ◆ f1 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 2 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 5 nodes; one change (R92.6-1)): changed members `shop::Pos`: `line\ncol` → `row\ncol`; removed field `shop::Pos.line`: `pub struct Pos { pub line: u32, pub col: u32 }`; changed statement `shop::line/tail`: `p . line` → `p . row`; changed statement `shop::make/tail`: `Pos { line , col : 0 }` → `Pos { row : line , col : 0 }`; added field `shop::Pos.row`: `pub struct Pos { pub row: u32, pub col: u32 }` [removed · code different]
     lines: src/lib.rs:1, src/lib.rs:4, src/lib.rs:8, src/lib.rs:-1, src/lib.rs:-4, src/lib.rs:-8

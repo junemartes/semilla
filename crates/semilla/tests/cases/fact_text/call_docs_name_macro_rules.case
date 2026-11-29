@@ -33,11 +33,11 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
   syntax only:
   item `depot::table!#0`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro call `table!( A = 1, )` → `table!( A = 2, )` (makes: `pub const A`) [declaration · code equal]
-      derived by Semilla: syntax only: no MIR element (declaration)
+      guaranteed by Semilla: syntax only: no MIR element (declaration)
       expansion: `table!( A = 2, )` at `depot::table!#0` (src/lib.rs:6): expansion changed: value of `depot::A` changed: 1 → 2 (the public API can change: a different crate can use the item) [semantics]
       docs of `depot::table!#0`, no edit in this step (src/lib.rs:5): `/// Like macro_rules! of the std.`
       note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
@@ -47,7 +47,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   comments: 1 comment(s) of the changed items have no edit in this step
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s)
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
 ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro call `table!( A = 1, )` → `table!( A = 2, )` (makes: `pub const A`) [declaration · code equal]
     lines: src/lib.rs:7, src/lib.rs:-7

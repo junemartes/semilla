@@ -53,28 +53,27 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 0 MIR changes with no claim, 1 with a claim that is checked later
       with a claim that is checked later: `depot::Counter::bump` (src/lib.rs:10): claim i2 (`#[new]`): the check of `#[new]` comes in batch 13d
-  phases: the statements explain 0 of 11 changed line(s); Semilla gives the other 11 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 11; derived by Semilla: 11 (2 entries); stated: 0 (form: 0, sentence only: 0; 2 statements, 2 explain no line); remaining: 0 (0 hunks); changed nodes: 4 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
-  i1 `#[new(depot::Counter)] fn counter()` (claimed): stated, not checked; note: it explains no line (each changed line of its anchors has another explanation)
+  changed lines: 11; stated: 11 (form: 0, sentence only: 11; 2 statements, 1 explain no line); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
+  i1 `#[new(depot::Counter)] fn counter()` (claimed): stated, not checked; only it explains 11 changed lines
   what each statement proves:
-  #[new(depot::Counter)] fn counter at .semilla/intent/step.rs:3 (i1): the form holds; only it explains 0 changed line(s)
+  #[new(depot::Counter)] fn counter at .semilla/intent/step.rs:3 (i1): the form holds; only it explains 11 changed line(s): src/lib.rs:4, src/lib.rs:5, src/lib.rs:6, src/lib.rs:7, src/lib.rs:8, src/lib.rs:9, and 5 more
   check: the step adds `depot::Counter`
   judgment: not decided: new code with no old partner
   #[new(depot::Counter::bump)] fn bump at .semilla/intent/step.rs:6 (i2): the form holds; only it explains 0 changed line(s)
   check: the step adds `depot::Counter::bump`
   judgment: not decided: new code with no old partner
-  remaining lines: 0 of 11 changed line(s) after the file
+  no proposal: 0 of 11 changed line(s) after the file
   real edits:
   item `depot::Counter`:
   ◆ f1 add (i1; R90.2-3, a body of the new MIR only; 3 nodes): added `depot::Counter` (the public API changes: a different crate can now use the item) [added · code different]
-      derived by Semilla: added code with no partner: the item `depot::Counter`
+      stated by i1, not checked (a sentence on a scope); confirms the proposal of Semilla: added code with no partner: the item `depot::Counter`; Semilla found no partner
       affected bodies: depot::Counter::bump
       graph: +1 body, +1 call (`num::<impl u32>::wrapping_add`), +1 return, +2 arrows
       control flow: + graph of `depot::Counter::bump`: 3 points, 2 arrows (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   item `depot::impl Counter`:
   ◆ f2 add (i1; R90.2-3, a body of the new MIR only): added `depot::impl Counter` with: `fn bump` [added · code different]
-      derived by Semilla: added code with no partner: the item `depot::impl Counter`
+      stated by i1, not checked (a sentence on a scope); confirms the proposal of Semilla: added code with no partner: the item `depot::impl Counter`; Semilla found no partner
       affected bodies: depot::Counter::bump
       graph: no graph change of its own
   cover: each of the 11 changed line(s) is in a fact
@@ -83,7 +82,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   note: the statement i2 `#[new(depot::Counter::bump)] fn bump` maps no node: the claim does not call `after::depot::Counter::bump`: no anchor in the new version
 
-remaining diff: 0 hunk(s), 0 of 11 changed line(s)
+remaining diff: 0 hunk(s), 0 of 11 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
 ◆ f1 add (i1; R90.2-3, a body of the new MIR only; 3 nodes): added `depot::Counter` (the public API changes: a different crate can now use the item) [added · code different]
     lines: src/lib.rs:4-8, src/lib.rs:10-13

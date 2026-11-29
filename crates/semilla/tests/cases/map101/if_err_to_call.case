@@ -57,13 +57,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
           template: #[same(shop::check)] fn check(r: Result<(), u8>) -> bool { after::shop::check(r) == before::shop::check(r) }
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::check` (src/lib.rs:1): the claim template of the node n2 of the AST map (semilla expand --step 0) [the AST map: 1 node(s) of its item not mapped (complete the intent file)]
-  phases: the statements explain 4 of 5 changed line(s); Semilla gives the other 1 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 5; derived by Semilla: 0 (0 entries); stated: 4 (form: 4, sentence only: 0; 1 statement); remaining: 1 (1 hunk); changed nodes: 3 in 2 entries, 1 real edits, 1 not mapped; control-flow changes: 10 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 5; stated: 4 (form: 4, sentence only: 0; 1 statement); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 1 (1 hunk); changed nodes: 3 in 2 entries, 1 real edits, 1 not mapped; control-flow changes: 10 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[rewrite] fn err_is_unreachable at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 4 changed line(s): src/lib.rs:3, src/lib.rs:-2, src/lib.rs:-3, src/lib.rs:-4
   check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::check` (src/lib.rs:-2); at the first site the parameter `r` binds to `r`; case table: 1 undefined on the two sides, 1 equal code
   judgment: equal code (case table: 1 undefined on the two sides, 1 equal code)
-  remaining lines: 1 of 5 changed line(s) after the file
+  no proposal: 1 of 5 changed line(s) after the file
   real edits:
   item `shop::check`:
   ◆ f1 replace (a1; R97.3-1, the form of `fn err_is_unreachable` holds at 1 site(s): `shop::check` (src/lib.rs:2); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1); 2 nodes; one change (R92.6-1)): deleted statement `if r.is_err() { unsafe { core::hint::unreachable_unchecked() } }` at `shop::check/S0`; added `unsafe` `unsafe { result.unwrap_unchecked() }` at `shop::check/S1` [semantics · code different]
@@ -108,7 +107,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ! spotlight: unsafe code: shop::check/S0
   ! spotlight: unsafe code: shop::check/S1
 
-remaining diff: 1 hunk(s), 1 of 5 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 1 hunk(s), 1 of 5 changed line(s) with no proposal; 0 proposed by Semilla (0 statements) (`semilla remaining --step 0` prints it)
 === positions
 ◆ f1 replace (a1; R97.3-1, the form of `fn err_is_unreachable` holds at 1 site(s): `shop::check` (src/lib.rs:2); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1); 2 nodes; one change (R92.6-1)): deleted statement `if r.is_err() { unsafe { core::hint::unreachable_unchecked() } }` at `shop::check/S0`; added `unsafe` `unsafe { result.unwrap_unchecked() }` at `shop::check/S1` [semantics · code different]
     lines: src/lib.rs:3, src/lib.rs:-2-4

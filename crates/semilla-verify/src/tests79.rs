@@ -795,10 +795,13 @@ fn the_coverage_line_of_the_map_replaces_the_ast_line_and_the_node_lines_follow_
     let lines = intent::semantic_lines(&run.outcome.report, Some(10));
     assert!(!lines.iter().any(|line| line.contains("AST changes")), "{lines:#?}");
     let gap = run.outcome.report.gap_lines(Some(10));
-    // [R106.1-2] A step with a statement has the line of the phases first (design 106).
-    assert!(gap[0].trim_start().starts_with("phases: the statements explain "), "{gap:#?}");
+    // [R106.6-1] The count line has the part of the rest after phase 1 (design 106).
     assert!(
-        gap[1].trim_start().starts_with("changed lines: ") && gap[1].contains("; changed nodes: "),
+        gap[0].trim_start().starts_with("changed lines: ") && gap[0].contains("; for Semilla: "),
+        "{gap:#?}"
+    );
+    assert!(
+        gap[0].trim_start().starts_with("changed lines: ") && gap[0].contains("; changed nodes: "),
         "{gap:#?}"
     );
     // A node that is not mapped is no reject: the step passes with J > 0.

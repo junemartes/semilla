@@ -566,6 +566,25 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, outcome: 
             let claim = report.intent_claims.iter().position(|claim| {
                 claim.place == place && (claim.kind == call.kind || (call.kind == "intent" && claim.result == IntentResult::Shown))
             });
+            // [R106.4-3] The reason for a spotlight: the step reads it as the option `--reason`.
+            if call.kind == "reason" {
+                let key = call.strings.first().cloned().unwrap_or_default();
+                let known = report.facts.iter().any(|fact| {
+                    fact.spotlight
+                        && (fact.reason_place() == key
+                            || fact.reason_item.as_deref() == Some(key.as_str())
+                            || key
+                                .strip_prefix(semilla_core::report::KIND_KEY)
+                                .is_some_and(|kind| fact.kind() == Some(kind)))
+                });
+                entry.result = "stated".into();
+                entry.check = format!("the reason of the spotlight `{key}`: Semilla does not check it");
+                if !known {
+                    entry.notes.push(format!("note: no spotlight of the step has the key `{key}`"));
+                }
+                found.push(entry);
+                continue;
+            }
             if call.kind == "intent" {
                 entry.result = "shown".into();
                 entry.id = claim.map_or_default(|at| report.intent_claims[at].id.clone());

@@ -67,16 +67,15 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `shop::Shop::load` (src/lib.rs:6): the full compare: `#[same(shop::Shop::load)] fn load_same() {}`; a difference: `#[change(shop::Shop::load)] fn load_change(mut this_before: before::shop::Shop, mut this_after: after::shop::Shop, x: u32) -> bool { … }` or `#[different(shop::Shop::load)] fn load_different() -> bool { … }`
       MIR changes with no claim: `shop::Shop::save` (src/lib.rs:11): the full compare: `#[same(shop::Shop::save)] fn save_same() {}`; a difference: `#[change(shop::Shop::save)] fn save_change(mut this_before: before::shop::Shop, mut this_after: after::shop::Shop, x: u32) -> bool { … }` or `#[different(shop::Shop::save)] fn save_different() -> bool { … }`
-  phases: the statements explain 0 of 2 changed line(s); Semilla gives the other 2 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 2; derived by Semilla: 2 (2 entries); stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 12 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 12 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   s.moved_code at .semilla/intent/step.rs:3 (group `scale`, a1): false; only it explains 0 changed line(s)
   cause: the check of the extract does not hold (R94.6-1): the step has no changed body `shop::Shop::load` with a call of `shop::Shop::save` that the check can read; the map check (R104.4-1): the map check explains no changed node of the old `shop::Shop::load` into the new `shop::Shop::save` (R104.4-1)
-  remaining lines: 0 of 2 changed line(s) after the file
+  no proposal: 0 of 2 changed line(s) after the file
   real edits:
   item `shop::Shop::load`:
   ◆ f1 delete (Semilla; R90.2-3, 4 removed MIR elements): deleted statement `self.n = self.n.wrapping_mul(3).wrapping_add(1)` at `shop::Shop::load/S1` [semantics · code different]
-      derived by Semilla: removed code with no partner: a part of `shop::Shop::load`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::Shop::load`; Semilla found no partner; to confirm it: `s.changed("shop::Shop::load", "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: shop::Shop::load
       graph: −2 calls, +1 arrow, −3 arrows
       control flow: − call `num::<impl u32>::wrapping_mul` (src/lib.rs:-8): return → call `num::<impl u32>::wrapping_add`
@@ -86,7 +85,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   item `shop::Shop::save`:
   ◆ f2 add (Semilla; R90.2-3, 4 new MIR elements): added statement `self.n = self.n.wrapping_mul(4).wrapping_add(1)` at `shop::Shop::save/S1` [semantics · code different]
-      derived by Semilla: added code with no partner: a part of `shop::Shop::save`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::Shop::save`; Semilla found no partner; to confirm it: `s.changed("shop::Shop::save", "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: shop::Shop::save
       graph: +2 calls, +3 arrows, −1 arrow
       control flow: + call `num::<impl u32>::wrapping_mul` (src/lib.rs:13): return → call `num::<impl u32>::wrapping_add`

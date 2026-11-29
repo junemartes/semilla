@@ -28,11 +28,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `depot::cost` (src/lib.rs:5): the full compare: `#[same(depot::cost)] fn cost_same() {}`; a difference: `#[change(depot::cost)] fn cost_change(w: u32) -> bool { … }` or `#[different(depot::cost)] fn cost_different() -> bool { … }`
     MIR changes with no claim: `depot::ship` (src/lib.rs:1): an added body: `#[new(depot::ship)] fn ship_new(w: u32) -> bool { let new = after::depot::ship(w); true }`
-  changed lines: 6; derived by Semilla: 4 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 13 in entries (0 implicit, 6 explained by the check of a transformation), 0 in the section of R92.4-1
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 13 in entries (0 implicit, 6 explained by the check of a transformation), 0 in the section of R92.4-1
   real edits:
   item `depot::cost`:
   ◆ f2 replace (Semilla; R94.1-2, 2 MIR element place(s) that differ after the callee is put in at the call): the code of the extract of `depot::ship` that the MIR does not explain: `w > 10` → `w > 12` [semantics · code different]
-      remaining: a new shape of the control flow: 1 point(s) go away and 1 point(s) come in (graph: +1 branch (`w > 12`), −1 branch (`w > 10`), +2 arrows, −3 arrows)
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away and 1 point(s) come in (graph: +1 branch (`w > 12`), −1 branch (`w > 10`), +2 arrows, −3 arrows); to confirm it: `s.changed("depot::ship", ""); s.changed(after::depot::cost, "");`
       affected bodies: depot::cost
       graph: +1 branch (`w > 12`), −1 branch (`w > 10`), +2 arrows, −3 arrows
       control flow: − branch `w > 10` (src/lib.rs:-2): false → check `overflow: base + 1`, true → check `overflow: base + 1`
@@ -41,33 +41,17 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `depot::cost`:
   ◆ f1 extract (Semilla; R94.1-1, the MIR of `depot::ship` put in at the call explains 3 element place(s); 2 element place(s) differ: a real edit of its own (R94.1-2); 2 nodes; one change (R92.6-1)): changed call: `if w > 10 { 15 } else { 5 }` → `ship(w)` at `depot::cost/S0/init`; added `depot::ship` [semantics · code different]
-      derived by Semilla: a extract whose check holds
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed("depot::ship", ""); s.changed(after::depot::cost, "");`
       affected bodies: depot::cost, depot::ship
       graph: no change after the check: the check of the extract explains 6 graph change(s)
       equivalence: MIR changes
   cover: each of the 6 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,8 +1,8 @@ `depot::ship`
-   fn ship(w: u32) -> u32 {
-  +    if w > 12 { 15 } else { 5 }
-   }
-   
-   pub fn cost(w: u32) -> u32 {
-  -    let base = if w > 10 { 15 } else { 5 };
-       let base = ship(w);
-       base + 1
-   }
-    cause (f2): a new shape of the control flow: 1 point(s) go away and 1 point(s) come in (graph: +1 branch (`w > 12`), −1 branch (`w > 10`), +2 arrows, −3 arrows)
-    to explain it: --change 'depot::cost=TEXT' (one statement for 2 places: f1, f2)
-    to explain it: `s.changed(after::depot::cost, "…");` (a sentence: stated, not checked)
   control flow: 2 bodies
     depot::cost (src/lib.rs:5): graph changes: −1 branch (`w > 10`), −3 arrows; explained by f1 (3 graph changes); MIR changes
     depot::ship (src/lib.rs:1): graph added: +1 branch (`w > 12`), +2 arrows; explained by f1 (3 graph changes)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 1 hunk(s), 2 of 6 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (1 statement)
 === positions
 ◆ f2 replace (Semilla; R94.1-2, 2 MIR element place(s) that differ after the callee is put in at the call): the code of the extract of `depot::ship` that the MIR does not explain: `w > 10` → `w > 12` [semantics · code different]
     lines: src/lib.rs:2, src/lib.rs:-2

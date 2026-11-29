@@ -5,7 +5,7 @@ option: .semilla/intent/step.rs
 must_match: ✓ a1 same: extract
 must_match: element place\(s\) differ: real edits inside the map \(R104.4-2\)
 must_match: the real edits inside the map: f[0-9]+
-must_match: remaining: a real edit inside the map of code \(R104.4-2\): after the check, this code differs in `depot::three`
+must_match: proposed by Semilla, not confirmed by the agent: a real edit inside the map of code \(R104.4-2\): after the check, this code differs in `depot::three`
 === both Cargo.toml
 [package]
 name = "depot"
@@ -70,17 +70,16 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `depot::one` (src/lib.rs:5): the full compare: `#[same(depot::one)] fn one_same() {}`; a difference: `#[change(depot::one)] fn one_change(x: u32) -> bool { … }` or `#[different(depot::one)] fn one_different() -> bool { … }`
       MIR changes with no claim: `depot::step` (src/lib.rs:1): the full compare: `#[same(depot::step)] fn step_same() {}`; a difference: `#[change(depot::step)] fn step_change(x: u32) -> bool { … }` or `#[different(depot::step)] fn step_different() -> bool { … }`
       MIR changes with no claim: `depot::two` (src/lib.rs:10): the full compare: `#[same(depot::two)] fn two_same() {}`; a difference: `#[change(depot::two)] fn two_change(x: u32) -> bool { … }` or `#[different(depot::two)] fn two_different() -> bool { … }`
-  phases: the statements explain 2 of 3 changed line(s); Semilla gives the other 1 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 3; derived by Semilla: 0 (0 entries); stated: 2 (form: 2, sentence only: 0; 1 statement); remaining: 1 (1 hunk); changed nodes: 3 in 5 entries, 1 real edits, 0 not mapped; control-flow changes: 12 in entries (0 implicit, 8 explained by the check of a transformation), 0 in the section of R92.4-1
+  changed lines: 3; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 3 in 5 entries, 1 real edits, 0 not mapped; control-flow changes: 12 in entries (0 implicit, 8 explained by the check of a transformation), 0 in the section of R92.4-1
   what each statement proves:
   #[extract(depot::step, depot::one,depot::two,depot::three)] fn check_to_callers at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 2 changed line(s): src/lib.rs:6, src/lib.rs:11
   check: the map check finds 6 element place(s) of moved code (equal under the maps); 3 element place(s) differ: real edits inside the map (R104.4-2) (R104.4-1)
   judgment: not decided: 3 element place(s) differ: the real edits inside the map
-  remaining lines: 1 of 3 changed line(s) after the file
+  no proposal: 0 of 3 changed line(s) after the file
   real edits:
   item `depot::step`:
   ◆ f2 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `let x = x.min(100);` at `depot::step/S0` [semantics · code different]
-      remaining: a real edit inside the map of code (R104.4-2): after the check, this code differs in `depot::three`
+      proposed by Semilla, not confirmed by the agent: a real edit inside the map of code (R104.4-2): after the check, this code differs in `depot::three`; to confirm it: `#[change(depot::step, reason = "")] fn step_sentence() {}`
       affected bodies: depot::step
       graph: −1 call (`impls::<impl Ord for u32>::min`), +1 arrow, −2 arrows
       control flow: − call `impls::<impl Ord for u32>::min` (src/lib.rs:-2): return → call `num::<impl u32>::wrapping_mul`
@@ -90,19 +89,19 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   compiled code that changes with no edit:
   item `depot::one`:
   ◆ f3 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::one` changes with no edit at its place: `step(x)` [indirect · code different]
-      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
       affected bodies: depot::one
       graph: no graph change of its own
       note: lines 7; the cause: the edit of this body at src/lib.rs:6 (the step changes no other input of the body)
   item `depot::step`:
   ◆ f4 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::step` changes with no edit at its place: `x.wrapping_mul(2)` [indirect · code different]
-      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
       affected bodies: depot::step
       graph: no graph change of its own
       note: lines 2; the cause: the edit of this body at src/lib.rs:-2 (the step changes no other input of the body)
   item `depot::two`:
   ◆ f5 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::two` changes with no edit at its place: `step(x)` [indirect · code different]
-      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
       affected bodies: depot::two
       graph: no graph change of its own
       note: lines 12; the cause: the edit of this body at src/lib.rs:11 (the step changes no other input of the body)
@@ -116,26 +115,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `depot::one`: MIR changes
       equivalence: `depot::two`: MIR changes
   cover: each of the 3 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,5 +1,4 @@ `depot::step`
-   fn step(x: u32) -> u32 {
-  -    let x = x.min(100);
-       x.wrapping_mul(2)
-   }
-   
-    cause (f2): a real edit inside the map of code (R104.4-2): after the check, this code differs in `depot::three`
-    nearest statement: i1 `#[extract(depot::step, depot::one,depot::two,depot::three)] fn check_to_callers()`: hint (a claim that is not proved does not state the entry)
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::step=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit
-    to explain it: `#[change(depot::step, reason = "…")] fn step_sentence() {}` (a sentence: stated, not checked)
   control flow: 3 bodies
     depot::one (src/lib.rs:5): graph changes: explained by f1 (4 graph changes); MIR changes
     depot::step (src/lib.rs:1): graph changes: −1 call, +1 arrow, −2 arrows; MIR changes
     depot::two (src/lib.rs:10): graph changes: explained by f1 (4 graph changes); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 1 hunk(s), 1 of 3 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
 === positions
 ◆ f2 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `let x = x.min(100);` at `depot::step/S0` [semantics · code different]
     lines: src/lib.rs:-2

@@ -45,11 +45,11 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 28; derived by Semilla: 28 (3 entries, 2 follow other entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 3 entries, 0 real edits, 0 not mapped
+  changed lines: 28; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 28; guaranteed by Semilla: 2 (2 entries, 2 follow other entries); proposed by Semilla: 26 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 3 entries, 0 real edits, 0 not mapped
   transformations:
   item `depot::list`:
   ◆ f3 move (Semilla; R90.2-5, the pair check holds): source place of `depot::list`: file `src/list.rs` → file `src/list/mod.rs`; 2 of 2 items and 13 lines keep their tokens [move · no code]
-      derived by Semilla: a move whose check holds, with each use
+      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; pair chosen by Semilla: `depot::list` → `src/list.rs` (by similarity); to confirm it: `s.changed("depot::list", "");`
   syntax only:
   item `depot::list::use#0`:
   ◆ f1 delete, syntax only (Semilla; R90.2-6, no MIR element; the matcher): removed `use` line: `use std::cmp::max;` in `depot::list` [import · code equal]
@@ -59,7 +59,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   cover: each of the 28 changed line(s) is in a fact
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 28 changed line(s)
+remaining diff: 0 hunk(s), 0 of 28 changed line(s) with no proposal; 26 proposed by Semilla (1 statement)
 === positions
 ◆ f3 move (Semilla; R90.2-5, the pair check holds): source place of `depot::list`: file `src/list.rs` → file `src/list/mod.rs`; 2 of 2 items and 13 lines keep their tokens [move · no code]
     lines: src/list.rs:-1-4, src/list.rs:-6-14, src/list/mod.rs:1-4, src/list/mod.rs:6-14

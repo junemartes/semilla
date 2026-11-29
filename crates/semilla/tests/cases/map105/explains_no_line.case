@@ -1,4 +1,4 @@
-note: a statement that explains no line says so
+note: a statement that explains no line says so: the file has only a comment edit, which Semilla guarantees
 rule+: R105.6-3
 option: --intent
 option: .semilla/intent/step.rs
@@ -15,12 +15,9 @@ pub fn total(x: u32) -> u32 {
     x
 }
 === new src/lib.rs
+// The identity.
 pub fn total(x: u32) -> u32 {
     x
-}
-
-pub fn clamp(x: u32) -> u32 {
-    x.min(100)
 }
 === new .semilla/intent/step.rs
 /// A limit.
@@ -28,42 +25,31 @@ fn limit(s: &mut Step) {
     s.changed("src/lib.rs", "The file.");
 }
 === expected
-exit: 0
-accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+exit: 1
+rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  ✗ fact a1 of the agent is false: `--change 'src/lib.rs=The file.'`
+
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `src/lib.rs` "The file." (holds: no reject)
-      places: src/lib.rs
-      note: Semilla shows `src/lib.rs` as added: the fact covers no existing code
+  ✗ a1 change: `src/lib.rs` "The file." (false: the tag `change` does not agree with the edit that Semilla sees)
+      Semilla sees only edits that keep the behavior in `src/lib.rs`:
+          f1 comment in `src/lib.rs`: added `// The identity.` [docs]
   intent (1 claim(s); a claim is a proof only if it is proved):
   · i1 `#[change(src/lib.rs)] fn limit__changed_1()` (.semilla/intent/step.rs:3) (reason = "The file."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-      MIR changes with no claim: `shop::clamp` (src/lib.rs:5): an added body: `#[new(shop::clamp)] fn clamp_new(x: u32) -> bool { let new = after::shop::clamp(x); true }`
-  phases: the statements explain 0 of 4 changed line(s); Semilla gives the other 4 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 4; derived by Semilla: 4 (1 entry); stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
-  a1 sentence on `src/lib.rs`: stated, not checked; note: the sentence explains no line (each changed line of its scope has another explanation, or the scope has no changed line)
+    changed bodies: no changed body
+  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped
   what each statement proves:
-  s.changed at .semilla/intent/step.rs:3 (group `limit`, a1): stated; only it explains 0 changed line(s)
-  check: a sentence (no reject)
-  judgment: not decided: a sentence has no form check
-  remaining lines: 0 of 4 changed line(s) after the file
+  s.changed at .semilla/intent/step.rs:3 (group `limit`, a1): false; only it explains 0 changed line(s)
+  cause: the tag `change` does not agree with the edit that Semilla sees; Semilla sees only edits that keep the behavior in `src/lib.rs`:;     f1 comment in `src/lib.rs`: added `// The identity.` [docs]
+  no proposal: 0 of 1 changed line(s) after the file
   real edits:
-  item `shop::clamp`:
-  ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::clamp` (the public API changes: a different crate can now use the item) [added · code different]
-      derived by Semilla: added code with no partner: the item `shop::clamp`
-      affected bodies: shop::clamp
-      graph: +1 body, +1 call (`impls::<impl Ord for u32>::min`), +1 return, +2 arrows
-      control flow: + graph of `shop::clamp`: 3 points, 2 arrows (semilla expand --step 0)
-      ! public API: the compare does not cover the code of a different crate
-  cover: each of the 4 changed line(s) is in a fact
-  control flow: 1 body
-    shop::clamp (src/lib.rs:5): graph added: 3 points, 2 arrows
+  file `src/lib.rs`:
+  ◆ f1 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `src/lib.rs`: added `// The identity.` [docs · no code]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.changed("src/lib.rs", "");`
+  cover: each of the 1 changed line(s) is in a fact
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-
-remaining diff: 0 hunk(s), 0 of 4 changed line(s)
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
 === positions
-◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::clamp` (the public API changes: a different crate can now use the item) [added · code different]
-    lines: src/lib.rs:4-7
+none: the runner has no accepted step for this case

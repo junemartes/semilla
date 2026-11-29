@@ -65,11 +65,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `extra::x::{closure#0} #[test]` (benches/extra.rs:3): the template of `extra::x` covers its item `shop (bench "extra")::x`
     MIR changes with no claim: `extra::{test-harness-main}` (no place): no result of the equivalence check; no template: `extra` is no item of the syntax tree and no definition of the name record (a body that the compiler makes)
     MIR changes with no claim: `shop::one` (src/lib.rs:3): the full compare: `#[same(shop::one)] fn one_same() {}`; a difference: `#[change(shop::one)] fn one_change() -> bool { … }` or `#[different(shop::one)] fn one_different() -> bool { … }`
-  changed lines: 8; derived by Semilla: 8 (3 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 3 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 10 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (3 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 10 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop (bench "extra")::x`:
   ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `shop (bench "extra")::x` [added · code different]
-      derived by Semilla: added code with no partner: the item `shop (bench "extra")::x`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop (bench "extra")::x`; Semilla found no partner; to confirm it: `s.added("shop (bench \"extra\")::x", "");`
       affected bodies: shop (bench "extra")::x
       graph: +2 bodys, +2 returns, +2 calls, +4 arrows
       control flow: + graph of `extra::x`: 2 points, 1 arrow (semilla expand --step 0)
@@ -78,10 +78,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `shop (bench "extra")::ck!`:
   ◆ f2 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added macro `ck` [added · no code]
-      derived by Semilla: syntax only: no MIR element (added)
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added("shop (bench \"extra\")::ck!", "");`
   item `shop::base!`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `base`: `macro_rules! base { () => { 1 } }` → `macro_rules! base { () => { 1 + 0 } }` [declaration · code different]
-      derived by Semilla: syntax only: no MIR element (declaration)
+      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.changed("shop::base!", "");`
       affected bodies: shop::one
       expansion: `base!()` at `shop::one/tail` (src/lib.rs:3): expansion changed: changed expression `1` → `1 + 0` at `expansion` [semantics]
   cover: each of the 8 changed line(s) is in a fact
@@ -96,7 +96,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `base!()` at `shop::one/tail` (src/lib.rs:3): expansion changed: `macro_rules! base` (src/lib.rs:1): changed expression `1` → `1 + 0` at `expansion` [semantics]; from `macro_rules! base` (src/lib.rs:1)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 8 changed line(s)
+remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 8 proposed by Semilla (3 statements)
 === positions
 ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `shop (bench "extra")::x` [added · code different]
     lines: benches/extra.rs:3-6

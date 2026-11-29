@@ -79,51 +79,28 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::list::extra` (src/list.rs:16): no template: error[S0112]: the scope path `before::depot::list::extra` names no item of the version
-  changed lines: 10; derived by Semilla: 8 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (2 hunks); changed nodes: 1 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 11 in entries (8 implicit), 0 in the section of R92.4-1
+  changed lines: 10; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 10; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 10 (2 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 11 in entries (8 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::list::extra`:
   ◆ f2 replace (Semilla; R90.6-1, test code with no unique alignment; no claim names test code (R79.3-2)): changed literal `40` → `41` at `depot::list::extra/S0/init/rhs` [semantics · code different]
-      remaining: a new shape of the control flow: 6 point(s) come in (graph: +1 body, +2 overflow checks (implicit), +2 panics (implicit), +1 return, +5 arrows (4 implicit))
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 6 point(s) come in (graph: +1 body, +2 overflow checks (implicit), +2 panics (implicit), +1 return, +5 arrows (4 implicit)); to confirm it: `s.changed("depot (bench \"list\")::extra", ""); s.changed("depot::list::extra", "");`
       affected bodies: depot::list::extra
       graph: +1 body, +2 overflow checks (implicit), +2 panics (implicit), +1 return, +5 arrows (4 implicit)
       control flow: + graph of `depot::list::extra`: 6 points, 5 arrows (in dev (semilla expand --step 0)
   compiled code that changes with no edit:
   item `depot::list::extra`:
   ◆ f3 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: a different crate can now use `depot::list::extra` [move · no code]
-      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
   transformations:
   item `depot (bench "list")::extra`:
   ◆ f1 move (Semilla; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f2; the compiled code of 1 of 1 body(ies) differs under the name map): moved `depot (bench "list")::extra` → `depot::list::extra` [move · code equal]
-      derived by Semilla: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot (bench "list")::extra depot::list::extra --reason '…'` (R104.3-4)
+      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot (bench "list")::extra depot::list::extra --reason '…'` (R104.3-4); pair chosen by Semilla: `depot (bench "list")::extra` → `depot::list::extra` (by similarity); to confirm it: `s.became("depot (bench \"list\")::extra", after::depot::list::extra, "");`
   cover: each of the 10 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/benches/list.rs
-  +++ b/benches/list.rs
-  @@ -2,4 +2,3 @@ `depot (bench "list")::extra`
-       let v = [1u32];
-       let _ = depot::list::first(&v);
-   }
-  -    let k = n + 40;
-    cause (f2): a new shape of the control flow: 6 point(s) come in (graph: +1 body, +2 overflow checks (implicit), +2 panics (implicit), +1 return, +5 arrows (4 implicit))
-    to explain it: --change 'depot::list::extra=TEXT'
-    to explain it: `s.changed("depot::list::extra", "…");` (a sentence: stated, not checked)
-  --- a/src/list.rs
-  +++ b/src/list.rs
-  @@ -14,5 +14,6 @@ `depot::list::extra`
-   }
-   
-   pub fn extra(n: u32) -> u32 {
-  +    let k = n + 41;
-       k * 2
-   }
-    cause (f2): a new shape of the control flow: 6 point(s) come in (graph: +1 body, +2 overflow checks (implicit), +2 panics (implicit), +1 return, +5 arrows (4 implicit))
-    to explain it: --change 'depot::list::extra=TEXT'
-    to explain it: `s.changed("depot::list::extra", "…");` (a sentence: stated, not checked)
   control flow: 1 body
     depot::list::extra (src/list.rs:16): graph added: 6 points, 5 arrows (in dev; 1 more result(s) in other configurations: semilla expand --step 0)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 2 hunk(s), 2 of 10 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 10 changed line(s) with no proposal; 10 proposed by Semilla (2 statements)
 === positions
 ◆ f2 replace (Semilla; R90.6-1, test code with no unique alignment; no claim names test code (R79.3-2)): changed literal `40` → `41` at `depot::list::extra/S0/init/rhs` [semantics · code different]
     lines: benches/list.rs:-7, src/list.rs:17

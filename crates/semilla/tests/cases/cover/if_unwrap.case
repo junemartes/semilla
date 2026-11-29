@@ -47,16 +47,16 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::total` (src/lib.rs:9): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(v: &[u32], live: bool) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-  changed lines: 8; derived by Semilla: 3 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 5 (1 hunk); changed nodes: 3 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (1 statement); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::total`:
   ◆ f1 replace (Semilla; R90.2-2, 4 changed MIR elements): moved statement `for x in v { n += x; }` from `depot::total/S1/then/S0` to `depot::total/S1` [semantics · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own)
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::depot::total, "");`
       affected bodies: depot::total (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
   ◆ f3 delete (Semilla; R90.2-3, 2 removed MIR elements): deleted statement `if live { for x in v { n += x; } n += 1; }` (each inner statement is a moved statement of the body) at `depot::total/S1` [semantics · code different]
-      remaining: a new shape of the control flow: the removed statement takes `−1 branch (`live`)`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the removed statement takes `−1 branch (`live`)`; to confirm it: `s.changed(after::depot::total, "");`
       affected bodies: depot::total (with 1 other edit of this body)
       graph: −1 branch (`live`), +1 arrow, −3 arrows
       control flow: − branch `live` (src/lib.rs:-11): false → return, true → for `v`
@@ -66,32 +66,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `depot::total`:
   ◆ f2 same code (Semilla; R90.2-1, equal MIR): moved statement `n += 1` from `depot::total/S1/then/S1` to `depot::total/S2` [semantics · code equal]
-      derived by Semilla: same code
+      guaranteed by Semilla: same code
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
   cover: each of the 8 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -8,11 +8,6 @@ `depot::total`
-   
-   pub fn total(v: &[u32], live: bool) -> u32 {
-       let mut n = 0;
-  -    if live {
-  -        for x in v {
-  -            n += x;
-  -        }
-  -        n += 1;
-       for x in v {
-           n += x;
-       }
-    cause (f3): a new shape of the control flow: the removed statement takes `−1 branch (`live`)`
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::total=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 3 places: f3, f1, f2)
-    to explain it: `s.changed(after::depot::total, "…");` (a sentence: stated, not checked)
   control flow: 1 body
     depot::total (src/lib.rs:9): graph changes: −1 branch, +1 arrow, −3 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 1 hunk(s), 5 of 8 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 8 proposed by Semilla (1 statement)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 4 changed MIR elements): moved statement `for x in v { n += x; }` from `depot::total/S1/then/S0` to `depot::total/S1` [semantics · code different]
     lines: src/lib.rs:11-12, src/lib.rs:14, src/lib.rs:-11-15

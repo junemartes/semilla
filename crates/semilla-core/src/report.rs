@@ -2740,11 +2740,19 @@ impl StepReport {
             .collect()
     }
 
+    /// [R106.4-3] True if a spotlight of the step has no reason: a proposal of Semilla that the
+    /// agent did not confirm (design 106). It does not reject the step.
+    #[must_use]
+    pub fn open_spotlight(&self) -> bool {
+        self.facts.iter().any(|fact| fact.spotlight && fact.reason.is_none())
+    }
+
     #[must_use]
     pub fn accepted(&self) -> bool {
         self.errors.is_empty()
             && self.uncovered.is_empty()
-            && self.facts.iter().all(|fact| !fact.spotlight || fact.reason.is_some())
+            // [R106.4-3] A spotlight with no reason is a proposal of Semilla: it never rejects a
+            // step alone (design 106).
             && self.claims.iter().all(|claim| claim.status.is_verified())
             && self.agent_facts.iter().all(|fact| fact.holds)
             && self.tags.iter().all(|tag| tag.error.is_none())
@@ -3002,7 +3010,8 @@ impl StepReport {
         // place of the line "not stated".
         if self.has_states() {
             let explained = crate::explain::explain(self);
-            let open = explained.count(crate::explain::Group::Remaining) > 0;
+            // [R106.6-1] A proposal of Semilla also gives the line.
+            let open = explained.count(crate::explain::Group::Remaining) + explained.count(crate::explain::Group::Proposed) > 0;
             return (open || !self.agent_facts.is_empty()).then(|| crate::explain::remaining_line(self, &explained));
         }
         gap_count_line(self.gap_items().len(), self.gaps.iter().map(|gap| gap.places.len()).sum())
@@ -3029,10 +3038,8 @@ impl StepReport {
                 let explained = crate::explain::explain(self);
                 let nodes = map_node_line(map, &self.facts, self.flow.as_ref());
                 let mut line = format!("{}; {}", crate::explain::coverage_line(self, &explained), nodes);
-                // [R106.1-2] The rest after the statements of phase 1 (design 106).
-                if let Some(after) = crate::explain::after_intent_line(self, &explained) {
-                    line = format!("{after}\n{line}");
-                }
+                // [R106.1-2] [R106.6-1] The rest after the statements of phase 1 is the part `for
+                // Semilla: R` of the count line (design 106).
                 for sentence in crate::explain::sentence_lines(self, &explained) {
                     let _ = write!(line, "\n  {sentence}");
                 }
@@ -3111,15 +3118,24 @@ impl Report {
     pub fn gap_line(&self) -> Option<String> {
         // [R102.7-3] Steps with the states of design 102: the remaining diff of each step together.
         if !self.steps.is_empty() && self.steps.iter().all(StepReport::has_states) {
-            let (mut hunks, mut lines, mut total) = (0, 0, 0);
+            let (mut hunks, mut lines, mut total, mut proposed, mut statements) = (0, 0, 0, 0, 0);
             for step in &self.steps {
                 let explained = crate::explain::explain(step);
                 hunks += step.remaining.len();
                 lines += explained.count(crate::explain::Group::Remaining);
                 total += explained.lines.len();
+                proposed += explained.count(crate::explain::Group::Proposed);
+                statements += crate::explain::proposal_count(&explained);
             }
             let stated = self.steps.iter().any(|step| !step.agent_facts.is_empty());
-            return (lines > 0 || stated).then(|| format!("remaining diff: {hunks} hunk(s), {lines} of {total} changed line(s)"));
+            // [R106.6-1] The words of the last line of a step: the lines with no proposal, then
+            // the lines that Semilla proposes.
+            return (lines > 0 || proposed > 0 || stated).then(|| {
+                format!(
+                    "remaining diff: {hunks} hunk(s), {lines} of {total} changed line(s) with no proposal; {proposed} proposed by Semilla ({statements} statement{})",
+                    if statements == 1 { "" } else { "s" }
+                )
+            });
         }
         gap_count_line(
             self.steps.iter().map(|step| step.gap_items().len()).sum(),

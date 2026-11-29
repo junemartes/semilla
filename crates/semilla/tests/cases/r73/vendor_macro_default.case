@@ -45,22 +45,22 @@ dependencies = [
  "depot",
 ]
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `shop::price` (shop/src/lib.rs:1): no template: error[S0112]: the scope path `after::shop::price` names no item of the version
-  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 1 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 1 in the section of R92.4-1
   real edits:
   file `vendor/depot/src/lib.rs`:
   ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): vendor/depot/src/lib.rs: changed [file · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own)
+      proposed by Semilla, not confirmed by the agent: a spotlight: Rust code that Semilla does not parse: this file is code of the lib target `depot` of the package in `vendor/depot` (not a workspace member); to confirm it: `s.reason_for("vendor/depot/src/lib.rs:", "");`
       affected bodies: shop::price
       graph: no graph change of its own
       expansion: `depot::fee!(v)` at `shop::price/tail` (shop/src/lib.rs:1): expansion changed: changed literal `10` → `12` at `expansion/rhs` [semantics]
-      ✗ spotlight: Rust code that Semilla does not parse: this file is code of the lib target `depot` of the package in `vendor/depot` (not a workspace member); it needs a reason: --reason 'vendor/depot/src/lib.rs:=…'
+      ! spotlight: Rust code that Semilla does not parse: this file is code of the lib target `depot` of the package in `vendor/depot` (not a workspace member); it needs a reason: --reason 'vendor/depot/src/lib.rs:=…'
   compiled code that changes with no edit:
   body `shop::price` (shop/src/lib.rs:1): graph: 1 changed check (`overflow: v + 10` → `overflow: v + 12`, implicit) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
       control flow: ~ check `overflow: v + 10` → `overflow: v + 12` (shop/src/lib.rs:-1, shop/src/lib.rs:1)
@@ -70,8 +70,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   expansions: 1 changed
     `depot::fee!(v)` at `shop::price/tail` (shop/src/lib.rs:1): expansion changed: `macro_rules! depot::fee` (vendor/depot/src/lib.rs:2): changed literal `10` → `12` at `expansion/rhs` [semantics]; from `macro_rules! depot::fee` (vendor/depot/src/lib.rs:2)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-run again: semilla step 'the change' --reason 'vendor/depot/src/lib.rs:=<why>'
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
-the step is not accepted; the positions are from: semilla step 'the change' --reason 'vendor/depot/src/lib.rs:=the reason of the test'
 ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): vendor/depot/src/lib.rs: changed [file · code different]
     lines: vendor/depot/src/lib.rs:2, vendor/depot/src/lib.rs:-2

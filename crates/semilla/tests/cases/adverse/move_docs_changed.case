@@ -45,29 +45,29 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 28; derived by Semilla: 28 (5 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 5 entries, 2 real edits, 0 not mapped
+  changed lines: 28; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 28; guaranteed by Semilla: 6 (2 entries); proposed by Semilla: 22 (3 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 5 entries, 2 real edits, 0 not mapped
   real edits:
   file `src/list.rs`:
   ◆ f4 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `src/list.rs`: removed `// A plain comment.` [docs · no code]
-      derived by Semilla: a self-contained edit with no change of the compiled code
+      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.changed("src/list.rs", "");`
   file `src/list/mod.rs`:
   ◆ f5 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `src/list/mod.rs`: added `// A changed comment.` [docs · no code]
-      derived by Semilla: a self-contained edit with no change of the compiled code
+      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.changed("src/list/mod.rs", "");`
   transformations:
   item `depot::list`:
   ◆ f3 move (Semilla; R90.2-5, the pair check holds): source place of `depot::list`: file `src/list.rs` → file `src/list/mod.rs`; 1 of 2 items and 10 lines keep their tokens [move · no code]
-      derived by Semilla: a move whose check holds, with each use
+      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; pair chosen by Semilla: `depot::list` → `src/list.rs` (by similarity); to confirm it: `s.changed("depot::list", "");`
   syntax only:
   item `depot::list::larger`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed docs `/// The larger one.` → `/// The largest one.` [docs · no code]
-      derived by Semilla: syntax only: no MIR element (docs)
+      guaranteed by Semilla: syntax only: no MIR element (docs)
   item `depot::list`:
   ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed docs `//! Tools for lists. //! A second line.` → `//! Tools for many lists. //! A second line.` [docs · no code]
-      derived by Semilla: syntax only: no MIR element (docs)
+      guaranteed by Semilla: syntax only: no MIR element (docs)
   cover: each of the 28 changed line(s) is in a fact
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 28 changed line(s)
+remaining diff: 0 hunk(s), 0 of 28 changed line(s) with no proposal; 22 proposed by Semilla (3 statements)
 === positions
 ◆ f4 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `src/list.rs`: removed `// A plain comment.` [docs · no code]
     lines: src/list.rs:-4

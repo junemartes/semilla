@@ -52,8 +52,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     ✗ false: i1 `#[change(shop::extra)] fn limit__changed_1()`: the compiler gives an error at this statement: error[E0425]: cannot find value `extra` in crate `after::shop`
       note: the claims give no anchor: the intent crate has 1 error(s) of rustc and 1 error(s) of Semilla (`semilla intent check` shows them)
     changed bodies: no changed body
-  phases: the statements explain 3 of 3 changed line(s); Semilla gives the other 0 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 3; derived by Semilla: 0 (0 entries); stated: 3 (form: 0, sentence only: 3; 1 statement); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
+  changed lines: 3; stated: 3 (form: 0, sentence only: 3; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
   a1 sentence on `shop::extra`: stated, not checked; only it explains 3 changed lines
   the errors of the intent files (the compiler; each statement at an error is false):
   > error[E0425]: cannot find value `extra` in crate `after::shop`
@@ -79,13 +78,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   what each statement proves:
   s.changed at .semilla/intent/step.rs:3 (group `limit`, a1): false; only it explains 3 changed line(s): src/lib.rs:3, src/lib.rs:4, src/lib.rs:5
   cause: the compiler gives an error at this statement: error[E0425]: cannot find value `extra` in crate `after::shop`
-  remaining lines: 0 of 3 changed line(s) after the file
+  no proposal: 0 of 3 changed line(s) after the file
   syntax only:
   item `shop::extra`:
   ◆ f1 add, syntax only (a1; R92.3-1, no MIR element and no partner; a statement of `shop::extra`): added early exit `if x > 9 { return 9; }` at `shop::extra/S0` [semantics · no compare]
-      stated by a1, not checked (a sentence on a scope); Semilla alone: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element)
+      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:1; `--features extra` checks it), so Semilla did not compare the edit
       note: no compare: no checked configuration compiles `shop::extra`
-      ✗ spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:1; `--features extra` checks it), so Semilla did not compare the edit; it needs a reason: --reason 'shop::extra/S0=…'
+      ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:1; `--features extra` checks it), so Semilla did not compare the edit; it needs a reason: --reason 'shop::extra/S0=…'
   cover: each of the 3 changed line(s) is in a fact
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: inactive code: shop::extra/S0 (no checked configuration compiles `shop::extra`)

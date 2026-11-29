@@ -47,22 +47,21 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::size` (src/lib.rs:5): a type of the signature changes (the type `Cart` changes: `shop::Cart`: `count: u32` → `count: u64`): `#[same(shop::size)] fn size(c_before: &before::shop::Cart, c_after: &after::shop::Cart) -> bool { !(same(c_before, c_after)) || after::shop::size(c_after) == before::shop::size(c_before) }`; a difference: `#[change(shop::size)] fn size_change() -> bool { … }` or `#[different(shop::size)] fn size_different() -> bool { … }`
-  phases: the statements explain 2 of 4 changed line(s); Semilla gives the other 2 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 4; derived by Semilla: 2 (1 entry); stated: 2 (form: 0, sentence only: 2; 1 statement); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 2 (form: 0, sentence only: 2; 1 statement); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   a1 sentence on `shop::Cart`: stated, not checked; only it explains 2 changed lines
   what each statement proves:
   s.changed at .semilla/intent/step.rs:3 (group `count`, a1): stated; only it explains 2 changed line(s): src/lib.rs:2, src/lib.rs:-2
   check: a sentence (the behavior of existing code can change in each item)
   judgment: not decided: a sentence has no form check
-  remaining lines: 0 of 4 changed line(s) after the file
+  no proposal: 0 of 4 changed line(s) after the file
   real edits:
   item `shop::Cart.count`:
   ◆ f1 type change (a1, i1; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `shop::Cart.count`: `u32` → `u64` (the public API can change: a different crate can use the item) [declaration · code equal]
-      stated by a1, not checked (a sentence on a scope); Semilla alone: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values
+      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values
       ! public API: the compare does not cover the code of a different crate
   item `shop::size`:
   ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed cast: `c.count` → `c.count as u32` at `shop::size/tail` [semantics · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::size, "");`
       affected bodies: shop::size
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
@@ -71,7 +70,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     shop::size (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s)
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
 ◆ f1 type change (a1, i1; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `shop::Cart.count`: `u32` → `u64` (the public API can change: a different crate can use the item) [declaration · code equal]
     lines: src/lib.rs:2, src/lib.rs:-2

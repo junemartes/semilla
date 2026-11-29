@@ -41,18 +41,17 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `depot::part` (src/lib.rs:5): an added body: `#[new(depot::part)] fn part_new(a: u32, b: u32) -> bool { let new = after::depot::part(a, b); true }`
     MIR changes with no claim: `depot::piece` (src/lib.rs:9): an added body: `#[new(depot::piece)] fn piece_new(a: u32, b: u32) -> bool { let new = after::depot::piece(a, b); true }`
     MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-  phases: the statements explain 7 of 8 changed line(s); Semilla gives the other 1 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 8; derived by Semilla: 1 (1 entry); stated: 7 (form: 7, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 4 in 4 entries, 3 real edits, 0 not mapped; control-flow changes: 38 in entries (25 implicit, 3 explained by the check of a transformation), 0 in the section of R92.4-1
+  changed lines: 8; stated: 7 (form: 7, sentence only: 0; 1 statement); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 4 in 4 entries, 3 real edits, 0 not mapped; control-flow changes: 38 in entries (25 implicit, 3 explained by the check of a transformation), 0 in the section of R92.4-1
   real edits:
   item `depot::piece`:
   ◆ f4 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::piece` [added · code different]
-      derived by Semilla: added code with no partner: the item `depot::piece`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::piece`; Semilla found no partner; to confirm it: `s.added(after::depot::piece, "");`
       affected bodies: depot::piece
       graph: +1 body, +2 overflow checks (implicit), +2 panics (implicit), +1 return, +5 arrows (4 implicit)
       control flow: + graph of `depot::piece`: 6 points, 5 arrows (semilla expand --step 0)
   item `depot::total`:
   ◆ f1 delete (Semilla; R90.2-3, 4 removed MIR elements): deleted statement `a * 3 + b` at `depot::total/tail` [semantics · code different]
-      remaining: a body that Semilla pairs with low confidence: 7 of the 11 control-flow points of `depot::total` have no pair (the limit: more than 1 of 2)
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 7 of the 11 control-flow points of `depot::total` have no pair (the limit: more than 1 of 2)
       affected bodies: depot::total (with 1 other edit of this body)
       graph: −2 overflow checks (implicit), −2 panics (implicit), −5 arrows (implicit)
       control flow: − check `overflow: a * 3` (src/lib.rs:-2): ok → check `overflow: a * 3 + b`, fail → panic `overflow`
@@ -60,7 +59,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − panic `overflow` (src/lib.rs:-2)
       control flow: … 1 more (semilla expand --step 0)
   ◆ f5 add (Semilla; R94.1-2, 3 MIR element place(s) that differ after the callee is put in at the call): the code of the extract of `depot::part` that the MIR does not explain: new `part(a, b).min(piece(a, b))`, `piece(a, b)`, `a * 3 + b` [semantics · code different]
-      derived by Semilla: added code with no partner: the item `depot::total`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::total`; Semilla found no partner; to confirm it: `s.added(after::depot::total, "");`
       affected bodies: depot::total
       graph: +2 overflow checks (implicit), +2 panics (implicit), +3 calls, +8 arrows (4 implicit)
       control flow: + check `overflow: a * 3` (src/lib.rs:6): ok → check `overflow: a * 3 + b`, fail → panic `overflow`
@@ -81,7 +80,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::total (src/lib.rs:1): graph changes: +3 calls, −2 checks, −2 panics, +4 arrows, −5 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 8 changed line(s)
+remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
 === positions
 ◆ f4 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::piece` [added · code different]
     lines: src/lib.rs:9

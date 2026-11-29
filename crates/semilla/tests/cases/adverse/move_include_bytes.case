@@ -47,24 +47,24 @@ pub fn larger(a: u32, b: u32) -> u32 {
 === new src/list/raw.bin (no line end at the end)
 xyz
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::list::RAW` (src/list/mod.rs:9): the full compare: `#[same(depot::list::RAW)] fn raw_same() {}`; a difference: `#[change(depot::list::RAW)] fn raw_change() -> bool { … }` or `#[different(depot::list::RAW)] fn raw_different() -> bool { … }`
-  changed lines: 31; derived by Semilla: 31 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 0 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 31; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 31; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 31 (2 statements); no proposal: 0 (0 hunks); changed nodes: 0 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   file `src/list/raw.bin`:
   ◆ f1 add (Semilla; R90.3-2, a file edit (no tree)): src/list/raw.bin: added [file · code different]
-      derived by Semilla: added code with no partner: the file `src/list/raw.bin`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a file that is not on the allow list of files that no tool reads to build or to test (docs, license texts, images); to confirm it: `s.reason_for("src/list/raw.bin:", "");`
       affected bodies: depot::list::RAW
       graph: same graph (the edit keeps the control flow)
-      ✗ spotlight: a file that is not on the allow list of files that no tool reads to build or to test (docs, license texts, images); it needs a reason: --reason 'src/list/raw.bin:=…'
+      ! spotlight: a file that is not on the allow list of files that no tool reads to build or to test (docs, license texts, images); it needs a reason: --reason 'src/list/raw.bin:=…'
   item `depot::list`:
   ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): source place of `depot::list`: file `src/list.rs` → file `src/list/mod.rs`; 2 of 3 items and 14 lines keep their tokens; the meaning of 1 node depends on the path of the file: `include_bytes!("raw.bin")` (`src/list/mod.rs:9`) [macro · no code]
-      derived by Semilla: a self-contained edit with no change of the compiled code
+      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.changed("depot::list::first", ""); s.changed("depot::list::RAW", ""); s.changed("depot::list::larger", "");`
       expansion: `include_bytes!("raw.bin")` at `depot::list::RAW` (src/list/mod.rs:9): expansion changed: changed literal `b"abc"` → `b"xyz"` at `expansion` [semantics] (also the change of f1)
       docs of `depot::list`, no edit in this step (src/list/mod.rs:1-2):
           | //! Tools for lists.
@@ -77,9 +77,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `include_bytes!("raw.bin")` at `depot::list::RAW` (src/list/mod.rs:9): expansion changed: `macro include_bytes` (crate core): changed literal `b"abc"` → `b"xyz"` at `expansion` [semantics]; the input of the call changes; the code of the call reads `src/list/raw.bin`, which the step changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   comments: 1 comment(s) of the changed items have no edit in this step
-run again: semilla step 'the change' --reason 'src/list/raw.bin:=<why>'
+
+remaining diff: 0 hunk(s), 0 of 31 changed line(s) with no proposal; 31 proposed by Semilla (2 statements)
 === positions
-the step is not accepted; the positions are from: semilla step 'the change' --reason 'src/list/raw.bin:=the reason of the test'
 ◆ f1 add (Semilla; R90.3-2, a file edit (no tree)): src/list/raw.bin: added [file · code different]
     lines: src/list/raw.bin:1
 ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): source place of `depot::list`: file `src/list.rs` → file `src/list/mod.rs`; 2 of 3 items and 14 lines keep their tokens; the meaning of 1 node depends on the path of the file: `include_bytes!("raw.bin")` (`src/list/mod.rs:9`) [macro · no code]

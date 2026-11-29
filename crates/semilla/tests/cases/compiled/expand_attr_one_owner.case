@@ -78,7 +78,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `shop::Cart::double` (shop/src/lib.rs:5): no template: the name record has no definition at the place of the item (code that a macro makes) [the AST map: 1 node(s) of its item not mapped (complete the intent file)]
     MIR changes with no claim: `shop::Cart::half` (shop/src/lib.rs:5): no template: the name record has no definition at the place of the item (code that a macro makes) [the AST map: 1 node(s) of its item not mapped (complete the intent file)]
     MIR changes with no claim: `shop::Cart::total` (shop/src/lib.rs:5): no template: the name record has no definition at the place of the item (code that a macro makes) [the AST map: 1 node(s) of its item not mapped (complete the intent file)]
-  changed lines: 6; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 6 (1 hunk); changed nodes: 3 in 6 entries, 0 real edits, 3 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 6 (1 hunk); changed nodes: 3 in 6 entries, 0 real edits, 3 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
     n1 not mapped [R90.6-1]: changed literal `shop::Cart::double/tail/rhs` (shop/src/lib.rs:16): not mapped in f1: `2` → `4`
         no template: the name record has no definition at the place of the item (code that a macro makes)
     n2 not mapped [R90.6-1]: changed literal `shop::Cart::half/tail/rhs` (shop/src/lib.rs:12): not mapped in f2: `2` → `3`
@@ -88,19 +88,19 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   compiled code that changes with no edit:
   item `shop::Cart::double`:
   ◆ f4 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `shop::Cart::double` changes with no edit at its place: `#[depot_macros::helper]` [indirect · code different]
-      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
       affected bodies: shop::Cart::double
       graph: same graph (the edit keeps the control flow)
       note: lines 5
   item `shop::Cart::half`:
   ◆ f5 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `shop::Cart::half` changes with no edit at its place: `#[depot_macros::helper]` [indirect · code different]
-      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
       affected bodies: shop::Cart::half
       graph: same graph (the edit keeps the control flow)
       note: lines 5
   item `shop::Cart::total`:
   ◆ f6 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `shop::Cart::total` changes with no edit at its place: `#[depot_macros::helper]` [indirect · code different]
-      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
       affected bodies: shop::Cart::total
       graph: same graph (the edit keeps the control flow)
       note: lines 5
@@ -164,7 +164,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `#[depot_macros::helper]` at `shop::impl Cart` (shop/src/lib.rs:5): expansion changed: `attribute macro depot_macros::helper` (depot_macros/src/lib.rs:4): changed literal `2` → `4` at `shop::Cart::double/tail/rhs` [semantics]; changed literal `2` → `3` at `shop::Cart::half/tail/rhs` [semantics]; changed literal `1` → `2` at `shop::Cart::total/tail/rhs` [semantics]; the input of the call changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 1 hunk(s), 6 of 6 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 1 hunk(s), 6 of 6 changed line(s) with no proposal; 0 proposed by Semilla (0 statements) (`semilla remaining --step 0` prints it)
 === positions
 ◆ f4 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `shop::Cart::double` changes with no edit at its place: `#[depot_macros::helper]` [indirect · code different]
     no position

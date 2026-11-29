@@ -25,11 +25,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::two` (src/lib.rs:5): an added body: `#[new(depot::two)] fn two_new(v: u32) -> bool { let new = after::depot::two(v); true }`
-  changed lines: 4; derived by Semilla: 4 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 8 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 8 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::two`:
   ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::two` (the public API changes: a different crate can now use the item) [added · code different]
-      derived by Semilla: added code with no partner: the item `depot::two`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::two`; Semilla found no partner; to confirm it: `s.added(after::depot::two, "");`
       affected bodies: depot::two
       graph: +1 body, +1 branch (`v > 2`), +1 return, +1 call (`one`), +4 arrows
       control flow: + graph of `depot::two`: 4 points, 4 arrows (semilla expand --step 0)
@@ -39,7 +39,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::two (src/lib.rs:5): graph added: 4 points, 4 arrows
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s)
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)
 === positions
 ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::two` (the public API changes: a different crate can now use the item) [added · code different]
     lines: src/lib.rs:4-7

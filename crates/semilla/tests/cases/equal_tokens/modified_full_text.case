@@ -29,11 +29,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::total` (src/lib.rs:2): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-  changed lines: 4; derived by Semilla: 4 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::total`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed operator `a + g( 1, b, )` → `a - g( 1, b )` at `depot::total/tail` [semantics · code different]
-      derived by Semilla: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: a + g( 1, b, )` → `overflow: a - g( 1, b )`, implicit))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: a + g( 1, b, )` → `overflow: a - g( 1, b )`, implicit)); to confirm it: `s.changed(after::depot::total, "");`
       affected bodies: depot::total
       graph: same structure: 1 changed check (`overflow: a + g( 1, b, )` → `overflow: a - g( 1, b )`, implicit)
       control flow: ~ check `overflow: a + g( 1, b, )` → `overflow: a - g( 1, b )` (src/lib.rs:-3, src/lib.rs:3)
@@ -43,7 +43,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::total (src/lib.rs:2): same structure: 1 changed check; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s)
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed operator `a + g( 1, b, )` → `a - g( 1, b )` at `depot::total/tail` [semantics · code different]
     lines: src/lib.rs:3, src/lib.rs:5, src/lib.rs:-3, src/lib.rs:-5

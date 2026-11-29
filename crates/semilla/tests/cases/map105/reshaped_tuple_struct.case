@@ -4,7 +4,7 @@ option: --intent
 option: .semilla/intent/step.rs
 must_match: s\.reshaped at \.semilla/intent/step\.rs:3 \(group `bits`, a1\): the form holds
 must_match: judgment: equal code under the map
-must_match: remaining: 0 \(0 hunks\)
+must_match: no proposal: 0 \(0 hunks\)
 === both Cargo.toml
 [package]
 name = "shop"
@@ -63,13 +63,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `shop::offset` (src/lib.rs:7): the signature changes (`fn offset (b : & (u32 , usize)) -> usize` → `fn offset (b : & Bits) -> usize`): a difference: `#[change(shop::offset)] fn offset_change() -> bool { … }` or `#[different(shop::offset)] fn offset_different() -> bool { … }`
       MIR changes with no claim: `shop::run` (src/lib.rs:11): the full compare: `#[same(shop::run)] fn run_same() {}`; a difference: `#[change(shop::run)] fn run_change(input: u32) -> bool { … }` or `#[different(shop::run)] fn run_different() -> bool { … }`
       MIR changes with no claim: `shop::start` (src/lib.rs:3): the signature changes (`fn start (input : u32) -> (u32 , usize)` → `fn start (input : u32) -> Bits`): `#[same(shop::start)] fn start(input: u32) -> bool { let old = before::shop::start(input); let new = after::shop::start(input); true }`; a difference: `#[change(shop::start)] fn start_change() -> bool { … }` or `#[different(shop::start)] fn start_different() -> bool { … }`
-  phases: the statements explain 8 of 8 changed line(s); Semilla gives the other 0 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 8; derived by Semilla: 0 (0 entries); stated: 8 (form: 8, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 6 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 8; stated: 8 (form: 8, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 6 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   s.reshaped at .semilla/intent/step.rs:3 (group `bits`, a1): the form holds; only it explains 8 changed line(s): src/lib.rs:1, src/lib.rs:2, src/lib.rs:3, src/lib.rs:4, src/lib.rs:7, src/lib.rs:-1, and 2 more
   check: `(u32, usize)` → `shop::Bits`, 2 field line(s); 3 node(s) follow in 3 body(ies) (R103.3-1)
   judgment: equal code under the map for each use that follows (R103.3-1); not decided for each other use
-  remaining lines: 0 of 8 changed line(s) after the file
+  no proposal: 0 of 8 changed line(s) after the file
   real edits:
   item `shop::offset`:
   ◆ f1 type change (a1; R103.4-1, the pair of types `fn bits__reshaped_1` holds: `(u32, usize)` → `shop::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 3 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 6 nodes; one change (R92.6-1)): changed signature `shop::offset/sig/param[b]`: `b : & (u32 , usize)` → `b : & Bits`; changed signature `shop::start/sig/ret`: `-> (u32 , usize)` → `-> Bits`; changed statement `shop::start/tail`: `(input , 0)` → `Bits (input , 0)`; added struct `shop::Bits`: `pub struct Bits(pub u32, pub usize);`; added field `shop::Bits.0`: `pub struct Bits(pub u32, pub usize);`; added field `shop::Bits.1`: `pub struct Bits(pub u32, pub usize);` [declaration · code different]
@@ -93,7 +92,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     shop::start (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 8 changed line(s)
+remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
 ◆ f1 type change (a1; R103.4-1, the pair of types `fn bits__reshaped_1` holds: `(u32, usize)` → `shop::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 3 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 6 nodes; one change (R92.6-1)): changed signature `shop::offset/sig/param[b]`: `b : & (u32 , usize)` → `b : & Bits`; changed signature `shop::start/sig/ret`: `-> (u32 , usize)` → `-> Bits`; changed statement `shop::start/tail`: `(input , 0)` → `Bits (input , 0)`; added struct `shop::Bits`: `pub struct Bits(pub u32, pub usize);`; added field `shop::Bits.0`: `pub struct Bits(pub u32, pub usize);`; added field `shop::Bits.1`: `pub struct Bits(pub u32, pub usize);` [declaration · code different]
     lines: src/lib.rs:1-4, src/lib.rs:7, src/lib.rs:-1-2, src/lib.rs:-5

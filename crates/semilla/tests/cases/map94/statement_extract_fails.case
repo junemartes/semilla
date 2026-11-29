@@ -50,22 +50,21 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `depot::part` (src/lib.rs:6): an added body: `#[new(depot::part)] fn part_new(a: u32, b: u32) -> bool { let new = after::depot::part(a, b); true }`
       MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-  phases: the statements explain 0 of 6 changed line(s); Semilla gives the other 6 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 6; derived by Semilla: 4 (1 entry); stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); remaining: 2 (1 hunk); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 18 in entries (12 implicit), 0 in the section of R92.4-1
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 18 in entries (12 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[extract(depot::total, depot::part)] fn total_into_part at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
   cause: the check of the extract does not hold (R94.6-1): the MIR of `depot::part` put in at the call explains 0 element(s); 0 of 1 element place(s) of the callee are equal, and the check needs at least one explained element, half of the callee, and a partner of each element of the callee that differs; the elements that differ: old `a * 3`, old `a * 3`, old `a * 3 + b`, new `s + 1`, new `a ^ b`; the map check (R104.4-1): the map check finds no moved code: no element of the old `depot::total` into the new `depot::part` is equal under the maps (R104.4-1)
-  remaining lines: 2 of 6 changed line(s) after the file
+  no proposal: 0 of 6 changed line(s) after the file
   real edits:
   item `depot::part`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::part` [added · code different]
-      derived by Semilla: added code with no partner: the item `depot::part`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::part`; Semilla found no partner; to confirm it: `#[new(depot::part)] fn part_new() {}`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: depot::part
       graph: +1 body, +1 return, +1 arrow
       control flow: + graph of `depot::part`: 2 points, 1 arrow (semilla expand --step 0)
   item `depot::total`:
   ◆ f1 replace (Semilla; R90.2-2, 6 changed MIR elements): changed expression `a * 3 + b` → `part(a, b)` at `depot::total/S0/init` [semantics · code different]
-      remaining: a new shape of the control flow: 4 point(s) go away and 1 point(s) come in (graph: +1 call (`part`), −2 overflow checks (implicit), −2 panics (implicit), 1 changed check (`overflow: a * 3 + b` → `overflow: s + 1`, implicit), +3 arrows (1 implicit), −6 arrows (implicit))
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 4 point(s) go away and 1 point(s) come in (graph: +1 call (`part`), −2 overflow checks (implicit), −2 panics (implicit), 1 changed check (`overflow: a * 3 + b` → `overflow: s + 1`, implicit), +3 arrows (1 implicit), −6 arrows (implicit)); to confirm it: `#[change(depot::total, reason = "")] fn total_sentence() {}`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: depot::total
       graph: +1 call (`part`), −2 overflow checks (implicit), −2 panics (implicit), 1 changed check (`overflow: a * 3 + b` → `overflow: s + 1`, implicit), +3 arrows (1 implicit), −6 arrows (implicit)
       control flow: + call `part` (src/lib.rs:2): return → check `overflow: s + 1`
@@ -74,20 +73,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 7 more (semilla expand --step 0)
       equivalence: MIR changes
   cover: each of the 6 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,5 +1,5 @@ `depot::total`
-   pub fn total(a: u32, b: u32) -> u32 {
-  -    let s = a * 3 + b;
-  +    let s = part(a, b);
-       s + 1
-   }
-   
-    cause (f1): a new shape of the control flow: 4 point(s) go away and 1 point(s) come in (graph: +1 call (`part`), −2 overflow checks (implicit), −2 panics (implicit), 1 changed check (`overflow: a * 3 + b` → `overflow: s + 1`, implicit), +3 arrows (1 implicit), −6 arrows (implicit))
-    nearest statement: i1 `#[extract(depot::total, depot::part)] fn total_into_part()`: false (a claim that is not proved does not state the entry)
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::total=TEXT'; if it does not change, --same 'rewrite $a * 3 + $b => part($a, $b)'
-    to explain it: `#[change(depot::total, reason = "…")] fn total_sentence() {}` (a sentence: stated, not checked)
   control flow: 2 bodies
     depot::part (src/lib.rs:6): graph added: 2 points, 1 arrow
     depot::total (src/lib.rs:1): graph changes: +1 call, −2 checks, −2 panics, 1 changed check, +3 arrows, −6 arrows; MIR changes

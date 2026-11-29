@@ -1,0 +1,35 @@
+note: a printed proposal has an empty reason; the statement confirms the proposal only with a reason: an empty reason is the error S0145 of the form (design 105)
+option: --intent
+option: .semilla/intent/step.rs
+exit: 2
+must_match: \[S0145\] `why` is empty
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn total(v: &[u32]) -> u32 {
+    v.iter().sum()
+}
+=== new src/lib.rs
+pub fn sum_all(v: &[u32]) -> u32 {
+    v.iter().sum()
+}
+
+pub fn extra(x: u32) -> u32 {
+    x + 1
+}
+=== new .semilla/intent/step.rs
+fn names(s: &mut Step) {
+    s.added(after::shop::extra, "");
+}
+=== expected
+exit: 2
+=== stderr
+error: the intent file has errors:
+    .semilla/intent/step.rs:2:33: [S0145] `why` is empty: write one sentence for the reviewer
+=== positions
+none: the runner has no accepted step for this case

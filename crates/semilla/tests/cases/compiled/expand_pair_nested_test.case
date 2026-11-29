@@ -79,16 +79,16 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `shop::base` (src/lib.rs:5): the full compare: `#[same(shop::base)] fn base_same() {}`; a difference: `#[change(shop::base)] fn base_change(v: u32) -> bool { … }` or `#[different(shop::base)] fn base_different() -> bool { … }`
     MIR changes with no claim: `shop::keep` (src/lib.rs:4): the full compare: `#[same(shop::keep)] fn keep_same() {}`; a difference: `#[change(shop::keep)] fn keep_change(v: u32) -> bool { … }` or `#[different(shop::keep)] fn keep_different() -> bool { … }`
     MIR changes with no claim: `shop::pick` (src/lib.rs:3): the full compare: `#[same(shop::pick)] fn pick_same() {}`; a difference: `#[change(shop::pick)] fn pick_change(v: u32) -> bool { … }` or `#[different(shop::pick)] fn pick_different() -> bool { … }`
-  changed lines: 6; derived by Semilla: 4 (3 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 5 in 5 entries, 4 real edits, 0 not mapped; control-flow changes: 13 in entries (12 implicit), 0 in the section of R92.4-1
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (5 statements); no proposal: 0 (0 hunks); changed nodes: 5 in 5 entries, 4 real edits, 0 not mapped; control-flow changes: 13 in entries (12 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::keep`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `v` at `shop::keep/tail` [semantics · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own)
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::shop::keep, "");`
       affected bodies: shop::keep (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: MIR changes
   ◆ f3 replace (Semilla; R90.2-2, 2 changed MIR elements): added macro statement `bump!(v)` at `shop::keep/tail` [semantics · code different]
-      remaining: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit))
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.changed(after::shop::keep, "");`
       affected bodies: shop::keep (with 1 other edit of this body)
       graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
       control flow: + check `overflow: v + 2` (src/lib.rs:4): ok → return, fail → panic `overflow`
@@ -98,7 +98,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   item `shop::pick`:
   ◆ f4 replace (Semilla; R90.2-2, 2 changed MIR elements): deleted statement `bump!(v)` at `shop::pick/tail` [semantics · code different]
-      remaining: a new shape of the control flow: 2 point(s) go away (graph: −1 overflow check (implicit), −1 panic (implicit), +1 arrow (implicit), −3 arrows (implicit))
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away (graph: −1 overflow check (implicit), −1 panic (implicit), +1 arrow (implicit), −3 arrows (implicit)); to confirm it: `s.changed(after::shop::pick, "");`
       affected bodies: shop::pick (with 1 other edit of this body)
       graph: −1 overflow check (implicit), −1 panic (implicit), +1 arrow (implicit), −3 arrows (implicit)
       control flow: − check `overflow: v + 1` (src/lib.rs:-3): ok → return, fail → panic `overflow`
@@ -107,34 +107,19 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: MIR changes
   ◆ f5 replace (Semilla; R90.2-2, 1 changed MIR element): added statement `v` at `shop::pick/tail` [semantics · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own)
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::shop::pick, "");`
       affected bodies: shop::pick (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: MIR changes
   syntax only:
   item `shop::bump!`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `bump`: `macro_rules! bump { ($v:expr) => { $v + 1 } }` → `macro_rules! bump { ($v:expr) => { $v + 2 } }` [declaration · code different]
-      derived by Semilla: syntax only: no MIR element (declaration)
+      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.changed("shop::bump!", "");`
       affected bodies: shop::base
       graph: same structure: 1 changed check (`overflow: v + 1` → `overflow: v + 2`)
       control flow: ~ check `overflow: v + 1` → `overflow: v + 2` (src/lib.rs:-5, src/lib.rs:5)
       expansion: `bump!(v)` at `shop::base/tail` (src/lib.rs:5): expansion changed: changed literal `1` → `2` at `expansion/rhs` [semantics]
   cover: each of the 6 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -2,5 +1,5 @@ `shop::pick`
-   macro_rules! bump { ($v:expr) => { $v + 2 } }
-   
-  -pub fn pick(v: u32) -> u32 { bump!(v) }
-   pub fn pick(v: u32) -> u32 { v }
-  +pub fn keep(v: u32) -> u32 { bump!(v) }
-   pub fn base(v: u32) -> u32 { bump!(v) }
-    cause (f4, f3): a new shape of the control flow: 2 point(s) go away (graph: −1 overflow check (implicit), −1 panic (implicit), +1 arrow (implicit), −3 arrows (implicit)); a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit))
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::pick=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 2 places: f4, f5)
-    to explain it: `s.changed(after::shop::pick, "…");` (a sentence: stated, not checked)
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::keep=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 2 places: f2, f3)
-    to explain it: `s.changed(after::shop::keep, "…");` (a sentence: stated, not checked)
   control flow: 3 bodies
     shop::base (src/lib.rs:5): same structure: 1 changed check; no edit in the body; MIR changes; the expansion of `bump!(v)` changes (semilla expand src/lib.rs:5 --step 0)
     shop::keep (src/lib.rs:4): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
@@ -145,7 +130,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `bump!(v)` at `shop::pick/tail` (src/lib.rs:-3): expansion removed: `macro_rules! bump` (src/lib.rs:1): 1 line(s) of code; the step removes the call or its input
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 1 hunk(s), 2 of 6 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (5 statements)
 === positions
 ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `v` at `shop::keep/tail` [semantics · code different]
     lines: src/lib.rs:-4

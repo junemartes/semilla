@@ -163,7 +163,7 @@ fn proves(text: &str) -> Vec<String> {
             inside = true;
             continue;
         }
-        if inside && line.starts_with("remaining lines: ") {
+        if inside && line.starts_with("no proposal: ") {
             break;
         }
         if inside {

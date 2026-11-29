@@ -33,11 +33,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `shop::first` (src/lib.rs:1): the full compare: `#[same(shop::first)] fn first_same() {}`; a difference: `#[change(shop::first)] fn first_change() -> bool { … }` or `#[different(shop::first)] fn first_different() -> bool { … }`
     MIR changes with no claim: `shop::second` (src/lib.rs:5): the full compare: `#[same(shop::second)] fn second_same() {}`; a difference: `#[change(shop::second)] fn second_change() -> bool { … }` or `#[different(shop::second)] fn second_different() -> bool { … }`
-  changed lines: 4; derived by Semilla: 4 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 4 in entries (2 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 4 in entries (2 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::first`:
   ◆ f1 replace (Semilla; R97.7-1, the same edit at 2 sites: the old and the new MIR are equal after a rename of the locals: `shop::first` (src/lib.rs:2), `shop::second` (src/lib.rs:6); 2 nodes; one change (R92.6-1)): changed expression `v.len()` → `v.capacity()` at `shop::first/tail/lhs`; changed expression `w.len()` → `w.capacity()` at `shop::second/tail/lhs` [semantics · code different]
-      derived by Semilla: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 2 changed call targets, 2 changed checks (implicit))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 2 changed call targets, 2 changed checks (implicit)); to confirm it: `s.changed(after::shop::first, ""); s.changed("shop::second", "");`
       template: `#[rewrite] fn first_rewrite<T>() { (|v1: &std::vec::Vec<T>| v1.len(), |v1: &std::vec::Vec<T>| v1.capacity()) }`
       affected bodies: shop::first, shop::second
       graph: same structure: 2 changed call targets, 2 changed checks (implicit)
@@ -52,7 +52,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     shop::second (src/lib.rs:5): same structure: 1 changed call target, 1 changed check; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s)
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)
 === positions
 ◆ f1 replace (Semilla; R97.7-1, the same edit at 2 sites: the old and the new MIR are equal after a rename of the locals: `shop::first` (src/lib.rs:2), `shop::second` (src/lib.rs:6); 2 nodes; one change (R92.6-1)): changed expression `v.len()` → `v.capacity()` at `shop::first/tail/lhs`; changed expression `w.len()` → `w.capacity()` at `shop::second/tail/lhs` [semantics · code different]
     lines: src/lib.rs:2, src/lib.rs:6, src/lib.rs:-2, src/lib.rs:-6

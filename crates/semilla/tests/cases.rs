@@ -42,15 +42,16 @@ const CHECKS: &[&str] = &[
 ];
 
 /// A spotlight line of `semilla step` with no reason, in the form of a tag after the commit
-/// (design 62): `✗ spotlight…: TEXT; it needs a reason: --reason '…'` gives
+/// (design 62): `! spotlight…: TEXT; it needs a reason: --reason '…'` gives
 /// `! spotlight…: TEXT; open: no reason given`. Each other line stays.
 fn open_spotlight(line: &str) -> String {
     let trimmed = line.trim_start();
-    match (trimmed.strip_prefix("✗ spotlight"), line.rfind("; it needs a reason: --reason ")) {
+    let mark = "! spotlight";
+    match (trimmed.strip_prefix(mark), line.rfind("; it needs a reason: --reason ")) {
         (Some(_), Some(at)) => format!(
             "{}! spotlight{}; open: no reason given",
             &line[..line.len() - trimmed.len()],
-            &line[line.len() - trimmed.len() + "✗ spotlight".len()..at]
+            &line[line.len() - trimmed.len() + mark.len()..at]
         ),
         _ => line.to_string(),
     }
@@ -1237,58 +1238,68 @@ fn templates_of(text: &str) -> Vec<String> {
     found
 }
 
-/// [R102.8-1] The counts of the coverage line of design 102: `changed lines: T; derived by
-/// Semilla: D (…); stated: S (form: F, sentence only: Q; …); remaining: R (H hunks)`.
-fn line_counts(line: &str) -> Option<[usize; 6]> {
+/// [R106.6-1] The counts of the count line of design 106: `changed lines: T; stated: S (form: F,
+/// sentence only: Q; N statements); for Semilla: R; guaranteed by Semilla: G (…); proposed by
+/// Semilla: P (K statements); no proposal: U (H hunks)`.
+fn line_counts(line: &str) -> Option<[usize; 8]> {
     let rest = line.trim_start().strip_prefix("changed lines: ")?;
     let number = |text: &str| text.trim().parse::<usize>().ok();
-    let (total, rest) = rest.split_once("; derived by Semilla: ")?;
-    let (derived, rest) = rest.split_once(" (")?;
-    let (_, rest) = rest.split_once("); stated: ")?;
+    let (total, rest) = rest.split_once("; stated: ")?;
     let (stated, rest) = rest.split_once(" (form: ")?;
     let (form, rest) = rest.split_once(", sentence only: ")?;
     let (sentence, rest) = rest.split_once("; ")?;
-    let (_, rest) = rest.split_once("); remaining: ")?;
+    let (_, rest) = rest.split_once("); for Semilla: ")?;
+    let (semilla, rest) = rest.split_once("; guaranteed by Semilla: ")?;
+    let (guaranteed, rest) = rest.split_once(" (")?;
+    let (_, rest) = rest.split_once("); proposed by Semilla: ")?;
+    let (proposed, rest) = rest.split_once(" (")?;
+    let (_, rest) = rest.split_once("); no proposal: ")?;
     let (remaining, rest) = rest.split_once(" (")?;
     let hunks = rest.split(' ').next()?;
     number(hunks).is_some().then_some([
         number(total)?,
-        number(derived)?,
         number(stated)?,
         number(form)?,
         number(sentence)?,
+        number(semilla)?,
+        number(guaranteed)?,
+        number(proposed)?,
         number(remaining)?,
     ])
 }
 
-/// Property 19 (R102.8-1, R102.7-1, design 102): each changed line is in exactly one group, and
-/// the remaining diff has the remaining lines. The coverage line of the step output has the sum
-/// T = D + S + R and S = F + Q; the last line `remaining diff: H hunk(s), R of T changed line(s)`
-/// has the same counts; `semilla remaining --step 0` prints R lines with the mark `-` or `+` in H
-/// hunks.
+/// Property 19 (R106.6-1, R102.7-1, design 106): each changed line is in exactly one group, and
+/// the remaining diff has the lines with no proposal. The count line of the step output has the
+/// sums T = S + R, S = F + Q, and R = G + P + U; the last line `remaining diff: H hunk(s), U of T
+/// changed line(s) with no proposal; P proposed by Semilla (…)` has the same counts; `semilla
+/// remaining --step 0` prints U lines with the mark `-` or `+` in H hunks.
 fn partition_problems(work: &mut Work, folder: &Path, output: &str, state: &str) -> Result<Vec<String>, String> {
     let mut problems = Vec::new();
-    let Some([total, derived, stated, form, sentence, remaining]) = output.lines().find_map(line_counts) else {
-        problems.push(format!("{state}: the step output has no coverage line `changed lines: …`"));
+    let Some([total, stated, form, sentence, semilla, guaranteed, proposed, remaining]) = output.lines().find_map(line_counts) else {
+        problems.push(format!("{state}: the step output has no count line `changed lines: …`"));
         return Ok(problems);
     };
-    if derived + stated + remaining != total || form + sentence != stated {
-        problems.push(format!("{state}: the groups of the changed lines do not sum: {total} changed, {derived} derived, {stated} stated ({form} form, {sentence} sentence), {remaining} remaining"));
+    if stated + semilla != total || form + sentence != stated || guaranteed + proposed + remaining != semilla {
+        problems.push(format!("{state}: the groups of the changed lines do not sum: {total} changed, {stated} stated ({form} form, {sentence} sentence), {semilla} for Semilla ({guaranteed} guaranteed, {proposed} proposed, {remaining} with no proposal)"));
     }
     let last = output.lines().rev().find_map(|line| line.strip_prefix("remaining diff: "));
     let Some(last) = last else {
         problems.push(format!("{state}: the output has no last line `remaining diff: …`"));
         return Ok(problems);
     };
-    let words: Vec<&str> = last.split([' ', ',']).filter(|word| !word.is_empty()).collect();
+    let words: Vec<&str> = last.split([' ', ',', ';']).filter(|word| !word.is_empty()).collect();
     let (hunks, lines, all) = (
         words.first().and_then(|word| word.parse::<usize>().ok()),
         words.get(2).and_then(|word| word.parse::<usize>().ok()),
         words.get(4).and_then(|word| word.parse::<usize>().ok()),
     );
-    if lines != Some(remaining) || all != Some(total) {
+    let proposed_last = last
+        .split_once("; ")
+        .and_then(|(_, rest)| rest.split(' ').next())
+        .and_then(|word| word.parse::<usize>().ok());
+    if lines != Some(remaining) || all != Some(total) || proposed_last != Some(proposed) {
         problems.push(format!(
-            "{state}: the last line `remaining diff: {last}` does not agree with the coverage line ({remaining} of {total})"
+            "{state}: the last line `remaining diff: {last}` does not agree with the count line ({remaining} of {total}, {proposed} proposed)"
         ));
     }
     let run = work.semilla(folder, &["remaining".to_string(), "--step".to_string(), "0".to_string()])?;
@@ -2629,9 +2640,17 @@ fn check(case: &Case) -> Result<Outcome, String> {
     // [R92.5-1] The line "not stated" of an entry depends on the statements of the agent.
     // [R102.1-1] The state of an entry depends on the statements of the agent too (design 102).
     let state_line = |sub: &str| {
-        ["not stated", "derived by Semilla", "stated by ", "remaining: ", "follows "]
-            .iter()
-            .any(|head| sub.starts_with(head))
+        [
+            "not stated",
+            "derived by Semilla",
+            "guaranteed by Semilla",
+            "proposed by Semilla",
+            "stated by ",
+            "remaining: ",
+            "follows ",
+        ]
+        .iter()
+        .any(|head| sub.starts_with(head))
     };
     let fact_set = |run: &Run| -> BTreeSet<(String, Vec<String>)> {
         facts(&run.all())
@@ -3382,7 +3401,7 @@ fn the_helpers_of_the_properties_read_the_output() {
     );
     assert!(position_lines("a.rs").is_err());
     assert_eq!(
-        open_spotlight("    ✗ spotlight of f1, f2: a cfg; it needs a reason: --reason 'a::b=…'"),
+        open_spotlight("    ! spotlight of f1, f2: a cfg; it needs a reason: --reason 'a::b=…'"),
         "    ! spotlight of f1, f2: a cfg; open: no reason given"
     );
     assert_eq!(

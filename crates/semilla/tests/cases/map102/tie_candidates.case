@@ -31,7 +31,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `depot::eins` (src/lib.rs:5): an added body: `#[new(depot::eins)] fn eins_new(x: u32) -> bool { let new = after::depot::eins(x); true }`
     MIR changes with no claim: `depot::one` (src/lib.rs:1): a removed body: `#[removed(depot::one)] fn one_removed(x: u32) -> bool { let old = before::depot::one(x); true }`
     MIR changes with no claim: `depot::uno` (src/lib.rs:1): an added body: `#[new(depot::uno)] fn uno_new(x: u32) -> bool { let new = after::depot::uno(x); true }`
-  changed lines: 6; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 6 (1 hunk); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 15 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 6 (1 hunk); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 15 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::eins`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::eins` (the public API changes: a different crate can now use the item) [added · code different]
@@ -80,7 +80,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the hint of the pair `depot::one` → `depot::uno`: template: `#[rename(before::depot::one, after::depot::uno)] fn one_to_uno() {}`
 
   ! pair: `depot::one` (removed) and `depot::eins` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
-remaining diff: 1 hunk(s), 6 of 6 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 1 hunk(s), 6 of 6 changed line(s) with no proposal; 0 proposed by Semilla (0 statements) (`semilla remaining --step 0` prints it)
 === positions
 ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::eins` (the public API changes: a different crate can now use the item) [added · code different]
     lines: src/lib.rs:4-5

@@ -59,24 +59,24 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::list::sub::value` (src/list/sub.rs:1): the full compare: `#[same(depot::list::sub::value)] fn value_same() {}`; a difference: `#[change(depot::list::sub::value)] fn value_change() -> bool { … }` or `#[different(depot::list::sub::value)] fn value_different() -> bool { … }`
-  changed lines: 32; derived by Semilla: 32 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 32; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 32; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 32 (2 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::list::sub::value`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::list::sub::value/tail/rhs` [semantics · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::depot::list::sub::value, "");`
       affected bodies: depot::list::sub::value
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
   transformations:
   item `depot::list`:
   ◆ f2 move (Semilla; R90.2-5, the pair check holds): source place of `depot::list`: file `src/list.rs` → file `src/list/mod.rs`; 2 of 2 items and 15 lines keep their tokens [move · no code]
-      derived by Semilla: a move whose check holds, with each use
+      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; pair chosen by Semilla: `depot::list` → `src/list.rs` (by similarity); to confirm it: `s.changed("depot::list", "");`
   cover: each of the 32 changed line(s) is in a fact
   control flow: 1 body
     depot::list::sub::value (src/list/sub.rs:1): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 32 changed line(s)
+remaining diff: 0 hunk(s), 0 of 32 changed line(s) with no proposal; 32 proposed by Semilla (2 statements)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::list::sub::value/tail/rhs` [semantics · code different]
     lines: src/list/sub.rs:3, src/list/sub.rs:-3

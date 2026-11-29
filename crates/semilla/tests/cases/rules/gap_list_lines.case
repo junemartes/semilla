@@ -1,3 +1,4 @@
+note: design 106: the entries are proposals of Semilla, and the line of each proposal names the statement that confirms it (R106.5-1); a spotlight names its `reason_for`.
 note: design 54.4: edits with the same pattern are one line of the gap list, with the count of the places. The line with the most places comes first.
 note: a line with two places and a pattern that holds proposes `--same`. A line with one place proposes `--change`. A short list has no line "and N more". Design 84: a body line has "MIR changes" (not decided), so it has the two forms; `far` (no checked configuration compiles it, with a reason) has no result and keeps the plain form and the command.
 option: --reason
@@ -9,8 +10,8 @@ must_not_match: one statement for 3 places
 must_not_match: \n      (derived by Semilla|remaining|stated by|follows)[^\n]*\); to state it: --change 'depot::a=TEXT'
 must_not_match: more line\(s\)
 must_not_match: add these options to the command of the step
-must_match: to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::a,depot::b=TEXT'; if it does not change, --same 'rewrite \$a\.total => \$a\.total\(\)' \(one statement for 2 places: f1\)
-must_match: to explain it: --change 'depot::far=TEXT'
+must_match: to confirm it: `s\.changed\(after::depot::a, ""\); s\.changed\("depot::b", ""\);`
+must_match: reason \(key `depot::far`\)
 === both Cargo.toml
 [package]
 name = "depot"
@@ -70,11 +71,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `depot::a` (src/lib.rs:8): the full compare: `#[same(depot::a)] fn a_same() {}`; a difference: `#[change(depot::a)] fn a_change(c_before: &before::depot::Cart, c_after: &after::depot::Cart) -> bool { … }` or `#[different(depot::a)] fn a_different() -> bool { … }`
     MIR changes with no claim: `depot::b` (src/lib.rs:9): the full compare: `#[same(depot::b)] fn b_same() {}`; a difference: `#[change(depot::b)] fn b_change(c_before: &before::depot::Cart, c_after: &after::depot::Cart) -> bool { … }` or `#[different(depot::b)] fn b_different() -> bool { … }`
     MIR changes with no claim: `depot::limit` (src/lib.rs:13): the full compare: `#[same(depot::limit)] fn limit_same() {}`; a difference: `#[change(depot::limit)] fn limit_change() -> bool { … }` or `#[different(depot::limit)] fn limit_different() -> bool { … }`
-  changed lines: 8; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 6 (1 hunk); changed nodes: 4 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 10 in entries (2 implicit), 0 in the section of R92.4-1
+  changed lines: 8; stated: 2 (form: 0, sentence only: 2; 1 statement); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (2 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 10 in entries (2 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::a`:
   ◆ f1 replace (Semilla; R97.7-1, the same edit at 2 sites: the old and the new MIR are equal after a rename of the locals: `depot::a` (src/lib.rs:8), `depot::b` (src/lib.rs:9); 2 nodes): 2 site(s): changed expression `c.total` → `c.total()` [semantics · code different]
-      remaining: a new shape of the control flow: 2 point(s) come in (graph: +2 calls, 2 changed checks (implicit), +4 arrows, −2 arrows)
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +2 calls, 2 changed checks (implicit), +4 arrows, −2 arrows); to confirm it: `s.changed(after::depot::a, ""); s.changed("depot::b", "");`
       template: `#[rewrite] fn a_rewrite() { (|c: &before::depot::Cart| c.total, |c: &after::depot::Cart| c.total()) }`
       in: depot::a, depot::b
       affected bodies: depot::a, depot::b
@@ -87,42 +88,17 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `depot::b`: MIR changes
   item `depot::limit`:
   ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `10` → `11` at `depot::limit/tail` [semantics · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::depot::limit, "");`
       affected bodies: depot::limit
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
   syntax only:
   item `depot::far`:
   ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed literal `1` → `2` at `depot::far/tail` [semantics · no compare]
-      remaining: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element)
+      stated by the reason of the agent: Semilla does not check it (a spotlight with the reason "a function of the windows build only" (R106.4-3))
       note: no compare: no checked configuration compiles `depot::far`
       spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:1; not on this target), so Semilla did not compare the edit; reason (key `depot::far`): "a function of the windows build only"
   cover: each of the 8 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,12 +1,12 @@ `depot::far`
-   #[cfg(windows)]
-  -pub fn far() -> u32 { 1 }
-  +pub fn far() -> u32 { 2 }
-   pub struct Cart { pub total: u32, pub items: Vec<u32> }
-   impl Cart {
-       pub fn total(&self) -> u32 { self.total ^ 7 }
-       pub fn count(&self) -> usize { self.items.len() }
-   }
-  -pub fn a(c: &Cart) -> u32 { c.total + 1 }
-  -pub fn b(c: &Cart) -> u32 { c.total * 2 }
-  +pub fn a(c: &Cart) -> u32 { c.total() + 1 }
-  +pub fn b(c: &Cart) -> u32 { c.total() * 2 }
-   pub fn both(c: &Cart, d: &Cart) -> u32 { wrap(c.total + 1) + d.total }
-   pub fn wrap(x: u32) -> u32 { x }
-   pub fn wrap2(x: u32) -> u32 { x }
-    cause (f2, f1): no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element); a new shape of the control flow: 2 point(s) come in (graph: +2 calls, 2 changed checks (implicit), +4 arrows, −2 arrows)
-    to explain it: --change 'depot::far=TEXT'
-    to explain it: `s.changed("depot::far", "…");` (a sentence: stated, not checked)
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::a,depot::b=TEXT'; if it does not change, --same 'rewrite $a.total => $a.total()' (one statement for 2 places: f1)
-    to explain it: `#[rewrite] fn a_rewrite() { (|c: &before::depot::Cart| c.total, |c: &after::depot::Cart| c.total()) }`
-    to explain it: `s.changed(after::depot::a, "…");` (a sentence: stated, not checked)
   control flow: 3 bodies
     depot::a (src/lib.rs:8): graph changes: +1 call, 1 changed check, +2 arrows, −1 arrow; MIR changes
     depot::b (src/lib.rs:9): graph changes: +1 call, 1 changed check, +2 arrows, −1 arrow; MIR changes
@@ -130,7 +106,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: inactive code: depot::far/tail (no checked configuration compiles `depot::far`)
 
-remaining diff: 1 hunk(s), 6 of 8 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 6 proposed by Semilla (2 statements)
 === positions
 ◆ f1 replace (Semilla; R97.7-1, the same edit at 2 sites: the old and the new MIR are equal after a rename of the locals: `depot::a` (src/lib.rs:8), `depot::b` (src/lib.rs:9); 2 nodes): 2 site(s): changed expression `c.total` → `c.total()` [semantics · code different]
     lines: src/lib.rs:8-9, src/lib.rs:-8-9

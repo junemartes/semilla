@@ -27,11 +27,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::fee` (src/lib.rs:1): the full compare: `#[same(depot::fee)] fn fee_same() {}`; a difference: `#[change(depot::fee)] fn fee_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::fee)] fn fee_different() -> bool { … }`
-  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 7 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 7 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::fee`:
   ◆ f1 replace (Semilla; R90.2-2, 5 changed MIR elements): changed if: `b * 2` → `if b > 5 { b } else { b * 2 }` at `depot::fee/S1/init` [semantics · code different]
-      remaining: a new shape of the control flow: 1 point(s) come in (graph: +1 branch (`b > 5`), +4 arrows, −2 arrows)
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 branch (`b > 5`), +4 arrows, −2 arrows); to confirm it: `s.changed(after::depot::fee, "");`
       affected bodies: depot::fee
       graph: +1 branch (`b > 5`), +4 arrows, −2 arrows
       control flow: + branch `b > 5` (src/lib.rs:3): false → check `overflow: b * 2`, true → check `overflow: x + y`
@@ -42,29 +42,16 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   compiled code that changes with no edit:
   item `depot::fee`:
   ◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::fee` changes with no edit at its place: `x + y` [indirect · code different]
-      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
       affected bodies: depot::fee
       graph: no graph change of its own
       note: lines 4; the cause: the edit of this body at src/lib.rs:3 (the step changes no other input of the body)
   cover: each of the 2 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,5 +1,5 @@ `depot::fee`
-   pub fn fee(a: u32, b: u32) -> u32 {
-       let x = if a > 1 { a } else { 1 };
-  -    let y = b * 2;
-  +    let y = if b > 5 { b } else { b * 2 };
-       x + y
-   }
-    cause (f1): a new shape of the control flow: 1 point(s) come in (graph: +1 branch (`b > 5`), +4 arrows, −2 arrows)
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::fee=TEXT'; if it does not change, --same 'rewrite $a * 2 => if $a > 5 { $a } else { $a * 2 }'
-    to explain it: `s.changed(after::depot::fee, "…");` (a sentence: stated, not checked)
   control flow: 1 body
     depot::fee (src/lib.rs:1): graph changes: +1 branch, +4 arrows, −2 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 1 hunk(s), 2 of 2 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 5 changed MIR elements): changed if: `b * 2` → `if b > 5 { b } else { b * 2 }` at `depot::fee/S1/init` [semantics · code different]
     lines: src/lib.rs:3, src/lib.rs:-3

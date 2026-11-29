@@ -33,11 +33,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `depot::part` (src/lib.rs:6): an added body: `#[new(depot::part)] fn part_new(a: u32) -> bool { let new = after::depot::part(a); true }`
     MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-  changed lines: 9; derived by Semilla: 9 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 17 in entries (0 implicit, 17 explained by the check of a transformation), 0 in the section of R92.4-1
+  changed lines: 9; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 9; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 9 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 17 in entries (0 implicit, 17 explained by the check of a transformation), 0 in the section of R92.4-1
   transformations:
   item `depot::total`:
   ◆ f1 extract (Semilla; R95.5-1, the MIR of `depot::part` put in at the call is the MIR of the old code (4 element place(s) explained); an early `return`: 2 way(s) out of the callee, 1 write(s) of `()` with no reader (R95.5-1); 2 nodes; one change (R92.6-1)): changed call: `if a > 9 { 0 } else { a.wrapping_mul(2) }` → `part(a)` at `depot::total/S0/init`; added `depot::part` [semantics · code different]
-      derived by Semilla: a extract whose check holds
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::depot::total, ""); s.changed("depot::part", "");`
       affected bodies: depot::total, depot::part
       graph: no change after the check: the check of the extract explains 17 graph change(s)
       equivalence: MIR changes
@@ -47,7 +47,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::total (src/lib.rs:1): graph changes: explained by f1 (9 graph changes); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 9 changed line(s)
+remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no proposal; 9 proposed by Semilla (1 statement)
 === positions
 ◆ f1 extract (Semilla; R95.5-1, the MIR of `depot::part` put in at the call is the MIR of the old code (4 element place(s) explained); an early `return`: 2 way(s) out of the callee, 1 write(s) of `()` with no reader (R95.5-1); 2 nodes; one change (R92.6-1)): changed call: `if a > 9 { 0 } else { a.wrapping_mul(2) }` → `part(a)` at `depot::total/S0/init`; added `depot::part` [semantics · code different]
     lines: src/lib.rs:2, src/lib.rs:5-11, src/lib.rs:-2

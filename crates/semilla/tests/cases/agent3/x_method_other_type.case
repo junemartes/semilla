@@ -127,52 +127,35 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `depot::money::<impl depot::stock::Bin>::cents` (src/lib.rs:14): no template: the step pairs `depot::money::Price::cents` with `depot::stock::Bin::cents` (a rename or a twin pair), and one scope path names one item in the two versions: claim each version with its own claim
     MIR changes with no claim: `depot::money::Price::cents` (src/lib.rs:13): a removed body: `#[removed(depot::money::Price::cents)] fn cents_removed(this: &before::depot::money::Price) -> bool { let old = before::depot::money::Price::cents(this); true }`
-  phases: the statements explain 0 of 3 changed line(s); Semilla gives the other 3 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 3; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 3 (1 hunk); changed nodes: 2 in 5 entries, 2 real edits, 0 not mapped; control-flow changes: 6 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 5 entries, 2 real edits, 0 not mapped; control-flow changes: 6 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::money::impl super::stock::Bin`:
   ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::money::impl super::stock::Bin` with: `fn cents` [added · code different]
-      derived by Semilla: added code with no partner: the item `depot::money::impl super::stock::Bin`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::money::impl super::stock::Bin`; Semilla found no partner; to confirm it: `s.added("depot::money::impl super::stock::Bin", "");`
       affected bodies: depot::money::super::stock::Bin::cents
       graph: +1 body, +1 return, +1 arrow
       control flow: + graph of `depot::money::<impl depot::stock::Bin>::cents`: 2 points, 1 arrow (semilla expand --step 0)
   item `depot::money::super::stock::Bin::cents`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): changed cast: `self.0` → `self.0 as u64` at `depot::money::super::stock::Bin::cents/tail` [semantics · code different]
-      remaining: a new shape of the control flow: the added statement brings `−1 return`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `−1 return`; to confirm it: `s.changed("depot::money::impl Price", ""); s.changed("depot::money::impl super::stock::Bin", "");`
       affected bodies: depot::money::super::stock::Bin::cents
       graph: −1 body, −1 return, −1 arrow
       control flow: − graph of `depot::money::Price::cents`: 2 points, 1 arrow (semilla expand --step 0)
   compiled code that changes with no edit:
   item `depot::money::Price::cents`:
   ◆ f4 replace (Semilla; R92.4-1, no node and no changed line of its own): indirect change, cause not known: `depot::money::Price::cents` (the body exists only before the step) [indirect · code different]
-      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; to confirm it: `s.reason_for("depot::money::Price::cents", "");`
       affected bodies: depot::money::Price::cents
       graph: no graph change of its own
-      ✗ spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; it needs a reason: --reason 'depot::money::Price::cents=…'
+      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; it needs a reason: --reason 'depot::money::Price::cents=…'
   item `depot::money::super::stock::Bin::cents`:
   ◆ f5 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::money::Price::cents` is now `depot::money::super::stock::Bin::cents` (a different crate can no longer use the old path) [move · no code]
-      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
   transformations:
   item `depot::money::Price::cents`:
   ◆ f1 move (Semilla; R90.2-5, the pair check holds; not compared (R104.1-3): the compare has 2 body(ies) of the pair on one side only (`depot::money::<impl depot::stock::Bin>::cents`, `depot::money::Price::cents`), so the pair gives no guarantee of the compiled code): moved `depot::money::Price::cents` → `depot::money::super::stock::Bin::cents` [move · no compare]
-      derived by Semilla: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot::money::Price::cents depot::money::super::stock::Bin::cents --reason '…'` (R104.3-4)
+      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot::money::Price::cents depot::money::super::stock::Bin::cents --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::money::Price::cents` → `depot::money::super::stock::Bin::cents` (by similarity)
   cover: each of the 3 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -10,7 +10,8 @@ `depot::money::impl Price`
-       }
-       impl Scale<u64> for Price { fn scale(&self, by: u64) -> Self { Price(self.0 * by) } }
-       impl Scale<u32> for Price { fn scale(&self, by: u32) -> Self { Price(self.0 * by as u64) } }
-  -    impl Price { pub fn cents(&self) -> u64 { self.0 } }
-  +    impl Price { }
-  +    impl super::stock::Bin { pub fn cents(&self) -> u64 { self.0 as u64 } }
-       impl<T: Copy, const N: usize> Scale<[T; N]> for Price { fn scale(&self, _by: [T; N]) -> Self { Price(self.0 + 7) } }
-   }
-   pub mod stock {
-    cause (f2): a new shape of the control flow: the added statement brings `−1 return`
-    to explain it: --change 'depot::money::super::stock::Bin::cents=TEXT'
-    to explain it: `s.changed("depot::money::super::stock::Bin::cents", "…");` (a sentence: stated, not checked)
   control flow: 2 bodies
     depot::money::<impl depot::stock::Bin>::cents (src/lib.rs:14): graph added: 2 points, 1 arrow
     depot::money::Price::cents (src/lib.rs:13): graph removed: 2 points, 1 arrow

@@ -50,18 +50,18 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::get` (src/lib.rs:15): the full compare: `#[same(depot::get)] fn get_same() {}`; a difference: `#[change(depot::get)] fn get_change() -> bool { … }` or `#[different(depot::get)] fn get_different() -> bool { … }`
-  changed lines: 2; derived by Semilla: 2 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 1 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 1 in the section of R92.4-1
   compiled code that changes with no edit:
   body `depot::get` (src/lib.rs:15): graph: 1 changed call target (`val`) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1, f2
       control flow: ~ call `depot::a::val` → `depot::b::val` (src/lib.rs:-16, src/lib.rs:16)
   syntax only:
   item `depot::use#0`:
   ◆ f1 delete, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `depot::get` (the name record)): removed `use` line: `use a::val;` in `depot` [import · code different]
-      derived by Semilla: syntax only: no MIR element (import)
+      proposed by Semilla, not confirmed by the agent: syntax only (import), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.removed("depot::use#0", "");`
       ! the compiled code changes: depot::get
       through: `depot::use#0` (1 body)
   ◆ f2 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `depot::get` (the name record)): added `use` line: `use b::val;` in `depot` [import · code different]
-      derived by Semilla: syntax only: no MIR element (import)
+      proposed by Semilla, not confirmed by the agent: syntax only (import), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.added("depot::use#0", "");`
       ! the compiled code changes: depot::get
       through: `depot::use#0` (1 body)
   cover: each of the 2 changed line(s) is in a fact
@@ -69,7 +69,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::get (src/lib.rs:15): same structure: 1 changed call target; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s)
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (2 statements)
 === positions
 ◆ f1 delete, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `depot::get` (the name record)): removed `use` line: `use a::val;` in `depot` [import · code different]
     lines: src/lib.rs:-13

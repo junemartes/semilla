@@ -49,3 +49,42 @@ fn a_member_of_a_stated_type_is_a_field_or_a_variant_and_not_the_type() {
     assert!(!member_of_type("shop::Posture.line", "shop::Pos"));
     assert!(!member_of_type("shop::Pos::new", "shop::Pos"));
 }
+
+#[test]
+fn a_type_covers_each_impl_block_of_the_type_in_its_crate() {
+    let dir = tempfile::tempdir().unwrap();
+    for (path, text) in [
+        ("Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        ("src/lib.rs", "pub mod a;\npub mod b;\n"),
+        ("src/a.rs", "pub struct Core {\n    pub n: u32,\n}\n\npub struct Other;\n"),
+        (
+            "src/b.rs",
+            "impl crate::a::Core {\n    pub fn get(&self) -> u32 {\n        self.n\n    }\n}\n\nimpl crate::a::Other {\n    pub fn one(&self) -> u32 {\n        1\n    }\n}\n",
+        ),
+    ] {
+        let file = dir.path().join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    let tree = semilla_syntax::Workspace::load(dir.path()).unwrap();
+    let root = tree.items.get("shop::a::Core").unwrap();
+    let covered = crate::remaining::type_blocks(&tree, root);
+    // R106.7-1 (positive): the impl block in another module and its method.
+    assert!(
+        covered.iter().any(|path| path.ends_with("::get")),
+        "{covered:?} {:?}",
+        tree.items.keys().collect::<Vec<_>>()
+    );
+    // Negative: the impl block of another type, and a function is no type.
+    assert!(!covered.iter().any(|path| path.ends_with("::one")), "{covered:?}");
+    assert_eq!(
+        crate::remaining::type_blocks(
+            &tree,
+            tree.items
+                .get("shop::a::Core")
+                .map(|_| tree.items.values().find(|item| item.path.ends_with("::get")).unwrap())
+                .unwrap()
+        ),
+        [] as [&str; 0]
+    );
+}

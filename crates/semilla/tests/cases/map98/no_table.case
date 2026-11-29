@@ -21,17 +21,17 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::level` (src/lib.rs:1): the full compare: `#[same(depot::level)] fn level_same() {}`; a difference: `#[change(depot::level)] fn level_change(x: u32) -> bool { … }` or `#[different(depot::level)] fn level_different() -> bool { … }`
-  changed lines: 2; derived by Semilla: 1 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 1 (1 hunk); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 6 in entries (1 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 6 in entries (1 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::level`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `x + 1` (an inner statement of the added `if cfg!(▫)`, except: `x + 1` → `x + 2`) at `depot::level/tail` [semantics · code different]
-      derived by Semilla: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: x + 1` → `overflow: x + 2`, implicit))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: x + 1` → `overflow: x + 2`, implicit)); to confirm it: `s.changed(after::depot::level, "");`
       affected bodies: depot::level (with 1 other edit of this body)
       graph: same structure: 1 changed check (`overflow: x + 1` → `overflow: x + 2`, implicit)
       control flow: ~ check `overflow: x + 1` → `overflow: x + 2` (src/lib.rs:-2, src/lib.rs:2)
       equivalence: MIR changes
   ◆ f2 add (Semilla; R90.2-3, 4 new MIR elements): added `if` `if cfg!(test) { x } else { x + 2 }` (inner statements: 1 with a change in a deleted statement; 1 not in a deleted statement: `x`) at `depot::level/S0` [semantics · code different]
-      remaining: a new shape of the control flow: the added statement brings `+1 branch (`cfg!(test)`)`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`cfg!(test)`)`; to confirm it: `s.changed(after::depot::level, "");`
       affected bodies: depot::level (with 1 other edit of this body)
       graph: +1 branch (`cfg!(test)`), +3 arrows, −1 arrow
       control flow: + branch `cfg!(test)` (src/lib.rs:2): false → check `overflow: x + 2`, true → return
@@ -39,16 +39,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − arrow entry (src/lib.rs:-1) → check `overflow: x + 1` (src/lib.rs:-2)
       equivalence: MIR changes
   cover: each of the 2 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,2 +1,3 @@ `depot::level`
-   pub fn level(x: u32) -> u32 {
-  +    if cfg!(test) { x } else { x + 2 }
-   }
-    cause (f2): a new shape of the control flow: the added statement brings `+1 branch (`cfg!(test)`)`
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::level=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 2 places: f1, f2)
-    to explain it: `s.changed(after::depot::level, "…");` (a sentence: stated, not checked)
   control flow: 1 body
     depot::level (src/lib.rs:1): graph changes: +1 branch, 1 changed check, +3 arrows, −1 arrow; MIR changes
   expansions: 2 added
@@ -56,7 +46,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   note: `▫` is in place of a child of the node (a condition, a block, an argument). It is not a cut: each edit in the child has its own fact.
 
-remaining diff: 1 hunk(s), 1 of 2 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (2 statements)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `x + 1` (an inner statement of the added `if cfg!(▫)`, except: `x + 1` → `x + 2`) at `depot::level/tail` [semantics · code different]
     lines: src/lib.rs:-2

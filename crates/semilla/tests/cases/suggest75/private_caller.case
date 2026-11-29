@@ -52,8 +52,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     ✗ false: i2 `#[same(depot::caller)] fn same_1()`: for x = 1: before returns 3, after returns 4 (suggested test `semilla_test_caller_6ebe60`)
     changed bodies: 0 equal MIR, 0 explained by claims, 0 MIR changes with no claim, 1 MIR changes that the claims on the item do not explain
       not explained by its claims: `depot::step` (src/lib.rs:1): MIR changes
-  phases: the statements explain 0 of 2 changed line(s); Semilla gives the other 2 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 2 statements, 2 explain no line); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 2 statements, 2 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[same(depot::step)] fn same_0 at .semilla/intent/step.rs:3 (i1): false; only it explains 0 changed line(s)
   cause: for x = 1: before returns 2, after returns 3 (suggested test `semilla_test_step_ff0c56`)
@@ -61,11 +60,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   #[same(depot::caller)] fn same_1 at .semilla/intent/step.rs:6 (i2): false; only it explains 0 changed line(s)
   cause: for x = 1: before returns 3, after returns 4 (suggested test `semilla_test_caller_6ebe60`)
   judgment: different: for x = 1: before returns 3, after returns 4 (suggested test `semilla_test_caller_6ebe60`)
-  remaining lines: 0 of 2 changed line(s) after the file
+  no proposal: 0 of 2 changed line(s) after the file
   real edits:
   item `depot::step`:
   ◆ f1 replace (i1; R90.2-2, 1 changed MIR element): changed literal `2` → `3` at `depot::step/tail/rhs` [semantics · code different]
-      derived by Semilla: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: x * 2` → `overflow: x * 3`, implicit))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: x * 2` → `overflow: x * 3`, implicit)); to confirm it: `#[change(depot::step, reason = "")] fn step_sentence() {}`
       affected bodies: depot::step
       graph: same structure: 1 changed check (`overflow: x * 2` → `overflow: x * 3`, implicit)
       control flow: ~ check `overflow: x * 2` → `overflow: x * 3` (src/lib.rs:-2, src/lib.rs:2)

@@ -1,6 +1,6 @@
 note: The outer attribute and the input change. Two facts: the attribute fact, and the call fact with no attribute in its text.
 rule-: R57.2-2
-exit: 1
+exit: 0
 must_match: changed macro call `table!\( A = 1, \)` → `table!\( A = 2, \)`
 must_match: attributes of `depot::table!#0`: changed
 === both Cargo.toml
@@ -27,31 +27,31 @@ table!(
     A = 2,
 );
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-
-  changed lines: 4; derived by Semilla: 4 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 0 real edits, 0 not mapped
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 0 real edits, 0 not mapped
   syntax only:
   item `depot::table!#0`:
   ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro call `table!( A = 1, )` → `table!( A = 2, )` (made: `pub const A`; makes no item in the checked configurations) [declaration · no compare]
-      derived by Semilla: syntax only: no MIR element (declaration)
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit; to confirm it: `s.reason_for("depot::table!#0", "");`
       expansion: `table!( A = 1, )` at `depot::table!#0` (src/lib.rs:-6): expansion removed: made `depot::A`
       note: no compare: no checked configuration compiles `depot::table!#0`
-      ✗ spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit; it needs a reason: --reason 'depot::table!#0=…'
+      ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit; it needs a reason: --reason 'depot::table!#0=…'
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::table!#0`: changed `#[cfg(unix)]` → `#[cfg(windows)]` [attribute · no compare]
-      derived by Semilla: syntax only: no MIR element (attribute)
+      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit; to confirm it: `s.reason_for("depot::table!#0", "");`
       note: no compare: no checked configuration compiles `depot::table!#0`
-      ✗ spotlight: a changed `cfg` attribute (`cfg`); inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit; it needs a reason: --reason 'depot::table!#0=…'
+      ! spotlight: a changed `cfg` attribute (`cfg`); inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit; it needs a reason: --reason 'depot::table!#0=…'
   cover: each of the 4 changed line(s) is in a fact
   expansions: 1 removed
     `table!( A = 1, )` at `depot::table!#0` (src/lib.rs:-6): expansion removed: `macro_rules! table` (src/lib.rs:1): made `depot::A`; the step removes the call or its input
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: cfg attribute: depot::table!#0
-run again: semilla step 'the change' --reason 'depot::table!#0=<why>'
+
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
 === positions
-the step is not accepted; the positions are from: semilla step 'the change' --reason 'depot::table!#0=the reason of the test'
 ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro call `table!( A = 1, )` → `table!( A = 2, )` (made: `pub const A`; makes no item in the checked configurations) [declaration · no compare]
     lines: src/lib.rs:7, src/lib.rs:-7
 ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::table!#0`: changed `#[cfg(unix)]` → `#[cfg(windows)]` [attribute · no compare]

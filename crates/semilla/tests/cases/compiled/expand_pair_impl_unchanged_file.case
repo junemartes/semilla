@@ -62,23 +62,23 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `shop::cost` (src/lib.rs:7): the full compare: `#[same(shop::cost)] fn cost_same() {}`; a difference: `#[change(shop::cost)] fn cost_change() -> bool { … }` or `#[different(shop::cost)] fn cost_different() -> bool { … }`
     MIR changes with no claim: `shop::price` (src/lib.rs:6): the full compare: `#[same(shop::price)] fn price_same() {}`; a difference: `#[change(shop::price)] fn price_change() -> bool { … }` or `#[different(shop::price)] fn price_different() -> bool { … }`
-  changed lines: 4; derived by Semilla: 4 (3 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 3 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (3 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::cost`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): deleted statement `fee!(5)` at `shop::cost/tail` [semantics · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::cost, "");`
       affected bodies: shop::cost (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): added statement `5` at `shop::cost/tail` [semantics · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::cost, "");`
       affected bodies: shop::cost (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
   syntax only:
   item `shop::fee!`:
   ◆ f3 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `fee`: `macro_rules! fee { ($v:expr) => { $v + 1 } }` → `macro_rules! fee { ($v:expr) => { $v + 2 } }` [declaration · code different]
-      derived by Semilla: syntax only: no MIR element (declaration)
+      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.changed("shop::fee!", "");`
       affected bodies: shop::price
       expansion: `fee!(1)` at `shop::price/tail` (src/lib.rs:6): expansion changed: changed literal `1` → `2` at `expansion/rhs` [semantics]
   cover: each of the 4 changed line(s) is in a fact
@@ -90,7 +90,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `fee!(5)` at `shop::cost/tail` (src/lib.rs:-7): expansion removed: `macro_rules! fee` (src/lib.rs:1): 1 line(s) of code; the step removes the call or its input
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s)
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (3 statements)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): deleted statement `fee!(5)` at `shop::cost/tail` [semantics · code different]
     lines: src/lib.rs:-7

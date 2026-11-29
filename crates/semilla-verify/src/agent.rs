@@ -1052,11 +1052,13 @@ impl<'a> Check<'a> {
                         continue;
                     };
                     for item in ws.items.values() {
+                        // [R106.7-1] The items under the path of the root: also the default
+                        // methods of a trait. An impl block and a module also cover their span.
                         let inside = item.path == root.path
                             || [("::"), ("."), ("#")]
                                 .iter()
                                 .any(|sep| item.path.starts_with(&format!("{}{sep}", root.path)))
-                            || (matches!(root.kind, ItemKind::Impl | ItemKind::Mod | ItemKind::Trait)
+                            || (matches!(root.kind, ItemKind::Impl | ItemKind::Mod)
                                 && item.file == root.file
                                 && item.line_start >= root.line_start
                                 && item.line_end <= root.line_end);
@@ -1064,6 +1066,8 @@ impl<'a> Check<'a> {
                             scope.insert(item.path.clone());
                         }
                     }
+                    // [R106.7-1] A type covers each impl block of the type in its crate.
+                    scope.extend(crate::remaining::type_blocks(ws, root));
                 }
                 let one_side = if found.iter().all(|(old, _)| old.is_none()) {
                     Some("added")

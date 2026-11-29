@@ -58,8 +58,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: the claims give no anchor: the intent crate has 1 error(s) of rustc and 1 error(s) of Semilla (`semilla intent check` shows them)
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::inner::hidden` (src/lib.rs:2): the full compare: `#[same(shop::inner::hidden)] fn hidden_same() {}`; a difference: `#[change(shop::inner::hidden)] fn hidden_change(x: u32) -> bool { … }` or `#[different(shop::inner::hidden)] fn hidden_different() -> bool { … }`
-  phases: the statements explain 0 of 3 changed line(s); Semilla gives the other 3 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 3; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); remaining: 3 (1 hunk); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
   the errors of the intent files (the compiler; each statement at an error is false):
   > error[E0425]: cannot find value `hiden` in module `after::shop::inner`
   >  --> .semilla/intent/step.rs:3:35
@@ -85,11 +84,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   what each statement proves:
   s.changed at .semilla/intent/step.rs:3 (group `limit`, a1): false; only it explains 0 changed line(s)
   cause: the compiler gives an error at this statement: error[E0425]: cannot find value `hiden` in module `after::shop::inner`
-  remaining lines: 3 of 3 changed line(s) after the file
+  no proposal: 0 of 3 changed line(s) after the file
   real edits:
   item `shop::inner::hidden`:
   ◆ f1 add (Semilla; R90.2-3, 4 new MIR elements): added early exit `if x > 9 { return 9; }` at `shop::inner::hidden/S0` [semantics · code different]
-      remaining: a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`; to confirm it: `s.changed(after::shop::inner::hidden, "");`
       affected bodies: shop::inner::hidden
       graph: +1 branch (`x > 9`), +3 arrows, −1 arrow
       control flow: + branch `x > 9` (src/lib.rs:3): false → return, true → return
@@ -97,21 +96,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − arrow entry (src/lib.rs:-2) → return (src/lib.rs:-4)
       equivalence: MIR changes
   cover: each of the 3 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,5 +1,8 @@ `shop::inner::hidden`
-   mod inner {
-       pub(crate) fn hidden(x: u32) -> u32 {
-  +        if x > 9 {
-  +            return 9;
-  +        }
-           x
-       }
-   }
-    cause (f1): a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::inner::hidden=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit
-    to explain it: `s.changed(after::shop::inner::hidden, "…");` (a sentence: stated, not checked)
   control flow: 1 body
     shop::inner::hidden (src/lib.rs:2): graph changes: +1 branch, +3 arrows, −1 arrow; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

@@ -26,22 +26,22 @@ pub fn price(n: u32) -> u32 {
     n + 2
 }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   ! configurations `dev, all features`, `release, all features` are not checked: it does not build before the step: error[E0635]: unknown feature `no_such_feature_of_semilla`
-
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `shop::price` (src/lib.rs:1): the full compare: `#[same(shop::price)] fn price_same() {}`; a difference: `#[change(shop::price)] fn price_change(n: u32) -> bool { … }` or `#[different(shop::price)] fn price_different() -> bool { … }`
-  changed lines: 7; derived by Semilla: 7 (3 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
+  changed lines: 7; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 7; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 7 (3 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
   real edits:
   file `Cargo.toml`:
   ◆ f2 replace (Semilla; R90.3-2, a file edit (no tree)): Cargo.toml: features.nightly removed ([]) [manifest · no code]
-      derived by Semilla: a self-contained edit with no change of the compiled code
-      ✗ spotlight: a build setting (profile, patch, features, lints, or a target table); it needs a reason: --reason 'Cargo.toml:features.nightly=…'
+      proposed by Semilla, not confirmed by the agent: a spotlight: a build setting (profile, patch, features, lints, or a target table); to confirm it: `s.reason_for("Cargo.toml:features.nightly", "");`
+      ! spotlight: a build setting (profile, patch, features, lints, or a target table); it needs a reason: --reason 'Cargo.toml:features.nightly=…'
   item `shop::price`:
   ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `2` → `1` at `shop::price/tail/rhs` [semantics · code different]
-      derived by Semilla: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: n + 2` → `overflow: n + 1`, implicit))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: n + 2` → `overflow: n + 1`, implicit)); to confirm it: `s.changed(after::shop::price, "");`
       affected bodies: shop::price
       graph: same structure: 1 changed check (`overflow: n + 2` → `overflow: n + 1`, implicit)
       control flow: ~ check `overflow: n + 2` → `overflow: n + 1` (src/lib.rs:-4, src/lib.rs:2)
@@ -49,17 +49,17 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `shop`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `shop`: removed `#![cfg_attr(feature = "nightly", feature(no_such_feature_of_semilla))]` [attribute · code equal]
-      derived by Semilla: syntax only: no MIR element (attribute)
-      ✗ spotlight: a changed `cfg` attribute (`cfg_attr`); it needs a reason: --reason 'shop=…'
+      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg_attr`); to confirm it: `s.reason_for("shop", "");`
+      ! spotlight: a changed `cfg` attribute (`cfg_attr`); it needs a reason: --reason 'shop=…'
   cover: each of the 7 changed line(s) is in a fact
   control flow: 1 body
     shop::price (src/lib.rs:1): same structure: 1 changed check (in dev; 1 more result(s) in other configurations: semilla expand --step 0); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: cfg attribute: shop
   ! spotlight: features: Cargo.toml (the key of the reason: `Cargo.toml:features.nightly`)
-run again: semilla step 'the change' --reason 'shop=<why>' --reason 'Cargo.toml:features.nightly=<why>' --configuration full
+
+remaining diff: 0 hunk(s), 0 of 7 changed line(s) with no proposal; 7 proposed by Semilla (3 statements)
 === positions
-the step is not accepted; the positions are from: semilla step 'the change' --reason 'shop=the reason of the test' --reason 'Cargo.toml:features.nightly=the reason of the test' --configuration full
 ◆ f2 replace (Semilla; R90.3-2, a file edit (no tree)): Cargo.toml: features.nightly removed ([]) [manifest · no code]
     lines: Cargo.toml:-5-7
 ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `2` → `1` at `shop::price/tail/rhs` [semantics · code different]

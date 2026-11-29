@@ -26,37 +26,23 @@ pub fn here() -> u32 {
     2
 }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-
-  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
   syntax only:
   item `shop::only_there`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed literal `1` → `3` at `shop::only_there/tail` [semantics · no compare]
-      remaining: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element)
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(target_os = "none_such_os")]` at src/lib.rs:1; not on this target), so Semilla did not compare the edit; to confirm it: `s.reason_for("shop::only_there", "");`
       note: no compare: no checked configuration compiles `shop::only_there`
-      ✗ spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(target_os = "none_such_os")]` at src/lib.rs:1; not on this target), so Semilla did not compare the edit; it needs a reason: --reason 'shop::only_there/tail=…'
+      ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(target_os = "none_such_os")]` at src/lib.rs:1; not on this target), so Semilla did not compare the edit; it needs a reason: --reason 'shop::only_there/tail=…'
   cover: each of the 2 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,6 +1,6 @@ `shop::only_there`
-   #[cfg(target_os = "none_such_os")]
-   pub fn only_there() -> u32 {
-  -    1
-  +    3
-   }
-   
-   pub fn here() -> u32 {
-    cause (f1): no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element)
-    to explain it: --change 'shop::only_there=TEXT'
-    to explain it: `s.changed("shop::only_there", "…");` (a sentence: stated, not checked)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: inactive code: shop::only_there/tail (no checked configuration compiles `shop::only_there`)
-run again: semilla step 'the change' --reason 'shop::only_there=<why>'
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
-the step is not accepted; the positions are from: semilla step 'the change' --reason 'shop::only_there=the reason of the test'
 ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed literal `1` → `3` at `shop::only_there/tail` [semantics · no compare]
     lines: src/lib.rs:3, src/lib.rs:-3

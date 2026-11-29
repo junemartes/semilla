@@ -23,11 +23,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `depot::apply` (src/lib.rs:1): the full compare: `#[same(depot::apply)] fn apply_same() {}`; a difference: `#[change(depot::apply)] fn apply_change(v: u32) -> bool { … }` or `#[different(depot::apply)] fn apply_different() -> bool { … }`
     MIR changes with no claim: `depot::apply::{closure#0} |x: u32| x ^ 1` (src/lib.rs:2): the template of `depot::apply` covers its item `depot::apply`
-  changed lines: 3; derived by Semilla: 3 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 3 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 7 in entries (0 implicit, 7 explained by the check of a transformation), 0 in the section of R92.4-1
+  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (1 statement); no proposal: 0 (0 hunks); changed nodes: 3 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 7 in entries (0 implicit, 7 explained by the check of a transformation), 0 in the section of R92.4-1
   transformations:
   item `depot::apply`:
   ◆ f1 extract (Semilla; R95.6-1, a part of the extract of `depot::apply::{closure#0}` (R95.6-1); 3 nodes; one change (R92.6-1)): deleted statement `v ^ 1` at `depot::apply/tail`; added `let` `let f = |x: u32| x ^ 1;` at `depot::apply/S0`; added statement `f(v)` at `depot::apply/tail` [semantics · code different]
-      derived by Semilla: a extract whose check holds
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::depot::apply, "");`
       affected bodies: depot::apply (with 1 other edit of this body)
       graph: no change after the check: the check of the extract explains 7 graph change(s)
       equivalence: MIR changes
@@ -37,7 +37,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::apply::{closure#0} |x: u32| x ^ 1 (src/lib.rs:2): graph added: 2 points, 1 arrow; explained by f1 (3 graph changes)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 3 changed line(s)
+remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (1 statement)
 === positions
 ◆ f1 extract (Semilla; R95.6-1, a part of the extract of `depot::apply::{closure#0}` (R95.6-1); 3 nodes; one change (R92.6-1)): deleted statement `v ^ 1` at `depot::apply/tail`; added `let` `let f = |x: u32| x ^ 1;` at `depot::apply/S0`; added statement `f(v)` at `depot::apply/tail` [semantics · code different]
     lines: src/lib.rs:2-3, src/lib.rs:-2

@@ -54,11 +54,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::total` (src/lib.rs:6): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: bool, b: &bool, v: &[u32]) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-  changed lines: 2; derived by Semilla: 2 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 7 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 7 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::total`:
   ◆ f2 delete (Semilla; R90.2-3, 9 removed MIR elements): deleted statement `for x in v { n += x; }` at `depot::total/S4` [semantics · code different]
-      derived by Semilla: removed code with no partner: a part of `depot::total`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::total`; Semilla found no partner; to confirm it: `s.changed(after::depot::total, "");`
       affected bodies: depot::total
       graph: −1 for (`v`), −1 call (`<u32 as AddAssign<&u32>>::add_assign`), +1 arrow, −4 arrows
       control flow: − for `v` (src/lib.rs:-11): done → return, next → call `<u32 as AddAssign<&u32>>::add_assign`
@@ -69,13 +69,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `depot::total`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added comment `// for x in v { n += x; }` [docs · no code]
-      derived by Semilla: syntax only: no MIR element (docs)
+      guaranteed by Semilla: syntax only: no MIR element (docs)
   cover: each of the 2 changed line(s) is in a fact
   control flow: 1 body
     depot::total (src/lib.rs:6): graph changes: −1 call, −1 for, +1 arrow, −4 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s)
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
 === positions
 ◆ f2 delete (Semilla; R90.2-3, 9 removed MIR elements): deleted statement `for x in v { n += x; }` at `depot::total/S4` [semantics · code different]
     lines: src/lib.rs:-11

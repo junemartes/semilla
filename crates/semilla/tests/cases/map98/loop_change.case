@@ -33,11 +33,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::count` (src/lib.rs:1): the full compare: `#[same(depot::count)] fn count_same() {}`; a difference: `#[change(depot::count)] fn count_change(v: &[u32]) -> bool { … }` or `#[different(depot::count)] fn count_different() -> bool { … }`
-  changed lines: 3; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 3 (1 hunk); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::count`:
   ◆ f1 add (Semilla; R90.2-3, 5 new MIR elements): added early exit `if *x == 0 { break; }` at `depot::count/S1/body/S0` [semantics · code different]
-      remaining: a new shape of the control flow: the added statement brings `+1 branch (`*x == 0`)`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`*x == 0`)`; to confirm it: `s.changed(after::depot::count, "");`
       affected bodies: depot::count
       graph: +1 branch (`*x == 0`), +3 arrows, −1 arrow
       control flow: + branch `*x == 0` (src/lib.rs:4): false → call `<u32 as AddAssign<&u32>>::add_assign`, true → return
@@ -47,32 +47,16 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   compiled code that changes with no edit:
   item `depot::count`:
   ◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::count` changes with no edit at its place: `x`, `n += x` [indirect · code different]
-      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
       affected bodies: depot::count
       graph: no graph change of its own
       note: lines 3, 7; the cause: the edit of this body at src/lib.rs:4 (the step changes no other input of the body)
   cover: each of the 3 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,6 +1,9 @@ `depot::count`
-   pub fn count(v: &[u32]) -> u32 {
-       let mut n = 0;
-       for x in v {
-  +        if *x == 0 {
-  +            break;
-  +        }
-           n += x;
-       }
-       n
-    cause (f1): a new shape of the control flow: the added statement brings `+1 branch (`*x == 0`)`
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::count=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit
-    to explain it: `s.changed(after::depot::count, "…");` (a sentence: stated, not checked)
   control flow: 1 body
     depot::count (src/lib.rs:1): graph changes: +1 branch, +3 arrows, −1 arrow; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 1 hunk(s), 3 of 3 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (1 statement)
 === positions
 ◆ f1 add (Semilla; R90.2-3, 5 new MIR elements): added early exit `if *x == 0 { break; }` at `depot::count/S1/body/S0` [semantics · code different]
     lines: src/lib.rs:4-6

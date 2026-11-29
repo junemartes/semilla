@@ -18,8 +18,14 @@
 //!    `semilla step "<intent>" --intent .semilla/intent/step.rs`. The output gives, for each
 //!    statement, the block "what it proves" (see below). Correct a false statement, add a
 //!    statement for each hunk of the remaining diff that is part of your intent, and run again.
-//! 5. Stop when the remaining diff is empty.
-//! 6. Store the final file on the stored step: `semilla fact --step N --intent
+//! 5. Read each proposal of Semilla (`proposed by Semilla, not confirmed by the agent: …; to
+//!    confirm it: STATEMENT`). A proposal is a guess: a pair by similarity, an added or a removed
+//!    item, an edit inside a body, a spotlight. Copy its statement into your file and write the
+//!    reason to confirm it. To refuse a pair, run `semilla pair refuse OLD NEW --reason '…'` or
+//!    state the correct pair. A spotlight needs [`Step::reason_for`].
+//! 6. Stop when the last line is `remaining diff: 0 hunk(s), 0 of T changed line(s) with no
+//!    proposal; 0 proposed by Semilla (0 statements)`.
+//! 7. Store the final file on the stored step: `semilla fact --step N --intent
 //!    .semilla/intent/step.rs` (no new build). It stores the file only when no statement is
 //!    false; with a false statement it stores nothing (exit code 1), and the stored step keeps its
 //!    earlier file. `semilla remaining --intent FILE` never stores the file.
@@ -40,9 +46,9 @@
 //! is an error of rustc with the note "no checked configuration of the step compiles this item
 //! (the feature `extra`); `--features extra` on `semilla step` checks it".
 //!
-//! A spotlight (a change that Semilla does not check, such as a build setting) needs a reason as
-//! an option of the command: `--reason 'KEY=TEXT'`, with the key that the output prints after
-//! "it needs a reason:". No statement of the file gives a reason.
+//! A spotlight (a change that Semilla does not check, such as a build setting) is a proposal: it
+//! never rejects a step. Its reason confirms it: [`Step::reason_for`] in the file, or the option
+//! `--reason 'KEY=TEXT'`, with the key that the output prints after "it needs a reason:".
 //!
 //! A body holds only these calls. An `if`, a loop, a `let`, a call of a helper, or a macro is an
 //! error (`S0140`): Semilla reads this file and does not run it.
@@ -123,8 +129,8 @@
 //!     judgment: different: case 1 (each input): changed (the result: `double(x)` → `double(clamp(x))`)
 //!   s.became at .semilla/intent/step.rs:18 (group `names`, a2): false; only it explains 0 changed line(s)
 //!     cause: Semilla derives no rename `shop::sum` → `shop::summe` from the syntax tree
-//! remaining lines: 7 of 9 changed line(s) before the file, 0 after it
-//! step 0: changed lines: 9; derived by Semilla: 2 (1 entry); stated: 7 (…); remaining: 0 (0 hunks)
+//! no proposal: 0 of 9 changed line(s) before the file, 0 after it
+//! step 0: changed lines: 9; stated: 7 (form: 2, sentence only: 5; 2 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks)
 //! ```
 //!
 //! - The first line: the statement (`s.METHOD` and its group, or the attribute as the file
@@ -299,10 +305,11 @@ pub fn old<T>(value: T) -> T {
 /// | an item, a test, a file, or a manifest key is new | [`Step::added`] |
 /// | an item, a test, a file, or a manifest key is gone | [`Step::removed`] |
 ///
-/// Write a statement only for what Semilla does not derive alone. Semilla derives same code,
-/// layout and comments, a rename or a move with equal code, an added or a removed item with no
-/// partner, and an edit that keeps the shape of the control flow. The remaining diff shows what
-/// stays, each hunk with its cause.
+/// Semilla guarantees only same code of an item of the two trees, a syntax-only edit with a
+/// compare (layout, comments), and a line that follows another entry. Each other entry is a
+/// proposal of Semilla (a rename or a move by similarity, an added or a removed item, an edit
+/// inside a body, a spotlight): its line prints the statement that confirms it. The remaining
+/// diff shows only a tie and code that is not mapped, each hunk with its cause.
 pub struct Step(());
 
 impl Step {
@@ -346,6 +353,24 @@ impl Step {
     /// `item` is a path (`after::shop::total`), a type or a field as a closure
     /// (`|c: &after::shop::Cart| c.count`; a field statement covers its type), or a string for a
     /// thing that Rust cannot name (`"shop::util"`, `"src/util.rs"`).
+    ///
+    /// **What a scope covers** (design 106, R106.7-1; one rule for each statement and each way to
+    /// name the scope). A function covers its body. A type (a struct, an enum, a type alias)
+    /// covers its declaration and each impl block of the type in its crate, also in another
+    /// module and also when the declaration has no edit. A trait covers its declaration and its
+    /// default methods. A module covers its items and its file. An impl block (a string:
+    /// `"shop::b::impl crate::a::Core"`) and a field (a closure) are scopes of their own.
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// # mod after { pub mod shop { pub struct Core { pub n: u32 } } }
+    /// /// The getter of `Core` adds one: the sentence on the type covers its impl blocks.
+    /// fn core(s: &mut Step) {
+    ///     s.changed("shop::Core", "The value of `get` is one more.");
+    /// }
+    /// # fn main() {}
+    /// ```
     ///
     /// ```
     /// # extern crate semilla_intent_prelude as semilla_intent;
@@ -704,6 +729,32 @@ impl Step {
     /// ```
     pub fn removed<What>(&mut self, what: What, why: &str) {
         let _ = (what, why);
+    }
+
+    /// The reason for a spotlight of Semilla: `key` is the key that the spotlight prints (an
+    /// item path, a file, or `kind:KIND` for each spotlight of one kind).
+    ///
+    /// **What it means.** A spotlight is a proposal of Semilla with its cause (a new attribute,
+    /// a changed build input, code that no checked configuration compiles). The reason confirms
+    /// it. A spotlight with no reason never rejects a step: its lines are "proposed by Semilla".
+    ///
+    /// **What Semilla checks.** Nothing of the reason: it is the text for the reviewer, the same
+    /// as the option `--reason 'KEY=WHY'`. A key that no spotlight of the step has gets a note.
+    ///
+    /// **What the output shows.** The spotlight with the reason, and its lines in the group
+    /// "stated".
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// /// The build gets a new feature gate.
+    /// fn gate(s: &mut Step) {
+    ///     s.reason_for("kind:cfg-attribute", "The fast path builds only with the feature `fast`.");
+    /// }
+    /// # fn main() {}
+    /// ```
+    pub fn reason_for(&mut self, key: &str, why: &str) {
+        let _ = (key, why);
     }
 }
 
