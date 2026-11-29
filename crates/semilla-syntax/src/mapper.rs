@@ -22,6 +22,9 @@ use semilla_core::matcher::{Key, Ladder, Pair, Thing};
 
 use crate::tree::Node;
 
+mod renames;
+mod variables;
+
 /// The most statement pairs that the mapper scores in one body (the rename votes, round 3, and
 /// the composites). Above the limit, the body keeps the alignment of batch 8b. Decided by Claude.
 pub(crate) const MAX_SCORED: usize = 20_000;
@@ -288,7 +291,7 @@ fn inner_blocks<'a>(node: &'a Node, path: &[String], rel: &mut Vec<String>, owne
 
 /// The header of a node: its text without the statements of its blocks. The parts have spaces
 /// around them, so a token replacement works on the header too.
-fn header(node: &Node, text: &dyn Fn(&str) -> String) -> String {
+fn header<F: Fn(&str) -> String>(node: &Node, text: &F) -> String {
     if node.kind == "block" {
         return "{▫}".into();
     }
@@ -328,7 +331,7 @@ pub(crate) fn shell(node: &Node) -> String {
 }
 
 /// The words of a header: the kind and the texts of the parts that have no block.
-fn header_words(node: &Node, text: &dyn Fn(&str) -> String) -> String {
+fn header_words<F: Fn(&str) -> String>(node: &Node, text: &F) -> String {
     if node.kind == "block" {
         return String::new();
     }
@@ -415,7 +418,7 @@ type Candidate = (String, String, bool);
 /// statements of the blocks. The tokens inside a replaced sub-expression are replaced tokens.
 /// Exceptions: a use of an extract or inline candidate (`E` and `v`) and a consistent rename of a
 /// local (`old_text` applies it) count as equal.
-fn matched(old: &Node, new: &Node, old_text: &dyn Fn(&str) -> String, variables: &[Candidate]) -> usize {
+fn matched<F: Fn(&str) -> String>(old: &Node, new: &Node, old_text: &F, variables: &[Candidate]) -> usize {
     if old.kind == "block" || new.kind == "block" {
         return 0;
     }
@@ -453,7 +456,7 @@ fn matched(old: &Node, new: &Node, old_text: &dyn Fn(&str) -> String, variables:
 
 /// The structural score of a node pair: the share of the tokens that need no replacement (0 to
 /// 1), without the statements of the blocks.
-fn structural(old: &Node, new: &Node, old_text: &dyn Fn(&str) -> String, variables: &[Candidate]) -> f64 {
+fn structural<F: Fn(&str) -> String>(old: &Node, new: &Node, old_text: &F, variables: &[Candidate]) -> f64 {
     let longest = size(old).max(size(new));
     if longest == 0 {
         1.0
@@ -498,9 +501,9 @@ pub(crate) fn at(node: &Node) -> *const Node {
     std::ptr::from_ref::<Node>(node)
 }
 
-struct Mapper<'a, 'f> {
+struct Mapper<'a, 'f, F> {
     /// The old text of a node with the renames of the claims and the local renames.
-    old_text: &'f dyn Fn(&str) -> String,
+    old_text: &'f F,
     old: Vec<Stmt<'a>>,
     new: Vec<Stmt<'a>>,
     pair_old: Vec<Option<usize>>,
@@ -513,7 +516,7 @@ struct Mapper<'a, 'f> {
     weak: HashMap<usize, f64>,
 }
 
-impl Mapper<'_, '_> {
+impl<F: Fn(&str) -> String> Mapper<'_, '_, F> {
     fn map(&mut self, o: usize, n: usize) {
         self.pair_old[o] = Some(n);
         self.pair_new[n] = Some(o);
@@ -694,7 +697,7 @@ impl Mapper<'_, '_> {
         let ladder = Ladder {
             similarity: &similarity,
             threshold: MIN_SCORE,
-            in_order: Some(&in_order),
+            in_order: &in_order,
         };
         let found = semilla_core::matcher::pair_with(&old_things, &new_things, &ladder, &fixed);
         let made: Vec<(usize, usize, f64)> = found
@@ -809,7 +812,7 @@ impl Mapper<'_, '_> {
             let ladder = Ladder {
                 similarity: &similarity,
                 threshold: MIN_SHARE + MIN_HEADER,
-                in_order: Some(&in_order),
+                in_order: &in_order,
             };
             let found = semilla_core::matcher::pair_with(&old_things, &new_things, &ladder, &fixed);
             for pair in found {
@@ -840,7 +843,7 @@ fn simple_let(node: &Node) -> Option<(String, &Node)> {
 
 /// Maps the statements of two bodies. `old_text` applies the renames of the claims to an old
 /// text. `None` if the body is above the limit of [`MAX_SCORED`].
-pub(crate) fn map_body<'a>(old_body: &'a Node, new_body: &'a Node, old_text: &dyn Fn(&str) -> String) -> Option<BodyMap<'a>> {
+pub(crate) fn map_body<'a, F: Fn(&str) -> String>(old_body: &'a Node, new_body: &'a Node, old_text: &F) -> Option<BodyMap<'a>> {
     let mut old = collect(old_body);
     let mut new = collect(new_body);
     let mut budget = MAX_SCORED;
@@ -855,56 +858,9 @@ pub(crate) fn map_body<'a>(old_body: &'a Node, new_body: &'a Node, old_text: &dy
         .map(str::to_string)
         .collect();
     let new_words: BTreeSet<&str> = tokens(&new_body.text).into_iter().filter(|t| is_ident(t)).collect();
-    let mut renames: BTreeMap<String, String> = BTreeMap::new();
     let old_keys: Vec<String> = old.iter().map(|stmt| old_text(if stmt.leaf { &stmt.node.text } else { "" })).collect();
-    {
-        // Only the statements whose text the other side does not have can vote.
-        let old_texts: BTreeSet<&str> = old_keys.iter().map(String::as_str).collect();
-        let new_texts: BTreeSet<&str> = new.iter().filter(|stmt| stmt.leaf).map(|stmt| stmt.node.text.as_str()).collect();
-        let mut groups: BTreeMap<(&str, usize), StatementLists<'_>> = BTreeMap::new();
-        for (o, stmt) in old
-            .iter()
-            .enumerate()
-            .filter(|(o, stmt)| stmt.leaf && !new_texts.contains(old_keys[*o].as_str()))
-        {
-            let list: Vec<&str> = tokens(&old_keys[o]);
-            groups.entry((stmt.node.kind, list.len())).or_default().0.push(list);
-        }
-        for stmt in new.iter().filter(|stmt| stmt.leaf && !old_texts.contains(stmt.node.text.as_str())) {
-            let list: Vec<&str> = tokens(&stmt.node.text);
-            if let Some(entry) = groups.get_mut(&(stmt.node.kind, list.len())) {
-                entry.1.push(list);
-            }
-        }
-        let mut votes: BTreeMap<(String, String), usize> = BTreeMap::new();
-        for (olds, news) in groups.values() {
-            let pairs = olds.len() * news.len();
-            if pairs > budget {
-                return None;
-            }
-            budget -= pairs;
-            for a in olds {
-                for b in news {
-                    let differ: Vec<(&str, &str)> = a.iter().zip(b).filter(|(x, y)| x != y).map(|(x, y)| (*x, *y)).collect();
-                    if !differ.is_empty() && differ.iter().all(|(x, y)| old_bound.contains(*x) && new_bound.contains(*y)) {
-                        for (x, y) in differ {
-                            *votes.entry((x.to_string(), y.to_string())).or_default() += 1;
-                        }
-                    }
-                }
-            }
-        }
-        let mut ranked: Vec<((String, String), usize)> = votes.into_iter().collect();
-        ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-        let mut used: BTreeSet<String> = BTreeSet::new();
-        for ((x, y), _) in ranked {
-            if renames.contains_key(&x) || used.contains(&y) || new_words.contains(x.as_str()) || old_words.contains(&y) {
-                continue;
-            }
-            used.insert(y.clone());
-            renames.insert(x, y);
-        }
-    }
+    let votes = renames::rename_votes(&old, &new, &old_keys, &old_bound, &new_bound, &mut budget)?;
+    let renames = renames::pick_renames(votes, &old_words, &new_words);
     let full_old = |text: &str| rename_tokens(&old_text(text), &renames);
     for stmt in &mut old {
         stmt.key = full_old(&stmt.node.text);
@@ -934,34 +890,7 @@ pub(crate) fn map_body<'a>(old_body: &'a Node, new_body: &'a Node, old_text: &dy
     let (all_old, all_new): (Vec<usize>, Vec<usize>) = ((0..n_old).collect(), (0..n_new).collect());
     mapper.nearest(&all_old, &all_new);
 
-    // The candidates of an extract and an inline: a `let v = E;` with no partner, whose name
-    // the other side does not have.
-    let mut candidates: Vec<Variable> = Vec::new();
-    for (n, stmt) in mapper.new.iter().enumerate() {
-        if let Some((var, init)) = simple_let(stmt.node).filter(|_| mapper.pair_new[n].is_none())
-            && !old_words.contains(&var)
-        {
-            candidates.push(Variable {
-                var,
-                expr: init.text.clone(),
-                stmt: n,
-                inline: false,
-            });
-        }
-    }
-    for (o, stmt) in mapper.old.iter().enumerate() {
-        if let Some((var, init)) = simple_let(stmt.node).filter(|_| mapper.pair_old[o].is_none())
-            && !new_words.contains(var.as_str())
-            && !renames.contains_key(&var)
-        {
-            candidates.push(Variable {
-                var,
-                expr: full_old(&init.text),
-                stmt: o,
-                inline: true,
-            });
-        }
-    }
+    let candidates = mapper.candidates(&old_words, &new_words, &renames);
     // The `let` of a candidate takes part in round 3 as each other statement: a candidate that
     // maps to a statement is not a variable (fix round 1, D3: `let enum_name = &self.name;`
     // was left out, so `let name = &self.name;` mapped to a different statement).
@@ -972,23 +901,7 @@ pub(crate) fn map_body<'a>(old_body: &'a Node, new_body: &'a Node, old_text: &dy
     }
     // A candidate with no partner and with a use in a mapped pair is an extracted or an inlined
     // variable. Each other statement with no partner goes to a second round 3.
-    let mut variables = Vec::new();
-    for variable in candidates.into_iter().filter(|v| {
-        if v.inline {
-            mapper.pair_old[v.stmt].is_none()
-        } else {
-            mapper.pair_new[v.stmt].is_none()
-        }
-    }) {
-        let count: usize = (0..n_old)
-            .filter_map(|o| mapper.pair_old[o].map(|n| (o, n)))
-            // Only the parts of the statement itself: the statements inside have their own pairs.
-            .map(|(o, n)| shallow_uses(mapper.old[o].node, mapper.new[n].node, &full_old, &variable))
-            .sum();
-        if count > 0 {
-            variables.push(variable);
-        }
-    }
+    let variables = mapper.used_variables(candidates, n_old);
     let skip_old: BTreeSet<usize> = variables.iter().filter(|v| v.inline).map(|v| v.stmt).collect();
     let skip_new: BTreeSet<usize> = variables.iter().filter(|v| !v.inline).map(|v| v.stmt).collect();
     if !mapper.round_replacements(&[], &skip_old, &skip_new) || !mapper.round_composites(&[]) {
@@ -1022,7 +935,7 @@ pub(crate) fn map_body<'a>(old_body: &'a Node, new_body: &'a Node, old_text: &dy
 }
 
 /// The uses of a variable in a statement pair, without the statements of the inner blocks.
-fn shallow_uses(old: &Node, new: &Node, old_text: &dyn Fn(&str) -> String, variable: &Variable) -> usize {
+fn shallow_uses<F: Fn(&str) -> String>(old: &Node, new: &Node, old_text: &F, variable: &Variable) -> usize {
     if old.kind == "block" || new.kind == "block" {
         return 0;
     }

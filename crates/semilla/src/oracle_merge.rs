@@ -1,0 +1,255 @@
+//! The merge of the comparisons of the checked configurations: the key of each body (its name
+//! and its source body), the status, the graphs, and the elements over the configurations.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use semilla_verify::{BodyComparison, BodyStatus};
+
+use super::{BodyKey, PreparedSets, SetState, changed_consts, combine, graph_pair, mir_diff, target_files};
+
+/// The byte range of each body by its name and place (design 40.2): the "after" records win.
+pub(super) fn body_ranges(prepared: &PreparedSets) -> BTreeMap<(String, (String, usize)), (usize, usize)> {
+    let mut ranges: BTreeMap<(String, (String, usize)), (usize, usize)> = BTreeMap::new();
+    for (state, _) in prepared {
+        for levels in [&state.sides.before, &state.sides.after] {
+            for record in levels.get("n0").into_iter().flatten() {
+                if let Some((span, range)) = record.span.as_ref().and_then(|span| Some((span, span.range?))) {
+                    ranges.insert((record.name.clone(), (span.file.clone(), span.line_start)), range);
+                }
+            }
+        }
+    }
+    ranges
+}
+
+/// The place of each source body of a name with more than one (R61.14-1), and the one file of
+/// the records of each name of `two_files` in the configuration of `state`.
+pub(super) fn source_files<'a>(state: &'a SetState, two_files: &BTreeSet<String>) -> SourceFiles<'a> {
+    // The place of each source body of a name with more than one (R61.14-1): the span
+    // of its record in its file; the "after" records win, then the first place.
+    let mut source_places: BTreeMap<(&str, &str), (String, usize)> = BTreeMap::new();
+    // The one file of the records of each name of `two_files` in this configuration:
+    // the "after" records win. `None`: the records of a tree are in two files.
+    let mut one_file: BTreeMap<&str, Option<&str>> = BTreeMap::new();
+    for levels in [&state.sides.after, &state.sides.before] {
+        let records: Vec<&semilla_normal::BodyRecord> = levels.get("n0").into_iter().flatten().collect();
+        let mut places: BTreeMap<(&str, &str), (String, usize)> = BTreeMap::new();
+        let mut files: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for (name, targets) in target_files(levels) {
+            if two_files.contains(name) {
+                files.insert(name, targets.into_values().collect());
+            }
+        }
+        for record in &records {
+            let Some(span) = &record.span else { continue };
+            let place = (span.file.clone(), span.line_start);
+            match places.get_mut(&(record.name.as_str(), span.file.as_str())) {
+                Some(known) if place < *known => *known = place,
+                Some(_) => {}
+                None => {
+                    places.insert((record.name.as_str(), span.file.as_str()), place);
+                }
+            }
+        }
+        for (key, place) in places {
+            source_places.entry(key).or_insert(place);
+        }
+        for (name, files) in files {
+            one_file
+                .entry(name)
+                .or_insert_with(|| if files.len() == 1 { files.first().copied() } else { None });
+        }
+    }
+    (source_places, one_file)
+}
+
+/// The place of each source body by its name and file, and the one file of each name.
+pub(super) type SourceFiles<'a> = (BTreeMap<(&'a str, &'a str), (String, usize)>, BTreeMap<&'a str, Option<&'a str>>);
+
+/// The key of each comparison of one configuration.
+pub(super) struct KeyOf<'a> {
+    pub(super) source_places: &'a BTreeMap<(&'a str, &'a str), (String, usize)>,
+    pub(super) one_file: &'a BTreeMap<&'a str, Option<&'a str>>,
+    pub(super) two_files: &'a BTreeSet<String>,
+    pub(super) many: &'a BTreeSet<String>,
+    pub(super) own: &'a BTreeMap<String, (String, usize)>,
+}
+
+impl KeyOf<'_> {
+    /// The key of a comparison: its name, and the place of its source body.
+    fn key(&self, comparison: &semilla_normal::BodyComparison) -> BodyKey {
+        let name = &comparison.name;
+        if let Some(file) = &comparison.place {
+            return (
+                name.clone(),
+                self.source_places
+                    .get(&(name.as_str(), file.as_str()))
+                    .cloned()
+                    .or_else(|| Some((file.clone(), 0))),
+            );
+        }
+        if self.two_files.contains(name) {
+            // A comparison of a name with two source bodies that is not split: its
+            // records are in one file in this configuration. Records in two files of
+            // one tree with no split (records with no target) give no source body.
+            let file = self.one_file.get(name.as_str()).copied().flatten();
+            return (
+                name.clone(),
+                file.and_then(|file| self.source_places.get(&(name.as_str(), file)).cloned()),
+            );
+        }
+        (name.clone(), if self.many.contains(name) { None } else { self.own.get(name).cloned() })
+    }
+}
+
+/// The merged state of the comparisons over the configurations.
+#[derive(Default)]
+pub(super) struct Merged {
+    pub(super) spans: BTreeMap<String, (String, usize)>,
+    combined: BTreeMap<BodyKey, BodyStatus>,
+    /// The configurations of each body: those that compile it, and those where it is not equal.
+    compiled: BTreeMap<BodyKey, Vec<String>>,
+    differs: BTreeMap<BodyKey, Vec<String>>,
+    configs: BTreeMap<BodyKey, BTreeSet<String>>,
+    /// The MIR elements that differ, over the configurations (design 40.3). `None`: a
+    /// configuration has no element data for a changed body.
+    elements: BTreeMap<BodyKey, Option<semilla_normal::elements::ElementDiff>>,
+    /// The control flow graphs of each body, for each configuration (design 60).
+    graphs: BTreeMap<BodyKey, Vec<semilla_verify::flow::GraphPair>>,
+    ranges: BTreeMap<(String, (String, usize)), (usize, usize)>,
+    /// The keys of a name of `two_files` with no source file: no span (see `KeyOf::key`).
+    no_file: BTreeSet<BodyKey>,
+}
+
+impl Merged {
+    pub(super) fn new(ranges: BTreeMap<(String, (String, usize)), (usize, usize)>) -> Merged {
+        Merged { ranges, ..Merged::default() }
+    }
+
+    /// Adds the comparisons of one configuration.
+    pub(super) fn add_comparisons(&mut self, state: &SetState, keys: &KeyOf<'_>) {
+        let name = state.config.name();
+        // The N0 record of each name and target of each side (design 64, part D).
+        let by_key = |levels: &'_ semilla_normal::Levels| -> std::collections::HashMap<(String, String), usize> {
+            levels
+                .get("n0")
+                .into_iter()
+                .flatten()
+                .enumerate()
+                .map(|(index, record)| ((record.name.clone(), record.target.clone()), index))
+                .collect()
+        };
+        let (before_keys, after_keys) = (by_key(&state.sides.before), by_key(&state.sides.after));
+        let record_of = |levels: &'_ semilla_normal::Levels,
+                         keys: &std::collections::HashMap<(String, String), usize>,
+                         key: &Option<(String, String)>|
+         -> Option<Vec<(String, String)>> {
+            let index = *keys.get(key.as_ref()?)?;
+            // Only the constant values: the rest of a record is large.
+            Some(levels.get("n0")?.get(index)?.cv.clone())
+        };
+        // R73.2-1: the initial values of the statics with interior mutability.
+        let statics_of = |levels: &'_ semilla_normal::Levels,
+                          keys: &std::collections::HashMap<(String, String), usize>,
+                          key: &Option<(String, String)>|
+         -> Option<Vec<(String, String)>> {
+            let index = *keys.get(key.as_ref()?)?;
+            Some(levels.get("n0")?.get(index)?.sv.clone())
+        };
+        for comparison in state.comparisons.iter() {
+            let key = keys.key(comparison);
+            if key.1.is_none() && keys.two_files.contains(&key.0) {
+                self.no_file.insert(key.clone());
+            }
+            if !comparison.graphs.is_empty() {
+                self.graphs.entry(key.clone()).or_default().extend(comparison.graphs.iter().map(|pair| {
+                    let consts = changed_consts(
+                        record_of(&state.sides.before, &before_keys, &pair.old_key).as_ref(),
+                        record_of(&state.sides.after, &after_keys, &pair.new_key).as_ref(),
+                    );
+                    let statics = changed_consts(
+                        statics_of(&state.sides.before, &before_keys, &pair.old_key).as_ref(),
+                        statics_of(&state.sides.after, &after_keys, &pair.new_key).as_ref(),
+                    );
+                    graph_pair(&name, pair, consts, statics)
+                }));
+            }
+            if !comparison.config.is_empty() {
+                self.configs.entry(key.clone()).or_default().extend(comparison.config.iter().cloned());
+            }
+            let status = match comparison.status.clone() {
+                semilla_normal::BodyStatus::Equal { level, proof } => BodyStatus::Equal { level, proof },
+                semilla_normal::BodyStatus::Different { cfg_changed } => BodyStatus::Different { cfg_changed },
+                semilla_normal::BodyStatus::BeforeOnly => BodyStatus::BeforeOnly,
+                semilla_normal::BodyStatus::AfterOnly => BodyStatus::AfterOnly,
+            };
+            let found = match &status {
+                BodyStatus::Equal { .. } => Some(semilla_normal::elements::ElementDiff::default()),
+                BodyStatus::Different { .. } => comparison.elements.clone(),
+                _ => None,
+            };
+            let entry = self
+                .elements
+                .entry(key.clone())
+                .or_insert_with(|| Some(semilla_normal::elements::ElementDiff::default()));
+            match (entry.as_mut(), found) {
+                (Some(known), Some(found)) => known.merge(found),
+                _ => *entry = None,
+            }
+            self.compiled.entry(key.clone()).or_default().push(name.clone());
+            if !matches!(status, BodyStatus::Equal { .. }) {
+                self.differs.entry(key.clone()).or_default().push(name.clone());
+            }
+            let merged = match self.combined.remove(&key) {
+                Some(old) => combine(old, status),
+                None => status,
+            };
+            self.combined.insert(key, merged);
+        }
+    }
+
+    /// The comparisons for the verifier: one comparison for each body key.
+    pub(super) fn into_comparisons(mut self) -> Vec<BodyComparison> {
+        self.combined
+            .into_iter()
+            .map(|(key, status)| {
+                // The output names the configurations if the body is equal in one or more of
+                // them, and not equal in one or more (batch 5u, part A). The combined status is
+                // not `Equal`, so the note cannot make a fact neutral.
+                let all = self.compiled.remove(&key).unwrap_or_default();
+                let differs_in = self.differs.remove(&key).filter(|list| list.len() < all.len()).unwrap_or_default();
+                let equal_in = if differs_in.is_empty() {
+                    Vec::new()
+                } else {
+                    all.into_iter().filter(|config| !differs_in.contains(config)).collect()
+                };
+                let config = self.configs.remove(&key).into_iter().flatten().collect();
+                let found = self
+                    .elements
+                    .remove(&key)
+                    .flatten()
+                    .filter(|_| matches!(status, BodyStatus::Different { .. }))
+                    .map(mir_diff);
+                let graphs = self.graphs.remove(&key).unwrap_or_default();
+                // A name with two source bodies gets no span by its name only (R61.16-1): the span
+                // of the name can be the span of the other body.
+                let by_name = !self.no_file.contains(&key);
+                let (name, place) = key;
+                let span = place.or_else(|| self.spans.get(&name).filter(|_| by_name).cloned());
+                let range = span.as_ref().and_then(|span| self.ranges.get(&(name.clone(), span.clone())).copied());
+                BodyComparison {
+                    graphs,
+                    span,
+                    status,
+                    config,
+                    differs_in,
+                    equal_in,
+                    stopped: Vec::new(),
+                    name,
+                    range,
+                    elements: found,
+                }
+            })
+            .collect()
+    }
+}

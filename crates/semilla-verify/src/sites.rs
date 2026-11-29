@@ -13,12 +13,16 @@
 //! The map changes a sure site. It changes a by-name site only if the name is free (rule R2).
 //! Each other token stays, so the compare gives its difference a fact.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use semilla_syntax::sites::{Place, PlaceKind, ROOT, places};
-use semilla_syntax::{Item, ItemKind, Renames, SiteCount, Workspace};
+use semilla_syntax::{Item, ItemKind, Renames, Workspace};
 
 use crate::identity::{module_of, owner, target_in, use_names};
+
+mod resolve;
+
+pub use resolve::resolve;
 
 /// One renamed item with a new last name.
 struct Rule {
@@ -614,10 +618,7 @@ impl<'a> Scope<'a> {
     /// The class of a place for the rules of its name.
     fn classify(&mut self, place: &Place, rules: &[Rule]) -> Class {
         let name = place.name.as_str();
-        let sure = |target: &str| match rules.iter().position(|rule| rule.old_path == target) {
-            Some(index) => Class::Sure(index),
-            None => Class::Other,
-        };
+        let sure = |target: &str| sure_rule(rules, target);
         let fields = rules.iter().any(|rule| rule.kind == ItemKind::Field);
         let methods = rules.iter().any(|rule| rule.method);
         let macros = rules.iter().any(|rule| rule.kind == ItemKind::Macro);
@@ -627,23 +628,7 @@ impl<'a> Scope<'a> {
         }
         match &place.kind {
             PlaceKind::Alias => Class::Never,
-            PlaceKind::Decl => {
-                if let Some(index) = rules.iter().position(|rule| rule.old_path == self.item.path) {
-                    return Class::Sure(index);
-                }
-                // A member of an impl or of a trait: the item `Owner::name`.
-                if matches!(self.item.kind, ItemKind::Impl | ItemKind::Trait) {
-                    let block = without_twin(&self.item.path);
-                    let child = match block.rsplit_once("::impl ") {
-                        Some((module, tail)) if self.item.kind == ItemKind::Impl => format!("{module}::{tail}::{name}"),
-                        _ => format!("{block}::{name}"),
-                    };
-                    if let Some(index) = rules.iter().position(|rule| without_twin(&rule.old_path) == child) {
-                        return Class::Sure(index);
-                    }
-                }
-                Class::Never
-            }
+            PlaceKind::Decl => self.classify_decl(name, rules),
             PlaceKind::MacroName => {
                 if macros {
                     Class::ByName(NameKind::Macro)
@@ -692,40 +677,65 @@ impl<'a> Scope<'a> {
                 if !paths {
                     return Class::Never;
                 }
-                if qualifier.is_empty() {
-                    // The header of a variant has the name of the variant.
-                    if self.item.kind == ItemKind::Variant && name_of(&self.item.path) == name {
-                        return match rules.iter().position(|rule| rule.old_path == self.item.path) {
-                            Some(index) => Class::Sure(index),
-                            None => Class::Never,
-                        };
-                    }
-                    // A pattern with the name of an item that a pattern can name is a use of
-                    // it (design 52.2). A pattern with each other name binds a local.
-                    let constant = rules
-                        .iter()
-                        .all(|rule| self.workspace.items.get(&rule.old_path).is_some_and(pattern_item));
-                    let bound = self.bound();
-                    if bound.names.contains(name) && !(constant && bound.patterns.contains(name)) {
-                        return Class::Never;
-                    }
-                    let Some(module) = self.module else {
-                        return Class::ByName(NameKind::Path);
-                    };
-                    return match self.in_blocks(name).unwrap_or_else(|| self.in_module(module, name, 4)) {
-                        Lookup::Item(path) => sure(&path),
-                        Lookup::External | Lookup::Mixed => Class::Other,
-                        Lookup::Unknown => Class::ByName(NameKind::Path),
-                    };
-                }
-                let mut segments: Vec<&str> = qualifier.split("::").collect();
-                segments.push(name);
-                match self.resolve(&segments) {
-                    Lookup::Item(path) => sure(&path),
-                    Lookup::External | Lookup::Mixed => Class::Other,
-                    Lookup::Unknown => Class::ByName(NameKind::Path),
-                }
+                self.classify_qualified_path(name, qualifier, rules)
             }
+        }
+    }
+
+    /// The class of the declaration of an item: a rule of the item, or of the member
+    /// `Owner::name` of an impl or of a trait.
+    fn classify_decl(&self, name: &str, rules: &[Rule]) -> Class {
+        if let Some(index) = rules.iter().position(|rule| rule.old_path == self.item.path) {
+            return Class::Sure(index);
+        }
+        // A member of an impl or of a trait: the item `Owner::name`.
+        if matches!(self.item.kind, ItemKind::Impl | ItemKind::Trait) {
+            let block = without_twin(&self.item.path);
+            let child = match block.rsplit_once("::impl ") {
+                Some((module, tail)) if self.item.kind == ItemKind::Impl => format!("{module}::{tail}::{name}"),
+                _ => format!("{block}::{name}"),
+            };
+            if let Some(index) = rules.iter().position(|rule| without_twin(&rule.old_path) == child) {
+                return Class::Sure(index);
+            }
+        }
+        Class::Never
+    }
+
+    /// The class of a path with a qualifier. An empty qualifier is a path of one segment.
+    fn classify_qualified_path(&mut self, name: &str, qualifier: &str, rules: &[Rule]) -> Class {
+        if qualifier.is_empty() {
+            // The header of a variant has the name of the variant.
+            if self.item.kind == ItemKind::Variant && name_of(&self.item.path) == name {
+                return match rules.iter().position(|rule| rule.old_path == self.item.path) {
+                    Some(index) => Class::Sure(index),
+                    None => Class::Never,
+                };
+            }
+            // A pattern with the name of an item that a pattern can name is a use of
+            // it (design 52.2). A pattern with each other name binds a local.
+            let constant = rules
+                .iter()
+                .all(|rule| self.workspace.items.get(&rule.old_path).is_some_and(pattern_item));
+            let bound = self.bound();
+            if bound.names.contains(name) && !(constant && bound.patterns.contains(name)) {
+                return Class::Never;
+            }
+            let Some(module) = self.module else {
+                return Class::ByName(NameKind::Path);
+            };
+            return match self.in_blocks(name).unwrap_or_else(|| self.in_module(module, name, 4)) {
+                Lookup::Item(path) => sure_rule(rules, &path),
+                Lookup::External | Lookup::Mixed => Class::Other,
+                Lookup::Unknown => Class::ByName(NameKind::Path),
+            };
+        }
+        let mut segments: Vec<&str> = qualifier.split("::").collect();
+        segments.push(name);
+        match self.resolve(&segments) {
+            Lookup::Item(path) => sure_rule(rules, &path),
+            Lookup::External | Lookup::Mixed => Class::Other,
+            Lookup::Unknown => Class::ByName(NameKind::Path),
         }
     }
 }
@@ -871,208 +881,6 @@ pub(crate) fn name_places(text: &str, names: &[&str]) -> usize {
         .count()
 }
 
-/// The count of each key of the places of an item, for the words `wanted`.
-fn key_counts(item: &Item, wanted: &dyn Fn(&str) -> bool) -> BTreeMap<String, usize> {
-    let mut out = BTreeMap::new();
-    for (text, _) in texts(item) {
-        for place in places(text, wanted) {
-            *out.entry(place.key()).or_insert(0) += 1;
-        }
-    }
-    out
-}
-
-/// The kind and the name of a key of a place: the key with no path before the name.
-fn loose_key(key: &str) -> (String, String) {
-    (
-        key.split(':').next().unwrap_or_default().to_string(),
-        key.rsplit(':').next().unwrap_or_default().to_string(),
-    )
-}
-
-/// Makes the site table of a rename map (design section 51). Each rule is an entry of
-/// `renames.items` with a new last name. The table has the sure sites, and the by-name sites
-/// whose name is free.
-pub fn resolve(renames: &mut Renames, before: &Workspace, after: &Workspace) {
-    let mut rules: BTreeMap<String, Vec<Rule>> = BTreeMap::new();
-    for (old_path, new_path) in &renames.items {
-        let Some(item) = before.items.get(old_path) else { continue };
-        let (old, new) = (name_of(old_path), name_of(new_path));
-        if matches!(item.kind, ItemKind::Impl | ItemKind::Use) || old == new || old.is_empty() || new.is_empty() {
-            continue;
-        }
-        rules.entry(old.to_string()).or_default().push(Rule {
-            old_path: old_path.clone(),
-            new_path: new_path.clone(),
-            new: new.to_string(),
-            kind: item.kind,
-            method: is_method(old_path, before),
-        });
-    }
-    let mut sites: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
-    let mut counts: BTreeMap<String, SiteCount> = BTreeMap::new();
-    let mut followed: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
-    if rules.is_empty() {
-        renames.sites = Some(sites);
-        return;
-    }
-    let new_names: BTreeSet<&str> = rules.values().flatten().map(|rule| rule.new.as_str()).collect();
-    // The declarations of each tree with an old name or a new name (rule R2).
-    let declared = |workspace: &'_ Workspace| -> Vec<(String, String)> {
-        workspace
-            .items
-            .values()
-            .filter(|item| !matches!(item.kind, ItemKind::Use | ItemKind::Impl))
-            .map(|item| (name_of(&item.path).to_string(), item.path.clone()))
-            .filter(|(name, _)| rules.contains_key(name) || new_names.contains(name.as_str()))
-            .collect()
-    };
-    let (declared_before, declared_after) = (declared(before), declared(after));
-    // True if no other declaration of the kind has the old name or the new name.
-    let free = |kind: NameKind, old: &str, rules: &[&Rule]| -> bool {
-        let Some(new) = rules.first().map(|rule| rule.new.as_str()) else {
-            return false;
-        };
-        if rules.iter().any(|rule| rule.new != new) {
-            return false;
-        }
-        let taken = |declared: &[(String, String)], workspace: &Workspace, own: &dyn Fn(&str) -> bool| {
-            declared.iter().any(|(name, path)| {
-                (name == old || name == new) && !own(path) && workspace.items.get(path).is_some_and(|item| of_kind(kind, item, workspace))
-            })
-        };
-        !taken(&declared_before, before, &|path| rules.iter().any(|rule| rule.old_path == path))
-            && !taken(&declared_after, after, &|path| rules.iter().any(|rule| rule.new_path == path))
-    };
-    let wanted_old = |word: &str| rules.contains_key(word);
-    let wanted_new = |word: &str| new_names.contains(word);
-    for item in before.items.values().filter(|item| item.kind != ItemKind::Mod) {
-        let item_texts = texts(item);
-        if !rules.keys().any(|name| item_texts.iter().any(|(text, _)| text.contains(name.as_str()))) {
-            continue;
-        }
-        let mut scope = Scope::new(item, before);
-        let after_item = after.items.get(renames.items.get(&item.path).unwrap_or(&item.path));
-        // The keys of the new item with an old name, and of the old item with a new name: a
-        // by-name place with such a key did not follow the rename.
-        let mut stays: Option<(BTreeMap<String, usize>, BTreeMap<String, usize>)> = None;
-        let mut after_bound: Option<Bound> = None;
-        // The decision of each key: the new name, and the rules of the count.
-        let mut decided: BTreeMap<String, (Option<String>, Vec<usize>, bool)> = BTreeMap::new();
-        let mut open: BTreeMap<String, (usize, Vec<String>)> = BTreeMap::new();
-        // The kind and the name of each place of the new item with a new name (design 54.17).
-        let mut new_places: Option<BTreeSet<(String, String)>> = None;
-        for (text, member) in item_texts {
-            for place in places(text, &wanted_old) {
-                let Some(list) = rules.get(&place.name) else { continue };
-                let key = place.key();
-                if !decided.contains_key(&key) {
-                    let decision = match scope.classify(&place, list) {
-                        Class::Never | Class::Other => (None, Vec::new(), false),
-                        Class::Sure(index) => (Some(list[index].new.clone()), vec![index], true),
-                        Class::ByName(kind) => {
-                            let candidates: Vec<usize> = (0..list.len())
-                                .filter(|&index| match kind {
-                                    NameKind::Method => list[index].method,
-                                    NameKind::Field => list[index].kind == ItemKind::Field,
-                                    NameKind::Path => !matches!(list[index].kind, ItemKind::Field | ItemKind::Macro),
-                                    NameKind::Macro => list[index].kind == ItemKind::Macro,
-                                    NameKind::Any => true,
-                                })
-                                .collect();
-                            let chosen: Vec<&Rule> = candidates.iter().map(|&index| &list[index]).collect();
-                            let mut is_free = free(kind, &place.name, &chosen);
-                            let new = chosen.first().map_or_default(|rule| rule.new.clone());
-                            // A local of the body with the old name or the new name counts.
-                            let bare = matches!(&place.kind, PlaceKind::Path { qualifier: Some(qualifier), .. } if qualifier.is_empty());
-                            if is_free && (place.opaque || bare) {
-                                let after_bound = after_bound.get_or_insert_with(|| after_item.map_or_default(bound));
-                                let old_bound = scope.bound();
-                                is_free = !((place.opaque && old_bound.names.contains(&place.name))
-                                    || old_bound.names.contains(&new)
-                                    || after_bound.names.contains(&new)
-                                    || after_bound.names.contains(&place.name));
-                            }
-                            // A by-name place that keeps its name is not a site (rule R4).
-                            if is_free {
-                                let (kept, early) = stays.get_or_insert_with(|| {
-                                    (
-                                        after_item.map_or_default(|item| key_counts(item, &wanted_old)),
-                                        key_counts(item, &wanted_new),
-                                    )
-                                });
-                                let new_key = format!("{}{new}", &key[..key.len() - place.name.len()]);
-                                is_free = !kept.contains_key(&key) && !early.contains_key(&new_key);
-                            }
-                            if is_free {
-                                (Some(new), candidates, false)
-                            } else {
-                                (None, candidates, false)
-                            }
-                        }
-                    };
-                    decided.insert(key.clone(), decision);
-                }
-                let (new, indexes, is_sure) = &decided[&key];
-                // The member list of an impl or a trait names each method again: no count.
-                let counted = !(member && place.kind == PlaceKind::Decl);
-                match new {
-                    Some(new) => {
-                        sites.entry(item.path.clone()).or_default().insert(key.clone(), new.clone());
-                        for &index in indexes.iter().filter(|_| counted) {
-                            let count = counts.entry(list[index].old_path.clone()).or_default();
-                            if *is_sure {
-                                count.sure += 1;
-                            } else {
-                                count.by_name += 1;
-                            }
-                            // A reference follows the rename if the new item has the new name
-                            // at a place of the same kind. The path before the name can have a
-                            // new name too, so the compare does not use it.
-                            if place.kind != PlaceKind::Decl {
-                                let found = new_places.get_or_insert_with(|| {
-                                    after_item
-                                        .map_or_default(|item| key_counts(item, &wanted_new))
-                                        .keys()
-                                        .map(|key| loose_key(key))
-                                        .collect()
-                                });
-                                if found.contains(&(loose_key(&key).0, new.clone())) {
-                                    *followed
-                                        .entry(list[index].old_path.clone())
-                                        .or_default()
-                                        .entry(item.path.clone())
-                                        .or_default() += 1;
-                                }
-                            }
-                        }
-                    }
-                    None if !indexes.is_empty() => {
-                        let entry = open
-                            .entry(key.clone())
-                            .or_insert_with(|| (0, indexes.iter().map(|&index| list[index].old_path.clone()).collect()));
-                        entry.0 += 1;
-                    }
-                    None => {}
-                }
-            }
-        }
-        // The by-name places that the rename does not have: the count of the changed ones.
-        if !open.is_empty() {
-            let kept = after_item.map_or_default(|item| key_counts(item, &wanted_old));
-            for (key, (old_count, paths)) in open {
-                let changed = old_count.saturating_sub(kept.get(&key).copied().unwrap_or(0));
-                for path in paths {
-                    counts.entry(path).or_default().own += changed;
-                }
-            }
-        }
-    }
-    renames.sites = Some(sites);
-    renames.counts = counts;
-    renames.followed = followed;
-}
-
 /// The line of a rename fact with the count of its by-name sites (rule R3), or `None` if the
 /// fact has no such site. With the variable `SEMILLA_SITE_COUNTS`, each rename fact has a line
 /// with the count of each class (for a measure).
@@ -1091,4 +899,12 @@ pub fn count_line(renames: &Renames, old_path: &str) -> Option<String> {
             count.by_name
         )
     })
+}
+
+/// The class `Sure` of the rule of the old path `target`, or `Other`.
+fn sure_rule(rules: &[Rule], target: &str) -> Class {
+    match rules.iter().position(|rule| rule.old_path == target) {
+        Some(index) => Class::Sure(index),
+        None => Class::Other,
+    }
 }

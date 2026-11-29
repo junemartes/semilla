@@ -45,6 +45,7 @@ extern crate rustc_trait_selection;
 #[allow(dead_code, unreachable_pub)]
 #[path = "../../semilla-normal/src/anchors.rs"]
 mod anchors;
+mod bodies;
 mod bodykey;
 mod cast;
 mod config;
@@ -71,6 +72,8 @@ mod stdlib;
 mod symbols;
 mod term;
 mod traits;
+
+use bodies::collect_bodies;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -962,223 +965,6 @@ fn collect(level: Level, target: &str) -> Vec<Line> {
     rustc_middle::ty::print::with_resolve_crate_name!(rustc_middle::ty::print::with_no_trimmed_paths!(collect_bodies(level, target)))
 }
 
-/// At N3, a body without an inlined call gets no record: its N3 body is its N2 body, and the
-/// compare uses the N2 record of the same target and name.
-fn collect_bodies(level: Level, target: &str) -> Vec<Line> {
-    // The printer needs the source of each constant that is not configuration-free.
-    if parts::timed(parts::Part::Items, || guarded(|| rustc_middle::ty::tls::with(config::note_local_bodies))).is_none() {
-        return vec![Line::full(failed_record(
-            "the driver failed to read the constants".to_string(),
-            level,
-            target,
-        ))];
-    }
-    // [R93.3-1] The keys of the store of Semilla: only at N0, and only if Semilla gives them.
-    let keys = if level == Level::N0 {
-        parts::timed(parts::Part::Key, || {
-            rustc_middle::ty::tls::with(|tcx| bodykey::Keys::of(tcx, level.name()))
-        })
-    } else {
-        None
-    };
-    let bodies: Vec<(CrateItem, Body)> = parts::timed(parts::Part::Items, rustc_public::all_local_items)
-        .into_iter()
-        .filter_map(|item| {
-            parts::timed(parts::Part::Mir, || guarded(|| item_body(item)))
-                .flatten()
-                .map(|body| (item, body))
-        })
-        .collect();
-    // The `main` function of the test harness (see `harness.rs`). A failure of the test must not
-    // hide a body: then the item keeps its def path and its full text.
-    let harness: HashSet<rustc_public::DefId> = bodies
-        .iter()
-        .map(|(item, _)| item.def_id())
-        .filter(|def| guarded(|| harness::is_harness_main(*def)).unwrap_or(false))
-        .collect();
-    let callees = if level == Level::N3 {
-        guarded(|| inline_candidates(&bodies, &harness))
-    } else {
-        None
-    };
-    let by_def: std::collections::HashMap<rustc_public::DefId, &Body> = bodies.iter().map(|(item, body)| (item.def_id(), body)).collect();
-
-    // A constant with a literal initializer has no MIR body. If the literal comes from the
-    // build configuration, the constant gets a record that names its source.
-    let known: HashSet<String> = bodies.iter().map(|(item, _)| item.name()).collect();
-    let literal: Vec<Line> = if level == Level::N3 {
-        Vec::new()
-    } else {
-        guarded(|| {
-            rustc_middle::ty::tls::with(|tcx| {
-                config::literal_constants(tcx)
-                    .into_iter()
-                    .filter(|(name, _, _)| !known.contains(name))
-                    .map(|(name, identity, span)| {
-                        Line::full(config_record(name, identity, rustc_public::rustc_internal::stable(span), level, target))
-                    })
-                    .collect()
-            })
-        })
-        .unwrap_or_default()
-    };
-
-    bodies
-        .iter()
-        .filter_map(|(item, body)| {
-            if harness.contains(&item.def_id()) {
-                let name = guarded(harness::record_name).unwrap_or_else(|| format!("{}::{{test-harness-main}}", item.name()));
-                // The harness has no N3 record: the compare uses its N2 record.
-                if level == Level::N3 {
-                    return None;
-                }
-                return Some(Line::full(
-                    guarded(|| harness_record(name.clone(), body, level, target)).unwrap_or_else(|| failed_record(name, level, target)),
-                ));
-            }
-            let name = item.name();
-            // The descriptor of a `#[test]` function: its text names the crate `test` by one path
-            // in each tree.
-            let test_crate = guarded(|| test_crate_path(*item)).flatten();
-            guarded(|| {
-                // The printer reads the constants of this body.
-                let _reader =
-                    rustc_middle::ty::tls::with(|tcx| config::Reader::set(rustc_public::rustc_internal::internal(tcx, item.def_id()).as_local()));
-                let Some(callees) = &callees else {
-                    if level == Level::N3 {
-                        return None;
-                    }
-                    let generics = generics_text(*item);
-                    // [R93.3-1] The key comes first: the places with no print, and the names of the
-                    // expanded code (a part of the key and of the record).
-                    let unique_before = print::unique_count();
-                    let early = (level == Level::N0 && keys.is_some()).then(|| body_names(*item));
-                    let key = match (&keys, &early) {
-                        (Some(keys), Some(names)) if print::unique_count() == unique_before => parts::timed(parts::Part::Key, || {
-                            rustc_middle::ty::tls::with(|tcx| {
-                                let def = rustc_public::rustc_internal::internal(tcx, item.def_id());
-                                let places = guarded(|| keys.places(tcx, def)).flatten()?;
-                                let flags = format!("{} {:?}", item.requires_monomorphization(), test_crate);
-                                // [R99.8-1] The lines of the names are relative to their items, in the
-                                // file of the span of the record (design 99.8).
-                                let file = guarded(|| body.span.get_filename()).unwrap_or_default();
-                                let parts = [
-                                    generics.clone(),
-                                    places,
-                                    names.as_deref().map_or_else(|| "null".to_string(), |names| names_key(keys, &file, names)),
-                                    flags,
-                                ];
-                                let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
-                                keys.key(tcx, def, &parts)
-                            })
-                        }),
-                        _ => None,
-                    };
-                    if let (Some(keys), Some(key)) = (&keys, &key)
-                        && keys.is_known(key)
-                    {
-                        parts::count_pointer();
-                        return Some(Line::Pointer(key.clone()));
-                    }
-                    let early_names = early;
-                    let mut found = record_with(name.clone(), body, level, target, &[], &generics, Some(item.def_id()), None);
-                    if level == Level::N0 {
-                        parts::timed(parts::Part::Reach, || add_reach(&mut found, *item, body));
-                        parts::timed(parts::Part::Forms, || add_forms(&mut found, *item, body));
-                        // [R101.4-1] The callees of a closure of the intent crate (design 101).
-                        if found.name.starts_with(INTENT_CRATE) && found.name.contains("{closure#") {
-                            found.callee_texts = guarded(|| callee_texts(body)).unwrap_or_default();
-                        }
-                        // [R103.6-1] The definition paths of the items that a record of the
-                        // intent crate names (design 103).
-                        if found.name.starts_with(INTENT_CRATE) {
-                            found.def_paths = guarded(|| def_paths(body)).unwrap_or_default();
-                        }
-                        if found.name.starts_with(INTENT_CRATE) && found.name.contains("{closure#") {
-                            found.variant_fields = guarded(|| variant_fields(body)).unwrap_or_default();
-                        }
-                        let reach_started = std::time::Instant::now();
-                        found.live_callees = guarded(|| reach::live_callees(item.def_id(), body, &by_def)).flatten();
-                        if let Some((sure, ends)) = guarded(|| reach::sure_callees(item.def_id(), body, &by_def)).flatten() {
-                            found.sure_callees = Some(sure);
-                            found.sure_ends = Some(ends).filter(|ends| !ends.is_empty());
-                        }
-                        // No list: the driver failed. The marker makes the body opaque.
-                        found.adts = guarded(|| reach::adts(body)).unwrap_or_else(|| vec!["?".to_string()]);
-                        // A type alias of a crate outside the workspace: an entry `alias PATH`.
-                        let aliases = guarded(|| {
-                            rustc_middle::ty::tls::with(|tcx| {
-                                let local = rustc_public::rustc_internal::internal(tcx, item.def_id()).as_local();
-                                local.map(|local| config::aliases(tcx, local).iter().map(|path| format!("alias {path}")).collect::<Vec<_>>())
-                            })
-                        });
-                        found.adts.extend(aliases.flatten().unwrap_or_else(|| vec!["?".to_string()]));
-                        // The items and the types by the resolution of the compiler (batch 5o).
-                        let uses = guarded(|| {
-                            rustc_middle::ty::tls::with(|tcx| {
-                                let local = rustc_public::rustc_internal::internal(tcx, item.def_id()).as_local();
-                                local.map(|local| config::uses(tcx, local))
-                            })
-                        });
-                        for entry in uses.flatten().unwrap_or_else(|| vec!["?".to_string()]) {
-                            if !found.adts.contains(&entry) {
-                                found.adts.push(entry);
-                            }
-                        }
-                        parts::add(parts::Part::Reach, reach_started);
-                        // The names of the expanded code (batch 5p). No list: the marker `?` in
-                        // `adts` makes the body opaque.
-                        let names = early_names.unwrap_or_else(|| body_names(*item));
-                        match names {
-                            Some(names) => {
-                                found.names = names;
-                            }
-                            None => {
-                                if !found.adts.iter().any(|entry| entry == "?") {
-                                    found.adts.push("?".to_string());
-                                }
-                            }
-                        }
-                    }
-                    // [R93.3-1] A record whose work called `unique` gets no key.
-                    let key = key.filter(|_| print::unique_count() == unique_before);
-                    return Some(Line::Full(Box::new(found), key));
-                };
-                let mut inlined = Vec::new();
-                let full = inline::inline_calls_named(body, callees, inline::Scope::All, &mut inlined)?;
-                // The N3 term comes from a body with only the loop-free callees inlined: a body
-                // with all callees inlined often has a loop (from one callee) and then no term.
-                // If that body has too many paths for a term, the next tries inline only the
-                // small, then the tiny loop-free callees. The text and the term are two separate normal forms
-                // of the same behavior.
-                let mut tries = Vec::new();
-                if normalize::is_loop_free(&full) {
-                    tries.push(full.clone());
-                }
-                for scope in [inline::Scope::LoopFree, inline::Scope::SmallLoopFree, inline::Scope::TinyLoopFree] {
-                    tries.push(inline::inline_calls(body, callees, scope).unwrap_or_else(|| body.clone()));
-                }
-                let mut found = record(name.clone(), &full, level, target, &tries, &generics_text(*item), Some(item.def_id()));
-                inlined.sort();
-                found.inlined = inlined;
-                Some(Line::full(found))
-            })
-            .unwrap_or_else(|| Some(Line::full(failed_record(name, level, target))))
-            .map(|line| {
-                let Line::Full(mut found, key) = line else { return line };
-                if let Some(path) = &test_crate {
-                    let (from, to) = (format!("{path}::"), "test::");
-                    found.text = found.text.replace(&from, to);
-                    found.shape = found.shape.replace(&from, to);
-                    found.term = found.term.map(|term| term.replace(&from, to));
-                }
-                Line::Full(found, key)
-            })
-        })
-        .chain(literal)
-        .collect()
-}
-
 /// True if the build asks for no forms of the equivalence check (`SEMILLA_MIR_FORMS=off`): the
 /// second build after an internal compiler error (design 61.9, part 0).
 fn forms_off() -> bool {
@@ -1535,21 +1321,6 @@ fn item_body(item: CrateItem) -> Option<Body> {
     item.body()
 }
 
-/// Builds the record of a body. The term comes from the first body of `term_tries` that is
-/// loop-free and gives a term (each one has the same behavior as `body`). Without tries, the
-/// term comes from `body`.
-fn record(
-    name: String,
-    body: &Body,
-    level: Level,
-    target: &str,
-    term_tries: &[Body],
-    generics: &str,
-    item: Option<rustc_public::DefId>,
-) -> BodyRecord {
-    record_with(name, body, level, target, term_tries, generics, item, None)
-}
-
 /// [R93.3-1] The places of a body: its canonical body (with the old number of each local), the
 /// source ranges of its elements, its span, and its macro call. They are parts of the key of
 /// the record, so the driver makes them before the print.
@@ -1659,28 +1430,10 @@ fn to_json<T: serde::Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_default()
 }
 
-/// [`record`] with the places of the body, if the driver made them before.
-#[allow(clippy::too_many_arguments)]
-fn record_with(
-    name: String,
-    body: &Body,
-    level: Level,
-    target: &str,
-    term_tries: &[Body],
-    generics: &str,
-    item: Option<rustc_public::DefId>,
-    places_before: Option<Places>,
-) -> BodyRecord {
-    let Places {
-        canonical,
-        order,
-        elements,
-        span,
-        site,
-    } = places_before.unwrap_or_else(|| places(body, level, item));
-    let text_started = std::time::Instant::now();
-    let mut printed = normalize::canonical_text(&canonical);
-    // The generic parameters go on the first line (the signature).
+/// The canonical text of a body, with the generic parameters on the first line (the
+/// signature), and the lines of the pattern constants that are not configuration-free.
+fn record_text(canonical: &Body, body: &Body, generics: &str) -> (normalize::Canonical, Vec<String>) {
+    let mut printed = normalize::canonical_text(canonical);
     if !generics.is_empty()
         && let Some(end) = printed.text.find(" {\n")
     {
@@ -1693,6 +1446,63 @@ fn record_with(
         printed.text.push_str(line);
         printed.text.push('\n');
     }
+    (printed, patterns)
+}
+
+/// The term of the first body of `term_tries` that is loop-free and gives a term.
+fn first_term(term_tries: &[Body], generics: &str) -> Option<String> {
+    let mut found = None;
+    let mut previous: Option<String> = None;
+    for candidate in term_tries {
+        let canonical = normalize::canonical_body(candidate);
+        if !normalize::is_loop_free(&canonical) {
+            continue;
+        }
+        // The same body as the try before has the same (missing) term.
+        let text = normalize::canonical_text(&canonical).text;
+        if previous.as_ref() == Some(&text) {
+            continue;
+        }
+        previous = Some(text);
+        found = body_term(&canonical, generics);
+        if found.is_some() {
+            break;
+        }
+    }
+    found
+}
+
+/// The callees of the text, then each other callee that the compiler resolves.
+fn record_callees(mut callees: Vec<String>, canonical: &Body) -> Vec<String> {
+    for callee in guarded(|| resolved_callees(canonical)).unwrap_or_default() {
+        if !callees.contains(&callee) {
+            callees.push(callee);
+        }
+    }
+    callees
+}
+
+/// Builds the record of a body. The term comes from the first body of `term_tries` that is
+/// loop-free and gives a term (each one has the same behavior as `body`). Without tries, the
+/// term comes from `body`.
+fn record(
+    name: String,
+    body: &Body,
+    level: Level,
+    target: &str,
+    term_tries: &[Body],
+    generics: &str,
+    item: Option<rustc_public::DefId>,
+) -> BodyRecord {
+    let Places {
+        canonical,
+        order,
+        elements,
+        span,
+        site,
+    } = places(body, level, item);
+    let text_started = std::time::Instant::now();
+    let (printed, patterns) = record_text(&canonical, body, generics);
     let loop_free = normalize::is_loop_free(&canonical);
     // No level uses an N0 term, so the driver does not build it.
     let term = if level == Level::N0 || !patterns.is_empty() {
@@ -1700,25 +1510,7 @@ fn record_with(
     } else if term_tries.is_empty() {
         loop_free.then(|| body_term(&canonical, generics)).flatten()
     } else {
-        let mut found = None;
-        let mut previous: Option<String> = None;
-        for candidate in term_tries {
-            let canonical = normalize::canonical_body(candidate);
-            if !normalize::is_loop_free(&canonical) {
-                continue;
-            }
-            // The same body as the try before has the same (missing) term.
-            let text = normalize::canonical_text(&canonical).text;
-            if previous.as_ref() == Some(&text) {
-                continue;
-            }
-            previous = Some(text);
-            found = body_term(&canonical, generics);
-            if found.is_some() {
-                break;
-            }
-        }
-        found
+        first_term(term_tries, generics)
     };
     let value = item.is_some_and(|def| matches!(CrateItem(def).kind(), rustc_public::ItemKind::Const | rustc_public::ItemKind::Static));
     parts::add(parts::Part::Text, text_started);
@@ -1736,15 +1528,7 @@ fn record_with(
         level: level.name(),
         text: printed.text,
         shape: normalize::shape(&canonical),
-        callees: {
-            let mut callees = printed.callees;
-            for callee in guarded(|| resolved_callees(&canonical)).unwrap_or_default() {
-                if !callees.contains(&callee) {
-                    callees.push(callee);
-                }
-            }
-            callees
-        },
+        callees: record_callees(printed.callees, &canonical),
         loop_free,
         term,
         span,

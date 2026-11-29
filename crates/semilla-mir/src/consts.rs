@@ -462,60 +462,64 @@ pub(crate) fn definition_digest(def: rustc_public::DefId, promoted: Option<u32>)
 }
 
 fn digest_of(tcx: rustc_middle::ty::TyCtxt<'_>, def: rustc_hir::def_id::DefId, promoted: Option<u32>) -> Vec<(String, String)> {
-    use rustc_hir::def::DefKind;
-    let mut found: Vec<(String, String)> = Vec::new();
-    let mut seen: std::collections::HashSet<(rustc_hir::def_id::DefId, Option<u32>)> = std::collections::HashSet::new();
-    let mut adts: std::collections::HashSet<rustc_hir::def_id::DefId> = std::collections::HashSet::new();
-    let mut work: Vec<(rustc_hir::def_id::DefId, Option<u32>)> = vec![(def, promoted)];
-    while let Some((item, index)) = work.pop() {
-        if !seen.insert((item, index)) {
+    let mut digest = Digest {
+        tcx,
+        found: Vec::new(),
+        seen: std::collections::HashSet::new(),
+        adts: std::collections::HashSet::new(),
+        work: vec![(def, promoted)],
+    };
+    while let Some((item, index)) = digest.work.pop() {
+        if !digest.seen.insert((item, index)) {
             continue;
         }
-        if found.len() >= MAX_DIGEST_ITEMS {
-            found.push(("the limit of the digest".into(), not_known("the limit of the digest")));
+        if digest.found.len() >= MAX_DIGEST_ITEMS {
+            digest
+                .found
+                .push(("the limit of the digest".into(), not_known("the limit of the digest")));
             break;
         }
+        digest.note_item(item, index);
+    }
+    digest.found.sort();
+    digest.found
+}
+
+/// The walk of [`digest_of`]: the entries, and the items and the ADTs that it saw or must see.
+struct Digest<'tcx> {
+    tcx: rustc_middle::ty::TyCtxt<'tcx>,
+    found: Vec<(String, String)>,
+    seen: std::collections::HashSet<(rustc_hir::def_id::DefId, Option<u32>)>,
+    adts: std::collections::HashSet<rustc_hir::def_id::DefId>,
+    work: Vec<(rustc_hir::def_id::DefId, Option<u32>)>,
+}
+
+impl<'tcx> Digest<'tcx> {
+    /// Adds the entries of one item (or of one promoted constant of an item), and puts the
+    /// items that its body names on the work list.
+    fn note_item(&mut self, item: rustc_hir::def_id::DefId, index: Option<u32>) {
+        use rustc_hir::def::DefKind;
+        let tcx = self.tcx;
         let name = match index {
             Some(index) => format!("{}::promoted[{index}]", tcx.def_path_str(item)),
             None => tcx.def_path_str(item),
         };
-        // A trait constant: the impl that a type parameter selects gives the value. Each impl
-        // has an entry of its own (`impl: …`): the digest of its item, or "the default". An impl
-        // of one version only is a new type for the generic body, not a change of an old one.
         if index.is_none()
             && matches!(tcx.def_kind(item), DefKind::AssocConst)
             && let Some(trait_id) = tcx.trait_of_assoc(item)
         {
-            for implementation in tcx.all_impls(trait_id) {
-                let self_ty = tcx.type_of(implementation).instantiate_identity().skip_norm_wip();
-                let key = format!("impl: {name} for {self_ty}");
-                let value = match tcx.impl_item_implementor_ids(implementation).get(&item) {
-                    Some(target) => {
-                        let nested = DEPTH.with(std::cell::Cell::get);
-                        if nested >= MAX_DIGEST_DEPTH {
-                            not_known("the limit of the depth of the digest")
-                        } else {
-                            DEPTH.with(|depth| depth.set(nested + 1));
-                            let found = definition_digest(rustc_public::rustc_internal::stable(*target), None);
-                            DEPTH.with(|depth| depth.set(nested));
-                            digest_text(&found)
-                        }
-                    }
-                    None => "the default".into(),
-                };
-                found.push((key, value));
-            }
+            self.note_impls(item, trait_id, &name);
         }
         if !item.is_local() {
             // The hash of another crate comes from its metadata, so the compiler has it.
-            found.push((name, format!("crate {}", tcx.crate_hash(item.krate))));
-            continue;
+            self.found.push((name, format!("crate {}", tcx.crate_hash(item.krate))));
+            return;
         }
         // An item with no body (a trait constant with no default value): its impls give the
         // value.
         if tcx.hir_maybe_body_owned_by(item.expect_local()).is_none() {
-            found.push((name, "no body".into()));
-            continue;
+            self.found.push((name, "no body".into()));
+            return;
         }
         let body: Option<rustc_public::mir::Body> = if let Some(index) = index {
             if !tcx.is_mir_available(item)
@@ -532,72 +536,113 @@ fn digest_of(tcx: rustc_middle::ty::TyCtxt<'_>, def: rustc_hir::def_id::DefId, p
             }
         } else {
             if matches!(tcx.def_kind(item), DefKind::Const | DefKind::AssocConst) && tcx.is_trivial_const(item) {
-                found.push((name, short_hash(&format!("{:?}", tcx.trivial_const(item)))));
-                continue;
+                self.found.push((name, short_hash(&format!("{:?}", tcx.trivial_const(item)))));
+                return;
             }
             let crate_item = rustc_public::CrateItem(rustc_public::rustc_internal::stable(item));
             if crate_item.has_body() { crate_item.body() } else { None }
         };
         let Some(body) = body else {
-            found.push((name, not_known("an item of the crate with no MIR")));
-            continue;
+            self.found.push((name, not_known("an item of the crate with no MIR")));
+            return;
         };
         let text = crate::print::Printer::default().body(&crate::normalize::canonical_body(&body));
-        found.push((name, short_hash(&text)));
-        // The functions, the constants, and the types of the body.
-        let internal_body = |b: &rustc_public::mir::Body| {
-            b.locals()
-                .iter()
-                .map(|decl| rustc_public::rustc_internal::internal(tcx, decl.ty))
-                .collect::<Vec<_>>()
-        };
-        let mut types = internal_body(&body);
-        for block in &body.blocks {
-            let mut operands: Vec<&Operand> = Vec::new();
-            for statement in &block.statements {
-                if let StatementKind::Assign(_, value) = &statement.kind {
-                    match value {
-                        Rvalue::Use(operand, _) | Rvalue::UnaryOp(_, operand) | Rvalue::Cast(_, operand, _) | Rvalue::Repeat(operand, _) => {
-                            operands.push(operand);
-                        }
-                        Rvalue::BinaryOp(_, a, b) | Rvalue::CheckedBinaryOp(_, a, b) => {
-                            operands.push(a);
-                            operands.push(b);
-                        }
-                        Rvalue::Aggregate(_, list) => operands.extend(list.iter()),
-                        _ => {}
+        self.found.push((name, short_hash(&text)));
+        let types = self.note_body(&body);
+        self.note_adts(types);
+    }
+
+    /// A trait constant: the impl that a type parameter selects gives the value. Each impl
+    /// has an entry of its own (`impl: …`): the digest of its item, or "the default". An impl
+    /// of one version only is a new type for the generic body, not a change of an old one.
+    fn note_impls(&mut self, item: rustc_hir::def_id::DefId, trait_id: rustc_hir::def_id::DefId, name: &str) {
+        let tcx = self.tcx;
+        for implementation in tcx.all_impls(trait_id) {
+            let self_ty = tcx.type_of(implementation).instantiate_identity().skip_norm_wip();
+            let key = format!("impl: {name} for {self_ty}");
+            let value = match tcx.impl_item_implementor_ids(implementation).get(&item) {
+                Some(target) => {
+                    let nested = DEPTH.with(std::cell::Cell::get);
+                    if nested >= MAX_DIGEST_DEPTH {
+                        not_known("the limit of the depth of the digest")
+                    } else {
+                        DEPTH.with(|depth| depth.set(nested + 1));
+                        let found = definition_digest(rustc_public::rustc_internal::stable(*target), None);
+                        DEPTH.with(|depth| depth.set(nested));
+                        digest_text(&found)
                     }
                 }
-            }
-            match &block.terminator.kind {
-                rustc_public::mir::TerminatorKind::Call { func, args, .. } => {
-                    operands.push(func);
-                    operands.extend(args.iter());
-                }
-                rustc_public::mir::TerminatorKind::SwitchInt { discr, .. } => operands.push(discr),
-                rustc_public::mir::TerminatorKind::Assert { cond, .. } => operands.push(cond),
-                _ => {}
-            }
-            for operand in operands {
+                None => "the default".into(),
+            };
+            self.found.push((key, value));
+        }
+    }
+
+    /// The functions, the constants, and the types of a body. The functions and the
+    /// constants go on the work list; the result is the types.
+    fn note_body(&mut self, body: &rustc_public::mir::Body) -> Vec<rustc_middle::ty::Ty<'tcx>> {
+        let tcx = self.tcx;
+        let mut types: Vec<_> = body
+            .locals()
+            .iter()
+            .map(|decl| rustc_public::rustc_internal::internal(tcx, decl.ty))
+            .collect();
+        for block in &body.blocks {
+            for operand in Self::operands(block) {
                 let Operand::Constant(constant) = operand else { continue };
                 let ty = rustc_public::rustc_internal::internal(tcx, constant.const_.ty());
                 types.push(ty);
                 if let rustc_middle::ty::FnDef(callee, _) = ty.kind() {
-                    work.push((*callee, None));
+                    self.work.push((*callee, None));
                 }
                 if let rustc_public::ty::ConstantKind::Unevaluated(unevaluated) = constant.const_.kind() {
                     let target = rustc_public::rustc_internal::internal(tcx, rustc_public::CrateDef::def_id(&unevaluated.def));
-                    work.push((target, unevaluated.promoted));
+                    self.work.push((target, unevaluated.promoted));
                 }
             }
         }
-        // The declaration of each ADT of the crate in a type of the body.
+        types
+    }
+
+    /// The operands of the assignments and of the terminator of a block, in order.
+    fn operands(block: &rustc_public::mir::BasicBlock) -> Vec<&Operand> {
+        let mut operands: Vec<&Operand> = Vec::new();
+        for statement in &block.statements {
+            if let StatementKind::Assign(_, value) = &statement.kind {
+                match value {
+                    Rvalue::Use(operand, _) | Rvalue::UnaryOp(_, operand) | Rvalue::Cast(_, operand, _) | Rvalue::Repeat(operand, _) => {
+                        operands.push(operand);
+                    }
+                    Rvalue::BinaryOp(_, a, b) | Rvalue::CheckedBinaryOp(_, a, b) => {
+                        operands.push(a);
+                        operands.push(b);
+                    }
+                    Rvalue::Aggregate(_, list) => operands.extend(list.iter()),
+                    _ => {}
+                }
+            }
+        }
+        match &block.terminator.kind {
+            rustc_public::mir::TerminatorKind::Call { func, args, .. } => {
+                operands.push(func);
+                operands.extend(args.iter());
+            }
+            rustc_public::mir::TerminatorKind::SwitchInt { discr, .. } => operands.push(discr),
+            rustc_public::mir::TerminatorKind::Assert { cond, .. } => operands.push(cond),
+            _ => {}
+        }
+        operands
+    }
+
+    /// The declaration of each ADT of the crate in a type of the body.
+    fn note_adts(&mut self, types: Vec<rustc_middle::ty::Ty<'tcx>>) {
+        let tcx = self.tcx;
         for ty in types {
             for part in ty.walk() {
                 let Some(part) = part.as_type() else { continue };
                 if let rustc_middle::ty::Adt(adt, _) = part.kind()
                     && adt.did().is_local()
-                    && adts.insert(adt.did())
+                    && self.adts.insert(adt.did())
                 {
                     let fields: Vec<String> = adt
                         .all_fields()
@@ -609,13 +654,12 @@ fn digest_of(tcx: rustc_middle::ty::TyCtxt<'_>, def: rustc_hir::def_id::DefId, p
                         adt.variants().iter().map(|variant| format!("{:?}", variant.discr)).collect::<Vec<_>>(),
                         fields.join(", ")
                     );
-                    found.push((format!("the declaration of {}", tcx.def_path_str(adt.did())), short_hash(&text)));
+                    self.found
+                        .push((format!("the declaration of {}", tcx.def_path_str(adt.did())), short_hash(&text)));
                 }
             }
         }
     }
-    found.sort();
-    found
 }
 
 /// [R83.2-1] The text of the `repr` of an ADT for a digest: each part that the source gives.

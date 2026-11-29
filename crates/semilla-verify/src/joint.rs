@@ -130,7 +130,7 @@ impl<'a> OpaqueBases<'a> {
     /// [R89.1-1] The key of the inputs of a construction: the digest of the bytes of the two
     /// workspaces (each member, also the files and the items that the identity pairs of the
     /// compiler give a new key) and the identity of the program.
-    pub(crate) fn key(store: &dyn crate::PhaseStore, before: &semilla_syntax::Workspace, after: &semilla_syntax::Workspace) -> String {
+    pub(crate) fn key(store: &(impl crate::PhaseStore + ?Sized), before: &semilla_syntax::Workspace, after: &semilla_syntax::Workspace) -> String {
         let (before, after) = (semilla_syntax::stored::encode(before), semilla_syntax::stored::encode(after));
         store.key(crate::PhaseKind::Opaque, &[&before, &after])
     }
@@ -504,7 +504,7 @@ impl Joint<'_> {
         trees: [bool; 2],
         atoms: &BTreeSet<String>,
         missing: &mut Vec<Vec<(String, bool)>>,
-        only: &mut dyn FnMut(&BTreeSet<String>, &BTreeSet<String>) -> bool,
+        only: &mut impl FnMut(&BTreeSet<String>, &BTreeSet<String>) -> bool,
     ) -> Result<(), Gap> {
         if atoms.is_empty() {
             return Err(Gap::NoAtom);
@@ -740,7 +740,7 @@ impl Joint<'_> {
         atoms: &BTreeSet<String>,
         property: bool,
         added: &[Selection],
-        run: &dyn Fn(&Mode) -> anyhow::Result<Vec<BodyComparison>>,
+        run: &impl Fn(&Mode) -> anyhow::Result<Vec<BodyComparison>>,
     ) -> anyhow::Result<(Vec<BodyComparison>, Vec<Selection>)> {
         // The key of a body: its name and its place. Two twins under `cfg` have one name at
         // two places, and each twin has its own result (batch 7b, part 4).
@@ -1518,6 +1518,19 @@ mod tests {
         );
     }
 
+    /// The answers of a run: the opaque inputs of the body `demo::top` (the callee and the
+    /// layout of `demo::cut`), for the two sides.
+    fn top_answers(opaque: &impl crate::OpaqueInputs) -> [(bool, bool); 2] {
+        let span = Some(("src/lib.rs".to_string(), 2));
+        let types = vec!["cfg demo::cut".to_string()];
+        [false, true].map(|after| {
+            (
+                opaque.callee(after, "demo::cut", span.as_ref(), &types),
+                opaque.layout(after, "demo::cut", span.as_ref(), &types),
+            )
+        })
+    }
+
     /// Design 61.15 (R61.15-2): the runs of one check share the construction of the opaque
     /// inputs when each answer of the rule that it read is the same. A clone gives the answers
     /// of a new construction. A run with a different answer (a part of the rule on again for an
@@ -1526,46 +1539,34 @@ mod tests {
     // rule- R61.15-2
     #[test]
     fn the_runs_of_a_check_share_the_opaque_inputs_only_with_the_same_answers() {
-        use crate::OpaqueInputs;
         let source = "#[cfg(feature = \"fa\")]\npub fn cut(a: u64) -> u64 {\n    a\n}\npub fn top() -> u64 {\n    1\n}\n";
         let (_dir, ws) = load_source("fa = []\n", source);
         let truths = truths(&[&["fa"], &[]]);
         let _scope = crate::cfgcond::enter(crate::cfgcond::Cover::new(&[(&ws, &truths), (&ws, &truths)]));
         let bases = OpaqueBases::new(&ws, &ws);
-        let span = Some(("src/lib.rs".to_string(), 2));
-        let types = vec!["cfg demo::cut".to_string()];
-        // The answers of a run: the opaque inputs of the body `demo::top`, for the two sides.
-        let answers = |opaque: &dyn OpaqueInputs| {
-            [false, true].map(|after| {
-                (
-                    opaque.callee(after, "demo::cut", span.as_ref(), &types),
-                    opaque.layout(after, "demo::cut", span.as_ref(), &types),
-                )
-            })
-        };
         let first = Recorder::new(&bases);
-        let plain = answers(&first);
+        let plain = top_answers(&first);
         assert_eq!(bases.made(), 1);
         // The same mode: a clone, with the answers of a new construction.
         let second = Recorder::new(&bases);
-        assert_eq!(answers(&second), plain);
+        assert_eq!(top_answers(&second), plain);
         assert_eq!(bases.made(), 1);
-        assert_eq!(answers(&crate::opaque::Opaque::new(&ws, &ws)), plain);
+        assert_eq!(top_answers(&crate::opaque::Opaque::new(&ws, &ws)), plain);
         // A part of the rule for an atom that the construction did not read: the same answers.
         crate::cfgcond::with_mode(&crate::cfgcond::Mode::Without("feature=\"zz\"".to_string()), || {
-            let _ = answers(&Recorder::new(&bases));
+            let _ = top_answers(&Recorder::new(&bases));
         });
         assert_eq!(bases.made(), 1);
         // The negative case: the atom of the condition of `demo::cut` gives a different answer.
         crate::cfgcond::with_mode(&crate::cfgcond::Mode::Without("feature=\"fa\"".to_string()), || {
             let run = Recorder::new(&bases);
-            assert_eq!(answers(&run), answers(&crate::opaque::Opaque::new(&ws, &ws)));
+            assert_eq!(top_answers(&run), top_answers(&crate::opaque::Opaque::new(&ws, &ws)));
         });
         assert_eq!(bases.made(), 2);
         // No condition is covered: the answers of the run without `fa` (the key is the answers,
         // not the mode).
         crate::cfgcond::with_mode(&crate::cfgcond::Mode::Strict, || {
-            assert_eq!(answers(&Recorder::new(&bases)), answers(&crate::opaque::Opaque::new(&ws, &ws)));
+            assert_eq!(top_answers(&Recorder::new(&bases)), top_answers(&crate::opaque::Opaque::new(&ws, &ws)));
         });
         assert_eq!(bases.made(), 2);
         // Two other workspaces do not fit the opaque inputs of the check.
@@ -1580,19 +1581,8 @@ mod tests {
     // rule- R96.3-1
     #[test]
     fn a_guessed_construction_serves_a_run_only_with_the_same_answers() {
-        use crate::OpaqueInputs;
         let source = "#[cfg(feature = \"fa\")]\npub fn cut(a: u64) -> u64 {\n    a\n}\npub fn top() -> u64 {\n    1\n}\n";
         let (_dir, ws) = load_source("fa = []\n", source);
-        let span = Some(("src/lib.rs".to_string(), 2));
-        let types = vec!["cfg demo::cut".to_string()];
-        let answers = |opaque: &dyn OpaqueInputs| {
-            [false, true].map(|after| {
-                (
-                    opaque.callee(after, "demo::cut", span.as_ref(), &types),
-                    opaque.layout(after, "demo::cut", span.as_ref(), &types),
-                )
-            })
-        };
         let guess = |bases: &OpaqueBases| {
             let truths = truths(&[&["fa"], &[]]);
             let _scope = crate::cfgcond::enter(crate::cfgcond::Cover::new(&[(&ws, &truths), (&ws, &truths)]));
@@ -1607,7 +1597,7 @@ mod tests {
         {
             let truths = truths(&[&["fa"], &[]]);
             let _scope = crate::cfgcond::enter(crate::cfgcond::Cover::new(&[(&ws, &truths), (&ws, &truths)]));
-            assert_eq!(answers(&Recorder::new(&bases)), answers(&crate::opaque::Opaque::new(&ws, &ws)));
+            assert_eq!(top_answers(&Recorder::new(&bases)), top_answers(&crate::opaque::Opaque::new(&ws, &ws)));
         }
         assert_eq!(bases.made(), 1);
         // The negative case: no true configuration has `fa`, so the answer of its condition is
@@ -1619,7 +1609,7 @@ mod tests {
         {
             let truths = truths(&[&[], &[]]);
             let _scope = crate::cfgcond::enter(crate::cfgcond::Cover::new(&[(&ws, &truths), (&ws, &truths)]));
-            assert_eq!(answers(&Recorder::new(&other)), answers(&crate::opaque::Opaque::new(&ws, &ws)));
+            assert_eq!(top_answers(&Recorder::new(&other)), top_answers(&crate::opaque::Opaque::new(&ws, &ws)));
         }
         assert_eq!(other.made(), 2);
     }
@@ -1656,7 +1646,7 @@ mod tests {
 
     /// The answers of the opaque inputs for each item of the workspace, with each list of
     /// the entries of the driver of the test.
-    fn all_answers(opaque: &dyn crate::OpaqueInputs, ws: &Workspace) -> Vec<(bool, bool)> {
+    fn all_answers(opaque: &impl crate::OpaqueInputs, ws: &Workspace) -> Vec<(bool, bool)> {
         let lists: Vec<Vec<String>> = vec![
             Vec::new(),
             vec!["cfg demo::cut".to_string()],

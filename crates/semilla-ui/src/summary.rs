@@ -16,6 +16,9 @@ use semilla_core::{Category, Claim, ClaimResult, ClaimStatus, Compare, Group, Gr
 use crate::ctx::{Ctx, SubgroupRef, category_label, last_segment, role_label};
 use crate::review::{ReviewFile, ReviewState};
 
+mod split;
+use split::split_hint;
+
 #[derive(Clone, Debug, Default, Serialize, PartialEq)]
 pub struct Counts {
     pub claims: usize,
@@ -727,11 +730,10 @@ pub fn module_of(ctx: &Ctx, item: &str) -> String {
         .take_while(|segment| !segment.starts_with(|c: char| c.is_ascii_uppercase()))
         .copied()
         .collect();
-    let keep = if lower.len() == segments.len() {
-        lower.len().saturating_sub(1).max(1)
-    } else {
-        lower.len().max(1)
-    };
+    // The first segment always stays. With no segment of a type or a function, the last
+    // segment is the item, so it goes.
+    let item = usize::from(lower.len() == segments.len());
+    let keep = 1 + lower.len().saturating_sub(1 + item);
     segments[..keep.min(segments.len())].join("::")
 }
 
@@ -1011,9 +1013,9 @@ fn api_level(ctx: &Ctx) -> &'static str {
         Some("patch") => return "patch",
         _ => {}
     }
-    let mut level = 0;
+    let mut level = ApiLevel::None;
     for (_, claim) in ctx.all_claims() {
-        level = level.max(1);
+        level = level.max(ApiLevel::Patch);
         let Some(at) = &claim.at else { continue };
         if !at.path.is_empty() {
             continue;
@@ -1031,13 +1033,33 @@ fn api_level(ctx: &Ctx) -> &'static str {
         }
         match claim.op.as_str() {
             "change-signature" | "remove-item" | "rename" | "move-item" | "add-struct-field" | "add-enum-variant" | "change-visibility" => {
-                level = level.max(3);
+                level = level.max(ApiLevel::Major);
             }
-            "add-item" | "add-trait-impl" => level = level.max(2),
+            "add-item" | "add-trait-impl" => level = level.max(ApiLevel::Minor),
             _ => {}
         }
     }
-    ["none", "patch", "minor", "major"][level]
+    level.word()
+}
+
+/// The API level that the UI guesses from the claims, in the order of its weight.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum ApiLevel {
+    None,
+    Patch,
+    Minor,
+    Major,
+}
+
+impl ApiLevel {
+    fn word(self) -> &'static str {
+        match self {
+            ApiLevel::None => "none",
+            ApiLevel::Patch => "patch",
+            ApiLevel::Minor => "minor",
+            ApiLevel::Major => "major",
+        }
+    }
 }
 
 /// The items that a claim creates: the new name of a rename, the target of a move, a new
@@ -1107,137 +1129,4 @@ fn group_dependencies(ctx: &Ctx) -> HashMap<String, BTreeSet<String>> {
         }
     }
     deps
-}
-
-/// A split warning if the items of a group fall into parts with no link: no call edge, no
-/// parent link, no name of one item in the claims of the other, and no fact that links them (a
-/// fact links its entity, its affected bodies, and its sites). The parts come from the claims only:
-/// the facts of one intent are not a reason for a split.
-fn split_hint(ctx: &Ctx, group: &Group, claims: &[&Claim]) -> Option<String> {
-    fn find(parent: &mut [usize], index: usize) -> usize {
-        let mut root = index;
-        while parent[root] != root {
-            root = parent[root];
-        }
-        parent[index] = root;
-        root
-    }
-    let mut items: Vec<String> = Vec::new();
-    for claim in claims {
-        if let Some(at) = &claim.at
-            && !items.contains(&at.item)
-        {
-            items.push(at.item.clone());
-        }
-    }
-    let facts: Vec<&semilla_core::Fact> = ctx
-        .data
-        .report
-        .steps
-        .iter()
-        .filter(|step| group.steps.contains(&step.step))
-        .flat_map(|step| &step.facts)
-        .collect();
-    let fact_links: Vec<BTreeSet<String>> = facts
-        .iter()
-        .map(|fact| {
-            let mut members: BTreeSet<String> = fact.affected.iter().cloned().collect();
-            members.extend(fact.at.iter().map(|at| at.item.clone()));
-            members.extend(fact.sites.iter().flat_map(|group| group.sites.iter().map(|site| site.item.clone())));
-            members
-        })
-        .collect();
-    if items.len() < 2 {
-        return None;
-    }
-    let mut parent: Vec<usize> = (0..items.len()).collect();
-    let texts: Vec<String> = items
-        .iter()
-        .map(|item| {
-            claims
-                .iter()
-                .filter(|claim| claim.at.as_ref().is_some_and(|at| &at.item == item))
-                .map(|claim| {
-                    let result = ctx.results.get(&claim.id);
-                    format!(
-                        "{} {} {}",
-                        Value::Object(claim.args.clone()),
-                        result.and_then(|result| result.before.clone()).unwrap_or_default(),
-                        result.and_then(|result| result.after.clone()).unwrap_or_default()
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join(" ")
-        })
-        .collect();
-    for a in 0..items.len() {
-        for b in (a + 1)..items.len() {
-            let linked = ctx.callees.get(&items[a]).is_some_and(|out| out.contains(&items[b]))
-                || ctx.callees.get(&items[b]).is_some_and(|out| out.contains(&items[a]))
-                || items[b].starts_with(&format!("{}::", items[a]))
-                || items[a].starts_with(&format!("{}::", items[b]))
-                || contains_word(&texts[a], last_segment(&items[b]))
-                || contains_word(&texts[b], last_segment(&items[a]))
-                || fact_links
-                    .iter()
-                    .any(|members| members.contains(&items[a]) && members.contains(&items[b]));
-            if linked {
-                let (ra, rb) = (find(&mut parent, a), find(&mut parent, b));
-                parent[ra] = rb;
-            }
-        }
-    }
-    let mut parts: BTreeMap<usize, Vec<String>> = BTreeMap::new();
-    for (index, item) in items.iter().enumerate() {
-        let root = find(&mut parent, index);
-        parts.entry(root).or_default().push(item.clone());
-    }
-    // A part with only test code belongs to the change that it tests, so it does not count.
-    parts.retain(|_, part| !part.iter().all(|item| is_test_item(ctx, item)));
-    // The call graph does not follow trait calls (for example `.parse()` to `from_str`), so parts
-    // in one module can be linked. Only parts in different modules give the hint.
-    let module = |item: &String| {
-        let segments = semilla_syntax_free_split(item);
-        segments[..segments.len().saturating_sub(1).max(1)]
-            .iter()
-            .take(2)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join("::")
-    };
-    let modules: Vec<BTreeSet<String>> = parts.values().map(|part| part.iter().map(module).collect()).collect();
-    let separate = modules
-        .iter()
-        .enumerate()
-        .any(|(a, left)| modules.iter().skip(a + 1).any(|right| left.is_disjoint(right)));
-    (parts.len() > 1 && separate).then(|| {
-        let text: Vec<String> = parts.values().map(|part| part.join(", ")).collect();
-        format!(
-            "This group has {} parts with no link in the call graph: {}. Think about a split.",
-            parts.len(),
-            text.join(" | ")
-        )
-    })
-}
-
-/// Splits an item path at `::`, but not inside `<…>`.
-fn semilla_syntax_free_split(path: &str) -> Vec<String> {
-    let mut parts = Vec::new();
-    let (mut depth, mut current) = (0i32, String::new());
-    let mut chars = path.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '<' => depth += 1,
-            '>' => depth -= 1,
-            ':' if depth == 0 && chars.peek() == Some(&':') => {
-                chars.next();
-                parts.push(std::mem::take(&mut current));
-                continue;
-            }
-            _ => {}
-        }
-        current.push(c);
-    }
-    parts.push(current);
-    parts
 }

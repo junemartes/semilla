@@ -644,12 +644,18 @@ pub(crate) struct Hunk {
 impl Hunk {
     /// The lines of the hunk in the new file. A delete has the line before it.
     pub(crate) fn new_range(&self) -> (usize, usize) {
-        (self.new_start, self.new_start + self.new_count.max(1) - 1)
+        Self::range(self.new_start, self.new_count)
     }
 
     /// The lines of the hunk in the old file. An insert has the line before it.
     pub(crate) fn old_range(&self) -> (usize, usize) {
-        (self.old_start, self.old_start + self.old_count.max(1) - 1)
+        Self::range(self.old_start, self.old_count)
+    }
+
+    /// The first and the last line of `count` lines from `start`. A count of 0 is the one line
+    /// `start`: the subtraction saturates at 0 on purpose.
+    fn range(start: usize, count: usize) -> (usize, usize) {
+        (start, start + count.saturating_sub(1))
     }
 }
 

@@ -306,14 +306,16 @@ impl NormalOracle {
                 let (one, used) = semilla_smt::mir::with_relations(&relations, || {
                     semilla_smt::mir::with_used_relations(|| {
                         self.claim_in(
-                            &solver,
+                            ClaimConfig {
+                                solver: &solver,
+                                old: &old,
+                                new: &new,
+                                renames: &pairs,
+                                walk: walk.as_ref(),
+                                step: (step, &config.name()),
+                            },
                             query,
-                            &old,
-                            &new,
-                            &pairs,
-                            walk.as_ref(),
                             dry,
-                            (step, &config.name()),
                             mir.as_ref().map(|check| (&check.compiled, sources.as_slice())),
                         )
                     })
@@ -323,14 +325,17 @@ impl NormalOracle {
                 let one = match &mir {
                     Some(check) if !used.is_empty() => semilla_smt::mir::with_relations(&relations, || {
                         self.relation_kept(
-                            &solver,
+                            ClaimConfig {
+                                solver: &solver,
+                                old: &old,
+                                new: &new,
+                                renames: &pairs,
+                                walk: walk.as_ref(),
+                                step: (step, &config.name()),
+                            },
                             one,
                             &used,
                             &relations,
-                            (&old, &new),
-                            &pairs,
-                            walk.as_ref(),
-                            (step, &config.name()),
                             &check.compiled,
                         )
                     }),
@@ -344,20 +349,22 @@ impl NormalOracle {
     }
 
     /// The check of one claim in one configuration.
-    #[allow(clippy::too_many_arguments)]
     fn claim_in(
         &self,
-        solver: &semilla_smt::Solver,
+        at: ClaimConfig<'_>,
         query: &Query,
-        old: &EquivSide,
-        new: &EquivSide,
-        renames: &[(String, String)],
-        walk: Option<&super::reach::ConfigReach>,
         dry: bool,
-        (change, config): (&Step, &str),
         mir: Option<(&semilla_normal::intent::Compiled, &[semilla_normal::intent::Source])>,
     ) -> One {
         use semilla_smt::mir::claim::ClaimVerdict;
+        let ClaimConfig {
+            solver,
+            old,
+            new,
+            renames,
+            walk,
+            step: (change, config),
+        } = at;
         let claim = &query.claim;
         // [R80.3-1] A scope of more than one item (`impl TYPE`, `impl TRAIT for TYPE`, a glob
         // `MODULE::*`, `callers(ITEM)`): one check for each item, with one line for each
@@ -396,10 +403,7 @@ impl NormalOracle {
             for name in items.iter().take(MAX_SCOPE_ITEMS) {
                 let mut one = query.clone();
                 one.claim.targets = vec![Target::Text(name.clone(), claim.place.clone())];
-                ones.push((
-                    name.clone(),
-                    self.claim_in(solver, &one, old, new, renames, walk, dry, (change, config), mir),
-                ));
+                ones.push((name.clone(), self.claim_in(at, &one, dry, mir)));
             }
             return scope_one(text, ones, items.len().saturating_sub(MAX_SCOPE_ITEMS));
         }
@@ -574,16 +578,11 @@ impl NormalOracle {
                 lines: Vec::new(),
             };
         }
-        let hash_of = |version: Version, name: &str| -> Option<String> {
-            let side = if version == Version::Before { old } else { new };
-            side.find(name, "", "")
-                .map(|record| format!("{}::{name} {}", version.prefix(), text_hash(&record.text)))
-        };
         let changed = must_inline(old, new, renames, walk);
         // An empty `#[same(ITEM)]`: the equivalence check of the step for the item (R67.4-2).
         if claim.kind == ClaimKind::Same && claim.func.body.is_none() {
             use semilla_verify::equiv::Verdict;
-            let reads: Vec<String> = [hash_of(Version::Before, &old_item), hash_of(Version::After, &new_item)]
+            let reads: Vec<String> = [at.hash_of(Version::Before, &old_item), at.hash_of(Version::After, &new_item)]
                 .into_iter()
                 .flatten()
                 .collect();
@@ -619,17 +618,7 @@ impl NormalOracle {
                 && let (Some(form_a), Some(form_b)) = (record_form(a), record_form(b))
                 && semilla_smt::mir::relation_applies(&form_a, &form_b)
             {
-                return self.related_mir(
-                    solver,
-                    compiled,
-                    old,
-                    new,
-                    (&old_item, &new_item),
-                    &changed,
-                    reads,
-                    items,
-                    (change, config),
-                );
+                return self.related_mir(at, compiled, (&old_item, &new_item), &changed, reads, items);
             }
             let rename_text = |text: &str| semilla_normal::paths::rename(text, renames);
             let equal_proof = rename_text(&a.text) == b.text
@@ -638,7 +627,17 @@ impl NormalOracle {
                     .iter()
                     .any(|callee| changed.contains(&rename_text(callee)) || changed.contains(callee));
             let budget = Some(claim_budget());
-            let check = || Some(Self::check_pair(solver, a, b, old, new, renames, true, &changed, equal_proof, budget));
+            let pair = super::PairCheck {
+                solver,
+                old,
+                new,
+                renames,
+                with_renames: true,
+                changed: &changed,
+                equal_proof,
+                budget,
+            };
+            let check = || Some(pair.check(a, b));
             let answer = if claim.options.except.iter().any(|name| name == "panic_message") {
                 semilla_smt::mir::claim::with_panic_messages_ignored(check)
             } else {
@@ -656,17 +655,7 @@ impl NormalOracle {
                 && !semilla_smt::mir::relations_now().is_empty()
                 && let Some((compiled, _)) = mir
             {
-                return self.related_mir(
-                    solver,
-                    compiled,
-                    old,
-                    new,
-                    (&old_item, &new_item),
-                    &changed,
-                    reads,
-                    items,
-                    (change, config),
-                );
+                return self.related_mir(at, compiled, (&old_item, &new_item), &changed, reads, items);
             }
             let mut tests = Vec::new();
             let (result, detail) = match verdict {
@@ -707,21 +696,7 @@ impl NormalOracle {
             };
         }
         // [R78.4-4] A property claim: the engine checks the claim MIR of rustc.
-        let mir_one = mir.map(|(compiled, sources)| {
-            self.claim_mir(
-                solver,
-                query,
-                compiled,
-                sources,
-                old,
-                new,
-                (&old_item, &new_item),
-                &changed,
-                &hash_of,
-                &items,
-                (change, config),
-            )
-        });
+        let mir_one = mir.map(|(compiled, sources)| self.claim_mir(at, query, (compiled, sources), (&old_item, &new_item), &changed, &items));
         // [R75.1-3] A false claim MIR names no call of a version: when the parser of 10r1 reads
         // the claim, its model runs too, and a false result of that model (an exact input too)
         // gives the line with the calls and their results, and the suggested test of the
@@ -779,7 +754,7 @@ impl NormalOracle {
             options,
             Some(claim_budget()),
         );
-        let reads: Vec<String> = checked.reads.iter().filter_map(|(version, name)| hash_of(*version, name)).collect();
+        let reads: Vec<String> = checked.reads.iter().filter_map(|(version, name)| at.hash_of(*version, name)).collect();
         let errors: Vec<String> = checked.errors.iter().map(std::string::ToString::to_string).collect();
         let mut claim_tests = Vec::new();
         let (result, detail) = match checked.verdict {
@@ -838,27 +813,50 @@ impl NormalOracle {
     }
 }
 
+/// The inputs of the claim checks in one configuration: the solver, the two sides, the
+/// renames of the step, the walk of the configuration, and the step with the name of the
+/// configuration.
+#[derive(Clone, Copy)]
+struct ClaimConfig<'a> {
+    solver: &'a semilla_smt::Solver,
+    old: &'a EquivSide<'a>,
+    new: &'a EquivSide<'a>,
+    renames: &'a [(String, String)],
+    walk: Option<&'a super::reach::ConfigReach>,
+    step: (&'a Step, &'a str),
+}
+
+impl ClaimConfig<'_> {
+    /// The read of a body of one version: its name and the hash of its text.
+    fn hash_of(self, version: Version, name: &str) -> Option<String> {
+        let side = if version == Version::Before { self.old } else { self.new };
+        side.find(name, "", "")
+            .map(|record| format!("{}::{name} {}", version.prefix(), text_hash(&record.text)))
+    }
+}
+
 /// The answer of a claim from the results of each configuration (R67.3-10): a false result
 /// in one configuration makes the claim false; the claim is proved only if each checked
 /// configuration proves it.
 impl NormalOracle {
     /// [R78.4-4] The check of one property claim as the MIR of rustc (design 78, part D).
-    #[allow(clippy::too_many_arguments)]
     fn claim_mir(
         &self,
-        solver: &semilla_smt::Solver,
+        at: ClaimConfig<'_>,
         query: &Query,
-        compiled: &semilla_normal::intent::Compiled,
-        sources: &[semilla_normal::intent::Source],
-        old: &EquivSide,
-        new: &EquivSide,
+        (compiled, sources): (&semilla_normal::intent::Compiled, &[semilla_normal::intent::Source]),
         (old_item, new_item): (&str, &str),
         changed: &BTreeSet<String>,
-        hash_of: &dyn Fn(Version, &str) -> Option<String>,
         items: &[String],
-        (change, config): (&Step, &str),
     ) -> One {
         use semilla_smt::mir::claim::ClaimVerdict;
+        let ClaimConfig {
+            solver,
+            old,
+            new,
+            step: (change, config),
+            ..
+        } = at;
         let claim = &query.claim;
         let module = sources
             .iter()
@@ -949,8 +947,8 @@ impl NormalOracle {
             .reads
             .iter()
             .filter_map(|read| match read.split_once("::") {
-                Some(("before", name)) => hash_of(Version::Before, name),
-                Some(("after", name)) => hash_of(Version::After, name),
+                Some(("before", name)) => at.hash_of(Version::Before, name),
+                Some(("after", name)) => at.hash_of(Version::After, name),
                 _ => None,
             })
             .collect();
@@ -1010,20 +1008,23 @@ impl NormalOracle {
 impl NormalOracle {
     /// [R80.1-4] The check of an empty `#[same]` claim on an item whose types change, with the
     /// relations of the intent files (the claim MIR machine of design 78, part D).
-    #[allow(clippy::too_many_arguments)]
     fn related_mir(
         &self,
-        solver: &semilla_smt::Solver,
+        at: ClaimConfig<'_>,
         compiled: &semilla_normal::intent::Compiled,
-        old: &EquivSide,
-        new: &EquivSide,
         (old_item, new_item): (&str, &str),
         changed: &BTreeSet<String>,
         reads: Vec<String>,
         items: Vec<String>,
-        (change, config): (&Step, &str),
     ) -> One {
         use semilla_smt::mir::claim::ClaimVerdict;
+        let ClaimConfig {
+            solver,
+            old,
+            new,
+            step: (change, config),
+            ..
+        } = at;
         let find = |name: &str| {
             compiled
                 .records
@@ -1138,19 +1139,22 @@ impl NormalOracle {
     /// All proved: the claim stays proved. A body that breaks the relation makes the claim false
     /// with its input. Else the claim is "claimed: proved if the relation holds; not checked: …",
     /// and it explains no body.
-    #[allow(clippy::too_many_arguments)]
     fn relation_kept(
         &self,
-        solver: &semilla_smt::Solver,
+        at: ClaimConfig<'_>,
         mut one: One,
         used: &[String],
         relations: &[semilla_smt::mir::Relation],
-        (old, new): (&EquivSide, &EquivSide),
-        renames: &[(String, String)],
-        walk: Option<&super::reach::ConfigReach>,
-        (change, config): (&Step, &str),
         compiled: &semilla_normal::intent::Compiled,
     ) -> One {
+        let ClaimConfig {
+            old,
+            new,
+            renames,
+            walk,
+            step: (change, config),
+            ..
+        } = at;
         let explains = one.result == IntentResult::Proved || (one.result == IntentResult::Claimed && !one.depends.is_empty());
         if !explains {
             return one;
@@ -1203,17 +1207,7 @@ impl NormalOracle {
                         status.unchecked.push(format!("`{body}` (a body of one version only)"));
                         continue;
                     }
-                    let found = self.related_mir(
-                        solver,
-                        compiled,
-                        old,
-                        new,
-                        (&old_body, body),
-                        &changed,
-                        Vec::new(),
-                        Vec::new(),
-                        (change, config),
-                    );
+                    let found = self.related_mir(at, compiled, (&old_body, body), &changed, Vec::new(), Vec::new());
                     match found.result {
                         IntentResult::Proved => status.proved += 1,
                         IntentResult::False if status.broken.is_none() => status.broken = Some((body.clone(), found.detail, found.tests)),
@@ -1595,15 +1589,16 @@ fn join(results: &[(String, One)], skipped: &[String], query: &Query) -> Answer 
     // not proved; an item counts only if each checked configuration proves it.
     let scope_claim = results.iter().any(|(_, one)| !one.lines.is_empty());
     if scope_claim && result == IntentResult::Claimed {
-        let common = |list: &dyn Fn(&One) -> &Vec<String>| -> Vec<String> {
+        /// The names of a list that each configuration has, in the order of the first one.
+        fn common(results: &[(String, One)], list: impl Fn(&One) -> &Vec<String>) -> Vec<String> {
             list(&results[0].1)
                 .iter()
                 .filter(|name| results.iter().all(|(_, one)| list(one).contains(name)))
                 .cloned()
                 .collect()
-        };
-        depends = common(&|one: &One| &one.depends);
-        items = common(&|one: &One| &one.items);
+        }
+        depends = common(results, |one| &one.depends);
+        items = common(results, |one| &one.items);
     } else if scope_claim && result != IntentResult::Proved {
         items = Vec::new();
     }

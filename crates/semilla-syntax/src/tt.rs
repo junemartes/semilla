@@ -632,39 +632,7 @@ fn build(tokens: &[Flat], lines: Option<&Lines>, base: usize) -> TokenStream {
         }
         if let Some((inner, value)) = doc_comment(token.kind, text) {
             let at = span(token.start, token.end);
-            parts.push(Part::Tree(TokenTree::Punct(Punct {
-                ch: '#',
-                spacing: Spacing::Alone,
-                span: at,
-            })));
-            if inner {
-                parts.push(Part::Tree(TokenTree::Punct(Punct {
-                    ch: '!',
-                    spacing: Spacing::Alone,
-                    span: at,
-                })));
-            }
-            let stream = TokenStream(vec![
-                TokenTree::Ident(Ident {
-                    text: "doc".into(),
-                    span: at,
-                }),
-                TokenTree::Punct(Punct {
-                    ch: '=',
-                    spacing: Spacing::Alone,
-                    span: at,
-                }),
-                TokenTree::Literal(Literal {
-                    text: string_literal(&value),
-                    span: at,
-                }),
-            ]);
-            parts.push(Part::Tree(TokenTree::Group(Group {
-                delimiter: Delimiter::Bracket,
-                stream,
-                open: at,
-                close: at,
-            })));
+            doc_parts(&mut parts, inner, &value, at);
             continue;
         }
         let delimiter = match text {
@@ -718,8 +686,51 @@ fn build(tokens: &[Flat], lines: Option<&Lines>, base: usize) -> TokenStream {
             }
         }
     }
-    // The groups: a stack of open delimiters. A close delimiter without its open delimiter is a
-    // mark (this is not possible in a tree with no error).
+    group_parts(parts)
+}
+
+/// Adds the parts of a doc comment as an attribute: `#`, `!` for inner docs, and the group
+/// `[doc = "text"]`. Each part has the span of the comment.
+fn doc_parts(parts: &mut Vec<Part>, inner: bool, value: &str, at: Span) {
+    parts.push(Part::Tree(TokenTree::Punct(Punct {
+        ch: '#',
+        spacing: Spacing::Alone,
+        span: at,
+    })));
+    if inner {
+        parts.push(Part::Tree(TokenTree::Punct(Punct {
+            ch: '!',
+            spacing: Spacing::Alone,
+            span: at,
+        })));
+    }
+    let stream = TokenStream(vec![
+        TokenTree::Ident(Ident {
+            text: "doc".into(),
+            span: at,
+        }),
+        TokenTree::Punct(Punct {
+            ch: '=',
+            spacing: Spacing::Alone,
+            span: at,
+        }),
+        TokenTree::Literal(Literal {
+            text: string_literal(value),
+            span: at,
+        }),
+    ]);
+    parts.push(Part::Tree(TokenTree::Group(Group {
+        delimiter: Delimiter::Bracket,
+        stream,
+        open: at,
+        close: at,
+    })));
+}
+
+/// The token stream of a list of parts. The groups come from a stack of open delimiters.
+/// A close delimiter without its open delimiter is a mark (this is not possible in a tree
+/// with no error).
+fn group_parts(parts: Vec<Part>) -> TokenStream {
     let mut stack: Vec<(Delimiter, Span, Vec<TokenTree>)> = vec![(Delimiter::None, Span::default(), Vec::new())];
     for part in parts {
         match part {

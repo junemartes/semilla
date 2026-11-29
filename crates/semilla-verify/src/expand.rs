@@ -18,7 +18,6 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use semilla_core::report::ExpansionSite;
 use semilla_core::{Category, Step};
 use semilla_syntax::Workspace;
 
@@ -26,6 +25,8 @@ use crate::inputs::{self, State};
 use semilla_core::matcher::{Key, Ladder, Thing};
 
 use crate::{ExprOracle, NoOracle, StepInput, StepOutcome};
+
+mod lines;
 
 /// One macro call and its expanded code, in the form of the driver (R63.1-1).
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
@@ -169,7 +170,7 @@ fn unit_pairs(old_units: &[ExpansionUnit], new_units: &[ExpansionUnit]) -> Vec<(
     let ladder = Ladder {
         similarity: &similarity,
         threshold: UNIT_THRESHOLD,
-        in_order: None,
+        in_order: semilla_core::matcher::ListOrder,
     };
     let found = semilla_core::matcher::pair(&old_things, &new_things, &ladder);
     let mut partner: Vec<Option<usize>> = vec![None; new_units.len()];
@@ -648,7 +649,7 @@ struct Call<'a> {
 /// The calls of a unit for the pair (R72.1-1, part e): each outer call, and each call in an
 /// expansion whose tokens have a place in a file (an attribute macro can give an item with a
 /// derive to the compiler: the derive is then a call in the expansion). In source order.
-fn calls<'a>(list: &'a [Expansion], index: &semilla_syntax::ItemIndex, map: &dyn Fn(&str) -> String) -> Vec<Call<'a>> {
+fn calls<'a>(list: &'a [Expansion], index: &semilla_syntax::ItemIndex, map: &impl Fn(&str) -> String) -> Vec<Call<'a>> {
     let mut found: Vec<Call<'a>> = list
         .iter()
         .filter(|expansion| expansion.outer.is_none() || !expansion.file.is_empty())
@@ -694,42 +695,13 @@ fn calls<'a>(list: &'a [Expansion], index: &semilla_syntax::ItemIndex, map: &dyn
 fn pair_sites<'a>(
     units: [&'a [ExpansionUnit]; 2],
     trees: [&Workspace; 2],
-    map: &dyn Fn(&str) -> String,
+    map: &impl Fn(&str) -> String,
     keep_equal: bool,
 ) -> (Vec<Site<'a>>, Vec<Site<'a>>) {
     let [old_units, new_units] = units;
     let same = |path: &str| path.to_string();
     let mut sites: Vec<Site> = Vec::new();
     let mut equal: Vec<Site> = Vec::new();
-    let push = |list: &mut Vec<Site<'a>>,
-                old: Option<&'a Expansion>,
-                new: Option<&'a Expansion>,
-                at: [Option<semilla_core::Anchor>; 2],
-                unit: &ExpansionUnit,
-                join: bool,
-                key: Option<Key>| {
-        let found = if join {
-            list.iter_mut()
-                .find(|site| site.old.map(|e| &e.text) == old.map(|e| &e.text) && site.new.map(|e| &e.text) == new.map(|e| &e.text) && site.at == at)
-        } else {
-            None
-        };
-        match found {
-            Some(site) => {
-                if !site.configs.contains(&unit.config) {
-                    site.configs.push(unit.config.clone());
-                }
-            }
-            None => list.push(Site {
-                old,
-                new,
-                at,
-                crate_name: unit.crate_name().to_string(),
-                configs: vec![unit.config.clone()],
-                key,
-            }),
-        }
-    };
     // The files with the same text in the two trees.
     let unchanged: BTreeSet<&str> = trees[0]
         .rust_files
@@ -743,49 +715,7 @@ fn pair_sites<'a>(
         let unit = b.map(|b| &new_units[b]).or(a.map(|a| &old_units[a])).expect("a pair has a unit");
         let old_calls = a.map_or_default(|a| calls(&old_units[a].list, &index[0], map));
         let new_calls = b.map_or_default(|b| calls(&new_units[b].list, &index[1], &same));
-        let thing = |call: &Call| {
-            let e = call.expansion;
-            let identity = if !e.file.is_empty() && unchanged.contains(e.file.as_str()) {
-                format!("place\u{0}{}\u{0}{}\u{0}{}\u{0}{}\u{0}{}", e.file, e.line, e.col, e.name, e.kind)
-            } else {
-                format!("item\u{0}{}\u{0}{}\u{0}{}", call.owner, macro_identity(e), e.kind)
-            };
-            Thing {
-                group: String::new(),
-                identity: Some(identity),
-                content: Some(format!("{}\u{0}{}\u{0}{}", call.owner, e.kind, e.call)),
-            }
-        };
-        let (old_things, new_things): (Vec<Thing>, Vec<Thing>) = (old_calls.iter().map(thing).collect(), new_calls.iter().map(thing).collect());
-        let (old_tokens, new_tokens): (Vec<Vec<String>>, Vec<Vec<String>>) = (
-            old_calls.iter().map(|call| call_tokens(&call.expansion.call)).collect(),
-            new_calls.iter().map(|call| call_tokens(&call.expansion.call)).collect(),
-        );
-        let similarity = |x: usize, y: usize| {
-            let (o, n) = (&old_calls[x], &new_calls[y]);
-            if o.owner != n.owner || o.expansion.kind != n.expansion.kind || o.nested || n.nested {
-                return 0.0;
-            }
-            semilla_core::matcher::token_similarity(&old_tokens[x], &new_tokens[y])
-        };
-        let ladder = Ladder {
-            similarity: &similarity,
-            threshold: CALL_THRESHOLD,
-            in_order: None,
-        };
-        let found = semilla_core::matcher::pair(&old_things, &new_things, &ladder);
-        let mut partner: Vec<Option<(usize, Key)>> = vec![None; new_calls.len()];
-        let mut used = vec![false; old_calls.len()];
-        for pair in &found {
-            partner[pair.new] = Some((pair.old, pair.key));
-            used[pair.old] = true;
-        }
-        let mut pairs: Vec<(Option<usize>, Option<usize>, Option<Key>)> = partner
-            .into_iter()
-            .enumerate()
-            .map(|(index, found)| (found.map(|(at, _)| at), Some(index), found.map(|(_, key)| key)))
-            .collect();
-        pairs.extend(used.iter().enumerate().filter(|(_, used)| !**used).map(|(at, _)| (Some(at), None, None)));
+        let pairs = pair_calls(&old_calls, &new_calls, &unchanged);
         for (x, y, key) in pairs {
             let old = x.map(|x| &old_calls[x]);
             let new = y.map(|y| &new_calls[y]);
@@ -798,13 +728,95 @@ fn pair_sites<'a>(
             if let (Some(o), Some(n)) = (old, new)
                 && o.text == n.text
             {
-                push(&mut equal, old, new, at, unit, keep_equal, key);
+                push_site(&mut equal, [old, new], at, unit, keep_equal, key);
                 continue;
             }
-            push(&mut sites, old, new, at, unit, true, key);
+            push_site(&mut sites, [old, new], at, unit, true, key);
         }
     }
     (sites, equal)
+}
+
+/// Add the site of one call pair to `list`. With `join`, a site with the same two texts and the
+/// same anchors takes the configuration of `unit` instead.
+fn push_site<'a>(
+    list: &mut Vec<Site<'a>>,
+    [old, new]: [Option<&'a Expansion>; 2],
+    at: [Option<semilla_core::Anchor>; 2],
+    unit: &ExpansionUnit,
+    join: bool,
+    key: Option<Key>,
+) {
+    let found = if join {
+        list.iter_mut()
+            .find(|site| site.old.map(|e| &e.text) == old.map(|e| &e.text) && site.new.map(|e| &e.text) == new.map(|e| &e.text) && site.at == at)
+    } else {
+        None
+    };
+    match found {
+        Some(site) => {
+            if !site.configs.contains(&unit.config) {
+                site.configs.push(unit.config.clone());
+            }
+        }
+        None => list.push(Site {
+            old,
+            new,
+            at,
+            crate_name: unit.crate_name().to_string(),
+            configs: vec![unit.config.clone()],
+            key,
+        }),
+    }
+}
+
+/// The pairs of the calls of one unit pair, by the matcher ladder of [`pair_sites`]: first each
+/// new call with its old partner or none, then each old call with no partner.
+fn pair_calls(old_calls: &[Call], new_calls: &[Call], unchanged: &BTreeSet<&str>) -> Vec<(Option<usize>, Option<usize>, Option<Key>)> {
+    let thing = |call: &Call| {
+        let e = call.expansion;
+        let identity = if !e.file.is_empty() && unchanged.contains(e.file.as_str()) {
+            format!("place\u{0}{}\u{0}{}\u{0}{}\u{0}{}\u{0}{}", e.file, e.line, e.col, e.name, e.kind)
+        } else {
+            format!("item\u{0}{}\u{0}{}\u{0}{}", call.owner, macro_identity(e), e.kind)
+        };
+        Thing {
+            group: String::new(),
+            identity: Some(identity),
+            content: Some(format!("{}\u{0}{}\u{0}{}", call.owner, e.kind, e.call)),
+        }
+    };
+    let (old_things, new_things): (Vec<Thing>, Vec<Thing>) = (old_calls.iter().map(thing).collect(), new_calls.iter().map(thing).collect());
+    let (old_tokens, new_tokens): (Vec<Vec<String>>, Vec<Vec<String>>) = (
+        old_calls.iter().map(|call| call_tokens(&call.expansion.call)).collect(),
+        new_calls.iter().map(|call| call_tokens(&call.expansion.call)).collect(),
+    );
+    let similarity = |x: usize, y: usize| {
+        let (o, n) = (&old_calls[x], &new_calls[y]);
+        if o.owner != n.owner || o.expansion.kind != n.expansion.kind || o.nested || n.nested {
+            return 0.0;
+        }
+        semilla_core::matcher::token_similarity(&old_tokens[x], &new_tokens[y])
+    };
+    let ladder = Ladder {
+        similarity: &similarity,
+        threshold: CALL_THRESHOLD,
+        in_order: semilla_core::matcher::ListOrder,
+    };
+    let found = semilla_core::matcher::pair(&old_things, &new_things, &ladder);
+    let mut partner: Vec<Option<(usize, Key)>> = vec![None; new_calls.len()];
+    let mut used = vec![false; old_calls.len()];
+    for pair in &found {
+        partner[pair.new] = Some((pair.old, pair.key));
+        used[pair.old] = true;
+    }
+    let mut pairs: Vec<(Option<usize>, Option<usize>, Option<Key>)> = partner
+        .into_iter()
+        .enumerate()
+        .map(|(index, found)| (found.map(|(at, _)| at), Some(index), found.map(|(_, key)| key)))
+        .collect();
+    pairs.extend(used.iter().enumerate().filter(|(_, used)| !**used).map(|(at, _)| (Some(at), None, None)));
+    pairs
 }
 
 /// A changed expansion for the owner pass (R63.9-5): the items that hold the call on each side,
@@ -827,7 +839,7 @@ pub struct Link {
 
 /// The changed expansions of a step (R63.9-5), for the owner pass: only a pair of two calls
 /// with two different texts. An added or a removed call is an edit of the call or of its item.
-pub fn links(step: &Step, trees: [&Workspace; 2], bodies: &dyn crate::BodyOracle, renames: &BTreeMap<String, String>) -> Vec<Link> {
+pub fn links(step: &Step, trees: [&Workspace; 2], bodies: &(impl crate::BodyOracle + ?Sized), renames: &BTreeMap<String, String>) -> Vec<Link> {
     let Some(units) = bodies.expansions(step) else { return Vec::new() };
     let [old_units, new_units] = &*units;
     let map = |path: &str| renames.get(path).cloned().unwrap_or_else(|| path.to_string());
@@ -864,14 +876,8 @@ pub fn links(step: &Step, trees: [&Workspace; 2], bodies: &dyn crate::BodyOracle
     out
 }
 
-/// The facts of the compare of each pair of expansions, or the cause.
-type ExpansionFacts = BTreeMap<(String, String), Result<Vec<(String, Category)>, String>>;
-
-/// The places that stay for each pair of a call and a definition.
-type StayPlaces = BTreeMap<(String, String), BTreeSet<(String, usize, usize)>>;
-
 /// Adds the facts of the expanded code to a step (R63.2-1 to R63.3-5).
-pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, exprs: &dyn ExprOracle, outcome: &mut StepOutcome) {
+pub(crate) fn apply(input: &StepInput, bodies: &(impl crate::BodyOracle + ?Sized), exprs: &dyn ExprOracle, outcome: &mut StepOutcome) {
     let Some(units) = bodies.expansions(input.step) else {
         return;
     };
@@ -879,451 +885,23 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, exprs: &d
     let map = |path: &str| outcome.renames.items.get(path).cloned().unwrap_or_else(|| path.to_string());
     let (sites, equal) = pair_sites([old_units, new_units], [input.before, input.after], &map, false);
     order_spotlights(input, outcome, &sites, &equal);
-    let all_configs: BTreeSet<&str> = new_units.iter().chain(old_units).map(|unit| unit.config.as_str()).collect();
-    let mut flow = outcome.report.flow.take().unwrap_or_default();
-    // R65.10-1: the identity of each package of a registry or of git in `Cargo.lock`.
-    let locks = [lock_identities(input.before), lock_identities(input.after)];
-    // R73.1-1: each entry of `Cargo.lock`, also a path package, for the kind of a crate outside
-    // the tree.
-    let entries = [inputs::lock_entries(input.before), inputs::lock_entries(input.after)];
-    let dependency = |expansion: &Expansion| dependency_change(expansion, &locks);
-    let lock_facts = |facts: &[semilla_core::report::Fact], name: &str| -> Vec<usize> {
-        facts
-            .iter()
-            .enumerate()
-            .filter(|(_, fact)| lock_fact_names(fact, name))
-            .map(|(index, _)| index)
-            .collect()
-    };
-    // R65.10-2: the equal calls of each macro of a package whose identity changes: one count line
-    // under the fact of the package.
-    let mut stay: StayPlaces = BTreeMap::new();
-    for site in &equal {
-        if let Some(new) = site.new
-            && let Some((name, Some(_))) = dependency(new)
-        {
-            stay.entry((name, macro_text(new)))
-                .or_default()
-                .insert((new.file.clone(), new.line, new.col));
-        }
-    }
+    let mut pass = lines::Pass::new(input, outcome, [old_units, new_units]);
+    let stay = pass.stay_places(&equal);
     // A call of a library and of its test build, in each configuration, is one call.
     let equal: BTreeSet<(String, usize, usize)> = equal
         .iter()
         .filter_map(|site| site.new)
         .map(|e| (e.file.clone(), e.line, e.col))
         .collect();
-    flow.expansions_equal = equal.len();
-    let mut cache: ExpansionFacts = BTreeMap::new();
-    let mut by_fact: BTreeMap<String, Vec<(String, String, String)>> = BTreeMap::new();
+    pass.flow.expansions_equal = equal.len();
+    let compare = |old: &Expansion, new: &Expansion, crate_name: &str| compare(old, new, crate_name, exprs);
     for site in &sites {
-        let any = site.new.or(site.old).expect("a site has a side");
-        // R65.1-4: a call whose expansion changes only by its context, on the evidence of the
-        // compiler: the texts with the marks of the context are equal, the call text is equal,
-        // the identities of the definitions are equal, no definition of the workspace in the
-        // chain changes, and no fact has an edit in the input of the call.
-        //
-        // R71.1-3: an edit in the input of the call does not stop the rule when each changed
-        // value of the context moves with the call (a line or a column of the call, or the name
-        // of its item after a rename): the edit has its own fact, and the expansion changes only
-        // by the place. Such a line goes under no fact: the step section has one line for the
-        // calls of the macro.
-        let names = [0, 1].map(|side| {
-            site.at[side]
-                .as_ref()
-                .map_or_default(|at| at.item.rsplit("::").next().unwrap_or(&at.item).to_string())
-        });
-        // R73.2-1: the definitions of the chain as inputs, for a changed call.
-        let chain = if site.old.is_some() && site.new.is_some() {
-            chain_inputs(input, outcome, [site.old, site.new], &entries)
-        } else {
-            Chain::default()
-        };
-        let moved = match (site.old, site.new) {
-            (Some(old), Some(new))
-                if chain.owners.is_empty()
-                    && chain.known.is_empty()
-                    && (input_facts(input, outcome, site).is_empty() || moves_with_call(old, new, &names)) =>
-            {
-                context_only(old, new)
-            }
-            _ => None,
-        };
-        let (result, facts) = match (site.old, site.new) {
-            // R66.11-1: a text with a part that the driver cannot print is never equal to another
-            // text. The line names the cause, with no compare and no proof.
-            (Some(old), Some(new)) if !not_known(old).is_empty() || !not_known(new).is_empty() => {
-                let mut causes = not_known(old);
-                for cause in not_known(new) {
-                    if !causes.contains(&cause) {
-                        causes.push(cause);
-                    }
-                }
-                (NOT_KNOWN_RESULT, causes.iter().map(|cause| format!("not known: {cause}")).collect())
-            }
-            (Some(old), Some(new)) => {
-                if let Some(moved) = moved.clone() {
-                    ("expansion changed", vec![moved])
-                } else if old.text.len().max(new.text.len()) > LARGE_EXPANSION {
-                    // A large text gets no compare: the line gives the changed lines, the sizes,
-                    // and the command that prints the full text (R71.1-1).
-                    ("expansion changed", vec![large_text(old, new, outcome.report.step)])
-                } else {
-                    let found = cache
-                        .entry((old.text.clone(), new.text.clone()))
-                        .or_insert_with(|| compare(old, new, &site.crate_name, exprs));
-                    let facts: Vec<String> = match found {
-                        Ok(list) if list.is_empty() => vec!["no fact: the two texts differ only in the layout".to_string()],
-                        // R63.9-8: a fact of the whole virtual file (`src/lib.rs: changed`) names
-                        // a file that the author does not have: the line gives the changed text.
-                        Ok(list) if list.iter().all(|(text, _)| text.starts_with("src/lib.rs:")) => vec![changed_text(&old.text, &new.text)],
-                        Ok(list) => list.iter().map(|(text, category)| format!("{text} [{}]", category.name())).collect(),
-                        Err(error) => vec![format!("not compared: {error}"), changed_text(&old.text, &new.text)],
-                    };
-                    ("expansion changed", facts)
-                }
-            }
-            (None, Some(new)) => ("expansion added", vec![made_text("makes", new)]),
-            (Some(old), None) => ("expansion removed", vec![made_text("made", old)]),
-            (None, None) => continue,
-        };
-        let side = usize::from(site.new.is_some());
-        let at = site.at[side]
-            .as_ref()
-            .map_or_else(|| format!("{} (no item)", any.module), std::string::ToString::to_string);
-        // R63.9-3: a call with no place in a file of the workspace says so.
-        let place = if any.file.is_empty() {
-            NO_PLACE.to_string()
-        } else {
-            format!("{}:{}{}", any.file, if side == 0 { "-" } else { "" }, any.line)
-        };
-        // R73.2-1: the owner of the line is the set of the changed inputs that reach it, with the
-        // nearest facts of each one: the definitions of the chain (a changed definition owns a
-        // changed expansion; an added or a removed call belongs to the edit of the call), the
-        // input of the call, and the files that its code reads.
-        let Chain {
-            mut owners,
-            causes,
-            known,
-            mut not_seen,
-        } = chain;
-        // R65.10-2: a changed expansion of a macro of a package whose identity changes in
-        // `Cargo.lock` (a new version, source, or checksum): the fact of the package owns it, as a
-        // changed definition of the chain.
-        let mut causes = causes;
-        if let (Some(_), Some(new)) = (site.old, site.new)
-            && let Some((name, Some(change))) = dependency(new)
-        {
-            let found: Vec<usize> = lock_facts(&outcome.report.facts, &name)
-                .into_iter()
-                .filter(|index| !owners.contains(index))
-                .collect();
-            if !found.is_empty() {
-                owners.splice(0..0, found);
-                causes.insert(0, (name.clone(), format!("the package `{name}` ({change})")));
-            }
-        }
-        // R63.9-4: a changed definition of a call in the input of this call: the cause names
-        // that call (`mkfn!(made, add!(4; 5))` changes through `add!(4; 5)`).
-        let mut causes: Vec<String> = causes
-            .into_iter()
-            .map(|(name, cause)| match inner_call(&sites, site, &name) {
-                Some(call) if name != any.name => format!("{cause} through the inner call `{call}`"),
-                _ => cause,
-            })
-            .collect();
-        causes.extend(known);
-        // The facts with an edit in the input of the call. A call that only moves (R71.1-3) has
-        // no owner of its input. A call with no place has an input that Semilla does not see.
-        let input_owners: Vec<usize> = if moved.is_some() {
-            Vec::new()
-        } else {
-            input_facts(input, outcome, site)
-                .into_iter()
-                .filter(|index| !owners.contains(index))
-                .collect()
-        };
-        if any.file.is_empty() {
-            not_seen.push(format!(
-                "the input of the call (its tokens come from a macro with no record: `{}`)",
-                any.via
-            ));
-        }
-        let mut cause = causes
-            .iter()
-            .map(|cause| {
-                if cause.starts_with("the definition of ") {
-                    cause.clone()
-                } else {
-                    format!("from {cause}")
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        if !input_owners.is_empty() {
-            let word = match result {
-                "expansion added" => "the step adds the call or its input",
-                "expansion removed" => "the step removes the call or its input",
-                _ => "the input of the call changes",
-            };
-            cause = if cause.is_empty() {
-                word.to_string()
-            } else {
-                format!("{cause}; {word}")
-            };
-        }
-        owners.extend(input_owners);
-        // R63.9-6, R73.1-1: a file that the code of the call reads (`include_str!`,
-        // `include_bytes!`, `include!`) is an input: a changed file owns the expansion with the
-        // facts of the file. A file outside the tree is an input that Semilla does not see.
-        {
-            let reads: BTreeSet<&String> = [site.old, site.new].iter().flatten().flat_map(|e| e.reads.iter()).collect();
-            for file in reads {
-                match inputs::file_state([input.before, input.after], file) {
-                    State::Changed => {
-                        let found: Vec<usize> = inputs::file_facts(&outcome.report.facts, file)
-                            .into_iter()
-                            .filter(|index| !owners.contains(index))
-                            .collect();
-                        if !found.is_empty() {
-                            inputs::extend(&mut owners, found);
-                            let text = format!("the code of the call reads `{file}`, which the step changes");
-                            cause = if cause.is_empty() { text } else { format!("{cause}; {text}") };
-                        }
-                    }
-                    State::NotSeen(text) => not_seen.push(text),
-                    State::Same => {}
-                }
-            }
-        }
-        // No owner fact (a definition outside the tree with a new identity, a call that moves,
-        // or no changed input): only an indirect fact of the body that holds the call owns the
-        // line (R63.9-7). Each other fact of that body has a different cause. R73.3-1: the
-        // negative sentence shows only with full data; else the cause is not known.
-        if owners.is_empty() {
-            let holder = site.at[1].as_ref().or(site.at[0].as_ref()).map_or_default(|at| at.item.clone());
-            owners.extend(
-                outcome
-                    .report
-                    .facts
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, fact)| !holder.is_empty() && fact.part == "indirect change" && fact.affected.contains(&holder))
-                    .map(|(index, _)| index),
-            );
-            if moved.is_some() {
-                cause = "the context of the call changes".to_string();
-            } else if cause.is_empty() {
-                // R73.3-1: the text of the call is an input too. A call of one side only, or two
-                // call texts that differ, is a changed input with no fact at its place (a pair of
-                // two different calls): never the negative sentence.
-                cause = match (site.old, site.new) {
-                    (None, Some(_)) => "the call is only in the tree after the step, and no fact has its place".to_string(),
-                    (Some(_), None) => "the call is only in the tree before the step, and no fact has its place".to_string(),
-                    (Some(old), Some(new)) if old.call != new.call => format!(
-                        "the text of the call changes ({}), and no fact has its place",
-                        changed_text(&old.call, &new.call)
-                    ),
-                    _ => inputs::no_owner_cause(&not_seen, NO_CHANGED_INPUT),
-                };
-            }
-        }
-        // R72.1-3: a pair of two calls by a weak key says so.
-        if let Some(key) = site.key.filter(Key::weak).filter(|_| site.old.is_some() && site.new.is_some()) {
-            let words = format!("the two calls are {}", key.words());
-            cause = if cause.is_empty() { words } else { format!("{cause}; {words}") };
-        }
-        let configs = if site.configs.len() == all_configs.len() {
-            Vec::new()
-        } else {
-            site.configs.clone()
-        };
-        let shown_call = shown(any);
-        let summary = facts.join("; ");
-        let key = format!(
-            "{result}: {}: {summary}{}",
-            definition_text(any),
-            if cause.is_empty() { String::new() } else { format!("; {cause}") }
-        );
-        let shown_text = |e: Option<&Expansion>| e.map_or_default(|e| semilla_core::text::without_unique(&e.text));
-        let diff = cut_diff(
-            &line_diff(&shown_text(site.old), &shown_text(site.new)),
-            DIFF_LIMIT,
-            &semilla_core::budget::expansion_command(&place, outcome.report.step),
-        );
-        let owner_ids: Vec<String> = owners.iter().map(|index| outcome.report.facts[*index].id.clone()).collect();
-        // R63.9-7: the line goes under one fact, the first owner (a changed definition of the
-        // chain, else an edit of the input, else a changed file that the code reads). The line
-        // names the other owners; their own lines do not repeat it.
-        // R65.2-2: an added or a removed expansion that makes no item is code of the edit of
-        // the call, which the fact of the call shows: the line is only in the step section. An
-        // added or a removed expansion that makes items, and each changed expansion, go under
-        // the fact.
-        let under_fact = result == "expansion changed" || result == NOT_KNOWN_RESULT || !any.items.is_empty();
-        if let Some((first, others)) = owner_ids.split_first().filter(|_| under_fact) {
-            let prefix = if any.kind == "derive" {
-                format!("derived `{}` of `{at}`", any.name)
-            } else if any.file.is_empty() {
-                format!("{shown_call} ({place})")
-            } else {
-                format!("{shown_call} at `{at}` ({place})")
-            };
-            let also = if others.is_empty() {
-                String::new()
-            } else {
-                let limit = semilla_core::report::REACH_FOLD_NAMES;
-                let more = if others.len() > limit {
-                    format!(", and {} more", others.len() - limit)
-                } else {
-                    String::new()
-                };
-                format!(
-                    " (also the change of {}{more})",
-                    others.iter().take(limit).cloned().collect::<Vec<_>>().join(", ")
-                )
-            };
-            let line = format!("{prefix}: {result}: {summary}{also}");
-            let fold = format!("{}|{result}|{summary}{also}", any.name);
-            by_fact.entry(first.clone()).or_default().push((fold, line, at.clone()));
-        }
-        // The compiled check of the expanded code (R63.3-9): the line of each body that holds
-        // the call or that the expansion makes, from the control flow section (60, 61).
-        let holder = site.at[side].as_ref().map_or_default(|at| at.item.clone());
-        // A body of a derive is a method of the impl of its trait (`<shop::Point as
-        // std::fmt::Debug>::fmt`); two derives of one type have one place.
-        let at_call = |body: &semilla_core::report::FlowBody| {
-            if any.kind == "derive" {
-                body.place == place && body.name.contains(&format!("::{}>", any.name))
-            } else {
-                body.name == holder || body.place == place
-            }
-        };
-        let bodies: Vec<String> = flow
-            .bodies
-            .iter()
-            .filter(|body| at_call(body))
-            .map(|body| format!("{} ({}): {}", body.name, body.place, body.line))
-            .collect();
-        // A body line with no edit names the changed expansion at its place (R63.3-9).
-        if result == "expansion changed" || result == NOT_KNOWN_RESULT {
-            let mark = format!(
-                "; the expansion of {shown_call} changes ({})",
-                semilla_core::budget::expansion_command(&place, outcome.report.step)
-            );
-            for body in flow
-                .bodies
-                .iter_mut()
-                .filter(|body| at_call(body) && body.line.contains("no edit in the body") && !body.line.contains("; the expansion of "))
-            {
-                body.line.push_str(&mark);
-            }
-        }
-        flow.expansions.push(ExpansionSite {
-            call: shown_call,
-            at,
-            place,
-            definition: definition_text(any),
-            result: result.to_string(),
-            configs,
-            facts,
-            cause,
-            owners: owner_ids,
-            diff,
-            key,
-            bodies,
-        });
+        pass.site(&sites, site, &compare);
     }
-    // The lines of each fact (R63.3-3): equal changes of one macro fold into one line with the
-    // count (R63.3-4). R76.1-1: a count names the command of the step: the expansion section of
-    // its full text has each call.
-    let full_step = semilla_core::budget::step_text_command(outcome.report.step);
-    for (id, lines) in by_fact {
-        let mut folded: Vec<(String, Vec<(String, String)>)> = Vec::new();
-        for (fold, line, at) in lines {
-            match folded.iter_mut().find(|(key, _)| *key == fold) {
-                Some((_, list)) => list.push((line, at)),
-                None => folded.push((fold, vec![(line, at)])),
-            }
-        }
-        let mut out: Vec<String> = folded
-            .into_iter()
-            .map(|(fold, list)| {
-                if list.len() == 1 {
-                    return list[0].0.clone();
-                }
-                let mut parts = fold.splitn(3, '|');
-                let (name, result, summary) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
-                let places: Vec<String> = list
-                    .iter()
-                    .take(semilla_core::report::REACH_FOLD_NAMES)
-                    .map(|(_, at)| format!("`{at}`"))
-                    .collect();
-                let more = if list.len() > semilla_core::report::REACH_FOLD_NAMES {
-                    format!(", and {} more", list.len() - semilla_core::report::REACH_FOLD_NAMES)
-                } else {
-                    String::new()
-                };
-                format!(
-                    "{} calls of `{name}`: {result}: {summary}: {}{more} ({full_step})",
-                    list.len(),
-                    places.join(", ")
-                )
-            })
-            .collect();
-        let more = out.len().saturating_sub(crate::flow::FACT_LINES);
-        out.truncate(crate::flow::FACT_LINES);
-        if more > 0 {
-            out.push(format!("… {more} more ({full_step})"));
-        }
-        flow.expansion_lines.insert(id, out);
-    }
-    // R65.10-2: the count of the equal calls of each macro of a package whose identity changes,
-    // under the fact of the package.
-    for ((name, shown), calls) in &stay {
-        let Some(&first) = lock_facts(&outcome.report.facts, name).first() else {
-            continue;
-        };
-        let id = outcome.report.facts[first].id.clone();
-        let line = format!(
-            "{} expansion{} of {shown} stay{} the same",
-            calls.len(),
-            if calls.len() == 1 { "" } else { "s" },
-            if calls.len() == 1 { "s" } else { "" }
-        );
-        flow.expansion_lines.entry(id).or_default().push(line);
-    }
-    // A changed definition whose calls all have an equal expansion (R63.3-6): the proof line.
-    for fact in &outcome.report.facts {
-        if flow.expansion_lines.contains_key(&fact.id) {
-            continue;
-        }
-        let Some(item) = fact.at.as_ref().map(|at| at.item.as_str()) else {
-            continue;
-        };
-        let Some(name) = item.rsplit("::").next().and_then(|short| short.strip_suffix('!')) else {
-            continue;
-        };
-        // The definition of the fact: a macro of the workspace in the file of the fact.
-        let ours = |def: &str| !def.starts_with("crate ") && fact.file.as_deref().is_none_or(|file| def.starts_with(&format!("{file}:")));
-        let users: Vec<&Expansion> = new_units
-            .iter()
-            .flat_map(|unit| unit.list.iter())
-            .filter(|e| e.outer.is_none() && ((e.name == name && ours(&e.def)) || e.uses.iter().any(|[used, def]| used == name && ours(def))))
-            .collect();
-        if users.is_empty() {
-            continue;
-        }
-        let tops: BTreeSet<(&str, usize, usize)> = users.iter().map(|e| (e.file.as_str(), e.line, e.col)).collect();
-        if tops.iter().all(|(file, line, col)| equal.contains(&(file.to_string(), *line, *col))) && !tops.is_empty() {
-            let text = if tops.len() == 1 {
-                format!("the call that uses `{name}!` has an equal expansion")
-            } else {
-                format!("each of the {} calls that use `{name}!` has an equal expansion", tops.len())
-            };
-            flow.expansion_lines.insert(fact.id.clone(), vec![text]);
-        }
-    }
-    outcome.report.flow = Some(flow);
+    pass.fact_lines();
+    pass.stay_lines(&stay);
+    pass.proof_lines(new_units, &equal);
+    pass.finish();
 }
 
 /// R65.9-1: the spotlight of a member order change of a type with a derive or an attribute
@@ -1824,6 +1402,7 @@ fn made_text(word: &str, expansion: &Expansion) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use semilla_core::report::ExpansionSite;
 
     fn expansion(form: &str, text: &str) -> Expansion {
         Expansion {

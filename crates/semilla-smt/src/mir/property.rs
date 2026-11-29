@@ -21,11 +21,18 @@ use std::cell::RefCell;
 use std::fmt::Write as _;
 
 use super::claim::ClaimVerdict;
+use query::{ClaimInputs, ClaimQuery, claimed};
+use trace::trace_case;
+
+mod free;
+mod query;
+mod relation;
+mod trace;
 use super::{
-    Answer, Arc, BTreeMap, BTreeSet, CLAIM_RUN, Decls, Exit, Instant, Ir, IrTermKind, IrTy, Loc, PathOut, Paths, Side, Solver, Step, Stop, T,
-    TraceCall, Ty, V, and, bv_lit, call_value, discriminants, fits, flatten, input, lit_bool, method, not, or, outcome_differs, outcome_text,
-    panic_text, pattern, relate_values, relation_run, relations, run_case, run_side, rust_expr, same_type, sym_name, t, terms_of, value_key,
-    value_text, with_free, with_intent_model,
+    Answer, Arc, BTreeMap, BTreeSet, CLAIM_RUN, Decls, Exit, Instant, Ir, IrTermKind, IrTy, Loc, LoopMode, Model, PathOut, Paths, Side, Solver,
+    Start, Step, Stop, T, TraceCall, Ty, V, and, bv_lit, call_value, discriminants, fits, flatten, input, lit_bool, method, not, or, outcome_differs,
+    outcome_text, panic_text, pattern, relations, run_case, rust_expr, same_type, sym_name, t, terms_of, value_key, value_text, with_free,
+    with_intent_model,
 };
 
 /// One tree for the check of a claim MIR.
@@ -105,7 +112,7 @@ fn record_name(text: &str) -> (&str, &str) {
 }
 
 /// The callees of the trees that a form and the forms of its own bodies call directly.
-fn direct_calls(ir: &Ir, own: &dyn Fn(&str) -> Option<Arc<Ir>>, out: &mut BTreeSet<String>, depth: usize) {
+fn direct_calls<O: Fn(&str) -> Option<Arc<Ir>> + ?Sized>(ir: &Ir, own: &O, out: &mut BTreeSet<String>, depth: usize) {
     for block in &ir.b {
         if let IrTermKind::Call(callee, ..) = &block.t.k {
             let Some(name) = &callee.w else { continue };
@@ -248,7 +255,6 @@ fn run_claim(
     (verdict, inlined)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn run_claim_in(
     solver: &Solver,
     property: &Property,
@@ -258,7 +264,6 @@ fn run_claim_in(
     queries: &mut usize,
     inlined: &mut BTreeSet<String>,
 ) -> ClaimVerdict {
-    let claimed = |cause: String| ClaimVerdict::Claimed { cause };
     if let Some(cause) = &property.ir.u {
         return claimed(format!("Semilla has no form of the claim ({cause})"));
     }
@@ -276,14 +281,7 @@ fn run_claim_in(
         cache.borrow_mut().insert(name.to_string(), form.clone());
         form
     };
-    let mut std: BTreeMap<String, Arc<Ir>> = property.std.clone();
-    for (prefix, version) in [(BEFORE, old), (AFTER, new)] {
-        for (key, form) in version.std {
-            std.insert(format!("{prefix}{key}"), Arc::new(prefixed(form, prefix)));
-            // A small callee of the standard library: one form for the two trees (one toolchain).
-            std.entry(key.clone()).or_insert_with(|| form.clone());
-        }
-    }
+    let std = prefixed_std(property.std, old, new);
     let changed = |name: &str| match record_name(name) {
         (BEFORE, rest) => (old.changed)(rest),
         (AFTER, rest) => (new.changed)(rest),
@@ -308,24 +306,10 @@ fn run_claim_in(
         changed_names: &[],
     };
     let mut decls = Decls::default();
-    let (mut slots, mut types, mut muts, mut inputs) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    for local in 1..=property.ir.a {
-        let Some(id) = property.ir.l.get(local) else {
-            return claimed("the form of the claim has no type for a parameter".into());
-        };
-        let name = property.ir.n.get(local - 1).cloned().unwrap_or_else(|| format!("_{local}"));
-        let ty = Ty {
-            ir: property.ir.clone(),
-            id: *id,
-        };
-        match input(&mut decls, &ty, &name, &mut slots, &mut types, &mut muts, 0) {
-            Ok(value) => {
-                decls.inputs.push((name, value.clone(), ty));
-                inputs.push(value);
-            }
-            Err(Stop(cause)) => return claimed(cause),
-        }
-    }
+    let ClaimInputs { slots, types, muts, inputs } = match ClaimInputs::declare(property, &mut decls) {
+        Ok(declared) => declared,
+        Err(cause) => return claimed(cause),
+    };
     let outer = CLAIM_RUN.with(|cell| cell.replace(true));
     // [R80.1-3] The inputs of the two types of a relation: the claim is about each pair of them
     // that the relation holds for (the k-th old value with the k-th new value).
@@ -336,7 +320,22 @@ fn run_claim_in(
             return claimed(cause);
         }
     };
-    let paths = run_side(&side, &step, inline_all, &mut decls, &inputs, &slots, &types, &muts, false);
+    let paths = Model {
+        side: &side,
+        step: &step,
+        inline_all,
+    }
+    .run_side(
+        &mut decls,
+        &Start {
+            inputs: &inputs,
+            slots: &slots,
+            types: &types,
+            muts: &muts,
+            old: false,
+        },
+        LoopMode::Plain,
+    );
     CLAIM_RUN.with(|cell| cell.set(outer));
     inlined.extend(paths.inlined.iter().cloned());
     if let Some((_, cause)) = paths.stops.first() {
@@ -345,8 +344,6 @@ fn run_claim_in(
     if let Some(cause) = crate::budget::stop() {
         return claimed(cause.into());
     }
-    // The query: an input and a path that returns `false`, panics, or aborts.
-    let mut fails = Vec::new();
     // [R78.4-7] A drop of a value of the claim is not a panic of the claim (as in the model of
     // 10r1, which has no drops): the engine forks an inexact panic for each drop of a value with
     // a destructor. A destructor that panics is outside the model.
@@ -355,109 +352,19 @@ fn run_claim_in(
         .iter()
         .filter(|out| !matches!(&out.exit, Exit::Panic { kind, .. } if kind.starts_with("call `drop ")))
         .collect();
-    for out in outs.iter().copied() {
-        let fail = match &out.exit {
-            Exit::Return(V::Bool(value)) => and(&[out.pc.clone(), not(value)]),
-            Exit::Return(_) => return claimed("the claim does not return a `bool` value that the check models".into()),
-            Exit::Panic { .. } | Exit::Abort => out.pc.clone(),
-            Exit::Cut => return claimed("a loop in the claim".into()),
-        };
-        fails.push(fail);
-    }
-    let mut body = String::new();
-    for line in &decls.lines {
-        body.push_str(line);
-        body.push('\n');
-    }
-    for (index, fail) in fails.iter().enumerate() {
-        let _ = writeln!(body, "(define-fun |f{index}| () Bool {})", fail.s);
-    }
-    for line in &decls.assume {
-        let _ = writeln!(body, "(assert {line})");
-    }
-    if decls.consts.len() > 1 {
-        let _ = writeln!(body, "(assert (distinct {}))", decls.consts.join(" "));
-    }
-    for (_, term) in &related {
-        let _ = writeln!(body, "(assert {})", term.s);
-    }
-    // [R80.1-5] A relation is a hint, never an assumption: a relation that holds for no pair of
-    // the inputs makes each claim true, so such a claim proves nothing.
-    if let Some(cause) = vacuous(solver, &body, &related, queries) {
-        return claimed(cause);
-    }
-    let names: Vec<String> = (0..fails.len()).map(|index| format!("|f{index}|")).collect();
-    let _ = writeln!(body, "(assert (or {} false))", names.join(" "));
-    let mut symbols: Vec<String> = Vec::new();
-    for (_, value, _) in &decls.inputs {
-        terms_of(value, &mut symbols);
-        if let V::Ptr(loc) = value
-            && let Some(target) = slots.get(loc.slot)
-        {
-            terms_of(target, &mut symbols);
-        }
-    }
-    symbols.extend(names.iter().cloned());
-    *queries += 1;
-    let answer = match solver.check(&body, &symbols) {
-        Ok((_, answer)) => answer,
-        Err(error) => return claimed(format!("the solver failed: {error}")),
+    let fails = match ClaimQuery::fails_of(&outs) {
+        Ok(fails) => fails,
+        Err(cause) => return claimed(cause),
     };
-    match answer {
-        Answer::Unsat => ClaimVerdict::Proved {
-            method: if paths.inlined.is_empty() {
-                "SMT".into()
-            } else {
-                format!(
-                    "SMT after inlining {}",
-                    paths.inlined.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")
-                )
-            },
-        },
-        Answer::Unknown(reason) => claimed(format!("the solver gave no answer ({reason})")),
-        Answer::Sat(model) => {
-            let model: BTreeMap<String, String> = model.into_iter().collect();
-            // [R61.4-2] The failed path must be exact: its condition and its failure use only
-            // the inputs and the literals.
-            let failed = outs
-                .iter()
-                .copied()
-                .zip(&fails)
-                .enumerate()
-                .find(|(index, _)| model.get(&format!("|f{index}|")).map(String::as_str) == Some("true"));
-            let no_exact = || no_exact_cause(&decls);
-            let Some((_, (out, fail))) = failed else { return claimed(no_exact()) };
-            // [R80.1-3] The relation of the inputs must be exact too: else the input of the
-            // model can be a pair that the relation does not hold for.
-            if !fail.x || !out.pc.x || related.iter().any(|(_, term)| !term.x) {
-                return claimed(no_exact());
-            }
-            let input = decls
-                .inputs
-                .iter()
-                .map(|(name, value, ty)| format!("{name} = {}", value_text(value, Some(ty), &model)))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let detail = match &out.exit {
-                Exit::Panic { .. } => format!("the claim panics ({})", panic_text(&out.exit)),
-                Exit::Abort => "the claim aborts".to_string(),
-                _ => "the claim returns `false`".to_string(),
-            };
-            // [R82.3-1] The calls of a version on the failed path, in order: the suggested test.
-            let mut list = Vec::new();
-            for entry in &out.trace {
-                for (value, _, target) in &entry.args {
-                    list.push(value.clone());
-                    list.extend(target.iter().cloned());
-                }
-                list.extend(entry.result.iter().cloned());
-                list.extend(entry.after.iter().map(|(_, value)| value.clone()));
-            }
-            let values = model_values(solver, &decls, &related, &symbols, &model, &list, queries);
-            let run = trace_case(out, &values).map(Box::new);
-            ClaimVerdict::False { input, detail, run }
-        }
-    }
+    let query = ClaimQuery {
+        solver,
+        decls: &decls,
+        related: &related,
+        slots: &slots,
+        outs,
+        fails,
+    };
+    query.verdict(&paths.inlined, queries)
 }
 
 /// [R82.2-3] The cause of a check that can fail only for an input that is not exact. It names
@@ -473,174 +380,6 @@ fn no_exact_cause(decls: &Decls) -> String {
         "{NO_EXACT}; a write through `&mut` has no meaning in the model: {}: the check does not model a part of these types (the std spec library of batch 13f gives a meaning to the types of the standard library)",
         shown.join(", ")
     )
-}
-
-/// [R82.3-1] The calls of one version on the failed path of a claim, in their order, for the
-/// suggested test (design 75): the calls of the old version, or the calls of the new version for
-/// a claim with no call of the old version. An argument with a value of the model is that value;
-/// an argument that the model does not give exactly is the variable of the test that holds it
-/// (the result of an earlier call of the list, or a place that the test made for an earlier
-/// call and that the calls changed since). A call that panics is the last call.
-fn trace_case(out: &PathOut, model: &BTreeMap<String, String>) -> Option<semilla_core::run::RunCase> {
-    // A variable of the test: its place in the claim (for a place or a result), the key of its
-    // value now, and a mark for a value that a call took by value.
-    struct Known {
-        var: String,
-        loc: Option<Loc>,
-        key: String,
-        moved: bool,
-    }
-    use semilla_core::run::{ArgMode, Pat, RunArg, RunCall, RunCase, RunExit, RunOut, RunSide};
-    let of = |prefix: &str| -> Vec<&TraceCall> { out.trace.iter().filter(|entry| entry.name.starts_with(prefix)).collect() };
-    let (side, entries) = if of(BEFORE).is_empty() {
-        (RunSide::After, of(AFTER))
-    } else {
-        (RunSide::Before, of(BEFORE))
-    };
-    if entries.is_empty() {
-        return None;
-    }
-    let mut known: Vec<Known> = Vec::new();
-    let mut calls = Vec::new();
-    for (index, entry) in entries.iter().enumerate() {
-        let mut args = Vec::new();
-        for (position, (value, ty, target)) in entry.args.iter().enumerate() {
-            let (mode, inner) = match ty.as_ref().and_then(|ty| ty.get()) {
-                Some(IrTy::Ref(true, inner)) => (ArgMode::Mut, ty.as_ref().map(|ty| ty.at(*inner))),
-                Some(IrTy::Ref(false, inner)) => (ArgMode::Ref, ty.as_ref().map(|ty| ty.at(*inner))),
-                _ => (ArgMode::Value, ty.clone()),
-            };
-            let name = format!("arg{}", position + 1);
-            match (value, target) {
-                (V::Ptr(loc), Some(target)) => {
-                    let key = value_key(target);
-                    // The variable of this place with the value of now, else a variable with the
-                    // same value (a result that the claim moved into the place).
-                    let found = known
-                        .iter()
-                        .position(|k| k.loc.as_ref() == Some(loc) && k.key == key && !k.moved)
-                        .or_else(|| known.iter().position(|k| k.key == key && !k.moved));
-                    if let Some(at) = found {
-                        known[at].loc = Some(loc.clone());
-                        args.push(RunArg {
-                            name,
-                            expr: Ok(String::new()),
-                            mode,
-                            var: Some(known[at].var.clone()),
-                        });
-                    } else {
-                        let var = format!("place{}_{}", index + 1, position + 1);
-                        known.retain(|k| k.loc.as_ref() != Some(loc));
-                        known.push(Known {
-                            var: var.clone(),
-                            loc: Some(loc.clone()),
-                            key,
-                            moved: false,
-                        });
-                        args.push(RunArg {
-                            name,
-                            expr: rust_expr(target, inner.as_ref(), model),
-                            mode,
-                            var: Some(var),
-                        });
-                    }
-                }
-                (V::Ptr(_), None) => args.push(RunArg {
-                    name,
-                    expr: Err("a reference with no target".into()),
-                    mode,
-                    var: None,
-                }),
-                _ => {
-                    let expr = rust_expr(value, ty.as_ref(), model);
-                    let key = value_key(value);
-                    // A value with no form in the model that an earlier call gave: its variable.
-                    match (&expr, known.iter_mut().find(|k| k.key == key && !k.moved)) {
-                        (Err(_), Some(found)) => {
-                            found.moved = !matches!(value, V::Bv(..) | V::Bool(_) | V::Unit);
-                            args.push(RunArg {
-                                name,
-                                expr: Ok(String::new()),
-                                mode,
-                                var: Some(found.var.clone()),
-                            });
-                        }
-                        _ => args.push(RunArg { name, expr, mode, var: None }),
-                    }
-                }
-            }
-        }
-        // The value behind each `&mut` argument after the call, in the order of the arguments.
-        let mut muts = Vec::new();
-        for (position, (value, ty, _)) in entry.args.iter().enumerate() {
-            let (V::Ptr(loc), Some(IrTy::Ref(true, inner))) = (value, ty.as_ref().and_then(|ty| ty.get())) else {
-                continue;
-            };
-            let inner = ty.as_ref().map(|ty| ty.at(*inner));
-            match entry.after.iter().find(|(at, _)| *at == position) {
-                Some((_, after)) => {
-                    muts.push(fixed_pattern(after, inner.as_ref(), model));
-                    if let Some(found) = known.iter_mut().find(|k| k.loc.as_ref() == Some(loc)) {
-                        found.key = value_key(after);
-                    }
-                }
-                None => muts.push(Pat::Any),
-            }
-        }
-        let (exit, bind) = match &entry.result {
-            Some(result) => {
-                let var = format!("value{}", index + 1);
-                let loc = entry.dest.path.is_empty().then(|| entry.dest.clone());
-                known.retain(|k| loc.is_none() || k.loc != loc);
-                known.push(Known {
-                    var: var.clone(),
-                    loc,
-                    key: value_key(result),
-                    moved: false,
-                });
-                (RunExit::Returns(fixed_pattern(result, entry.dest_ty.as_ref(), model)), Some(var))
-            }
-            None => (RunExit::Panics(None), None),
-        };
-        let panicked = entry.result.is_none();
-        calls.push(RunCall {
-            side,
-            name: record_name(&entry.name).1.to_string(),
-            target: String::new(),
-            args,
-            expect: RunOut { exit, muts },
-            file: String::new(),
-            line: 0,
-            value: false,
-            bind,
-        });
-        if panicked {
-            break;
-        }
-    }
-    // A result variable that no later call takes is no variable.
-    let used: Vec<String> = calls.iter().flat_map(|call| call.args.iter().filter_map(|arg| arg.var.clone())).collect();
-    for call in &mut calls {
-        if call.bind.as_ref().is_some_and(|var| !used.contains(var)) {
-            call.bind = None;
-        }
-        // The claim names a type of a version by its facade (`before::shop::Cart`); a test in
-        // the crate names it by its path (`shop::Cart`).
-        for arg in &mut call.args {
-            if let Ok(expr) = &mut arg.expr {
-                *expr = unversioned(expr);
-            }
-        }
-        if let RunExit::Returns(pat) = &mut call.expect.exit {
-            unversioned_pat(pat);
-        }
-        call.expect.muts.iter_mut().for_each(unversioned_pat);
-    }
-    Some(RunCase {
-        calls,
-        blind: None,
-        sequence: true,
-    })
 }
 
 /// [R82.3-1] The pattern of a value for an assertion of a sequence: a struct whose fields the
@@ -738,7 +477,7 @@ fn related_inputs(
         };
         let (olds, news) = (of(&old_ty), of(&new_ty));
         for ((old_name, old_value), (new_name, new_value)) in olds.into_iter().zip(news) {
-            let term = relation_run(side, step, inline_all, decls, slots, types, relation, old_value, new_value, true)?;
+            let term = Model { side, step, inline_all }.relation_run(decls, slots, types, relation, (old_value, new_value), true)?;
             related.push((format!("`{}({old_name}, {new_name})`", relation.short()), term));
         }
     }
@@ -772,10 +511,10 @@ fn vacuous(solver: &Solver, body: &str, related: &[(String, T)], queries: &mut u
 /// place of each version: the related places before the call must give related places after
 /// it. [R80.1-5] The proof must depend on each version: a check that stays true for a
 /// free result of one version is "claimed".
-pub fn check_related(
+pub fn check_related<O: Fn(&str) -> Option<Arc<Ir>>>(
     solver: &Solver,
     (old_item, new_item): (&str, &str),
-    own: &dyn Fn(&str) -> Option<Arc<Ir>>,
+    own: &O,
     own_std: &BTreeMap<String, Arc<Ir>>,
     old: &Version,
     new: &Version,
@@ -788,10 +527,10 @@ pub fn check_related(
     checked
 }
 
-fn related_in(
+fn related_in<O: Fn(&str) -> Option<Arc<Ir>>>(
     solver: &Solver,
     (old_item, new_item): (&str, &str),
-    own: &dyn Fn(&str) -> Option<Arc<Ir>>,
+    own: &O,
     own_std: &BTreeMap<String, Arc<Ir>>,
     old: &Version,
     new: &Version,
@@ -806,26 +545,10 @@ fn related_in(
         millis: started.elapsed().as_millis(),
         steps: 0,
     };
-    let (Some(old_ir), Some(new_ir)) = ((old.workspace)(old_item), (new.workspace)(new_item)) else {
-        return done(
-            ClaimVerdict::Claimed {
-                cause: "the item has no form in each version".into(),
-            },
-            Vec::new(),
-            0,
-        );
+    let (old_ir, new_ir) = match item_forms((old_item, new_item), old, new) {
+        Ok(forms) => forms,
+        Err(cause) => return done(ClaimVerdict::Claimed { cause }, Vec::new(), 0),
     };
-    for ir in [&old_ir, &new_ir] {
-        if let Some(cause) = &ir.u {
-            return done(
-                ClaimVerdict::Claimed {
-                    cause: format!("Semilla has no form of the item ({cause})"),
-                },
-                Vec::new(),
-                0,
-            );
-        }
-    }
     // The forms of the trees with the prefixes (the rules of `run_claim_in`).
     let cache: RefCell<BTreeMap<String, Option<Arc<Ir>>>> = RefCell::new(BTreeMap::new());
     let workspace = |name: &str| -> Option<Arc<Ir>> {
@@ -840,13 +563,7 @@ fn related_in(
         cache.borrow_mut().insert(name.to_string(), form.clone());
         form
     };
-    let mut std: BTreeMap<String, Arc<Ir>> = own_std.clone();
-    for (prefix, version) in [(BEFORE, old), (AFTER, new)] {
-        for (key, form) in version.std {
-            std.insert(format!("{prefix}{key}"), Arc::new(prefixed(form, prefix)));
-            std.entry(key.clone()).or_insert_with(|| form.clone());
-        }
-    }
+    let std = prefixed_std(own_std, old, new);
     let changed = |name: &str| match record_name(name) {
         (BEFORE, rest) => (old.changed)(rest),
         (AFTER, rest) => (new.changed)(rest),
@@ -877,21 +594,86 @@ fn related_in(
     };
     let names = (format!("{BEFORE}{old_item}"), format!("{AFTER}{new_item}"));
     let mut queries = 0;
-    let (mut verdict, mut inlined) = related_once(solver, &old_side, &new_side, &step, false, None, &names, &mut queries);
-    let mut inline_all = false;
-    // [R67.3-1] The second try inlines each callee with a form.
-    if matches!(&verdict, ClaimVerdict::Claimed { cause } if !crate::budget::is_stop(cause)) {
-        let second = related_once(solver, &old_side, &new_side, &step, true, None, &names, &mut queries);
-        if !matches!(second.0, ClaimVerdict::Claimed { .. }) {
-            (verdict, inlined) = second;
-            inline_all = true;
+    let related = Related {
+        solver,
+        old: &old_side,
+        new: &new_side,
+        step: &step,
+        names: &names,
+    };
+    let verdict = related.verdict(&mut queries);
+    let depends = if matches!(verdict, ClaimVerdict::Proved { .. }) {
+        vec![names.0.clone(), names.1.clone()]
+    } else {
+        Vec::new()
+    };
+    done(verdict, depends, queries)
+}
+
+/// The forms of the two items, or the cause why Semilla has no form of one of them.
+fn item_forms((old_item, new_item): (&str, &str), old: &Version, new: &Version) -> Result<(Arc<Ir>, Arc<Ir>), String> {
+    let (Some(old_ir), Some(new_ir)) = ((old.workspace)(old_item), (new.workspace)(new_item)) else {
+        return Err("the item has no form in each version".into());
+    };
+    for ir in [&old_ir, &new_ir] {
+        if let Some(cause) = &ir.u {
+            return Err(format!("Semilla has no form of the item ({cause})"));
         }
     }
-    // [R80.1-5] A relation never makes a proof by itself: the proof must fail for a free result
-    // of each version.
-    if let ClaimVerdict::Proved { method } = verdict.clone() {
-        for (old_side_free, name) in [(true, &names.0), (false, &names.1)] {
-            let (found, _) = related_once(solver, &old_side, &new_side, &step, inline_all, Some(old_side_free), &names, &mut queries);
+    Ok((old_ir, new_ir))
+}
+
+/// The small callees of the standard library: the own forms, then the forms of each version
+/// with its prefix, and the forms of each version without a prefix where no form is there.
+fn prefixed_std(own_std: &BTreeMap<String, Arc<Ir>>, old: &Version, new: &Version) -> BTreeMap<String, Arc<Ir>> {
+    let mut std: BTreeMap<String, Arc<Ir>> = own_std.clone();
+    for (prefix, version) in [(BEFORE, old), (AFTER, new)] {
+        for (key, form) in version.std {
+            std.insert(format!("{prefix}{key}"), Arc::new(prefixed(form, prefix)));
+            std.entry(key.clone()).or_insert_with(|| form.clone());
+        }
+    }
+    std
+}
+
+/// The two sides of a relation check, the step, and the names of the two items.
+struct Related<'a> {
+    solver: &'a Solver,
+    old: &'a Side<'a>,
+    new: &'a Side<'a>,
+    step: &'a Step<'a>,
+    names: &'a (String, String),
+}
+
+impl Related<'_> {
+    /// The verdict of the relation: the first try, the second try, and the check for a free
+    /// result of each version.
+    fn verdict(&self, queries: &mut usize) -> ClaimVerdict {
+        let (mut verdict, _) = self.once(false, None, queries);
+        let mut inline_all = false;
+        // [R67.3-1] The second try inlines each callee with a form.
+        if matches!(&verdict, ClaimVerdict::Claimed { cause } if !crate::budget::is_stop(cause)) {
+            let second = self.once(true, None, queries);
+            if !matches!(second.0, ClaimVerdict::Claimed { .. }) {
+                verdict = second.0;
+                inline_all = true;
+            }
+        }
+        // [R80.1-5] A relation never makes a proof by itself: the proof must fail for a free result
+        // of each version.
+        if let ClaimVerdict::Proved { method } = verdict.clone()
+            && let Some(cause) = self.free_result_cause(&method, inline_all, queries)
+        {
+            verdict = ClaimVerdict::Claimed { cause };
+        }
+        verdict
+    }
+
+    /// The cause why a proof by `method` does not hold: the check is also true, or gives no
+    /// result, for a free result of one version. `None` if the proof holds.
+    fn free_result_cause(&self, method: &str, inline_all: bool, queries: &mut usize) -> Option<String> {
+        for (old_side_free, name) in [(true, &self.names.0), (false, &self.names.1)] {
+            let (found, _) = self.once(inline_all, Some(old_side_free), queries);
             let cause = match found {
                 ClaimVerdict::False { .. } => continue,
                 ClaimVerdict::Claimed { cause } if cause.starts_with(NO_EXACT) => continue,
@@ -900,17 +682,10 @@ fn related_in(
                 ),
                 ClaimVerdict::Claimed { cause } => format!("the check that the proof depends on `{name}` gives no result: {cause}"),
             };
-            verdict = ClaimVerdict::Claimed { cause };
-            break;
+            return Some(cause);
         }
+        None
     }
-    let _ = inlined;
-    let depends = if matches!(verdict, ClaimVerdict::Proved { .. }) {
-        vec![names.0.clone(), names.1.clone()]
-    } else {
-        Vec::new()
-    };
-    done(verdict, depends, queries)
 }
 
 /// True if a value has a reference to one of the slots.
@@ -920,407 +695,6 @@ fn points_into(value: &V, slots: &[usize]) -> bool {
         V::Tup(items) => items.iter().any(|item| points_into(item, slots)),
         V::Enum { f, .. } => f.iter().flatten().any(|item| points_into(item, slots)),
         _ => false,
-    }
-}
-
-/// [R80.1-4] One run of the two bodies on corresponding inputs, and the query. `free`: the side
-/// whose outcome is a free function of its inputs (true: the old side), for the rule R80.1-5.
-#[allow(clippy::too_many_arguments)]
-fn related_once(
-    solver: &Solver,
-    old: &Side,
-    new: &Side,
-    step: &Step,
-    inline_all: bool,
-    free: Option<bool>,
-    names: &(String, String),
-    queries: &mut usize,
-) -> (ClaimVerdict, BTreeSet<String>) {
-    let claimed = |cause: String| (ClaimVerdict::Claimed { cause }, BTreeSet::new());
-    let (fo, fnew) = (old.ir.clone(), new.ir.clone());
-    if fo.a != fnew.a || fo.l.len() <= fo.a || fnew.l.len() <= fnew.a {
-        return claimed("the count of the parameters changes: an empty `#[same]` claim pairs each parameter with the parameter at its place; a property claim states the new parameters".into());
-    }
-    let mut decls = Decls::default();
-    let (mut slots, mut types, mut muts) = (Vec::new(), Vec::new(), Vec::new());
-    let (mut old_inputs, mut new_inputs) = (Vec::new(), Vec::new());
-    let mut pairs: Vec<(String, V, Ty, V, Ty)> = Vec::new();
-    // [R82.1-4] The `&mut` places of a parameter whose type changes: one place of each version.
-    // The old side writes its place only and the new side its place only, so each side has its
-    // own list of `&mut` places (the k-th place of the two lists is one parameter).
-    let (mut old_only, mut new_only): (Vec<usize>, Vec<usize>) = (Vec::new(), Vec::new());
-    for local in 1..=fo.a {
-        let (tb, ta) = (
-            Ty {
-                ir: fo.clone(),
-                id: fo.l[local],
-            },
-            Ty {
-                ir: fnew.clone(),
-                id: fnew.l[local],
-            },
-        );
-        let name = fnew.n.get(local - 1).cloned().unwrap_or_else(|| format!("_{local}"));
-        if same_type(&tb, &ta, 0, old.rename) {
-            match input(&mut decls, &ta, &name, &mut slots, &mut types, &mut muts, 0) {
-                Ok(value) => {
-                    decls.inputs.push((name, value.clone(), ta));
-                    old_inputs.push(value.clone());
-                    new_inputs.push(value);
-                }
-                Err(Stop(cause)) => return claimed(cause),
-            }
-            continue;
-        }
-        let mut one = |ty: &Ty, text: String, decls: &mut Decls, only: &mut Vec<usize>| -> Result<V, Stop> {
-            let start = muts.len();
-            let value = input(decls, ty, &text, &mut slots, &mut types, &mut muts, 0)?;
-            only.extend(muts[start..].iter().copied());
-            decls.inputs.push((text, value.clone(), ty.clone()));
-            Ok(value)
-        };
-        let (vb, va) = match (
-            one(&tb, format!("{name}_before"), &mut decls, &mut old_only),
-            one(&ta, format!("{name}_after"), &mut decls, &mut new_only),
-        ) {
-            (Ok(vb), Ok(va)) => (vb, va),
-            (Err(Stop(cause)), _) | (_, Err(Stop(cause))) => return claimed(cause),
-        };
-        if old_only.len() != new_only.len() {
-            return claimed(format!("the parameter `{name}` has another count of `&mut` places in the two versions"));
-        }
-        old_inputs.push(vb.clone());
-        new_inputs.push(va.clone());
-        pairs.push((name, vb, tb, va, ta));
-    }
-    let old_muts: Vec<usize> = muts.iter().copied().filter(|slot| !new_only.contains(slot)).collect();
-    let new_muts: Vec<usize> = muts.iter().copied().filter(|slot| !old_only.contains(slot)).collect();
-    // The positions of the places of two versions in the two lists, with their two types.
-    let mut_pairs: Vec<(usize, usize, usize)> = old_only
-        .iter()
-        .zip(&new_only)
-        .filter_map(|(b, a)| Some((old_muts.iter().position(|slot| slot == b)?, *b, *a)))
-        .collect();
-    // [R80.1-3] The inputs of two types: each pair that their relation holds for.
-    let mut related: Vec<(String, T)> = Vec::new();
-    for (name, vb, tb, va, ta) in &pairs {
-        match relate_values(old, step, inline_all, &mut decls, &slots, &types, (vb, tb), (va, ta), true) {
-            Ok(term) => related.push((format!("of the parameter `{name}`"), term)),
-            Err(Stop(cause)) => return claimed(format!("the parameter `{name}`: {cause}")),
-        }
-    }
-    let (rb, ra) = (
-        Ty { ir: fo.clone(), id: fo.l[0] },
-        Ty {
-            ir: fnew.clone(),
-            id: fnew.l[0],
-        },
-    );
-    // [R80.1-5] A free outcome of one version: its result and the value behind each `&mut`
-    // parameter are free functions of its inputs (a reference: a new place with a free value).
-    // It has no effect: a free effect differs from each outcome of the other version, so the
-    // test would pass for a check that uses no result of the version.
-    let (mut slots, mut types) = (slots, types);
-    let mut free_out: Option<Paths> = None;
-    if let Some(is_old) = free {
-        let inputs = if is_old { &old_inputs } else { &new_inputs };
-        let mut deep: Vec<V> = inputs.clone();
-        for value in inputs {
-            if let V::Ptr(loc) = value
-                && let Some(target) = slots.get(loc.slot)
-            {
-                deep.push(target.clone());
-            }
-        }
-        let (name, ret) = if is_old { (&names.0, &rb) } else { (&names.1, &ra) };
-        let flat: Vec<T> = deep.iter().flat_map(flatten).map(|(_, term)| term).collect();
-        let sorts: Vec<String> = deep.iter().flat_map(flatten).map(|(sort, _)| sort).collect();
-        let key = format!("free_{}_{}", if is_old { "before" } else { "after" }, sym_name(name));
-        let value = match free_value(&mut decls, ret, &format!("r_{key}"), &flat, &sorts, &mut slots, &mut types, 0) {
-            Ok(value) => value,
-            Err(Stop(cause)) => return claimed(cause),
-        };
-        let mut after = Vec::new();
-        for (index, slot) in (if is_old { &old_muts } else { &new_muts }).iter().enumerate() {
-            let Some(ty) = types.get(*slot).cloned().flatten() else {
-                return claimed("a `&mut` parameter with no type".into());
-            };
-            match free_value(&mut decls, &ty, &format!("m{index}_{key}"), &flat, &sorts, &mut slots, &mut types, 0) {
-                Ok(value) => after.push(value),
-                Err(Stop(cause)) => return claimed(cause),
-            }
-        }
-        free_out = Some(Paths {
-            outs: vec![PathOut {
-                pc: t("true"),
-                effects: Vec::new(),
-                trace: Vec::new(),
-                calls: Vec::new(),
-                exit: Exit::Return(value),
-                after,
-                cut: None,
-            }],
-            stops: Vec::new(),
-            inlined: BTreeSet::new(),
-        });
-    }
-    let a = match (free, free_out.as_ref()) {
-        (Some(true), Some(found)) => Paths {
-            outs: found.outs.clone(),
-            stops: Vec::new(),
-            inlined: BTreeSet::new(),
-        },
-        _ => run_side(old, step, inline_all, &mut decls, &old_inputs, &slots, &types, &old_muts, true),
-    };
-    let b = match (free, free_out.as_ref()) {
-        (Some(false), Some(found)) => Paths {
-            outs: found.outs.clone(),
-            stops: Vec::new(),
-            inlined: BTreeSet::new(),
-        },
-        _ => run_side(new, step, inline_all, &mut decls, &new_inputs, &slots, &types, &new_muts, false),
-    };
-    let mut inlined = a.inlined.clone();
-    inlined.extend(b.inlined.iter().cloned());
-    if let Some((_, cause)) = a.stops.first().or(b.stops.first()) {
-        return (ClaimVerdict::Claimed { cause: cause.clone() }, inlined);
-    }
-    if let Some(cause) = crate::budget::stop() {
-        return (ClaimVerdict::Claimed { cause: cause.into() }, inlined);
-    }
-    // The pairs of paths whose outcomes do not correspond.
-    let same_result = same_type(&rb, &ra, 0, old.rename);
-    let mut defines = Vec::new();
-    for (at_a, x) in a.outs.iter().enumerate() {
-        defines.push(format!("(define-fun |pa{at_a}| () Bool {})", x.pc.s));
-    }
-    for (at_b, y) in b.outs.iter().enumerate() {
-        defines.push(format!("(define-fun |pb{at_b}| () Bool {})", y.pc.s));
-    }
-    let mut differs: Vec<Vec<T>> = Vec::new();
-    let mut alternatives = Vec::new();
-    for (at_a, x) in a.outs.iter().enumerate() {
-        let mut row = Vec::new();
-        for (at_b, y) in b.outs.iter().enumerate() {
-            // [R82.1-4] The places of a parameter whose type changes are related after the call
-            // (on each exit: the values behind the `&mut` parameters are a part of a panic too);
-            // each other place keeps the rule of the equivalence check (equal values).
-            let (mut xs, mut ys) = (x.clone(), y.clone());
-            let mut places = Vec::new();
-            for (position, slot_b, slot_a) in &mut_pairs {
-                let (Some(vx), Some(vy)) = (x.after.get(*position), y.after.get(*position)) else {
-                    continue;
-                };
-                let (Some(Some(tx)), Some(Some(ty))) = (types.get(*slot_b), types.get(*slot_a)) else {
-                    continue;
-                };
-                match relate_values(old, step, inline_all, &mut decls, &slots, &types, (vx, tx), (vy, ty), true) {
-                    Ok(holds) => places.push(not(&holds)),
-                    Err(Stop(cause)) => {
-                        return (
-                            ClaimVerdict::Claimed {
-                                cause: format!(
-                                    "the place `{}` after the call: {cause}",
-                                    decls
-                                        .mut_names
-                                        .iter()
-                                        .find(|(at, _)| at == slot_b)
-                                        .map_or("*_", |(_, name)| name.as_str())
-                                ),
-                            },
-                            inlined,
-                        );
-                    }
-                }
-                xs.after[*position] = V::Unit;
-                ys.after[*position] = V::Unit;
-            }
-            let d = match (&x.exit, &y.exit) {
-                (Exit::Return(vx), Exit::Return(vy)) if !same_result => {
-                    if points_into(vx, &muts) || points_into(vy, &muts) {
-                        return (
-                            ClaimVerdict::Claimed {
-                                cause: "a result that refers to a `&mut` parameter, with a relation (the pointer memory of batch 13e)".into(),
-                            },
-                            inlined,
-                        );
-                    }
-                    xs.exit = Exit::Return(V::Unit);
-                    ys.exit = Exit::Return(V::Unit);
-                    let rest = outcome_differs(&xs, &ys);
-                    match relate_values(old, step, inline_all, &mut decls, &slots, &types, (vx, &rb), (vy, &ra), true) {
-                        Ok(holds) => or(&[rest, not(&holds), or(&places)]),
-                        Err(Stop(cause)) => {
-                            return (
-                                ClaimVerdict::Claimed {
-                                    cause: format!("the result: {cause}"),
-                                },
-                                inlined,
-                            );
-                        }
-                    }
-                }
-                _ => or(&[outcome_differs(&xs, &ys), or(&places)]),
-            };
-            if lit_bool(&d) != Some(false) {
-                alternatives.push(format!("(and |pa{at_a}| |pb{at_b}| {})", d.s));
-            }
-            row.push(d);
-        }
-        differs.push(row);
-    }
-    let mut body = String::new();
-    for line in decls.lines.iter().chain(&defines) {
-        body.push_str(line);
-        body.push('\n');
-    }
-    for line in &decls.assume {
-        let _ = writeln!(body, "(assert {line})");
-    }
-    if decls.consts.len() > 1 {
-        let _ = writeln!(body, "(assert (distinct {}))", decls.consts.join(" "));
-    }
-    for (_, term) in &related {
-        let _ = writeln!(body, "(assert {})", term.s);
-    }
-    if let Some(cause) = vacuous(solver, &body, &related, queries) {
-        return (ClaimVerdict::Claimed { cause }, inlined);
-    }
-    let _ = writeln!(body, "(assert (or {} false))", alternatives.join(" "));
-    let mut symbols: Vec<String> = Vec::new();
-    for (_, value, _) in &decls.inputs {
-        terms_of(value, &mut symbols);
-        if let V::Ptr(loc) = value
-            && let Some(target) = slots.get(loc.slot)
-        {
-            terms_of(target, &mut symbols);
-        }
-    }
-    symbols.extend((0..a.outs.len()).map(|at_a| format!("|pa{at_a}|")));
-    symbols.extend((0..b.outs.len()).map(|at_b| format!("|pb{at_b}|")));
-    *queries += 1;
-    let answer = match solver.check(&body, &symbols) {
-        Ok((_, answer)) => answer,
-        Err(error) => {
-            return (
-                ClaimVerdict::Claimed {
-                    cause: format!("the solver failed: {error}"),
-                },
-                inlined,
-            );
-        }
-    };
-    match answer {
-        Answer::Unsat => (ClaimVerdict::Proved { method: method(&inlined) }, inlined),
-        Answer::Unknown(reason) if crate::budget::is_stop(&reason) => (ClaimVerdict::Claimed { cause: reason }, inlined),
-        Answer::Unknown(reason) => (
-            ClaimVerdict::Claimed {
-                cause: format!("the solver gave no answer ({reason})"),
-            },
-            inlined,
-        ),
-        Answer::Sat(model) => {
-            let model: BTreeMap<String, String> = model.into_iter().collect();
-            let pick =
-                |prefix: &str, count: usize| (0..count).find(|index| model.get(&format!("|{prefix}{index}|")).map(String::as_str) == Some("true"));
-            let (Some(at_a), Some(at_b)) = (pick("pa", a.outs.len()), pick("pb", b.outs.len())) else {
-                return (
-                    ClaimVerdict::Claimed {
-                        cause: no_exact_cause(&decls),
-                    },
-                    inlined,
-                );
-            };
-            let (x, y) = (&a.outs[at_a], &b.outs[at_b]);
-            // [R61.4-2] An exact input only: the two paths, the difference, and the relations of
-            // the inputs use only the inputs and the literals.
-            if !(x.pc.x && y.pc.x && differs[at_a][at_b].x && related.iter().all(|(_, term)| term.x)) {
-                return (
-                    ClaimVerdict::Claimed {
-                        cause: no_exact_cause(&decls),
-                    },
-                    inlined,
-                );
-            }
-            let shown = |value: &V, ty: &Ty| -> String {
-                match (value, ty.get()) {
-                    (V::Ptr(loc), Some(IrTy::Ref(_, inner))) if loc.path.is_empty() => {
-                        format!("&{}", value_text(&slots[loc.slot], Some(&ty.at(*inner)), &model))
-                    }
-                    _ => value_text(value, Some(ty), &model),
-                }
-            };
-            let input = decls
-                .inputs
-                .iter()
-                .map(|(name, value, ty)| format!("{name} = {}", shown(value, ty)))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let input = if input.is_empty() { "each input".to_string() } else { input };
-            // [R82.1-4] The name of each place without the mark of its version (`*self`), with the
-            // type of the place of that side.
-            let mut_names = |list: &[usize]| -> Vec<(String, Option<Ty>)> {
-                list.iter()
-                    .map(|slot| {
-                        (
-                            decls.mut_names.iter().find(|(at, _)| at == slot).map_or_else(
-                                || "*_".into(),
-                                |(_, name)| name.trim_end_matches("_before").trim_end_matches("_after").to_string(),
-                            ),
-                            types[*slot].clone(),
-                        )
-                    })
-                    .collect()
-            };
-            let values = outcome_values(solver, &decls, &related, &symbols, &model, [x, y], queries);
-            let before = outcome_text(x, Some(&rb), &values, y, &mut_names(&old_muts));
-            let after = outcome_text(y, Some(&ra), &values, x, &mut_names(&new_muts));
-            // [R75.1-3] The counterexample for a suggested test: the call of each version with
-            // its own inputs (an input of a type that changes has two values).
-            let side_case = |drop: &str| {
-                let mut own = decls.clone();
-                own.inputs.retain(|(name, ..)| !name.ends_with(drop));
-                for (name, ..) in &mut own.inputs {
-                    if let Some(plain) = name.strip_suffix(if drop == "_after" { "_before" } else { "_after" }) {
-                        *name = plain.to_string();
-                    }
-                }
-                run_case(
-                    &own,
-                    &slots,
-                    &types,
-                    if drop == "_after" { &old_muts } else { &new_muts },
-                    (x, &rb),
-                    (y, &ra),
-                    &values,
-                )
-            };
-            let (old_case, new_case) = (side_case("_after"), side_case("_before"));
-            let mut calls = Vec::new();
-            for (case, side, name) in [
-                (&old_case, semilla_core::run::RunSide::Before, &names.0),
-                (&new_case, semilla_core::run::RunSide::After, &names.1),
-            ] {
-                if let Some(call) = case.calls.iter().find(|call| call.side == side) {
-                    let mut call = call.clone();
-                    call.name = record_name(name).1.to_string();
-                    calls.push(call);
-                }
-            }
-            let run = semilla_core::run::RunCase {
-                calls,
-                blind: old_case.blind.or(new_case.blind),
-                sequence: false,
-            };
-            (
-                ClaimVerdict::False {
-                    input,
-                    detail: format!("the outcomes do not correspond: before {before}, after {after}"),
-                    run: Some(Box::new(run)),
-                },
-                inlined,
-            )
-        }
     }
 }
 
@@ -1401,102 +775,4 @@ fn model_values(
         }
     }
     values
-}
-
-/// [R80.1-5] A free value of a type for the free outcome of a version: a free function of the
-/// inputs (as `call_value`), and a reference is a new place with a free value (a returned
-/// reference of a free outcome refers to a value that no input gives).
-#[allow(clippy::too_many_arguments)]
-fn free_value(
-    decls: &mut Decls,
-    ty: &Ty,
-    name: &str,
-    args: &[T],
-    sorts: &[String],
-    slots: &mut Vec<V>,
-    types: &mut Vec<Option<Ty>>,
-    depth: usize,
-) -> Result<V, Stop> {
-    if depth > 6 {
-        return Err(Stop("a free result of a deep type".into()));
-    }
-    Ok(match ty.get().cloned() {
-        Some(IrTy::Ref(_, inner)) => {
-            let target = free_value(decls, &ty.at(inner), &format!("{name}t"), args, sorts, slots, types, depth + 1)?;
-            slots.push(target);
-            types.push(Some(ty.at(inner)));
-            V::Ptr(Loc {
-                slot: slots.len() - 1,
-                path: Vec::new(),
-            })
-        }
-        Some(IrTy::Tuple(items)) => {
-            let mut values = Vec::new();
-            for (index, item) in items.iter().enumerate() {
-                values.push(free_value(
-                    decls,
-                    &ty.at(*item),
-                    &format!("{name}f{index}"),
-                    args,
-                    sorts,
-                    slots,
-                    types,
-                    depth + 1,
-                )?);
-            }
-            V::Tup(values)
-        }
-        Some(IrTy::Adt { e: false, v, .. }) => {
-            let mut values = Vec::new();
-            for (index, item) in v.first().cloned().unwrap_or_default().iter().enumerate() {
-                values.push(free_value(
-                    decls,
-                    &ty.at(*item),
-                    &format!("{name}f{index}"),
-                    args,
-                    sorts,
-                    slots,
-                    types,
-                    depth + 1,
-                )?);
-            }
-            V::Tup(values)
-        }
-        Some(IrTy::Adt { e: true, v, d, dt, .. }) => {
-            let (w, ds) = discriminants(&ty.ir, &d, dt);
-            let discriminant = Ty {
-                ir: Arc::new(Ir {
-                    t: vec![IrTy::Int(w, false)],
-                    ..Ir::default()
-                }),
-                id: 0,
-            };
-            let V::Bv(discr, _) = call_value(decls, &discriminant, &format!("{name}d"), args, sorts, 0)? else {
-                return Err(Stop("a free discriminant".into()));
-            };
-            let valid: Vec<String> = ds.iter().map(|value| format!("(= {} {})", discr.s, bv_lit(*value, w).s)).collect();
-            if !valid.is_empty() {
-                decls.assume.push(format!("(or {} false)", valid.join(" ")));
-            }
-            let mut fields = Vec::new();
-            for (vi, variant) in v.iter().enumerate() {
-                let mut values = Vec::new();
-                for (index, item) in variant.iter().enumerate() {
-                    values.push(free_value(
-                        decls,
-                        &ty.at(*item),
-                        &format!("{name}v{vi}f{index}"),
-                        args,
-                        sorts,
-                        slots,
-                        types,
-                        depth + 1,
-                    )?);
-                }
-                fields.push(values);
-            }
-            V::Enum { d: discr, w, ds, f: fields }
-        }
-        _ => call_value(decls, ty, name, args, sorts, 0)?,
-    })
 }

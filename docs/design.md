@@ -13509,3 +13509,59 @@ The cause: in trial 3 two writers of intent files (the method form and the attri
 
 1. Should the intent crate compile against each checked configuration, with a path that resolves in one of them?
 2. Should the hints of a pair of code be groups of the method form (`fn NAME<T>(s: &mut Step) { s.rewritten(…) }`)?
+
+## 108. Batch 17a: a build that never starts (code between `fork` and `exec`)
+
+### 108.1 The defect
+
+One `semilla step` of the case set did not move for 90 minutes, with 0 % CPU, on an idle machine with 12 CPUs. It occurred one time. The parent process had 9 threads: 8 in a futex wait, and 1 in a wait for data on a socket. The parent had one child with the same command line and one thread, in a futex wait. The two processes held the same open files, the build lock of the step among them. So the child was a copy of the parent that did not reach `exec`.
+
+### 108.2 The places that start a child
+
+The standard library starts a command with `posix_spawn` when the command has no closure (`pre_exec`), no change of the user, the group, or the root folder, and no `PATH` in its environment with a program name that is not a path. Else it calls `fork`, runs its own code and the closures in the copy, and calls `exec`. On Linux the parent then reads a `SOCK_SEQPACKET` socket pair until the `exec`: the thread in the socket wait of 108.1 is this read.
+
+- The check build, the second build, the build check, and `cargo metadata` (`sandbox::run_and_stop`): two closures (the sandbox and the signal at the death of the parent), so the `fork` path. This is the one `fork` path of Semilla.
+- `git`, the SMT solver, the background worker, `rustc --explain`, the compile of the intent crate, and `rustc` in the driver: the `posix_spawn` path.
+
+On the `fork` path, the copy also runs each child handler of `pthread_atfork`. libmdbx registers one (`rthc_afterfork`). The first line of the handler is a log message at the level NOTICE, which is the default level. The log function takes the mutex `globals.debug_lock`. A thread of the parent that holds this mutex at the `fork` (it writes a log message of libmdbx) does not exist in the copy, so the copy waits forever.
+
+### 108.3 The cause
+
+- **The mechanism: verified** by a reproduction. A test process with an open store has one thread that takes and frees `globals.debug_lock` in a loop (`mdbx_setup_debug` with no change), and one thread that starts `/bin/true` with `run_and_stop`. On the code before this batch, 68 of 200 starts hang. The hung copy waits in `futex` on an address in the data segment of the binary at `globals` + 0x48: the field `debug_lock` of the struct (the symbol table, the memory map, and the struct layout give the address). With this batch, 0 of 2000 starts hang.
+- **The hang of 108.1: not verified.** The saved state has no futex address. A loop of the case group `layout/` on the build machine (75 runs, about 1,600 steps, 15 minutes) gave no hang. The state of 108.1 agrees with the mechanism: a copy with one thread in a futex wait, the open store files of the parent (the handler closes them after its log line), and the parent thread in the socket read of the `fork` path.
+
+### 108.4 The rule and the mechanism
+
+**The rule.** No code of Semilla and no handler of a library runs between `fork` and `exec` in a process with more than one thread.
+
+**The mechanism.** A build starts with a plain spawn of the launcher `semilla-sandbox` (a binary of `semilla-normal`). The spawn has no closure, so the standard library uses `posix_spawn`, which runs no closure and no `pthread_atfork` handler. The process group comes from the spawn attributes. The launcher has one thread. It applies the set-up to itself and then calls `exec` for the build program:
+
+1. the signal at the death of the parent (`SIGKILL`);
+2. for the limits that the plan names: no new privileges, the Landlock rule set, the close of each open file except the three standard ones, and the seccomp filter (the same parts in the same order as before);
+3. the start signal: `/dev/null` replaces the start pipe on the standard input.
+
+The parent makes the plan (the folders of the write list, the rules, the network limit) and gives it to the launcher as arguments. The launcher finds the paths of the rules again and makes the rule set. A launcher that cannot apply a part writes one line `semilla-sandbox: CAUSE` and ends with the exit code 125; `run_and_stop` gives this cause as an error, and the build does not run. Semilla finds the launcher as it finds the driver: beside its program, in the folder above it, or in `target/debug` of the workspace.
+
+Reasons for a launcher (and not a hidden subcommand of `semilla`): the sandbox tests of `semilla-normal` and each test binary that runs a build find it with no build of the `semilla` crate; it links no store, so it has no `atfork` handler; it is small and starts fast.
+
+### 108.5 The time limit of the start
+
+The parent waits for the start signal with a limit of 60 seconds (`poll` on the start pipe: the pipe has no reader after the signal). At the limit, Semilla stops the process group of the build, and the error is `PROGRAM did not start in 60 seconds: the launcher semilla-sandbox did not end the set-up of the build`. The other waits for a child keep their limits (the SMT solver) or have none (108.7).
+
+### 108.6 The tests
+
+- A lock of a different thread does not stop the start of a build: a `pthread_atfork` child handler takes a lock that a second thread holds during the start, and the build of `/bin/true` must end in 20 seconds. A prepare handler counts each `fork`: the count must not change. With a closure on the command, the test fails.
+- The launcher sets each part: a copy of the test binary runs in the sandbox and checks no new privileges, the seccomp mode, the process group, the close of an open file of the parent with no close flag, and `/dev/null` on the standard input.
+- A build stops when its thread stops: a thread starts `sleep 30` and ends; the build must end with `SIGKILL`.
+- A start that does not end gives the error of 108.5 at a limit of 1 second.
+- A launcher that cannot start the program gives an error with the cause.
+- The launcher reads the plan that the parent writes.
+- A source scan of `crates/*/src`: no `pre_exec`, no `before_exec`, no direct `fork`, `vfork`, or `clone`, and no change of the user, the group, or the root folder of a child.
+- The sandbox tests of the write limit, the read limit, the network limit, the filter of a different architecture, and the stop of the process group stay as they are.
+
+### 108.7 The limits
+
+- A command with `PATH` in its environment and a program name that is not a path takes the `fork` path of the standard library with no closure. Semilla has no such command, but the scan does not find this form. The copy then runs only the code of the standard library and the `atfork` handlers.
+- The launcher is a second program to install beside `semilla`, as the driver is.
+- A wait for a build program, for `git`, or for the build lock of another Semilla process has no time limit.
+- A signal during the wait for the start starts the limit again.

@@ -24,12 +24,19 @@
 //!   outside the model.
 
 use semilla_intent::{BinOp, Claim, Error, Expr, ExprKind, File, Func, IPath, Lit, Stmt, Target, Type, UnOp, Version};
-use std::fmt::Write as _;
+
+mod exprs;
+mod methods;
+mod operate;
+mod query;
+mod types;
+
+use methods::Called;
 
 use super::{
-    Answer, Arc, BTreeMap, BTreeSet, Decls, Effect, Exit, Instant, Ir, IrTy, Loc, LoopMode, PathOut, SeqE, Side, Solver, Sq, Step, Step2, Stop, T,
-    Ty, V, and, app, binary, bv_lit, cast, checked, differ, discriminants, eq_t, flatten, free_parts, input, lit_bool, lit_bv, method, not,
-    outcome_differs, past_deadline, pattern, run_state, rust_expr, same_type, start_state, stop_cause, t, terms_of, tx, value_text, with_free,
+    Answer, Arc, BTreeMap, BTreeSet, Decls, Effect, Exit, Instant, Ir, IrTy, Loc, LoopMode, Model, PathOut, SeqE, Side, Solver, Sq, Step, Step2, T,
+    Ty, V, and, app, bv_lit, differ, discriminants, eq_t, free_parts, input, lit_bool, method, not, outcome_differs, past_deadline, pattern,
+    rust_expr, same_type, start_state, stop_cause, t, tx, with_free,
 };
 
 /// One tree of the step for the check of a claim.
@@ -126,25 +133,90 @@ pub fn check_claim(
 }
 
 fn check_claim_in(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: &Tree, step: &Step, options: ClaimOptions) -> ClaimCheck {
-    let started = Instant::now();
-    let mut queries = 0;
-    let mut first = attempt(solver, file, claim, old, new, step, options, false, &mut queries);
-    let mut inline_all = false;
-    // [R67.3-1] The second try inlines each callee with a form, as the equivalence check does.
-    if !options.dry && first.errors.is_empty() && matches!(&first.verdict, ClaimVerdict::Claimed { cause } if !crate::budget::is_stop(cause)) {
-        let second = attempt(solver, file, claim, old, new, step, options, true, &mut queries);
-        if !matches!(second.verdict, ClaimVerdict::Claimed { .. }) {
-            first = second;
-            inline_all = true;
+    ClaimRun {
+        solver,
+        file,
+        claim,
+        old,
+        new,
+        step,
+        options,
+    }
+    .check()
+}
+
+impl ClaimRun<'_> {
+    /// The check of the claim: the runs, the checks that the proof depends on each version of
+    /// the item, and the dependence set of the proof.
+    fn check(&self) -> ClaimCheck {
+        let started = Instant::now();
+        let mut queries = 0;
+        let mut first = self.attempt(false, &mut queries, None);
+        let mut inline_all = false;
+        // [R67.3-1] The second try inlines each callee with a form, as the equivalence check does.
+        if !self.options.dry && first.errors.is_empty() && matches!(&first.verdict, ClaimVerdict::Claimed { cause } if !crate::budget::is_stop(cause))
+        {
+            let second = self.attempt(true, &mut queries, None);
+            if !matches!(second.verdict, ClaimVerdict::Claimed { .. }) {
+                first = second;
+                inline_all = true;
+            }
+        }
+        if matches!(first.verdict, ClaimVerdict::Proved { .. })
+            && let Some(cause) = self.missing_version_cause(&first)
+        {
+            first.verdict = ClaimVerdict::Claimed { cause };
+        }
+        if matches!(first.verdict, ClaimVerdict::Proved { .. })
+            && let Some(cause) = self.free_version_cause(&first, inline_all, &mut queries)
+        {
+            first.verdict = ClaimVerdict::Claimed { cause };
+        }
+        let depends = if matches!(first.verdict, ClaimVerdict::Proved { .. }) && !self.options.dry {
+            self.depends(&first, inline_all, &mut queries)
+        } else {
+            Vec::new()
+        };
+        ClaimCheck {
+            verdict: first.verdict,
+            errors: first.errors,
+            reads: first.reads.into_iter().collect(),
+            depends,
+            queries,
+            millis: started.elapsed().as_millis(),
+            steps: 0,
         }
     }
-    // [R69.4-1] A proof of a claim on an item depends on the two versions of the item: the
-    // claim calls `before::ITEM` and `after::ITEM`, in its body or in a relation that it calls.
-    // Else the result is "claimed" with the cause.
-    if matches!(first.verdict, ClaimVerdict::Proved { .. }) {
-        let ev = Eval::new(file, old, new, step, options, false);
-        let (old_name, new_name) = ev.item_versions(claim);
-        let item = claim.targets.first().map_or_default(Target::text);
+
+    /// The names of the two versions of the item of the claim.
+    fn item_versions(&self) -> (Option<String>, Option<String>) {
+        Eval::new(self.file, self.old, self.new, self.step, self.options, false).item_versions(self.claim)
+    }
+
+    /// The text of the item of the claim.
+    fn item(&self) -> String {
+        self.claim.targets.first().map_or_default(Target::text)
+    }
+
+    /// The text of the item of the claim with no version prefix.
+    fn bare_item(&self) -> String {
+        self.item().trim_start_matches("before::").trim_start_matches("after::").to_string()
+    }
+
+    /// The method of a proved verdict.
+    fn method(first: &Attempt) -> String {
+        match &first.verdict {
+            ClaimVerdict::Proved { method } => method.clone(),
+            _ => String::new(),
+        }
+    }
+
+    /// [R69.4-1] A proof of a claim on an item depends on the two versions of the item: the
+    /// claim calls `before::ITEM` and `after::ITEM`, in its body or in a relation that it calls.
+    /// Else the result is "claimed" with this cause.
+    fn missing_version_cause(&self, first: &Attempt) -> Option<String> {
+        let (old_name, new_name) = self.item_versions();
+        let item = self.item();
         let missing: Vec<String> = [(Version::Before, old_name), (Version::After, new_name)]
             .into_iter()
             .filter(|(version, name)| name.as_ref().is_none_or(|name| !first.reads.contains(&(*version, name.clone()))))
@@ -156,39 +228,30 @@ fn check_claim_in(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: 
                 )
             })
             .collect();
-        if !missing.is_empty() {
-            let method = match &first.verdict {
-                ClaimVerdict::Proved { method } => method.clone(),
-                _ => String::new(),
-            };
-            first.verdict = ClaimVerdict::Claimed {
-                cause: format!(
-                    "the claim does not call {}: a proof of a claim on `{item}` needs the two versions of the item (the body alone is true by {method})",
-                    missing.join(" and ")
-                ),
-            };
+        if missing.is_empty() {
+            return None;
         }
+        let method = Self::method(first);
+        Some(format!(
+            "the claim does not call {}: a proof of a claim on `{item}` needs the two versions of the item (the body alone is true by {method})",
+            missing.join(" and ")
+        ))
     }
-    // [R74.2-1] The truth of a proof must depend on each version of its item. The first fast
-    // step is R69.4-1 above (a version that the claim does not call). Then, for each version,
-    // the check runs the claim again with a free result for each call of that version of the
-    // item (also a call in a callee): the returned value and the effect are free values. If the
-    // claim is still proved, it is true for any result of that version.
-    if matches!(first.verdict, ClaimVerdict::Proved { .. }) {
-        let ev = Eval::new(file, old, new, step, options, false);
-        let (old_name, new_name) = ev.item_versions(claim);
-        let item = claim.targets.first().map_or_default(Target::text);
-        let item = item.trim_start_matches("before::").trim_start_matches("after::").to_string();
+
+    /// [R74.2-1] The truth of a proof must depend on each version of its item. The first fast
+    /// step is R69.4-1 (a version that the claim does not call). Then, for each version, the
+    /// check runs the claim again with a free result for each call of that version of the item
+    /// (also a call in a callee): the returned value and the effect are free values. If the
+    /// claim is still proved, it is true for any result of that version, and the result is
+    /// "claimed" with this cause.
+    fn free_version_cause(&self, first: &Attempt, inline_all: bool, queries: &mut usize) -> Option<String> {
+        let (old_name, new_name) = self.item_versions();
+        let item = self.bare_item();
         for (version, name) in [(Version::Before, old_name), (Version::After, new_name)] {
             let Some(name) = name else { continue };
             let free = Some((version, name.clone(), item.clone()));
-            let found = with_free(version == Version::Before, &name, || {
-                attempt_with(solver, file, claim, old, new, step, options, inline_all, &mut queries, free)
-            });
-            let method = match &first.verdict {
-                ClaimVerdict::Proved { method } => method.clone(),
-                _ => String::new(),
-            };
+            let found = with_free(version == Version::Before, &name, || self.attempt(inline_all, queries, free));
+            let method = Self::method(first);
             let cause = match &found.verdict {
                 // An input where the claim fails for a result of the version: it depends on it.
                 ClaimVerdict::False { .. } => continue,
@@ -203,20 +266,20 @@ fn check_claim_in(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: 
                     version.prefix()
                 ),
             };
-            first.verdict = ClaimVerdict::Claimed { cause };
-            break;
+            return Some(cause);
         }
+        None
     }
-    // [R77.1-1] The dependence set of a proof: the two versions of the item (R74.2-1 shows that
-    // the proof depends on each), and each other changed body that the proof reads or inlines
-    // and whose free result (the check of R74.2-1) makes the claim fail. A body whose check gives
-    // no answer is not in the set: the safe side, it stays "not explained".
-    let mut depends: Vec<(Version, String)> = Vec::new();
-    if matches!(first.verdict, ClaimVerdict::Proved { .. }) && !options.dry {
-        let ev = Eval::new(file, old, new, step, options, false);
-        let (old_name, new_name) = ev.item_versions(claim);
-        let item = claim.targets.first().map_or_default(Target::text);
-        let item = item.trim_start_matches("before::").trim_start_matches("after::").to_string();
+
+    /// [R77.1-1] The dependence set of a proof: the two versions of the item (R74.2-1 shows that
+    /// the proof depends on each), and each other changed body that the proof reads or inlines
+    /// and whose free result (the check of R74.2-1) makes the claim fail. A body whose check
+    /// gives no answer is not in the set: the safe side, it stays "not explained".
+    fn depends(&self, first: &Attempt, inline_all: bool, queries: &mut usize) -> Vec<(Version, String)> {
+        let ev = Eval::new(self.file, self.old, self.new, self.step, self.options, false);
+        let (old_name, new_name) = ev.item_versions(self.claim);
+        let item = self.bare_item();
+        let mut depends: Vec<(Version, String)> = Vec::new();
         for (version, name) in [(Version::Before, old_name), (Version::After, new_name)] {
             if let Some(name) = name {
                 depends.push((version, name));
@@ -229,15 +292,13 @@ fn check_claim_in(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: 
             .flat_map(|name| [(Version::Before, name.clone()), (Version::After, name.clone())]);
         for (version, name) in first.reads.iter().cloned().chain(inlined) {
             let key = (version, name.clone());
-            if (step.changed)(&name) && (ev.tree(version).workspace)(&name).is_some() && !depends.contains(&key) && !candidates.contains(&key) {
+            if (self.step.changed)(&name) && (ev.tree(version).workspace)(&name).is_some() && !depends.contains(&key) && !candidates.contains(&key) {
                 candidates.push(key);
             }
         }
         for (version, name) in candidates.into_iter().take(MAX_DEPENDENCE) {
             let free = Some((version, name.clone(), item.clone()));
-            let found = with_free(version == Version::Before, &name, || {
-                attempt_with(solver, file, claim, old, new, step, options, inline_all, &mut queries, free)
-            });
+            let found = with_free(version == Version::Before, &name, || self.attempt(inline_all, queries, free));
             let uses = match &found.verdict {
                 ClaimVerdict::False { .. } => true,
                 ClaimVerdict::Claimed { cause } => cause == NO_EXACT,
@@ -247,15 +308,7 @@ fn check_claim_in(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: 
                 depends.push((version, name));
             }
         }
-    }
-    ClaimCheck {
-        verdict: first.verdict,
-        errors: first.errors,
-        reads: first.reads.into_iter().collect(),
-        depends,
-        queries,
-        millis: started.elapsed().as_millis(),
-        steps: 0,
+        depends
     }
 }
 
@@ -290,55 +343,52 @@ struct Attempt {
     inlined: BTreeSet<String>,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn attempt(
-    solver: &Solver,
-    file: &File,
-    claim: &Claim,
-    old: &Tree,
-    new: &Tree,
-    step: &Step,
+/// One check of a claim: the claim, its file, the two trees, and the step.
+struct ClaimRun<'a> {
+    solver: &'a Solver,
+    file: &'a File,
+    claim: &'a Claim,
+    old: &'a Tree<'a>,
+    new: &'a Tree<'a>,
+    step: &'a Step<'a>,
     options: ClaimOptions,
-    inline_all: bool,
-    queries: &mut usize,
-) -> Attempt {
-    attempt_with(solver, file, claim, old, new, step, options, inline_all, queries, None)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn attempt_with(
-    solver: &Solver,
-    file: &File,
-    claim: &Claim,
-    old: &Tree,
-    new: &Tree,
-    step: &Step,
-    options: ClaimOptions,
-    inline_all: bool,
-    queries: &mut usize,
-    free: Option<(Version, String, String)>,
-) -> Attempt {
-    let mut ev = Eval::new(file, old, new, step, options, inline_all);
-    ev.free = free;
-    let verdict = match ev.claim(solver, claim, queries) {
-        Ok(verdict) => verdict,
-        Err(Fail::Error(error)) => {
-            return Attempt {
-                verdict: ClaimVerdict::Claimed {
-                    cause: format!("an error of the claim: {}", error.message),
-                },
-                errors: vec![error],
-                reads: ev.reads,
-                inlined: ev.inlined,
-            };
+impl ClaimRun<'_> {
+    /// One run of the claim. `free`: the version and the body whose calls return a free value,
+    /// and the item of the claim.
+    fn attempt(&self, inline_all: bool, queries: &mut usize, free: Option<(Version, String, String)>) -> Attempt {
+        let ClaimRun {
+            solver,
+            file,
+            claim,
+            old,
+            new,
+            step,
+            options,
+        } = *self;
+        let mut ev = Eval::new(file, old, new, step, options, inline_all);
+        ev.free = free;
+        let verdict = match ev.claim(solver, claim, queries) {
+            Ok(verdict) => verdict,
+            Err(Fail::Error(error)) => {
+                return Attempt {
+                    verdict: ClaimVerdict::Claimed {
+                        cause: format!("an error of the claim: {}", error.message),
+                    },
+                    errors: vec![error],
+                    reads: ev.reads,
+                    inlined: ev.inlined,
+                };
+            }
+            Err(Fail::Claimed(cause)) => ClaimVerdict::Claimed { cause },
+        };
+        Attempt {
+            verdict,
+            errors: Vec::new(),
+            reads: ev.reads,
+            inlined: ev.inlined,
         }
-        Err(Fail::Claimed(cause)) => ClaimVerdict::Claimed { cause },
-    };
-    Attempt {
-        verdict,
-        errors: Vec::new(),
-        reads: ev.reads,
-        inlined: ev.inlined,
     }
 }
 
@@ -770,147 +820,6 @@ impl<'a, 'b> Eval<'a, 'b> {
         }
     }
 
-    fn path_type(&mut self, path: &IPath) -> Result<(Ty, Option<Version>), Fail> {
-        let name = path.name();
-        if path.version.is_none() && path.segments.len() == 1 {
-            let scalar = match name.as_str() {
-                "bool" => Some(IrTy::Bool),
-                "char" => Some(IrTy::Char),
-                "usize" => Some(IrTy::Int(64, false)),
-                "isize" => Some(IrTy::Int(64, true)),
-                other => other
-                    .strip_prefix('u')
-                    .or_else(|| other.strip_prefix('i'))
-                    .and_then(|bits| bits.parse::<u32>().ok())
-                    .filter(|bits| [8, 16, 32, 64, 128].contains(bits))
-                    .map(|bits| IrTy::Int(bits, other.starts_with('i'))),
-            };
-            if let Some(scalar) = scalar {
-                return Ok((self.add(scalar), None));
-            }
-            let mut args = Vec::new();
-            let mut ver = None;
-            for generic in &path.generics {
-                let (found, v) = self.resolve_type(generic)?;
-                ver = ver.or(v);
-                args.push(found);
-            }
-            match (name.as_str(), args.as_slice()) {
-                ("Vec", [item]) => {
-                    if SeqE::of(item).is_none() {
-                        return Err(Fail::Claimed(format!(
-                            "a `Vec<{}>`: the model has sequences of integers, `char`, and `bool` only",
-                            ty_text(item)
-                        )));
-                    }
-                    let e = self.import(item);
-                    return Ok((self.add(IrTy::Seq { e, n: None, k: "v".into() }), ver));
-                }
-                ("Option", [item]) => {
-                    let text = format!("std::option::Option<{}>", ty_text(item));
-                    let found = if let Some(found) = ver
-                        .and_then(|ver| self.named_type(ver, &text))
-                        .or_else(|| self.named_type(Version::After, &text))
-                        .or_else(|| self.named_type(Version::Before, &text))
-                    {
-                        found
-                    } else {
-                        let item = self.import(item);
-                        let dt = self.add(IrTy::Int(64, true)).id;
-                        self.add(IrTy::Adt {
-                            n: text,
-                            v: vec![Vec::new(), vec![item]],
-                            vn: vec!["None".into(), "Some".into()],
-                            d: vec!["0".into(), "1".into()],
-                            dt: Some(dt),
-                            e: true,
-                            fs: vec![Vec::new(), vec!["0".into()]],
-                        })
-                    };
-                    return Ok((found, ver));
-                }
-                ("Result", [ok, err]) => {
-                    let text = format!("std::result::Result<{}, {}>", ty_text(ok), ty_text(err));
-                    let found = if let Some(found) = ver
-                        .and_then(|ver| self.named_type(ver, &text))
-                        .or_else(|| self.named_type(Version::After, &text))
-                        .or_else(|| self.named_type(Version::Before, &text))
-                    {
-                        found
-                    } else {
-                        let (ok, err) = (self.import(ok), self.import(err));
-                        let dt = self.add(IrTy::Int(64, true)).id;
-                        self.add(IrTy::Adt {
-                            n: text,
-                            v: vec![vec![ok], vec![err]],
-                            vn: vec!["Ok".into(), "Err".into()],
-                            d: vec!["0".into(), "1".into()],
-                            dt: Some(dt),
-                            e: true,
-                            fs: vec![vec!["0".into()], vec!["0".into()]],
-                        })
-                    };
-                    return Ok((found, ver));
-                }
-                ("String", []) => {
-                    let text = "std::string::String".to_string();
-                    let found = self
-                        .named_type(Version::After, &text)
-                        .or_else(|| self.named_type(Version::Before, &text))
-                        .unwrap_or_else(|| self.add(IrTy::Opaque { n: text, d: true }));
-                    return Ok((found, None));
-                }
-                _ => {}
-            }
-        }
-        let text = if path.generics.is_empty() {
-            name.clone()
-        } else {
-            format!("{name}<{}>", path.generics.iter().map(Type::text).collect::<Vec<_>>().join(", "))
-        };
-        if let Some(version) = path.version {
-            if let Some(found) = self.named_type(version, &text) {
-                Ok((found, Some(version)))
-            } else {
-                let candidates = self.type_candidates(version, &name);
-                Err(fail(
-                    &path.place,
-                    format!(
-                        "`{}`: the {} version has no type `{text}` in the compiler data of its bodies{}",
-                        path.text(),
-                        version.word(),
-                        candidate_text(&candidates)
-                    ),
-                ))
-            }
-        } else {
-            let (a, b) = (self.named_type(Version::Before, &text), self.named_type(Version::After, &text));
-            match (a, b) {
-                (Some(a), Some(b)) if same_type(&a, &b, 0, self.old.rename) => Ok((b, Some(Version::After))),
-                (Some(_), Some(_)) => Err(fail(
-                    &path.place,
-                    format!("`{text}` is a different type in the two versions: write `before::{text}` or `after::{text}`"),
-                )),
-                (Some(_), None) => Err(fail(
-                    &path.place,
-                    format!("only the old version has the type `{text}`: write `before::{text}`"),
-                )),
-                (None, Some(_)) => Err(fail(
-                    &path.place,
-                    format!("only the new version has the type `{text}`: write `after::{text}`"),
-                )),
-                (None, None) if self.is_workspace_crate(&path.segments[0]) => {
-                    let candidates = self.type_candidates(Version::After, &name);
-                    Err(fail(
-                        &path.place,
-                        format!("no version has the type `{text}`{}", candidate_text(&candidates)),
-                    ))
-                }
-                (None, None) => Err(Fail::Claimed(format!("the type `{text}` is outside the model of this batch"))),
-            }
-        }
-    }
-
     // -----------------------------------------------------------------------------------------
     // The claim.
 
@@ -918,104 +827,23 @@ impl<'a, 'b> Eval<'a, 'b> {
         let Some(body) = &claim.func.body else {
             return Err(Fail::Claimed("the claim has no body".into()));
         };
-        // The bodies that the claim calls first: their forms have the types of the claim.
-        let mut calls = Vec::new();
-        semilla_intent::calls_of(body, &mut calls);
-        for (version, name) in calls {
-            if (self.tree(version).workspace)(&name).is_some() {
-                self.reads.insert((version, name));
-            }
-        }
-        let mut world = World::default();
-        let mut muts = Vec::new();
-        for (name, ty, place) in &claim.func.params {
-            let (ty, ver) = self.resolve_type(ty).map_err(|error| match error {
-                Fail::Error(mut error) => {
-                    if error.place.line == 0 {
-                        error.place = place.clone();
-                    }
-                    Fail::Error(error)
-                }
-                other @ Fail::Claimed(_) => other,
-            })?;
-            let value = input(&mut self.decls, &ty, name, &mut world.slots, &mut world.types, &mut muts, 0)
-                .map_err(|Stop(cause)| Fail::Claimed(format!("the parameter `{name}`: {cause}")))?;
-            self.decls.inputs.push((name.clone(), value.clone(), ty.clone()));
-            world.env.push((name.clone(), Val { v: value, ty, ver }));
-        }
+        self.note_reads(body);
+        let world = self.claim_world(claim)?;
         let want = self.bool_ty();
         let branches = self.eval(body, world, Some(&want))?;
-        let mut fails: Vec<(T, World, Out)> = Vec::new();
-        for (world, out) in branches {
-            match &out {
-                Out::Val(value) => {
-                    let V::Bool(term) = &value.v else {
-                        return Err(fail(
-                            &body.place,
-                            format!(
-                                "the body of a claim must be a `bool` expression; it has the type `{}`",
-                                ty_text(&value.ty)
-                            ),
-                        ));
-                    };
-                    let failed = and(&[and(&world.pc), not(term)]);
-                    if lit_bool(&failed) != Some(false) {
-                        fails.push((failed, world, out));
-                    }
-                }
-                Out::Panic { .. } | Out::Abort(_) => {
-                    let failed = and(&world.pc);
-                    if lit_bool(&failed) != Some(false) {
-                        fails.push((failed, world, out));
-                    }
-                }
-            }
-        }
+        let fails = Self::failed_paths(body, branches)?;
         if self.options.dry {
             return Ok(ClaimVerdict::Claimed { cause: DRY_CAUSE.into() });
         }
         if past_deadline() {
             return Err(Fail::Claimed(stop_cause().into()));
         }
-        let mut text = String::new();
-        for line in &self.decls.lines {
-            text.push_str(line);
-            text.push('\n');
-        }
-        for (index, (failed, _, _)) in fails.iter().enumerate() {
-            let _ = writeln!(text, "(define-fun |f{index}| () Bool {})", failed.s);
-        }
-        for line in &self.decls.assume {
-            let _ = writeln!(text, "(assert {line})");
-        }
-        if self.decls.consts.len() > 1 {
-            let _ = writeln!(text, "(assert (distinct {}))", self.decls.consts.join(" "));
-        }
-        let _ = writeln!(
-            text,
-            "(assert (or {} false))",
-            (0..fails.len()).map(|index| format!("|f{index}|")).collect::<Vec<_>>().join(" ")
-        );
-        let mut symbols: Vec<String> = Vec::new();
-        for (_, value, _) in &self.decls.inputs {
-            terms_of(value, &mut symbols);
-        }
-        for slot in self
-            .decls
-            .inputs
-            .iter()
-            .filter_map(|(_, value, _)| if let V::Ptr(loc) = value { Some(loc.slot) } else { None })
-        {
-            if let Some(found) = fails.first().and_then(|(_, world, _)| world.slots.get(slot)) {
-                terms_of(found, &mut symbols);
-            }
-        }
-        symbols.extend((0..fails.len()).map(|index| format!("|f{index}|")));
+        let query = self.fail_query(solver, fails);
         *queries += 1;
         if std::env::var_os("SEMILLA_CLAIM_DEBUG").is_some() {
-            eprintln!("[claim] {}\n{text}", claim.func.name);
+            eprintln!("[claim] {}\n{}", claim.func.name, query.text);
         }
-        let answer = match solver.check(&text, &symbols) {
+        let answer = match solver.check(&query.text, &query.symbols) {
             Ok((_, answer)) => answer,
             Err(error) => return Err(Fail::Claimed(format!("the solver failed: {error}"))),
         };
@@ -1028,193 +856,15 @@ impl<'a, 'b> Eval<'a, 'b> {
             Answer::Unknown(reason) => return Err(Fail::Claimed(format!("the solver gave no answer ({reason})"))),
             Answer::Sat(model) => model,
         };
-        let mut model: BTreeMap<String, String> = model.into_iter().collect();
-        let pick =
-            |model: &BTreeMap<String, String>| (0..fails.len()).find(|index| model.get(&format!("|f{index}|")).map(String::as_str) == Some("true"));
-        let Some(mut index) = pick(&model) else {
+        let model: BTreeMap<String, String> = model.into_iter().collect();
+        let Some(index) = query.pick(&model) else {
             return Err(Fail::Claimed("the model of the solver has no failed path".into()));
         };
-        // [R67.3-2] A false claim needs an exact model (design 61.4).
-        if !fails[index].0.x {
-            // An exact failed path can exist next to an inexact one.
-            let exact: Vec<usize> = (0..fails.len()).filter(|index| fails[*index].0.x).collect();
-            let mut found = None;
-            if !exact.is_empty() {
-                let mut only = text.clone();
-                let _ = writeln!(
-                    only,
-                    "(assert (or {} false))",
-                    exact.iter().map(|index| format!("|f{index}|")).collect::<Vec<_>>().join(" ")
-                );
-                *queries += 1;
-                if let Ok((_, Answer::Sat(other))) = solver.check(&only, &symbols) {
-                    let other: BTreeMap<String, String> = other.into_iter().collect();
-                    if let Some(at) = pick(&other).filter(|at| fails[*at].0.x) {
-                        found = Some((at, other));
-                    }
-                }
-            }
-            match found {
-                Some((at, other)) => {
-                    index = at;
-                    model = other;
-                }
-                None => {
-                    return Err(Fail::Claimed(NO_EXACT.into()));
-                }
-            }
-        }
-        // A small input if one exists.
-        let numbers: Vec<(String, u32)> = self
-            .decls
-            .inputs
-            .iter()
-            .flat_map(|(_, value, _)| flatten(value))
-            .filter_map(|(sort, term)| {
-                let w: u32 = sort.strip_prefix("(_ BitVec ")?.trim_end_matches(')').parse().ok()?;
-                (w > 8 && !term.s.ends_with(".d|")).then_some((term.s, w))
-            })
-            .collect();
-        let short = |most: usize, bound: u128| -> Vec<String> {
-            let mut list = Vec::new();
-            for (symbol, e) in &self.decls.seqs {
-                list.push(format!("(<= (seq.len {symbol}) {most})"));
-                if let SeqE::Bv(w) = e {
-                    for at in 0..most {
-                        list.push(format!(
-                            "(=> (< {at} (seq.len {symbol})) (bvule (seq.nth {symbol} {at}) {}))",
-                            bv_lit(bound, *w).s
-                        ));
-                    }
-                }
-            }
-            list
-        };
-        let selected = format!("(assert |f{index}|)\n");
-        for (bound, most) in [(1u128, 0usize), (1, 2), (10, 3), (1000, 4)] {
-            if numbers.is_empty() && self.decls.seqs.is_empty() {
-                break;
-            }
-            let mut list: Vec<String> = numbers
-                .iter()
-                .map(|(term, w)| format!("(bvule {term} {})", bv_lit(bound, *w).s))
-                .collect();
-            list.extend(short(most, bound));
-            let narrow = format!("{text}{selected}(assert (and {} true))\n", list.join(" "));
-            *queries += 1;
-            if let Ok((_, Answer::Sat(found))) = solver.check(&narrow, &symbols) {
-                model = found.into_iter().collect();
-                break;
-            }
-        }
-        let (_, world, out) = &fails[index];
-        // The values of the calls on the failed path, with the inputs of the model; and the
-        // values of their arguments for the suggested test (R75.1-3).
-        let mut wanted: Vec<(String, String)> = Vec::new();
-        let mut parts: Vec<V> = Vec::new();
-        for (_, shown) in &world.shown {
-            if let Shown::Value(value, _) = shown {
-                parts.push(value.clone());
-            }
-        }
-        for call in &world.runs {
-            for arg in &call.args {
-                parts.push(arg.v.clone());
-                if let V::Ptr(loc) = &arg.v
-                    && let Some(target) = world.slots.get(loc.slot)
-                {
-                    parts.push(target.clone());
-                }
-            }
-        }
-        for value in &parts {
-            for (sort, term) in flatten(value) {
-                if lit_bv(&term).is_none() && lit_bool(&term).is_none() && !wanted.iter().any(|(_, known)| *known == term.s) {
-                    wanted.push((sort, term.s));
-                }
-            }
-        }
-        let mut values = model.clone();
-        if !wanted.is_empty() {
-            let mut fixed = String::new();
-            for line in &self.decls.lines {
-                fixed.push_str(line);
-                fixed.push('\n');
-            }
-            for line in &self.decls.assume {
-                let _ = writeln!(fixed, "(assert {line})");
-            }
-            for symbol in &symbols {
-                if let Some(value) = model.get(symbol)
-                    && symbol.starts_with("|in ")
-                    && !value.contains("!val!")
-                {
-                    let _ = writeln!(fixed, "(assert (= {symbol} {value}))");
-                }
-            }
-            let mut request = Vec::new();
-            for (at, (sort, term)) in wanted.iter().enumerate() {
-                let _ = writeln!(fixed, "(define-fun |w{at}| () {sort} {term})");
-                request.push(format!("|w{at}|"));
-            }
-            *queries += 1;
-            if let Ok((_, Answer::Sat(found))) = solver.check(&fixed, &request) {
-                let found: BTreeMap<String, String> = found.into_iter().collect();
-                for (at, (_, term)) in wanted.iter().enumerate() {
-                    if let Some(value) = found.get(&format!("|w{at}|")) {
-                        values.insert(term.clone(), value.clone());
-                    }
-                }
-            }
-        }
-        let shown_input = |value: &V, ty: &Ty| -> String {
-            match (value, ty.get()) {
-                (V::Ptr(loc), Some(IrTy::Ref(_, inner))) if loc.path.is_empty() => format!(
-                    "&{}",
-                    world
-                        .slots
-                        .get(loc.slot)
-                        .map_or_else(|| "?".into(), |target| value_text(target, Some(&ty.at(*inner)), &values))
-                ),
-                _ => value_text(value, Some(ty), &values),
-            }
-        };
-        let input = self
-            .decls
-            .inputs
-            .iter()
-            .map(|(name, value, ty)| format!("{name} = {}", shown_input(value, ty)))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let input = if input.is_empty() { "the input of the claim".to_string() } else { input };
-        let mut parts: Vec<String> = world
-            .shown
-            .iter()
-            .map(|(call, shown)| match shown {
-                Shown::Value(value, ty) => format!("`{call}` returns {}", value_text(value, Some(ty), &values)),
-                Shown::Text(text) => format!("`{call}` {text}"),
-            })
-            .collect();
-        parts.dedup();
-        let head = match out {
-            Out::Val(_) => "the body is false".to_string(),
-            Out::Panic { kind, msg, at, .. } => format!(
-                "`{at}` panics ({}) outside `panics`",
-                super::panic_text(&Exit::Panic {
-                    kind: kind.clone(),
-                    args: Vec::new(),
-                    msg: msg.clone()
-                })
-            ),
-            Out::Abort(at) => format!("`{at}` aborts"),
-        };
-        let detail = if parts.is_empty() {
-            head
-        } else {
-            format!("{head}: {}", parts.join("; "))
-        };
-        let run = self.run_case(world, &values);
-        Ok(ClaimVerdict::False { input, detail, run })
+        let (index, model) = Self::exact_model(&query, index, model, queries)?;
+        let model = self.small_model(&query, index, model, queries);
+        let (_, world, out) = &query.fails[index];
+        let values = self.call_values(&query, world, &model, queries);
+        Ok(self.false_claim(world, out, &values))
     }
 
     /// [R75.1-3] The calls of the suggested test of a false claim: each call of a version on the
@@ -1345,71 +995,8 @@ impl<'a, 'b> Eval<'a, 'b> {
                     Ok(vec![(world, Out::Val(found))])
                 })
             }
-            ExprKind::Index(base, index) => {
-                let branches = self.eval(base, world, None)?;
-                self.bind(branches, |ev, world, base_value| {
-                    let usize_ty = ev.usize_ty();
-                    let branches = ev.eval(index, world, Some(&usize_ty))?;
-                    let base_value = base_value.clone();
-                    ev.bind(branches, |_ev, world, at| {
-                        let (world, seq) = Self::deref_all(world, base_value.clone());
-                        let (V::Seq(sq), Some(IrTy::Seq { e: elem, .. })) = (&seq.v, seq.ty.get().cloned()) else {
-                            return Err(fail(
-                                &e.place,
-                                format!(
-                                    "an index needs a sequence (a `Vec`, a slice, or an array of scalars), not `{}`",
-                                    ty_text(&seq.ty)
-                                ),
-                            ));
-                        };
-                        let V::Bv(i, 64) = &at.v else {
-                            return Err(fail(&e.place, format!("an index must be a `usize`, not `{}`", ty_text(&at.ty))));
-                        };
-                        let inside = sq.has(i);
-                        let mut out = Vec::new();
-                        if let Some(next) = Self::with(&world, &not(&inside)) {
-                            out.push((
-                                next,
-                                Out::Panic {
-                                    kind: "index out of bounds".into(),
-                                    args: Vec::new(),
-                                    msg: None,
-                                    at: e.text.clone(),
-                                },
-                            ));
-                        }
-                        if let Some(next) = Self::with(&world, &inside) {
-                            out.push((next, Self::val(sq.at(i), seq.ty.at(elem), seq.ver)));
-                        }
-                        Ok(out)
-                    })
-                })
-            }
-            ExprKind::If(condition, then, other) => {
-                let bool_ty = self.bool_ty();
-                let branches = self.eval(condition, world, Some(&bool_ty))?;
-                self.bind(branches, |ev, world, value| {
-                    let V::Bool(c) = &value.v else {
-                        return Err(fail(
-                            &condition.place,
-                            format!("the condition of `if` must be a `bool`, not `{}`", ty_text(&value.ty)),
-                        ));
-                    };
-                    let mut out = Vec::new();
-                    if let Some(next) = Self::with(&world, c) {
-                        out.extend(ev.eval(then, next, want)?);
-                    }
-                    if let Some(next) = Self::with(&world, &not(c)) {
-                        if let Some(other) = other {
-                            out.extend(ev.eval(other, next, want)?);
-                        } else {
-                            let unit = ev.add(IrTy::Unit);
-                            out.push((next, Self::val(V::Unit, unit, None)));
-                        }
-                    }
-                    Ok(out)
-                })
-            }
+            ExprKind::Index(base, index) => self.index_value(e, base, index, world),
+            ExprKind::If(condition, then, other) => self.if_value(condition, then, other.as_deref(), world, want),
             ExprKind::Block(stmts, tail) => self.block(stmts, tail.as_deref(), world, want, 0),
             ExprKind::Closure(_) => Err(Fail::Claimed(format!(
                 "a closure outside the argument of `panics`, `panics_with`, `returns`, or `same_outcome` (`{}`)",
@@ -1419,103 +1006,10 @@ impl<'a, 'b> Eval<'a, 'b> {
                 "a `&mut` reference (`{}`): the claims of this batch read values only",
                 e.text
             ))),
-            ExprKind::Ref(false, inner) => {
-                let inner_want = want.and_then(|want| match want.get() {
-                    Some(IrTy::Ref(_, id)) => Some(want.at(*id)),
-                    _ => None,
-                });
-                let branches = self.eval(inner, world, inner_want.as_ref())?;
-                self.bind(branches, |ev, mut world, value| {
-                    world.slots.push(value.v.clone());
-                    world.types.push(Some(value.ty.clone()));
-                    let ty = match (&inner_want, want) {
-                        (Some(inner), Some(want)) if same_type(inner, &value.ty, 0, &|text: &str| text.to_string()) => want.clone(),
-                        _ => ev.ref_to(&value.ty),
-                    };
-                    let target = world.slots.len() - 1;
-                    Ok(vec![(
-                        world,
-                        Self::val(
-                            V::Ptr(Loc {
-                                slot: target,
-                                path: Vec::new(),
-                            }),
-                            ty,
-                            value.ver,
-                        ),
-                    )])
-                })
-            }
-            ExprKind::Tuple(items) => {
-                let wants: Vec<Option<Ty>> = match want.and_then(|want| want.get().cloned()) {
-                    Some(IrTy::Tuple(ids)) if ids.len() == items.len() => ids.iter().map(|id| want.map(|want| want.at(*id))).collect(),
-                    _ => vec![None; items.len()],
-                };
-                if items.is_empty() {
-                    let unit = self.add(IrTy::Unit);
-                    return Ok(vec![(world, Self::val(V::Unit, unit, None))]);
-                }
-                self.sequence(items, &wants, world, &mut |ev, world, values| {
-                    let ids: Vec<u32> = values.iter().map(|value| ev.import(&value.ty)).collect();
-                    let ver = values.iter().find_map(|value| value.ver);
-                    let ty = ev.add(IrTy::Tuple(ids));
-                    Ok(vec![(
-                        world,
-                        Self::val(V::Tup(values.into_iter().map(|value| value.v).collect()), ty, ver),
-                    )])
-                })
-            }
-            ExprKind::Array(items) => {
-                let elem_want = want.and_then(|want| match want.get() {
-                    Some(IrTy::Seq { e, .. }) => Some(want.at(*e)),
-                    _ => None,
-                });
-                let wants = vec![elem_want.clone(); items.len()];
-                let want = want.cloned();
-                self.sequence(items, &wants, world, &mut |ev, world, values| {
-                    let elem = match values.first() {
-                        Some(first) => first.ty.clone(),
-                        None => elem_want
-                            .clone()
-                            .ok_or_else(|| Fail::Claimed(format!("an empty array with no known type (`{}`)", e.text)))?,
-                    };
-                    let Some(kind) = SeqE::of(&elem) else {
-                        return Err(Fail::Claimed(format!(
-                            "an array of `{}`: the model has sequences of integers, `char`, and `bool` only",
-                            ty_text(&elem)
-                        )));
-                    };
-                    let mut seq = Sq::empty(kind);
-                    for value in &values {
-                        let term = kind.term(&value.v).map_err(|Stop(cause)| Fail::Claimed(cause))?;
-                        seq = seq.then(&Sq::unit(kind, &term));
-                    }
-                    seq.n = bv_lit(values.len() as u128, 64);
-                    // The type: the wanted sequence type (a slice or a `Vec`), else an array.
-                    let ty = match &want {
-                        Some(want) if matches!(want.get(), Some(IrTy::Seq { .. })) => want.clone(),
-                        _ => {
-                            let e_id = ev.import(&elem);
-                            ev.add(IrTy::Seq {
-                                e: e_id,
-                                n: Some(values.len() as u64),
-                                k: "a".into(),
-                            })
-                        }
-                    };
-                    Ok(vec![(world, Self::val(V::Seq(seq), ty, None))])
-                })
-            }
-            ExprKind::Cast(inner, ty) => {
-                let (target, _) = self.resolve_type(ty)?;
-                let branches = self.eval(inner, world, None)?;
-                self.bind(branches, |_, world, value| {
-                    let from_signed = int_of(&value.ty).is_some_and(|(_, s)| s);
-                    let found =
-                        cast(value.v.clone(), target.get(), from_signed).map_err(|Stop(cause)| Fail::Claimed(format!("{cause} (`{}`)", e.text)))?;
-                    Ok(vec![(world, Self::val(found, target.clone(), None))])
-                })
-            }
+            ExprKind::Ref(false, inner) => self.ref_value(inner, world, want),
+            ExprKind::Tuple(items) => self.tuple_value(items, world, want),
+            ExprKind::Array(items) => self.array_value(e, items, world, want),
+            ExprKind::Cast(inner, ty) => self.cast_value(e, inner, ty, world),
             ExprKind::Struct(path, fields) => self.struct_value(e, path, fields, world),
             ExprKind::Other(kind) => Err(Fail::Claimed(format!(
                 "{kind} is outside the language of this batch (`{}` at {})",
@@ -1972,148 +1466,6 @@ impl<'a, 'b> Eval<'a, 'b> {
         })
     }
 
-    fn operate(&mut self, expr: &Expr, op: BinOp, a: Val, b: Val, world: World) -> Result<Branches, Fail> {
-        match op {
-            BinOp::Eq | BinOp::Ne => {
-                let branches = self.equal(expr, a, b, world)?;
-                if op == BinOp::Eq {
-                    return Ok(branches);
-                }
-                self.bind(branches, |_, world, value| match &value.v {
-                    V::Bool(term) => Ok(vec![(world, Self::val(V::Bool(not(term)), value.ty.clone(), None))]),
-                    _ => Ok(vec![(world, Out::Val(value))]),
-                })
-            }
-            _ => {
-                let (Some((bits, signed)), Some((wb, _))) = (int_of(&a.ty), int_of(&b.ty)) else {
-                    if let (V::Bool(_), V::Bool(_), BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor) = (&a.v, &b.v, op) {
-                        let name = match op {
-                            BinOp::BitAnd => "and",
-                            BinOp::BitOr => "or",
-                            _ => "xor",
-                        };
-                        let found = binary(name, &a.v, &b.v, false, None).map_err(|Stop(cause)| Fail::Claimed(cause))?;
-                        return Ok(vec![(world, Self::val(found, a.ty.clone(), None))]);
-                    }
-                    return Err(fail(
-                        &expr.place,
-                        format!("`{}` needs integers, not `{}` and `{}`", op.text(), ty_text(&a.ty), ty_text(&b.ty)),
-                    ));
-                };
-                let shift = matches!(op, BinOp::Shl | BinOp::Shr);
-                if !shift && (bits != wb || int_of(&a.ty) != int_of(&b.ty)) {
-                    return Err(fail(
-                        &expr.place,
-                        format!(
-                            "the two sides of `{}` have the types `{}` and `{}`",
-                            op.text(),
-                            ty_text(&a.ty),
-                            ty_text(&b.ty)
-                        ),
-                    ));
-                }
-                let ty = a.ty.clone();
-                let name = match op {
-                    BinOp::Add => "add",
-                    BinOp::Sub => "sub",
-                    BinOp::Mul => "mul",
-                    BinOp::Div => "div",
-                    BinOp::Rem => "rem",
-                    BinOp::BitAnd => "and",
-                    BinOp::BitOr => "or",
-                    BinOp::BitXor => "xor",
-                    BinOp::Shl => "shl",
-                    BinOp::Shr => "shr",
-                    BinOp::Lt => "lt",
-                    BinOp::Le => "le",
-                    BinOp::Gt => "gt",
-                    BinOp::Ge => "ge",
-                    BinOp::Eq | BinOp::Ne | BinOp::And | BinOp::Or => unreachable!(),
-                };
-                if matches!(op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge) {
-                    let found = binary(name, &a.v, &b.v, signed, None).map_err(|Stop(cause)| Fail::Claimed(cause))?;
-                    let bool_ty = self.bool_ty();
-                    return Ok(vec![(world, Self::val(found, bool_ty, None))]);
-                }
-                if matches!(op, BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor) {
-                    let found = binary(name, &a.v, &b.v, signed, None).map_err(|Stop(cause)| Fail::Claimed(cause))?;
-                    return Ok(vec![(world, Self::val(found, ty, None))]);
-                }
-                // [R67.3-3] An operation of the claim has the checks of a debug build: an
-                // overflow, a division by zero, and a shift past the width panic.
-                let (V::Bv(x, _), V::Bv(y, _)) = (&a.v, &b.v) else { unreachable!() };
-                let (value, fails, kind) = match op {
-                    BinOp::Div | BinOp::Rem => {
-                        let zero = eq_t(y, &bv_lit(0, bits));
-                        let overflow = if signed {
-                            and(&[
-                                eq_t(x, &bv_lit(1u128 << (bits - 1), bits)),
-                                eq_t(y, &bv_lit(if bits >= 128 { u128::MAX } else { (1u128 << bits) - 1 }, bits)),
-                            ])
-                        } else {
-                            t("false")
-                        };
-                        let found = binary(name, &a.v, &b.v, signed, None).map_err(|Stop(cause)| Fail::Claimed(cause))?;
-                        let mut out = Vec::new();
-                        if let Some(next) = Self::with(&world, &zero) {
-                            out.push((
-                                next,
-                                Out::Panic {
-                                    kind: if op == BinOp::Div {
-                                        "division by zero".into()
-                                    } else {
-                                        "remainder by zero".into()
-                                    },
-                                    args: Vec::new(),
-                                    msg: None,
-                                    at: expr.text.clone(),
-                                },
-                            ));
-                        }
-                        let rest = not(&zero);
-                        if let Some(next) = Self::with(&world, &and(&[rest.clone(), overflow.clone()])) {
-                            out.push((
-                                next,
-                                Out::Panic {
-                                    kind: format!("overflow {name}"),
-                                    args: Vec::new(),
-                                    msg: None,
-                                    at: expr.text.clone(),
-                                },
-                            ));
-                        }
-                        if let Some(next) = Self::with(&world, &and(&[rest, not(&overflow)])) {
-                            out.push((next, Self::val(found, ty, None)));
-                        }
-                        return Ok(out);
-                    }
-                    _ => {
-                        let checked_value = checked(name, &a.v, &b.v, signed).map_err(|Stop(cause)| Fail::Claimed(cause))?;
-                        let V::Tup(parts) = checked_value else { unreachable!() };
-                        let V::Bool(overflow) = &parts[1] else { unreachable!() };
-                        (parts[0].clone(), overflow.clone(), format!("overflow {name}"))
-                    }
-                };
-                let mut out = Vec::new();
-                if let Some(next) = Self::with(&world, &fails) {
-                    out.push((
-                        next,
-                        Out::Panic {
-                            kind,
-                            args: Vec::new(),
-                            msg: None,
-                            at: expr.text.clone(),
-                        },
-                    ));
-                }
-                if let Some(next) = Self::with(&world, &not(&fails)) {
-                    out.push((next, Self::val(value, ty, None)));
-                }
-                Ok(out)
-            }
-        }
-    }
-
     /// `a == b` (design 67, R67.3-4).
     fn equal(&mut self, e: &Expr, a: Val, b: Val, world: World) -> Result<Branches, Fail> {
         // `&a == &b` compares the values behind the references.
@@ -2216,144 +1568,6 @@ impl<'a, 'b> Eval<'a, 'b> {
         }
     }
 
-    fn method(&mut self, e: &Expr, receiver: &Val, name: &str, args: &[Expr], world: World) -> Result<Branches, Fail> {
-        let (world, value) = Self::deref_all(world, receiver.clone());
-        // The methods of the modeled types of the prelude.
-        let modeled = semilla_intent::prelude::METHODS.iter().any(|(known, _)| *known == name);
-        if modeled && args.is_empty() {
-            if let (V::Seq(sq), "len" | "is_empty") = (&value.v, name) {
-                return Ok(vec![if name == "len" {
-                    let ty = self.usize_ty();
-                    (world, Self::val(V::Bv(sq.n.clone(), 64), ty, None))
-                } else {
-                    let ty = self.bool_ty();
-                    (world, Self::val(V::Bool(sq.is_empty()), ty, None))
-                }]);
-            }
-            if let (Some(kind), V::Enum { d, w, ds, f }) = (variant_kind(&value.ty), &value.v) {
-                let is = |index: usize| eq_t(d, &bv_lit(ds.get(index).copied().unwrap_or(index as u128), *w));
-                let good = usize::from(kind == "Option");
-                let bool_ty = self.bool_ty();
-                match name {
-                    "is_some" | "is_ok" if (name == "is_some") == (kind == "Option") => {
-                        return Ok(vec![(world, Self::val(V::Bool(is(good)), bool_ty, None))]);
-                    }
-                    "is_none" | "is_err" if (name == "is_none") == (kind == "Option") => {
-                        return Ok(vec![(world, Self::val(V::Bool(not(&is(good))), bool_ty, None))]);
-                    }
-                    "unwrap" => {
-                        let Some(IrTy::Adt { v, .. }) = value.ty.get() else { unreachable!() };
-                        let field_ty = value.ty.at(v[good][0]);
-                        let mut out = Vec::new();
-                        if let Some(next) = Self::with(&world, &not(&is(good))) {
-                            out.push((
-                                next,
-                                Out::Panic {
-                                    kind: format!("`unwrap` on {}", if kind == "Option" { "`None`" } else { "`Err`" }),
-                                    args: Vec::new(),
-                                    msg: None,
-                                    at: e.text.clone(),
-                                },
-                            ));
-                        }
-                        if let Some(next) = Self::with(&world, &is(good)) {
-                            out.push((next, Self::val(f[good][0].clone(), field_ty, value.ver)));
-                        }
-                        return Ok(out);
-                    }
-                    _ => {}
-                }
-            }
-        }
-        // A method of a type of a version: `TYPE::name` of that version.
-        if let Some(IrTy::Adt { n, .. } | IrTy::Opaque { n, .. }) = value.ty.get().cloned()
-            && !std_path(&value.ty)
-        {
-            let version = value.ver.unwrap_or(Version::After);
-            let tree = self.tree(version);
-            let base = n.split('<').next().unwrap_or(&n).to_string();
-            let inherent = format!("{base}::{name}");
-            // The record name of the method, also a loose one (R67.2-4): `Type::<T>::name`,
-            // `m::<impl Type>::name`, or `<Type as Trait>::name`.
-            let found = match semilla_intent::loose_match(&inherent, tree.names.iter()) {
-                Ok(found) => found,
-                Err(list) => {
-                    return Err(fail(
-                        &e.place,
-                        format!(
-                            "`{}::{inherent}` names two or more methods; call one of them with its path: {}",
-                            version.prefix(),
-                            semilla_intent::quoted_list(&list)
-                        ),
-                    ));
-                }
-            };
-            let Some(method) = found else {
-                let methods: Vec<String> = tree
-                    .names
-                    .iter()
-                    .filter(|known| known.starts_with(&format!("{base}::")) || known.starts_with(&format!("<{base} as ")))
-                    .cloned()
-                    .collect();
-                return Err(fail(
-                    &e.place,
-                    format!(
-                        "`{}::{base}::{name}`: the {} `{base}` has no method `{name}`{}",
-                        version.prefix(),
-                        version.word(),
-                        candidate_text(&semilla_intent::candidates(&inherent, &methods, 6))
-                    ),
-                ));
-            };
-            let Some(form) = (tree.workspace)(&method) else {
-                return Err(Fail::Claimed(format!(
-                    "the method `{method}` has no MIR form in the {} version (no record of the body in this unit, or a record with no form), so the check cannot run it",
-                    version.word()
-                )));
-            };
-            let first = form.l.get(1).map(|id| Ty { ir: form.clone(), id: *id });
-            let mut world = world;
-            let receiver_value = match first.as_ref().and_then(|ty| ty.get()) {
-                Some(IrTy::Ref(true, _)) => {
-                    return Err(Fail::Claimed(format!(
-                        "the method `{method}` takes `&mut self`: the claims of this batch read values only"
-                    )));
-                }
-                Some(IrTy::Ref(false, _)) => {
-                    world.slots.push(value.v.clone());
-                    world.types.push(Some(value.ty.clone()));
-                    Val {
-                        v: V::Ptr(Loc {
-                            slot: world.slots.len() - 1,
-                            path: Vec::new(),
-                        }),
-                        ty: first.clone().unwrap(),
-                        ver: value.ver,
-                    }
-                }
-                _ => value.clone(),
-            };
-            return self.call_form(e, world, version, &method, &form, &[receiver_value], args);
-        }
-        if modeled {
-            return Err(fail(
-                &e.place,
-                format!(
-                    "the method `{name}` needs a receiver of the types {}, not `{}`",
-                    semilla_intent::prelude::METHODS
-                        .iter()
-                        .find(|(known, _)| *known == name)
-                        .map_or("", |(_, types)| *types),
-                    ty_text(&value.ty)
-                ),
-            ));
-        }
-        Err(Fail::Claimed(format!(
-            "the method `{name}` of `{}` is outside the model of this batch",
-            ty_text(&value.ty)
-        )))
-    }
-
     fn call(&mut self, e: &Expr, path: &IPath, args: &[Expr], world: World, want: Option<&Ty>) -> Result<Branches, Fail> {
         let name = path.name();
         if path.version.is_none() && path.segments.len() == 1 {
@@ -2381,7 +1595,17 @@ impl<'a, 'b> Eval<'a, 'b> {
         if let Some(version) = path.version {
             let tree = self.tree(version);
             if let Some((found, form)) = self.function(version, &name, &path.place)? {
-                return self.call_form(e, world, version, &found, &form, &Vec::new(), args);
+                return self.call_form(
+                    e,
+                    world,
+                    &Called {
+                        version,
+                        name: &found,
+                        form: &form,
+                    },
+                    &Vec::new(),
+                    args,
+                );
             }
             if let Some((ty, index, ver)) = self.variant_of(path)? {
                 return self.variant_call(e, &ty, index, ver, args, world);
@@ -2403,7 +1627,12 @@ impl<'a, 'b> Eval<'a, 'b> {
             );
             match (a, b) {
                 (Some((old_name, _)), Some((found, form))) if !(self.step.changed)(&found) && !(self.step.changed)(&old_name) => {
-                    self.call_form(e, world, Version::After, &found, &form, &Vec::new(), args)
+                    let called = Called {
+                        version: Version::After,
+                        name: &found,
+                        form: &form,
+                    };
+                    self.call_form(e, world, &called, &Vec::new(), args)
                 }
                 (Some(_), Some(_)) => Err(fail(
                     &path.place,
@@ -2467,17 +1696,8 @@ impl<'a, 'b> Eval<'a, 'b> {
     }
 
     /// Evaluates the arguments with the parameter types of a form, then runs the form.
-    #[allow(clippy::too_many_arguments)]
-    fn call_form(
-        &mut self,
-        e: &Expr,
-        world: World,
-        version: Version,
-        name: &str,
-        form: &Arc<Ir>,
-        first: &[Val],
-        args: &[Expr],
-    ) -> Result<Branches, Fail> {
+    fn call_form(&mut self, e: &Expr, world: World, called: &Called, first: &[Val], args: &[Expr]) -> Result<Branches, Fail> {
+        let Called { version, name, form } = *called;
         if let Some(cause) = &form.u {
             return Err(Fail::Claimed(format!("`{name}` has no form ({cause})")));
         }
@@ -2602,16 +1822,12 @@ impl<'a, 'b> Eval<'a, 'b> {
         let mut state = start_state(&side, &inputs, &world.slots, &world.types);
         state.pc.clone_from(&world.pc);
         state.frames[0].name = name.to_string();
-        let paths = run_state(
-            &side,
-            self.step,
-            self.inline_all,
-            &mut self.decls,
-            state,
-            &[],
-            version == Version::Before,
-            LoopMode::Plain,
-        );
+        let paths = Model {
+            side: &side,
+            step: self.step,
+            inline_all: self.inline_all,
+        }
+        .run_state(&mut self.decls, state, &[], version == Version::Before, LoopMode::Plain);
         self.inlined.extend(paths.inlined.iter().cloned());
         if let Some((_, cause)) = paths.stops.first() {
             if crate::budget::is_stop(cause) {
@@ -2871,119 +2087,138 @@ impl<'a, 'b> Eval<'a, 'b> {
     }
 
     fn prelude(&mut self, e: &Expr, name: &str, args: &[Expr], world: &World) -> Result<Branches, Fail> {
-        let closure = |arg: &Expr| -> Result<Expr, Fail> {
-            match &arg.kind {
-                ExprKind::Closure(body) => Ok((**body).clone()),
-                _ => Err(fail(&arg.place, format!("`{name}` takes a closure with no parameter: `{name}(|| …)`"))),
-            }
-        };
         let bool_ty = self.bool_ty();
         match name {
-            "panics" | "returns" | "panics_with" => {
-                let body = closure(&args[0])?;
-                if name == "panics_with" && !matches!(&args[1].kind, ExprKind::Lit(Lit::Str(_))) {
-                    return Err(fail(&args[1].place, "`panics_with` takes a text literal as its second argument"));
-                }
-                let branches = self.eval(&body, world.clone(), None)?;
-                let mut out = Vec::new();
-                for (mut next, outcome) in branches {
-                    // The values of the closure stay in the closure.
-                    next.env.clone_from(&world.env);
-                    let value = match (&outcome, name) {
-                        (Out::Abort(_), _) => {
-                            out.push((next, outcome));
-                            continue;
-                        }
-                        (Out::Val(_), "returns") | (Out::Panic { .. }, "panics") => t("true"),
-                        (Out::Val(_), _) | (Out::Panic { .. }, "returns") => t("false"),
-                        // [R69.3-1] A message of literal pieces is a value: `panics_with`
-                        // compares its text.
-                        (Out::Panic { msg: Some(text), .. }, _) => {
-                            let wanted = match &args[1].kind {
-                                ExprKind::Lit(Lit::Str(wanted)) => wanted.clone(),
-                                _ => String::new(),
-                            };
-                            t(if *text == wanted { "true" } else { "false" })
-                        }
-                        // [R67.3-6] Another panic message is outside the model: an unknown
-                        // value, so the claim is never proved on a path that panics and never
-                        // false there.
-                        (Out::Panic { .. }, _) => {
-                            let symbol = format!("|pm{}|", self.fresh);
-                            self.fresh += 1;
-                            self.decls.declare(&symbol, format!("(declare-const {symbol} Bool)"));
-                            tx(symbol, false)
-                        }
-                    };
-                    out.push((next, Self::val(V::Bool(value), bool_ty.clone(), None)));
-                }
-                Ok(out)
-            }
-            "same_outcome" => {
-                let (a, b) = (closure(&args[0])?, closure(&args[1])?);
-                let start = world.effects.len();
-                let first = self.eval(&a, world.clone(), None)?;
-                let mut out = Vec::new();
-                for (left_world, left) in first {
-                    let mut from = world.clone();
-                    from.pc.clone_from(&left_world.pc);
-                    from.slots.clone_from(&left_world.slots);
-                    from.types.clone_from(&left_world.types);
-                    from.shown.clone_from(&left_world.shown);
-                    let want = match &left {
-                        Out::Val(value) => Some(value.ty.clone()),
-                        _ => None,
-                    };
-                    for (right_world, right) in self.eval(&b, from, want.as_ref())? {
-                        let as_path = |outcome: &Out, effects: &[Effect]| -> PathOut {
-                            let exit = match outcome {
-                                Out::Val(value) => Exit::Return(value.v.clone()),
-                                Out::Panic { kind, args, msg, .. } => Exit::Panic {
-                                    kind: kind.clone(),
-                                    args: if self.options.except_panic_message { Vec::new() } else { args.clone() },
-                                    msg: msg.clone(),
-                                },
-                                Out::Abort(_) => Exit::Abort,
-                            };
-                            PathOut {
-                                pc: t("true"),
-                                effects: effects.to_vec(),
-                                trace: Vec::new(),
-                                calls: Vec::new(),
-                                exit,
-                                after: Vec::new(),
-                                cut: None,
-                            }
-                        };
-                        if let (Out::Val(x), Out::Val(y)) = (&left, &right)
-                            && !same_type(&x.ty, &y.ty, 0, &|text: &str| text.to_string())
-                            && !same_type(&x.ty, &y.ty, 0, self.old.rename)
-                        {
-                            return Err(fail(
-                                &e.place,
-                                format!(
-                                    "the two closures of `same_outcome` have the types `{}` and `{}`",
-                                    ty_text(&x.ty),
-                                    ty_text(&y.ty)
-                                ),
-                            ));
-                        }
-                        let d = outcome_differs(
-                            &as_path(&left, &left_world.effects[start.min(left_world.effects.len())..]),
-                            &as_path(&right, &right_world.effects[start.min(right_world.effects.len())..]),
-                        );
-                        let mut next = right_world.clone();
-                        next.env.clone_from(&world.env);
-                        next.effects.clone_from(&world.effects);
-                        out.push((next, Self::val(V::Bool(not(&d)), bool_ty.clone(), None)));
-                    }
-                    if out.len() > MAX_CLAIM_PATHS {
-                        return Err(Fail::Claimed(format!("more than {MAX_CLAIM_PATHS} paths")));
-                    }
-                }
-                Ok(out)
-            }
+            "panics" | "returns" | "panics_with" => self.outcome_test(name, args, world, &bool_ty),
+            "same_outcome" => self.same_outcome(e, args, world, &bool_ty),
             _ => Err(Fail::Claimed(format!("`{name}` is outside the language of this batch"))),
+        }
+    }
+
+    /// The body of a closure with no parameter, the argument of the prelude function `name`.
+    fn closure_body(name: &str, arg: &Expr) -> Result<Expr, Fail> {
+        match &arg.kind {
+            ExprKind::Closure(body) => Ok((**body).clone()),
+            _ => Err(fail(&arg.place, format!("`{name}` takes a closure with no parameter: `{name}(|| …)`"))),
+        }
+    }
+
+    /// `panics`, `returns`, and `panics_with`: a `bool` for each branch of the closure.
+    fn outcome_test(&mut self, name: &str, args: &[Expr], world: &World, bool_ty: &Ty) -> Result<Branches, Fail> {
+        let body = Self::closure_body(name, &args[0])?;
+        if name == "panics_with" && !matches!(&args[1].kind, ExprKind::Lit(Lit::Str(_))) {
+            return Err(fail(&args[1].place, "`panics_with` takes a text literal as its second argument"));
+        }
+        let branches = self.eval(&body, world.clone(), None)?;
+        let mut out = Vec::new();
+        for (mut next, outcome) in branches {
+            // The values of the closure stay in the closure.
+            next.env.clone_from(&world.env);
+            match self.outcome_value(&outcome, name, args) {
+                None => out.push((next, outcome)),
+                Some(value) => out.push((next, Self::val(V::Bool(value), bool_ty.clone(), None))),
+            }
+        }
+        Ok(out)
+    }
+
+    /// The `bool` term of `name` for one outcome of the closure. `None` for an abort: the
+    /// outcome stays.
+    fn outcome_value(&mut self, outcome: &Out, name: &str, args: &[Expr]) -> Option<T> {
+        Some(match (outcome, name) {
+            (Out::Abort(_), _) => return None,
+            (Out::Val(_), "returns") | (Out::Panic { .. }, "panics") => t("true"),
+            (Out::Val(_), _) | (Out::Panic { .. }, "returns") => t("false"),
+            // [R69.3-1] A message of literal pieces is a value: `panics_with`
+            // compares its text.
+            (Out::Panic { msg: Some(text), .. }, _) => {
+                let wanted = match &args[1].kind {
+                    ExprKind::Lit(Lit::Str(wanted)) => wanted.clone(),
+                    _ => String::new(),
+                };
+                t(if *text == wanted { "true" } else { "false" })
+            }
+            // [R67.3-6] Another panic message is outside the model: an unknown
+            // value, so the claim is never proved on a path that panics and never
+            // false there.
+            (Out::Panic { .. }, _) => {
+                let symbol = format!("|pm{}|", self.fresh);
+                self.fresh += 1;
+                self.decls.declare(&symbol, format!("(declare-const {symbol} Bool)"));
+                tx(symbol, false)
+            }
+        })
+    }
+
+    /// `same_outcome`: a `bool` for each pair of a branch of the first closure and a branch
+    /// of the second closure that follows it.
+    fn same_outcome(&mut self, e: &Expr, args: &[Expr], world: &World, bool_ty: &Ty) -> Result<Branches, Fail> {
+        let (a, b) = (
+            Self::closure_body("same_outcome", &args[0])?,
+            Self::closure_body("same_outcome", &args[1])?,
+        );
+        let start = world.effects.len();
+        let first = self.eval(&a, world.clone(), None)?;
+        let mut out = Vec::new();
+        for (left_world, left) in first {
+            let mut from = world.clone();
+            from.pc.clone_from(&left_world.pc);
+            from.slots.clone_from(&left_world.slots);
+            from.types.clone_from(&left_world.types);
+            from.shown.clone_from(&left_world.shown);
+            let want = match &left {
+                Out::Val(value) => Some(value.ty.clone()),
+                _ => None,
+            };
+            for (right_world, right) in self.eval(&b, from, want.as_ref())? {
+                if let (Out::Val(x), Out::Val(y)) = (&left, &right)
+                    && !same_type(&x.ty, &y.ty, 0, &|text: &str| text.to_string())
+                    && !same_type(&x.ty, &y.ty, 0, self.old.rename)
+                {
+                    return Err(fail(
+                        &e.place,
+                        format!(
+                            "the two closures of `same_outcome` have the types `{}` and `{}`",
+                            ty_text(&x.ty),
+                            ty_text(&y.ty)
+                        ),
+                    ));
+                }
+                let d = outcome_differs(
+                    &self.path_out(&left, &left_world.effects[start.min(left_world.effects.len())..]),
+                    &self.path_out(&right, &right_world.effects[start.min(right_world.effects.len())..]),
+                );
+                let mut next = right_world.clone();
+                next.env.clone_from(&world.env);
+                next.effects.clone_from(&world.effects);
+                out.push((next, Self::val(V::Bool(not(&d)), bool_ty.clone(), None)));
+            }
+            if out.len() > MAX_CLAIM_PATHS {
+                return Err(Fail::Claimed(format!("more than {MAX_CLAIM_PATHS} paths")));
+            }
+        }
+        Ok(out)
+    }
+
+    /// One outcome of a closure of `same_outcome` as a path of a body, for the compare.
+    fn path_out(&self, outcome: &Out, effects: &[Effect]) -> PathOut {
+        let exit = match outcome {
+            Out::Val(value) => Exit::Return(value.v.clone()),
+            Out::Panic { kind, args, msg, .. } => Exit::Panic {
+                kind: kind.clone(),
+                args: if self.options.except_panic_message { Vec::new() } else { args.clone() },
+                msg: msg.clone(),
+            },
+            Out::Abort(_) => Exit::Abort,
+        };
+        PathOut {
+            pc: t("true"),
+            effects: effects.to_vec(),
+            trace: Vec::new(),
+            calls: Vec::new(),
+            exit,
+            after: Vec::new(),
+            cut: None,
         }
     }
 }

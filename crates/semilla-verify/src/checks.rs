@@ -10,7 +10,6 @@
 //! "computed". A neutral claim needs a body proof.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 
 use semilla_core::ops::{self, OpKind, OpLevel};
 use semilla_core::report::Effect;
@@ -19,14 +18,18 @@ use semilla_syntax::{Edit, EditKind, Node, Renames, Resolved, Workspace};
 
 use crate::{BodyComparison, BodyStatus, ExprOracle};
 
+mod property;
+
+use property::check_property;
+
 /// The data that all checkers share.
-pub struct Context<'a> {
+pub struct Context<'a, E: ExprOracle + ?Sized> {
     pub step: &'a Step,
     pub before: &'a Workspace,
     pub after: &'a Workspace,
     pub edits: &'a [Edit],
     pub bodies: &'a BodyIndex,
-    pub exprs: &'a dyn ExprOracle,
+    pub exprs: &'a E,
     pub renames: &'a Renames,
     /// The local calls of each item after the step (from the syntax), for the property claims.
     pub calls: &'a BTreeMap<String, BTreeSet<String>>,
@@ -987,7 +990,7 @@ pub fn is_binding(item: &semilla_syntax::Item, name: &str) -> bool {
 
 /// Checks one claim.
 #[must_use]
-pub fn check(context: &Context, claim: &Claim) -> Outcome {
+pub fn check(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     if let Some(message) = ops::retired(&claim.op) {
         return Outcome::malformed(message);
     }
@@ -1083,7 +1086,7 @@ pub fn check(context: &Context, claim: &Claim) -> Outcome {
     outcome
 }
 
-fn texts(context: &Context, indexes: &[usize], mut outcome: Outcome) -> Outcome {
+fn texts(context: &Context<'_, impl ExprOracle + ?Sized>, indexes: &[usize], mut outcome: Outcome) -> Outcome {
     if let Some(&first) = indexes.first() {
         let edit = &context.edits[first];
         // The source text is for the reviewer; the token text is the fallback.
@@ -1094,7 +1097,7 @@ fn texts(context: &Context, indexes: &[usize], mut outcome: Outcome) -> Outcome 
 }
 
 /// The edits whose "before" anchor (or "after" anchor, when `after` is true) is inside `region`.
-fn edits_inside(context: &Context, region: &Anchor, use_after: bool) -> Vec<usize> {
+fn edits_inside(context: &Context<'_, impl ExprOracle + ?Sized>, region: &Anchor, use_after: bool) -> Vec<usize> {
     context
         .edits
         .iter()
@@ -1234,7 +1237,7 @@ fn scope_target(workspace: &Workspace, module: &str, name: &str, renames: Option
 /// A `use` line is a forced edit if each of its names follows the map and the map is the cause
 /// of the edit ([`ImportMap::forced`]). A glob import with a difference does not follow the map.
 /// A line that does not parse gives `None`.
-fn imports_follow_map(context: &Context, module: &str) -> Option<ImportMap> {
+fn imports_follow_map(context: &Context<'_, impl ExprOracle + ?Sized>, module: &str) -> Option<ImportMap> {
     // The module can have a new path after the step (a rename of the module).
     let before_module = context
         .renames
@@ -1383,7 +1386,7 @@ type ImportNames = BTreeSet<(String, String, bool)>;
 
 /// One side of a path edit for [`forced_path`]: the name and the owner of the item of the
 /// pair, and the module of the edit.
-struct PathSide<'a> {
+struct PathSide<'a, F: Fn() -> bool> {
     name: &'a str,
     owner: &'a str,
     module: Option<String>,
@@ -1392,10 +1395,10 @@ struct PathSide<'a> {
     target: &'a str,
     item: Option<&'a str>,
     /// The name of the pair is free (design 51, rule R2).
-    free: &'a dyn Fn() -> bool,
+    free: &'a F,
 }
 
-impl PathSide<'_> {
+impl<F: Fn() -> bool> PathSide<'_, F> {
     /// The qualifier of a path (the segments before the name) names the owner of the item.
     /// An empty qualifier names the item through the scope: the name must resolve to the item
     /// of the pair (design 51). A name that the tree cannot resolve is a site by name: it
@@ -1481,7 +1484,7 @@ fn path_tokens(text: &str) -> Vec<&str> {
 /// the path is equal on the two sides. So `Fault::Low` → `Problem::High` is not a forced edit
 /// of `Fault` → `Problem`, and `other::over` → `util::over` is not a forced edit of
 /// `cart::over` → `util::over`.
-fn forced_path(before: &str, after: &str, old: &PathSide, new: &PathSide) -> bool {
+fn forced_path<F: Fn() -> bool>(before: &str, after: &str, old: &PathSide<F>, new: &PathSide<F>) -> bool {
     let (b, a) = (path_tokens(before), path_tokens(after));
     let word = |token: &str| token.chars().next().is_some_and(|c| c.is_alphanumeric() || c == '_');
     // The start of the qualifier of the name at `at`: the chain of `segment ::` before it.
@@ -1515,7 +1518,7 @@ fn forced_path(before: &str, after: &str, old: &PathSide, new: &PathSide) -> boo
     false
 }
 
-fn check_rename(context: &Context, claim: &Claim) -> Outcome {
+fn check_rename(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let to = full_path(&at.item, claim.arg_str("to").unwrap());
     if !context.before.items.contains_key(&at.item) {
@@ -1633,7 +1636,7 @@ fn check_rename(context: &Context, claim: &Claim) -> Outcome {
     outcome
 }
 
-fn check_rename_local(context: &Context, claim: &Claim) -> Outcome {
+fn check_rename_local(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let Some(old) = rename_local_from(context.before, claim, at) else {
         if let Some(from) = claim.arg_str("from") {
@@ -1671,7 +1674,7 @@ fn check_rename_local(context: &Context, claim: &Claim) -> Outcome {
     outcome
 }
 
-fn check_item_edit(context: &Context, claim: &Claim, kind: EditKind, added: bool) -> Outcome {
+fn check_item_edit(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim, kind: EditKind, added: bool) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let explains: Vec<usize> = context
         .edits
@@ -1703,7 +1706,7 @@ fn check_item_edit(context: &Context, claim: &Claim, kind: EditKind, added: bool
 
 /// `change-signature`: only the signature edits that no fact covers (a const or static value, a
 /// `macro_rules!` body, a function signature without a changed part).
-fn check_signature(context: &Context, claim: &Claim) -> Outcome {
+fn check_signature(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let explains: Vec<usize> = context
         .edits
@@ -1736,7 +1739,7 @@ fn check_signature(context: &Context, claim: &Claim) -> Outcome {
     texts(context, &explains, outcome)
 }
 
-fn check_attribute(context: &Context, claim: &Claim, kinds: &[EditKind]) -> Outcome {
+fn check_attribute(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim, kinds: &[EditKind]) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let explains: Vec<usize> = context
         .edits
@@ -1754,7 +1757,7 @@ fn check_attribute(context: &Context, claim: &Claim, kinds: &[EditKind]) -> Outc
 
 /// `extract-function` and `inline-function`: an item appears (or goes), and a region of the
 /// function changes. The body proof shows that the function keeps its behavior.
-fn check_across(context: &Context, claim: &Claim) -> Outcome {
+fn check_across(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let count = claim
         .args
@@ -1793,13 +1796,13 @@ fn check_across(context: &Context, claim: &Claim) -> Outcome {
 
 /// The edits in a statement region: `count` statements from the anchor, in the same block, on
 /// the "before" side, and the statements next to them on the "after" side.
-fn region_edits(context: &Context, at: &Anchor, count: usize) -> Vec<usize> {
+fn region_edits(context: &Context<'_, impl ExprOracle + ?Sized>, at: &Anchor, count: usize) -> Vec<usize> {
     region_edits_with(context, at, count, true)
 }
 
 /// The edits in a statement region. With `slack`, the region also has the statement just before
 /// the anchor (`extract-variable` inserts a `let` there).
-fn region_edits_with(context: &Context, at: &Anchor, count: usize, slack: bool) -> Vec<usize> {
+fn region_edits_with(context: &Context<'_, impl ExprOracle + ?Sized>, at: &Anchor, count: usize, slack: bool) -> Vec<usize> {
     let position = split_statement(at).or_else(|| tail_position(context.before, at));
     let Some((parent, first)) = position else {
         return edits_inside(context, at, false);
@@ -1868,7 +1871,7 @@ fn add_kinds(op: &str) -> &'static [&'static str] {
 }
 
 /// `add-*` statement ops: one inserted statement at the anchor (an "after" anchor).
-fn check_add_statement(context: &Context, claim: &Claim) -> Outcome {
+fn check_add_statement(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let Some(index) = context
         .edits
@@ -1916,7 +1919,7 @@ fn check_add_statement(context: &Context, claim: &Claim) -> Outcome {
 /// `remove-if keep=then|else`: the `if` goes, and the statements of the named branch take its
 /// place in the block. The verifier compares the block after the step with the block before, with
 /// the `if` replaced by the kept branch.
-fn check_remove_if(context: &Context, claim: &Claim) -> Outcome {
+fn check_remove_if(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let keep = claim.arg_str("keep").unwrap_or("");
     if keep != "then" && keep != "else" {
@@ -1991,7 +1994,7 @@ fn check_remove_if(context: &Context, claim: &Claim) -> Outcome {
 }
 
 /// Changes to the branches of an `if` or a `match`, or to the kind of a loop.
-fn check_compound(context: &Context, claim: &Claim) -> Outcome {
+fn check_compound(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let before = semilla_syntax::resolve_node(context.before, at);
     let Some(before) = before else {
@@ -2067,7 +2070,7 @@ fn check_compound(context: &Context, claim: &Claim) -> Outcome {
     texts(context, &explains.clone(), Outcome::verified("shape", explains))
 }
 
-fn check_statement_edit(context: &Context, claim: &Claim, kind: EditKind) -> Outcome {
+fn check_statement_edit(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim, kind: EditKind) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     match context
         .edits
@@ -2080,7 +2083,7 @@ fn check_statement_edit(context: &Context, claim: &Claim, kind: EditKind) -> Out
     }
 }
 
-fn check_move_statement(context: &Context, claim: &Claim) -> Outcome {
+fn check_move_statement(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let to: Option<Anchor> = claim.arg_str("to").and_then(|to| to.parse().ok());
     let Some(to) = to else {
@@ -2098,7 +2101,7 @@ fn check_move_statement(context: &Context, claim: &Claim) -> Outcome {
 
 /// `wrap-statements`: `count` statements go into a new compound statement. `unwrap-statements`:
 /// the reverse.
-fn check_wrap(context: &Context, claim: &Claim, wrap: bool) -> Outcome {
+fn check_wrap(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim, wrap: bool) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let Some((parent, first)) = split_statement(at) else {
         return Outcome::malformed("the anchor is not a statement");
@@ -2177,7 +2180,7 @@ fn check_wrap(context: &Context, claim: &Claim, wrap: bool) -> Outcome {
 
 /// Statement-level neutral ops: they explain the edits in their region, and the body proof
 /// decides.
-fn check_neutral_region(context: &Context, claim: &Claim) -> Outcome {
+fn check_neutral_region(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     if semilla_syntax::resolve_node(context.before, at).is_none() {
         return Outcome::malformed(format!("no node at `{at}` before the step"));
@@ -2214,7 +2217,7 @@ fn check_neutral_region(context: &Context, claim: &Claim) -> Outcome {
 }
 
 /// Expression ops that match one edit at the anchor (or one level below it).
-fn check_expression(context: &Context, claim: &Claim, shape: impl Fn(&Edit, &Edit) -> bool) -> Outcome {
+fn check_expression(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim, shape: impl Fn(&Edit, &Edit) -> bool) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let explains: Vec<usize> = edits_inside(context, at, false)
         .into_iter()
@@ -2244,7 +2247,7 @@ fn check_expression(context: &Context, claim: &Claim, shape: impl Fn(&Edit, &Edi
     texts(context, &explains.clone(), Outcome::verified("shape", explains))
 }
 
-fn check_operator(context: &Context, claim: &Claim) -> Outcome {
+fn check_operator(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let mut outcome = check_expression(context, claim, |edit, _| {
         edit.kind == EditKind::Modified && edit.attr_before != edit.attr_after && matches!(edit.node_before, Some("binary" | "unary"))
     });
@@ -2254,7 +2257,7 @@ fn check_operator(context: &Context, claim: &Claim) -> Outcome {
     outcome
 }
 
-fn check_condition(context: &Context, claim: &Claim) -> Outcome {
+fn check_condition(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let is_condition = at
         .path
@@ -2276,7 +2279,7 @@ fn check_condition(context: &Context, claim: &Claim) -> Outcome {
 }
 
 /// Computes the effect of a change inside a condition, with SMT.
-fn add_effect(context: &Context, at: &Anchor, outcome: &mut Outcome) {
+fn add_effect(context: &Context<'_, impl ExprOracle + ?Sized>, at: &Anchor, outcome: &mut Outcome) {
     // The condition is the nearest ancestor with the role `cond` or a guard.
     let mut condition = at.clone();
     while !matches!(condition.path.last(), Some(Segment::Role(role)) if role == "cond" || role.as_bytes().ends_with(b".guard")) {
@@ -2453,7 +2456,7 @@ pub fn local_types(workspace: &Workspace, item: &str) -> BTreeMap<String, String
     types
 }
 
-fn check_swap(context: &Context, claim: &Claim) -> Outcome {
+fn check_swap(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let before = semilla_syntax::resolve_node(context.before, at);
     let explains = edits_inside(context, at, false);
@@ -2482,7 +2485,7 @@ fn check_swap(context: &Context, claim: &Claim) -> Outcome {
     outcome
 }
 
-fn check_wrap_expression(context: &Context, claim: &Claim, wrap: bool) -> Outcome {
+fn check_wrap_expression(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim, wrap: bool) -> Outcome {
     let method = match claim.op.as_str() {
         "add-clone" => Some("clone".to_string()),
         "chain-method" => claim.arg_str("method").map(str::to_string),
@@ -2516,7 +2519,7 @@ fn check_wrap_expression(context: &Context, claim: &Claim, wrap: bool) -> Outcom
     })
 }
 
-fn check_argument(context: &Context, claim: &Claim) -> Outcome {
+fn check_argument(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let before = semilla_syntax::resolve_node(context.before, at);
     let Some(before) = before.filter(|n| matches!(n.kind, "call" | "method_call")) else {
@@ -2556,7 +2559,7 @@ fn check_argument(context: &Context, claim: &Claim) -> Outcome {
 }
 
 /// Free edits: the edits inside a block-free subtree, with the tightness rule.
-fn check_free(context: &Context, claim: &Claim) -> Outcome {
+fn check_free(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let Some(node) = semilla_syntax::resolve_node(context.before, at) else {
         return Outcome::malformed(format!("no node at `{at}` before the step"));
@@ -2590,7 +2593,7 @@ fn check_free(context: &Context, claim: &Claim) -> Outcome {
 
 /// `replace-macro-input`: the edits inside one macro call. The input of a macro is a token tree,
 /// so this is the only free edit that can be on a statement: a macro call statement.
-fn check_macro_input(context: &Context, claim: &Claim) -> Outcome {
+fn check_macro_input(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let Some(node) = semilla_syntax::resolve_node(context.before, at) else {
         return Outcome::malformed(format!("no node at `{at}` before the step"));
@@ -2680,7 +2683,7 @@ fn is_owner_members(edit: &Edit, item: &str) -> bool {
 
 /// `rewrite-item`: a free edit of a whole item, with an optional new path. It explains every edit
 /// of the item. The reviewer sees the old and the new item side by side.
-fn check_rewrite(context: &Context, claim: &Claim) -> Outcome {
+fn check_rewrite(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let new = claim.arg_str("new").map_or_else(|| at.item.clone(), |new| full_path(&at.item, new));
     let Some(old_item) = context.before.items.get(&at.item) else {
@@ -2874,596 +2877,159 @@ type EndsOf<'a> = BTreeMap<(&'a str, &'a str), Vec<&'a BTreeMap<String, Vec<Stri
 /// `rule` true (a `#[should_panic]` test), a panic is an end too: no call and no assert can
 /// run before the sure call. `cause` gets the first cause that stops a sure call.
 fn sure_call(facts: &BTreeMap<String, crate::ItemFacts>, test: &str, target: &str, rule: Option<bool>, cause: &mut Option<String>) -> bool {
-    // The first end of the process that the function `name` can get to: the call and the
-    // function that has it.
-    fn can_end<'a>(named: &BTreeMap<&'a str, Vec<&'a Ends>>, name: &'a str, seen: &mut BTreeSet<&'a str>) -> Option<(String, String)> {
-        if !seen.insert(name) {
-            return None;
-        }
-        let maps = named.get(name)?;
-        if let Some(end) = maps.iter().find_map(|map| map.get("ends").and_then(|list| list.first())) {
-            return Some((end.clone(), name.to_string()));
-        }
-        maps.iter()
-            .flat_map(|map| map.get("calls").into_iter().flatten())
-            .find_map(|callee| can_end(named, callee, seen))
-    }
-    struct Walk<'a> {
-        bodies: BTreeMap<(&'a str, &'a str), Vec<&'a [String]>>,
-        items: BTreeMap<&'a str, &'a str>,
-        targets: BTreeMap<&'a str, BTreeSet<&'a str>>,
-        target: &'a str,
-        open: BTreeSet<(&'a str, &'a str)>,
-        rule: Option<bool>,
-        ends: EndsOf<'a>,
-        named: BTreeMap<&'a str, Vec<&'a BTreeMap<String, Vec<String>>>>,
-        cause: Option<String>,
-    }
-    impl<'a> Walk<'a> {
-        /// The cause, if the body `at` can end the run before its sure call of `callee`.
-        fn early_end(&self, at: (&'a str, &'a str), callee: &'a str) -> Option<String> {
-            let panic_end = self.rule?;
-            let maps = self.ends.get(&at).cloned().unwrap_or_default();
-            for map in &maps {
-                for entry in map.get(&format!("before {callee}")).into_iter().flatten() {
-                    if let Some(end) = entry.strip_prefix("end ") {
-                        return Some(format!("the test can end the process before the call: `{end}` in `{}`", at.1));
-                    }
-                    if entry != callee
-                        && let Some((end, function)) = can_end(&self.named, entry, &mut BTreeSet::new())
-                    {
-                        return Some(format!("the test can end the process before the call: `{end}` in `{function}`"));
-                    }
-                }
-            }
-            if panic_end
-                && (maps.is_empty()
-                    || !maps
-                        .iter()
-                        .all(|map| map.get("first").is_some_and(|list| list.iter().any(|name| name == callee))))
-            {
-                return Some(format!(
-                    "the test has `#[should_panic]`, and a panic can end the test before the call (`{}` has a call or a check before its call of `{callee}`)",
-                    at.1
-                ));
-            }
-            None
-        }
-
-        fn sure(&mut self, at: (&'a str, &'a str)) -> bool {
-            // A cycle of calls gives no proof.
-            if !self.open.insert(at) {
-                return false;
-            }
-            let lists = self.bodies.get(&at).cloned().unwrap_or_default();
-            let callees: Vec<&'a str> = match lists.split_first() {
-                Some((first, rest)) => first
-                    .iter()
-                    .filter(|callee| rest.iter().all(|list| list.contains(callee)))
-                    .map(String::as_str)
-                    .collect(),
-                None => Vec::new(),
-            };
-            let mut found = false;
-            for callee in callees {
-                if callee == self.target || self.items.get(callee) == Some(&self.target) {
-                    found = true;
-                } else if self.bodies.contains_key(&(at.0, callee)) {
-                    found = self.sure((at.0, callee));
-                } else {
-                    // A function of a different target: each body with the name.
-                    let others: Vec<&'a str> = self.targets.get(callee).into_iter().flatten().copied().collect();
-                    found = !others.is_empty() && others.into_iter().all(|other| self.sure((other, callee)));
-                }
-                if found {
-                    // 5y, A4: the call is sure only if no end of the run is before it.
-                    match self.early_end(at, callee) {
-                        Some(problem) => {
-                            self.cause.get_or_insert(problem);
-                            found = false;
-                        }
-                        None => break,
-                    }
-                }
-            }
-            self.open.remove(&at);
-            found
-        }
-    }
-    type Ends = BTreeMap<String, Vec<String>>;
-    let top = |item: &str, name: &str| {
-        facts
-            .get(item)
-            .is_some_and(|f| !f.sure.iter().any(|(other, _, _)| name.starts_with(&format!("{other}::"))))
-    };
-    let mut ends: BTreeMap<(&str, &str), Vec<&Ends>> = BTreeMap::new();
-    let mut named: BTreeMap<&str, Vec<&Ends>> = BTreeMap::new();
-    for found in facts.values() {
-        for ((name, target, _), map) in found.sure.iter().zip(&found.ends) {
-            ends.entry((target.as_str(), name.as_str())).or_default().push(map);
-            named.entry(name.as_str()).or_default().push(map);
-        }
-    }
-    let mut bodies: BTreeMap<(&str, &str), Vec<&[String]>> = BTreeMap::new();
-    let mut items: BTreeMap<&str, &str> = BTreeMap::new();
-    let mut targets: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    for (item, found) in facts {
-        for (name, target, sure) in &found.sure {
-            bodies.entry((target.as_str(), name.as_str())).or_default().push(sure.as_slice());
-            targets.entry(name.as_str()).or_default().insert(target.as_str());
-            if top(item, name) {
-                items.insert(name.as_str(), item.as_str());
-            }
-        }
-    }
+    let mut walk = Walk::new(facts, target, rule);
     let Some(start) = facts.get(test) else { return false };
     let starts: Vec<(&str, &str)> = start
         .sure
         .iter()
-        .filter(|(name, _, _)| top(test, name))
+        .filter(|(name, _, _)| is_top(facts, test, name))
         .map(|(name, target, _)| (target.as_str(), name.as_str()))
         .collect();
-    let mut walk = Walk {
-        bodies,
-        items,
-        targets,
-        target,
-        open: BTreeSet::new(),
-        rule,
-        ends,
-        named,
-        cause: None,
-    };
     let sure = !starts.is_empty() && starts.into_iter().all(|at| walk.sure(at));
     *cause = walk.cause;
     sure
 }
 
-/// The property claims (design section 21.4): facts about the code after the step.
-fn check_property(context: &Context, claim: &Claim) -> Outcome {
-    let at = claim.at.as_ref().unwrap();
-    if !at.path.is_empty() {
-        return Outcome::malformed(format!("`{}` is a claim on an item; use the item anchor `{}`", claim.op, at.item));
-    }
-    let Some(item) = context.after.items.get(&at.item) else {
-        return Outcome::malformed(format!(
-            "no item `{}` after the step{}",
-            at.item,
-            crate::name_hint(&at.item, context.after)
-        ));
-    };
-    if item.body.is_none() {
-        return Outcome::malformed(format!("`{}` is not a function", at.item));
-    }
-    let reached = reach(context.calls, &at.item);
-    let list = |found: &[String]| {
-        let mut text = found.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
-        if found.len() > 5 {
-            let _ = write!(text, ", and {} more", found.len() - 5);
-        }
-        text
-    };
-    // The scope of the property (design 25): each local body that can run, with the trait
-    // impls and the `Drop` impls that the code of another crate runs.
-    let found = context
-        .facts
-        .map(|facts| (facts, crate::scope::scope(&at.item, &reached, facts, context.after)));
-    let quoted = |found: &[String]| list(&found.iter().map(|path| format!("`{path}`")).collect::<Vec<_>>());
-    // The routes from the item of the claim to the first three items with a site (batch 7b,
-    // part 6). An item of the claim itself has no route.
-    let routes = |items: &[String]| -> String {
-        let mut shown: Vec<&String> = Vec::new();
-        for item in items.iter().filter(|item| **item != at.item) {
-            if !shown.contains(&item) && shown.len() < 3 {
-                shown.push(item);
-            }
-        }
-        shown
-            .iter()
-            .map(|item| {
-                let route = match &found {
-                    Some((_, scope)) => scope.route(&at.item, context.calls, item),
-                    None => crate::scope::call_route(context.calls, &at.item, item).map_or_else(
-                        || format!("`{}` → … → `{item}`", at.item),
-                        |route| route.iter().map(|item| format!("`{item}`")).collect::<Vec<_>>().join(" → "),
-                    ),
-                };
-                (item, route)
-            })
-            .fold(String::new(), |mut out, (item, route)| {
-                let _ = write!(out, "; the route to `{item}`: {route}");
-                out
-            })
-    };
-    // The item of a site text (`ITEM/PATH`, with or without the code marks).
-    let site_item = |site: &String| site.trim_matches('`').split('/').next().unwrap_or_default().to_string();
+type Ends = BTreeMap<String, Vec<String>>;
 
-    match claim.op.as_str() {
-        "no-unsafe" => {
-            let unsafe_in = |items: &BTreeSet<String>| -> Vec<String> {
-                items
-                    .iter()
-                    .filter_map(|path| context.after.items.get(path))
-                    .filter(|item| crate::hints::words(&item.text).contains(&"unsafe"))
-                    .map(|item| item.path.clone())
-                    .collect()
-            };
-            let bad = unsafe_in(found.as_ref().map_or(&reached, |(_, scope)| &scope.items));
-            if !bad.is_empty() {
-                return Outcome::refuted(format!("unsafe code in {}", list(&bad)));
+/// True if the body `name` of the item `item` is not a body inside a different sure body of
+/// the item.
+fn is_top(facts: &BTreeMap<String, crate::ItemFacts>, item: &str, name: &str) -> bool {
+    facts
+        .get(item)
+        .is_some_and(|f| !f.sure.iter().any(|(other, _, _)| name.starts_with(&format!("{other}::"))))
+}
+
+// The first end of the process that the function `name` can get to: the call and the
+// function that has it.
+fn can_end<'a>(named: &BTreeMap<&'a str, Vec<&'a Ends>>, name: &'a str, seen: &mut BTreeSet<&'a str>) -> Option<(String, String)> {
+    if !seen.insert(name) {
+        return None;
+    }
+    let maps = named.get(name)?;
+    if let Some(end) = maps.iter().find_map(|map| map.get("ends").and_then(|list| list.first())) {
+        return Some((end.clone(), name.to_string()));
+    }
+    maps.iter()
+        .flat_map(|map| map.get("calls").into_iter().flatten())
+        .find_map(|callee| can_end(named, callee, seen))
+}
+/// The walk of the sure calls from a test to its target.
+struct Walk<'a> {
+    bodies: BTreeMap<(&'a str, &'a str), Vec<&'a [String]>>,
+    items: BTreeMap<&'a str, &'a str>,
+    targets: BTreeMap<&'a str, BTreeSet<&'a str>>,
+    target: &'a str,
+    open: BTreeSet<(&'a str, &'a str)>,
+    rule: Option<bool>,
+    ends: EndsOf<'a>,
+    named: BTreeMap<&'a str, Vec<&'a BTreeMap<String, Vec<String>>>>,
+    cause: Option<String>,
+}
+impl<'a> Walk<'a> {
+    /// The walk with the indexes of the sure call lists of `facts`.
+    fn new(facts: &'a BTreeMap<String, crate::ItemFacts>, target: &'a str, rule: Option<bool>) -> Self {
+        let mut ends: BTreeMap<(&str, &str), Vec<&Ends>> = BTreeMap::new();
+        let mut named: BTreeMap<&str, Vec<&Ends>> = BTreeMap::new();
+        for found in facts.values() {
+            for ((name, target, _), map) in found.sure.iter().zip(&found.ends) {
+                ends.entry((target.as_str(), name.as_str())).or_default().push(map);
+                named.entry(name.as_str()).or_default().push(map);
             }
-            let Some((facts, scope)) = &found else {
-                return Outcome::new(ClaimStatus::Pending {
-                    reason: "the trait impls and the `Drop` impls that can run come from the MIR in phase 2".into(),
-                });
-            };
-            let mut outcome = Outcome::verified(if scope.gaps.is_empty() { "mir" } else { "partial" }, Vec::new());
-            outcome.after = Some(format!(
-                "no `unsafe` in the local code that can run; {}; Semilla does not look for `unsafe` in the code of other crates",
-                scope.text(facts, &[])
+        }
+        let mut bodies: BTreeMap<(&str, &str), Vec<&[String]>> = BTreeMap::new();
+        let mut items: BTreeMap<&str, &str> = BTreeMap::new();
+        let mut targets: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for (item, found) in facts {
+            for (name, target, sure) in &found.sure {
+                bodies.entry((target.as_str(), name.as_str())).or_default().push(sure.as_slice());
+                targets.entry(name.as_str()).or_default().insert(target.as_str());
+                if is_top(facts, item, name) {
+                    items.insert(name.as_str(), item.as_str());
+                }
+            }
+        }
+        Walk {
+            bodies,
+            items,
+            targets,
+            target,
+            open: BTreeSet::new(),
+            rule,
+            ends,
+            named,
+            cause: None,
+        }
+    }
+
+    /// The cause, if the body `at` can end the run before its sure call of `callee`.
+    fn early_end(&self, at: (&'a str, &'a str), callee: &'a str) -> Option<String> {
+        let panic_end = self.rule?;
+        let maps = self.ends.get(&at).cloned().unwrap_or_default();
+        for map in &maps {
+            for entry in map.get(&format!("before {callee}")).into_iter().flatten() {
+                if let Some(end) = entry.strip_prefix("end ") {
+                    return Some(format!("the test can end the process before the call: `{end}` in `{}`", at.1));
+                }
+                if entry != callee
+                    && let Some((end, function)) = can_end(&self.named, entry, &mut BTreeSet::new())
+                {
+                    return Some(format!("the test can end the process before the call: `{end}` in `{function}`"));
+                }
+            }
+        }
+        if panic_end
+            && (maps.is_empty()
+                || !maps
+                    .iter()
+                    .all(|map| map.get("first").is_some_and(|list| list.iter().any(|name| name == callee))))
+        {
+            return Some(format!(
+                "the test has `#[should_panic]`, and a panic can end the test before the call (`{}` has a call or a check before its call of `{callee}`)",
+                at.1
             ));
-            outcome
         }
-        "no-panic" => {
-            let sites_in = |items: &BTreeSet<String>| -> Vec<String> {
-                items
-                    .iter()
-                    .filter_map(|path| context.after.items.get(path))
-                    .flat_map(item_panic_sites)
-                    .collect()
-            };
-            let explicit = sites_in(found.as_ref().map_or(&reached, |(_, scope)| &scope.items));
-            let index_sites: BTreeSet<String> = found
-                .as_ref()
-                .map_or(&reached, |(_, scope)| &scope.items)
+        None
+    }
+
+    fn sure(&mut self, at: (&'a str, &'a str)) -> bool {
+        // A cycle of calls gives no proof.
+        if !self.open.insert(at) {
+            return false;
+        }
+        let lists = self.bodies.get(&at).cloned().unwrap_or_default();
+        let callees: Vec<&'a str> = match lists.split_first() {
+            Some((first, rest)) => first
                 .iter()
-                .filter_map(|path| context.after.items.get(path))
-                .flat_map(item_index_sites)
-                .collect();
-            if !explicit.is_empty() {
-                // An index is not an explicit panic: the panic comes from the bounds check
-                // (batch 6b, part 4). The text names the two kinds.
-                let (index, plain): (Vec<String>, Vec<String>) = explicit.into_iter().partition(|site| index_sites.contains(site));
-                let mut parts = Vec::new();
-                if !plain.is_empty() {
-                    parts.push(format!("explicit panic sites: {}", list(&plain)));
-                }
-                if !index.is_empty() {
-                    parts.push(format!("index panic sites (an index out of bounds): {}", list(&index)));
-                }
-                let items: Vec<String> = plain.iter().chain(&index).map(site_item).collect();
-                return Outcome::refuted(format!("{}{}", parts.join("; "), routes(&items)));
-            }
-            // The implicit panic sites are MIR `Assert` terminators: a division, an index, an
-            // overflow check. They come from phase 2.
-            let Some((facts, scope)) = &found else {
-                return Outcome::new(ClaimStatus::Pending {
-                    reason: "the implicit panic sites (division, bounds, overflow) come from the MIR in phase 2".into(),
-                });
-            };
-            let mut sites: Vec<String> = Vec::new();
-            let mut site_items: Vec<String> = Vec::new();
-            for item in &scope.items {
-                let Some(item_facts) = facts.get(item) else { continue };
-                let calls = item_facts
-                    .externals
-                    .iter()
-                    .filter(|path| is_panic_call(path))
-                    .map(|path| format!("a call to `{path}`"));
-                for kind in item_facts.panics.iter().cloned().chain(calls) {
-                    // A body can be in more than one target (the lib and its test build).
-                    let site = format!("{kind} {}", scope.place(item));
-                    if !sites.contains(&site) {
-                        sites.push(site);
-                        site_items.push(item.clone());
-                    }
-                }
-            }
-            if !sites.is_empty() {
-                let overflow = sites.iter().any(|site| site.starts_with("overflow"));
-                let note = if overflow {
-                    " (the checked build is the dev profile of the tree: it has overflow checks)"
-                } else {
-                    ""
-                };
-                return Outcome::refuted(format!("implicit panic sites: {}{note}{}", list(&sites), routes(&site_items)));
-            }
-            // A function of another crate can panic. Semilla does not examine it.
-            // The source has the name `std::hint::black_box`. The MIR has the intrinsic that
-            // the function calls. The text shows the name of the source (batch 5w, D6).
-            let source_name = |path: &String| match path.as_str() {
-                "std::intrinsics::black_box" => "std::hint::black_box".to_string(),
-                "core::intrinsics::black_box" => "core::hint::black_box".to_string(),
-                _ => path.clone(),
-            };
-            let externals: Vec<String> = scope.externals.keys().map(source_name).collect::<BTreeSet<_>>().into_iter().collect();
-            let mut more = Vec::new();
-            if !externals.is_empty() {
-                more.push(format!(
-                    "{} call(s) to other crates, and they can panic: {}",
-                    externals.len(),
-                    quoted(&externals)
-                ));
-            }
-            if !scope.std_drops.is_empty() {
-                more.push(format!(
-                    "the destructors of {}",
-                    quoted(&scope.std_drops.keys().cloned().collect::<Vec<_>>())
-                ));
-            }
-            let partial = !more.is_empty() || !scope.gaps.is_empty();
-            let mut outcome = Outcome::verified(if partial { "partial" } else { "mir" }, Vec::new());
-            let start = if partial {
-                "only partly verified: no panic site in the local code that can run"
+                .filter(|callee| rest.iter().all(|list| list.contains(callee)))
+                .map(String::as_str)
+                .collect(),
+            None => Vec::new(),
+        };
+        let mut found = false;
+        for callee in callees {
+            if callee == self.target || self.items.get(callee) == Some(&self.target) {
+                found = true;
+            } else if self.bodies.contains_key(&(at.0, callee)) {
+                found = self.sure((at.0, callee));
             } else {
-                "no panic site in the code that can run: no explicit panic, no MIR assert (division, bounds, overflow in the dev build), and no call to another crate"
-            };
-            outcome.after = Some(format!("{start}; {}", scope.text(facts, &more)));
-            outcome
-        }
-        "tested-by" => {
-            fn attr_path(attr: &str) -> String {
-                let inner = attr.trim_start_matches('#').trim_start().trim_start_matches('[');
-                inner.split(['(', ']', '=']).next().unwrap_or("").replace(' ', "")
+                // A function of a different target: each body with the name.
+                let others: Vec<&'a str> = self.targets.get(callee).into_iter().flatten().copied().collect();
+                found = !others.is_empty() && others.into_iter().all(|other| self.sure((other, callee)));
             }
-            fn has_test_attr(item: &semilla_syntax::Item) -> bool {
-                item.kind == semilla_syntax::ItemKind::Fn && item.attrs.iter().any(|attr| attr_path(attr).rsplit("::").next() == Some("test"))
-            }
-            let test = claim.arg_str("test").unwrap();
-            let path = if context.after.items.contains_key(test) {
-                test.to_string()
-            } else {
-                // A last name: one test of the same crate with that name, or one test of the
-                // workspace with that name (trial 4, D10).
-                let krate = at.item.split("::").next().unwrap_or("");
-                let named: Vec<&String> = context
-                    .after
-                    .items
-                    .values()
-                    .filter(|i| has_test_attr(i) && last_segment(&i.path) == test)
-                    .map(|i| &i.path)
-                    .collect();
-                let local: Vec<&String> = named.iter().copied().filter(|path| path.starts_with(&format!("{krate}::"))).collect();
-                match (local.as_slice(), named.as_slice()) {
-                    ([one], _) | (_, [one]) => (*one).clone(),
-                    (_, []) => return Outcome::malformed(format!("no test `{test}` in the workspace after the step")),
-                    _ => {
-                        return Outcome::malformed(format!(
-                            "more than one test is named `{test}`: {}. Use the full path",
-                            quoted(&named.iter().map(|path| (*path).clone()).collect::<Vec<_>>())
-                        ));
+            if found {
+                // 5y, A4: the call is sure only if no end of the run is before it.
+                match self.early_end(at, callee) {
+                    Some(problem) => {
+                        self.cause.get_or_insert(problem);
+                        found = false;
                     }
+                    None => break,
                 }
-            };
-            // A2 (trial 3, A10): the named function must be a test that runs: it has `#[test]`
-            // (or a test attribute of a test framework) and no `#[ignore]`. A helper function in
-            // a test module is not a test.
-            let Some(item) = context.after.items.get(&path).filter(|i| i.kind == semilla_syntax::ItemKind::Fn) else {
-                return Outcome::malformed(format!("`{path}` is not a test: it is not a function"));
-            };
-            if !has_test_attr(item) {
-                return Outcome::malformed(format!(
-                    "`{path}` is not a test: it has no `#[test]` attribute, so `cargo test` does not run it"
-                ));
-            }
-            if item
-                .attrs
-                .iter()
-                .any(|attr| attr_path(attr) == "ignore" || (attr_path(attr) == "cfg_attr" && attr.contains("ignore")))
-            {
-                return Outcome::malformed(format!(
-                    "the test `{path}` has `#[ignore]`, so it does not run; remove `#[ignore]`, or name a test that runs"
-                ));
-            }
-            let in_syntax = reach(context.calls, &path).contains(&at.item);
-            // 5f, A2: the call must be in code that the test can reach. The MIR of the test
-            // gives the calls in the blocks that the start block reaches after the constant
-            // conditions fold (`if false { f() }` has no such call).
-            let Some(facts) = context.facts else {
-                if !in_syntax {
-                    return Outcome::refuted(format!("the test `{path}` does not call `{}`", at.item));
-                }
-                return Outcome::new(ClaimStatus::Pending {
-                    reason: "the reachable calls of the test come from the MIR in the background check (phase 2)".into(),
-                });
-            };
-            match live_call(facts, &path, &at.item) {
-                // 5w, part C: `verified` only if each path of the test from its start to its
-                // normal return has the call. A call under a condition, in a loop, or after
-                // an early return is a reachable call that a run of the test can miss.
-                LiveCall::Found if sure_call(facts, &path, &at.item, None, &mut None) => {
-                    // 5y, A4: an end of the process that is not a panic is an end of the test.
-                    // In a `#[should_panic]` test, a panic is an end too.
-                    let should_panic = item
-                        .attrs
-                        .iter()
-                        .any(|attr| attr_path(attr) == "should_panic" || (attr_path(attr) == "cfg_attr" && attr.contains("should_panic")));
-                    let mut cause = None;
-                    if !sure_call(facts, &path, &at.item, Some(should_panic), &mut cause) {
-                        let cause = cause.unwrap_or_else(|| "the test can end before the call".to_string());
-                        let mut outcome = Outcome::verified("partial", Vec::new());
-                        outcome.after = Some(format!(
-                            "only partly verified: the test `{path}` calls `{}` on each path from its start to its normal return, but {cause}. Semilla did not prove that the test runs the call.",
-                            at.item
-                        ));
-                        return outcome;
-                    }
-                    let mut outcome = Outcome::verified("mir", Vec::new());
-                    outcome.after = Some(format!(
-                        "the test `{path}` calls `{}` on each path from its start to its normal return. Semilla does not run the test and does not check what the test asserts.",
-                        at.item
-                    ));
-                    outcome
-                }
-                LiveCall::Found => {
-                    let mut outcome = Outcome::verified("partial", Vec::new());
-                    outcome.after = Some(format!(
-                        "only partly verified: the test `{path}` has a reachable call to `{}`, but not on each path from its start to its normal return (the call is under a condition, in a loop, after an early return, or in a closure that a different function calls). Semilla did not prove that the test runs the call. Semilla does not run the test and does not check what the test asserts.",
-                        at.item
-                    ));
-                    outcome
-                }
-                LiveCall::NoTest => Outcome::refuted(format!(
-                    "the compiler gives no body for the test `{path}` (a condition such as `#[cfg(…)]` can remove it), so Semilla cannot show a reachable call to `{}`",
-                    at.item
-                )),
-                LiveCall::Dead => Outcome::refuted(format!("the test `{path}` has a call to `{}` only in code that cannot run", at.item)),
-                LiveCall::None if in_syntax => Outcome::refuted(format!(
-                    "the test `{path}` has no reachable direct call to `{}`. Semilla follows the direct calls and the closures of the test. It does not follow a call through a trait object or a function pointer",
-                    at.item
-                )),
-                LiveCall::None => Outcome::refuted(format!("the test `{path}` does not call `{}`", at.item)),
             }
         }
-        "no-io" | "calls-only" => {
-            // A4: each entry of `calls` is a path of full segments. An empty entry or an entry
-            // that is not a path allows nothing clear: the claim is malformed.
-            let mut allowed: Vec<String> = Vec::new();
-            if claim.op == "calls-only" {
-                let entries: Vec<String> = match claim.args.get("calls") {
-                    Some(serde_json::Value::Array(values)) => values
-                        .iter()
-                        .map(|value| value.as_str().map_or_else(|| value.to_string(), str::to_string))
-                        .collect(),
-                    Some(serde_json::Value::String(value)) => value.split(',').map(|part| part.trim().to_string()).collect(),
-                    Some(other) => vec![other.to_string()],
-                    None => Vec::new(),
-                };
-                for entry in entries {
-                    let path = entry.strip_suffix("::").unwrap_or(&entry);
-                    let valid = !path.is_empty()
-                        && path.split("::").all(|segment| {
-                            !segment.is_empty()
-                                && !segment.starts_with(|c: char| c.is_ascii_digit())
-                                && segment.chars().all(|c| c.is_alphanumeric() || c == '_')
-                        });
-                    if !valid {
-                        return Outcome::malformed(format!(
-                            "the entry `{entry}` of `calls` is not a path. Each entry is a path of full segments, for example `core` or `std::iter`. It allows the path itself and each path below it."
-                        ));
-                    }
-                    allowed.push(path.to_string());
-                }
-            }
-            let Some((facts, scope)) = &found else {
-                return Outcome::new(ClaimStatus::Pending {
-                    reason: "the external calls come from the MIR in the background check (phase 2)".into(),
-                });
-            };
-            // `calls-only`: each path of the printed name (the type and the trait of
-            // `<T as Trait>::f`, or the path of the function) must be below an allowed entry.
-            // The printed path can be a re-export (`std::iter::Iterator::sum` is a function of
-            // `core`). An entry can name the one path or the other: they are the same function.
-            let allows =
-                |entries: &[String], printed: &str, def: &str| calls_allow(entries, printed) || (!def.is_empty() && calls_allow(entries, def));
-            let mut bad: Vec<String> = Vec::new();
-            let mut unknown: Vec<String> = Vec::new();
-            // `calls-only`: the entries that cover the calls and the drops outside the list.
-            let mut missing: Option<BTreeSet<String>> = Some(BTreeSet::new());
-            for (printed, (krate, def, item)) in &scope.externals {
-                if claim.op == "calls-only" {
-                    // `core` and `alloc` are always allowed (design 26.3). The crate that defines
-                    // the function decides, as for `no-io`: a re-export in `std` changes nothing.
-                    if matches!(krate.as_str(), "core" | "alloc") {
-                        continue;
-                    }
-                    if !allows(&allowed, printed, def) {
-                        bad.push(format!("`{printed}` {}", scope.place(item)));
-                        let entries = calls_entries(printed);
-                        match (&mut missing, entries.is_empty()) {
-                            (Some(missing), false) => missing.extend(entries),
-                            _ => missing = None,
-                        }
-                    }
-                    continue;
-                }
-                match crate::scope::io_class(krate, def) {
-                    crate::scope::Io::No => {}
-                    crate::scope::Io::Yes => bad.push(format!("`{printed}` {}", scope.place(item))),
-                    crate::scope::Io::NotExamined => unknown.push(printed.clone()),
-                }
-            }
-            // A drop of a value of a `std` type runs the code of `std`: a `File` closes.
-            for (ty, item) in &scope.std_drops {
-                let fine = if claim.op == "calls-only" {
-                    allowed.iter().any(|entry| crate::scope::has_prefix(ty, entry))
-                } else {
-                    crate::scope::io_class("std", ty) == crate::scope::Io::No
-                };
-                if !fine {
-                    // D9: a type that only a call gives to generic code has the call as its
-                    // cause. The body does not drop a value of it.
-                    match scope.std_drop_calls.get(ty).filter(|_| !scope.std_drop_real.contains(ty)) {
-                        Some((call, item)) => bad.push(format!("a call of `{call}` with the type `{ty}` {} (the call can run the code of this type of `std`: a trait impl or the destructor)", scope.place(item))),
-                        None => bad.push(format!("a drop of a value of `{ty}` {}", scope.place(item))),
-                    }
-                    if let Some(missing) = &mut missing {
-                        missing.insert(module_path(ty, false));
-                    }
-                }
-            }
-            if !bad.is_empty() && claim.op == "calls-only" {
-                let mut outcome = Outcome::refuted(format!(
-                    "external calls outside the list of `calls`: {} (calls to `core` and `alloc` are always allowed)",
-                    list(&bad)
-                ));
-                // The complete list: the entries of the claim, and the missing entries. An entry
-                // below another entry adds nothing. The list must pass the same check as a list
-                // of the agent: if it does not, Semilla gives no list.
-                let mut complete = allowed.clone();
-                complete.extend(missing.unwrap_or_default());
-                let all = complete.clone();
-                let mut seen = BTreeSet::new();
-                complete
-                    .retain(|entry| seen.insert(entry.clone()) && !all.iter().any(|other| other != entry && crate::scope::has_prefix(entry, other)));
-                // An entry that covers no call and no drop adds nothing (batch 5l, B2): an
-                // entry of the agent for code that the function does not call, or for `core`.
-                complete.retain(|entry| {
-                    let covers = |path: &str| calls_heads(path).iter().any(|head| crate::scope::has_prefix(head, entry));
-                    scope
-                        .externals
-                        .iter()
-                        .any(|(printed, (krate, def, _))| !matches!(krate.as_str(), "core" | "alloc") && (covers(printed) || covers(def)))
-                        || scope.std_drops.keys().any(|ty| crate::scope::has_prefix(ty, entry))
-                });
-                let covers = scope
-                    .externals
-                    .iter()
-                    .all(|(printed, (krate, def, _))| matches!(krate.as_str(), "core" | "alloc") || allows(&complete, printed, def))
-                    && scope
-                        .std_drops
-                        .keys()
-                        .all(|ty| complete.iter().any(|entry| crate::scope::has_prefix(ty, entry)));
-                if covers {
-                    outcome.complete_calls = complete;
-                }
-                return outcome;
-            }
-            if !bad.is_empty() {
-                return Outcome::refuted(format!(
-                    "external calls: {} (a function of `std` outside the allow list of modules counts as I/O)",
-                    list(&bad)
-                ));
-            }
-            let mut more = Vec::new();
-            if !unknown.is_empty() {
-                more.push(format!(
-                    "{} call(s) to crates that are not the standard library: {}",
-                    unknown.len(),
-                    quoted(&unknown)
-                ));
-            }
-            let partial = !more.is_empty() || !scope.gaps.is_empty();
-            let mut outcome = Outcome::verified(if partial { "partial" } else { "mir" }, Vec::new());
-            let what = if claim.op == "no-io" {
-                "no call to an I/O, process, network, or environment API in the code that can run (`core` and `alloc` do no I/O; `std` has an allow list of modules)"
-            } else {
-                "each call to another crate is below an allowed path; calls to `core` and `alloc` are always allowed"
-            };
-            outcome.after = Some(format!("{what}; {}", scope.text(facts, &more)));
-            outcome
-        }
-        other => Outcome::malformed(format!("the verifier has no checker for `{other}`")),
+        self.open.remove(&at);
+        found
     }
 }
 

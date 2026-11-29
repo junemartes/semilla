@@ -34,9 +34,12 @@ use std::hash::Hasher as _;
 
 use rustc_data_structures::fingerprint::Fingerprint;
 use rustc_data_structures::stable_hash::{StableHash, StableHasher};
-use rustc_middle::ty::{self, TyCtxt, TypeVisitableExt as _};
+use rustc_middle::ty::{self, TyCtxt};
 use rustc_span::def_id::DefId;
 use sha2::{Digest as _, Sha256};
+
+mod mentions;
+mod walk;
 
 /// The variable with the path of the file of the known keys.
 pub(crate) const KNOWN_ENV: &str = "SEMILLA_MIR_KNOWN";
@@ -228,7 +231,7 @@ impl Keys {
         if let Some(found) = self.mentions.borrow().get(&def) {
             return found.clone();
         }
-        let found = crate::guarded(|| mentions_of(tcx, def, &self.implementors, &self.workspace)).unwrap_or_default();
+        let found = crate::guarded(|| mentions::mentions_of(tcx, def, &self.implementors, &self.workspace)).unwrap_or_default();
         self.mentions.borrow_mut().insert(def, found.clone());
         found
     }
@@ -246,108 +249,10 @@ impl Keys {
     /// hash of each part that it reaches. Two items with equal reach have equal hashes; a change
     /// of a reached item changes the hash. One walk in a compile (Tarjan, with no recursion).
     fn reach_hash(&self, tcx: TyCtxt<'_>, def: DefId, generic_places: bool) -> Fingerprint {
-        struct Frame {
-            item: DefId,
-            next: Vec<DefId>,
-            at: usize,
-        }
         if let Some(found) = self.reach.borrow().get(&(def, generic_places)) {
             return *found;
         }
-        let mut index: HashMap<DefId, (usize, usize)> = HashMap::new();
-        let mut on_stack: HashSet<DefId> = HashSet::new();
-        let mut stack: Vec<DefId> = Vec::new();
-        let mut frames: Vec<Frame> = Vec::new();
-        let mut counter = 0usize;
-        let start = |item: DefId,
-                     index: &mut HashMap<DefId, (usize, usize)>,
-                     counter: &mut usize,
-                     stack: &mut Vec<DefId>,
-                     on_stack: &mut HashSet<DefId>|
-         -> Frame {
-            index.insert(item, (*counter, *counter));
-            *counter += 1;
-            stack.push(item);
-            on_stack.insert(item);
-            Frame {
-                item,
-                next: self.mentions(tcx, item),
-                at: 0,
-            }
-        };
-        frames.push(start(def, &mut index, &mut counter, &mut stack, &mut on_stack));
-        while let Some(frame) = frames.last_mut() {
-            if frame.at < frame.next.len() {
-                let next = frame.next[frame.at];
-                frame.at += 1;
-                if self.reach.borrow().contains_key(&(next, generic_places)) {
-                    continue;
-                }
-                match index.get(&next).copied() {
-                    None => {
-                        let started = start(next, &mut index, &mut counter, &mut stack, &mut on_stack);
-                        frames.push(started);
-                    }
-                    Some((order, _)) if on_stack.contains(&next) => {
-                        let item = frame.item;
-                        let entry = index.get_mut(&item).expect("an open item");
-                        entry.1 = entry.1.min(order);
-                    }
-                    Some(_) => {}
-                }
-                continue;
-            }
-            let frame = frames.pop().expect("a frame");
-            let (order, low) = index[&frame.item];
-            if let Some(parent) = frames.last() {
-                let parent_entry = index.get_mut(&parent.item).expect("an open item");
-                parent_entry.1 = parent_entry.1.min(low);
-            }
-            if order != low {
-                continue;
-            }
-            // The item is the root of a part: the members are on the stack above it.
-            let mut members = Vec::new();
-            while let Some(member) = stack.pop() {
-                on_stack.remove(&member);
-                members.push(member);
-                if member == frame.item {
-                    break;
-                }
-            }
-            let mut own: Vec<(Fingerprint, Fingerprint, std::rc::Rc<str>)> = Vec::new();
-            let mut outside: BTreeSet<Fingerprint> = BTreeSet::new();
-            for member in &members {
-                let (path, closure, generic, place) = self.item(tcx, *member);
-                let named = closure || (generic_places && generic);
-                own.push((
-                    path,
-                    self.mir(tcx, *member).unwrap_or(Fingerprint::ZERO),
-                    if named { place } else { std::rc::Rc::from("") },
-                ));
-                for next in self.mentions(tcx, *member) {
-                    if let Some(found) = self.reach.borrow().get(&(next, generic_places)) {
-                        outside.insert(*found);
-                    }
-                }
-            }
-            own.sort();
-            let mut hasher = StableHasher::new();
-            for (path, hash, place) in &own {
-                hasher.write(&bytes(*path));
-                hasher.write(&bytes(*hash));
-                hasher.write_u64(place.len() as u64);
-                hasher.write(place.as_bytes());
-            }
-            for found in &outside {
-                hasher.write(&bytes(*found));
-            }
-            let hash: Fingerprint = hasher.finish();
-            let mut reach = self.reach.borrow_mut();
-            for member in members {
-                reach.insert((member, generic_places), hash);
-            }
-        }
+        walk::ReachWalk::new(self, tcx, generic_places).run(def);
         self.reach.borrow().get(&(def, generic_places)).copied().unwrap_or(Fingerprint::ZERO)
     }
 
@@ -558,7 +463,7 @@ fn anchor_table(tcx: TyCtxt<'_>) -> (Vec<crate::anchors::FileAnchors>, Vec<Vec<(
 /// MIR (with its macro calls and definitions), the line of its span, and the place of each
 /// definition that its MIR names (with the variants and the fields of a type, and the callee of
 /// a resolved call).
-fn places_key<'tcx>(keys: &Keys, tcx: TyCtxt<'tcx>, def: DefId, extra: &[DefId], place: &dyn Fn(DefId) -> std::rc::Rc<str>) -> Option<String> {
+fn places_key<'tcx, P: Fn(DefId) -> std::rc::Rc<str>>(keys: &Keys, tcx: TyCtxt<'tcx>, def: DefId, extra: &[DefId], place: &P) -> Option<String> {
     let body = body_of(tcx, def)?;
     let map = tcx.sess.source_map();
     let mut spans: Vec<rustc_span::Span> = vec![body.span];
@@ -648,148 +553,6 @@ fn places_key<'tcx>(keys: &Keys, tcx: TyCtxt<'tcx>, def: DefId, extra: &[DefId],
         places.insert(format!("def {:?} {}", tcx.def_path_hash(item).0, place(item)));
     }
     Some(places.into_iter().collect::<Vec<_>>().join("\n"))
-}
-
-/// The local items that the MIR of `def` names (see [`Keys::mentions`]): each function, closure,
-/// and coroutine in a type of a local or a constant (and the callee of a resolved call), each
-/// constant (`Unevaluated`), and each static that a constant points to. The walk goes into the
-/// MIR of the crates of the workspace that this crate uses.
-fn mentions_of(
-    tcx: TyCtxt<'_>,
-    def: DefId,
-    implementors: &HashMap<DefId, Vec<DefId>>,
-    workspace: &HashSet<rustc_span::def_id::CrateNum>,
-) -> Vec<DefId> {
-    use rustc_middle::mir::visit::Visitor;
-    struct Walk<'a, 'tcx> {
-        tcx: TyCtxt<'tcx>,
-        implementors: &'a HashMap<DefId, Vec<DefId>>,
-        workspace: &'a HashSet<rustc_span::def_id::CrateNum>,
-        typing: ty::TypingEnv<'tcx>,
-        found: HashSet<DefId>,
-    }
-    impl<'tcx> Walk<'_, 'tcx> {
-        fn add_ty(&mut self, ty: ty::Ty<'tcx>) {
-            for arg in ty.walk() {
-                let Some(ty) = arg.as_type() else { continue };
-                let named = match ty.kind() {
-                    ty::FnDef(def, _) | ty::Closure(def, _) | ty::Coroutine(def, _) | ty::CoroutineClosure(def, _) => Some(*def),
-                    _ => None,
-                };
-                if let Some(named) = named {
-                    if named.is_local() || self.workspace.contains(&named.krate) {
-                        self.found.insert(named);
-                    }
-                    if let Some(local) = self.implementors.get(&named) {
-                        self.found.extend(local.iter().copied());
-                    }
-                }
-                // The callee of a call that the compiler resolves (a method of an impl in this
-                // crate or in a crate of the workspace).
-                if let ty::FnDef(callee, args) = ty.kind()
-                    && self.tcx.trait_of_assoc(*callee).is_some()
-                    && !args.has_param()
-                    && let Ok(Some(instance)) = ty::Instance::try_resolve(self.tcx, self.typing, *callee, args.skip_binder())
-                {
-                    let resolved = instance.def_id();
-                    if resolved.is_local() || self.workspace.contains(&resolved.krate) {
-                        self.found.insert(resolved);
-                    }
-                }
-            }
-        }
-    }
-    impl Walk<'_, '_> {
-        /// The local items of an allocation of a constant: a static, a function, the local
-        /// implementors of a vtable, and the allocations that its pointers name (to a depth).
-        fn alloc(&mut self, alloc: rustc_middle::mir::interpret::AllocId, depth: usize) {
-            use rustc_middle::mir::interpret::GlobalAlloc;
-            match self.tcx.try_get_global_alloc(alloc) {
-                Some(GlobalAlloc::Static(def)) if def.is_local() => {
-                    self.found.insert(def);
-                }
-                Some(GlobalAlloc::Function { instance, .. }) => {
-                    let def = instance.def_id();
-                    if def.is_local() {
-                        self.found.insert(def);
-                    }
-                    if let Some(local) = self.implementors.get(&def) {
-                        self.found.extend(local.iter().copied());
-                    }
-                }
-                Some(GlobalAlloc::VTable(_, predicates)) => {
-                    let Some(principal) = predicates.principal_def_id() else { return };
-                    for item in self.tcx.associated_item_def_ids(principal) {
-                        if let Some(local) = self.implementors.get(item) {
-                            self.found.extend(local.iter().copied());
-                        }
-                    }
-                }
-                Some(GlobalAlloc::Memory(memory)) if depth < 8 => {
-                    let pointers: Vec<_> = memory
-                        .inner()
-                        .provenance()
-                        .ptrs()
-                        .iter()
-                        .map(|(_, provenance)| provenance.alloc_id())
-                        .collect();
-                    for next in pointers {
-                        self.alloc(next, depth + 1);
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    impl<'tcx> Visitor<'tcx> for Walk<'_, 'tcx> {
-        fn visit_const_operand(&mut self, constant: &rustc_middle::mir::ConstOperand<'tcx>, _location: rustc_middle::mir::Location) {
-            self.add_ty(constant.const_.ty());
-            match constant.const_ {
-                rustc_middle::mir::Const::Unevaluated(unevaluated, _) => {
-                    if unevaluated.def.is_local() {
-                        self.found.insert(unevaluated.def);
-                    }
-                    // A constant of a trait: the local impls give its value.
-                    if let Some(local) = self.implementors.get(&unevaluated.def) {
-                        self.found.extend(local.iter().copied());
-                    }
-                }
-                rustc_middle::mir::Const::Val(rustc_middle::mir::ConstValue::Scalar(rustc_middle::mir::interpret::Scalar::Ptr(pointer, _)), _) => {
-                    self.alloc(pointer.provenance.alloc_id(), 0);
-                }
-                rustc_middle::mir::Const::Val(
-                    rustc_middle::mir::ConstValue::Indirect { alloc_id, .. } | rustc_middle::mir::ConstValue::Slice { alloc_id, .. },
-                    _,
-                ) => self.alloc(alloc_id, 0),
-                _ => {}
-            }
-        }
-        fn visit_local_decl(&mut self, _local: rustc_middle::mir::Local, decl: &rustc_middle::mir::LocalDecl<'tcx>) {
-            self.add_ty(decl.ty);
-        }
-    }
-    let Some(body) = body_of(tcx, def).or_else(|| extern_body(tcx, def, workspace)) else {
-        return Vec::new();
-    };
-    let mut walk = Walk {
-        tcx,
-        implementors,
-        workspace,
-        typing: ty::TypingEnv::post_analysis(tcx, def),
-        found: HashSet::new(),
-    };
-    walk.visit_body(body);
-    for constant in body.required_consts() {
-        walk.visit_const_operand(constant, rustc_middle::mir::Location::START);
-    }
-    if def.is_local() {
-        for promoted in tcx.promoted_mir(def) {
-            walk.visit_body(promoted);
-        }
-    }
-    let mut found: Vec<DefId> = walk.found.into_iter().filter(|named| *named != def).collect();
-    found.sort_by_key(|def| tcx.def_path_hash(*def));
-    found
 }
 
 /// The hash of the unit (see the module text), and the local implementors of each trait item.

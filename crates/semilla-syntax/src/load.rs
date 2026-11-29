@@ -1,6 +1,9 @@
 //! Loads a Cargo workspace into the entity tree: crates, modules, and items.
 
+mod items;
+
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -315,6 +318,18 @@ pub trait FileSyntaxStore {
     fn count(&self, _from_store: bool) {}
 }
 
+/// The type of a load with no store: a load that parses each file.
+pub(crate) enum NoStore {}
+
+impl FileSyntaxStore for NoStore {
+    fn get(&self, _context: &str, _text: &str) -> Option<Vec<u8>> {
+        match *self {}
+    }
+    fn put(&self, _context: &str, _text: &str, _bytes: Vec<u8>) {
+        match *self {}
+    }
+}
+
 /// [R91.2-1] The load of one file (the first part of the loader): each effect of the file on
 /// the workspace, in the order of the load. A file that does not parse has only the reason.
 #[derive(Clone, Debug)]
@@ -419,14 +434,14 @@ impl Workspace {
     /// # Errors
     /// Returns an error when a manifest or a source file cannot be read.
     pub fn load(root: &Path) -> Result<Workspace> {
-        Workspace::load_manifests_with(root, None)
+        Workspace::load_manifests_with(root, None::<&NoStore>)
     }
 
     /// [`Workspace::load`] with the store of the syntax data of each file (R91.2-1).
     ///
     /// # Errors
     /// Returns the errors of [`Workspace::load`].
-    pub fn load_manifests_with(root: &Path, store: Option<&dyn FileSyntaxStore>) -> Result<Workspace> {
+    pub fn load_manifests_with<S: FileSyntaxStore + ?Sized>(root: &Path, store: Option<&S>) -> Result<Workspace> {
         let mut packages = Vec::new();
         let found = find_packages(root)?;
         let names: Vec<String> = found.iter().map(|(_, name, _)| name.clone()).collect();
@@ -458,7 +473,7 @@ impl Workspace {
     /// # Errors
     /// Returns an error when the metadata, a manifest, or a source file cannot be read.
     pub fn load_with_metadata(root: &Path, metadata: &serde_json::Value) -> Result<Workspace> {
-        Workspace::load_with_store(root, metadata, None)
+        Workspace::load_with_store(root, metadata, None::<&NoStore>)
     }
 
     /// [`Workspace::load_with_metadata`] with the store of the syntax data of each file
@@ -466,7 +481,7 @@ impl Workspace {
     ///
     /// # Errors
     /// Returns the errors of [`Workspace::load_with_metadata`].
-    pub fn load_with_store(root: &Path, metadata: &serde_json::Value, store: Option<&dyn FileSyntaxStore>) -> Result<Workspace> {
+    pub fn load_with_store<S: FileSyntaxStore + ?Sized>(root: &Path, metadata: &serde_json::Value, store: Option<&S>) -> Result<Workspace> {
         let real_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
         // A path of the metadata, as a path below `root`. `None` for a path outside the tree.
         let inside = |path: &str| -> Option<PathBuf> {
@@ -532,7 +547,7 @@ impl Workspace {
         Workspace::load_packages(root, &packages, store)
     }
 
-    fn load_packages(root: &Path, packages: &[Package], store: Option<&dyn FileSyntaxStore>) -> Result<Workspace> {
+    fn load_packages<S: FileSyntaxStore + ?Sized>(root: &Path, packages: &[Package], store: Option<&S>) -> Result<Workspace> {
         let mut workspace = Workspace::default();
         let mut items = Vec::new();
         for package in packages {
@@ -1467,7 +1482,44 @@ impl Source {
 /// A file of a module path: the file, by attribute, test, the declaration, and the call.
 type ModuleFile = (PathBuf, bool, bool, Declaration, String);
 
-struct Loader<'a> {
+/// The parts of one item record that the loader adds: the path, the kind, the visibility, the
+/// attributes, the body, the member list, the file, and the test state.
+struct ItemParts<'p> {
+    path: &'p str,
+    kind: ItemKind,
+    vis: &'p Text,
+    attrs: &'p [Attr],
+    body: Option<Node>,
+    members: Vec<Text>,
+    source: &'p Source,
+    test: bool,
+}
+
+impl<'p> ItemParts<'p> {
+    /// The parts of an item with no body and no members.
+    fn new(path: &'p str, kind: ItemKind, vis: &'p Text, attrs: &'p [Attr], source: &'p Source, test: bool) -> ItemParts<'p> {
+        ItemParts {
+            path,
+            kind,
+            vis,
+            attrs,
+            body: None,
+            members: Vec::new(),
+            source,
+            test,
+        }
+    }
+
+    fn with_body(self, body: Option<Node>) -> ItemParts<'p> {
+        ItemParts { body, ..self }
+    }
+
+    fn with_members(self, members: Vec<Text>) -> ItemParts<'p> {
+        ItemParts { members, ..self }
+    }
+}
+
+struct Loader<'a, S: ?Sized> {
     root: &'a Path,
     /// The items in load order. [`unique_paths`] puts them in the map.
     items: &'a mut Vec<Item>,
@@ -1481,13 +1533,13 @@ struct Loader<'a> {
     crate_name: &'a str,
     edition: Edition,
     /// [R91.2-1] The store of the part of each file, if the caller has one.
-    store: Option<&'a dyn FileSyntaxStore>,
+    store: Option<&'a S>,
     /// The parts of the files that the loader records now: the last one is the file of the
     /// items that the loader makes now.
     frames: Vec<Frame>,
 }
 
-impl Loader<'_> {
+impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
     fn load_file(&mut self, file: &Path, module: &str, in_test: bool) -> Result<()> {
         let text = std::fs::read_to_string(file).with_context(|| format!("read {}", file.display()))?;
         // The child modules of a root file are in the folder of the root file, whatever its name.
@@ -1680,320 +1732,6 @@ impl Loader<'_> {
         }
     }
 
-    fn load_items(&mut self, items: &[ast::Item], module: &str, source: &Source, dir: &Path, test: bool) -> Result<()> {
-        let mut use_index = 0;
-        let mut other_index = 0;
-        let mut twins = Twins::new(items);
-        let mut call_index: BTreeMap<String, usize> = BTreeMap::new();
-        // Design 59, A-a: the `mod NAME;` lines in the inputs of the macro calls of the list,
-        // with the path of the call, in source order.
-        let mut declared: Vec<(Declaration, String)> = Vec::new();
-        for item in items {
-            let attrs = attributes(item.syntax());
-            match item {
-                ast::Item::Module(item_mod) => {
-                    let name = name_of(item_mod);
-                    let path = format!("{module}::{}", twins.name(&name));
-                    let is_test = test || is_cfg_test(&attrs);
-                    if let Some(content) = item_mod.item_list() {
-                        let content: Vec<ast::Item> = content.items().collect();
-                        self.load_items(&content, &path, source, &dir.join(&name), is_test)?;
-                    } else {
-                        // `#[path = "…"]` names the file (invariant I4: the syntax tree must read the
-                        // file that the compiler reads). Outside an inline module, the path is
-                        // relative to the folder of the current file. Inside an inline module, it
-                        // is relative to the folder of that module.
-                        // A `cfg_attr(COND, path = "…")` attribute names one more file (design
-                        // 37.3). The loader reads each file that exists, also if the condition
-                        // is off. With two files or more, each file is a twin module (`name#N`).
-                        let file = &source.rel;
-                        let base = if *dir == module_dir(&self.root.join(file)) {
-                            self.root.join(file).parent().map_or_default(Path::to_path_buf)
-                        } else {
-                            dir.to_path_buf()
-                        };
-                        let files = self.mod_files(&attrs, &base, dir, &name);
-                        for (index, (found, by_attr)) in files.iter().enumerate() {
-                            let path = if files.len() > 1 { format!("{path}#{index}") } else { path.clone() };
-                            self.child(found, &path, is_test, *by_attr, None)?;
-                        }
-                    }
-                    self.add(&path, ItemKind::Mod, item, &vis_text(item_mod), &attrs, None, Vec::new(), source, is_test);
-                }
-                ast::Item::Fn(item_fn) => {
-                    let path = format!("{module}::{}", twins.name(&name_of(item_fn)));
-                    let body = item_fn.body().map(|body| source.builder().block("body", &body));
-                    let is_test = test || has_attr(&attrs, "test");
-                    self.add(&path, ItemKind::Fn, item, &vis_text(item_fn), &attrs, body, Vec::new(), source, is_test);
-                    self.set_signature(source, item_fn);
-                }
-                ast::Item::Impl(item_impl) => {
-                    let owner = impl_owner(item_impl);
-                    for method in impl_methods(item_impl) {
-                        let path = format!("{module}::{}", twins.name(&format!("{owner}::{}", name_of(&method))));
-                        let body = method.body().map(|body| source.builder().block("body", &body));
-                        let method_attrs = attributes(method.syntax());
-                        let is_test = test || has_attr(&method_attrs, "test");
-                        let signature = texts(&tree::signature_tokens(&method));
-                        self.add_parts(
-                            &path,
-                            ItemKind::Fn,
-                            method.syntax(),
-                            &vis_text(&method),
-                            &method_attrs,
-                            body,
-                            Vec::new(),
-                            source,
-                            is_test,
-                            signature,
-                        );
-                        self.set_signature(source, &method);
-                    }
-                    // Each other member is an item with the path form of a method (design
-                    // 56.2): a constant, a type, a macro call.
-                    let mut members = Vec::new();
-                    for member in item_impl.assoc_item_list().into_iter().flat_map(|list| list.assoc_items()) {
-                        match &member {
-                            ast::AssocItem::Fn(method) if method.body().is_some() => {
-                                members.push(both(vec![format!("fn {}", name_of(method))]).remove(0));
-                            }
-                            other => {
-                                let mut path_of = |call: bool, name: &str| {
-                                    if call {
-                                        let index = call_index.entry(format!("{owner}::{name}")).or_insert(0);
-                                        *index += 1;
-                                        format!("{module}::{owner}::{name}#{}", *index - 1)
-                                    } else {
-                                        format!("{module}::{}", twins.name(&format!("{owner}::{name}")))
-                                    }
-                                };
-                                members.push(self.add_member(other.syntax(), &mut path_of, source, test));
-                            }
-                        }
-                    }
-                    let path = format!("{module}::{}", twins.name(&format!("impl {owner}")));
-                    self.add(&path, ItemKind::Impl, item, &Text::default(), &attrs, None, members, source, test);
-                }
-                ast::Item::Struct(item_struct) => {
-                    let path = format!("{module}::{}", twins.name(&name_of(item_struct)));
-                    let members = both(self.add_fields(&path, item_struct.field_list(), source, test));
-                    self.add(&path, ItemKind::Struct, item, &vis_text(item_struct), &attrs, None, members, source, test);
-                }
-                ast::Item::Enum(item_enum) => {
-                    let path = format!("{module}::{}", twins.name(&name_of(item_enum)));
-                    // The member list of an enum is the order of its variant names. Each variant is
-                    // an item, and each variant field is an item.
-                    let variants: Vec<ast::Variant> = item_enum.variant_list().into_iter().flat_map(|list| list.variants()).collect();
-                    let mut variant_twins = Twins::from_names(variants.iter().map(name_of));
-                    for variant in &variants {
-                        let variant_path = format!("{path}::{}", variant_twins.name(&name_of(variant)));
-                        let fields = both(self.add_fields(&variant_path, variant.field_list(), source, test));
-                        // The header: the name, the kind of the fields, and the discriminant.
-                        let start = variant.name().map_or(0, |name| usize::from(name.syntax().text_range().start()));
-                        let header = without_parts(
-                            variant.syntax(),
-                            start,
-                            &variant.field_list().map(|list| list.syntax().clone()).into_iter().collect::<Vec<_>>(),
-                        );
-                        self.add_parts(
-                            &variant_path,
-                            ItemKind::Variant,
-                            variant.syntax(),
-                            &Text::default(),
-                            &attributes(variant.syntax()),
-                            None,
-                            fields,
-                            source,
-                            test,
-                            header,
-                        );
-                    }
-                    let members = both(variants.iter().map(name_of).collect());
-                    self.add(&path, ItemKind::Enum, item, &vis_text(item_enum), &attrs, None, members, source, test);
-                }
-                ast::Item::Trait(item_trait) if item_trait.eq_token().is_none() => {
-                    let path = format!("{module}::{}", twins.name(&name_of(item_trait)));
-                    // A trait method is a function item: `shop::Price::label`. A default body gets
-                    // statement edits, and its MIR name is the same path. The member list keeps the
-                    // order of the methods and the other trait items as text.
-                    let trait_items: Vec<ast::AssocItem> = item_trait.assoc_item_list().into_iter().flat_map(|list| list.assoc_items()).collect();
-                    let mut method_twins = Twins::from_names(trait_items.iter().filter_map(|it| member_name(it.syntax())));
-                    let mut calls: BTreeMap<String, usize> = BTreeMap::new();
-                    let mut members = Vec::new();
-                    for trait_item in &trait_items {
-                        match trait_item {
-                            ast::AssocItem::Fn(method) => {
-                                let method_path = format!("{path}::{}", method_twins.name(&name_of(method)));
-                                let body = method.body().map(|block| source.builder().block("body", &block));
-                                let method_attrs = attributes(method.syntax());
-                                let is_test = test || has_attr(&method_attrs, "test");
-                                let signature = texts(&tree::signature_tokens(method));
-                                self.add_parts(
-                                    &method_path,
-                                    ItemKind::Fn,
-                                    method.syntax(),
-                                    &Text::default(),
-                                    &method_attrs,
-                                    body,
-                                    Vec::new(),
-                                    source,
-                                    is_test,
-                                    signature,
-                                );
-                                self.set_signature(source, method);
-                                let name = format!("fn {}", name_of(method));
-                                members.push((name.clone(), name));
-                            }
-                            // A constant, a type, and a macro call of a trait are items
-                            // (design 56.2).
-                            other => {
-                                let mut path_of = |call: bool, name: &str| {
-                                    if call {
-                                        let index = calls.entry(name.to_string()).or_insert(0);
-                                        *index += 1;
-                                        format!("{path}::{name}#{}", *index - 1)
-                                    } else {
-                                        format!("{path}::{}", method_twins.name(name))
-                                    }
-                                };
-                                members.push(self.add_member(other.syntax(), &mut path_of, source, test));
-                            }
-                        }
-                    }
-                    self.add(&path, ItemKind::Trait, item, &vis_text(item_trait), &attrs, None, members, source, test);
-                }
-                ast::Item::Const(item_const) => {
-                    let path = format!("{module}::{}", twins.name(&const_name(item_const)));
-                    self.add(
-                        &path,
-                        ItemKind::Const,
-                        item,
-                        &vis_text(item_const),
-                        &attrs,
-                        None,
-                        Vec::new(),
-                        source,
-                        test,
-                    );
-                }
-                ast::Item::Static(item_static) => {
-                    let path = format!("{module}::{}", twins.name(&name_of(item_static)));
-                    self.add(
-                        &path,
-                        ItemKind::Static,
-                        item,
-                        &vis_text(item_static),
-                        &attrs,
-                        None,
-                        Vec::new(),
-                        source,
-                        test,
-                    );
-                }
-                ast::Item::TypeAlias(item_type) => {
-                    let path = format!("{module}::{}", twins.name(&name_of(item_type)));
-                    self.add(&path, ItemKind::Type, item, &vis_text(item_type), &attrs, None, Vec::new(), source, test);
-                }
-                ast::Item::Use(item_use) => {
-                    let path = format!("{module}::use#{use_index}");
-                    use_index += 1;
-                    self.add(&path, ItemKind::Use, item, &vis_text(item_use), &attrs, None, Vec::new(), source, test);
-                }
-                ast::Item::MacroRules(_) | ast::Item::MacroCall(_) => {
-                    // A definition keeps the plain name `name!`, with a twin suffix only if the
-                    // module has two definitions of the name. A call always has a number:
-                    // `name!#N`, in source order. So a new call at the end changes no other
-                    // name (batch 6b, part 2). With two or more definitions, the numbers of the
-                    // calls start after the numbers of the definitions.
-                    let path = match item {
-                        ast::Item::MacroRules(definition) => format!("{module}::{}", twins.name(&format!("{}!", name_of(definition)))),
-                        ast::Item::MacroCall(call) => {
-                            // The path of the call has no space (design 59): `crate::table!`.
-                            let name = format!("{}!", compare_opt(call.path().as_ref()).replace(' ', ""));
-                            let definitions = twins.count.get(&name).copied().filter(|count| *count >= 2).unwrap_or(0);
-                            let index = call_index.entry(name.clone()).or_insert(definitions);
-                            *index += 1;
-                            let path = format!("{module}::{name}#{}", *index - 1);
-                            if let Some(tree) = call.token_tree() {
-                                let mut found = Vec::new();
-                                declarations(tree.syntax(), &source.text, self.edition, &[], &mut found);
-                                declared.extend(found.into_iter().map(|declaration| (declaration, path.clone())));
-                            }
-                            path
-                        }
-                        _ => unreachable!(),
-                    };
-                    self.add(&path, ItemKind::Macro, item, &Text::default(), &attrs, None, Vec::new(), source, test);
-                }
-                ast::Item::ExternBlock(block) => {
-                    // A block of foreign items (design 56.2): each member is an item with a
-                    // path in the block. The signature of the block is its header.
-                    let path = format!("{module}::{}", twins.name(&other_name(item).unwrap_or_default()));
-                    let list = block.extern_item_list();
-                    let foreign: Vec<ast::ExternItem> = list.iter().flat_map(ra_ap_syntax::ast::ExternItemList::extern_items).collect();
-                    let mut member_twins = Twins::from_names(foreign.iter().filter_map(|member| member_name(member.syntax())));
-                    let mut calls: BTreeMap<String, usize> = BTreeMap::new();
-                    let mut members = Vec::new();
-                    for member in &foreign {
-                        let mut path_of = |call: bool, name: &str| {
-                            if call {
-                                let index = calls.entry(name.to_string()).or_insert(0);
-                                *index += 1;
-                                format!("{path}::{name}#{}", *index - 1)
-                            } else {
-                                format!("{path}::{}", member_twins.name(name))
-                            }
-                        };
-                        members.push(self.add_member(member.syntax(), &mut path_of, source, test));
-                    }
-                    let header = without_parts(
-                        block.syntax(),
-                        plain_start(block.syntax()),
-                        &list.map(|list| list.syntax().clone()).into_iter().collect::<Vec<_>>(),
-                    );
-                    self.add_parts(
-                        &path,
-                        ItemKind::Other,
-                        item.syntax(),
-                        &Text::default(),
-                        &attrs,
-                        None,
-                        members,
-                        source,
-                        test,
-                        header,
-                    );
-                }
-                other => {
-                    // The name does not have a line number (batch 5n, A3): a new line above the
-                    // item must not change its name.
-                    let name = if let Some(name) = other_name(other) {
-                        twins.name(&name)
-                    } else {
-                        other_index += 1;
-                        format!("item#{}", other_index - 1)
-                    };
-                    // The docs and the attributes are parts of their own (design 56.2, rule
-                    // 2): the signature is the text after them.
-                    let signature = without_parts(other.syntax(), plain_start(other.syntax()), &[]);
-                    self.add_parts(
-                        &format!("{module}::{name}"),
-                        ItemKind::Other,
-                        item.syntax(),
-                        &Text::default(),
-                        &attrs,
-                        None,
-                        Vec::new(),
-                        source,
-                        test,
-                        signature,
-                    );
-                }
-            }
-        }
-        self.load_declared(items, module, source, dir, test, declared)
-    }
-
     /// Loads the module files of the `mod NAME;` lines in the inputs of the macro calls of one
     /// item list (design 59, A-b to A-h). The file of a declaration follows the rule of a plain
     /// `mod` line, and the parent is the module of the call. A declaration with no file gives
@@ -2120,15 +1858,8 @@ impl Loader<'_> {
         };
         for (name, node, vis, ty) in fields {
             self.add_parts(
-                &format!("{owner}.{name}"),
-                ItemKind::Field,
                 &node,
-                &vis,
-                &attributes(&node),
-                None,
-                Vec::new(),
-                source,
-                test,
+                ItemParts::new(&format!("{owner}.{name}"), ItemKind::Field, &vis, &attributes(&node), source, test),
                 ty,
             );
             names.push(name);
@@ -2140,70 +1871,31 @@ impl Loader<'_> {
     /// or of a trait, a function with no body, a static, or a macro call. `path_of` gives the
     /// path for a name; its first argument is true for a macro call. The result is the entry
     /// of the member list of the block: the kind and the name.
-    fn add_member(&mut self, node: &SyntaxNode, path_of: &mut dyn FnMut(bool, &str) -> String, source: &Source, test: bool) -> Text {
+    fn add_member<P: FnMut(bool, &str) -> String>(&mut self, node: &SyntaxNode, path_of: &mut P, source: &Source, test: bool) -> Text {
         let attrs = attributes(node);
         let one = |text: String| (text.clone(), text);
-        // The signature of a constant, a type, and a static: the text after the docs, the
-        // attributes, and the visibility.
-        let plain = |node: &SyntaxNode| {
-            let skip: Vec<TextRange> = node
-                .children()
-                .filter(|child| matches!(child.kind(), SyntaxKind::VISIBILITY | SyntaxKind::DOC_COMMENT | SyntaxKind::ATTR))
-                .map(|child| child.text_range())
-                .collect();
-            let tokens: Vec<Flat> = flat_tokens(node)
-                .into_iter()
-                .filter(|token| {
-                    !skip
-                        .iter()
-                        .any(|range| usize::from(range.start()) <= token.start && token.end <= usize::from(range.end()))
-                })
-                .collect();
-            texts(&tokens)
-        };
         if let Some(value) = ast::Const::cast(node.clone()) {
             let name = const_name(&value);
             self.add_parts(
-                &path_of(false, &name),
-                ItemKind::Const,
                 node,
-                &vis_text(&value),
-                &attrs,
-                None,
-                Vec::new(),
-                source,
-                test,
-                plain(node),
+                ItemParts::new(&path_of(false, &name), ItemKind::Const, &vis_text(&value), &attrs, source, test),
+                plain_signature(node),
             );
             one(format!("const {name}"))
         } else if let Some(value) = ast::TypeAlias::cast(node.clone()) {
             let name = name_of(&value);
             self.add_parts(
-                &path_of(false, &name),
-                ItemKind::Type,
                 node,
-                &vis_text(&value),
-                &attrs,
-                None,
-                Vec::new(),
-                source,
-                test,
-                plain(node),
+                ItemParts::new(&path_of(false, &name), ItemKind::Type, &vis_text(&value), &attrs, source, test),
+                plain_signature(node),
             );
             one(format!("type {name}"))
         } else if let Some(value) = ast::Static::cast(node.clone()) {
             let name = name_of(&value);
             self.add_parts(
-                &path_of(false, &name),
-                ItemKind::Static,
                 node,
-                &vis_text(&value),
-                &attrs,
-                None,
-                Vec::new(),
-                source,
-                test,
-                plain(node),
+                ItemParts::new(&path_of(false, &name), ItemKind::Static, &vis_text(&value), &attrs, source, test),
+                plain_signature(node),
             );
             one(format!("static {name}"))
         } else if let Some(value) = ast::Fn::cast(node.clone()) {
@@ -2211,15 +1903,8 @@ impl Loader<'_> {
             let body = value.body().map(|body| source.builder().block("body", &body));
             let is_test = test || has_attr(&attrs, "test");
             self.add_parts(
-                &path_of(false, &name),
-                ItemKind::Fn,
                 node,
-                &vis_text(&value),
-                &attrs,
-                body,
-                Vec::new(),
-                source,
-                is_test,
+                ItemParts::new(&path_of(false, &name), ItemKind::Fn, &vis_text(&value), &attrs, source, is_test).with_body(body),
                 texts(&tree::signature_tokens(&value)),
             );
             self.set_signature(source, &value);
@@ -2229,15 +1914,8 @@ impl Loader<'_> {
             let path = path_of(true, &name);
             let entry = path.rsplit("::").next().unwrap_or(&name).to_string();
             self.add_parts(
-                &path,
-                ItemKind::Macro,
                 node,
-                &Text::default(),
-                &attrs,
-                None,
-                Vec::new(),
-                source,
-                test,
+                ItemParts::new(&path, ItemKind::Macro, &Text::default(), &attrs, source, test),
                 call_texts(node),
             );
             one(entry)
@@ -2246,41 +1924,26 @@ impl Loader<'_> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn add(
-        &mut self,
-        path: &str,
-        kind: ItemKind,
-        item: &ast::Item,
-        vis: &Text,
-        attrs: &[Attr],
-        body: Option<Node>,
-        members: Vec<Text>,
-        source: &Source,
-        test: bool,
-    ) {
+    fn add(&mut self, item: &ast::Item, parts: ItemParts<'_>) {
         let signature = signature_of(item);
-        self.add_parts(path, kind, item.syntax(), vis, attrs, body, members, source, test, signature);
+        self.add_parts(item.syntax(), parts, signature);
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn add_parts(
-        &mut self,
-        path: &str,
-        kind: ItemKind,
-        value: &SyntaxNode,
-        vis: &Text,
-        attrs: &[Attr],
-        body: Option<Node>,
-        members: Vec<Text>,
-        source: &Source,
-        test: bool,
-        signature: Text,
-    ) {
+    fn add_parts(&mut self, value: &SyntaxNode, parts: ItemParts<'_>, signature: Text) {
+        let ItemParts {
+            path,
+            kind,
+            vis,
+            attrs,
+            body,
+            members,
+            source,
+            test,
+        } = parts;
         let range = rs::code_range(value);
         let (line_start, col_start) = source.lines.pos(range.start);
         let (line_end, col_end) = source.lines.pos(range.end);
-        let text_source = source_lines(&source.text, line_start, line_end);
+        let text_source = source_lines(&source.text, source.lines.line(range.start), line_end);
         // Doc comments are stored as `///` lines, as in the source. A block comment
         // (`/** … */`) has more than one line: each line is a doc line.
         let doc_line = |attr: &Attr| match attr.doc_value() {
@@ -2452,9 +2115,9 @@ fn mod_files(attrs: &[Attr], base: &Path, dir: &Path, name: &str) -> Vec<(PathBu
 
 /// [`mod_files`] with a probe of the existence of a file (the loader records each probe,
 /// R91.2-1).
-fn mod_files_with(attrs: &[Attr], base: &Path, dir: &Path, name: &str, is_file: &mut dyn FnMut(&Path) -> bool) -> Vec<(PathBuf, bool)> {
+fn mod_files_with<I: FnMut(&Path) -> bool>(attrs: &[Attr], base: &Path, dir: &Path, name: &str, is_file: &mut I) -> Vec<(PathBuf, bool)> {
     let mut files: Vec<(PathBuf, bool)> = Vec::new();
-    let mut add = |file: PathBuf, by_attr: bool, is_file: &mut dyn FnMut(&Path) -> bool| {
+    let mut add = |file: PathBuf, by_attr: bool, is_file: &mut I| {
         if is_file(&file) && !files.iter().any(|(found, _)| *found == file) {
             files.push((file, by_attr));
         }
@@ -2527,6 +2190,25 @@ fn vis_text(node: &impl ast::HasVisibility) -> Text {
 /// A list of names as compare texts and display texts.
 fn both(names: Vec<String>) -> Vec<Text> {
     names.into_iter().map(|name| (name.clone(), name)).collect()
+}
+
+/// The signature of a constant, a type, and a static: the text after the docs, the
+/// attributes, and the visibility.
+fn plain_signature(node: &SyntaxNode) -> Text {
+    let skip: Vec<TextRange> = node
+        .children()
+        .filter(|child| matches!(child.kind(), SyntaxKind::VISIBILITY | SyntaxKind::DOC_COMMENT | SyntaxKind::ATTR))
+        .map(|child| child.text_range())
+        .collect();
+    let tokens: Vec<Flat> = flat_tokens(node)
+        .into_iter()
+        .filter(|token| {
+            !skip
+                .iter()
+                .any(|range| usize::from(range.start()) <= token.start && token.end <= usize::from(range.end()))
+        })
+        .collect();
+    texts(&tokens)
 }
 
 /// The compare text and the display text of a list of tokens.
@@ -2668,11 +2350,12 @@ fn call_texts(node: &SyntaxNode) -> Text {
     (compare, texts(&tokens).1)
 }
 
-fn source_lines(source: &str, start: usize, end: usize) -> String {
+/// The lines `start` to `end` (from 1) of `source`.
+fn source_lines(source: &str, start: NonZeroUsize, end: usize) -> String {
     source
         .lines()
-        .skip(start.saturating_sub(1))
-        .take(end + 1 - start.max(1))
+        .skip(start.get() - 1)
+        .take(end + 1 - start.get())
         .collect::<Vec<_>>()
         .join("\n")
 }

@@ -19,6 +19,10 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+#[path = "recstore_resolve.rs"]
+mod resolve;
+use resolve::{Resolved, last_line_start, read_from, write_resolved};
+
 /// The key of a folder in memory: the folder and the time of its `.complete` file.
 pub(crate) type FolderKey = (PathBuf, std::time::SystemTime);
 
@@ -200,7 +204,7 @@ impl RecordStore for FileStore {
         // files: no entry stays with no folder.
         if let Some(db) = database_for(folder) {
             let prefix = folder_prefix(&db, folder);
-            let _ = db.remove_where(Kind::Index, &|key| key.starts_with(&prefix));
+            let _ = db.remove_where(Kind::Index, |key| key.starts_with(&prefix));
         }
         let mut memory = self.memory();
         memory.records.retain(|(path, _), _| path != folder);
@@ -431,7 +435,7 @@ impl Db {
     /// [R89.4-1, R89.4-2] Removes each entry of a kind whose key text `remove` accepts, in one write
     /// transaction (a stop in the middle leaves each entry). The result is the count of the
     /// removed entries.
-    pub(crate) fn remove_where(&self, kind: Kind, remove: &dyn Fn(&str) -> bool) -> Result<usize> {
+    pub(crate) fn remove_where(&self, kind: Kind, remove: impl Fn(&str) -> bool) -> Result<usize> {
         let started = std::time::Instant::now();
         let result = (|| -> Result<usize> {
             let txn = self.env.begin_rw_txn()?;
@@ -446,7 +450,7 @@ impl Db {
                     }
                     // A value of another form has no key text: it stays.
                     let Some(((_, text), _)) = split_value(&value) else { continue };
-                    if std::str::from_utf8(text).is_ok_and(remove) {
+                    if std::str::from_utf8(text).is_ok_and(&remove) {
                         gone.push(key.to_vec());
                     }
                 }
@@ -499,15 +503,15 @@ pub(crate) fn clean_database(cache: &Path, live: &Live) -> Result<usize> {
     join_body_writes();
     let Some(db) = database_for(cache) else { return Ok(0) };
     let root = db.cache.clone();
-    let mut count = db.remove_where(Kind::Index, &|key| key.strip_prefix("index ").is_none_or(|rel| !root.join(rel).is_file()))?;
+    let mut count = db.remove_where(Kind::Index, |key| key.strip_prefix("index ").is_none_or(|rel| !root.join(rel).is_file()))?;
     let identity = crate::store::binary_identity();
-    count += db.remove_where(Kind::Syntax, &|key| !key.ends_with(&format!(" {identity}")))?;
-    count += db.remove_where(Kind::Opaque, &|key| !keeps(key, &identity, live))?;
-    count += db.remove_where(Kind::Item, &|key| !keeps(key, &identity, live))?;
+    count += db.remove_where(Kind::Syntax, |key| !key.ends_with(&format!(" {identity}")))?;
+    count += db.remove_where(Kind::Opaque, |key| !keeps(key, &identity, live))?;
+    count += db.remove_where(Kind::Item, |key| !keeps(key, &identity, live))?;
     // [R93.4-1] The stored step results of a pair of trees that no stored step has, and each
     // body record that no records folder of a tree of a stored step uses.
-    count += db.remove_where(Kind::Step, &|key| !keeps(key, &identity, live))?;
-    count += db.remove_where(Kind::Body, &|key| {
+    count += db.remove_where(Kind::Step, |key| !keeps(key, &identity, live))?;
+    count += db.remove_where(Kind::Body, |key| {
         !key.strip_prefix(BODY_PHASE)
             .and_then(|rest| rest.strip_prefix(' '))
             .is_some_and(|body| live.bodies.contains(body))
@@ -636,7 +640,7 @@ pub(crate) struct PhaseDb {
 impl PhaseDb {
     /// The store of the database of a cache folder for the check of a step with these trees, or
     /// `None` (no database).
-    pub(crate) fn of(cache: &Path, before: &str, after: &str) -> Option<Arc<dyn semilla_verify::PhaseStore>> {
+    pub(crate) fn of(cache: &Path, before: &str, after: &str) -> Option<Arc<PhaseDb>> {
         let db = database_for(cache)?;
         Some(Arc::new(PhaseDb {
             db,
@@ -746,34 +750,10 @@ impl std::error::Error for MissingBody {}
 /// the file go to `keys` (the pointer list of the file). A file with no keys line (a fresh
 /// unit, or a build with no keys) does not change.
 pub(crate) fn resolve_bodies(db: &Arc<Db>, file: &Path, keys: &Path) -> Result<()> {
-    use std::io::{BufRead as _, Write as _};
     // [R93.7-1] A stream of the lines: the file is read two times (the place of the last line,
     // then each line), and no text of the whole file is in memory.
-    let mut last_seen = 0u64;
-    let mut count = 0usize;
-    {
-        let mut reader = std::io::BufReader::new(std::fs::File::open(file)?);
-        let mut line = Vec::new();
-        let mut at = 0u64;
-        loop {
-            line.clear();
-            let read = reader.read_until(b'\n', &mut line)?;
-            if read == 0 {
-                break;
-            }
-            last_seen = at;
-            at += read as u64;
-            count += 1;
-        }
-    }
-    let tail = {
-        use std::io::{Read as _, Seek as _};
-        let mut handle = std::fs::File::open(file)?;
-        handle.seek(std::io::SeekFrom::Start(last_seen))?;
-        let mut text = String::new();
-        handle.read_to_string(&mut text)?;
-        text
-    };
+    let (last_seen, count) = last_line_start(file)?;
+    let tail = read_from(file, last_seen)?;
     let Ok(serde_json::Value::Object(tail)) = serde_json::from_str::<serde_json::Value>(tail.trim_end()) else {
         return Ok(());
     };
@@ -794,58 +774,13 @@ pub(crate) fn resolve_bodies(db: &Arc<Db>, file: &Path, keys: &Path) -> Result<(
         anyhow::bail!("the keys line of {} does not have one key for each body line", file.display());
     }
     let temporary = file.with_extension("resolve");
-    let mut out = std::io::BufWriter::new(std::fs::File::create(&temporary)?);
-    let mut reader = std::io::BufReader::new(std::fs::File::open(file)?);
-    // [R99.8-1] The new records with a key, for the store.
-    let mut fresh: Vec<(String, String)> = Vec::new();
-    let (mut from_store, mut new, mut written, mut moved) = (0u64, 0u64, 0u64, 0u64);
-    let mut line = String::new();
-    for at in 0..count - 1 {
-        line.clear();
-        reader.read_line(&mut line)?;
-        let text = line.trim_end_matches('\n');
-        let key = at.checked_sub(1).and_then(|at| list[at].clone());
-        let pointer = text
-            .starts_with(&format!("{{\"{POINTER_MEMBER}\""))
-            .then(|| {
-                serde_json::from_str::<serde_json::Value>(text)
-                    .ok()
-                    .and_then(|value| value.get(POINTER_MEMBER).and_then(|key| key.as_str()).map(str::to_string))
-            })
-            .flatten();
-        match (pointer, key) {
-            (Some(pointer), _) => {
-                // [R99.8-1] The stored record, with each place moved by the move of its item.
-                let found = db.get(Kind::Body, &format!("{BODY_PHASE} {pointer}"), BODY_FORMAT, |payload| {
-                    let text = std::str::from_utf8(payload).ok()?;
-                    let (head, record) = text.split_once('\n')?;
-                    let used: crate::relocate::Used = serde_json::from_str(head).ok()?;
-                    match crate::relocate::relocate(record, &used, &table) {
-                        Ok(None) => out.write_all(record.as_bytes()).ok().map(|()| false),
-                        Ok(Some(moved)) => out.write_all(moved.as_bytes()).ok().map(|()| true),
-                        Err(_) => None,
-                    }
-                });
-                let Some(was_moved) = found else {
-                    drop(out);
-                    let _ = std::fs::remove_file(&temporary);
-                    return Err(MissingBody(pointer).into());
-                };
-                from_store += 1;
-                moved += u64::from(was_moved);
-            }
-            (None, Some(key)) => {
-                out.write_all(text.as_bytes())?;
-                fresh.push((key, text.to_string()));
-                new += 1;
-                written += text.len() as u64;
-            }
-            (None, None) => out.write_all(text.as_bytes())?,
-        }
-        out.write_all(b"\n")?;
-    }
-    out.flush()?;
-    drop(out);
+    let Resolved {
+        fresh,
+        from_store,
+        new,
+        written,
+        moved,
+    } = write_resolved(db, file, &temporary, &list, &table, count)?;
     std::fs::rename(&temporary, file)?;
     if let Some(parent) = keys.parent() {
         std::fs::create_dir_all(parent)?;
@@ -1256,11 +1191,11 @@ fn read_indexed(db: &Arc<Db>, folder: &Path, key: Option<&FolderKey>) -> Result<
     // [R88.2-1] The files decode in parallel; the records join in the order of the files, so
     // the result does not depend on the threads. [R99.5-1] Each file is a job of the pool of the
     // tasks (long-lived threads, the CPU share of R96.5-1).
-    let jobs: Vec<Box<dyn FnOnce() -> Result<UnitRead> + Send>> = files
+    let jobs: Vec<_> = files
         .iter()
         .map(|file| {
             let (db, file, key) = (db.clone(), file.clone(), key.cloned());
-            Box::new(move || read_unit(&db, &file, key.as_ref())) as Box<dyn FnOnce() -> Result<UnitRead> + Send>
+            move || read_unit(&db, &file, key.as_ref())
         })
         .collect();
     let results: Vec<(usize, Result<UnitRead>)> = semilla_core::tasks::run_all(jobs)
@@ -1954,7 +1889,7 @@ mod tests {
             return;
         }
         let db = open_database(Path::new(&dir)).unwrap();
-        let _ = db.remove_where(Kind::Index, &|_| true);
+        let _ = db.remove_where(Kind::Index, |_| true);
         std::process::exit(3);
     }
 
@@ -1970,7 +1905,7 @@ mod tests {
                 .map(|at| (Kind::Index, format!("index shared/x/{at}.jsonl"), "test-format-1", b"p".to_vec()))
                 .collect();
             db.put(&puts).unwrap();
-            assert_eq!(db.remove_where(Kind::Index, &|key| key.starts_with("index shared/y/")).unwrap(), 0);
+            assert_eq!(db.remove_where(Kind::Index, |key| key.starts_with("index shared/y/")).unwrap(), 0);
         }
         let status = child("recstore::tests::child_stop_in_the_middle_of_a_remove", "stop-after-0", dir.path())
             .wait()
@@ -2356,7 +2291,7 @@ mod tests {
         let (folder, file, key) = complete_folder(dir.path());
         index_folder(&db, &folder, &key);
         // With no entry in the database, the read takes the index from memory.
-        db.remove_where(Kind::Index, &|_| true).unwrap();
+        db.remove_where(Kind::Index, |_| true).unwrap();
         let read = read_unit(&db, &file, Some(&key)).unwrap();
         assert!(read.from_index && read.put.is_none(), "the read made a new index");
         assert_eq!(

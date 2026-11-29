@@ -25,7 +25,7 @@ const DISTANCE_LIMIT: usize = 2000;
 
 /// The pairs of equal elements of two lists, in order (the diff of Myers). `eq(i, j)` compares
 /// element `i` of the first list with element `j` of the second list.
-pub(crate) fn matches(n: usize, m: usize, eq: &dyn Fn(usize, usize) -> bool) -> Vec<(usize, usize)> {
+pub(crate) fn matches(n: usize, m: usize, eq: &impl Fn(usize, usize) -> bool) -> Vec<(usize, usize)> {
     let mut start = 0;
     while start < n && start < m && eq(start, start) {
         start += 1;
@@ -48,7 +48,7 @@ pub(crate) fn matches(n: usize, m: usize, eq: &dyn Fn(usize, usize) -> bool) -> 
 // casts follow the paper too: a position below 0 compares as a large unsigned value, so it is
 // outside the lists.
 #[allow(clippy::many_single_char_names, clippy::cast_possible_wrap, clippy::cast_sign_loss)]
-fn middle(n: usize, m: usize, eq: &dyn Fn(usize, usize) -> bool) -> Vec<(usize, usize)> {
+fn middle(n: usize, m: usize, eq: &impl Fn(usize, usize) -> bool) -> Vec<(usize, usize)> {
     if n == 0 || m == 0 {
         return Vec::new();
     }
@@ -57,14 +57,13 @@ fn middle(n: usize, m: usize, eq: &dyn Fn(usize, usize) -> bool) -> Vec<(usize, 
     // For each diagonal `k` (x - y): the last x of the path with the current distance.
     let mut ends = vec![0isize; 2 * offset as usize + 1];
     let mut trace: Vec<Vec<isize>> = Vec::new();
-    let down = |row: &dyn Fn(isize) -> isize, k: isize, distance: isize| k == -distance || (k != distance && row(k - 1) < row(k + 1));
     for distance in 0..=max {
         // The row before this distance: the diagonals from -(distance + 1) to distance + 1.
         trace.push(ends[(offset - distance - 1) as usize..=(offset + distance + 1) as usize].to_vec());
         let mut k = -distance;
         while k <= distance {
             let get = |k: isize| ends[(offset + k) as usize];
-            let mut x = if down(&get, k, distance) { get(k + 1) } else { get(k - 1) + 1 };
+            let mut x = if down(get, k, distance) { get(k + 1) } else { get(k - 1) + 1 };
             let mut y = x - k;
             while (x as usize) < n && (y as usize) < m && eq(x as usize, y as usize) {
                 x += 1;
@@ -88,7 +87,7 @@ fn middle(n: usize, m: usize, eq: &dyn Fn(usize, usize) -> bool) -> Vec<(usize, 
                     let row = &trace[back as usize];
                     let get = |k: isize| row[(k + back + 1) as usize];
                     // The path comes from the diagonal `before` with one step, then a run.
-                    let before = if down(&get, k, back) { k + 1 } else { k - 1 };
+                    let before = if down(get, k, back) { k + 1 } else { k - 1 };
                     let from_x = get(before);
                     let run_start = if before > k { from_x } else { from_x + 1 };
                     while x > run_start {
@@ -105,6 +104,12 @@ fn middle(n: usize, m: usize, eq: &dyn Fn(usize, usize) -> bool) -> Vec<(usize, 
         }
     }
     Vec::new()
+}
+
+/// The path to diagonal `k` at `distance` comes down from diagonal `k + 1` (else across from
+/// `k - 1`). `row(k)` is the last x on diagonal `k` of the row before.
+fn down(row: impl Fn(isize) -> isize, k: isize, distance: isize) -> bool {
+    k == -distance || (k != distance && row(k - 1) < row(k + 1))
 }
 
 /// The source place of a module on one side (design 56.3).
@@ -207,7 +212,7 @@ impl Side {
 
     /// The lines (from 1) of the tokens of a class between two places, without the tokens in
     /// a `skip` range.
-    fn token_lines(&self, from: Pos, to: Pos, skip: &[(Pos, Pos)], accept: &dyn Fn(&LineToken) -> bool) -> BTreeSet<usize> {
+    fn token_lines(&self, from: Pos, to: Pos, skip: &[(Pos, Pos)], accept: &impl Fn(&LineToken) -> bool) -> BTreeSet<usize> {
         let tokens = self.tokens();
         let first = tokens.partition_point(|token| token.start < from);
         let mut out = BTreeSet::new();
@@ -932,7 +937,7 @@ fn equal_token<'w>(
     token: &LineToken,
     indexes: &[ItemIndex<'w>; 2],
     node_pairs: &BTreeMap<String, Vec<semilla_syntax::NodePair>>,
-    partner: &dyn Fn(usize, &Item) -> Option<&'w Item>,
+    partner: &impl Fn(usize, &Item) -> Option<&'w Item>,
 ) -> bool {
     let at = token.start;
     let Some(item) = indexes[side]

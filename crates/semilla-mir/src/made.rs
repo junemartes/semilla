@@ -63,9 +63,9 @@ pub(crate) fn collect(tcx: TyCtxt<'_>) -> Vec<(Option<LocalDefId>, MadeItem)> {
     out
 }
 
-fn walk(
+fn walk<D: Fn(rustc_ast::NodeId) -> Option<LocalDefId>>(
     tcx: TyCtxt<'_>,
-    def_id: &dyn Fn(rustc_ast::NodeId) -> Option<LocalDefId>,
+    def_id: &D,
     items: &[Box<rustc_ast::Item>],
     module: &str,
     out: &mut Vec<(Option<LocalDefId>, MadeItem)>,

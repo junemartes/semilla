@@ -26,6 +26,8 @@ use std::time::{Duration, Instant};
 use crate::cargo::Library;
 use anyhow::{Context, Result, bail};
 
+mod facade;
+
 /// The folder of the saved metadata in the cache folder of a build.
 const META: &str = "meta";
 /// The list of the libraries of a build.
@@ -321,105 +323,10 @@ pub fn prepare(cache_root: &Path, key: &str, before: &Libraries, after: &Librari
     for part in [&open[0], &open[1], &folder.join("deps"), &folder.join("facade")] {
         std::fs::create_dir_all(part)?;
     }
-    // The dependencies of the two trees: one link for each file name (one name is one unit).
-    for library in before
-        .deps
-        .iter()
-        .chain(&after.deps)
-        .chain(renamed.into_iter().flat_map(|renamed| &renamed.deps))
-    {
-        let Some(name) = library.file.file_name() else { continue };
-        let link = folder.join("deps").join(name);
-        if !link.exists() && library.file.exists() {
-            std::os::unix::fs::symlink(&library.file, &link)?;
-        }
-    }
-    // The members of the new tree as they are; each old member that is not the same crate as a
-    // new member, with a new identity if the two have one identity.
-    let mut chosen: [Vec<(String, PathBuf, bool, usize)>; 2] = [Vec::new(), Vec::new()];
-    for member in &after.members {
-        let Some(name) = member.file.file_name() else { continue };
-        let target = open[1].join(name);
-        std::fs::copy(&member.file, &target)?;
-        chosen[1].push((member.name.clone(), target, member.proc_macro, member.features.len()));
-    }
-    for member in &before.members {
-        let bytes = std::fs::read(&member.file).with_context(|| format!("cannot read {}", member.file.display()))?;
-        let twin = after
-            .members
-            .iter()
-            .find(|other| other.name == member.name && !member.identity.is_empty() && other.identity == member.identity);
-        if let Some(twin) = twin {
-            let other = std::fs::read(&twin.file)?;
-            if crate_hash(&bytes).is_some() && crate_hash(&bytes) == crate_hash(&other) {
-                // The same crate in the two trees: one crate for the two facades.
-                let path = open[1].join(twin.file.file_name().unwrap_or_default());
-                chosen[0].push((member.name.clone(), path, member.proc_macro, member.features.len()));
-                continue;
-            }
-            // [R78.1-2] One identity and two crate hashes: the copy of the second build, whose
-            // identity rustc made new (also the symbol of a proc-macro crate).
-            let Some(copy) = renamed.and_then(|renamed| {
-                renamed
-                    .members
-                    .iter()
-                    .find(|other| other.name == member.name && other.proc_macro == member.proc_macro && other.features == member.features)
-                    .or_else(|| {
-                        renamed
-                            .members
-                            .iter()
-                            .find(|other| other.name == member.name && other.proc_macro == member.proc_macro)
-                    })
-            }) else {
-                bail!(
-                    "the old member `{}` has the crate identity of the new member and no copy of the second build",
-                    member.name
-                );
-            };
-            let Some(name) = copy.file.file_name() else { continue };
-            let target = open[0].join(name);
-            std::fs::copy(&copy.file, &target)?;
-            chosen[0].push((member.name.clone(), target, member.proc_macro, member.features.len()));
-            continue;
-        }
-        let Some(name) = member.file.file_name() else { continue };
-        let target = open[0].join(name);
-        std::fs::write(&target, bytes)?;
-        chosen[0].push((member.name.clone(), target, member.proc_macro, member.features.len()));
-    }
+    facade::link_deps(&folder.join("deps"), before, after, renamed)?;
+    let chosen = facade::choose_members(&open, before, after, renamed)?;
     for (index, side) in ["before", "after"].into_iter().enumerate() {
-        let mut text = String::from("//! The facade of one tree (design 78, R78.1-1).\n");
-        let mut command = tool("rustc")?;
-        command.args([
-            "--edition",
-            "2021",
-            "--crate-type",
-            "lib",
-            "--crate-name",
-            side,
-            "--emit",
-            "metadata",
-            "--cap-lints",
-            "allow",
-        ]);
-        command.arg("-C").arg(format!("metadata=semilla-intent-{side}-{key}"));
-        // One unit for each library name: a package can have two library units (two feature
-        // sets). The facade names the unit with the most features; each unit stays in the open
-        // folder for the lookups of the other crates.
-        let mut units: Vec<&(String, PathBuf, bool, usize)> = chosen[index].iter().filter(|(_, _, proc_macro, _)| !proc_macro).collect();
-        units.sort_by(|a, b| a.0.cmp(&b.0).then(b.3.cmp(&a.3)).then(a.1.cmp(&b.1)));
-        units.dedup_by(|later, first| later.0 == first.0);
-        for (name, path, _, _) in units {
-            let _ = writeln!(text, "pub extern crate {name};");
-            command.arg("--extern").arg(format!("{name}={}", path.display()));
-        }
-        let source = folder.join("facade").join(format!("{side}.rs"));
-        std::fs::write(&source, text)?;
-        for search in search_folders(&prepared(true)) {
-            command.arg("-L").arg(format!("dependency={}", search.display()));
-        }
-        command.arg("-o").arg(folder.join("facade").join(format!("lib{side}.rmeta"))).arg(&source);
-        run(command, &format!("the facade `{side}`"))?;
+        facade::build_facade(&prepared(true), key, side, &chosen[index])?;
     }
     std::fs::write(folder.join(".complete"), "")?;
     Ok(prepared(true))
@@ -786,7 +693,9 @@ fn without_prefix(rendered: &str, path: &str, prefix: &str) -> String {
             let moved = place
                 .strip_prefix(&format!("{path}:1:"))
                 .and_then(|column| column.parse::<usize>().ok())
-                .map(|column| format!("{indent}{marker}{path}:1:{}", column.saturating_sub(n).max(1)));
+                // A column in the prefix moves to the first column.
+                .map(|column| std::num::NonZeroUsize::new(column.saturating_sub(n)).unwrap_or(std::num::NonZeroUsize::MIN))
+                .map(|column| format!("{indent}{marker}{path}:1:{column}"));
             out.push(moved.unwrap_or_else(|| line.to_string()));
             continue;
         }

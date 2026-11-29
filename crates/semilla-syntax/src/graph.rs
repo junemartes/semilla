@@ -16,6 +16,16 @@ use crate::tree::Node;
 /// `changes` maps item paths to their number of changes.
 pub fn workspace_graph(workspace: &Workspace, statuses: &BTreeMap<String, Status>, changes: &BTreeMap<String, usize>) -> WorkspaceGraph {
     let mut graph = WorkspaceGraph::default();
+    let modules = add_containers(&mut graph, workspace);
+    add_items(&mut graph, workspace, &modules, statuses, changes);
+    add_calls(&mut graph, workspace);
+    count_changes(&mut graph);
+    graph
+}
+
+/// Adds a node for each crate and each module, and the dependency edges of the crates. The
+/// result is the set of the module paths, with the crate names.
+fn add_containers(graph: &mut WorkspaceGraph, workspace: &Workspace) -> BTreeSet<String> {
     let mut modules = BTreeSet::new();
     for krate in &workspace.crates {
         graph.nodes.push(GraphNode {
@@ -57,8 +67,17 @@ pub fn workspace_graph(workspace: &Workspace, statuses: &BTreeMap<String, Status
             file: Some(item.file.clone()),
         });
     }
+    modules
+}
 
-    let functions: Vec<&crate::Item> = workspace.items.values().filter(|item| item.kind == ItemKind::Fn).collect();
+/// Adds a node for each function, type, and trait.
+fn add_items(
+    graph: &mut WorkspaceGraph,
+    workspace: &Workspace,
+    modules: &BTreeSet<String>,
+    statuses: &BTreeMap<String, Status>,
+    changes: &BTreeMap<String, usize>,
+) {
     for item in workspace.items.values() {
         let kind = match item.kind {
             ItemKind::Fn => GraphNodeKind::Function,
@@ -66,7 +85,7 @@ pub fn workspace_graph(workspace: &Workspace, statuses: &BTreeMap<String, Status
             ItemKind::Trait => GraphNodeKind::Trait,
             _ => continue,
         };
-        let parent = owner_module(&item.path, &modules);
+        let parent = owner_module(&item.path, modules);
         let name = item.path.strip_prefix(&format!("{parent}::")).unwrap_or(&item.path).to_string();
         let lib = workspace.crates.iter().any(|k| k.name == item.crate_name);
         let entry = item.kind == ItemKind::Fn && (name == "main" || item.test || (item.vis == "pub" && lib));
@@ -83,7 +102,12 @@ pub fn workspace_graph(workspace: &Workspace, statuses: &BTreeMap<String, Status
             file: Some(item.file.clone()),
         });
     }
+}
 
+/// Adds the call edges of the function bodies, and a node for each external callee with
+/// the badges of its call sites.
+fn add_calls(graph: &mut WorkspaceGraph, workspace: &Workspace) {
+    let functions: Vec<&crate::Item> = workspace.items.values().filter(|item| item.kind == ItemKind::Fn).collect();
     let mut externals: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut edges = BTreeSet::new();
     for item in &functions {
@@ -132,8 +156,10 @@ pub fn workspace_graph(workspace: &Workspace, statuses: &BTreeMap<String, Status
             status: Status::Same,
         });
     }
+}
 
-    // Each module and crate counts the changes inside it.
+/// Gives each module and crate the count of the changes inside it.
+fn count_changes(graph: &mut WorkspaceGraph) {
     let counts: Vec<(String, usize)> = graph.nodes.iter().filter(|n| n.changes > 0).map(|n| (n.id.clone(), n.changes)).collect();
     for node in graph
         .nodes
@@ -146,7 +172,6 @@ pub fn workspace_graph(workspace: &Workspace, statuses: &BTreeMap<String, Status
             node.status = Status::Changed;
         }
     }
-    graph
 }
 
 fn owner_module(path: &str, modules: &BTreeSet<String>) -> String {

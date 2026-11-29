@@ -15,6 +15,9 @@
 //!   two panics with no message) gets no test, with the cause.
 //! - The text is a function of the data only: the same input gives the same test.
 
+mod sequence;
+
+use sequence::Sequence;
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 
@@ -359,24 +362,7 @@ pub fn suggest_sequence(case: &RunCase, place: &TestPlace<'_>) -> Result<Suggest
     }
     let code = if side == RunSide::Before { "old" } else { "new" };
     let krate = first.name.trim_start_matches('<').split("::").next().unwrap_or_default().to_string();
-    let local = |text: &str| crate_path(text, &krate);
-    // The variables that a call takes as `&mut`: `let mut`.
-    let mut mutable: Vec<&str> = Vec::new();
-    for call in &case.calls {
-        for arg in &call.args {
-            if let (Some(var), ArgMode::Mut) = (&arg.var, arg.mode) {
-                mutable.push(var);
-            }
-        }
-    }
-    let binding = |var: &str| {
-        if mutable.contains(&var) {
-            format!("let mut {var}")
-        } else {
-            format!("let {var}")
-        }
-    };
-    let mut lines = vec![
+    let lines = vec![
         format!("// Semilla (design 75): the claim is false for this input: {}.", place.after),
         format!(
             "// This test makes the calls of `{}::…` of the claim in their order on the {code} code, and asserts",
@@ -385,92 +371,13 @@ pub fn suggest_sequence(case: &RunCase, place: &TestPlace<'_>) -> Result<Suggest
         "// the outcome of the model after each call.".to_string(),
         "#[test]".to_string(),
     ];
-    let mut body: Vec<String> = Vec::new();
-    let mut declared: Vec<String> = Vec::new();
-    let mut panics = false;
+    let mut sequence = Sequence::new(&case.calls, krate, code, lines);
     for (index, call) in case.calls.iter().enumerate() {
-        if call.name.contains('{') {
-            return Err("the body has no path that a test can call (a closure or a nested body)".into());
-        }
-        if call.value {
-            return Err("a constant or a static in a sequence of calls".into());
-        }
-        let mut passed = Vec::new();
-        let mut muts = Vec::new();
-        for (position, arg) in call.args.iter().enumerate() {
-            let var = match &arg.var {
-                Some(var) if declared.contains(var) => var.clone(),
-                Some(var) => {
-                    let expr = arg
-                        .expr
-                        .as_ref()
-                        .map_err(|cause| format!("the input `{var}` has no Rust form: {cause}"))?;
-                    body.push(format!("{} = {};", binding(var), local(expr)));
-                    declared.push(var.clone());
-                    var.clone()
-                }
-                None => {
-                    let expr = arg
-                        .expr
-                        .as_ref()
-                        .map_err(|cause| format!("the input `{}` has no Rust form: {cause}", arg.name))?;
-                    let var = format!("arg{}_{}", index + 1, position + 1);
-                    let keyword = if arg.mode == ArgMode::Mut { "let mut" } else { "let" };
-                    body.push(format!("{keyword} {var} = {};", local(expr)));
-                    var
-                }
-            };
-            passed.push(match arg.mode {
-                ArgMode::Value => var.clone(),
-                ArgMode::Ref => format!("&{var}"),
-                ArgMode::Mut => format!("&mut {var}"),
-            });
-            if arg.mode == ArgMode::Mut {
-                muts.push(var);
-            }
-        }
-        let expr = format!("{}({})", local(&call.name), passed.join(", "));
-        match &call.expect.exit {
-            RunExit::Panics(message) => {
-                lines.push(match message {
-                    Some(message) => format!("#[should_panic(expected = {message:?})]"),
-                    None => "#[should_panic]".to_string(),
-                });
-                body.push(format!("let _ = {expr};"));
-                panics = true;
-            }
-            RunExit::Aborts => return Err(format!("the {code} version aborts: a test cannot check an abort")),
-            RunExit::Returns(pat) => {
-                match (&call.bind, pat.exact()) {
-                    (Some(var), exact) => {
-                        body.push(format!("{} = {expr};", binding(var)));
-                        declared.push(var.clone());
-                        if exact {
-                            body.push(assertion(var, pat, &local));
-                        }
-                    }
-                    (None, true) => {
-                        let got = format!("got{}", index + 1);
-                        body.push(format!("let {got} = {expr};"));
-                        body.push(assertion(&got, pat, &local));
-                    }
-                    (None, false) => body.push(format!("let _ = {expr};")),
-                }
-                for (var, pat) in muts.iter().zip(&call.expect.muts) {
-                    if pat.exact() {
-                        body.push(assertion(var, pat, &local));
-                    }
-                }
-            }
-        }
-        if panics {
+        if sequence.add_call(index, call)? {
             break;
         }
     }
-    lines.push("fn calls_in_order() {".into());
-    lines.extend(body.into_iter().map(|line| format!("    {line}")));
-    lines.push("}".into());
-    Ok(finish(first, &[lines.join("\n")], place))
+    Ok(finish(first, &[sequence.into_test()], place))
 }
 
 /// The module text of a test, its name, its place, and its command.
@@ -580,7 +487,7 @@ fn test_fn(name: &str, call: &RunCall, comment: &[String]) -> Result<String, Str
 }
 
 /// The assertion of a value with its pattern: `assert_eq!` for a literal, else `matches!`.
-fn assertion(var: &str, pat: &Pat, local: &dyn Fn(&str) -> String) -> String {
+fn assertion(var: &str, pat: &Pat, local: &impl Fn(&str) -> String) -> String {
     match pat {
         Pat::Lit(text) => format!("assert_eq!({var}, {text});"),
         Pat::Slice(_) => format!("assert!(matches!({}[..], {}));", var.trim_start_matches('*'), local(&pat.text())),

@@ -10,11 +10,12 @@
 //! two closures) keeps the smaller budget of its outer check.
 
 use std::cell::Cell;
+use std::num::NonZeroU64;
 use std::time::{Duration, Instant};
 
 /// The resource limit of one solver query (the most solver steps). A query that reaches it gives
 /// "the solver gave no answer (the step limit of one query)".
-pub const QUERY_STEPS: u64 = 20_000_000;
+pub const QUERY_STEPS: NonZeroU64 = NonZeroU64::new(20_000_000).unwrap();
 
 /// The solver steps that one step of the machine of the check counts (a statement or a
 /// terminator of a run). The machine counts its steps in groups of 256.
@@ -77,6 +78,19 @@ pub fn charge(steps: u64) {
 /// The rest of the budget of this thread in solver steps, or `None` with no budget.
 pub fn rest() -> Option<u64> {
     END.with(Cell::get).map(|(end, _)| end.saturating_sub(used()))
+}
+
+/// The limit of the next query of this thread: the cause that stops the check, or else the rest
+/// of the budget in solver steps (`None` with no budget). The budget stops a check at its end, so
+/// a check that it does not stop has at least one solver step left.
+///
+/// # Errors
+/// Returns the cause of [`stop`] when the check of this thread stops.
+pub fn limit() -> Result<Option<NonZeroU64>, &'static str> {
+    match stop() {
+        Some(cause) => Err(cause),
+        None => Ok(rest().and_then(NonZeroU64::new)),
+    }
 }
 
 /// The cause that stops the check of this thread: the safety time limit first, then the budget.

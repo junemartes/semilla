@@ -213,7 +213,7 @@ impl FileComments {
         let mut starts = vec![0];
         starts.extend(text.match_indices('\n').map(|(at, _)| at + 1));
         let mut comments = FileComments {
-            root: root.clone(),
+            root,
             text: text.to_string(),
             starts,
             units: Vec::new(),
@@ -221,9 +221,32 @@ impl FileComments {
             blocks: BTreeMap::new(),
             line_ends: BTreeMap::new(),
         };
+        let mut units = comments.doc_units();
+        comments.plain_units(&mut units);
+        units.sort_by_key(|(unit, _)| unit.offset);
+        for (index, (unit, owner)) in units.into_iter().enumerate() {
+            match (unit.kind, owner) {
+                (UnitKind::Docs, Some(owner)) => {
+                    comments.docs.insert(owner, index);
+                }
+                (UnitKind::Block, _) => {
+                    comments.blocks.insert(unit.lines.1, index);
+                }
+                (UnitKind::LineEnd, _) => {
+                    comments.line_ends.insert(unit.lines.0, index);
+                }
+                _ => {}
+            }
+            comments.units.push(unit);
+        }
+        comments
+    }
+
+    /// The doc units of the file, each with its owner: the start of the node and true for
+    /// inner docs. A doc comment in a token tree is a token of a macro input.
+    fn doc_units(&self) -> Vec<(Unit, Option<(usize, bool)>)> {
         let mut units: Vec<(Unit, Option<(usize, bool)>)> = Vec::new();
-        // The docs of each node. A doc comment in a token tree is a token of a macro input.
-        for node in root.descendants().filter(|node| node.kind() != SyntaxKind::TOKEN_TREE) {
+        for node in self.root.descendants().filter(|node| node.kind() != SyntaxKind::TOKEN_TREE) {
             for inner in [false, true] {
                 let parts: Vec<SyntaxNode> = node.children().filter(|child| doc_part(child) == Some(inner)).collect();
                 let (Some(first), Some(last)) = (parts.first(), parts.last()) else {
@@ -232,8 +255,8 @@ impl FileComments {
                 let line_of = |part: &SyntaxNode| {
                     let start = usize::from(part.text_range().start());
                     (
-                        comments.line(start),
-                        comments.line(usize::from(part.text_range().end()).saturating_sub(1).max(start)),
+                        self.line(start),
+                        self.line(usize::from(part.text_range().end()).saturating_sub(1).max(start)),
                     )
                 };
                 let parts: Vec<Part> = parts
@@ -246,8 +269,8 @@ impl FileComments {
                 let text = parts.iter().map(|part| part.text.as_str()).collect::<Vec<_>>().join("\n");
                 let offset = usize::from(first.text_range().start());
                 let lines = (
-                    comments.line(offset),
-                    comments.line(usize::from(last.text_range().end()).saturating_sub(1).max(offset)),
+                    self.line(offset),
+                    self.line(usize::from(last.text_range().end()).saturating_sub(1).max(offset)),
                 );
                 units.push((
                     Unit {
@@ -261,17 +284,22 @@ impl FileComments {
                 ));
             }
         }
-        // The plain comments, in source order.
+        units
+    }
+
+    /// Adds the plain comments to `units`, in source order.
+    fn plain_units(&self, units: &mut Vec<(Unit, Option<(usize, bool)>)>) {
         let mut block: Option<Unit> = None;
-        for token in root
+        for token in self
+            .root
             .descendants_with_tokens()
             .filter_map(ra_ap_syntax::NodeOrToken::into_token)
             .filter(|token| token.kind() == SyntaxKind::COMMENT)
         {
             let offset = usize::from(token.text_range().start());
             let lines = (
-                comments.line(offset),
-                comments.line(usize::from(token.text_range().end()).saturating_sub(1).max(offset)),
+                self.line(offset),
+                self.line(usize::from(token.text_range().end()).saturating_sub(1).max(offset)),
             );
             let text = shown(token.text());
             if !starts_line(&token) {
@@ -317,23 +345,6 @@ impl FileComments {
             }
         }
         units.extend(block.take().map(|unit| (unit, None)));
-        units.sort_by_key(|(unit, _)| unit.offset);
-        for (index, (unit, owner)) in units.into_iter().enumerate() {
-            match (unit.kind, owner) {
-                (UnitKind::Docs, Some(owner)) => {
-                    comments.docs.insert(owner, index);
-                }
-                (UnitKind::Block, _) => {
-                    comments.blocks.insert(unit.lines.1, index);
-                }
-                (UnitKind::LineEnd, _) => {
-                    comments.line_ends.insert(unit.lines.0, index);
-                }
-                _ => {}
-            }
-            comments.units.push(unit);
-        }
-        comments
     }
 
     /// The line (from 1) of a byte offset.

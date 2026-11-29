@@ -317,23 +317,7 @@ fn general(
     let mut new = own_tokens(&mut files.1, after_ws, after);
     // The display text of each side needs the own tokens before a change. Most pairs have no
     // net fact, thus the display text comes only at the end.
-    let mut popped: Option<(bool, Token)> = None;
-    // A function with a body on one side only (design 37.1): the body edit of the pair has
-    // the body. The `;` of the side with no body is the place of the body.
-    if before.kind == ItemKind::Fn && before.body.is_some() != after.body.is_some() {
-        let no_body = if before.body.is_some() { &mut new } else { &mut old };
-        if no_body.last().is_some_and(|last| last.text == ";") {
-            popped = no_body.pop().map(|token| (before.body.is_some(), token));
-        }
-    }
-    // A module with a block on one side and a file on the other side (design 56.3): the fact
-    // of the source place of the module has this change. The `;` is the place of the block.
-    if before.kind == ItemKind::Mod && before.source.trim_end().ends_with('}') != after.source.trim_end().ends_with('}') {
-        let no_block = if before.source.trim_end().ends_with('}') { &mut new } else { &mut old };
-        if no_block.last().is_some_and(|last| last.text == ";") {
-            no_block.pop();
-        }
-    }
+    let popped = take_place_tokens(before, after, &mut old, &mut new);
     if old.is_empty() || new.is_empty() {
         return None;
     }
@@ -342,58 +326,7 @@ fn general(
     if old_texts == new_texts {
         return None;
     }
-    // The name of a renamed item is not in the rename map of the identifiers (a field, a
-    // variant): the pair gives it.
-    let own_name = |item: &Item| {
-        item.path
-            .rsplit(['.', ':'])
-            .next()
-            .unwrap_or("")
-            .split('#')
-            .next()
-            .unwrap_or("")
-            .to_string()
-    };
-    let (old_name, new_name) = (own_name(before), own_name(after));
-    let renamed_texts: Vec<String> = if renames.exact() {
-        // The map of references (design section 51) needs the place of each token: it reads the
-        // text of all tokens. A token that the map changes gets the new text.
-        let mut starts = Vec::with_capacity(old.len());
-        let mut text = String::new();
-        for (index, token) in old.iter().enumerate() {
-            if index > 0 && old[index - 1].end != token.at {
-                text.push('\n');
-            }
-            starts.push(text.len());
-            text.push_str(&token.text);
-        }
-        let mut out = old_texts.clone();
-        for (start, _, new) in renames.spans(&before.path, &text) {
-            if let Ok(index) = starts.binary_search(&start) {
-                out[index] = new;
-            }
-        }
-        // The declaration of the item: the first token with the old name.
-        if let Some(index) = old_texts
-            .iter()
-            .position(|text| *text == old_name)
-            .filter(|index| out[*index] == old_name)
-        {
-            out[index].clone_from(&new_name);
-        }
-        out
-    } else {
-        old_texts
-            .iter()
-            .map(|text| {
-                if *text == old_name {
-                    new_name.clone()
-                } else {
-                    renames.apply(&before.path, text)
-                }
-            })
-            .collect()
-    };
+    let renamed_texts = renamed_texts(&old, &old_texts, before, after, renames);
     let with_name: Vec<Token> = old
         .iter()
         .zip(&renamed_texts)
@@ -423,25 +356,14 @@ fn general(
         .count();
     let (old_mid, new_mid) = (&renamed_texts[head..renamed_texts.len() - tail], &new_texts[head..new_texts.len() - tail]);
     let same = crate::diff::lcs(old_mid, new_mid, |a, b| a == b);
-    let runs = |length: usize, kept: Vec<usize>| -> Vec<(usize, usize)> {
-        let mut out = Vec::new();
-        let mut from = 0;
-        for at in kept.into_iter().chain([length]) {
-            if at > from {
-                out.push((from, at));
-            }
-            from = at + 1;
-        }
-        out
-    };
     // The text of a parameter order edit has only the names: the edit has the full signature.
     let order = pair_edits.iter().any(|edit| edit.node_before == Some("params"));
-    let covered = |tokens: &[Token], (from, to): (usize, usize), item: &Item, text_of: &dyn Fn(&Edit) -> Option<&String>| {
+    let covered = |tokens: &[Token], (from, to): (usize, usize), item: &Item, is_new: bool| {
         let run = compact(&join(&tokens[head + from..head + to]));
         // A plain comment is no token: only an attribute line of a comment edit is text of the
         // item. (`#[doc(hidden)]` is an attribute edit since batch 6b, part 1.)
         let text = |edit: &Edit| -> Option<String> {
-            let text = text_of(edit)?;
+            let text = if is_new { edit.text_after.as_ref() } else { edit.text_before.as_ref() }?;
             Some(if edit.kind == EditKind::Comment {
                 text.lines().filter(|line| line.starts_with('#')).collect::<Vec<_>>().join("\n")
             } else {
@@ -456,10 +378,10 @@ fn general(
     };
     let old_open = runs(old_mid.len(), same.iter().map(|(a, _)| *a).collect())
         .into_iter()
-        .any(|run| !covered(&old, run, before, &|edit| edit.text_before.as_ref()));
+        .any(|run| !covered(&old, run, before, false));
     let new_open = runs(new_mid.len(), same.iter().map(|(_, b)| *b).collect())
         .into_iter()
-        .any(|run| !covered(&new, run, after, &|edit| edit.text_after.as_ref()));
+        .any(|run| !covered(&new, run, after, true));
     if !old_open && !new_open {
         return None;
     }
@@ -485,6 +407,99 @@ fn general(
         new_shown,
         new.get(head).map_or(after.line_start, |token| token.at.0),
     ))
+}
+
+/// Takes the `;` that is the place of a body or a block on one side only. The result is the
+/// `;` of a function with no body on one side, with true when it is the token of the new side.
+fn take_place_tokens(before: &Item, after: &Item, old: &mut Vec<Token>, new: &mut Vec<Token>) -> Option<(bool, Token)> {
+    let mut popped: Option<(bool, Token)> = None;
+    // A function with a body on one side only (design 37.1): the body edit of the pair has
+    // the body. The `;` of the side with no body is the place of the body.
+    if before.kind == ItemKind::Fn && before.body.is_some() != after.body.is_some() {
+        let no_body = if before.body.is_some() { &mut *new } else { &mut *old };
+        if no_body.last().is_some_and(|last| last.text == ";") {
+            popped = no_body.pop().map(|token| (before.body.is_some(), token));
+        }
+    }
+    // A module with a block on one side and a file on the other side (design 56.3): the fact
+    // of the source place of the module has this change. The `;` is the place of the block.
+    if before.kind == ItemKind::Mod && before.source.trim_end().ends_with('}') != after.source.trim_end().ends_with('}') {
+        let no_block = if before.source.trim_end().ends_with('}') { &mut *new } else { &mut *old };
+        if no_block.last().is_some_and(|last| last.text == ";") {
+            no_block.pop();
+        }
+    }
+    popped
+}
+
+/// The texts of the old tokens with the renames applied: the text that each old token has
+/// on the new side when the pair has no other change.
+fn renamed_texts(old: &[Token], old_texts: &[String], before: &Item, after: &Item, renames: &Renames) -> Vec<String> {
+    // The name of a renamed item is not in the rename map of the identifiers (a field, a
+    // variant): the pair gives it.
+    let own_name = |item: &Item| {
+        item.path
+            .rsplit(['.', ':'])
+            .next()
+            .unwrap_or("")
+            .split('#')
+            .next()
+            .unwrap_or("")
+            .to_string()
+    };
+    let (old_name, new_name) = (own_name(before), own_name(after));
+    if renames.exact() {
+        // The map of references (design section 51) needs the place of each token: it reads the
+        // text of all tokens. A token that the map changes gets the new text.
+        let mut starts = Vec::with_capacity(old.len());
+        let mut text = String::new();
+        for (index, token) in old.iter().enumerate() {
+            if index > 0 && old[index - 1].end != token.at {
+                text.push('\n');
+            }
+            starts.push(text.len());
+            text.push_str(&token.text);
+        }
+        let mut out = old_texts.to_vec();
+        for (start, _, new) in renames.spans(&before.path, &text) {
+            if let Ok(index) = starts.binary_search(&start) {
+                out[index] = new;
+            }
+        }
+        // The declaration of the item: the first token with the old name.
+        if let Some(index) = old_texts
+            .iter()
+            .position(|text| *text == old_name)
+            .filter(|index| out[*index] == old_name)
+        {
+            out[index].clone_from(&new_name);
+        }
+        out
+    } else {
+        old_texts
+            .iter()
+            .map(|text| {
+                if *text == old_name {
+                    new_name.clone()
+                } else {
+                    renames.apply(&before.path, text)
+                }
+            })
+            .collect()
+    }
+}
+
+/// The runs of the indexes below `length` that are not in `kept`, as ranges.
+fn runs(length: usize, kept: Vec<usize>) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    for at in kept.into_iter().chain([length]) {
+        if at > from {
+            out.push((from, at));
+        }
+        from = at + 1;
+    }
+    out
 }
 
 /// The answer to "do the texts of the edits make the new text from the old text?". Each edit

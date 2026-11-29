@@ -1331,8 +1331,9 @@ pub(crate) fn std_callees(ir: &Ir, body: &Body) -> BTreeMap<String, Ir> {
     thread_local! {
         static FORMS: std::cell::RefCell<HashMap<FormKey, Option<(Body, Ir)>>> = std::cell::RefCell::new(HashMap::new());
     }
-    let memo =
-        |key: FormKey, make: &dyn Fn() -> Option<(Body, Ir)>| -> Option<(Body, Ir)> { FORMS.with(|forms| crate::parts::kept(forms, key, make)) };
+    fn memo<M: Fn() -> Option<(Body, Ir)>>(key: FormKey, make: &M) -> Option<(Body, Ir)> {
+        FORMS.with(|forms| crate::parts::kept(forms, key, make))
+    }
     let mut found: BTreeMap<String, Ir> = BTreeMap::new();
     let mut todo: Vec<(Body, usize)> = vec![(body.clone(), 0)];
     let _ = ir;

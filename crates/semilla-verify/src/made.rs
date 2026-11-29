@@ -11,8 +11,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use semilla_core::{Anchor, Category, Step, StepReport};
-use semilla_syntax::{Edit, EditKind, Item, ItemKind, Workspace};
+use semilla_syntax::{Item, ItemKind, Workspace};
+
+mod calls;
+
+pub(crate) use calls::apply;
 
 /// One item of the expanded code, from the compiler.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -199,68 +202,27 @@ fn shown(item: &MadeItem) -> Option<Shown> {
         None => String::new(),
         Some(other) => format!("{} ", tidy(&TokenStream::from_node(other.syntax()))),
     };
-    let name = |node: &dyn HasName| node.name().map_or_default(|name| name.text().to_string());
+    let name = |name: Option<ast::Name>| name.map_or_default(|name| name.text().to_string());
     let attrs_of = |node: &SyntaxNode| semilla_syntax::load::attribute_texts(node);
     let mut implicit = None;
     let mut inner_attrs: Vec<(String, String)> = Vec::new();
     let label = match &parsed {
-        ast::Item::Fn(value) if item.test => name(value),
-        ast::Item::Fn(value) if !item.owner.is_empty() => format!("{}fn {}::{}", vis(value.visibility()), item.owner, name(value)),
-        ast::Item::Fn(value) => format!("{}fn {}", vis(value.visibility()), name(value)),
-        ast::Item::Impl(value) => {
-            if let Some(path) = value.trait_() {
-                let last = path
-                    .syntax()
-                    .descendants()
-                    .filter_map(ast::NameRef::cast)
-                    .filter(|name| {
-                        name.syntax()
-                            .ancestors()
-                            .all(|ancestor| ancestor.kind() != semilla_syntax::rs::SyntaxKind::GENERIC_ARG_LIST)
-                    })
-                    .last();
-                implicit = last
-                    .map(|name| name.text().to_string())
-                    .filter(|name| semilla_core::names::is_implicit_trait(name));
-            }
-            inner_attrs.extend(
-                value
-                    .assoc_item_list()
-                    .into_iter()
-                    .flat_map(|list| list.assoc_items())
-                    .flat_map(|inner| match inner {
-                        ast::AssocItem::Fn(inner) => attrs_of(inner.syntax()),
-                        ast::AssocItem::Const(inner) => attrs_of(inner.syntax()),
-                        _ => Vec::new(),
-                    }),
-            );
-            let mut skip: Vec<semilla_syntax::rs::TextRange> = value
-                .syntax()
-                .children()
-                .filter(|child| {
-                    matches!(
-                        child.kind(),
-                        semilla_syntax::rs::SyntaxKind::ATTR | semilla_syntax::rs::SyntaxKind::DOC_COMMENT
-                    )
-                })
-                .map(|child| child.text_range())
-                .collect();
-            skip.extend(value.assoc_item_list().map(|list| list.syntax().text_range()));
-            let header = semilla_syntax::tt::text_without(value.syntax(), &skip);
-            tidy(&header.parse().ok()?)
-        }
-        ast::Item::Struct(value) => format!("{}struct {}", vis(value.visibility()), name(value)),
-        ast::Item::Enum(value) => format!("{}enum {}", vis(value.visibility()), name(value)),
-        ast::Item::Union(value) => format!("{}union {}", vis(value.visibility()), name(value)),
-        ast::Item::Trait(value) => format!("{}trait {}", vis(value.visibility()), name(value)),
-        ast::Item::TypeAlias(value) => format!("{}type {}", vis(value.visibility()), name(value)),
+        ast::Item::Fn(value) if item.test => name(value.name()),
+        ast::Item::Fn(value) if !item.owner.is_empty() => format!("{}fn {}::{}", vis(value.visibility()), item.owner, name(value.name())),
+        ast::Item::Fn(value) => format!("{}fn {}", vis(value.visibility()), name(value.name())),
+        ast::Item::Impl(value) => impl_label(value, &mut implicit, &mut inner_attrs)?,
+        ast::Item::Struct(value) => format!("{}struct {}", vis(value.visibility()), name(value.name())),
+        ast::Item::Enum(value) => format!("{}enum {}", vis(value.visibility()), name(value.name())),
+        ast::Item::Union(value) => format!("{}union {}", vis(value.visibility()), name(value.name())),
+        ast::Item::Trait(value) => format!("{}trait {}", vis(value.visibility()), name(value.name())),
+        ast::Item::TypeAlias(value) => format!("{}type {}", vis(value.visibility()), name(value.name())),
         ast::Item::Const(value) => format!(
             "{}const {}",
             vis(value.visibility()),
             value.name().map_or_else(|| "_".into(), |name| name.text().to_string())
         ),
-        ast::Item::Static(value) => format!("{}static {}", vis(value.visibility()), name(value)),
-        ast::Item::Module(value) => format!("{}mod {}", vis(value.visibility()), name(value)),
+        ast::Item::Static(value) => format!("{}static {}", vis(value.visibility()), name(value.name())),
+        ast::Item::Module(value) => format!("{}mod {}", vis(value.visibility()), name(value.name())),
         ast::Item::Use(value) => format!(
             "{}use {}",
             vis(value.visibility()),
@@ -274,7 +236,7 @@ fn shown(item: &MadeItem) -> Option<Shown> {
                 .and_then(|text| text.value().ok().map(std::borrow::Cow::into_owned));
             format!("extern {} block", abi.unwrap_or_else(|| "C".into()))
         }
-        ast::Item::MacroRules(value) => format!("macro_rules! {}", name(value)),
+        ast::Item::MacroRules(value) => format!("macro_rules! {}", name(value.name())),
         _ => return None,
     };
     let attrs = attrs_of(parsed.syntax());
@@ -309,6 +271,52 @@ fn shown(item: &MadeItem) -> Option<Shown> {
         has_unsafe,
         implicit,
     })
+}
+
+/// The label of a made impl: its header with no attribute and no item. It also gives the
+/// implicit trait of the impl and the attributes of its functions and constants.
+fn impl_label(value: &semilla_syntax::rs::ast::Impl, implicit: &mut Option<String>, inner_attrs: &mut Vec<(String, String)>) -> Option<String> {
+    use semilla_syntax::rs::{AstNode, ast};
+    if let Some(path) = value.trait_() {
+        let last = path
+            .syntax()
+            .descendants()
+            .filter_map(ast::NameRef::cast)
+            .filter(|name| {
+                name.syntax()
+                    .ancestors()
+                    .all(|ancestor| ancestor.kind() != semilla_syntax::rs::SyntaxKind::GENERIC_ARG_LIST)
+            })
+            .last();
+        *implicit = last
+            .map(|name| name.text().to_string())
+            .filter(|name| semilla_core::names::is_implicit_trait(name));
+    }
+    inner_attrs.extend(
+        value
+            .assoc_item_list()
+            .into_iter()
+            .flat_map(|list| list.assoc_items())
+            .flat_map(|inner| match inner {
+                ast::AssocItem::Fn(inner) => semilla_syntax::load::attribute_texts(inner.syntax()),
+                ast::AssocItem::Const(inner) => semilla_syntax::load::attribute_texts(inner.syntax()),
+                _ => Vec::new(),
+            }),
+    );
+    let mut skip: Vec<semilla_syntax::rs::TextRange> = value
+        .syntax()
+        .children()
+        .filter(|child| {
+            matches!(
+                child.kind(),
+                semilla_syntax::rs::SyntaxKind::ATTR | semilla_syntax::rs::SyntaxKind::DOC_COMMENT
+            )
+        })
+        .map(|child| child.text_range())
+        .collect();
+    skip.extend(value.assoc_item_list().map(|list| list.syntax().text_range()));
+    let header = semilla_syntax::tt::text_without(value.syntax(), &skip);
+    Some(tidy(&header.parse().ok()?))
 }
 
 /// The items that a macro call makes, in the order of the place and then of the text (the same
@@ -352,267 +360,4 @@ fn list_text(items: Option<&[Shown]>, word: &str) -> String {
         let _ = write!(text, ", and {} more", labels.len() - 5);
     }
     format!("{word}: {text}")
-}
-
-/// One change of a macro call: the call before the step and the call after it.
-struct Change<'a> {
-    old: Option<&'a Item>,
-    new: Option<&'a Item>,
-    /// The fact of the edit, and true if the fact is the fact of this call (not the fact of a
-    /// module around it).
-    fact: Option<usize>,
-    direct: bool,
-}
-
-/// Gives the facts of the macro edits their text, and applies the rules of an item with no
-/// macro to the items that a changed macro call makes.
-///
-/// `made` has the expanded code of the tree before the step and of the tree after it. `None`:
-/// the oracle cannot give it. Then a changed call "makes items that Semilla cannot list": the
-/// fact is in the spotlight, and the API level of a call in library code is `major`.
-pub(crate) fn apply(
-    step: &Step,
-    edits: &[Edit],
-    fact_of: &[Option<usize>],
-    before: &Workspace,
-    after: &Workspace,
-    made: Option<&[Made; 2]>,
-    report: &mut StepReport,
-) -> Outcome {
-    let mut outcome = Outcome::default();
-    let mut changes: Vec<Change> = Vec::new();
-    for (index, edit) in edits.iter().enumerate() {
-        let whole = |anchor: &Option<Anchor>| anchor.as_ref().is_some_and(|anchor| anchor.path.is_empty());
-        let old = edit
-            .before
-            .as_ref()
-            .filter(|_| whole(&edit.before))
-            .and_then(|anchor| before.items.get(&anchor.item));
-        let new = edit
-            .after
-            .as_ref()
-            .filter(|_| whole(&edit.after))
-            .and_then(|anchor| after.items.get(&anchor.item));
-        let fact = fact_of.get(index).copied().flatten();
-        // The fact of the item itself: the text names the item.
-        let own = |item: &Item, report: &StepReport| {
-            fact.and_then(|fact| report.facts.get(fact))
-                .is_some_and(|fact| fact.part == "edit" && fact.at.as_ref().is_some_and(|at| at.item == item.path && at.path.is_empty()))
-        };
-        let (old, new) = match edit.kind {
-            EditKind::ItemAdded => (None, new),
-            EditKind::ItemRemoved => (old, None),
-            EditKind::Docs | EditKind::Comment | EditKind::Attrs | EditKind::Visibility => continue,
-            _ if edit.text_before.is_some() && edit.text_after.is_some() => (old, new),
-            _ => continue,
-        };
-        let Some(item) = new.or(old) else { continue };
-        if item.kind != ItemKind::Macro {
-            // An added or removed module: each macro call in it follows the rules, and the
-            // fact of the module keeps its text.
-            if old.is_some() != new.is_some() {
-                let ws = if new.is_some() { after } else { before };
-                let prefix = format!("{}::", item.path);
-                for call in ws.items.values().filter(|call| is_call(call) && call.path.starts_with(&prefix)) {
-                    changes.push(Change {
-                        old: old.map(|_| call),
-                        new: new.map(|_| call),
-                        fact,
-                        direct: false,
-                    });
-                }
-            }
-            continue;
-        }
-        let direct = own(item, report);
-        if crate::owners::is_macro_definition(item) {
-            if direct && let Some(fact) = fact.and_then(|fact| report.facts.get_mut(fact)) {
-                let name = definition_name(item);
-                let path = format!("`{}`", item.path);
-                // The text with no public API note at its end.
-                let plain = fact.description.split(" (the public API ").next().unwrap_or_default().to_string();
-                if plain == format!("added {path}") {
-                    fact.description = format!("added macro `{name}`{}", std_macro_text(&name, item, after, true));
-                } else if plain == format!("removed {path}") {
-                    fact.description = format!("removed macro `{name}`{}", std_macro_text(&name, item, before, false));
-                } else if let Some(rest) = fact.description.strip_prefix("changed macro or signature ") {
-                    fact.description = format!("changed macro `{name}`: {rest}");
-                }
-            }
-            continue;
-        }
-        if old.is_some_and(|item| !is_call(item)) || new.is_some_and(|item| !is_call(item)) {
-            continue;
-        }
-        changes.push(Change { old, new, fact, direct });
-    }
-
-    for change in changes {
-        let olds = change.old.map(|call| items_of(call, made.map(|made| &made[0])));
-        let news = change.new.map(|call| items_of(call, made.map(|made| &made[1])));
-        let call = change.new.or(change.old).expect("a change has a call");
-        let name = call_text(call);
-        // The text of the fact.
-        if change.direct
-            && let Some(index) = change.fact
-            && let Some(fact) = report.facts.get_mut(index)
-        {
-            let text = match (&olds, &news) {
-                (None, Some(new)) => Some(format!("added macro call `{name}` ({})", list_text(new.as_deref(), "makes"))),
-                (Some(old), None) => Some(format!("removed macro call `{name}` ({})", list_text(old.as_deref(), "made"))),
-                (Some(old), Some(new)) => {
-                    // Design 54.7: the two sides are the full texts of the call.
-                    let (old_side, new_side) = crate::edits::sides(&change.old.map_or_default(call_text), &name);
-                    let sides = format!("changed macro call `{old_side}` → `{new_side}`");
-                    let (made, makes) = (list_text(old.as_deref(), "made"), list_text(new.as_deref(), "makes"));
-                    Some(if made.strip_prefix("made") == makes.strip_prefix("makes") {
-                        format!("{sides} ({makes})")
-                    } else {
-                        format!("{sides} ({made}; {makes})")
-                    })
-                }
-                (None, None) => None,
-            };
-            let known = fact.description.starts_with("added `")
-                || fact.description.starts_with("removed `")
-                || fact.description.starts_with("changed macro or signature ");
-            if let Some(text) = text.filter(|_| known) {
-                fact.description = text;
-                outcome.listed.insert(index);
-            }
-        }
-        // The rules of an item with no macro.
-        let mut whys: Vec<String> = Vec::new();
-        let sides = [olds.as_ref(), news.as_ref()];
-        if sides.iter().flatten().any(|side| side.is_none()) {
-            whys.push(format!("the macro call `{name}` makes items that Semilla cannot list"));
-            let item_of_api = !call.test && crate::in_library(if change.new.is_some() { after } else { before }, call);
-            let line = format!("macro call `{name}`: it makes items that Semilla cannot list (the public API can change)");
-            if item_of_api && !outcome.major.contains(&line) {
-                outcome.major.push(line);
-            }
-        }
-        let empty = Vec::new();
-        let old_items = olds.as_ref().and_then(|side| side.as_ref()).unwrap_or(&empty);
-        let new_items = news.as_ref().and_then(|side| side.as_ref()).unwrap_or(&empty);
-        let added: Vec<&Shown> = new_items.iter().filter(|item| !old_items.iter().any(|old| old.key == item.key)).collect();
-        let removed: Vec<&Shown> = old_items.iter().filter(|item| !new_items.iter().any(|new| new.key == item.key)).collect();
-        // A removed item names the call of the tree before the step.
-        let old_name = change.old.map_or_else(|| name.clone(), call_text);
-        for item in &removed {
-            let line = format!("removed `{}` (the macro call `{old_name}` made it)", item.label);
-            if item.public && !outcome.major.contains(&line) {
-                outcome.major.push(line);
-            }
-        }
-        // An item of the source that a macro call makes now, or the reverse (batch 7b, part
-        // 5.1). The item is not removed and not added: its fact names the macro call. The
-        // compare of its body, if it has one, is the compare of the fact.
-        let wrapped = |item: &Shown, word: &str| -> Option<String> {
-            let mut words = item.label.split_whitespace().rev();
-            let (ident, kind) = (words.next()?, words.next()?);
-            // The made item is in the module of the macro call.
-            let module = call.path.rsplit_once("::").map(|(module, _)| module)?;
-            ["fn", "struct", "enum", "union", "trait", "type", "const", "static"]
-                .contains(&kind)
-                .then(|| format!("{word} `{module}::{ident}`"))
-        };
-        let macro_name = |text: &str| format!("{}!", text.split('!').next().unwrap_or(text).trim());
-        for (items, word, call_name) in [(&added, "removed", &name), (&removed, "added", &old_name)] {
-            for head in items.iter().filter_map(|item| wrapped(item, word)) {
-                let whole = |fact: &semilla_core::Fact| fact.description == head || fact.description.starts_with(&format!("{head} ("));
-                let Some(fact) = report
-                    .facts
-                    .iter_mut()
-                    .find(|fact| matches!(fact.category, Category::Added | Category::Removed) && whole(fact))
-                else {
-                    continue;
-                };
-                let path = head.split('`').nth(1).unwrap_or_default().to_string();
-                fact.description = if word == "removed" {
-                    format!("`{path}` comes from the macro call `{}` now", macro_name(call_name))
-                } else {
-                    format!(
-                        "`{path}` came from the macro call `{}` before, and it is an item of the source now",
-                        macro_name(call_name)
-                    )
-                };
-                fact.category = Category::Macro;
-            }
-        }
-        for item in &added {
-            let line = format!("added `{}` (the macro call `{name}` makes it)", item.label);
-            if item.public && !outcome.minor.contains(&line) {
-                outcome.minor.push(line);
-            }
-            if !item.attributes.is_empty() {
-                let names = item.attributes.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
-                whys.push(format!(
-                    "a new item with an attribute that can change the behavior: {names} on `{}`, which the macro call `{name}` makes",
-                    item.label
-                ));
-            }
-        }
-        for (item, word, name) in added
-            .iter()
-            .map(|item| (item, "makes", &name))
-            .chain(removed.iter().map(|item| (item, "made", &old_name)))
-        {
-            if item.has_unsafe {
-                let line = format!("unsafe code: {} (the macro call `{name}` {word} `{}`)", call.path, item.label);
-                if !outcome.spotlight.contains(&line) {
-                    outcome.spotlight.push(line);
-                }
-            }
-            if let Some(trait_name) = &item.implicit {
-                whys.push(format!("an implicit call: the macro call `{name}` {word} `{}`. The compiler calls `{trait_name}` with no call in the text, so the MIR of the callers does not show the change", item.label));
-                let line = format!(
-                    "implicit call: {} (the macro call `{name}` {word} `{}`; the MIR of the callers does not show it)",
-                    call.path, item.label
-                );
-                if !outcome.spotlight.contains(&line) {
-                    outcome.spotlight.push(line);
-                }
-            }
-        }
-        if whys.is_empty() {
-            continue;
-        }
-        let why = whys.join("; ");
-        if let Some(fact) = change.fact.and_then(|index| report.facts.get_mut(index)) {
-            let known = fact.spotlight_why.take();
-            fact.spotlight_why = Some(match known {
-                Some(known) if known.contains(&why) => known,
-                Some(known) => format!("{known}; {why}"),
-                None => why,
-            });
-            if !fact.spotlight {
-                fact.spotlight = true;
-            }
-            if fact.reason.is_none() {
-                fact.reason = step
-                    .reasons
-                    .get(&fact.reason_place())
-                    .cloned()
-                    .or_else(|| step.reasons.get(&call.path).cloned());
-            }
-        } else {
-            // A claim owns the edit: the made items get a fact of their own.
-            let id = format!("f{}", report.facts.len() + 1);
-            report.facts.push(semilla_core::Fact {
-                id,
-                at: Some(Anchor::item(&call.path)),
-                file: Some(call.file.clone()),
-                part: "macro call".into(),
-                description: format!("items of the macro call `{name}`"),
-                status: "derived".into(),
-                category: Category::Macro,
-                spotlight: true,
-                spotlight_why: Some(why),
-                reason: step.reasons.get(&call.path).cloned(),
-                ..Default::default()
-            });
-        }
-    }
-    outcome
 }

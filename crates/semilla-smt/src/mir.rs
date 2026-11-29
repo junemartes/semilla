@@ -51,8 +51,26 @@ use serde::Deserialize;
 
 use crate::solver::{Answer, Solver};
 
+mod call;
+mod calls;
 pub mod claim;
+mod decide;
+mod inputs;
+mod loops;
+mod model;
 pub mod property;
+mod seq;
+mod terminator;
+mod text;
+
+use call::{CallSite, ClosureCall};
+use calls::call_value;
+use decide::Decide;
+use inputs::input;
+use loops::LoopStates;
+use model::{Model, Start};
+use seq::SeqOp;
+use text::value_text;
 
 // ---------------------------------------------------------------------------------------------
 // The form of the driver.
@@ -1574,21 +1592,7 @@ impl Run<'_, '_> {
                 };
                 checked(op, &x, &y, signed)
             }
-            // The length of a sequence (design 64, part C): through a reference (the metadata
-            // of a pointer) or of a place.
-            IrRvalue::Un(op, a) if op == "meta" || op == "len" => {
-                let a = self.operand(state, a)?;
-                let target = match (op.as_str(), a) {
-                    ("meta", V::Ptr(loc)) => Self::read(state, &loc)?,
-                    ("len", value) => value,
-                    _ => V::Undef,
-                };
-                match target {
-                    V::Seq(sq) => Ok(V::Bv(sq.n, 64)),
-                    _ if op == "meta" => Err(Stop("the length of a slice (the metadata of a pointer)".into())),
-                    _ => Err(Stop("the length of a slice".into())),
-                }
-            }
+            IrRvalue::Un(op, a) if op == "meta" || op == "len" => self.length(state, op, a),
             // A function pointer (design 66, part A): the value of the closure or of the function
             // item, not exact (one address can have two functions).
             IrRvalue::Un(op, a) if op == "fnptr" => Ok(match self.operand(state, a)? {
@@ -1611,79 +1615,8 @@ impl Run<'_, '_> {
                 let from_signed = Self::operand_signed(state, value);
                 cast(a, target.as_ref(), from_signed)
             }
-            IrRvalue::Agg(kind, operands) => {
-                let mut values = Vec::new();
-                for operand in operands {
-                    values.push(self.operand(state, operand)?);
-                }
-                match kind {
-                    IrAgg::T => Ok(V::Tup(values)),
-                    IrAgg::S(item) => {
-                        let ir = state.frames.last().unwrap().ir.clone();
-                        let e = SeqE::of(&Ty { ir, id: *item }).ok_or_else(|| Stop("an array".into()))?;
-                        let mut terms = Vec::new();
-                        for value in &values {
-                            terms.push(app("seq.unit", &[&e.term(value)?]));
-                        }
-                        let n = bv_lit(terms.len() as u128, 64);
-                        Ok(V::Seq(Sq {
-                            s: match terms.len() {
-                                0 => e.empty(),
-                                1 => terms.remove(0),
-                                _ => app("seq.++", &terms.iter().collect::<Vec<_>>()),
-                            },
-                            e,
-                            n,
-                        }))
-                    }
-                    // A closure: the captures and the identity of its body (design 66, part A).
-                    IrAgg::C(ty_id) => {
-                        let ir = state.frames.last().unwrap().ir.clone();
-                        let Some(closure) = ir.t.get(*ty_id as usize).filter(|ty| matches!(ty, IrTy::Clo { .. })) else {
-                            return Err(Stop("a closure value of a type that the check does not model".into()));
-                        };
-                        let identity = self.clo_identity(closure);
-                        values.push(V::Opq(identity));
-                        Ok(V::Tup(values))
-                    }
-                    IrAgg::O(ty_id, variant) => {
-                        let ir = state.frames.last().unwrap().ir.clone();
-                        self.opaque_aggregate(state, &Ty { ir, id: *ty_id }, *variant, operands, &values)
-                    }
-                    IrAgg::A(ty_id, variant) => {
-                        let ir = state.frames.last().unwrap().ir.clone();
-                        match ir.t.get(*ty_id as usize) {
-                            Some(IrTy::Adt { e: true, v, d, dt, .. }) => {
-                                let (w, ds) = discriminants(&ir, d, *dt);
-                                let value = ds.get(*variant).copied().unwrap_or(*variant as u128);
-                                let mut fields: Vec<Vec<V>> = v.iter().map(|fields| vec![V::Undef; fields.len()]).collect();
-                                if let Some(slot) = fields.get_mut(*variant) {
-                                    *slot = values;
-                                }
-                                Ok(V::Enum {
-                                    d: bv_lit(value, w),
-                                    w,
-                                    ds,
-                                    f: fields,
-                                })
-                            }
-                            Some(IrTy::Adt { e: false, .. }) => Ok(V::Tup(values)),
-                            _ => Err(Stop("an aggregate of a type that the check does not model".into())),
-                        }
-                    }
-                }
-            }
-            IrRvalue::Ref(_, place) => {
-                // [R78.4-6] In a claim run: a reborrow `&*x` of an opaque value (a `&str`
-                // constant, the message of `panics_with`) is the same opaque value.
-                if CLAIM_RUN.with(std::cell::Cell::get)
-                    && matches!(place.p.as_slice(), [IrProj::D])
-                    && let Ok(V::Opq(term)) = Self::loc(state, &IrPlace { l: place.l, p: Vec::new() }).and_then(|loc| Self::read(state, &loc))
-                {
-                    return Ok(V::Opq(term));
-                }
-                Ok(V::Ptr(Self::loc(state, place)?))
-            }
+            IrRvalue::Agg(kind, operands) => self.aggregate(state, kind, operands),
+            IrRvalue::Ref(_, place) => Self::reference(state, place),
             IrRvalue::Disc(place) => {
                 let loc = Self::loc(state, place)?;
                 match Self::read(state, &loc)? {
@@ -1693,6 +1626,111 @@ impl Run<'_, '_> {
             }
             IrRvalue::U(cause) => Err(Stop(cause.clone())),
         }
+    }
+
+    /// The length of a sequence (design 64, part C): through a reference (`meta`, the metadata
+    /// of a pointer) or of a place (`len`).
+    fn length(&mut self, state: &mut State, op: &str, a: &IrOp) -> Result<V, Stop> {
+        let a = self.operand(state, a)?;
+        let target = match (op, a) {
+            ("meta", V::Ptr(loc)) => Self::read(state, &loc)?,
+            ("len", value) => value,
+            _ => V::Undef,
+        };
+        match target {
+            V::Seq(sq) => Ok(V::Bv(sq.n, 64)),
+            _ if op == "meta" => Err(Stop("the length of a slice (the metadata of a pointer)".into())),
+            _ => Err(Stop("the length of a slice".into())),
+        }
+    }
+
+    /// An aggregate value: a tuple, an array, a closure, an opaque value, or a value of a type
+    /// of the workspace.
+    fn aggregate(&mut self, state: &mut State, kind: &IrAgg, operands: &[IrOp]) -> Result<V, Stop> {
+        let mut values = Vec::new();
+        for operand in operands {
+            values.push(self.operand(state, operand)?);
+        }
+        let frame_ir = |state: &State| state.frames.last().unwrap().ir.clone();
+        match kind {
+            IrAgg::T => Ok(V::Tup(values)),
+            IrAgg::S(item) => Self::array(
+                &Ty {
+                    ir: frame_ir(state),
+                    id: *item,
+                },
+                &values,
+            ),
+            // A closure: the captures and the identity of its body (design 66, part A).
+            IrAgg::C(ty_id) => {
+                let ir = frame_ir(state);
+                let Some(closure) = ir.t.get(*ty_id as usize).filter(|ty| matches!(ty, IrTy::Clo { .. })) else {
+                    return Err(Stop("a closure value of a type that the check does not model".into()));
+                };
+                let identity = self.clo_identity(closure);
+                values.push(V::Opq(identity));
+                Ok(V::Tup(values))
+            }
+            IrAgg::O(ty_id, variant) => {
+                let ir = frame_ir(state);
+                self.opaque_aggregate(state, &Ty { ir, id: *ty_id }, *variant, operands, &values)
+            }
+            IrAgg::A(ty_id, variant) => Self::adt(&frame_ir(state), *ty_id, *variant, values),
+        }
+    }
+
+    /// An array of the element type `item`: a sequence of the values.
+    fn array(item: &Ty, values: &[V]) -> Result<V, Stop> {
+        let e = SeqE::of(item).ok_or_else(|| Stop("an array".into()))?;
+        let mut terms = Vec::new();
+        for value in values {
+            terms.push(app("seq.unit", &[&e.term(value)?]));
+        }
+        let n = bv_lit(terms.len() as u128, 64);
+        Ok(V::Seq(Sq {
+            s: match terms.len() {
+                0 => e.empty(),
+                1 => terms.remove(0),
+                _ => app("seq.++", &terms.iter().collect::<Vec<_>>()),
+            },
+            e,
+            n,
+        }))
+    }
+
+    /// A value of a struct or of an enum variant of the workspace.
+    fn adt(ir: &Ir, ty_id: u32, variant: usize, values: Vec<V>) -> Result<V, Stop> {
+        match ir.t.get(ty_id as usize) {
+            Some(IrTy::Adt { e: true, v, d, dt, .. }) => {
+                let (w, ds) = discriminants(ir, d, *dt);
+                let value = ds.get(variant).copied().unwrap_or(variant as u128);
+                let mut fields: Vec<Vec<V>> = v.iter().map(|fields| vec![V::Undef; fields.len()]).collect();
+                if let Some(slot) = fields.get_mut(variant) {
+                    *slot = values;
+                }
+                Ok(V::Enum {
+                    d: bv_lit(value, w),
+                    w,
+                    ds,
+                    f: fields,
+                })
+            }
+            Some(IrTy::Adt { e: false, .. }) => Ok(V::Tup(values)),
+            _ => Err(Stop("an aggregate of a type that the check does not model".into())),
+        }
+    }
+
+    /// A reference to a place.
+    fn reference(state: &State, place: &IrPlace) -> Result<V, Stop> {
+        // [R78.4-6] In a claim run: a reborrow `&*x` of an opaque value (a `&str`
+        // constant, the message of `panics_with`) is the same opaque value.
+        if CLAIM_RUN.with(std::cell::Cell::get)
+            && matches!(place.p.as_slice(), [IrProj::D])
+            && let Ok(V::Opq(term)) = Self::loc(state, &IrPlace { l: place.l, p: Vec::new() }).and_then(|loc| Self::read(state, &loc))
+        {
+            return Ok(V::Opq(term));
+        }
+        Ok(V::Ptr(Self::loc(state, place)?))
     }
 
     /// [R80.2-1] A value of a type that the check does not model, made from its operands: a
@@ -1760,196 +1798,6 @@ impl Run<'_, '_> {
             _ => return false,
         };
         matches!(Self::place_ty(state, place).as_ref().and_then(|ty| ty.get()), Some(IrTy::Int(_, true)))
-    }
-
-    fn terminator(&mut self, state: &mut State, kind: &IrTermKind, optional: bool) -> Result<Next, Stop> {
-        match kind {
-            IrTermKind::Goto(target) => {
-                self.jump(state, *target)?;
-                Ok(Next::Continue)
-            }
-            IrTermKind::Sw(operand, arms, otherwise) => {
-                let value = self.operand(state, operand)?;
-                let mut conditions: Vec<(T, usize)> = Vec::new();
-                for (text, target) in arms {
-                    let arm: u128 = text.parse().map_err(|_| Stop("a switch arm with no value".into()))?;
-                    let condition = match &value {
-                        V::Bool(term) => {
-                            if arm == 1 {
-                                term.clone()
-                            } else {
-                                not(term)
-                            }
-                        }
-                        V::Bv(term, w) => eq_t(term, &bv_lit(arm, *w)),
-                        _ => return Err(Stop("a switch on a value that the check does not model".into())),
-                    };
-                    conditions.push((condition, *target));
-                }
-                let none = and(&conditions.iter().map(|(condition, _)| not(condition)).collect::<Vec<_>>());
-                conditions.push((none, *otherwise));
-                let mut states = Vec::new();
-                for (condition, target) in conditions {
-                    if lit_bool(&condition) == Some(false) {
-                        continue;
-                    }
-                    let mut next = state.clone();
-                    if lit_bool(&condition) != Some(true) {
-                        next.pc.push(condition);
-                    }
-                    match self.jump(&mut next, target) {
-                        Ok(()) => states.push(next),
-                        Err(Stop(cause)) => {
-                            let pc = and(&next.pc);
-                            if lit_bool(&pc) != Some(false) {
-                                note_helper_stop(&next);
-                                self.stops.push((pc, cause));
-                            }
-                        }
-                    }
-                }
-                Ok(Next::Fork(states))
-            }
-            IrTermKind::Ret => {
-                let frame = state.frames.pop().unwrap();
-                let value = Self::read(
-                    state,
-                    &Loc {
-                        slot: frame.base,
-                        path: Vec::new(),
-                    },
-                )?;
-                match frame.ret {
-                    None => {
-                        let after = self.muts.iter().map(|slot| state.slots[*slot].clone()).collect();
-                        self.outs.push(PathOut {
-                            pc: and(&state.pc),
-                            effects: state.effects.clone(),
-                            trace: state.trace.clone(),
-                            calls: state.calls.clone(),
-                            exit: Exit::Return(value),
-                            after,
-                            cut: None,
-                        });
-                        Ok(Next::Done)
-                    }
-                    Some(_) if frame.catch.is_some() => {
-                        let catch = frame.catch.clone().expect("a catch");
-                        self.caught(state, &catch, Outcome::Value(value))
-                    }
-                    Some((dest, target, _)) => {
-                        self.write(state, &dest, value.clone())?;
-                        // [R82.3-1] The return of an inlined call of the trace.
-                        if let Some(at) = state
-                            .trace
-                            .iter()
-                            .rposition(|entry| entry.frame == Some(frame.id) && entry.result.is_none())
-                        {
-                            Self::trace_complete(state, at, value);
-                        }
-                        self.jump(state, target)?;
-                        Ok(Next::Continue)
-                    }
-                }
-            }
-            IrTermKind::Unreach => Ok(Next::Done),
-            IrTermKind::Assert(cond, expected, kind, target, unwind) => {
-                let value = self.operand(state, cond)?;
-                let V::Bool(c) = value else {
-                    return Err(Stop("a check of a value that is not a `bool`".into()));
-                };
-                let mut pass = if *expected { c.clone() } else { not(&c) };
-                // [R69.1-2] An optional check whose state the driver does not know: it fails only
-                // if the code generation keeps it, an unknown flag (never exact).
-                if optional {
-                    let flag = self.flag("overflow checks of an upstream crate");
-                    pass = or(&[pass, not(&flag)]);
-                }
-                let mut states = Vec::new();
-                if lit_bool(&pass) != Some(true) {
-                    let mut failed = state.clone();
-                    failed.pc.push(not(&pass));
-                    self.panic(&mut failed, kind.clone(), Vec::new(), unwind);
-                }
-                if lit_bool(&pass) != Some(false) {
-                    let mut next = state.clone();
-                    if lit_bool(&pass) != Some(true) {
-                        next.pc.push(pass);
-                    }
-                    self.jump(&mut next, *target)?;
-                    states.push(next);
-                }
-                Ok(Next::Fork(states))
-            }
-            IrTermKind::Call(callee, args, dest, target, unwind) => {
-                // [R82.3-1] A traced call of a version is complete when it returns: now for a
-                // call that the check does not inline, at the return of its frame else.
-                let (depth, traced) = (state.frames.len(), state.trace.len());
-                let mut next = self.call(state, callee, args, dest, *target, unwind)?;
-                match &mut next {
-                    Next::Continue => Self::trace_done(state, depth, traced),
-                    Next::Fork(states) => {
-                        for next in states.iter_mut() {
-                            Self::trace_done(next, depth, traced);
-                        }
-                    }
-                    Next::Done => {}
-                }
-                Ok(next)
-            }
-            IrTermKind::Drop(place, target, ty, unwind) => {
-                let loc = Self::loc(state, place)?;
-                let value = Self::read(state, &loc)?;
-                // A sequence of scalars only frees its memory: the check does not model an
-                // allocation (design 64, part A).
-                if matches!(value, V::Seq(_)) {
-                    self.write(state, &loc, V::Undef)?;
-                    self.jump(state, *target)?;
-                    return Ok(Next::Continue);
-                }
-                let drops = Self::unwind_values(state, unwind)?;
-                let mut args = vec![value];
-                args.extend(drops);
-                let name = format!("drop {}", (self.side.rename)(ty));
-                state.calls.push((
-                    name.clone(),
-                    flatten(&args[0]).into_iter().map(|(_, term)| term.s).collect::<Vec<_>>().join(";"),
-                ));
-                let index = state.effects.len();
-                state.effects.push(Effect {
-                    callee: name.clone(),
-                    args: args.clone(),
-                });
-                // A destructor can panic: a second path stops at the drop (R64.2-3), so a write
-                // cannot move across it.
-                let flat: Vec<T> = args.iter().flat_map(flatten).map(|(_, term)| term).collect();
-                let sorts: Vec<String> = args.iter().flat_map(flatten).map(|(sort, _)| sort).collect();
-                let condition = self.result_value(
-                    &Ty {
-                        ir: Arc::new(Ir {
-                            t: vec![IrTy::Bool],
-                            ..Ir::default()
-                        }),
-                        id: 0,
-                    },
-                    &format!("s_{}_{index}", sym_name(&name)),
-                    &flat,
-                    &sorts,
-                    0,
-                )?;
-                let V::Bool(condition) = condition else {
-                    return Err(Stop("a condition with no `bool` value".into()));
-                };
-                let mut stopped = state.clone();
-                stopped.pc.push(condition.clone());
-                self.panic(&mut stopped, format!("call `{name}`"), args, unwind);
-                state.pc.push(tx(not(&condition).s, true));
-                self.write(state, &loc, V::Undef)?;
-                self.jump(state, *target)?;
-                Ok(Next::Continue)
-            }
-            IrTermKind::U(cause) => Err(Stop(cause.clone())),
-        }
     }
 
     /// The values that the cleanup path of a panic drops, in this frame and in each caller frame.
@@ -2059,7 +1907,6 @@ impl Run<'_, '_> {
     /// same shape, each part equal). `panics`, `returns`, `panics_with`, `same_outcome`: the
     /// engine runs the body of each closure (its captures and the identity of its body, design
     /// 66) and gives its outcome. Each other function of the prelude is outside the model.
-    #[allow(clippy::too_many_arguments)]
     fn prelude_call(&mut self, state: &mut State, name: &str, args: &[IrOp], values: &[V], dest: &Loc, target: usize) -> Result<Next, Stop> {
         let short = name.rsplit("::").next().unwrap_or(name);
         let ty_of = |state: &State, at: usize| match args.get(at) {
@@ -2183,13 +2030,15 @@ impl Run<'_, '_> {
         catch.places = closure_places(&value, ty.as_ref());
         let next = self.closure_call(
             state,
-            &callee,
-            mode,
-            vec![value, V::Unit],
-            ty,
-            scratch,
-            Some(target),
-            &IrUnwind::Drops(Vec::new()),
+            ClosureCall {
+                callee: &callee,
+                mode,
+                values: vec![value, V::Unit],
+                first_ty: ty,
+                dest_loc: scratch,
+                target: Some(target),
+                unwind: &IrUnwind::Drops(Vec::new()),
+            },
         )?;
         if let Some(frame) = state.frames.last_mut() {
             frame.catch = Some(Arc::new(catch));
@@ -2295,29 +2144,10 @@ impl Run<'_, '_> {
         let dest_ty = Self::place_ty(state, dest);
         let dest_loc = Self::loc(state, dest)?;
         Self::trace_call(state, callee, args, &values, &dest_loc, dest_ty.as_ref());
-        // [R69.3-1] The message of a panic is a value of its literal pieces: two messages with
-        // other pieces are two different values, and one text gives one value. The call has no
-        // effect (a `const fn` with constant arguments).
         if callee.a
             && let Some(target) = target
         {
-            let mut exact = true;
-            let mut key = Vec::new();
-            let mut pieces = Vec::new();
-            for (arg, value) in args.iter().zip(&values) {
-                for (_, term) in flatten(value) {
-                    exact &= term.x;
-                    key.push(term.s);
-                }
-                if let IrOp::K(IrConst::O(text, ..)) = arg {
-                    pieces.push(literal_text(text).unwrap_or_else(|| "…".to_string()));
-                }
-            }
-            let symbol = self.opaque_const(&format!("message {}", key.join(" ")));
-            self.decls.messages.insert(symbol.clone(), pieces.join(""));
-            self.write(state, &dest_loc, V::Opq(tx(symbol, exact)))?;
-            self.jump(state, target)?;
-            return Ok(Next::Continue);
+            return self.message_call(state, args, &values, &dest_loc, target);
         }
         // An intrinsic that the check models.
         if let Some(name) = &callee.k
@@ -2348,7 +2178,12 @@ impl Run<'_, '_> {
         if let Some(model) = &callee.s
             && (!matches!(model.as_str(), "vec_eq" | "vec_ne") || INTENT_MODEL.with(std::cell::Cell::get))
         {
-            return self.seq_call(state, model, &values, &dest_loc, dest_ty.as_ref(), target, unwind);
+            let op = SeqOp {
+                model,
+                args: &values,
+                dest_ty: dest_ty.as_ref(),
+            };
+            return self.seq_call(state, &op, &dest_loc, target, unwind);
         }
         // A call of a closure whose body the check knows: the check inlines the body with the
         // captured values (design 66, part A).
@@ -2360,7 +2195,18 @@ impl Run<'_, '_> {
                 _ => None,
             };
             let helper = mode >= 10 && !self.inline_all;
-            let next = self.closure_call(state, callee, mode % 10, values, first_ty, dest_loc, target, unwind);
+            let next = self.closure_call(
+                state,
+                ClosureCall {
+                    callee,
+                    mode: mode % 10,
+                    values,
+                    first_ty,
+                    dest_loc,
+                    target,
+                    unwind,
+                },
+            );
             if helper
                 && next.is_ok()
                 && let Some(frame) = state.frames.last_mut()
@@ -2369,261 +2215,16 @@ impl Run<'_, '_> {
             }
             return next;
         }
-        // [R74.2-1] A call of a version of the item of a claim that the check gives a free
-        // behavior: never inlined; its result, its stop, and its effect are free functions of its
-        // inputs, other functions for each version.
-        let free = callee.w.as_ref().is_some_and(|name| free_callee(name, self.old));
-        // The inline step.
-        let depth = state.frames.len();
-        // A generic callee has the form of its instance (in `std`, by the callee text): the
-        // generic form does not know the type arguments.
-        let instance_form = if callee.g { self.side.std.get(&callee.p).cloned() } else { None };
-        let workspace_form = if callee.g {
-            instance_form
-        } else {
-            callee.w.as_ref().and_then(|name| (self.side.workspace)(name))
+        let site = CallSite {
+            callee,
+            args,
+            values,
+            dest_ty,
+            dest_loc,
+            target,
+            unwind,
         };
-        let changed = !free && callee.w.as_ref().is_some_and(|name| (self.step.changed)(name));
-        let std_form = if callee.w.is_none() && callee.k.is_none() && callee.m.is_none() {
-            self.side.std.get(&callee.p).cloned()
-        } else {
-            None
-        };
-        if free && let Some(name) = &callee.w {
-            // [R82.1-1] The free behavior writes a free value through each `&mut` argument: a
-            // proof that needs the write of the version depends on the version.
-            let mut places = Vec::new();
-            for (arg, value) in args.iter().zip(&values) {
-                let ty = match arg {
-                    IrOp::C(place) | IrOp::M(place) => Self::place_ty(state, place),
-                    IrOp::K(_) | IrOp::R(_) => None,
-                };
-                if let (V::Ptr(loc), Some(ty)) = (value, ty)
-                    && let Some(IrTy::Ref(true, inner)) = ty.get()
-                {
-                    places.push((loc.clone(), ty.at(*inner)));
-                }
-            }
-            return self.free_call(state, name, &values, &places, &dest_loc, dest_ty.as_ref(), target, unwind);
-        }
-        let form = if changed {
-            workspace_form.clone()
-        } else if self.inline_all {
-            workspace_form.clone().or(std_form)
-        } else {
-            // The first try inlines a small helper of the standard library that the check
-            // models fully (design 66, part C), unless its inlined body stopped an earlier run
-            // of this check (R66.10-4).
-            std_form.filter(|form| small_std(form) && !skipped_helper(&callee.p))
-        };
-        if let Some(form) = form {
-            let name = callee.w.clone().unwrap_or_else(|| callee.p.clone());
-            if let Some(cause) = &form.u {
-                return Err(Stop(format!("the callee `{name}` has no form ({cause})")));
-            }
-            if depth > MAX_DEPTH {
-                if changed {
-                    return Err(Stop(format!("the callee `{name}` changes in the step, and the inline step is too deep")));
-                }
-            } else if state.frames.iter().any(|frame| frame.name == name) {
-                return Err(Stop(format!("a recursive callee `{name}`")));
-            } else if let Some(target) = target {
-                self.inlined.insert(name.clone());
-                let base = state.slots.len();
-                for (index, ty) in form.l.iter().enumerate() {
-                    state.slots.push(V::Undef);
-                    state.types.push(Some(Ty { ir: form.clone(), id: *ty }));
-                    let _ = index;
-                }
-                for (index, value) in values.into_iter().enumerate() {
-                    if let Some(slot) = state.slots.get_mut(base + 1 + index) {
-                        *slot = value;
-                    }
-                }
-                state.serial += 1;
-                state.visits.push((state.serial, 0));
-                let helper = !changed && !self.inline_all;
-                state.frames.push(Frame {
-                    ir: form,
-                    base,
-                    block: 0,
-                    stmt: 0,
-                    ret: Some((dest_loc, target, unwind.clone())),
-                    name,
-                    id: state.serial,
-                    helper,
-                    catch: None,
-                });
-                return Ok(Next::Continue);
-            }
-        }
-        if changed {
-            let name = callee.w.clone().unwrap_or_default();
-            return Err(Stop(match workspace_form {
-                // [R77.3-2] The cause names the reason: no MIR form of the body in this tree.
-                None => format!(
-                    "the callee `{name}` changes in the step, and this tree has no MIR form of it (no record of the body in this unit, or a record with no form), so the check cannot inline it"
-                ),
-                Some(_) => format!("the callee `{name}` changes in the step and never returns"),
-            }));
-        }
-        // A call of a trait method that the MIR does not resolve: an impl of the method can
-        // change in the step.
-        if matches!(callee.m.as_deref(), Some("param" | "dyn"))
-            && let Some(method) = trait_method(&callee.p)
-            && let Some(name) = self
-                .step
-                .changed_names
-                .iter()
-                .find(|name| trait_method(name).is_some_and(|other| other == method))
-        {
-            return Err(Stop(format!("the impl `{name}` of the trait method changes in the step")));
-        }
-        // A call that the check does not inline: an effect, or a value (design 64, parts A and B).
-        // A reference inside an argument value: the callee can write through it, unless the
-        // summary has no effect on the world. The driver gives the world to each argument with
-        // a `&mut` reference inside its value and to each argument with interior mutability,
-        // so a call with no such effect only reads through these references (design 66, part
-        // A: a closure that captures by shared reference).
-        if values.iter().any(contains_mut_ref_inside) && callee.e.as_ref().is_none_or(|summary| summary.w.is_some()) {
-            return Err(Stop("a reference inside an argument of a call".into()));
-        }
-        let mut renamed = (self.side.rename)(&callee.p);
-        // The inputs of the call: each argument, and the value behind each reference in it
-        // (the read set of the call).
-        let mut deep: Vec<V> = values.clone();
-        // A call through a function pointer (design 66, part A): the pointer is an input. A
-        // pointer to a closure of the body: the check inlines the closure.
-        if let Some(pointer) = &callee.f {
-            let pointer = self.operand(state, pointer)?;
-            if let Some(found) = self.pointer_closure(state, &pointer, &values, &dest_loc, target, unwind)? {
-                return Ok(found);
-            }
-            deep.insert(0, pointer);
-        }
-        for value in &values {
-            Self::behind(state, value, &mut deep, 0)?;
-        }
-        // The closure types in the generic arguments of the callee (design 66, part A): the
-        // identity of each body is an input of the call, so the name of the callee does not
-        // need to name them. Two closures with other bodies give other inputs.
-        renamed = without_closure_places(&renamed);
-        let mut keys = callee.q.clone();
-        keys.sort_by_key(|(_, name)| std::cmp::Reverse(name.len()));
-        for (key, name) in &keys {
-            let identity = self.closure_identity(key, name, key != name);
-            deep.push(V::Opq(identity));
-            renamed = renamed.replace(&(self.side.rename)(name), "{closure}");
-        }
-        let world = match &callee.e {
-            Some(summary) => summary.w.clone(),
-            None => Some("no effect summary".to_string()),
-        };
-        let stops = callee.e.as_ref().is_none_or(|summary| summary.p);
-        let index = state.effects.len();
-        let mut effect_args = deep.clone();
-        let key = if world.is_some() {
-            // An effect on the world: the k-th effect of the two sides has a result that is a
-            // function of the callee, of k, and of the inputs. The two sides must make the same
-            // calls of this kind in the same order.
-            let drops = Self::unwind_values(state, unwind)?;
-            effect_args.extend(drops);
-            state.effects.push(Effect {
-                callee: renamed.clone(),
-                args: effect_args.clone(),
-            });
-            format!("{}_{index}", sym_name(&renamed))
-        } else {
-            // A value: an uninterpreted function of the callee and of its inputs, the same on
-            // the two sides and at each place of the call (R64.2-1).
-            format!("{}_v", sym_name(&renamed))
-        };
-        self.calls += 1;
-        let flat: Vec<T> = effect_args.iter().flat_map(flatten).map(|(_, term)| term).collect();
-        let sorts: Vec<String> = effect_args.iter().flat_map(flatten).map(|(sort, _)| sort).collect();
-        // The places that the call writes: the target of each `&mut` argument (R64.3-2).
-        let mut writes: Vec<(usize, Ty, Loc)> = Vec::new();
-        for (position, arg) in args.iter().enumerate() {
-            let Some(arg_ty) = (match arg {
-                IrOp::C(place) | IrOp::M(place) => Self::place_ty(state, place),
-                IrOp::K(_) | IrOp::R(_) => None,
-            }) else {
-                continue;
-            };
-            let Some(IrTy::Ref(true, inner)) = arg_ty.get().cloned() else { continue };
-            let Some(V::Ptr(target_loc)) = values.get(position).cloned() else {
-                continue;
-            };
-            writes.push((position, arg_ty.at(inner), target_loc));
-        }
-        if world.is_some() || !writes.is_empty() || stops {
-            // The key: the direct values of the arguments (a value behind a reference can be
-            // the write of an earlier call, so it differs in another order).
-            state.calls.push((
-                renamed.clone(),
-                values.iter().flat_map(flatten).map(|(_, term)| term.s).collect::<Vec<_>>().join(";"),
-            ));
-        }
-        // A call that can stop (a panic, a loop, an exit): a second path stops at the call. Its
-        // condition and its payload are functions of the inputs (and of the history of the
-        // effects on the world for such a call). A write of an earlier call is visible at the
-        // stop, so a call that can stop has an order with each call that writes (R64.2-3).
-        if stops && target.is_some() {
-            let condition = self.result_value(
-                &Ty {
-                    ir: Arc::new(Ir {
-                        t: vec![IrTy::Bool],
-                        ..Ir::default()
-                    }),
-                    id: 0,
-                },
-                &format!("s_{key}"),
-                &flat,
-                &sorts,
-                0,
-            )?;
-            let V::Bool(condition) = condition else {
-                return Err(Stop("a condition with no `bool` value".into()));
-            };
-            let mut stopped = state.clone();
-            stopped.pc.push(condition.clone());
-            self.panic(&mut stopped, format!("call `{renamed}`"), deep.clone(), unwind);
-            // The path on which the call returns keeps the reading of design 61.4: a model of
-            // it is exact if its other parts are exact. The path that stops is never exact (the
-            // check does not know if the callee stops for this input).
-            state.pc.push(tx(not(&condition).s, true));
-        }
-        for (position, inner_ty, target_loc) in writes {
-            // [R82.2-3] A writer of a type that the check does not model: the place gets a value
-            // with no meaning (a free function of the call), and the claim names the write.
-            if INTENT_MODEL.with(std::cell::Cell::get) && has_opaque(&inner_ty, 0) {
-                let text = format!("`{renamed}` writes a place of the type `{}`", short_type(&type_name(Some(&inner_ty))));
-                if !self.decls.unmodeled.contains(&text) {
-                    self.decls.unmodeled.push(text);
-                }
-            }
-            let new = self.result_value(&inner_ty, &format!("w{position}_{key}"), &flat, &sorts, 0)?;
-            self.write(state, &target_loc, new)?;
-        }
-        match target {
-            None => {
-                let mut probe = state.clone();
-                if world.is_some() {
-                    probe.effects.pop();
-                }
-                self.panic(&mut probe, format!("call `{renamed}`"), deep, unwind);
-                Ok(Next::Done)
-            }
-            Some(target) => {
-                let result = match &dest_ty {
-                    Some(ty) => self.result_value(ty, &format!("r_{key}"), &flat, &sorts, 0)?,
-                    None => return Err(Stop("a call result with no type".into())),
-                };
-                self.write(state, &dest_loc, result)?;
-                self.jump(state, target)?;
-                Ok(Next::Continue)
-            }
-        }
+        self.workspace_call(state, site)
     }
 
     /// [R82.3-1] Puts a call of a version that a claim makes into the trace of the path: a call
@@ -2697,7 +2298,6 @@ impl Run<'_, '_> {
     /// A call through a function pointer whose value is a closure of the workspace that the run
     /// made (design 66, part A): the check inlines the closure body with a reference to the
     /// closure (it has no captures). No result for another pointer.
-    #[allow(clippy::too_many_arguments)]
     fn pointer_closure(
         &mut self,
         state: &mut State,
@@ -2737,13 +2337,15 @@ impl Run<'_, '_> {
         let first_ty = Some(Ty { ir: form.clone(), id: inner });
         self.closure_call(
             state,
-            &callee,
-            2,
-            vec![pointer.clone(), tuple],
-            first_ty,
-            dest_loc.clone(),
-            target,
-            unwind,
+            ClosureCall {
+                callee: &callee,
+                mode: 2,
+                values: vec![pointer.clone(), tuple],
+                first_ty,
+                dest_loc: dest_loc.clone(),
+                target,
+                unwind,
+            },
         )
         .map(Some)
     }
@@ -2770,18 +2372,16 @@ impl Run<'_, '_> {
     /// of the arguments of the body. A call that gives the closure by value to a body that takes
     /// a reference (`FnOnce::call_once` of an `Fn` closure) gives the body a reference to a new
     /// place with the closure; the call drops the closure after the body.
-    #[allow(clippy::too_many_arguments)]
-    fn closure_call(
-        &mut self,
-        state: &mut State,
-        callee: &IrCallee,
-        mode: u8,
-        values: Vec<V>,
-        first_ty: Option<Ty>,
-        dest_loc: Loc,
-        target: Option<usize>,
-        unwind: &IrUnwind,
-    ) -> Result<Next, Stop> {
+    fn closure_call(&mut self, state: &mut State, call: ClosureCall) -> Result<Next, Stop> {
+        let ClosureCall {
+            callee,
+            mode,
+            values,
+            first_ty,
+            dest_loc,
+            target,
+            unwind,
+        } = call;
         let name = callee.w.clone().unwrap_or_else(|| callee.p.clone());
         let form = if callee.g {
             self.side.std.get(&callee.p).cloned()
@@ -2857,203 +2457,6 @@ impl Run<'_, '_> {
         Ok(Next::Continue)
     }
 
-    /// An operation of the sequence model of `Vec` and slices (design 64, part C), with its
-    /// panics. A `Vec` and the slice of its elements are one sequence: `deref` gives the same
-    /// place.
-    #[allow(clippy::too_many_arguments)]
-    fn seq_call(
-        &mut self,
-        state: &mut State,
-        model: &str,
-        args: &[V],
-        dest: &Loc,
-        dest_ty: Option<&Ty>,
-        target: Option<usize>,
-        unwind: &IrUnwind,
-    ) -> Result<Next, Stop> {
-        let Some(target) = target else {
-            return Err(Stop(format!("the sequence operation `{model}` never returns")));
-        };
-        let no_value = || Stop(format!("the sequence operation `{model}` on a value that the check does not model"));
-        let behind = |state: &State, at: usize| -> Result<(Loc, Sq), Stop> {
-            let Some(V::Ptr(loc)) = args.get(at) else { return Err(no_value()) };
-            match Run::read(state, loc)? {
-                V::Seq(sq) => Ok((loc.clone(), sq)),
-                _ => Err(no_value()),
-            }
-        };
-        let number = |at: usize| -> Result<T, Stop> {
-            match args.get(at) {
-                Some(V::Bv(term, 64)) => Ok(term.clone()),
-                _ => Err(no_value()),
-            }
-        };
-        let elem_of_dest = || -> Result<SeqE, Stop> {
-            match dest_ty.and_then(|ty| ty.get().cloned().map(|found| (ty, found))) {
-                Some((ty, IrTy::Seq { e, .. })) => SeqE::of(&ty.at(e)).ok_or_else(no_value),
-                _ => Err(no_value()),
-            }
-        };
-        // An `Option` of the destination type: `Some(value)` if `some` holds, else `None`.
-        let option = |some: &T, value: V| -> Result<V, Stop> {
-            let Some(ty) = dest_ty else { return Err(no_value()) };
-            let Some(IrTy::Adt { e: true, v, vn, d, dt, .. }) = ty.get() else {
-                return Err(no_value());
-            };
-            let (w, ds) = discriminants(&ty.ir, d, *dt);
-            let index = |name: &str| vn.iter().position(|found| found == name);
-            let (Some(none), Some(yes)) = (index("None"), index("Some")) else {
-                return Err(no_value());
-            };
-            let mut fields: Vec<Vec<V>> = v.iter().map(|fields| vec![V::Undef; fields.len()]).collect();
-            fields[yes] = vec![value];
-            let d = ite(some, &bv_lit(ds[yes], w), &bv_lit(ds[none], w));
-            Ok(V::Enum { d, w, ds, f: fields })
-        };
-        let with_elem = |loc: &Loc, index: T| -> V {
-            let mut found = loc.clone();
-            found.path.push(Step2::Elem(index));
-            V::Ptr(found)
-        };
-        let one = bv_lit(1, 64);
-        let mut checks: Vec<(T, String, Vec<V>)> = Vec::new();
-        let mut write: Option<(Loc, V)> = None;
-        let result = match model {
-            "vec_new" => V::Seq(Sq::empty(elem_of_dest()?)),
-            "vec_with_capacity" => {
-                let e = elem_of_dest()?;
-                let size = match e {
-                    SeqE::Bv(w) => u128::from(w.div_ceil(8)),
-                    SeqE::Bool => 1,
-                };
-                let most = (i64::MAX as u128) / size;
-                checks.push((app("bvugt", &[&number(0)?, &bv_lit(most, 64)]), "capacity overflow".into(), Vec::new()));
-                // [R75.2-3] The model has no allocator, and an allocation of a size that a
-                // machine can lack can fail: the process aborts (`handle_alloc_error`). So a
-                // capacity of `ALLOCATION_LIMIT` bytes or more (up to the capacity overflow) has
-                // a path that aborts and that is never exact, and no path that returns.
-                let large = app(
-                    "and",
-                    &[
-                        &app("bvuge", &[&number(0)?, &bv_lit(ALLOCATION_LIMIT.div_ceil(size), 64)]),
-                        &app("bvule", &[&number(0)?, &bv_lit(most, 64)]),
-                    ],
-                );
-                let mut failed = state.clone();
-                failed.pc.push(tx(large.s.clone(), false));
-                self.abort(&failed);
-                state.pc.push(not(&large));
-                V::Seq(Sq::empty(e))
-            }
-            "vec_push" => {
-                let (loc, sq) = behind(state, 0)?;
-                let x = sq.e.term(args.get(1).ok_or_else(no_value)?)?;
-                write = Some((loc, V::Seq(sq.then(&Sq::unit(sq.e, &x)))));
-                V::Unit
-            }
-            "vec_pop" => {
-                let (loc, sq) = behind(state, 0)?;
-                let some = not(&sq.is_empty());
-                let last = app("bvsub", &[&sq.n, &one]);
-                write = Some((loc, V::Seq(Sq::choose(&some, &sq.prefix(&last), &sq))));
-                option(&some, sq.at(&last))?
-            }
-            "vec_len" | "slice_len" => V::Bv(behind(state, 0)?.1.n, 64),
-            "vec_is_empty" => V::Bool(behind(state, 0)?.1.is_empty()),
-            // [R80.1-6] `==` and `!=` of two `Vec`s of one scalar type: the equality of the two
-            // sequences (their lengths and their elements).
-            "vec_eq" | "vec_ne" => {
-                let ((_, a), (_, b)) = (behind(state, 0)?, behind(state, 1)?);
-                if a.e != b.e {
-                    return Err(no_value());
-                }
-                let equal = seq_eq(&a, &b);
-                V::Bool(if model == "vec_eq" { equal } else { not(&equal) })
-            }
-            "vec_clear" => {
-                let (loc, sq) = behind(state, 0)?;
-                write = Some((loc, V::Seq(Sq::empty(sq.e))));
-                V::Unit
-            }
-            "vec_truncate" => {
-                let (loc, sq) = behind(state, 0)?;
-                let k = number(1)?;
-                write = Some((loc, V::Seq(Sq::choose(&sq.has(&k), &sq.prefix(&k), &sq))));
-                V::Unit
-            }
-            "vec_insert" => {
-                let (loc, sq) = behind(state, 0)?;
-                let i = number(1)?;
-                let x = sq.e.term(args.get(2).ok_or_else(no_value)?)?;
-                checks.push((
-                    app("bvugt", &[&i, &sq.n]),
-                    "insertion index".into(),
-                    vec![V::Bv(i.clone(), 64), V::Bv(sq.n.clone(), 64)],
-                ));
-                write = Some((loc, V::Seq(sq.prefix(&i).then(&Sq::unit(sq.e, &x)).then(&sq.suffix(&i)))));
-                V::Unit
-            }
-            "vec_remove" => {
-                let (loc, sq) = behind(state, 0)?;
-                let i = number(1)?;
-                checks.push((
-                    not(&sq.has(&i)),
-                    "removal index".into(),
-                    vec![V::Bv(i.clone(), 64), V::Bv(sq.n.clone(), 64)],
-                ));
-                let after = app("bvadd", &[&i, &one]);
-                write = Some((loc, V::Seq(sq.prefix(&i).then(&sq.suffix(&after)))));
-                sq.at(&i)
-            }
-            "vec_extend_from_slice" => {
-                let (loc, sq) = behind(state, 0)?;
-                let (_, more) = behind(state, 1)?;
-                if sq.e != more.e {
-                    return Err(no_value());
-                }
-                write = Some((loc, V::Seq(sq.then(&more))));
-                V::Unit
-            }
-            "vec_deref" => {
-                behind(state, 0)?;
-                args[0].clone()
-            }
-            "vec_index" => {
-                let (loc, sq) = behind(state, 0)?;
-                let i = number(1)?;
-                checks.push((not(&sq.has(&i)), "bounds".into(), Vec::new()));
-                with_elem(&loc, i)
-            }
-            "slice_swap" => {
-                let (loc, sq) = behind(state, 0)?;
-                let (a, b) = (number(1)?, number(2)?);
-                checks.push((not(&sq.has(&a)), "bounds".into(), Vec::new()));
-                checks.push((not(&sq.has(&b)), "bounds".into(), Vec::new()));
-                let (x, y) = (sq.e.term(&sq.at(&a))?, sq.e.term(&sq.at(&b))?);
-                write = Some((loc, V::Seq(sq.update(&a, &y).update(&b, &x))));
-                V::Unit
-            }
-            "slice_get" => {
-                let (loc, sq) = behind(state, 0)?;
-                let i = number(1)?;
-                option(&sq.has(&i), with_elem(&loc, i))?
-            }
-            _ => return Err(Stop(format!("the sequence operation `{model}` that the check does not model"))),
-        };
-        for (condition, kind, panic_args) in checks {
-            let mut failed = state.clone();
-            failed.pc.push(condition.clone());
-            self.panic(&mut failed, kind, panic_args, unwind);
-            state.pc.push(not(&condition));
-        }
-        if let Some((loc, value)) = write {
-            self.write(state, &loc, value)?;
-        }
-        self.write(state, dest, result)?;
-        self.jump(state, target)?;
-        Ok(Next::Continue)
-    }
-
     /// The values behind each reference in a value, in a fixed order (the read set of a call:
     /// a call can read each place that a reference of its arguments reaches).
     fn behind(state: &State, value: &V, out: &mut Vec<V>, depth: usize) -> Result<(), Stop> {
@@ -3074,18 +2477,8 @@ impl Run<'_, '_> {
 
     /// [R74.2-1] A call of a version of the item of a claim with a free result (in a callee of
     /// the claim): it returns the value of [`free_parts`] and has its effect.
-    #[allow(clippy::too_many_arguments)]
-    fn free_call(
-        &mut self,
-        state: &mut State,
-        name: &str,
-        values: &[V],
-        places: &[(Loc, Ty)],
-        dest: &Loc,
-        dest_ty: Option<&Ty>,
-        target: Option<usize>,
-        unwind: &IrUnwind,
-    ) -> Result<Next, Stop> {
+    fn free_call(&mut self, state: &mut State, name: &str, site: &CallSite, places: &[(Loc, Ty)]) -> Result<Next, Stop> {
+        let (values, dest, dest_ty, target, unwind) = (&site.values[..], &site.dest_loc, site.dest_ty.as_ref(), site.target, site.unwind);
         // A free write through a `&mut` argument is not in the model of this rule.
         if values.iter().any(contains_mut_ref_inside) {
             return Err(Stop("a `&mut` argument of a call with a free behavior".into()));
@@ -3118,145 +2511,6 @@ impl Run<'_, '_> {
     fn result_value(&mut self, ty: &Ty, name: &str, args: &[T], sorts: &[String], depth: usize) -> Result<V, Stop> {
         call_value(self.decls, ty, name, args, sorts, depth)
     }
-}
-
-/// A value of a type that is a function of the call (its name and its arguments). [R74.2-1]: also
-/// the free value of a call of a version of the item of a claim.
-fn call_value(decls: &mut Decls, ty: &Ty, name: &str, args: &[T], sorts: &[String], depth: usize) -> Result<V, Stop> {
-    if depth > 6 {
-        return Err(Stop("a call result of a deep type".into()));
-    }
-    let apply = |decls: &mut Decls, sort: String| -> T {
-        let symbol = format!("{name}_{}", sort.chars().filter(char::is_ascii_alphanumeric).collect::<String>());
-        let signature = sorts.join(" ");
-        decls.declare(
-            &format!("{symbol}|{signature}"),
-            format!("(declare-fun |{symbol}|{} ({signature}) {sort})", ""),
-        );
-        if args.is_empty() {
-            tx(format!("|{symbol}|"), false)
-        } else {
-            tx(
-                format!("(|{symbol}| {})", args.iter().map(|arg| arg.s.as_str()).collect::<Vec<_>>().join(" ")),
-                false,
-            )
-        }
-    };
-    Ok(match ty.get().cloned() {
-        Some(IrTy::Bool) => V::Bool(apply(decls, "Bool".into())),
-        Some(IrTy::Int(w, _)) => V::Bv(apply(decls, sort_of_bv(w)), w),
-        Some(IrTy::Char) => V::Bv(apply(decls, sort_of_bv(32)), 32),
-        Some(IrTy::Unit) => V::Unit,
-        Some(IrTy::Never) => V::Undef,
-        Some(IrTy::Tuple(items)) => {
-            let mut values = Vec::new();
-            for (index, item) in items.iter().enumerate() {
-                values.push(call_value(decls, &ty.at(*item), &format!("{name}f{index}"), args, sorts, depth + 1)?);
-            }
-            V::Tup(values)
-        }
-        Some(IrTy::Adt { e: false, v, .. }) => {
-            let mut values = Vec::new();
-            for (index, item) in v.first().cloned().unwrap_or_default().iter().enumerate() {
-                values.push(call_value(decls, &ty.at(*item), &format!("{name}f{index}"), args, sorts, depth + 1)?);
-            }
-            V::Tup(values)
-        }
-        Some(IrTy::Adt { e: true, v, d, dt, .. }) => {
-            let (w, ds) = discriminants(&ty.ir, &d, dt);
-            let discr = apply(decls, sort_of_bv(w));
-            let valid: Vec<String> = ds.iter().map(|value| format!("(= {} {})", discr.s, bv_lit(*value, w).s)).collect();
-            if !valid.is_empty() {
-                decls.assume.push(format!("(or {} false)", valid.join(" ")));
-            }
-            let mut fields = Vec::new();
-            for (vi, variant) in v.iter().enumerate() {
-                let mut values = Vec::new();
-                for (index, item) in variant.iter().enumerate() {
-                    values.push(call_value(decls, &ty.at(*item), &format!("{name}v{vi}f{index}"), args, sorts, depth + 1)?);
-                }
-                fields.push(values);
-            }
-            V::Enum { d: discr, w, ds, f: fields }
-        }
-        Some(IrTy::Ref(_, inner)) => {
-            // A reference that a call returns: a new place whose value is a function of the
-            // call.
-            let value = call_value(decls, &ty.at(inner), &format!("{name}t"), args, sorts, depth + 1)?;
-            // The true part (design 61.10, C2): a result of a call, or a value that a call
-            // writes through a `&mut` argument.
-            let what = if name.starts_with('w') {
-                "a call that can write a reference through its `&mut` argument"
-            } else {
-                "a call that returns a reference"
-            };
-            return Err(Stop(format!(
-                "{what} ({})",
-                match value {
-                    V::Opq(_) => "to an opaque value",
-                    _ => "to a value",
-                }
-            )));
-        }
-        Some(IrTy::Opaque { .. }) => {
-            decls.declare("Opq", "(declare-sort Opq 0)".into());
-            V::Opq(apply(decls, "Opq".into()))
-        }
-        // A closure that a call gives (design 66, part A): each capture and the identity of
-        // the body are functions of the call.
-        Some(IrTy::Clo { v, .. }) => {
-            let mut values = Vec::new();
-            for (index, item) in v.iter().enumerate() {
-                values.push(call_value(decls, &ty.at(*item), &format!("{name}f{index}"), args, sorts, depth + 1)?);
-            }
-            decls.declare("Opq", "(declare-sort Opq 0)".into());
-            let name = format!("{name}b");
-            let symbol = format!("{name}_Opq");
-            let signature = sorts.join(" ");
-            decls.declare(&format!("{symbol}|{signature}"), format!("(declare-fun |{symbol}| ({signature}) Opq)"));
-            values.push(V::Opq(if args.is_empty() {
-                tx(format!("|{symbol}|"), false)
-            } else {
-                tx(
-                    format!("(|{symbol}| {})", args.iter().map(|arg| arg.s.as_str()).collect::<Vec<_>>().join(" ")),
-                    false,
-                )
-            }));
-            V::Tup(values)
-        }
-        Some(IrTy::Seq { e, n: fixed, .. }) => {
-            let e = SeqE::of(&ty.at(e)).ok_or_else(|| Stop("a call result of a sequence that the check does not model".into()))?;
-            let seq = apply(decls, e.sort());
-            let n = if let Some(fixed) = fixed {
-                bv_lit(u128::from(fixed), 64)
-            } else {
-                let name = format!("{name}n");
-                let symbol = format!("{name}_{}", "BitVec64");
-                let signature = sorts.join(" ");
-                decls.declare(
-                    &format!("{symbol}|{signature}"),
-                    format!("(declare-fun |{symbol}| ({signature}) (_ BitVec 64))"),
-                );
-                if args.is_empty() {
-                    tx(format!("|{symbol}|"), false)
-                } else {
-                    tx(
-                        format!("(|{symbol}| {})", args.iter().map(|arg| arg.s.as_str()).collect::<Vec<_>>().join(" ")),
-                        false,
-                    )
-                }
-            };
-            decls.assume.push(format!(
-                "(and (= (seq.len {}) (bv2nat {})) (bvule {} {}))",
-                seq.s,
-                n.s,
-                n.s,
-                bv_lit(i64::MAX as u128, 64).s
-            ));
-            V::Seq(Sq { s: seq, e, n })
-        }
-        None => return Err(Stop("a call result with no type".into())),
-    })
 }
 
 enum Next {
@@ -3842,135 +3096,9 @@ fn saturating(op: &str, a: &V, b: &V, signed: bool) -> Result<V, Stop> {
 // ---------------------------------------------------------------------------------------------
 // The input values.
 
-fn input(
-    decls: &mut Decls,
-    ty: &Ty,
-    name: &str,
-    slots: &mut Vec<V>,
-    types: &mut Vec<Option<Ty>>,
-    muts: &mut Vec<usize>,
-    depth: usize,
-) -> Result<V, Stop> {
-    if depth > 6 {
-        return Err(Stop("an input of a deep type".into()));
-    }
-    let symbol = format!("|in {name}|");
-    Ok(match ty.get().cloned() {
-        Some(IrTy::Bool) => {
-            decls.declare(&symbol, format!("(declare-const {symbol} Bool)"));
-            V::Bool(t(symbol))
-        }
-        Some(IrTy::Int(w, _)) => {
-            decls.declare(&symbol, format!("(declare-const {symbol} {})", sort_of_bv(w)));
-            V::Bv(t(symbol), w)
-        }
-        Some(IrTy::Char) => {
-            decls.declare(&symbol, format!("(declare-const {symbol} {})", sort_of_bv(32)));
-            decls.assume.push(format!(
-                "(or (bvult {symbol} #x0000d800) (and (bvuge {symbol} #x0000e000) (bvule {symbol} #x0010ffff)))"
-            ));
-            V::Bv(t(symbol), 32)
-        }
-        Some(IrTy::Unit) => V::Unit,
-        Some(IrTy::Never) => return Err(Stop("an input of the type `!`".into())),
-        Some(IrTy::Tuple(items)) => {
-            let mut values = Vec::new();
-            for (index, item) in items.iter().enumerate() {
-                values.push(input(decls, &ty.at(*item), &format!("{name}.{index}"), slots, types, muts, depth + 1)?);
-            }
-            V::Tup(values)
-        }
-        Some(IrTy::Adt { e: false, v, .. }) => {
-            let mut values = Vec::new();
-            for (index, item) in v.first().cloned().unwrap_or_default().iter().enumerate() {
-                values.push(input(decls, &ty.at(*item), &format!("{name}.{index}"), slots, types, muts, depth + 1)?);
-            }
-            V::Tup(values)
-        }
-        Some(IrTy::Adt { e: true, v, d, dt, .. }) => {
-            let (w, ds) = discriminants(&ty.ir, &d, dt);
-            let discr = format!("|in {name}.d|");
-            decls.declare(&discr, format!("(declare-const {discr} {})", sort_of_bv(w)));
-            let valid: Vec<String> = ds.iter().map(|value| format!("(= {discr} {})", bv_lit(*value, w).s)).collect();
-            decls.assume.push(format!("(or {} false)", valid.join(" ")));
-            let mut fields = Vec::new();
-            for (vi, variant) in v.iter().enumerate() {
-                let mut values = Vec::new();
-                for (index, item) in variant.iter().enumerate() {
-                    values.push(input(
-                        decls,
-                        &ty.at(*item),
-                        &format!("{name}.{vi}.{index}"),
-                        slots,
-                        types,
-                        muts,
-                        depth + 1,
-                    )?);
-                }
-                fields.push(values);
-            }
-            V::Enum {
-                d: t(discr),
-                w,
-                ds,
-                f: fields,
-            }
-        }
-        Some(IrTy::Ref(mutable, inner)) => {
-            let value = input(decls, &ty.at(inner), &format!("*{name}"), slots, types, muts, depth + 1)?;
-            slots.push(value);
-            types.push(Some(ty.at(inner)));
-            if mutable {
-                muts.push(slots.len() - 1);
-                decls.mut_names.push((slots.len() - 1, format!("*{name}")));
-            }
-            V::Ptr(Loc {
-                slot: slots.len() - 1,
-                path: Vec::new(),
-            })
-        }
-        Some(IrTy::Opaque { .. }) => {
-            decls.declare("Opq", "(declare-sort Opq 0)".into());
-            decls.declare(&symbol, format!("(declare-const {symbol} Opq)"));
-            V::Opq(tx(symbol, false))
-        }
-        // A closure (design 66, part A): each capture is an input, and the identity of the body
-        // is one input of the two sides.
-        Some(IrTy::Clo { v, .. }) => {
-            let mut values = Vec::new();
-            for (index, item) in v.iter().enumerate() {
-                values.push(input(decls, &ty.at(*item), &format!("{name}.{index}"), slots, types, muts, depth + 1)?);
-            }
-            let body = format!("|in {name}.body|");
-            decls.declare("Opq", "(declare-sort Opq 0)".into());
-            decls.declare(&body, format!("(declare-const {body} Opq)"));
-            values.push(V::Opq(tx(body, false)));
-            V::Tup(values)
-        }
-        // A sequence (design 64, part C): a `Vec` or a slice has at most `isize::MAX` elements;
-        // an array has its length.
-        Some(IrTy::Seq { e, n, .. }) => {
-            let e = SeqE::of(&ty.at(e)).ok_or_else(|| Stop("an input of a sequence that the check does not model".into()))?;
-            decls.declare(&symbol, format!("(declare-const {symbol} {})", e.sort()));
-            let length = if let Some(n) = n {
-                bv_lit(u128::from(n), 64)
-            } else {
-                let length = format!("|in {name}.len|");
-                decls.declare(&length, format!("(declare-const {length} (_ BitVec 64))"));
-                decls.assume.push(format!("(bvule {length} {})", bv_lit(i64::MAX as u128, 64).s));
-                t(length)
-            };
-            decls.assume.push(format!("(= (seq.len {symbol}) (bv2nat {}))", length.s));
-            decls.seqs.push((symbol.clone(), e));
-            V::Seq(Sq { s: t(symbol), e, n: length })
-        }
-        None => return Err(Stop("an input with no type".into())),
-    })
-}
-
 /// True if two types are the same type: the same structure, and the same names after the rename
 /// map of the step (`rename` maps an old text to its new text).
-fn same_type(left: &Ty, right: &Ty, depth: usize, rename: &dyn Fn(&str) -> String) -> bool {
+fn same_type<R: Fn(&str) -> String + ?Sized>(left: &Ty, right: &Ty, depth: usize, rename: &R) -> bool {
     if depth > 8 {
         return true;
     }
@@ -4150,7 +3278,7 @@ fn value_key(value: &V) -> String {
 /// value at the first arrival (the first path of each side). A value with more than one
 /// candidate gives more than one map (at most [`MAX_MAPS`]). The check proves or rejects each
 /// map, so a wrong map never gives a wrong result.
-fn local_maps(a: &CutState, b: &CutState, base: usize, rename: &dyn Fn(&str) -> String) -> Vec<Vec<(usize, usize)>> {
+fn local_maps<R: Fn(&str) -> String + ?Sized>(a: &CutState, b: &CutState, base: usize, rename: &R) -> Vec<Vec<(usize, usize)>> {
     let mut maps: Vec<Vec<(usize, usize)>> = vec![Vec::new()];
     // The shared input slots map to themselves.
     for slot in 0..base.min(a.slots.len()).min(b.slots.len()) {
@@ -4250,210 +3378,212 @@ fn pairs_differ(solver: &Solver, decls: &Decls, a: &[PathOut], b: &[PathOut], qu
     }
 }
 
-/// The state at the loop head for the step of the induction: each mapped pair of slots gets
-/// one new value, each other slot its own new value; a reference keeps its place.
-#[allow(clippy::too_many_arguments)]
-fn fresh_state(
-    side: &Side,
-    cut: &CutState,
-    head: usize,
-    base: usize,
-    map: &[(usize, usize)],
-    old: bool,
-    decls: &mut Decls,
-    shared: &mut BTreeMap<usize, V>,
-) -> Result<State, Stop> {
-    let mut slots = cut.slots.clone();
-    let mut types = cut.types.clone();
-    let mut extra_slots = Vec::new();
-    let mut extra_types = Vec::new();
-    let mut muts = Vec::new();
-    for (slot, entry) in slots.iter_mut().enumerate() {
-        if matches!(entry, V::Undef | V::Ptr(_)) {
-            continue;
-        }
-        let Some(Some(ty)) = types.get(slot).cloned() else { continue };
-        let pair = map.iter().position(|(sa, sb)| if old { *sa == slot } else { *sb == slot });
-        let value = if let Some(value) = pair.and_then(|index| shared.get(&index).cloned()) {
-            value
-        } else {
-            let name = match pair {
-                Some(index) => format!("@loop {index}"),
-                None => format!("@loop {} {slot}", if old { "o" } else { "n" }),
-            };
-            let value = input(decls, &ty, &name, &mut extra_slots, &mut extra_types, &mut muts, 0)?;
-            if matches!(value, V::Ptr(_)) || !extra_slots.is_empty() {
-                return Err(Stop("a reference in the state of the loop".into()));
-            }
-            if let Some(index) = pair {
-                shared.insert(index, value.clone());
-            }
-            value
-        };
-        *entry = value;
-    }
-    types.truncate(slots.len());
-    // The locals of the top frame follow the input slots (`base`).
-    let mut state = State {
-        slots,
-        types,
-        frames: Vec::new(),
-        pc: Vec::new(),
-        effects: Vec::new(),
-        calls: Vec::new(),
-        visits: vec![(0, head)],
-        serial: 1_000_000,
-        sets: Vec::new(),
-        trace: Vec::new(),
-    };
-    state.frames.push(Frame {
-        ir: side.ir.clone(),
-        base,
-        block: head,
-        stmt: 0,
-        ret: None,
-        name: String::new(),
-        id: 0,
-        helper: false,
-        catch: None,
-    });
-    Ok(state)
+/// The inputs of the inductive check of two loops (design 61.11, part B).
+struct LoopCheck<'a> {
+    solver: &'a Solver,
+    old: &'a Side<'a>,
+    new: &'a Side<'a>,
+    step: &'a Step<'a>,
+    inline_all: bool,
+    start: &'a Decls,
+    inputs: &'a [V],
+    slots: &'a [V],
+    types: &'a [Option<Ty>],
+    muts: &'a [usize],
 }
 
-/// The inductive check of two loops (design 61.11, part B). `None`: the bodies do not have one
-/// loop each at the top level, and the cause of the plain run stays.
-#[allow(clippy::too_many_arguments)]
-fn check_loop(
-    solver: &Solver,
-    old: &Side,
-    new: &Side,
-    step: &Step,
-    inline_all: bool,
-    queries: &mut usize,
-    start: &Decls,
-    inputs: &[V],
-    slots: &[V],
-    types: &[Option<Ty>],
-    muts: &[usize],
-) -> Option<(Verdict, BTreeSet<String>)> {
-    let (heads_a, heads_b) = (loop_heads(&old.ir), loop_heads(&new.ir));
-    if heads_a.len() != 1 || heads_b.len() != 1 {
-        return None;
-    }
-    let (ha, hb) = (*heads_a.first()?, *heads_b.first()?);
-    let base = slots.len();
-    let not_decided = |cause: String, inlined: BTreeSet<String>| Some((Verdict::NotDecided { cause }, inlined));
-    // The first segment: from the entry to the first arrival at the loop head.
-    let mut decls = start.clone();
-    let a = run_side_in(old, step, inline_all, &mut decls, inputs, slots, types, muts, true, LoopMode::Cut(ha));
-    let b = run_side_in(new, step, inline_all, &mut decls, inputs, slots, types, muts, false, LoopMode::Cut(hb));
-    let mut inlined = a.inlined.clone();
-    inlined.extend(b.inlined.iter().cloned());
-    if let Some((_, cause)) = a.stops.first().or(b.stops.first()) {
-        return not_decided(cause.clone(), inlined);
-    }
-    let (Some(first_a), Some(first_b)) = (
-        a.outs.iter().find_map(|out| out.cut.clone()),
-        b.outs.iter().find_map(|out| out.cut.clone()),
-    ) else {
-        return None;
-    };
-    let maps = local_maps(&first_a, &first_b, base, old.rename);
-    let mut unproved = "the states at the loop entry differ".to_string();
-    for map in &maps {
+/// The first segment of the two loops: from the entry to the first arrival at the loop head.
+struct LoopEntry {
+    /// The loop head of each side.
+    heads: (usize, usize),
+    /// The state of each side at the first arrival at its loop head.
+    cuts: (Arc<CutState>, Arc<CutState>),
+    /// The paths of each side.
+    runs: (Paths, Paths),
+    /// The declarations after the two runs.
+    decls: Decls,
+}
+
+/// The result of the induction step under one map of the loop states.
+enum MapTry {
+    /// The states at the loop entry differ under the map.
+    EntryDiffers,
+    /// The induction step does not hold, for this cause.
+    Unproved(String),
+    /// The check stops, for this cause.
+    Stopped(String),
+    /// The induction step holds, by this method.
+    Proved(String),
+}
+
+impl LoopCheck<'_> {
+    /// The inductive check. `None`: the bodies do not have one loop each at the top level, and
+    /// the cause of the plain run stays.
+    fn check(&self, queries: &mut usize) -> Option<(Verdict, BTreeSet<String>)> {
+        let (heads_a, heads_b) = (loop_heads(&self.old.ir), loop_heads(&self.new.ir));
+        if heads_a.len() != 1 || heads_b.len() != 1 {
+            return None;
+        }
+        let heads = (*heads_a.first()?, *heads_b.first()?);
+        let not_decided = |cause: String, inlined: BTreeSet<String>| Some((Verdict::NotDecided { cause }, inlined));
+        // The first segment: from the entry to the first arrival at the loop head.
+        let mut decls = self.start.clone();
+        let entry = self.run_both(&mut decls, LoopMode::Cut(heads.0), LoopMode::Cut(heads.1));
+        let mut inlined = entry.0.inlined.clone();
+        inlined.extend(entry.1.inlined.iter().cloned());
+        if let Some((_, cause)) = entry.0.stops.first().or(entry.1.stops.first()) {
+            return not_decided(cause.clone(), inlined);
+        }
+        let (Some(first_a), Some(first_b)) = (
+            entry.0.outs.iter().find_map(|out| out.cut.clone()),
+            entry.1.outs.iter().find_map(|out| out.cut.clone()),
+        ) else {
+            return None;
+        };
+        let maps = local_maps(&first_a, &first_b, self.slots.len(), self.old.rename);
+        let entry = LoopEntry {
+            heads,
+            cuts: (first_a, first_b),
+            runs: entry,
+            decls,
+        };
+        let mut unproved = "the states at the loop entry differ".to_string();
+        for map in &maps {
+            if past_deadline() {
+                return not_decided(stop_cause().into(), inlined);
+            }
+            match self.try_map(&entry, map, &mut inlined, queries) {
+                MapTry::EntryDiffers => {}
+                MapTry::Unproved(cause) => unproved = cause,
+                MapTry::Stopped(cause) => return not_decided(cause, inlined),
+                MapTry::Proved(method) => return Some((Verdict::Equivalent { method }, inlined)),
+            }
+        }
+        if let Some(verdict) = self.bounded(&mut inlined, queries) {
+            return Some((verdict, inlined));
+        }
         if past_deadline() {
             return not_decided(stop_cause().into(), inlined);
         }
+        not_decided(
+            format!("{unproved}; a bounded run of at most {UNROLL} loop iterations finds no input"),
+            inlined,
+        )
+    }
+
+    /// The run of the two sides from the entry, with a loop mode for each side.
+    fn run_both(&self, decls: &mut Decls, mode_a: LoopMode, mode_b: LoopMode) -> (Paths, Paths) {
+        let (side, step, inline_all) = (self.old, self.step, self.inline_all);
+        let a = Model { side, step, inline_all }.run_side(
+            decls,
+            &Start {
+                inputs: self.inputs,
+                slots: self.slots,
+                types: self.types,
+                muts: self.muts,
+                old: true,
+            },
+            mode_a,
+        );
+        let side = self.new;
+        let b = Model { side, step, inline_all }.run_side(
+            decls,
+            &Start {
+                inputs: self.inputs,
+                slots: self.slots,
+                types: self.types,
+                muts: self.muts,
+                old: false,
+            },
+            mode_b,
+        );
+        (a, b)
+    }
+
+    /// The induction under one map of the loop states: (1) the states at the loop entry are
+    /// equal; (2) one iteration from equal states gives equal states, equal effects, and the
+    /// same exit decision.
+    fn try_map(&self, entry: &LoopEntry, map: &[(usize, usize)], inlined: &mut BTreeSet<String>, queries: &mut usize) -> MapTry {
+        let LoopEntry {
+            heads: (ha, hb),
+            cuts: (first_a, first_b),
+            runs: (a, b),
+            decls,
+        } = entry;
+        let (ha, hb) = (*ha, *hb);
+        let (old, new, step, inline_all, muts) = (self.old, self.new, self.step, self.inline_all, self.muts);
+        let base = self.slots.len();
         // (1) The states at the loop entry are equal.
-        if pairs_differ(solver, &decls, &with_map(&a.outs, map, true), &with_map(&b.outs, map, false), queries) != Some(false) {
-            continue;
+        if pairs_differ(self.solver, decls, &with_map(&a.outs, map, true), &with_map(&b.outs, map, false), queries) != Some(false) {
+            return MapTry::EntryDiffers;
         }
-        // (2) One iteration from equal states gives equal states, equal effects, and the same
-        // exit decision.
-        // The state at the loop head can have names of long terms of the first segment
+        // (2) The state at the loop head can have names of long terms of the first segment
         // (design 66.9): their definitions come with it.
-        let mut step_decls = if decls.terms.is_empty() { start.clone() } else { decls.clone() };
+        let mut step_decls = if decls.terms.is_empty() { self.start.clone() } else { decls.clone() };
         let mut shared = BTreeMap::new();
-        let (Ok(sa), Ok(sb)) = (
-            fresh_state(old, &first_a, ha, base, map, true, &mut step_decls, &mut shared),
-            fresh_state(new, &first_b, hb, base, map, false, &mut step_decls, &mut shared),
-        ) else {
-            unproved = "the state of the loop has a reference".into();
-            continue;
+        let mut states = LoopStates {
+            base,
+            map,
+            decls: &mut step_decls,
+            shared: &mut shared,
         };
-        let x = run_state(old, step, inline_all, &mut step_decls, sa, muts, true, LoopMode::Cut(ha));
-        let y = run_state(new, step, inline_all, &mut step_decls, sb, muts, false, LoopMode::Cut(hb));
+        let (Ok(sa), Ok(sb)) = (states.state(old, first_a, ha, true), states.state(new, first_b, hb, false)) else {
+            return MapTry::Unproved("the state of the loop has a reference".into());
+        };
+        let x = Model { side: old, step, inline_all }.run_state(&mut step_decls, sa, muts, true, LoopMode::Cut(ha));
+        let y = Model { side: new, step, inline_all }.run_state(&mut step_decls, sb, muts, false, LoopMode::Cut(hb));
         inlined.extend(x.inlined.iter().cloned());
         inlined.extend(y.inlined.iter().cloned());
         if let Some((_, cause)) = x.stops.first().or(y.stops.first()) {
-            return not_decided(cause.clone(), inlined);
+            return MapTry::Stopped(cause.clone());
         }
         match pairs_differ(
-            solver,
+            self.solver,
             &step_decls,
             &with_map(&x.outs, map, true),
             &with_map(&y.outs, map, false),
             queries,
         ) {
-            Some(false) => {
-                let method = if inlined.is_empty() {
-                    "SMT, by induction over the loop".to_string()
-                } else {
-                    format!("{}, by induction over the loop", method(&inlined))
-                };
-                return Some((Verdict::Equivalent { method }, inlined));
-            }
-            _ => unproved = "the loop bodies differ for a state that Semilla cannot show is reachable".into(),
+            Some(false) => MapTry::Proved(if inlined.is_empty() {
+                "SMT, by induction over the loop".to_string()
+            } else {
+                format!("{}, by induction over the loop", method(inlined))
+            }),
+            _ => MapTry::Unproved("the loop bodies differ for a state that Semilla cannot show is reachable".into()),
         }
     }
-    // A bounded run from the entry: a real input if one exists in the bound (B2).
-    let mut decls = start.clone();
-    let a = run_side_in(
-        old,
-        step,
-        inline_all,
-        &mut decls,
-        inputs,
-        slots,
-        types,
-        muts,
-        true,
-        LoopMode::Unroll(UNROLL),
-    );
-    let b = run_side_in(
-        new,
-        step,
-        inline_all,
-        &mut decls,
-        inputs,
-        slots,
-        types,
-        muts,
-        false,
-        LoopMode::Unroll(UNROLL),
-    );
-    if a.stops.is_empty() && b.stops.is_empty() && !a.outs.is_empty() && !b.outs.is_empty() {
-        let (verdict, more) = decide(solver, old, new, inline_all, queries, &decls, &a, &b, slots, types, muts);
+
+    /// A bounded run from the entry: a real input if one exists in the bound (B2).
+    fn bounded(&self, inlined: &mut BTreeSet<String>, queries: &mut usize) -> Option<Verdict> {
+        let mut decls = self.start.clone();
+        let (a, b) = self.run_both(&mut decls, LoopMode::Unroll(UNROLL), LoopMode::Unroll(UNROLL));
+        if !a.stops.is_empty() || !b.stops.is_empty() || a.outs.is_empty() || b.outs.is_empty() {
+            return None;
+        }
+        let (verdict, more) = Decide {
+            solver: self.solver,
+            old: self.old,
+            new: self.new,
+            inline_all: self.inline_all,
+            decls: &decls,
+            a: &a,
+            b: &b,
+            slots: self.slots,
+            types: self.types,
+            muts: self.muts,
+        }
+        .decide(queries);
         inlined.extend(more);
-        if let Verdict::Different { input, before, after, run } = verdict {
-            return Some((
-                Verdict::Different {
-                    input: format!("{input} (a bounded run of at most {UNROLL} loop iterations)"),
-                    before,
-                    after,
-                    run,
-                },
-                inlined,
-            ));
-        }
+        let Verdict::Different { input, before, after, run } = verdict else {
+            return None;
+        };
+        Some(Verdict::Different {
+            input: format!("{input} (a bounded run of at most {UNROLL} loop iterations)"),
+            before,
+            after,
+            run,
+        })
     }
-    if past_deadline() {
-        return not_decided(stop_cause().into(), inlined);
-    }
-    not_decided(
-        format!("{unproved}; a bounded run of at most {UNROLL} loop iterations finds no input"),
-        inlined,
-    )
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -4655,21 +3785,6 @@ struct Paths {
     inlined: BTreeSet<String>,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn run_side(
-    side: &Side,
-    step: &Step,
-    inline_all: bool,
-    decls: &mut Decls,
-    inputs: &[V],
-    slots: &[V],
-    types: &[Option<Ty>],
-    muts: &[usize],
-    old: bool,
-) -> Paths {
-    run_side_in(side, step, inline_all, decls, inputs, slots, types, muts, old, LoopMode::Plain)
-}
-
 /// The start state of a side: the shared input slots, then the locals of the body.
 fn start_state(side: &Side, inputs: &[V], slots: &[V], types: &[Option<Ty>]) -> State {
     let ir = side.ir.clone();
@@ -4706,162 +3821,6 @@ fn start_state(side: &Side, inputs: &[V], slots: &[V], types: &[Option<Ty>]) -> 
     });
     state.visits.push((0, 0));
     state
-}
-
-#[allow(clippy::too_many_arguments)]
-fn run_side_in(
-    side: &Side,
-    step: &Step,
-    inline_all: bool,
-    decls: &mut Decls,
-    inputs: &[V],
-    slots: &[V],
-    types: &[Option<Ty>],
-    muts: &[usize],
-    old: bool,
-    mode: LoopMode,
-) -> Paths {
-    let state = start_state(side, inputs, slots, types);
-    run_state(side, step, inline_all, decls, state, muts, old, mode)
-}
-
-/// Runs a side from a state.
-#[allow(clippy::too_many_arguments)]
-fn run_state(side: &Side, step: &Step, inline_all: bool, decls: &mut Decls, state: State, muts: &[usize], old: bool, mode: LoopMode) -> Paths {
-    let mut run = Run {
-        side,
-        step,
-        inline_all,
-        decls,
-        steps: 0,
-        outs: Vec::new(),
-        stops: Vec::new(),
-        inlined: BTreeSet::new(),
-        muts: muts.to_vec(),
-        calls: 0,
-        old,
-        mode,
-        dropped: 0,
-    };
-    run.run(state);
-    Paths {
-        outs: run.outs,
-        stops: run.stops,
-        inlined: run.inlined,
-    }
-}
-
-/// The text of a value in a model.
-fn value_text(value: &V, ty: Option<&Ty>, model: &BTreeMap<String, String>) -> String {
-    match value {
-        // [R75.2-2] A value that the model does not fix has no number in the text: the solver
-        // gives it any number.
-        V::Bv(term, _) | V::Bool(term) | V::Seq(Sq { s: term, .. }) if !term.x => "a value".into(),
-        V::Bv(term, w) => {
-            let raw = model
-                .get(&term.s)
-                .cloned()
-                .or_else(|| lit_bv(term).map(|v| format!("(_ bv{v} {w})")))
-                .unwrap_or_else(|| "?".into());
-            let bits = parse_bv(&raw);
-            match (bits, ty.and_then(|ty| ty.get())) {
-                (Some(v), Some(IrTy::Int(w, true))) => signed_lit(v, *w).to_string(),
-                (Some(v), Some(IrTy::Char)) => u32::try_from(v)
-                    .ok()
-                    .and_then(char::from_u32)
-                    .map_or_else(|| v.to_string(), |c| format!("{c:?}")),
-                (Some(v), _) => v.to_string(),
-                (None, _) => raw,
-            }
-        }
-        V::Bool(term) => model
-            .get(&term.s)
-            .cloned()
-            .or_else(|| lit_bool(term).map(|v| v.to_string()))
-            .unwrap_or_else(|| "?".into()),
-        V::Unit => "()".into(),
-        V::Tup(items) => {
-            let types: Vec<Option<Ty>> = match ty.and_then(|ty| ty.get()) {
-                Some(IrTy::Tuple(list)) => list.iter().map(|id| ty.map(|ty| ty.at(*id))).collect(),
-                Some(IrTy::Adt { v, .. }) => v.first().map_or_default(|list| list.iter().map(|id| ty.map(|ty| ty.at(*id))).collect()),
-                Some(IrTy::Clo { v, .. }) => v.iter().map(|id| ty.map(|ty| ty.at(*id))).collect(),
-                _ => Vec::new(),
-            };
-            // A closure: its captures; the last part is the identity of its body.
-            if let Some(IrTy::Clo { .. }) = ty.and_then(|ty| ty.get()) {
-                let parts: Vec<String> = items
-                    .iter()
-                    .take(items.len().saturating_sub(1))
-                    .enumerate()
-                    .map(|(index, item)| value_text(item, types.get(index).and_then(|ty| ty.as_ref()), model))
-                    .collect();
-                return if parts.is_empty() {
-                    "a closure".into()
-                } else {
-                    format!("a closure with ({})", parts.join(", "))
-                };
-            }
-            let parts: Vec<String> = items
-                .iter()
-                .enumerate()
-                .map(|(index, item)| value_text(item, types.get(index).and_then(|ty| ty.as_ref()), model))
-                .collect();
-            match ty.and_then(|ty| ty.get()) {
-                Some(IrTy::Adt { n, .. }) if parts.is_empty() => short_type(n),
-                Some(IrTy::Adt { n, .. }) => format!("{} {{ {} }}", short_type(n), parts.join(", ")),
-                _ => format!("({})", parts.join(", ")),
-            }
-        }
-        V::Enum { d, w, ds, f } => {
-            let raw = model
-                .get(&d.s)
-                .cloned()
-                .or_else(|| lit_bv(d).map(|v| format!("(_ bv{v} {w})")))
-                .unwrap_or_default();
-            let bits = parse_bv(&raw);
-            let Some(IrTy::Adt { v, vn, .. }) = ty.and_then(|ty| ty.get()) else {
-                return "?".into();
-            };
-            let index = ds.iter().position(|value| Some(*value) == bits);
-            let Some(index) = index else { return "?".into() };
-            let name = vn.get(index).cloned().unwrap_or_else(|| format!("variant {index}"));
-            let fields = f.get(index).cloned().unwrap_or_default();
-            if fields.is_empty() {
-                return name;
-            }
-            let types = v.get(index).cloned().unwrap_or_default();
-            let parts: Vec<String> = fields
-                .iter()
-                .zip(types)
-                .map(|(item, id)| value_text(item, ty.map(|ty| ty.at(id)).as_ref(), model))
-                .collect();
-            format!("{name}({})", parts.join(", "))
-        }
-        V::Ptr(_) => "a reference".into(),
-        V::Opq(_) => "a value".into(),
-        V::Undef => "no value".into(),
-        V::Seq(Sq { s: term, e, .. }) => {
-            let item = match ty.and_then(|ty| ty.get()) {
-                Some(IrTy::Seq { e, .. }) => ty.map(|ty| ty.at(*e)),
-                _ => None,
-            };
-            match model.get(&term.s) {
-                Some(raw) => {
-                    let parts: Vec<String> = seq_units(raw)
-                        .iter()
-                        .map(|unit| {
-                            let value = e.value(t(unit.clone()));
-                            let mut known = BTreeMap::new();
-                            known.insert(unit.clone(), unit.clone());
-                            value_text(&value, item.as_ref(), &known)
-                        })
-                        .collect();
-                    format!("[{}]", parts.join(", "))
-                }
-                None => "?".into(),
-            }
-        }
-    }
 }
 
 /// The text of a value as `{:?}` of Rust writes it: an integer, a `bool`, a `char`, `()`, a
@@ -5504,9 +4463,12 @@ fn check_bodies_tries(solver: &Solver, old: &Side, new: &Side, step: &Step) -> C
         // The second try gives the result if it decides, or if it inlines more.
         let decides = !matches!(second.0, Verdict::NotDecided { .. });
         // The first try can inline small helpers of the standard library (design 66, part C);
-        // the second try inlines each of them too.
+        // the second try inlines each of them too. "More" is at least one callee, and not fewer
+        // than the first try.
         if decides
-            || (second.1.len() >= first_inlined.len().max(1) && matches!(&result.0, Verdict::NotDecided { cause } if cause.contains("depends on")))
+            || (!second.1.is_empty()
+                && second.1.len() >= first_inlined.len()
+                && matches!(&result.0, Verdict::NotDecided { cause } if cause.contains("depends on")))
         {
             result = second;
         }
@@ -5533,6 +4495,27 @@ fn method(inlined: &BTreeSet<String>) -> String {
     }
 }
 
+/// The cause why the two bodies have other signatures: other parameters or another return
+/// type. `None` for one signature.
+fn signature_change(old: &Side, new: &Side) -> Option<&'static str> {
+    if old.ir.a != new.ir.a || old.ir.l.len().min(old.ir.a + 1) != old.ir.a + 1 || new.ir.l.len() < new.ir.a + 1 {
+        return Some("the parameters change");
+    }
+    let ty_of = |side: &Side, local: usize| Ty {
+        ir: side.ir.clone(),
+        id: side.ir.l[local],
+    };
+    (0..=old.ir.a)
+        .find(|local| !same_type(&ty_of(old, *local), &ty_of(new, *local), 0, old.rename))
+        .map(|local| {
+            if local == 0 {
+                "the return type changes"
+            } else {
+                "the parameters change"
+            }
+        })
+}
+
 fn check_once(solver: &Solver, old: &Side, new: &Side, step: &Step, inline_all: bool, queries: &mut usize) -> (Verdict, BTreeSet<String>) {
     let not_decided = |cause: String| (Verdict::NotDecided { cause }, BTreeSet::new());
     for side in [old, new] {
@@ -5544,22 +4527,13 @@ fn check_once(solver: &Solver, old: &Side, new: &Side, step: &Step, inline_all: 
             return not_decided(cause.clone());
         }
     }
-    if old.ir.a != new.ir.a || old.ir.l.len().min(old.ir.a + 1) != old.ir.a + 1 || new.ir.l.len() < new.ir.a + 1 {
-        return not_decided("the parameters change".into());
+    if let Some(cause) = signature_change(old, new) {
+        return not_decided(cause.into());
     }
     let ty_of = |side: &Side, local: usize| Ty {
         ir: side.ir.clone(),
         id: side.ir.l[local],
     };
-    for local in 0..=old.ir.a {
-        if !same_type(&ty_of(old, local), &ty_of(new, local), 0, old.rename) {
-            return not_decided(if local == 0 {
-                "the return type changes".into()
-            } else {
-                "the parameters change".into()
-            });
-        }
-    }
     // The inputs: the same values for the two sides.
     let mut decls = Decls::default();
     let mut slots = Vec::new();
@@ -5578,11 +4552,18 @@ fn check_once(solver: &Solver, old: &Side, new: &Side, step: &Step, inline_all: 
         }
     }
     let start = decls.clone();
-    let a = run_side(old, step, inline_all, &mut decls, &inputs, &slots, &types, &muts, true);
+    let entry = |old| Start {
+        inputs: &inputs,
+        slots: &slots,
+        types: &types,
+        muts: &muts,
+        old,
+    };
+    let a = Model { side: old, step, inline_all }.run_side(&mut decls, &entry(true), LoopMode::Plain);
     if let Some((_, cause)) = a.stops.first().filter(|(_, cause)| crate::budget::is_stop(cause)) {
         return not_decided(cause.clone());
     }
-    let b = run_side(new, step, inline_all, &mut decls, &inputs, &slots, &types, &muts, false);
+    let b = Model { side: new, step, inline_all }.run_side(&mut decls, &entry(false), LoopMode::Plain);
     if let Some((_, cause)) = b.stops.first().filter(|(_, cause)| crate::budget::is_stop(cause)) {
         return not_decided(cause.clone());
     }
@@ -5592,7 +4573,19 @@ fn check_once(solver: &Solver, old: &Side, new: &Side, step: &Step, inline_all: 
     if let Some((_, cause)) = a.stops.first().or(b.stops.first()) {
         // A loop: the inductive check of the two loops (design 61.11, part B).
         if cause.starts_with("a loop")
-            && let Some(found) = check_loop(solver, old, new, step, inline_all, queries, &start, &inputs, &slots, &types, &muts)
+            && let Some(found) = (LoopCheck {
+                solver,
+                old,
+                new,
+                step,
+                inline_all,
+                start: &start,
+                inputs: &inputs,
+                slots: &slots,
+                types: &types,
+                muts: &muts,
+            })
+            .check(queries)
         {
             return found;
         }
@@ -5606,26 +4599,44 @@ fn check_once(solver: &Solver, old: &Side, new: &Side, step: &Step, inline_all: 
     if past_deadline() {
         return not_decided(stop_cause().into());
     }
-    let (verdict, inlined) = decide(solver, old, new, inline_all, queries, &decls, &a, &b, &slots, &types, &muts);
-    // A difference that depends on a constant whose definition changes: the cause names the
-    // constant and the changed items (design 66, part B). [R66.11-4] A constant whose definition
-    // has a part that the driver cannot compute is not known to change: the cause says that the
-    // check cannot compare it, with the cause of the part.
-    match verdict {
-        Verdict::NotDecided { cause } if cause.starts_with("the difference depends on") && !(changed.is_empty() && unknown.is_empty()) => {
-            let mut parts = Vec::new();
-            if !changed.is_empty() {
-                parts.push(format!(
-                    "a constant that the compiler does not evaluate here changes: {}",
-                    changed.join("; ")
-                ));
+    let (verdict, inlined) = Decide {
+        solver,
+        old,
+        new,
+        inline_all,
+        decls: &decls,
+        a: &a,
+        b: &b,
+        slots: &slots,
+        types: &types,
+        muts: &muts,
+    }
+    .decide(queries);
+    (verdict.with_changed_constants(&changed, &unknown), inlined)
+}
+
+impl Verdict {
+    /// A difference that depends on a constant whose definition changes: the cause names the
+    /// constant and the changed items (design 66, part B). [R66.11-4] A constant whose definition
+    /// has a part that the driver cannot compute is not known to change: the cause says that the
+    /// check cannot compare it, with the cause of the part.
+    fn with_changed_constants(self, changed: &[String], unknown: &[String]) -> Self {
+        match self {
+            Verdict::NotDecided { cause } if cause.starts_with("the difference depends on") && !(changed.is_empty() && unknown.is_empty()) => {
+                let mut parts = Vec::new();
+                if !changed.is_empty() {
+                    parts.push(format!(
+                        "a constant that the compiler does not evaluate here changes: {}",
+                        changed.join("; ")
+                    ));
+                }
+                if !unknown.is_empty() {
+                    parts.push(format!("{CANNOT_COMPARE}: {}", unknown.join("; ")));
+                }
+                Verdict::NotDecided { cause: parts.join("; ") }
             }
-            if !unknown.is_empty() {
-                parts.push(format!("{CANNOT_COMPARE}: {}", unknown.join("; ")));
-            }
-            (Verdict::NotDecided { cause: parts.join("; ") }, inlined)
+            other => other,
         }
-        other => (other, inlined),
     }
 }
 
@@ -5827,372 +4838,6 @@ fn closure_links(solver: &Solver, old: &Side, new: &Side, step: &Step, decls: &m
             if !decls.links.contains(&text) {
                 decls.links.push(text);
             }
-        }
-    }
-}
-
-/// The query of a check after the runs of the two sides: an input and a pair of paths with
-/// different outcomes.
-#[allow(clippy::too_many_arguments)]
-fn decide(
-    solver: &Solver,
-    old: &Side,
-    new: &Side,
-    inline_all: bool,
-    queries: &mut usize,
-    decls: &Decls,
-    a: &Paths,
-    b: &Paths,
-    slots: &[V],
-    types: &[Option<Ty>],
-    muts: &[usize],
-) -> (Verdict, BTreeSet<String>) {
-    let mut inlined = a.inlined.clone();
-    inlined.extend(b.inlined.iter().cloned());
-    // The query: an input and a pair of paths with different outcomes.
-    let mut defines = Vec::new();
-    let mut pairs = Vec::new();
-    for (at_a, x) in a.outs.iter().enumerate() {
-        defines.push(format!("(define-fun |pa{at_a}| () Bool {})", x.pc.s));
-    }
-    for (at_b, y) in b.outs.iter().enumerate() {
-        defines.push(format!("(define-fun |pb{at_b}| () Bool {})", y.pc.s));
-    }
-    let mut differs: Vec<Vec<T>> = Vec::new();
-    for (at_a, x) in a.outs.iter().enumerate() {
-        let mut row = Vec::new();
-        for (at_b, y) in b.outs.iter().enumerate() {
-            let d = outcome_differs(x, y);
-            if lit_bool(&d) != Some(false) {
-                pairs.push(format!("(and |pa{at_a}| |pb{at_b}| {})", d.s));
-            }
-            row.push(d);
-        }
-        differs.push(row);
-    }
-    let mut body = String::new();
-    for line in &decls.lines {
-        body.push_str(line);
-        body.push('\n');
-    }
-    for line in &defines {
-        body.push_str(line);
-        body.push('\n');
-    }
-    for line in &decls.assume {
-        let _ = writeln!(body, "(assert {line})");
-    }
-    if decls.consts.len() > 1 {
-        let _ = writeln!(body, "(assert (distinct {}))", decls.consts.join(" "));
-    }
-    let _ = writeln!(body, "(assert (or {} false))", pairs.join(" "));
-    let mut symbols: Vec<String> = Vec::new();
-    for (_, value, _) in &decls.inputs {
-        terms_of(value, &mut symbols);
-        // The target of a reference input.
-        if let V::Ptr(loc) = value
-            && let Some(target) = slots.get(loc.slot)
-        {
-            terms_of(target, &mut symbols);
-        }
-    }
-    symbols.extend((0..a.outs.len()).map(|at_a| format!("|pa{at_a}|")));
-    symbols.extend((0..b.outs.len()).map(|at_b| format!("|pb{at_b}|")));
-    *queries += 1;
-    let answer = match solver.check(&body, &symbols) {
-        Ok((_, answer)) => answer,
-        Err(error) => {
-            return (
-                Verdict::NotDecided {
-                    cause: format!("the solver failed: {error}"),
-                },
-                inlined,
-            );
-        }
-    };
-    match answer {
-        Answer::Unsat => {
-            // The closure bodies that the check proved equivalent (design 66, part A).
-            let method = if decls.links.is_empty() {
-                method(&inlined)
-            } else {
-                format!("{} and equivalent closure bodies {}", method(&inlined), decls.links.join(", "))
-            };
-            (Verdict::Equivalent { method }, inlined)
-        }
-        // [R77.2-1] A query that the budget or the safety time limit stops stops the check.
-        Answer::Unknown(reason) if crate::budget::is_stop(&reason) => (Verdict::NotDecided { cause: reason }, inlined),
-        Answer::Unknown(reason) => (
-            Verdict::NotDecided {
-                cause: format!("the solver gave no answer ({reason})"),
-            },
-            inlined,
-        ),
-        Answer::Sat(model) => {
-            let mut model: BTreeMap<String, String> = model.into_iter().collect();
-            // A small input if one exists (an input with small numbers is easier to read).
-            // The numbers of the inputs, and of the target of each reference input.
-            let targets: Vec<V> = decls
-                .inputs
-                .iter()
-                .filter_map(|(_, value, _)| if let V::Ptr(loc) = value { slots.get(loc.slot).cloned() } else { None })
-                .collect();
-            let numbers: Vec<(String, u32)> = decls
-                .inputs
-                .iter()
-                .map(|(_, value, _)| value)
-                .chain(targets.iter())
-                .flat_map(flatten)
-                .filter_map(|(sort, term)| {
-                    let w: u32 = sort.strip_prefix("(_ BitVec ")?.trim_end_matches(')').parse().ok()?;
-                    (w > 8 && !term.s.ends_with(".d|")).then_some((term.s, w))
-                })
-                .collect();
-            // A sequence input has at most 2, 3, or 4 elements in the three narrow tries (design
-            // 64, part C: a short list is easier to read).
-            // A sequence input has at most `most` elements, each at most `bound` (design 64,
-            // part C: a short list with small numbers is easier to read).
-            let short = |most: usize, bound: u128| -> Vec<String> {
-                let mut list = Vec::new();
-                for (symbol, e) in &decls.seqs {
-                    list.push(format!("(<= (seq.len {symbol}) {most})"));
-                    if let SeqE::Bv(w) = e {
-                        for index in 0..most {
-                            list.push(format!(
-                                "(=> (< {index} (seq.len {symbol})) (bvule (seq.nth {symbol} {index}) {}))",
-                                bv_lit(bound, *w).s
-                            ));
-                        }
-                    }
-                }
-                list
-            };
-            let upto = |bound: u128, most: usize| -> Vec<String> {
-                let mut list: Vec<String> = numbers
-                    .iter()
-                    .map(|(term, w)| format!("(bvule {term} {})", bv_lit(bound, *w).s))
-                    .collect();
-                list.extend(short(most, bound));
-                list
-            };
-            let mut tries = vec![upto(1, 2), upto(10, 3), upto(1000, 4)];
-            if !decls.seqs.is_empty() {
-                // The shortest sequences first.
-                tries.insert(0, upto(1, 1));
-                tries.insert(0, upto(1, 0));
-            }
-            let mut small: Vec<String> = numbers
-                .iter()
-                .map(|(term, w)| {
-                    format!(
-                        "(or (bvule {term} {}) (bvuge {term} {}))",
-                        bv_lit(1000, *w).s,
-                        bv_lit(u128::MAX - 999, *w).s
-                    )
-                })
-                .collect();
-            small.extend(short(4, 1000));
-            tries.push(small.clone());
-            if !small.is_empty() {
-                // First the smallest numbers that are not negative (at most 1, 10, 1000), then
-                // small numbers of each sign (Decided by Claude, 61.10: a small input is easier
-                // to read).
-                for list in &tries {
-                    if past_deadline() {
-                        return (Verdict::NotDecided { cause: stop_cause().into() }, inlined);
-                    }
-                    let narrow = format!("{body}(assert (and {}))\n", list.join(" "));
-                    *queries += 1;
-                    if let Ok((_, Answer::Sat(found))) = solver.check(&narrow, &symbols) {
-                        model = found.into_iter().collect();
-                        break;
-                    }
-                }
-            }
-            let pick =
-                |prefix: &str, count: usize| (0..count).find(|index| model.get(&format!("|{prefix}{index}|")).map(String::as_str) == Some("true"));
-            let (Some(at_a), Some(at_b)) = (pick("pa", a.outs.len()), pick("pb", b.outs.len())) else {
-                return (
-                    Verdict::NotDecided {
-                        cause: "the model of the solver has no pair of paths".into(),
-                    },
-                    inlined,
-                );
-            };
-            let (x, y) = (&a.outs[at_a], &b.outs[at_b]);
-            // The model is a real input only if the two path conditions and the difference use
-            // only the modeled inputs.
-            if !(x.pc.x && y.pc.x && differs[at_a][at_b].x) {
-                // The same calls in a different order (design 61.12, C3).
-                // The pair of the model first, then each pair of paths that return (the model can
-                // select a pair of paths that stop at different calls).
-                let returns = |paths: &[PathOut]| {
-                    paths
-                        .iter()
-                        .filter(|out| matches!(out.exit, Exit::Return(_)))
-                        .map(|out| out.calls.clone())
-                        .collect::<Vec<_>>()
-                };
-                let others = returns(&a.outs)
-                    .into_iter()
-                    .flat_map(|p| returns(&b.outs).into_iter().map(move |q| (p.clone(), q)));
-                let names = |list: &[(String, String)]| list.iter().map(|(name, _)| (name.clone(), String::new())).collect::<Vec<_>>();
-                let pairs: Vec<(CallList, CallList)> = std::iter::once((x.calls.clone(), y.calls.clone())).chain(others).collect();
-                // The names first (two calls that read each other's write have other inputs on
-                // the two sides), then the names with the inputs (one callee with other inputs).
-                let by_name = pairs.iter().find_map(|(p, q)| call_order(&names(p), &names(q)));
-                if let Some(moved) = by_name.or_else(|| pairs.iter().find_map(|(p, q)| call_order(p, q))) {
-                    return (
-                        Verdict::NotDecided {
-                            cause: format!("the order of the calls changes: {}", moved.join(", ")),
-                        },
-                        inlined,
-                    );
-                }
-                let base = "the difference depends on the result of a call or on a value that the check does not model";
-                let cause = if inline_all {
-                    base.to_string()
-                } else if inlined.is_empty() {
-                    format!("{base} (no callee inlined)")
-                } else {
-                    format!("{base} (only the changed callees and the small helpers of the standard library inlined)")
-                };
-                return (Verdict::NotDecided { cause }, inlined);
-            }
-            // The values of the two outcomes: a second query with the inputs of the model.
-            let mut wanted = Vec::new();
-            for out in [x, y] {
-                if let Exit::Return(value) = &out.exit {
-                    terms_of(value, &mut wanted);
-                }
-                for value in &out.after {
-                    terms_of(value, &mut wanted);
-                }
-            }
-            let mut fixed = String::new();
-            for line in &decls.lines {
-                fixed.push_str(line);
-                fixed.push('\n');
-            }
-            // The assumptions fix the parts of an input that the model does not give (the length
-            // of a sequence, design 64).
-            for line in &decls.assume {
-                let _ = writeln!(fixed, "(assert {line})");
-            }
-            for symbol in &symbols {
-                // A value of an opaque sort (`Opaque!val!0`) has no text for an assertion.
-                if let Some(value) = model.get(symbol)
-                    && symbol.starts_with("|in ")
-                    && !value.contains("!val!")
-                {
-                    let _ = writeln!(fixed, "(assert (= {symbol} {value}))");
-                }
-            }
-            let mut values = model.clone();
-            if past_deadline() {
-                return (Verdict::NotDecided { cause: stop_cause().into() }, inlined);
-            }
-            if !wanted.is_empty() {
-                // A name for each term: the solver gives the value of a name.
-                let mut names = Vec::new();
-                for (index, term) in wanted.iter().enumerate() {
-                    let sort_text = [x, y].iter().find_map(|out| {
-                        let mut all: Vec<(String, T)> = out.after.iter().flat_map(flatten).collect();
-                        if let Exit::Return(value) = &out.exit {
-                            all.extend(flatten(value));
-                        }
-                        all.into_iter().find(|(_, found)| found.s == *term).map(|(sort_text, _)| sort_text)
-                    });
-                    let Some(sort_text) = sort_text else { continue };
-                    let _ = writeln!(fixed, "(define-fun |w{index}| () {sort_text} {term})");
-                    names.push((format!("|w{index}|"), term.clone()));
-                }
-                *queries += 1;
-                let request: Vec<String> = names.iter().map(|(name, _)| name.clone()).collect();
-                if let Ok((_, Answer::Sat(found))) = solver.check(&fixed, &request) {
-                    let found: BTreeMap<String, String> = found.into_iter().collect();
-                    for (name, term) in &names {
-                        if let Some(value) = found.get(name) {
-                            values.insert(term.clone(), value.clone());
-                        }
-                    }
-                }
-            }
-            let ret_ty = Ty {
-                ir: new.ir.clone(),
-                id: new.ir.l[0],
-            };
-            // A reference input shows its target: `x = &5`.
-            let shown = |value: &V, ty: &Ty| -> String {
-                match (value, ty.get()) {
-                    (V::Ptr(loc), Some(IrTy::Ref(_, inner))) if loc.path.is_empty() => {
-                        format!("&{}", value_text(&slots[loc.slot], Some(&ty.at(*inner)), &values))
-                    }
-                    _ => value_text(value, Some(ty), &values),
-                }
-            };
-            let input = decls
-                .inputs
-                .iter()
-                .map(|(name, value, ty)| format!("{name} = {}", shown(value, ty)))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let input = if input.is_empty() { "each input".to_string() } else { input };
-            let mut_names: Vec<(String, Option<Ty>)> = muts
-                .iter()
-                .map(|slot| {
-                    (
-                        decls
-                            .mut_names
-                            .iter()
-                            .find(|(at, _)| at == slot)
-                            .map_or_else(|| "*_".into(), |(_, name)| name.clone()),
-                        types[*slot].clone(),
-                    )
-                })
-                .collect();
-            let before = outcome_text(
-                x,
-                Some(&Ty {
-                    ir: old.ir.clone(),
-                    id: old.ir.l[0],
-                }),
-                &values,
-                y,
-                &mut_names,
-            );
-            let after = outcome_text(y, Some(&ret_ty), &values, x, &mut_names);
-            let (before, after) = if before == after {
-                (format!("{before} (a different effect or value behind a reference)"), after)
-            } else {
-                (before, after)
-            };
-            // [R75.1-1] The calls of the suggested test of the difference: the input as Rust
-            // expressions, and the pattern of the outcome of each version.
-            let run = run_case(
-                decls,
-                slots,
-                types,
-                muts,
-                (
-                    x,
-                    &Ty {
-                        ir: old.ir.clone(),
-                        id: old.ir.l[0],
-                    },
-                ),
-                (y, &ret_ty),
-                &values,
-            );
-            (
-                Verdict::Different {
-                    input,
-                    before,
-                    after,
-                    run: Some(Box::new(run)),
-                },
-                inlined,
-            )
         }
     }
 }
@@ -6515,142 +5160,6 @@ fn definition_of(text: &str) -> String {
 const BEFORE_PREFIX: &str = "before::";
 const AFTER_PREFIX: &str = "after::";
 
-/// [R80.1-1] The condition that a relation holds for an old value and a new value: a run of the
-/// form of the relation; the condition is true on each path that returns `true`. A path that
-/// returns `false`, panics, or aborts does not relate the values. The run has the model of a
-/// claim body in the same try (R80.1-6). A loop or another stop of a path gives no condition.
-#[allow(clippy::too_many_arguments)]
-fn relation_run(
-    side: &Side,
-    step: &Step,
-    inline_all: bool,
-    decls: &mut Decls,
-    slots: &[V],
-    types: &[Option<Ty>],
-    relation: &Relation,
-    old_value: V,
-    new_value: V,
-    from_old: bool,
-) -> Result<T, Stop> {
-    let name = relation.short().to_string();
-    if RELATING.with(|cell| cell.borrow().contains(&relation.name)) {
-        return Err(Stop(format!(
-            "the relation `{name}` uses itself (a relation of a recursive type is outside the model of this batch)"
-        )));
-    }
-    USED.with(|cell| {
-        if !cell.borrow().contains(&relation.name) {
-            cell.borrow_mut().push(relation.name.clone());
-        }
-    });
-    let mut slots = slots.to_vec();
-    let mut types = types.to_vec();
-    let mut inputs = Vec::new();
-    for (local, value) in [(1usize, old_value), (2, new_value)] {
-        let Some(id) = relation.form.l.get(local) else {
-            return Err(Stop(format!("the relation `{name}` has no two parameters")));
-        };
-        let ty = Ty {
-            ir: relation.form.clone(),
-            id: *id,
-        };
-        match ty.get() {
-            Some(IrTy::Ref(_, inner)) => {
-                slots.push(value);
-                types.push(Some(ty.at(*inner)));
-                inputs.push(V::Ptr(Loc {
-                    slot: slots.len() - 1,
-                    path: Vec::new(),
-                }));
-            }
-            _ => inputs.push(value),
-        }
-    }
-    let own = Side {
-        ir: relation.form.clone(),
-        workspace: side.workspace,
-        std: side.std,
-        rename: side.rename,
-    };
-    let state = start_state(&own, &inputs, &slots, &types);
-    // [R80.1-6] The relation runs with the model of the check that uses it (a claim body in the
-    // same try): its callees in the same inline mode. Each body of the intent crate (another
-    // relation, a helper) is inlined, as a callee that the step changes.
-    let workspace = side.workspace;
-    let own_body = |name: &str| !name.starts_with(BEFORE_PREFIX) && !name.starts_with(AFTER_PREFIX) && workspace(name).is_some();
-    let changed = |name: &str| (step.changed)(name) || own_body(name);
-    let inner = Step {
-        changed: &changed,
-        changed_names: step.changed_names,
-    };
-    RELATING.with(|cell| cell.borrow_mut().push(relation.name.clone()));
-    let paths = run_state(&own, &inner, inline_all, decls, state, &[], from_old, LoopMode::Plain);
-    RELATING.with(|cell| cell.borrow_mut().pop());
-    if let Some((_, cause)) = paths.stops.first() {
-        return Err(Stop(format!("the relation `{name}`: {cause}")));
-    }
-    let mut holds = Vec::new();
-    for out in &paths.outs {
-        match &out.exit {
-            // [R80.1-6] As in a claim body, the effects of the calls of a relation are not a part
-            // of its result: a call that the check does not inline is a value of its inputs.
-            Exit::Return(V::Bool(value)) => holds.push(and(&[out.pc.clone(), value.clone()])),
-            Exit::Panic { .. } | Exit::Abort => {}
-            Exit::Return(_) => {
-                return Err(Stop(format!(
-                    "the relation `{name}` does not return a `bool` value that the check models"
-                )));
-            }
-            Exit::Cut => return Err(Stop(format!("a loop in the relation `{name}`"))),
-        }
-    }
-    Ok(or(&holds))
-}
-
-/// [R80.1-2] The condition that two values of the inputs or of the outcomes correspond (the
-/// rule of `same`), outside a run: a run state with the slots of the values.
-#[allow(clippy::too_many_arguments)]
-fn relate_values(
-    side: &Side,
-    step: &Step,
-    inline_all: bool,
-    decls: &mut Decls,
-    slots: &[V],
-    types: &[Option<Ty>],
-    (x, tx): (&V, &Ty),
-    (y, ty): (&V, &Ty),
-    old: bool,
-) -> Result<T, Stop> {
-    let state = State {
-        slots: slots.to_vec(),
-        types: types.to_vec(),
-        frames: Vec::new(),
-        pc: Vec::new(),
-        effects: Vec::new(),
-        calls: Vec::new(),
-        visits: Vec::new(),
-        serial: 0,
-        sets: Vec::new(),
-        trace: Vec::new(),
-    };
-    let mut run = Run {
-        side,
-        step,
-        inline_all,
-        decls,
-        steps: 0,
-        outs: Vec::new(),
-        stops: Vec::new(),
-        inlined: BTreeSet::new(),
-        muts: Vec::new(),
-        calls: 0,
-        old,
-        mode: LoopMode::Plain,
-        dropped: 0,
-    };
-    run.relate(&state, x, tx, y, ty, 0)
-}
-
 impl Run<'_, '_> {
     /// [R80.1-2] The condition that an old value and a new value correspond: equal values when
     /// the two types are one type; the relation of the two types when they differ and a
@@ -6665,18 +5174,12 @@ impl Run<'_, '_> {
             return Ok(not(&differ(x, y)));
         }
         if let Some(relation) = relation_for(tx, ty) {
-            return relation_run(
-                self.side,
-                self.step,
-                self.inline_all,
-                self.decls,
-                &state.slots,
-                &state.types,
-                &relation,
-                x.clone(),
-                y.clone(),
-                self.old,
-            );
+            return Model {
+                side: self.side,
+                step: self.step,
+                inline_all: self.inline_all,
+            }
+            .relation_run(self.decls, &state.slots, &state.types, &relation, (x.clone(), y.clone()), self.old);
         }
         let shapes = |this: &V, that: &V| {
             flatten(this).into_iter().map(|(sort, _)| sort).collect::<Vec<_>>() == flatten(that).into_iter().map(|(sort, _)| sort).collect::<Vec<_>>()

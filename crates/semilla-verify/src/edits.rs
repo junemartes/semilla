@@ -10,14 +10,16 @@
 //!   statement, an extracted variable, and an inlined variable (design 41) are one fact each.
 //!   A moved statement has the category of its statement form; a variable has `move`.
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use semilla_core::{Anchor, Category, Claim, Compare, Fact};
+use semilla_core::{Anchor, Category, Compare, Fact};
 use semilla_syntax::tree::one_line;
-use semilla_syntax::{Edit, EditKind, Refactor, Workspace};
+use semilla_syntax::{Edit, EditKind, Workspace};
 
-use crate::checks::{self, Context};
+use crate::ExprOracle;
+use crate::checks::Context;
+
+mod derive;
 
 /// The words of an op for the fact text.
 fn words(op: &str) -> String {
@@ -297,724 +299,8 @@ fn category(op_category: Option<Category>) -> Category {
 }
 
 /// Derives the edit facts. Sets `fact_of` for each edit that a new fact owns.
-pub fn derive(context: &Context, owners: &[Option<usize>], fact_of: &mut [Option<usize>], facts: &mut Vec<Fact>) {
-    let edits = context.edits;
-    let start = facts.len();
-    let free = |fact_of: &[Option<usize>], index: usize| owners[index].is_none() && fact_of[index].is_none();
-    let item_of = |edit: &Edit| edit.anchor().map(|a| a.item.clone()).or_else(|| edit.item().map(str::to_string));
-
-    // 0. The refactorings of the statement mapper (design 41): a moved statement, an extracted
-    // variable, and an inlined variable. Each one is one fact with the category `move`. Each
-    // other change of the statements has its own edit, so its own fact.
-    let mut variables: BTreeMap<(String, bool, String), Vec<usize>> = BTreeMap::new();
-    for (index, edit) in edits.iter().enumerate() {
-        if !free(fact_of, index) {
-            continue;
-        }
-        let Some(item) = item_of(edit) else { continue };
-        match &edit.refactor {
-            // A move of a body above the limit of the mapper (the rules of 8b) has no mark: it
-            // is the same fact.
-            _ if edit.kind == EditKind::Moved => {
-                let (Some(before), Some(after)) = (&edit.before, &edit.after) else {
-                    continue;
-                };
-                let mut after = after.clone();
-                if let Some(new) = context.renames.items.get(&after.item) {
-                    after.item = new.clone();
-                }
-                let text = short(edit.source_before.as_deref(), edit.text_before.as_deref());
-                push(
-                    facts,
-                    fact_of,
-                    &[index],
-                    Fact {
-                        at: Some(after.clone()),
-                        file: edit.file.clone(),
-                        part: "edit".into(),
-                        // R72.1-3: the key of a pair by similarity.
-                        // R72.1-1 (part d): a moved match arm names the arm, with the place of its
-                        // pattern.
-                        description: format!(
-                            "moved {} `{text}` from `{before}` to `{after}`{}",
-                            if edit.node_before == Some("arm") { "match arm" } else { "statement" },
-                            edit.note.as_deref().map_or_default(|label| format!(" ({label})"))
-                        ),
-                        // Fix round 2 of 8c (design 41.7, 42): a move changes the order of
-                        // execution, so a moved statement is `semantics`, as an added statement.
-                        // An extracted or inlined variable keeps `move`.
-                        category: Category::Semantics,
-                        reason: context.step.reasons.get(&after.to_string()).cloned(),
-                        ..fact_base()
-                    },
-                );
-            }
-            Some(Refactor::Extract { var, .. }) => variables.entry((item, false, var.clone())).or_default().push(index),
-            Some(Refactor::Inline { var, .. }) => variables.entry((item, true, var.clone())).or_default().push(index),
-            _ => {}
-        }
-    }
-    for ((_, inline, var), indexes) in &variables {
-        // The `let` of the variable: the inserted (extract) or the deleted (inline) statement.
-        let declaration = indexes
-            .iter()
-            .copied()
-            .find(|&i| matches!(edits[i].kind, EditKind::Inserted | EditKind::Deleted));
-        let Some(declaration) = declaration else { continue };
-        let edit = &edits[declaration];
-        let expr = match &edit.refactor {
-            Some(Refactor::Extract { expr, .. } | Refactor::Inline { expr, .. }) => expr.clone(),
-            _ => String::new(),
-        };
-        let uses = indexes.len() - 1;
-        let anchor = if *inline { edit.before.clone() } else { edit.after.clone() };
-        let anchor = anchor.map(|mut anchor| {
-            if let Some(new) = context.renames.items.get(&anchor.item) {
-                anchor.item = new.clone();
-            }
-            anchor
-        });
-        let place = anchor.as_ref().map_or_default(|anchor| format!(" at `{anchor}`"));
-        let what = if *inline { "inlined variable" } else { "extracted variable" };
-        push(
-            facts,
-            fact_of,
-            indexes,
-            Fact {
-                at: anchor.clone(),
-                file: edit.file.clone(),
-                part: "edit".into(),
-                description: format!(
-                    "{what} `{var}` = `{}` ({uses} use{}){place}",
-                    semilla_syntax::tree::one_line(&expr),
-                    if uses == 1 { "" } else { "s" }
-                ),
-                category: Category::Move,
-                reason: anchor.and_then(|anchor| context.step.reasons.get(&anchor.to_string()).cloned()),
-                ..fact_base()
-            },
-        );
-    }
-
-    // 1. A rename of a local variable: the edits of the body fold under one fact. The text of
-    // the item changes only by the new names, so the fact text shows each edit (design 35).
-    let mut by_item: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    for index in (0..edits.len()).filter(|&i| free(fact_of, i)) {
-        if let Some(item) = item_of(&edits[index]) {
-            by_item.entry(item).or_default().push(index);
-        }
-    }
-    for (item, indexes) in &by_item {
-        // Only body edits fold: a doc or an item edit keeps its own fact.
-        let body: Vec<usize> = indexes
-            .iter()
-            .copied()
-            .filter(|&i| {
-                matches!(
-                    edits[i].kind,
-                    EditKind::Replaced | EditKind::Modified | EditKind::Inserted | EditKind::Deleted | EditKind::Moved
-                )
-            })
-            .collect();
-        if body.is_empty() {
-            continue;
-        }
-        let renamed = crate::hints::likely_local_renames(&body.iter().map(|&i| edits[i].clone()).collect::<Vec<_>>(), context.before, context.after);
-        // The pattern `_` is not a local: `let _h = f();` → `let _ = f();` moves a drop. Such an
-        // edit keeps its own fact ("changed pattern").
-        if renamed.iter().any(|(owner, old, new)| owner == item && (old == "_" || new == "_")) {
-            continue;
-        }
-        // Design 51, rule R5: the sites of a local are the bare names of the body. A member
-        // after `.`, a path with `::`, and a literal are not its sites. If the map of the sites
-        // does not give the new text, the names come from the binding places (rule 7 below),
-        // and each other edit keeps its own fact.
-        // A function with a new name or a new module has a different path before the step.
-        let old_path = context.renames.items.iter().find(|(_, new)| *new == item).map_or(item, |(old, _)| old);
-        let local_pairs: Vec<(String, String)> = renamed
-            .iter()
-            .filter(|(owner, _, _)| owner == item)
-            .map(|(_, old, new)| (old.clone(), new.clone()))
-            .collect();
-        let explained = match (context.before.items.get(old_path), context.after.items.get(item)) {
-            (Some(old), Some(new)) => crate::hints::locals_explain(context.renames, &local_pairs, old_path, &old.text, &new.text),
-            _ => false,
-        };
-        let renamed = if explained { renamed } else { Vec::new() };
-        let mut pairs: Vec<String> = renamed
-            .iter()
-            .filter(|(owner, _, _)| owner == item)
-            .map(|(_, old, new)| format!("`{old}` → `{new}`"))
-            .collect();
-        let mut body = body;
-        if pairs.is_empty() {
-            // Design 36.1, rule 7: the body has other edits too. The binding places give the
-            // name changes: a parameter rename, or a pattern edit that changes one name. The
-            // edits that change only these names fold under the rename fact. Each other edit
-            // keeps its own fact, with the full text of its two sides.
-            let (Some(old_item), Some(new_item)) = (context.before.items.get(old_path), context.after.items.get(item)) else {
-                continue;
-            };
-            let mut places: Vec<(String, String)> = facts
-                .iter()
-                .filter(|fact| fact.part == "parameter rename" && fact.at.as_ref().is_some_and(|at| at.item == *item || at.item == *old_path))
-                .filter_map(|fact| {
-                    let mut names = fact.description.split('`');
-                    Some((names.nth(1)?.to_string(), names.nth(3)?.to_string()))
-                })
-                .collect();
-            let is_pattern = |edit: &Edit| {
-                edit.anchor().is_some_and(|anchor| {
-                    anchor
-                        .path
-                        .last()
-                        .is_some_and(|last| last.to_string() == "pat" || last.to_string().as_bytes().ends_with(b".pat"))
-                })
-            };
-            places.extend(
-                body.iter()
-                    .filter(|&&i| is_pattern(&edits[i]))
-                    .filter_map(|&i| crate::hints::pattern_name_change(edits[i].text_before.as_deref()?, edits[i].text_after.as_deref()?)),
-            );
-            // Design 52.2: an identifier pattern that is not a sure binding is a path. Its
-            // edit keeps its own fact.
-            places.retain(|(old, new)| {
-                crate::sites::sure_binding(context.before, old_item, old) && crate::sites::sure_binding(context.after, new_item, new)
-            });
-            let renamed = crate::hints::local_renames_with_edits(old_item, new_item, &places);
-            // An edit also folds if the renames of the step and the names of the locals give its
-            // new text (design 51): `S { old: old }` with a renamed field and a renamed local.
-            body.retain(|&i| {
-                let (old, new) = (
-                    edits[i].text_before.as_deref().unwrap_or(""),
-                    edits[i].text_after.as_deref().unwrap_or(""),
-                );
-                crate::hints::only_names_change(old, new, &renamed)
-                    || (edits[i].kind != EditKind::Moved
-                        && !old.is_empty()
-                        && crate::hints::locals_explain(context.renames, &renamed, old_path, old, new))
-            });
-            // Only the names that an edit of the body shows.
-            let shown = |pair: &(String, String)| {
-                body.iter()
-                    .any(|&i| crate::hints::code_words(edits[i].text_before.as_deref().unwrap_or("")).contains(&pair.0.as_str()))
-            };
-            pairs = renamed
-                .iter()
-                .filter(|pair| shown(pair))
-                .map(|(old, new)| format!("`{old}` → `{new}`"))
-                .collect();
-            if pairs.is_empty() || body.is_empty() {
-                continue;
-            }
-        }
-        let what = if pairs.len() == 1 { "renamed local" } else { "renamed locals" };
-        push(
-            facts,
-            fact_of,
-            &body,
-            Fact {
-                at: Some(Anchor::item(item)),
-                file: edits[body[0]].file.clone(),
-                part: "body".into(),
-                description: format!("`{item}`: {what} {}, {} edit(s)", pairs.join(", "), body.len()),
-                category: Category::Rename,
-                ..fact_base()
-            },
-        );
-    }
-
-    // The `use` lines (batch 6a, A4). A changed line is the pair of a removed line and an
-    // added line of one module with the same visibility and the same path before the braces.
-    // Each other line is a removed line or an added line. A fact has the text of its line. A
-    // `pub use` line that a different crate can use also gives the public names.
-    let is_use = |edit: &Edit| {
-        matches!(edit.kind, EditKind::ItemRemoved | EditKind::ItemAdded)
-            && (edit.attr_before.as_deref() == Some("use") || edit.attr_after.as_deref() == Some("use"))
-    };
-    let use_item = |edit: &Edit| -> Option<&semilla_syntax::Item> {
-        match edit.kind {
-            EditKind::ItemRemoved => context.before.items.get(&edit.before.as_ref()?.item),
-            _ => context.after.items.get(&edit.after.as_ref()?.item),
-        }
-    };
-    let line_text = |edit: &Edit| {
-        one_line(edit.source_before.as_deref().or(edit.source_after.as_deref()).unwrap_or(""))
-            .trim()
-            .to_string()
-    };
-    let use_edits: Vec<usize> = (0..edits.len())
-        .filter(|&i| free(fact_of, i) && is_use(&edits[i]) && item_of(&edits[i]).is_some())
-        .collect();
-    let mut paired: BTreeSet<usize> = BTreeSet::new();
-    for &index in use_edits.iter().filter(|&&i| edits[i].kind == EditKind::ItemRemoved) {
-        let edit = &edits[index];
-        let item = item_of(edit).unwrap_or_default();
-        let module = item.rsplit_once("::").map_or_default(|(owner, _)| owner.to_string());
-        let key = use_item(edit).map(|item| (item.vis.replace(' ', ""), use_prefix(&item.signature)));
-        let same_module = |j: usize| {
-            edits[j].kind == EditKind::ItemAdded
-                && !paired.contains(&j)
-                && free(fact_of, j)
-                && item_of(&edits[j]).is_some_and(|other| other.rsplit_once("::").map(|(owner, _)| owner) == Some(module.as_str()))
-        };
-        // The same line with a different visibility or attribute is one changed line (batch 6a, A6).
-        let signature = use_item(edit).map(|item| item.signature.clone());
-        let added = use_edits
-            .iter()
-            .copied()
-            .find(|&j| same_module(j) && signature.is_some() && use_item(&edits[j]).map(|item| item.signature.clone()) == signature)
-            .or_else(|| {
-                use_edits.iter().copied().find(|&j| {
-                    same_module(j) && key.is_some() && use_item(&edits[j]).map(|item| (item.vis.replace(' ', ""), use_prefix(&item.signature))) == key
-                })
-            });
-        let names = crate::pub_use_changes(
-            context.before,
-            context.after,
-            edit.before.as_ref().map(|a| a.item.as_str()),
-            added.and_then(|j| edits[j].after.as_ref()).map(|a| a.item.as_str()),
-        );
-        let (description, indexes) = match added {
-            Some(added) => {
-                paired.insert(added);
-                // Design 51, rule R4: a line with no change that names a renamed item.
-                let text = if line_text(edit) == line_text(&edits[added]) {
-                    format!(
-                        "the `use` line still names the old item (the line did not follow the rename): `{}`{}",
-                        semilla_syntax::tree::one_line(&line_text(edit)),
-                        in_module(&item)
-                    )
-                } else {
-                    format!(
-                        "changed `use` line: {}{}",
-                        sides_text(&line_text(edit), &line_text(&edits[added])),
-                        in_module(&item)
-                    )
-                };
-                (text, vec![index, added])
-            }
-            None => (
-                format!(
-                    "removed `use` line: `{}`{}",
-                    semilla_syntax::tree::one_line(&line_text(edit)),
-                    in_module(&item)
-                ),
-                vec![index],
-            ),
-        };
-        let at = added.and_then(|j| item_of(&edits[j])).unwrap_or(item.clone());
-        push(
-            facts,
-            fact_of,
-            &indexes,
-            Fact {
-                at: Some(Anchor::item(&at)),
-                file: edit.file.clone(),
-                part: "edit".into(),
-                description: format!("{description}{}", names_text(names)),
-                category: Category::Import,
-                reason: context.step.reasons.get(&at).cloned(),
-                ..fact_base()
-            },
-        );
-    }
-    for &index in use_edits.iter().filter(|&&i| edits[i].kind == EditKind::ItemAdded) {
-        if !free(fact_of, index) {
-            continue;
-        }
-        let edit = &edits[index];
-        let item = item_of(edit).unwrap_or_default();
-        let names = crate::pub_use_changes(context.before, context.after, None, edit.after.as_ref().map(|a| a.item.as_str()));
-        push(
-            facts,
-            fact_of,
-            &[index],
-            Fact {
-                at: Some(Anchor::item(&item)),
-                file: edit.file.clone(),
-                part: "edit".into(),
-                description: format!(
-                    "added `use` line: `{}`{}{}",
-                    semilla_syntax::tree::one_line(&line_text(edit)),
-                    in_module(&item),
-                    names_text(names)
-                ),
-                category: Category::Import,
-                reason: context.step.reasons.get(&item).cloned(),
-                ..fact_base()
-            },
-        );
-    }
-
-    // 2. Each other free edit: the shape of an old op, else the general fact.
-    let moved_places: Vec<&Anchor> = edits
-        .iter()
-        .filter(|edit| edit.kind == EditKind::Moved)
-        .filter_map(|edit| edit.before.as_ref())
-        .collect();
-    for (index, edit) in edits.iter().enumerate() {
-        if !free(fact_of, index) {
-            continue;
-        }
-        let Some(item) = item_of(edit) else { continue };
-        // A removed and an added item with the same path (a changed `use` line): one fact (D12).
-        if edit.kind == EditKind::ItemRemoved {
-            let added = (0..edits.len())
-                .find(|&j| j != index && free(fact_of, j) && edits[j].kind == EditKind::ItemAdded && edits[j].item() == Some(item.as_str()));
-            // Two entities of a different kind with one path (design 37.1): the old entity is
-            // removed, and the new entity is added. Each one keeps its own fact.
-            let added = added.filter(|_| different_entities(context, &item).is_none());
-            if let Some(added) = added {
-                let full = |text: &Option<String>| one_line(&text.clone().unwrap_or_default());
-                let is_use = edit.attr_before.as_deref() == Some("use") || item.contains("::use#");
-                let what = if is_use { "`use` line" } else { "item" };
-                let is_macro = [context.before, context.after]
-                    .iter()
-                    .any(|ws| ws.items.get(&item).is_some_and(|found| found.kind == semilla_syntax::ItemKind::Macro));
-                push(
-                    facts,
-                    fact_of,
-                    &[index, added],
-                    Fact {
-                        at: Some(Anchor::item(&item)),
-                        file: edits[added].file.clone(),
-                        part: "edit".into(),
-                        description: format!(
-                            "changed {what}: `{}` → `{}`",
-                            full(&edit.source_before).trim(),
-                            full(&edits[added].source_after).trim()
-                        ),
-                        category: if is_use {
-                            Category::Import
-                        } else if is_macro {
-                            Category::Macro
-                        } else {
-                            Category::Text
-                        },
-                        reason: context.step.reasons.get(&item).cloned(),
-                        ..fact_base()
-                    },
-                );
-                continue;
-            }
-        }
-        // A doc test is code (brief 5h, B1): `cargo test` compiles and runs each code block of a
-        // doc comment. The fact has the category `docs`, the words "doc test" in its text, and
-        // the diff of the full doc lines.
-        if let Some((description, content)) = crate::facts::doc_test_fact(&item, edit) {
-            push(
-                facts,
-                fact_of,
-                &[index],
-                Fact {
-                    at: Some(Anchor::item(&item)),
-                    file: edit.file.clone(),
-                    part: "doc test".into(),
-                    description,
-                    content: Some(content),
-                    category: Category::Docs,
-                    reason: context.step.reasons.get(&item).cloned(),
-                    ..fact_base()
-                },
-            );
-            continue;
-        }
-        // R68.5-1: a new method of an existing trait impl that overrides a default method, or a
-        // removed override. The impl had the method before (or keeps it after) with the default
-        // body: the behavior of the impl changes, and the API does not.
-        if matches!(edit.kind, EditKind::ItemAdded | EditKind::ItemRemoved)
-            && let Some((description, _)) = crate::overrides::override_text(context.before, context.after, &item, edit.kind == EditKind::ItemAdded)
-        {
-            push(
-                facts,
-                fact_of,
-                &[index],
-                Fact {
-                    at: Some(Anchor::item(&item)),
-                    file: edit.file.clone(),
-                    part: crate::overrides::OVERRIDE_PART.into(),
-                    description,
-                    category: Category::Semantics,
-                    reason: context.step.reasons.get(&item).cloned(),
-                    ..fact_base()
-                },
-            );
-            continue;
-        }
-        // A plain `//` or `/* */` comment changed (Part B of batch 5j). A comment is not a doc:
-        // the fact says "changed comment", category `docs`, and it needs no reason.
-        if edit.kind == EditKind::Comment {
-            let (old, new) = short_pair(edit);
-            let text = match (edit.text_before.as_deref().unwrap_or(""), edit.text_after.as_deref().unwrap_or("")) {
-                ("", _) => format!("added comment `{new}`"),
-                (_, "") => format!("removed comment `{old}`"),
-                _ => format!("changed comment `{old}` → `{new}`"),
-            };
-            push(
-                facts,
-                fact_of,
-                &[index],
-                Fact {
-                    at: edit.before.clone().or(edit.after.clone()).or_else(|| edit.anchor().cloned()),
-                    file: edit.file.clone(),
-                    part: "comment".into(),
-                    description: text,
-                    content: Some(crate::files::content_change(
-                        edit.text_before.as_deref(),
-                        edit.text_after.as_deref(),
-                        None,
-                        None,
-                    )),
-                    category: Category::Docs,
-                    reason: edit.anchor().and_then(|a| context.step.reasons.get(&a.item).cloned()),
-                    ..fact_base()
-                },
-            );
-            continue;
-        }
-        let op = crate::hints::suggest(edit);
-        let anchor = if edit.kind == EditKind::Inserted {
-            edit.after.clone()
-        } else {
-            edit.before.clone().or(edit.after.clone())
-        };
-        // R72.1-1 (part d): the op of an arm edit is a claim on the `match`.
-        let claim_at = anchor.clone().map(|mut at| {
-            if edit.node_before == Some("arm") || edit.node_after == Some("arm") {
-                at.path.pop();
-            }
-            at
-        });
-        let mut explained = vec![index];
-        let mut description = None;
-        let mut op_category = None;
-        if !op.contains(' ') && semilla_core::ops::op(op).is_some() {
-            let mut claim = Claim {
-                id: "derived".into(),
-                op: op.to_string(),
-                at: claim_at,
-                args: serde_json::Map::default(),
-            };
-            if matches!(op, "add-early-exit" | "add-if")
-                && let Some(cond) = edit.text_after.as_deref().and_then(condition)
-            {
-                claim.args.insert("cond".into(), serde_json::Value::String(cond));
-            }
-            let outcome = checks::check(context, &claim);
-            if outcome.status.is_verified() && outcome.explains.contains(&index) {
-                explained = outcome.explains.iter().copied().filter(|&i| free(fact_of, i)).collect();
-                op_category = outcome.category;
-                let text = match (edit.kind, &edit.text_before, &edit.text_after) {
-                    // The fact of a new or removed impl block lists its members (design 36.2).
-                    (EditKind::ItemAdded | EditKind::ItemRemoved, _, _) => {
-                        let ws = if edit.kind == EditKind::ItemAdded {
-                            context.after
-                        } else {
-                            context.before
-                        };
-                        let members = ws
-                            .items
-                            .get(item.as_str())
-                            .filter(|found| found.kind == semilla_syntax::ItemKind::Impl)
-                            .map_or_default(crate::impl_members_text);
-                        // A new or removed item that a different crate can use (design 36.2).
-                        let twin = crate::identity::twin_text(ws, &item).map(|(text, _)| text);
-                        // A twin has the path of an item of the other tree: a different crate
-                        // can use the path before and after the step (design 38.3).
-                        let api = crate::item_api_note(ws, &item, edit.kind == EditKind::ItemAdded)
-                            .filter(|_| twin.is_none())
-                            .map_or_default(|label| format!(" ({label})"));
-                        // The kind of the entity, if the other side has a different entity
-                        // with the same path (design 37.1).
-                        let kind = different_entities(context, &item)
-                            .map_or_default(|(old, new)| format!(" ({})", if edit.kind == EditKind::ItemAdded { new } else { old }));
-                        // A twin that the step adds or removes (design 38.3): its condition
-                        // and its body.
-                        let twin = twin.unwrap_or_default();
-                        format!("`{item}`{kind}{twin}{members}{api}")
-                    }
-                    (_, Some(_), Some(_)) if matches!(op, "add-arm" | "add-alternative") && inserted(edit).is_some() => {
-                        format!("`{}`", inserted(edit).unwrap_or_default())
-                    }
-                    (_, Some(_), Some(_)) if moved_text(edit).is_some() => format!("moved {}", moved_text(edit).unwrap_or_default()),
-                    (_, Some(_), Some(_)) => {
-                        let (old, new) = short_pair(edit);
-                        format!("`{old}` → `{new}`")
-                    }
-                    (_, None, Some(_)) => format!("`{}`", short(edit.source_after.as_deref(), edit.text_after.as_deref())),
-                    (_, Some(_), None) => format!("`{}`", short(edit.source_before.as_deref(), edit.text_before.as_deref())),
-                    _ => String::new(),
-                };
-                let mut text = match operand_note(edit) {
-                    Some(label) => label.to_string(),
-                    None if stale_site(context.renames, context.after, edit).is_some() => {
-                        format!("{}: {}", words(op), stale_site(context.renames, context.after, edit).unwrap_or_default())
-                    }
-                    None if moved_text(edit).is_some() => format!("{}: {text}", words(op)),
-                    // A doc comment with no text on one side (batch 6a, A2).
-                    None if op == "edit-doc" && edit.text_before.as_deref().is_none_or(|side| side.trim().is_empty()) => {
-                        format!("added docs `{}`", short_pair(edit).1)
-                    }
-                    None if op == "edit-doc" && edit.text_after.as_deref().is_none_or(|side| side.trim().is_empty()) => {
-                        format!("removed docs `{}`", short_pair(edit).0)
-                    }
-                    None => format!("{} {text}", words(op)),
-                };
-                // The effect is a hint, and the text says so (design 8.8.1).
-                if let Some(effect) = outcome.effect {
-                    let name = format!("{effect:?}").to_lowercase();
-                    match &outcome.witness {
-                        Some(witness) => {
-                            let _ = write!(text, " (effect hint: {name}, example: {witness})");
-                        }
-                        None => {
-                            let _ = write!(text, " (effect hint: {name})");
-                        }
-                    }
-                }
-                description = Some(text);
-            }
-        }
-        // A removed `if` that keeps one branch (`remove-if`): try each branch.
-        if description.is_none() && edit.text_before.as_deref().is_some_and(|t| t.trim_start().starts_with("if ")) {
-            for keep in ["else", "then"] {
-                let mut claim = Claim {
-                    id: "derived".into(),
-                    op: "remove-if".into(),
-                    at: anchor.clone(),
-                    args: serde_json::Map::default(),
-                };
-                claim.args.insert("keep".into(), serde_json::Value::String(keep.into()));
-                let outcome = checks::check(context, &claim);
-                if outcome.status.is_verified() && outcome.explains.contains(&index) {
-                    explained = outcome.explains.iter().copied().filter(|&i| free(fact_of, i)).collect();
-                    op_category = outcome.category;
-                    let (old, new) = short_pair(edit);
-                    description = Some(format!("removed `if`, kept the `{keep}` branch: `{old}` → `{new}`"));
-                    break;
-                }
-            }
-        }
-        // A constant in a function body follows the rule of a constant of a module (design 36.2).
-        let local_const = if description.is_none() {
-            local_const_change(edit, context.renames.items.get(&item).unwrap_or(&item))
-        } else {
-            None
-        };
-        let is_local_const = local_const.is_some();
-        let description = description.or(local_const);
-        // A member order of a type in a function body follows the rule of a type of a module
-        // (design 36.5).
-        let local_order = if description.is_none() {
-            local_member_order(edit, context.renames.items.get(&item).unwrap_or(&item))
-        } else {
-            None
-        };
-        let (is_local_order, order_spotlight) = (local_order.is_some(), local_order.as_ref().and_then(|(_, why)| why.clone()));
-        let description = description.or(local_order.map(|(text, _)| text));
-        let description = description.unwrap_or_else(|| {
-            let node = edit.node_after.or(edit.node_before).unwrap_or("code");
-            let (old, new) = short_pair(edit);
-            match operand_note(edit) {
-                Some(label) => label.to_string(),
-                None if stale_site(context.renames, context.after, edit).is_some() => {
-                    format!("changed {node}: {}", stale_site(context.renames, context.after, edit).unwrap_or_default())
-                }
-                None if moved_text(edit).is_some() => format!("moved {node}: {}", moved_text(edit).unwrap_or_default()),
-                // An operator expression that is a statement has no op: use the words of
-                // `replace-expression`.
-                None if matches!(node, "binary" | "unary") => format!("changed expression `{old}` → `{new}`"),
-                // A doc comment of a renamed or moved item: the words of each other doc fact.
-                // A side with no text is no side (batch 6a, A2).
-                None if edit.kind == EditKind::Docs && edit.text_before.as_deref().is_none_or(|text| text.trim().is_empty()) => {
-                    format!("added docs `{new}`")
-                }
-                None if edit.kind == EditKind::Docs && edit.text_after.as_deref().is_none_or(|text| text.trim().is_empty()) => {
-                    format!("removed docs `{old}`")
-                }
-                None if edit.kind == EditKind::Docs => format!("changed docs `{old}` → `{new}`"),
-                // An item in a function body with no text on one side: the item is new, or it
-                // is gone (batch 7b, part 5.7).
-                None if node == "item_stmt" && edit.text_before.as_deref().is_none_or(|text| text.trim().is_empty()) => format!("added item `{new}`"),
-                None if node == "item_stmt" && edit.text_after.as_deref().is_none_or(|text| text.trim().is_empty()) => {
-                    format!("removed item `{old}`")
-                }
-                // R72.1-1 (part d): an edit of a full match arm.
-                None if node == "arm" && edit.kind == EditKind::Inserted => format!("added match arm `{new}`"),
-                None if node == "arm" && edit.kind == EditKind::Deleted => format!("removed match arm `{old}`"),
-                None if node == "arm" => format!("changed match arm `{old}` → `{new}`"),
-                // Each other node with no text on one side: the text does not show an empty side.
-                None if old.is_empty() && !new.is_empty() => format!("added `{node}` `{new}`"),
-                None if new.is_empty() && !old.is_empty() => format!("removed `{node}` `{old}`"),
-                None if node == "item_stmt" => format!("changed item: `{old}` → `{new}`"),
-                None => format!("changed {node}: `{old}` → `{new}`"),
-            }
-        });
-        // An edit inside a moved statement shows at its new path: the reviewer reads the new
-        // code (design 41.6, fix round 1).
-        let inside_move = edit.before.as_ref().is_some_and(|at| {
-            moved_places
-                .iter()
-                .any(|place| place.item == at.item && at.path.len() > place.path.len() && at.path.starts_with(&place.path))
-        });
-        let anchor = if inside_move && edit.after.is_some() {
-            edit.after.clone()
-        } else {
-            anchor
-        };
-        // An edit in a renamed or moved item shows at the new path (design 36.1). The steps of
-        // the path are the steps before the step, as for each other edit.
-        let anchor = anchor.map(|mut anchor| {
-            if let Some(new) = context.renames.items.get(&anchor.item).filter(|_| edit.kind != EditKind::Inserted) {
-                anchor.item = new.clone();
-            }
-            anchor
-        });
-        let place = anchor.clone().map_or_else(|| item.clone(), |a| a.to_string());
-        // The text of a move has its two places.
-        let location = anchor
-            .as_ref()
-            .filter(|a| {
-                !a.path.is_empty()
-                    && (moved_text(edit).is_none() || stale_site(context.renames, context.after, edit).is_some())
-                    && !is_local_const
-                    && !is_local_order
-            })
-            .map_or_default(|a| format!(" at `{a}`"));
-        // C1: a doc edit has no MIR: its category is `docs`, also in a body that changed.
-        let category = if matches!(edit.kind, EditKind::Docs | EditKind::Comment) {
-            Category::Docs
-        } else if is_local_const {
-            Category::Semantics
-        } else if is_local_order {
-            Category::Declaration
-        } else {
-            category(op_category)
-        };
-        push(
-            facts,
-            fact_of,
-            &explained,
-            Fact {
-                at: anchor.clone().or_else(|| Some(Anchor::item(&item))),
-                file: edit.file.clone(),
-                part: if is_local_order { "member order".into() } else { "edit".into() },
-                description: format!("{description}{location}"),
-                category,
-                reason: context
-                    .step
-                    .reasons
-                    .get(&place)
-                    .or_else(|| context.step.reasons.get(&item).filter(|_| order_spotlight.is_some()))
-                    .cloned(),
-                spotlight: order_spotlight.is_some(),
-                spotlight_why: order_spotlight,
-                ..fact_base()
-            },
-        );
-    }
-    crate::inner::compare(edits, fact_of, facts, start);
+pub fn derive(context: &Context<'_, impl ExprOracle + ?Sized>, owners: &[Option<usize>], fact_of: &mut [Option<usize>], facts: &mut Vec<Fact>) {
+    derive::Derive::new(context, owners, fact_of, facts).run();
 }
 
 /// The module of a `use` line for its fact text (design 38.8): " in `a::b`". The path of a
@@ -1026,7 +312,7 @@ fn in_module(item: &str) -> String {
 /// The kind words of the two entities with the path `item`, if the path names an entity of a
 /// different kind on each side (design 37.1): a trait and a struct, a method of a trait and a
 /// method of an inherent impl. `None` for a `use` line, for a macro, and for one entity.
-fn different_entities(context: &Context, item: &str) -> Option<(String, String)> {
+fn different_entities(context: &Context<'_, impl ExprOracle + ?Sized>, item: &str) -> Option<(String, String)> {
     use semilla_syntax::ItemKind;
     let (old, new) = (context.before.items.get(item)?, context.after.items.get(item)?);
     if [old.kind, new.kind]
@@ -1126,7 +412,7 @@ fn local_member_order(edit: &Edit, function: &str) -> Option<(String, Option<Str
                 members.into_iter().map(|(_, text)| text).collect::<Vec<_>>().join(" , ")
             )
         };
-        let attrs = |item: &dyn HasAttrs| item.attrs_with_doc().map(|attr| compare(&attr)).collect::<Vec<_>>().join(" ");
+        let attrs = |list: ast::AstChildren<ast::AnyAttr>| list.map(|attr| compare(&attr)).collect::<Vec<_>>().join(" ");
         match semilla_syntax::rs::parse_item(text.as_deref()?)? {
             ast::Item::Enum(item) => {
                 let list = item.variant_list()?;
@@ -1142,7 +428,7 @@ fn local_member_order(edit: &Edit, function: &str) -> Option<(String, Option<Str
                     item.name()?.text().to_string(),
                     true,
                     names,
-                    attrs(&item),
+                    attrs(item.attrs_with_doc()),
                     sorted(item.syntax(), list.syntax(), members),
                 ))
             }
@@ -1162,7 +448,7 @@ fn local_member_order(edit: &Edit, function: &str) -> Option<(String, Option<Str
                     item.name()?.text().to_string(),
                     false,
                     names,
-                    attrs(&item),
+                    attrs(item.attrs_with_doc()),
                     sorted(item.syntax(), list.syntax(), members),
                 ))
             }
@@ -1389,33 +675,56 @@ pub fn fold_macro_renames(facts: &mut Vec<Fact>, fact_of: &mut [Option<usize>], 
             continue;
         }
         let (old_name, new_name) = (name(&old.1), name(&new.1));
-        // The call sites: an edit fact of a macro call whose two sides differ only in the name.
-        // A cut of a side is only in a part that is equal on the two sides (`short_texts`).
-        let is_site = |fact: &Fact| -> bool {
-            let Some(at) = fact
-                .at
-                .as_ref()
-                .filter(|_| fact.part == "edit" && !fact.spotlight && fact.reason.is_none() && fact.note.is_none() && fact.sites.is_empty())
-            else {
-                return false;
-            };
-            let Some(sides) = fact
-                .description
-                .strip_suffix(&format!(" at `{at}`"))
-                .and_then(|text| text.strip_prefix("changed macro: `"))
-                .and_then(|text| text.strip_suffix('`'))
-            else {
-                return false;
-            };
-            let parts: Vec<&str> = sides.split("` → `").collect();
-            // Design 38.1: a cut text is not enough. The full texts must differ only in the name.
-            let full = fact.content.as_deref().is_none_or(|content| {
-                let lines: Vec<&str> = content.lines().collect();
-                matches!(lines[..], [old, new] if old.strip_prefix("- ").zip(new.strip_prefix("+ ")).is_some_and(|(old, new)| rename_word(old, &old_name, &new_name) == new))
-            });
-            full && parts.len() == 2 && parts[0].contains(&format!("{old_name}!")) && rename_word(parts[0], &old_name, &new_name) == parts[1]
+        let rename = MacroRename { old_name, new_name };
+        let sites: Vec<usize> = (0..facts.len()).filter(|index| !drop[*index] && rename.is_site(&facts[*index])).collect();
+        rename.fold_sites(facts, old.0, &sites, (&old.1, &new.1));
+        for other in sites.into_iter().chain([new.0]) {
+            target[other] = old.0;
+            drop[other] = true;
+        }
+    }
+    drop_facts(facts, fact_of, &target, &drop);
+}
+
+/// The two names of one renamed `macro_rules` macro.
+struct MacroRename {
+    old_name: String,
+    new_name: String,
+}
+
+impl MacroRename {
+    /// A call site is an edit fact of a macro call whose two sides differ only in the name.
+    /// A cut of a side is only in a part that is equal on the two sides (`short_texts`).
+    fn is_site(&self, fact: &Fact) -> bool {
+        let (old_name, new_name) = (self.old_name.as_str(), self.new_name.as_str());
+        let Some(at) = fact
+            .at
+            .as_ref()
+            .filter(|_| fact.part == "edit" && !fact.spotlight && fact.reason.is_none() && fact.note.is_none() && fact.sites.is_empty())
+        else {
+            return false;
         };
-        let sites: Vec<usize> = (0..facts.len()).filter(|index| !drop[*index] && is_site(&facts[*index])).collect();
+        let Some(sides) = fact
+            .description
+            .strip_suffix(&format!(" at `{at}`"))
+            .and_then(|text| text.strip_prefix("changed macro: `"))
+            .and_then(|text| text.strip_suffix('`'))
+        else {
+            return false;
+        };
+        let parts: Vec<&str> = sides.split("` → `").collect();
+        // Design 38.1: a cut text is not enough. The full texts must differ only in the name.
+        let full = fact.content.as_deref().is_none_or(|content| {
+            let lines: Vec<&str> = content.lines().collect();
+            matches!(lines[..], [old, new] if old.strip_prefix("- ").zip(new.strip_prefix("+ ")).is_some_and(|(old, new)| rename_word(old, old_name, new_name) == new))
+        });
+        full && parts.len() == 2 && parts[0].contains(&format!("{old_name}!")) && rename_word(parts[0], old_name, new_name) == parts[1]
+    }
+
+    /// Fold the call site facts `sites` into the fact `target`, the definition of the old name.
+    /// The compare result of the fold is the worst result of the sites.
+    fn fold_sites(&self, facts: &mut [Fact], target: usize, sites: &[usize], (old_path, new_path): (&str, &str)) {
+        let (old_name, new_name) = (self.old_name.as_str(), self.new_name.as_str());
         let level = |compare: Compare| match compare {
             Compare::NoCode => 0,
             Compare::CodeEqual => 1,
@@ -1437,8 +746,8 @@ pub fn fold_macro_renames(facts: &mut Vec<Fact>, fact_of: &mut [Option<usize>], 
         equal_sites.dedup();
         let unsafe_code = sites.iter().any(|index| facts[*index].unsafe_code);
         let build_code = sites.iter().find_map(|index| facts[*index].build_code);
-        let fact = &mut facts[old.0];
-        fact.description = format!("renamed macro `{}` → `{}`", old.1, new.1);
+        let fact = &mut facts[target];
+        fact.description = format!("renamed macro `{old_path}` → `{new_path}`");
         fact.category = Category::Rename;
         fact.compare = compare;
         fact.part = "macro rename".into();
@@ -1452,12 +761,7 @@ pub fn fold_macro_renames(facts: &mut Vec<Fact>, fact_of: &mut [Option<usize>], 
         fact.equal_sites = equal_sites;
         fact.unsafe_code |= unsafe_code;
         fact.build_code = fact.build_code.or(build_code);
-        for other in sites.into_iter().chain([new.0]) {
-            target[other] = old.0;
-            drop[other] = true;
-        }
     }
-    drop_facts(facts, fact_of, &target, &drop);
 }
 
 /// Folds equal facts into one fact (design 24.2, the short output). Two edit facts fold when they
