@@ -40,40 +40,33 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
   ✓ a1 same: extract `depot::total` into `depot::part` (holds: the MIR of `depot::part` put in at the call explains 3 element place(s) of the old body (R94.6-1))
       places: depot::total/S0/init, depot::part
-      entries, in the list below: f1, f2
+      entries, in the list below: f1
   intent (1 claim(s); a claim is a proof only if it is proved):
   · i1 `#[extract(depot::total, depot::part)] fn total_into_part()` (.semilla/intent/step.rs:3): hint: the check of `--same 'extract depot::total depot::part'` holds (fact a1 of the agent: holds: the MIR of `depot::part` put in at the call explains 3 element place(s) of the old body (R94.6-1)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `depot::part` (src/lib.rs:6): an added body: `#[new(depot::part)] fn part_new(a: u32, b: u32) -> bool { let new = after::depot::part(a, b); true }`
       MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-  changed lines: 6; stated: 6 (form: 6, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 0 real edits, 0 not mapped; control-flow changes: 31 in entries (25 implicit, 31 explained by the check of a transformation), 0 in the section of R92.4-1
+  changed lines: 6; stated: 6 (form: 6, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 31 in entries (25 implicit, 31 explained by the check of a transformation), 0 in the section of R92.4-1
   what each statement proves:
   #[extract(depot::total, depot::part)] fn total_into_part at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 6 changed line(s): src/lib.rs:2, src/lib.rs:5, src/lib.rs:6, src/lib.rs:7, src/lib.rs:8, src/lib.rs:-2
   check: the MIR of `depot::part` put in at the call explains 3 element place(s) of the old body (R94.6-1)
   judgment: equal code (the moved code is equal code with the call put in)
   no proposal: 0 of 6 changed line(s) after the file
   transformations:
-  item `depot::part`:
-  ◆ f2 extract (a1; R94.1-1, the new callee of the extract in `depot::total`; the compiled code of this entry and of f1 is one extract of a statement of the agent (R106.15-2)): added `depot::part` [added · code different]
-      stated by a1: the form holds (`--same 'extract `depot::total` into `depot::part`'`)
-      affected bodies: depot::part
-      graph: no change after the check: the check of the extract explains 11 graph change(s)
   item `depot::total`:
-  ◆ f1 extract (a1; R94.1-1, the MIR of `depot::part` put in at the call is the MIR of the old code (3 element place(s) explained); the compiled code of this entry and of f2 is one extract of a statement of the agent (R106.15-2)): changed expression `a * 3 + b` → `part(a, b)` at `depot::total/S0/init` [semantics · code different]
+  ◆ f1 extract (a1; R94.1-1, the MIR of `depot::part` put in at the call is the MIR of the old code (3 element place(s) explained); 2 nodes; one change (R92.6-1)): changed expression `a * 3 + b` → `part(a, b)` at `depot::total/S0/init`; added `depot::part` [semantics · code different]
       stated by a1: the form holds (`--same 'extract `depot::total` into `depot::part`'`)
-      affected bodies: depot::total
-      graph: no change after the check: the check of the extract explains 20 graph change(s)
+      affected bodies: depot::total, depot::part
+      graph: no change after the check: the check of the extract explains 31 graph change(s)
       equivalence: MIR changes
   cover: each of the 6 changed line(s) is in a fact
   control flow: 2 bodies
-    depot::part (src/lib.rs:6): graph added: 6 points, 5 arrows; explained by f2 (11 graph changes)
+    depot::part (src/lib.rs:6): graph added: 6 points, 5 arrows; explained by f1 (11 graph changes)
     depot::total (src/lib.rs:1): graph changes: explained by f1 (20 graph changes); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
-◆ f2 extract (a1; R94.1-1, the new callee of the extract in `depot::total`; the compiled code of this entry and of f1 is one extract of a statement of the agent (R106.15-2)): added `depot::part` [added · code different]
-    lines: src/lib.rs:5-8
-◆ f1 extract (a1; R94.1-1, the MIR of `depot::part` put in at the call is the MIR of the old code (3 element place(s) explained); the compiled code of this entry and of f2 is one extract of a statement of the agent (R106.15-2)): changed expression `a * 3 + b` → `part(a, b)` at `depot::total/S0/init` [semantics · code different]
-    lines: src/lib.rs:2, src/lib.rs:-2
+◆ f1 extract (a1; R94.1-1, the MIR of `depot::part` put in at the call is the MIR of the old code (3 element place(s) explained); 2 nodes; one change (R92.6-1)): changed expression `a * 3 + b` → `part(a, b)` at `depot::total/S0/init`; added `depot::part` [semantics · code different]
+    lines: src/lib.rs:2, src/lib.rs:5-8, src/lib.rs:-2

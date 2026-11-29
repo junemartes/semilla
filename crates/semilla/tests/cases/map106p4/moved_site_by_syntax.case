@@ -1,0 +1,80 @@
+note: R106.18-1, positive: the method form `moved_code` states an extract of the clamp into the new function `clamp` (another parameter name, a hole); the syntax shows the moved code and the call, so the call and the new function are one entry in the run with pass B and with no pass B; the case passes property 20 and is not in the known list
+option: --intent
+option: .semilla/intent/step.rs
+exit: 0
+must_match: changed nodes: 2 in 1 entries
+must_match: 2 nodes; one change \(R92\.6-1\)
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn total(x: u32, fee: u32) -> u32 {
+    x.min(100).wrapping_add(fee)
+}
+=== new src/lib.rs
+pub fn total(x: u32, fee: u32) -> u32 {
+    clamp(x).wrapping_add(fee)
+}
+
+fn clamp(value: u32) -> u32 {
+    value.min(100)
+}
+=== new .semilla/intent/step.rs
+use semilla_intent::prelude::*;
+
+/// The intent.
+pub fn step(s: &mut Step) {
+    s.intent("Give the clamp a name.");
+}
+
+/// The clamp.
+fn limit(s: &mut Step) {
+    s.moved_code((before::shop::total,), (after::shop::total, after::shop::clamp), "The clamp moves into its own function.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 same: extract `shop::total` into `shop::clamp` (holds: the MIR of `shop::clamp` put in at the call explains 1 element place(s) of the old body (R94.6-1))
+      places: shop::total/tail/recv, shop::clamp
+      entries, in the list below: f1
+  intent (1 claim(s); a claim is a proof only if it is proved):
+  · i1 "Give the clamp a name." (.semilla/intent/step.rs:15): shown
+  · i2 `#[extract(shop::total, shop::clamp)] fn limit__moved_code_1()` (.semilla/intent/step.rs:10): hint: the check of `--same 'extract shop::total shop::clamp'` holds (fact a1 of the agent: holds: the MIR of `shop::clamp` put in at the call explains 1 element place(s) of the old body (R94.6-1)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    intent: "Give the clamp a name."
+    changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+      MIR changes with no claim: `shop::clamp` (src/lib.rs:5): an added body: `#[new(shop::clamp)] fn clamp_new(value: u32) -> bool { let new = after::shop::clamp(value); true }`
+      MIR changes with no claim: `shop::total` (src/lib.rs:1): the full compare: `#[same(shop::total)] fn total_same() {}`; a difference: `#[change(shop::total)] fn total_change(x: u32, fee: u32) -> bool { … }` or `#[different(shop::total)] fn total_different() -> bool { … }`
+  changed lines: 6; stated: 6 (form: 6, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 11 in entries (0 implicit, 11 explained by the check of a transformation), 0 in the section of R92.4-1
+  what each statement proves:
+  s.intent at .semilla/intent/step.rs:5 (group `step`): shown
+  check: the intent of the step: Semilla does not check it
+  s.moved_code at .semilla/intent/step.rs:10 (group `limit`, a1): the form holds; only it explains 6 changed line(s): src/lib.rs:2, src/lib.rs:3, src/lib.rs:4, src/lib.rs:5, src/lib.rs:6, src/lib.rs:-2
+  check: the MIR of `shop::clamp` put in at the call explains 1 element place(s) of the old body (R94.6-1)
+  judgment: equal code (the moved code is equal code with the call put in)
+  no proposal: 0 of 6 changed line(s) after the file
+  transformations:
+  item `shop::total`:
+  ◆ f1 extract (a1; R94.1-1, the MIR of `shop::clamp` put in at the call is the MIR of the old code (1 element place(s) explained); 2 nodes; one change (R92.6-1)): changed expression `x.min(100)` → `clamp(x)` at `shop::total/tail/recv`; added `shop::clamp` [semantics · code different]
+      stated by a1: the form holds (`--same 'extract `shop::total` into `shop::clamp`'`)
+      affected bodies: shop::total, shop::clamp
+      graph: no change after the check: the check of the extract explains 11 graph change(s)
+      equivalence: MIR changes
+  cover: each of the 6 changed line(s) is in a fact
+  control flow: 2 bodies
+    shop::clamp (src/lib.rs:5): graph added: 3 points, 2 arrows; explained by f1 (5 graph changes)
+    shop::total (src/lib.rs:1): graph changes: explained by f1 (6 graph changes); MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+=== positions
+◆ f1 extract (a1; R94.1-1, the MIR of `shop::clamp` put in at the call is the MIR of the old code (1 element place(s) explained); 2 nodes; one change (R92.6-1)): changed expression `x.min(100)` → `clamp(x)` at `shop::total/tail/recv`; added `shop::clamp` [semantics · code different]
+    lines: src/lib.rs:2-6, src/lib.rs:-2

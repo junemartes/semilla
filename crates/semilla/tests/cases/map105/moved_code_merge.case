@@ -45,7 +45,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
   ✓ a1 same: inline `shop::total` from `shop::part_a`, `shop::part_b` (holds: the map check finds 4 element place(s) of moved code (equal under the maps) (R104.4-1))
       places: shop::part_a, shop::part_b, shop::total/S0/init, shop::total/S1/init
-      entries, in the list below: f1, f2, f3, f4
+      entries, in the list below: f1
   intent (1 claim(s); a claim is a proof only if it is proved):
   · i1 `#[inlined(shop::total, shop::part_a,shop::part_b)] fn merged__moved_code_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'inline shop::total shop::part_a,shop::part_b'` holds (fact a1 of the agent: holds: the map check finds 4 element place(s) of moved code (equal under the maps) (R104.4-1)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
@@ -53,7 +53,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `shop::part_a` (src/lib.rs:7): a removed body: `#[removed(shop::part_a)] fn part_a_removed(a: u32, b: u32) -> bool { let old = before::shop::part_a(a, b); true }`
       MIR changes with no claim: `shop::part_b` (src/lib.rs:11): a removed body: `#[removed(shop::part_b)] fn part_b_removed(s: u32, b: u32) -> bool { let old = before::shop::part_b(s, b); true }`
       MIR changes with no claim: `shop::total` (src/lib.rs:1): the full compare: `#[same(shop::total)] fn total_same() {}`; a difference: `#[change(shop::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(shop::total)] fn total_different() -> bool { … }`
-  changed lines: 12; stated: 12 (form: 12, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 4 entries, 0 real edits, 0 not mapped; control-flow changes: 24 in entries (0 implicit, 24 explained by the check of a transformation), 0 in the section of R92.4-1
+  changed lines: 12; stated: 12 (form: 12, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 24 in entries (0 implicit, 24 explained by the check of a transformation), 0 in the section of R92.4-1
   what each statement proves:
   s.moved_code at .semilla/intent/step.rs:3 (group `merged`, a1): the form holds; only it explains 12 changed line(s): src/lib.rs:2, src/lib.rs:3, src/lib.rs:-2, src/lib.rs:-3, src/lib.rs:-6, src/lib.rs:-7, and 6 more
   check: the map check finds 4 element place(s) of moved code (equal under the maps) (R104.4-1)
@@ -61,40 +61,19 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   no proposal: 0 of 12 changed line(s) after the file
   transformations:
   item `shop::part_a`:
-  ◆ f1 inline (a1; R104.4-1, the map of code of the new `shop::total` with the code of the old `shop::part_a`, `shop::part_b` (R104.6-1): 4 element place(s) are moved code (equal under the maps); the check put in 2 call(s): `shop::part_a` in the old `shop::total`, line 2, `shop::part_b` in the old `shop::total`, line 3; the compiled code of this entry and of f2, f3, f4 is one inline of a statement of the agent (R106.15-2)): removed `shop::part_a` [removed · code different]
+  ◆ f1 inline (a1; R104.4-1, the map of code of the new `shop::total` with the code of the old `shop::part_a`, `shop::part_b` (R104.6-1): 4 element place(s) are moved code (equal under the maps); the check put in 2 call(s): `shop::part_a` in the old `shop::total`, line 2, `shop::part_b` in the old `shop::total`, line 3; 4 nodes; one change (R92.6-1)): removed `shop::part_a`; removed `shop::part_b`; changed expression `part_a(a, b)` → `a.wrapping_mul(3).wrapping_add(b)` at `shop::total/S0/init`; changed expression `part_b(s, b)` → `s.rotate_left(5) ^ b` at `shop::total/S1/init` [removed · code different]
       stated by a1: the form holds (`--same 'inline `shop::total` from `shop::part_a`, `shop::part_b`'`)
-      affected bodies: shop::part_a
-      graph: no change after the check: the check of the inline explains 7 graph change(s)
-  item `shop::part_b`:
-  ◆ f2 inline (a1; R104.4-1, the map of code of the new `shop::total` with the code of the old `shop::part_a`, `shop::part_b` (R104.6-1): 4 element place(s) are moved code (equal under the maps); the check put in 2 call(s): `shop::part_a` in the old `shop::total`, line 2, `shop::part_b` in the old `shop::total`, line 3; the compiled code of this entry and of f1 is one inline of a statement of the agent (R106.15-2)): removed `shop::part_b` [removed · code different]
-      stated by a1: the form holds (`--same 'inline `shop::total` from `shop::part_a`, `shop::part_b`'`)
-      affected bodies: shop::part_b
-      graph: no change after the check: the check of the inline explains 5 graph change(s)
-  item `shop::total`:
-  ◆ f3 inline (a1; R104.4-1, the map of code of the new `shop::total` with the code of the old `shop::part_a`, `shop::part_b` (R104.6-1): 4 element place(s) are moved code (equal under the maps); the check put in 2 call(s): `shop::part_a` in the old `shop::total`, line 2, `shop::part_b` in the old `shop::total`, line 3; the compiled code of this entry and of f1 is one inline of a statement of the agent (R106.15-2)): changed expression `part_a(a, b)` → `a.wrapping_mul(3).wrapping_add(b)` at `shop::total/S0/init` [semantics · code different]
-      stated by a1: the form holds (`--same 'inline `shop::total` from `shop::part_a`, `shop::part_b`'`)
-      affected bodies: shop::total (with 1 other edit of this body)
-      graph: no change after the check: the check of the inline explains 8 graph change(s)
-      equivalence: MIR changes alone; the body: MIR changes
-  ◆ f4 inline (a1; R104.4-1, the map of code of the new `shop::total` with the code of the old `shop::part_a`, `shop::part_b` (R104.6-1): 4 element place(s) are moved code (equal under the maps); the check put in 2 call(s): `shop::part_a` in the old `shop::total`, line 2, `shop::part_b` in the old `shop::total`, line 3; the compiled code of this entry and of f1 is one inline of a statement of the agent (R106.15-2)): changed expression `part_b(s, b)` → `s.rotate_left(5) ^ b` at `shop::total/S1/init` [semantics · code different]
-      stated by a1: the form holds (`--same 'inline `shop::total` from `shop::part_a`, `shop::part_b`'`)
-      affected bodies: shop::total (with 1 other edit of this body)
-      graph: no change after the check: the check of the inline explains 4 graph change(s)
+      affected bodies: shop::part_a, shop::part_b, shop::total
+      graph: no change after the check: the check of the inline explains 24 graph change(s)
       equivalence: MIR changes alone; the body: MIR changes
   cover: each of the 12 changed line(s) is in a fact
   control flow: 3 bodies
     shop::part_a (src/lib.rs:7): graph removed: 4 points, 3 arrows; explained by f1 (7 graph changes)
-    shop::part_b (src/lib.rs:11): graph removed: 3 points, 2 arrows; explained by f2 (5 graph changes)
-    shop::total (src/lib.rs:1): graph changes: explained by f3, f4 (12 graph changes); MIR changes
+    shop::part_b (src/lib.rs:11): graph removed: 3 points, 2 arrows; explained by f1 (5 graph changes)
+    shop::total (src/lib.rs:1): graph changes: explained by f1 (12 graph changes); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 12 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
-◆ f1 inline (a1; R104.4-1, the map of code of the new `shop::total` with the code of the old `shop::part_a`, `shop::part_b` (R104.6-1): 4 element place(s) are moved code (equal under the maps); the check put in 2 call(s): `shop::part_a` in the old `shop::total`, line 2, `shop::part_b` in the old `shop::total`, line 3; the compiled code of this entry and of f2, f3, f4 is one inline of a statement of the agent (R106.15-2)): removed `shop::part_a` [removed · code different]
-    lines: src/lib.rs:-6-10
-◆ f2 inline (a1; R104.4-1, the map of code of the new `shop::total` with the code of the old `shop::part_a`, `shop::part_b` (R104.6-1): 4 element place(s) are moved code (equal under the maps); the check put in 2 call(s): `shop::part_a` in the old `shop::total`, line 2, `shop::part_b` in the old `shop::total`, line 3; the compiled code of this entry and of f1 is one inline of a statement of the agent (R106.15-2)): removed `shop::part_b` [removed · code different]
-    lines: src/lib.rs:-11-13
-◆ f3 inline (a1; R104.4-1, the map of code of the new `shop::total` with the code of the old `shop::part_a`, `shop::part_b` (R104.6-1): 4 element place(s) are moved code (equal under the maps); the check put in 2 call(s): `shop::part_a` in the old `shop::total`, line 2, `shop::part_b` in the old `shop::total`, line 3; the compiled code of this entry and of f1 is one inline of a statement of the agent (R106.15-2)): changed expression `part_a(a, b)` → `a.wrapping_mul(3).wrapping_add(b)` at `shop::total/S0/init` [semantics · code different]
-    lines: src/lib.rs:2, src/lib.rs:-2
-◆ f4 inline (a1; R104.4-1, the map of code of the new `shop::total` with the code of the old `shop::part_a`, `shop::part_b` (R104.6-1): 4 element place(s) are moved code (equal under the maps); the check put in 2 call(s): `shop::part_a` in the old `shop::total`, line 2, `shop::part_b` in the old `shop::total`, line 3; the compiled code of this entry and of f1 is one inline of a statement of the agent (R106.15-2)): changed expression `part_b(s, b)` → `s.rotate_left(5) ^ b` at `shop::total/S1/init` [semantics · code different]
-    lines: src/lib.rs:3, src/lib.rs:-3
+◆ f1 inline (a1; R104.4-1, the map of code of the new `shop::total` with the code of the old `shop::part_a`, `shop::part_b` (R104.6-1): 4 element place(s) are moved code (equal under the maps); the check put in 2 call(s): `shop::part_a` in the old `shop::total`, line 2, `shop::part_b` in the old `shop::total`, line 3; 4 nodes; one change (R92.6-1)): removed `shop::part_a`; removed `shop::part_b`; changed expression `part_a(a, b)` → `a.wrapping_mul(3).wrapping_add(b)` at `shop::total/S0/init`; changed expression `part_b(s, b)` → `s.rotate_left(5) ^ b` at `shop::total/S1/init` [removed · code different]
+    lines: src/lib.rs:2-3, src/lib.rs:-2-3, src/lib.rs:-6-13

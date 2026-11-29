@@ -743,6 +743,14 @@ pub(crate) fn join_sites(outcome: &mut StepOutcome, trees: [&Workspace; 2], map:
     }
 }
 
+/// [R106.18-1] The facts that hold the nodes of each site join the first one (a site of a
+/// stated extract, inline, or map of code: no node leaves its fact).
+pub(crate) fn join_each(outcome: &mut StepOutcome, map: &mut AstMap, indices: &[usize], sites: &[BTreeSet<usize>]) {
+    for site in sites {
+        join_site(outcome, map, indices, site);
+    }
+}
+
 /// [R106.17-2] The facts that hold the nodes of one site join the first one.
 fn join_site(outcome: &mut StepOutcome, map: &mut AstMap, indices: &[usize], site: &BTreeSet<usize>) {
     let held: BTreeSet<usize> = site.iter().filter_map(|index| outcome.fact_of.get(*index).copied().flatten()).collect();

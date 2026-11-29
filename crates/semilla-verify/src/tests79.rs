@@ -1006,3 +1006,45 @@ fn the_closures_of_a_statement_fit_their_sites_by_the_syntax_and_each_site_is_on
         .collect();
     assert_eq!(site.len(), 2, "{:#?}", run.map().entries);
 }
+
+/// The old tree of the tests of R106.18-1: the code of `part` is in `total`.
+const OLD_MOVED: &str = "pub fn total(a: u32, b: u32) -> u32 {\n    a * 3 + b\n}\n";
+
+/// The new tree of the tests of R106.18-1: `total` calls the new function `part`, with the
+/// body `PART`.
+const NEW_MOVED: &str = "pub fn total(a: u32, b: u32) -> u32 {\n    part(a, b)\n}\n\nATTRfn part(x: u32, y: u32) -> u32 {\n    PART\n}\n";
+
+/// True when the added call in `total` and the added `part` are one entry.
+fn call_and_callee_one_entry(run: &Run) -> bool {
+    let callee = run.fact_at("demo::part");
+    run.map()
+        .entries
+        .iter()
+        .any(|entry| entry.at == "demo::total/tail" && entry.entry == callee)
+}
+
+#[test]
+fn the_site_of_a_stated_extract_comes_from_the_syntax_and_is_one_entry() {
+    // [R106.18-1] Pass A (no compiled code): the statement names `total` and `part`; the body
+    // of `part` (the parameters as holes) is the old code of `total`, and `total` calls `part`,
+    // so the call and the callee are one entry.
+    let statement = "use semilla_intent::prelude::*;\n#[extract(before::demo::total, into = after::demo::part)]\nfn total_into_part() {}\n";
+    let new = |part: &str, attr: &str| NEW_MOVED.replace("PART", part).replace("ATTR", attr);
+    let run = run79(&files(&lib(OLD_MOVED)), &files(&lib(&new("x * 3 + y", ""))), Some(statement), None, false);
+    assert!(call_and_callee_one_entry(&run), "{:#?}", run.map().entries);
+    // Negative: the body of `part` is a real edit (not the old code), so the syntax shows no
+    // moved code; a callee with `#[track_caller]` gives no site (R104.4-3); and with no
+    // statement the two nodes stay two entries.
+    let run = run79(&files(&lib(OLD_MOVED)), &files(&lib(&new("x * 5 + y", ""))), Some(statement), None, false);
+    assert!(!call_and_callee_one_entry(&run), "{:#?}", run.map().entries);
+    let run = run79(
+        &files(&lib(OLD_MOVED)),
+        &files(&lib(&new("x * 3 + y", "#[track_caller]\n"))),
+        Some(statement),
+        None,
+        false,
+    );
+    assert!(!call_and_callee_one_entry(&run), "{:#?}", run.map().entries);
+    let run = run79(&files(&lib(OLD_MOVED)), &files(&lib(&new("x * 3 + y", ""))), None, None, false);
+    assert!(!call_and_callee_one_entry(&run), "{:#?}", run.map().entries);
+}

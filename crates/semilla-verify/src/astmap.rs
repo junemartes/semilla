@@ -17,6 +17,7 @@ use semilla_syntax::{Edit, EditKind, ItemKind, Refactor, Workspace};
 use crate::{BodyOracle, StepInput, StepOutcome};
 
 mod fit;
+mod moved;
 mod syntax;
 
 /// [R79.2-1] The data of the compiled claims for the AST pass: what rustc resolved in the
@@ -308,6 +309,10 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
         let sites = fit::sites(&input.step.agent.intent, trees, &outcome.edits, &indices);
         crate::rewrites::split_statements(outcome, trees, &mut AstMapRef(&mut map), &indices, &sites);
     });
+    // [R106.18-1] The nodes of each site of a stated extract, inline, or map of code make one
+    // entry: the syntax relates them to the body and the callee of the statement (pass A).
+    let sites = moved::sites(input, trees, &outcome.edits, &indices);
+    crate::diffmap::join_each(outcome, &mut map, &indices, &sites);
     // [R103.4-1] The nodes of each pair of types make an entry of their own.
     semilla_core::timing::phase(crate::typepair::PHASE, || {
         crate::typepair::split_pairs(outcome, trees, &mut AstMapRef(&mut map), &indices);

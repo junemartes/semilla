@@ -24,7 +24,7 @@ type Key = (String, String);
 /// One token of a syntax fit: a word (a name, a mark, a literal), a path, a group with its
 /// delimiter, or a hole (a parameter of a closure).
 #[derive(Clone, Debug, PartialEq)]
-enum Tok {
+pub(super) enum Tok {
     Word(String),
     Path(Vec<String>),
     Group(char, Vec<Tok>),
@@ -34,7 +34,7 @@ enum Tok {
 impl Tok {
     /// The tokens of a text: the marks of one operator are one word, and a name with `::`
     /// parts is one path. A name in `holes` is a hole, except after a `.` (a field or a method).
-    fn list(text: &str, holes: &BTreeSet<String>) -> Option<Vec<Tok>> {
+    pub(super) fn list(text: &str, holes: &BTreeSet<String>) -> Option<Vec<Tok>> {
         let stream: TokenStream = text.parse().ok()?;
         Some(Self::of(stream, holes))
     }
@@ -108,7 +108,7 @@ impl Tok {
     }
 
     /// The text of a list of tokens, to compare two bindings.
-    fn text(tokens: &[Tok]) -> String {
+    pub(super) fn text(tokens: &[Tok]) -> String {
         tokens
             .iter()
             .map(|token| match token {
@@ -121,7 +121,7 @@ impl Tok {
     }
 
     /// True for a token that ends a value: a hole never binds over it.
-    fn separates(&self) -> bool {
+    pub(super) fn separates(&self) -> bool {
         matches!(self, Tok::Word(word) if matches!(word.as_str(), "," | ";" | "=>"))
     }
 
@@ -157,6 +157,15 @@ impl Tok {
             [Tok::Word(word), Tok::Group('{', inner), rest @ ..] if word == "unsafe" => Some(inner.iter().chain(rest).cloned().collect()),
             _ => None,
         }
+    }
+
+    /// [R106.18-1] True when the pattern fits a run of tokens of the code, at any depth of its
+    /// groups.
+    pub(super) fn fits_in(pattern: &[Tok], code: &[Tok]) -> bool {
+        let here = (0..code.len()).any(|start| (start + 1..=code.len()).any(|end| Self::fit(pattern, &code[start..end], Binds::new()).is_some()));
+        here || code
+            .iter()
+            .any(|token| matches!(token, Tok::Group(_, inner) if Self::fits_in(pattern, inner)))
     }
 
     /// [R106.17-1] The bindings of the holes when the pattern fits the code, with `binds` given.
@@ -213,20 +222,28 @@ struct Fit {
     binds: Binds,
 }
 
+/// The heads of the statements of the intent files, in their order (the method form as its
+/// attribute form).
+pub(super) fn heads(files: &[IntentFile]) -> Vec<semilla_intent::heads::Head> {
+    files
+        .iter()
+        .flat_map(|file| {
+            let text = if semilla_intent::methods::is_method_form(&file.text) {
+                semilla_intent::methods::full_text(&file.path, &file.text)
+            } else {
+                file.text.clone()
+            };
+            semilla_intent::heads::check(&file.path, &text).0
+        })
+        .collect()
+}
+
 impl Pair {
     /// The pairs of code of the files, in the order of the statements. A pair whose scope the
     /// item tree does not resolve waits for pass B (R106.15-1): it has no site in pass A.
     fn of_files(files: &[IntentFile], resolver: &SyntaxClaims<'_>) -> Vec<Pair> {
-        files
-            .iter()
-            .flat_map(|file| {
-                let text = if semilla_intent::methods::is_method_form(&file.text) {
-                    semilla_intent::methods::full_text(&file.path, &file.text)
-                } else {
-                    file.text.clone()
-                };
-                semilla_intent::heads::check(&file.path, &text).0
-            })
+        heads(files)
+            .into_iter()
             .filter(|head| head.kind == "rewrite" && head.closure && head.closures.len() == 2 && head.scope.len() <= 1)
             .filter_map(|head| {
                 let holes = [0, 1].map(|side| head.closures[side].0.iter().cloned().collect::<BTreeSet<String>>());
