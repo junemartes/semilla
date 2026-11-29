@@ -328,6 +328,43 @@ fn two_versions_of_a_two_crate_workspace() {
     make_workspace(&v1, CORE_V1, APP_V1);
     let before = check_all_levels(&v1, &scratch.join("out-v1"), &target);
 
+    check_unit_records(&scratch);
+    check_record_fields(&before);
+
+    // A second run of the same version gives the same records (cargo compiles the crates again).
+    let again = check_all_levels(&v1, &scratch.join("out-v1-again"), &target);
+    let texts = |levels: &Levels| {
+        let mut texts: Vec<(String, String)> = levels["n0"].iter().map(|record| (record.name.clone(), record.text.clone())).collect();
+        texts.sort();
+        texts
+    };
+    assert_eq!(texts(&before), texts(&again));
+
+    let v2 = scratch.join("v2");
+    make_workspace(&v2, CORE_V2, APP_V2);
+    let after = check_all_levels(&v2, &scratch.join("out-v2"), &target);
+
+    let renames = BTreeMap::from([("core_a::helper".to_string(), "core_a::add_one".to_string())]);
+    let results = compare(&before, &after, &renames, &[]);
+
+    check_operand_results(&before, &results);
+    check_rename_results(&results);
+
+    // Without the claim, the renamed function is uncovered, and a hint finds it.
+    let results = compare(&before, &after, &BTreeMap::new(), &[]);
+    assert_eq!(status(&results, "core_a::helper"), &BodyStatus::BeforeOnly);
+    assert_eq!(status(&results, "core_a::add_one"), &BodyStatus::AfterOnly);
+    assert!(
+        suggest_renames(&before, &after).contains(&("core_a::helper".to_string(), "core_a::add_one".to_string())),
+        "{:?}",
+        suggest_renames(&before, &after)
+    );
+
+    check_missing_dependency(&scratch, &target);
+}
+
+/// The unit records of the first version: one record file for each target, with the unit record first.
+fn check_unit_records(scratch: &Path) {
     // The records of each target go to their own file: lib, bin, and test of `app_b`.
     let files: Vec<String> = std::fs::read_dir(scratch.join("out-v1/n0"))
         .unwrap()
@@ -382,6 +419,10 @@ fn two_versions_of_a_two_crate_workspace() {
     assert_eq!(test_unit.root, lib.root);
     assert_eq!(bin.root, "app_b/src/main.rs");
     assert_ne!(lib.triple, "");
+}
+
+/// The fields of the records of the first version: the span, the target, the term, and the N3 records.
+fn check_record_fields(before: &Levels) {
     let first = before["n0"].iter().find(|record| record.name == "app_b::get").expect("app_b::get");
     let span = first.span.as_ref().expect("a span");
     assert!(span.file.ends_with("app_b/src/lib.rs"), "{span:?}");
@@ -393,46 +434,33 @@ fn two_versions_of_a_two_crate_workspace() {
     // N3 records exist only for bodies with an inlined call (`Cart::total` calls `helper`).
     assert!(before["n3"].iter().any(|record| record.name == "core_a::Cart::total"));
     assert!(!before["n3"].iter().any(|record| record.name == "app_b::get"));
+}
 
-    // A second run of the same version gives the same records (cargo compiles the crates again).
-    let again = check_all_levels(&v1, &scratch.join("out-v1-again"), &target);
-    let texts = |levels: &Levels| {
-        let mut texts: Vec<(String, String)> = levels["n0"].iter().map(|record| (record.name.clone(), record.text.clone())).collect();
-        texts.sort();
-        texts
-    };
-    assert_eq!(texts(&before), texts(&again));
-
-    let v2 = scratch.join("v2");
-    make_workspace(&v2, CORE_V2, APP_V2);
-    let after = check_all_levels(&v2, &scratch.join("out-v2"), &target);
-
-    let renames = BTreeMap::from([("core_a::helper".to_string(), "core_a::add_one".to_string())]);
-    let results = compare(&before, &after, &renames, &[]);
-
+/// The results of the compare with the rename map: symmetric operands, a `const` parameter, layout notes, and marks.
+fn check_operand_results(before: &Levels, results: &[semilla_normal::BodyComparison]) {
     // Batch 5n, A5: `x += y` against `x = x + (y)`, `a > b` against `b < a`, and `a + b` against
     // `b + a` on integers. The optimizer of rustc orders the operands by the source text, and the
     // printer gives them one order. An operation that is not symmetric stays different. Since
     // fix round 1 of design 46, rule 3c forwards the copy of `x` into both reads of the overflow
     // check, so level N0 has the proof (before: N2).
     assert!(
-        matches!(status(&results, "core_a::climb"), BodyStatus::Equal { level, .. } if level == "n0"),
+        matches!(status(results, "core_a::climb"), BodyStatus::Equal { level, .. } if level == "n0"),
         "{:?}",
-        status(&results, "core_a::climb")
+        status(results, "core_a::climb")
     );
     assert!(
-        matches!(status(&results, "core_a::drop_off"), BodyStatus::Different { .. }),
+        matches!(status(results, "core_a::drop_off"), BodyStatus::Different { .. }),
         "{:?}",
-        status(&results, "core_a::drop_off")
+        status(results, "core_a::drop_off")
     );
 
     // Batch 5n: a call of a trait method with a `const` parameter in its arguments
     // (`<[usize; N] as Index<RangeTo<usize>>>::index`). The driver does not ask rustc for the impl
     // of such a call: rustc stops there, and the build of the crate fails.
     assert!(
-        matches!(status(&results, "core_a::before_key"), BodyStatus::Equal { .. }),
+        matches!(status(results, "core_a::before_key"), BodyStatus::Equal { .. }),
         "{:?}",
-        status(&results, "core_a::before_key")
+        status(results, "core_a::before_key")
     );
 
     // Batch 5n: a pointer cast from a generic local type (`*mut Slot<T>`). rustc has no layout for
@@ -440,19 +468,19 @@ fn two_versions_of_a_two_crate_workspace() {
     // types). The note is the same in each build (see the compare of `before` and `again`), and
     // it changes when a member type or the `repr` changes.
     assert!(
-        matches!(status(&results, "core_a::first_slot"), BodyStatus::Equal { .. }),
+        matches!(status(results, "core_a::first_slot"), BodyStatus::Equal { .. }),
         "{:?}",
-        status(&results, "core_a::first_slot")
+        status(results, "core_a::first_slot")
     );
     assert!(
-        matches!(status(&results, "core_a::first_cell"), BodyStatus::Different { .. }),
+        matches!(status(results, "core_a::first_cell"), BodyStatus::Different { .. }),
         "{:?}",
-        status(&results, "core_a::first_cell")
+        status(results, "core_a::first_cell")
     );
     assert!(
-        matches!(status(&results, "core_a::first_wide"), BodyStatus::Different { .. }),
+        matches!(status(results, "core_a::first_wide"), BodyStatus::Different { .. }),
         "{:?}",
-        status(&results, "core_a::first_wide")
+        status(results, "core_a::first_wide")
     );
 
     // Batch 5s, part E: the mark of a promoted constant with no known source is its printed
@@ -465,51 +493,47 @@ fn two_versions_of_a_two_crate_workspace() {
         .expect("core_a::kept_mark");
     assert!(kept.text.contains("@promoted {") && !kept.text.contains("unknown_"), "{}", kept.text);
     assert!(
-        matches!(status(&results, "core_a::kept_mark"), BodyStatus::Equal { level, .. } if level == "n0"),
+        matches!(status(results, "core_a::kept_mark"), BodyStatus::Equal { level, .. } if level == "n0"),
         "{:?}",
-        status(&results, "core_a::kept_mark")
+        status(results, "core_a::kept_mark")
     );
     assert!(
-        matches!(status(&results, "core_a::new_mark"), BodyStatus::Different { .. }),
+        matches!(status(results, "core_a::new_mark"), BodyStatus::Different { .. }),
         "{:?}",
-        status(&results, "core_a::new_mark")
+        status(results, "core_a::new_mark")
     );
+}
 
+/// The results of the compare with the rename map: the renamed function, its callers, and the real changes.
+fn check_rename_results(results: &[semilla_normal::BodyComparison]) {
     // The renamed function itself has the same body.
-    assert!(matches!(status(&results, "core_a::add_one"), BodyStatus::Equal { level, .. } if level == "n0"));
+    assert!(matches!(status(results, "core_a::add_one"), BodyStatus::Equal { level, .. } if level == "n0"));
     // The callers differ only by the claimed rename (inside the crate and across crates).
-    assert!(matches!(status(&results, "core_a::Cart::total"), BodyStatus::Equal { level, .. } if level == "n1"));
-    assert!(matches!(status(&results, "app_b::uses_helper"), BodyStatus::Equal { level, .. } if level == "n1"));
+    assert!(matches!(status(results, "core_a::Cart::total"), BodyStatus::Equal { level, .. } if level == "n1"));
+    assert!(matches!(status(results, "app_b::uses_helper"), BodyStatus::Equal { level, .. } if level == "n1"));
     // The inverted guard clause: the compare is the level N0 with the rename map (design 35.4).
     // The level N4 is gone (batch 7d, design 38.12), so the body is different.
     assert!(
-        matches!(status(&results, "app_b::get"), BodyStatus::Different { .. }),
+        matches!(status(results, "app_b::get"), BodyStatus::Different { .. }),
         "{:?}",
-        status(&results, "app_b::get")
+        status(results, "app_b::get")
     );
     // A real change stays different. The control flow is the same.
-    assert_eq!(status(&results, "app_b::price"), &BodyStatus::Different { cfg_changed: false });
+    assert_eq!(status(results, "app_b::price"), &BodyStatus::Different { cfg_changed: false });
     // The const of an included file changed its value: the body that uses it differs (probe 1 of
     // batch 5a: the driver printed only the path of the const).
     assert!(
-        matches!(status(&results, "app_b::rated::{closure#0}"), BodyStatus::Different { .. }),
+        matches!(status(results, "app_b::rated::{closure#0}"), BodyStatus::Different { .. }),
         "{:?}",
-        status(&results, "app_b::rated::{closure#0}")
+        status(results, "app_b::rated::{closure#0}")
     );
-    assert!(matches!(status(&results, "app_b::tests::price_adds"), BodyStatus::Different { .. }));
+    assert!(matches!(status(results, "app_b::tests::price_adds"), BodyStatus::Different { .. }));
     // The binary did not change.
-    assert!(matches!(status(&results, "app_b::main"), BodyStatus::Equal { level, .. } if level == "n0"));
+    assert!(matches!(status(results, "app_b::main"), BodyStatus::Equal { level, .. } if level == "n0"));
+}
 
-    // Without the claim, the renamed function is uncovered, and a hint finds it.
-    let results = compare(&before, &after, &BTreeMap::new(), &[]);
-    assert_eq!(status(&results, "core_a::helper"), &BodyStatus::BeforeOnly);
-    assert_eq!(status(&results, "core_a::add_one"), &BodyStatus::AfterOnly);
-    assert!(
-        suggest_renames(&before, &after).contains(&("core_a::helper".to_string(), "core_a::add_one".to_string())),
-        "{:?}",
-        suggest_renames(&before, &after)
-    );
-
+/// A dependency that is not in the cargo cache: the error says what to do.
+fn check_missing_dependency(scratch: &Path, target: &Path) {
     // Batch 5n: a dependency that is not in the cargo cache. The check build runs cargo with
     // `--offline`. The error says what to do, and it is not a "cargo check failed" error.
     let v3 = scratch.join("v3");
@@ -518,7 +542,7 @@ fn two_versions_of_a_two_crate_workspace() {
         &v3.join("core_a/Cargo.toml"),
         &format!("{CORE_TOML}\n[dependencies]\nzzz-not-in-the-cache = \"1\"\n"),
     );
-    let error = run_cargo_check(&v3, "n0", &scratch.join("out-v3"), &target).expect_err("cargo cannot get the dependency");
+    let error = run_cargo_check(&v3, "n0", &scratch.join("out-v3"), target).expect_err("cargo cannot get the dependency");
     let text = format!("{error:#}");
     assert!(text.contains(semilla_normal::cargo::MISSING_DEPENDENCY), "{text}");
     assert!(text.contains("zzz-not-in-the-cache"), "{text}");
