@@ -24,6 +24,7 @@ pub const RULE_IMPL: &str = "R104.3-3";
 /// [R106.3-1] All maps together (design 106).
 pub const RULE_MAPS: &str = "R106.3-1";
 pub const RULE_STATE: &str = "R104.1-3";
+pub(crate) const RULE_PASS_A: &str = "R106.14-1";
 
 /// True if `path` is `root` or an item in it.
 fn under(path: &str, root: &str) -> bool {
@@ -146,7 +147,10 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
         if !alone.is_empty() {
             not_compared.push(index);
         }
-        let state = if !alone.is_empty() {
+        let state = if fact.compare == semilla_core::Compare::Pending {
+            // [R106.14-1] A pair of the syntax with no compiled code: pass A gives no guarantee.
+            format!("waits for the compiled check ({RULE_PASS_A}): the pair comes from the syntax, and no compiled code is compared")
+        } else if !alone.is_empty() {
             let list: Vec<String> = alone.iter().take(3).map(|name| format!("`{name}`")).collect();
             format!(
                 "not compared ({RULE_STATE}): the compare has {} body(ies) of the pair on one side only ({}), so the pair gives no guarantee of the compiled code",

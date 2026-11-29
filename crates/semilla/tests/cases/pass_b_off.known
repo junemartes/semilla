@@ -2,24 +2,6 @@
 # (`semilla step --fast`), the entries, the owners, or the remaining diff differ. Only a
 # write run adds a case; a case that passes must leave the list. After `#`: the kinds of
 # the differences (the count of the nodes, the owners, the entries, the remaining diff).
-agent1/mv_ok  # count, owner, entries
-agent1/ren_enum_and_variant  # count, owner, entries
-agent1/ren_ok  # count, owner, entries
-agent1/ren_plus_edit  # count, owner, entries
-agent1/ren_variant  # count, owner, entries
-agent2/ren_both  # count, owner, entries
-agent2/ren_both_false  # count, owner, entries
-agent2/ren_both_false2  # count, owner, entries
-agent2/ren_both_old_path  # count, owner, entries
-agent2/ren_both_one_other  # count, owner, entries
-agent2/ren_both_swapped  # count, owner, entries
-agent2/ren_diff_body  # count, owner, entries
-agent2/ren_not_all_uses  # count, owner, entries
-agent2/ren_only_enum_stated  # count, owner, entries
-agent3/x_conflict  # count, owner, entries
-agent3/x_field  # count, owner, entries
-agent3/x_move_false  # count, owner, entries
-agent3/x_two_new  # count, owner, entries
 compiled/equiv_quote  # owner, entries, remaining
 compiled/expand_attr_one_owner  # owner, entries, remaining
 compiled/reach_closure  # owner
@@ -40,16 +22,9 @@ map103/unit_result_core_module  # entries
 map103/variant_gets_field  # entries
 map104/block_between_methods  # entries
 map104/merge_two  # entries
-map104/move_new_gate_stated  # count, owner, entries, remaining
-map104/rename_and_move  # count, owner, entries
 map104/split_changed_element  # entries
 map104/split_two  # entries
 map105/added_item  # owner
-map105/became_decides_tie  # count, owner, entries
-map105/became_equal_pair  # count, owner, entries, remaining
-map105/became_false  # count, owner, entries
-map105/became_other_entries  # count, owner, entries, remaining
-map105/became_pair_kind  # count, owner, entries
 map105/changed_one_edit  # owner
 map105/changed_three_edits  # owner
 map105/equal_code_judgment  # entries
@@ -67,15 +42,11 @@ map105/reexport_path  # owner
 map105/reshaped_tuple_struct  # entries
 map105/scope_rewritten_in  # entries
 map105/trait_method  # owner
-map106/borrow_alias  # count, owner, entries
-map106/borrow_view_methods  # count, owner, entries
-map106/borrow_view_moves  # count, owner, entries
-map106/borrow_view_no_relation  # count, owner, entries
+map106/borrow_view_methods  # entries
+map106/borrow_view_moves  # entries
 map106/narrower_scope_other_order  # entries
 map106/narrower_scope_owns_site  # entries
-map106/stated_pair_wins  # count, owner, entries
-map106p3/proposal_attribute_form  # count, owner, entries
-map106p3/proposal_confirmed  # count, owner, entries
+map106p3/proposal_confirmed  # owner
 map106p3/scope_function_not_type  # owner
 map106p3/sentence_on_guarantee  # owner
 map107/count_line  # owner
@@ -92,7 +63,6 @@ map97/tie_two_bindings  # remaining
 names70/pub_use_through_use_name  # entries
 r68/u4_pub_use_same_type  # entries
 r68/u9_std_core_impl  # count, owner, entries
-rules/each_option_in_one_command  # count, owner, entries
 suggest75/confirmed  # owner
 suggest75/mut_write  # owner
 suggest75/own_debug  # owner

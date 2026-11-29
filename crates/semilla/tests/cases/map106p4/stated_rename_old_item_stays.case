@@ -1,0 +1,74 @@
+note: R106.14-1, negative: the stated rename is false by its syntax (the new tree keeps the old item), with and with no pass B; no pair, and the two items are a removal and an addition in the two runs
+option: --same
+option: rename limit cap
+exit: 1
+must_match: ✗ a1 same: rename limit cap \(false
+must_not_match: renamed `depot::limit` → `depot::cap`
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub fn limit() -> u32 {
+    10
+}
+
+pub fn twice() -> u32 {
+    limit() * 2
+}
+=== new src/lib.rs
+pub fn limit() -> u32 {
+    10
+}
+
+pub fn cap() -> u32 {
+    10
+}
+
+pub fn twice() -> u32 {
+    cap() * 2
+}
+=== expected
+exit: 1
+rejected: step 0 "the change" is not stored
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  ✗ fact a1 of the agent is false: `--same 'rename limit cap'`
+
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✗ a1 same: rename limit cap (false: Semilla derives no rename `limit` → `cap` from the syntax tree)
+      the stated pair is no fact: the new tree has the item `depot::limit` too
+      Semilla sees: f1 changed path `limit` → `cap` at `depot::twice/tail/lhs/callee` [semantics]
+      Semilla sees: f2 added `depot::cap` (the public API changes: a different crate can now use the item) [added]
+  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+    MIR changes with no claim: `depot::cap` (src/lib.rs:5): an added body: `#[new(depot::cap)] fn cap_new() -> bool { let new = after::depot::cap(); true }`
+    MIR changes with no claim: `depot::twice` (src/lib.rs:9): the full compare: `#[same(depot::twice)] fn twice_same() {}`; a difference: `#[change(depot::twice)] fn twice_change() -> bool { … }` or `#[different(depot::twice)] fn twice_different() -> bool { … }`
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (1 implicit, 2 explained by the check of a transformation), 0 in the section of R92.4-1
+  real edits:
+  item `depot::cap`:
+  ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::cap` (the public API changes: a different crate can now use the item) [added · code different]
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::cap`; Semilla found no partner; to confirm it: `s.added(after::depot::cap, "");`
+      affected bodies: depot::cap
+      graph: +1 body, +1 return, +1 arrow
+      control flow: + graph of `depot::cap`: 2 points, 1 arrow (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  transformations:
+  item `depot::twice`:
+  ◆ f1 same code (Semilla; R90.2-1, equal MIR): changed path `limit` → `cap` at `depot::twice/tail/lhs/callee` [semantics · code equal]
+      guaranteed by Semilla: same code
+      graph: no change after the check: the equal MIR of the node (same code) explains 2 graph change(s)
+      equivalence: MIR changes
+  cover: each of the 6 changed line(s) is in a fact
+  control flow: 2 bodies
+    depot::cap (src/lib.rs:5): graph added: 2 points, 1 arrow
+    depot::twice (src/lib.rs:9): same structure: explained by f1 (2 graph changes); MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+correct each false fact and run the step again. Or run the step with no false fact: Semilla then shows the edits of its items as facts, and the gap list names the items that can change the behavior.
+run again (without the false fact): semilla step 'the change'
+=== positions
+the step is not accepted; the positions are from: semilla step 'the change'
+◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::cap` (the public API changes: a different crate can now use the item) [added · code different]
+    lines: src/lib.rs:5-8
+◆ f1 same code (Semilla; R90.2-1, equal MIR): changed path `limit` → `cap` at `depot::twice/tail/lhs/callee` [semantics · code equal]
+    lines: src/lib.rs:10, src/lib.rs:-6

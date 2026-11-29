@@ -608,7 +608,9 @@ impl App {
         // [R99.7-1] The end of the step command (the build check, the text, the stored step) is
         // on the time line (design 99).
         let _end_span = semilla_core::tasks::span("the end of the step command");
-        // A candidate pair for a derived identity: only phase 2 can derive it (design 24.2, rule 4).
+        // A candidate pair of the matcher: phase 1 gives it from the syntax (R106.14-1), but
+        // a pair that the compiled check refuses becomes a removal and an addition (R90.8-3),
+        // so `--fast` runs phase 2 now (design 24.2, rule 4; design 106.14, limits).
         if !full
             && !no_bodies
             && result

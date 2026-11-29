@@ -4542,13 +4542,20 @@ fn a_rename_with_no_claim_gets_a_derived_proof() {
     let fact = &report.facts[0];
     assert_eq!(fact.description, "renamed `demo::Account.balance` → `demo::Account.cents`");
     assert!(fact.mismatch() && fact.affected == [debug], "{fact:#?}");
-    // Phase 1: no compare yet, a note, and the flag that makes `step` run phase 2.
+    // Phase 1: no compare yet and a note. [R106.14-1] The pair of the matcher is a pair of
+    // phase 1: its fact waits for the compiled check, with no guarantee.
     let report = run_derived(before, &after, &[]);
     assert!(
         report.identity_candidates && report.notes.iter().any(|n| n.contains("phase 2 tries the derivation")),
         "{report:#?}"
     );
-    assert!(!descriptions(&report).iter().any(|d| d.starts_with("renamed")));
+    let fact = report
+        .facts
+        .iter()
+        .find(|fact| fact.description.starts_with("renamed"))
+        .expect("the pair of phase 1");
+    assert_eq!(fact.compare, semilla_core::Compare::Pending, "{fact:#?}");
+    assert!(fact.check.contains("waits for the compiled check"), "{fact:#?}");
     // A derived body of another trait than `Debug`: the fact needs a reason, as a claim does.
     let hashed = before.replace("Debug, Clone", "Debug, Clone, Hash");
     let mut with_hash = bodies.to_vec();
@@ -6118,7 +6125,8 @@ fn an_identifier_with_a_character_outside_ascii_shows_its_escape_form() {
         report
             .facts
             .iter()
-            .any(|fact| fact.description.contains("`\u{441}harge` (`\\u{441}harge`)")),
+            // [R106.14-1] Phase 1 gives the pair of the matcher: the rename fact has the form.
+            .any(|fact| fact.description.contains("`demo::\u{441}harge` (`\\u{441}harge`)")),
         "{:#?}",
         report.facts
     );
