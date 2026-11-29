@@ -226,6 +226,14 @@ mod tests {
     fn each_old_list_is_a_view_of_one_shared_list() {
         // The old lists of batch 10c and before, as views of the shared lists: each old entry
         // keeps its answer, and a name that no list had stays out.
+        assert_std_macro_views();
+        assert_file_and_panic_views();
+        assert_attribute_views();
+        assert_trait_views_and_names_in_no_list();
+    }
+
+    /// The old lists of the std macros and of the macros with expressions.
+    fn assert_std_macro_views() {
         let old_std = [
             "assert",
             "assert_eq",
@@ -292,6 +300,10 @@ mod tests {
         for name in old_std {
             assert_eq!(has_expressions(name), old_expressions.contains(&name), "{name}");
         }
+    }
+
+    /// The macros that read a file or depend on its path, and the panic macros.
+    fn assert_file_and_panic_views() {
         for name in ["include", "include_str", "include_bytes", "file"] {
             assert!(depends_on_file_path(name), "{name}");
         }
@@ -314,6 +326,10 @@ mod tests {
         ] {
             assert!(panics(name), "{name}");
         }
+    }
+
+    /// The built-in attributes with and with no effect on the MIR.
+    fn assert_attribute_views() {
         let no_mir = [
             "doc",
             "allow",
@@ -344,6 +360,10 @@ mod tests {
         ] {
             assert!(!attribute_no_mir(name) && attribute_no_cfg(name), "{name}");
         }
+    }
+
+    /// The implicit traits, and the names that no list has.
+    fn assert_trait_views_and_names_in_no_list() {
         for name in ["Drop", "Deref", "DerefMut"] {
             assert!(is_implicit_trait(name), "{name}");
         }
