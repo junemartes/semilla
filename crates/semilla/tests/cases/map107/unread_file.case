@@ -1,7 +1,7 @@
 note: design 107 (R107.2-1): a `.rs` file that no compiled unit reads keeps its spotlight and needs a reason
 exit: 1
 must_match: no target of a member package names
-must_not_match: a source file of the compiled unit
+must_not_match: a source file of the
 === both Cargo.toml
 [package]
 name = "shop"

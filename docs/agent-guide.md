@@ -257,7 +257,7 @@ The answers that you can predict (design 107):
 
 - **The exit code.** `semilla remaining --intent FILE` gives 1 when a statement of the file is false; its last line is `false statements: N (FILE:LINE, …); the exit code is 1: …`. With no false statement it gives 0. `semilla fact --step N --intent FILE` stores the file only when no statement is false (else exit 1, and the stored step keeps its earlier file). `semilla step --intent FILE` with a false statement stores no step (exit 1). Do not run `semilla undo` and then `semilla step` to store a file: a false statement then leaves no stored step.
 - **The features.** The intent file compiles against a checked configuration of the step, with its features (of the checked configurations, the one with the most features). A path to an item behind `#[cfg(feature = "extra")]` resolves only when the step checks the feature (`semilla step … --features extra`); the stored step keeps it, and `semilla remaining` and `semilla intent check --step N` use it. Else the error of rustc has the note "no checked configuration of the step compiles this item (the feature `extra`); `--features extra` on `semilla step` checks it". `semilla remaining` and `semilla intent check` also take the options of the build configurations: an option replaces the list of the stored step for that check only.
-- **The source files of a target.** A `.rs` file that a compiled unit reads (a module of a test target, a module that a macro declares) is a file of that unit: its edit needs no reason, and the note of its entry names the unit. Only a `.rs` file that no compiled unit reads, or a file that `include!` reads, keeps the spotlight.
+- **The source files of a target.** A `.rs` file that a compiled unit reads (a module of a test target, a module that a macro declares) is a file of that unit: its edit needs no reason, and the note of its entry names the unit by its target (for example "a source file of the test target `suite`"). Only a `.rs` file that no compiled unit reads, or a file that `include!` reads, keeps the spotlight.
 - **The numbers.** A statement has one number (`a1`, `a2`, …) by its order in the files, in each part of the output and in each run of the same file. The count line counts each statement of the file and says how many explain no line (`2 statements, 1 explain no line`).
 - **The hints.** With a file of the method form, or with no file, each sentence hint is a call of the method form (`s.changed(after::shop::pick, "…");`, or a string for a thing with no simple path); with a file of the attribute form it is an attribute (`#[change(…, reason = "…")] fn …() {}`). The hints of a pair of code and of a map of code stay in the attribute form (a limit of design 107).
 - **The text.** A binding shows the source text of the value (`a + b`, not a MIR place), a string constant shows as its string, a place of the old tree has the `-` sign (`src/lib.rs:-14`), and a judgment "not decided" names the callees of the old code and of the new code apart.
@@ -347,7 +347,7 @@ pub const LIMIT: u32 = 20;
   @@ -1,8 +1,5 @@ `shop::pick`
   -    match o {
   +    o.unwrap_or(0)
-    to explain it: `#[change(shop::pick, reason = "…")] fn pick_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed(after::shop::pick, "…");` (a sentence: stated, not checked)
   @@ -14,7 +11,7 @@ `shop::total`
     cause (f4): a new shape of the control flow: 1 point(s) come in (graph: +1 call (`clamp`), +2 arrows, −1 arrow)
 remaining diff: 2 hunk(s), 7 of 9 changed line(s) (`semilla remaining --step 0` prints it)
@@ -357,19 +357,23 @@ The intent file (outside the production code, for example `.semilla/intent/step.
 
 <!-- guide-test: intent .semilla/intent/step.rs -->
 ```rust
-use semilla_intent::prelude::*;
-
-intent!("Clamp the input of the total, and pick with `unwrap_or`");
-
-// A pair of code: the old code and the new code as two closures. The form check finds the site.
-#[rewrite(after::shop::total)]
-fn clamp_first() {
-    (|x: u32| before::shop::double(x), |x: u32| after::shop::double(after::shop::clamp(x)))
+/// The intent of the step.
+pub fn step(s: &mut Step) {
+    s.intent("Clamp the input of the total, and pick with `unwrap_or`");
 }
 
-// A sentence on a scope: Semilla does not check it.
-#[change(shop::pick, reason = "`pick` uses `unwrap_or`")]
-fn pick() {}
+/// The total clamps its input first, and `pick` uses `unwrap_or`.
+fn clamp_first(s: &mut Step) {
+    // A pair of code: the old code and the new code as two closures. The form check finds the site.
+    s.rewritten_in(
+        after::shop::total,
+        |x: u32| before::shop::double(x),
+        |x: u32| after::shop::double(after::shop::clamp(x)),
+        "A large input gives the total of 200.",
+    );
+    // A sentence on an item: Semilla does not check it.
+    s.changed(after::shop::pick, "`pick` uses `unwrap_or`.");
+}
 ```
 
 `semilla remaining --intent .semilla/intent/step.rs` (on the stored step), or the step with the file:

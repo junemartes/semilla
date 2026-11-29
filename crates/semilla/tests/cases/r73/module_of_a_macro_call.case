@@ -43,7 +43,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: shop::float::at, shop::float::first
       graph: no graph change of its own
       expansion: `load!()` at `shop::load!#0` (src/lib.rs:4): expansion changed: changed literal `2u32` → `6u32` at `shop::float::at/tail/lhs` [semantics]; added `shop::float::first` (the public API changes: a different crate can now use the item) [added]
-      note: a source file of the compiled unit `shop.lib.dee696a3a695bdf2`, `shop.test.69f171933d81c648` (the compiler reads it; the compare of the compiled bodies covers its code; R107.2-1) (the same line for f2, f3)
+      note: a source file of the library `shop` (also its test build) (the compiler reads it; the compare of the compiled bodies covers its code; R107.2-1) (the same line for f2, f3)
   item `shop::float::at`:
   ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): the compiler reads this item from another file: `shop::float::at` (src/float.rs) [file · code different]
       derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own)

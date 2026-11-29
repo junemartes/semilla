@@ -458,18 +458,73 @@ pub(crate) fn unit_readers(file: &str, before: &Workspace, after: &Workspace, un
     (sides > 0).then_some(names)
 }
 
-/// [R107.2-1] The note of a fact of a file of a compiled unit.
+/// [R107.2-1] The note of a fact of a file of a compiled unit. The note names each unit by its
+/// target name and its kind, as the reader knows it: the hash of the unit name differs on each
+/// machine.
 fn unit_note(names: &[String]) -> String {
-    let shown: Vec<String> = names.iter().take(3).map(|name| format!("`{name}`")).collect();
-    let more = if names.len() > 3 {
-        format!(" and {} more", names.len() - 3)
+    let labels = unit_labels(names);
+    let shown: Vec<&String> = labels.iter().take(3).collect();
+    let more = if labels.len() > 3 {
+        format!(" and {} more", labels.len() - 3)
     } else {
         String::new()
     };
+    let shown: Vec<&str> = shown.iter().map(|label| label.as_str()).collect();
     format!(
-        "a source file of the compiled unit {}{more} (the compiler reads it; the compare of the compiled bodies covers its code; R107.2-1)",
+        "a source file of {}{more} (the compiler reads it; the compare of the compiled bodies covers its code; R107.2-1)",
         shown.join(", ")
     )
+}
+
+/// [R107.2-1] The name and the kind of a unit name `NAME.KIND.HASH` (the record name of the
+/// driver): `shop.lib.dee696a3a695bdf2` gives `("shop", "lib")`.
+fn unit_parts(unit: &str) -> (String, String) {
+    let mut parts: Vec<&str> = unit.split('.').collect();
+    if parts.len() > 2
+        && parts
+            .last()
+            .is_some_and(|last| last.len() == 16 && last.chars().all(|c| c.is_ascii_hexdigit()))
+    {
+        parts.pop();
+    }
+    match parts.split_last() {
+        Some((kind, name)) if !name.is_empty() => (name.join("."), (*kind).to_string()),
+        _ => (unit.to_string(), String::new()),
+    }
+}
+
+/// [R107.2-1] The text of each unit for the reader, in the order of the units: "the library
+/// `shop`", "the test target `suite`". The test build of a library with the name of a library
+/// of the list is a part of its text: "the library `shop` (also its test build)".
+fn unit_labels(names: &[String]) -> Vec<String> {
+    let parts: Vec<(String, String)> = names.iter().map(|name| unit_parts(name)).collect();
+    let library = |name: &str| {
+        parts
+            .iter()
+            .any(|(other, kind)| other == name && kind.split('+').any(|part| part == "lib" || part == "rlib"))
+    };
+    let mut out: Vec<String> = Vec::new();
+    for (name, kind) in &parts {
+        let text = match kind.as_str() {
+            "test" if library(name) => continue,
+            "test" => format!("the test target `{name}`"),
+            "bin" => format!("the binary `{name}`"),
+            _ if kind.split('+').any(|part| part == "lib" || part == "rlib") => {
+                let also = if parts.iter().any(|(other, kind)| other == name && kind == "test") {
+                    " (also its test build)"
+                } else {
+                    ""
+                };
+                format!("the library `{name}`{also}")
+            }
+            _ if kind.is_empty() => format!("the unit `{name}`"),
+            _ => format!("the target `{name}` ({kind})"),
+        };
+        if !out.contains(&text) {
+            out.push(text);
+        }
+    }
+    out
 }
 
 /// [R107.2-1] A `.rs` file that a compiled unit reads is a file of that unit: the fact of its
@@ -738,6 +793,15 @@ mod tests107 {
         ];
         compiled_files(&mut facts, &before, &after, &units);
         assert!(!facts[0].spotlight && facts[0].note.as_deref().is_some_and(|note| note.contains("`suite`")));
+        // The note names a unit by its target name and its kind, with no hash of the machine.
+        assert_eq!(
+            unit_labels(&[
+                "shop.lib.dee696a3a695bdf2".into(),
+                "shop.test.69f171933d81c648".into(),
+                "suite.test.2bf211751272feb8".into()
+            ]),
+            ["the library `shop` (also its test build)", "the test target `suite`"]
+        );
         assert!(facts[1].spotlight);
     }
 }

@@ -1,6 +1,6 @@
 note: design 107 (R107.2-1): a test target whose modules a macro declares; the compiler reads the two module files, so the changed one is a file of the test unit and needs no reason
 must_not_match: no target of a member package names
-must_match: a source file of the compiled unit
+must_match: a source file of the test target `suite`
 known_failure: full_text: the expansion lines of a macro that declares modules have no full line in `semilla expand` (a defect of BASE: the rejected step of BASE has it too; not a part of this batch)
 === both Cargo.toml
 [package]
@@ -54,7 +54,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: no graph change of its own
       expansion: `assert_eq!(shop::double(3), 6)` at `beta (no item)` (tests/suite/beta.rs:3): expansion changed: changed literal `2` → `3` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]; changed literal `4` → `6` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics] (also the change of f2, f3, f4, and 1 more)
       expansion: `modules!(alpha, beta)` at `shop (test "suite")::modules!#0` (tests/suite/main.rs:5): expansion changed: renamed `suite::beta::four` → `suite::beta::six` [rename]; renamed `suite::beta::four·1` → `suite::beta::six·1` [rename]; type and value of `suite::beta::six`: `#[rustc_test_mark… (1481 characters more; `semilla expand f1 --step 0` shows the full line) … changed literal `4` → `6` at `suite::beta::six·1/S0/body/S0/scrutinee/elems[1]/operand` [semantics]
-      note: a source file of the compiled unit `suite.test.2bf211751272feb8` (the compiler reads it; the compare of the compiled bodies covers its code; R107.2-1) (the same line for f2 to f5)
+      note: a source file of the test target `suite` (the compiler reads it; the compare of the compiled bodies covers its code; R107.2-1) (the same line for f2 to f5)
   item `suite::beta::four::{closure#0}`:
   ◆ f3 replace (Semilla; R90.3-2, no changed node (the fact of today)): the compiler reads this item from another file: `suite::beta::four::{closure#0}` (tests/suite/beta.rs) [file · code different]
       derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own)
