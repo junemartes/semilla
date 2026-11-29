@@ -118,6 +118,9 @@ fn the_example_of_the_loop_in_the_guide_runs() {
         })
         .collect();
     has_lines(&second, &lines.join("\n"));
-    // Negative: with no intent file the remaining diff is not empty.
-    assert!(!first.contains("remaining diff: 0 hunk(s)"), "{first}");
+    // Negative: with no intent file each line is a proposal of Semilla.
+    assert!(
+        first.contains("; 9 proposed by Semilla (4 statements)") && !second.contains("; 9 proposed by Semilla"),
+        "{first}"
+    );
 }

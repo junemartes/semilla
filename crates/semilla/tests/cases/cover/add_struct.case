@@ -22,23 +22,24 @@ pub struct Pair { pub left: u32, pub right: u8 }
 
 pub fn last_item() -> u32 { 0 }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-
-  changed lines: 4; derived by Semilla: 4 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 3 in 1 entries, 0 real edits, 0 not mapped
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 3 in 1 entries, 0 real edits, 0 not mapped
   syntax only:
   item `depot::Pair`:
   ◆ f1 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher; 3 nodes): added `depot::Pair` (the public API changes: a different crate can now use the item) [added · no code]
-      derived by Semilla: syntax only: no MIR element (added)
+      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::Pair`; to confirm it: `s.reason_for("depot::Pair", "");`
       ! public API: the compare does not cover the code of a different crate
-      ✗ spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::Pair`; it needs a reason: --reason 'depot::Pair=…'
+      ! spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::Pair`; it needs a reason: --reason 'depot::Pair=…'
   cover: each of the 4 changed line(s) is in a fact
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: cfg attribute: depot::Pair
-run again: semilla step 'the change' --reason 'depot::Pair=<why>'
+
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)
 === positions
-the step is not accepted; the positions are from: semilla step 'the change' --reason 'depot::Pair=the reason of the test'
 ◆ f1 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher; 3 nodes): added `depot::Pair` (the public API changes: a different crate can now use the item) [added · no code]
     lines: src/lib.rs:5-8

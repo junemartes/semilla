@@ -29,22 +29,23 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::inner::one` (src/lib.rs:8): a removed body: `#[removed(depot::inner::one)] fn one_removed() -> bool { let old = before::depot::inner::one(); true }`
-  changed lines: 4; derived by Semilla: 4 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::inner`:
   ◆ f1 delete (Semilla; R90.2-3, a body of the old MIR only; 2 nodes): removed `depot::inner` (the public API changes: a different crate can no longer use the item) [removed · code different]
-      derived by Semilla: removed code with no partner: the item `depot::inner`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::inner`; Semilla found no partner; to confirm it: `s.removed(before::depot::inner, "");`
       affected bodies: depot::inner::one
       graph: −1 body, −1 return, −1 arrow
       control flow: − graph of `depot::inner::one`: 2 points, 1 arrow (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   cover: each of the 4 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
     depot::inner::one (src/lib.rs:8): graph removed: 2 points, 1 arrow
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: cfg attribute: depot::inner
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s)
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)
 === positions
 ◆ f1 delete (Semilla; R90.2-3, a body of the old MIR only; 2 nodes): removed `depot::inner` (the public API changes: a different crate can no longer use the item) [removed · code different]
     lines: src/lib.rs:-5-8

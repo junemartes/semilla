@@ -42,31 +42,33 @@ pub struct Item {
     pub a: u8,
 }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `<shop::Item as std::fmt::Debug>::fmt` (shop/src/lib.rs:1): no template: the check of the intent files stops before the templates: the compile of the facade `before` failed (error[E0463]: can't find crate for `depot` which `shop` depends on)
-  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   syntax only:
   item `shop::Item`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `shop::Item`: `#[depot::tag] #[derive(Debug, Clone)]` → `#[derive(Debug, Clone)] #[depot::tag]` [attribute · code different]
-      derived by Semilla: syntax only: no MIR element (attribute)
+      proposed by Semilla, not confirmed by the agent: a spotlight: an attribute macro moves across a derive (`#[depot::tag]`, `#[derive(Debug,Clone)]`): the macro gets the item before the derive or after it, so the input of the derive can change; to confirm it: `s.reason_for("shop::Item", "");`
       ! the compiled code changes: <shop::Item as std::fmt::Debug>::fmt
       expansion: derived `Debug` of `shop::Item`: expansion changed: attributes of `shop::impl <Item as ::core::fmt::Debug>`: removed `#[allow(dead_code)]` [attribute]
       expansion: derived `Clone` of `shop::Item`: expansion changed: attributes of `shop::impl <Item as ::core::clone::Clone>`: removed `#[allow(dead_code)]` [attribute]
-      ✗ spotlight: an attribute macro moves across a derive (`#[depot::tag]`, `#[derive(Debug,Clone)]`): the macro gets the item before the derive or after it, so the input of the derive can change; it needs a reason: --reason 'shop::Item=…'
+      ! spotlight: an attribute macro moves across a derive (`#[depot::tag]`, `#[derive(Debug,Clone)]`): the macro gets the item before the derive or after it, so the input of the derive can change; it needs a reason: --reason 'shop::Item=…'
   cover: each of the 2 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `<shop::Item as std::fmt::Debug>::fmt` (shop/src/lib.rs:1): possible cause f1 (the expansion of a macro call; an affected body of the entry)
   control flow: 1 body
     <shop::Item as std::fmt::Debug>::fmt (shop/src/lib.rs:1): same graph; no edit in the body; MIR changes; the expansion of derive `Debug` changes (semilla expand shop/src/lib.rs:1 --step 0)
   expansions: 2 changed, 2 equal
     derive `Debug` at `shop::Item` (shop/src/lib.rs:1): expansion changed: `derive Debug` (crate core): attributes of `shop::impl <Item as ::core::fmt::Debug>`: removed `#[allow(dead_code)]` [attribute]; the input of the call changes
     derive `Clone` at `shop::Item` (shop/src/lib.rs:1): expansion changed: `derive Clone` (crate core): attributes of `shop::impl <Item as ::core::clone::Clone>`: removed `#[allow(dead_code)]` [attribute]; the input of the call changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-run again: semilla step 'the change' --reason 'shop::Item=<why>'
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
-the step is not accepted; the positions are from: semilla step 'the change' --reason 'shop::Item=the reason of the test'
 ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `shop::Item`: `#[depot::tag] #[derive(Debug, Clone)]` → `#[derive(Debug, Clone)] #[depot::tag]` [attribute · code different]
     lines: shop/src/lib.rs:2, shop/src/lib.rs:-1

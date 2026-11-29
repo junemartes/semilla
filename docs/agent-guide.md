@@ -339,18 +339,15 @@ pub fn total(x: u32) -> u32 {
 pub const LIMIT: u32 = 20;
 ```
 
-`semilla step "clamp the total"` with no intent file derives the new value of `LIMIT` (a self-contained edit), and the remaining diff has the two edits with a new shape of the control flow:
+`semilla step "clamp the total"` with no intent file proposes each entry: a changed declaration (the new value of `LIMIT`) and three edits with a new shape of the control flow. Each line of a proposal says what Semilla found and the statement that confirms it. No line is guaranteed, and no line has "no proposal":
 
 <!-- guide-test: output first -->
 ```text
-  changed lines: 9; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 7 (2 hunks); changed nodes: 4 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 11 in entries (0 implicit), 0 in the section of R92.4-1
-  @@ -1,8 +1,5 @@ `shop::pick`
-  -    match o {
-  +    o.unwrap_or(0)
-    to explain it: `s.changed(after::shop::pick, "…");` (a sentence: stated, not checked)
-  @@ -14,7 +11,7 @@ `shop::total`
-    cause (f4): a new shape of the control flow: 1 point(s) come in (graph: +1 call (`clamp`), +2 arrows, −1 arrow)
-remaining diff: 2 hunk(s), 7 of 9 changed line(s) (`semilla remaining --step 0` prints it)
+  changed lines: 9; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 9; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 9 (4 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 11 in entries (0 implicit), 0 in the section of R92.4-1
+  item `shop::total`:
+  ◆ f4 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `x` → `clamp(x)` at `shop::total/tail/args[0]` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`clamp`), +2 arrows, −1 arrow); to confirm it: `s.changed(after::shop::total, "");`
+remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no proposal; 9 proposed by Semilla (4 statements)
 ```
 
 The intent file (outside the production code, for example `.semilla/intent/step.rs`):
@@ -374,36 +371,46 @@ fn clamp_first(s: &mut Step) {
     // A sentence on an item: Semilla does not check it.
     s.changed(after::shop::pick, "`pick` uses `unwrap_or`.");
 }
+
+/// The proposal of Semilla for `LIMIT`, confirmed with a reason.
+fn limit(s: &mut Step) {
+    s.changed(after::shop::LIMIT, "The new limit is 20.");
+}
 ```
 
 `semilla remaining --intent .semilla/intent/step.rs` (on the stored step), or the step with the file:
 
 <!-- guide-test: output second -->
 ```text
-  changed lines: 9; derived by Semilla: 2 (1 entry); stated: 7 (form: 2, sentence only: 5; 2 statements); remaining: 0 (0 hunks); changed nodes: 4 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 11 in entries (0 implicit), 0 in the section of R92.4-1
-remaining diff: 0 hunk(s), 0 of 9 changed line(s)
+  changed lines: 9; stated: 9 (form: 2, sentence only: 7; 3 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 11 in entries (0 implicit), 0 in the section of R92.4-1
+remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 ```
 
-### What Semilla derives alone, and what stays
+### What Semilla guarantees, what it proposes, and what stays
 
-Semilla derives these entries, in the vocabulary of the statements. Their lines are explained, and you write nothing for them:
+Semilla guarantees only these entries. You write nothing for them, and their lines are in the group "guaranteed by Semilla":
 
-- same code, and syntax only: a comment, a doc text, a layout, an attribute, a visibility;
-- a rename or a move of an item whose check holds, with each use;
-- an added or a removed item, test, or statement with no partner (the entry says who reaches it);
-- a self-contained edit that keeps the shape of the control flow: its graph part is "same graph", or the points of the two graphs pair one to one and only a text changes (a condition, an operand, a callee in the same place). A changed constant is such an edit.
-- a transformation whose check holds (an extract, an inline, a reorder of independent parts).
+- same code: Semilla compared the compiled code of an item of the two trees, and it is equal;
+- syntax only, with a compare: a comment, a doc text, a layout, an attribute, an import, a visibility, when the compiled code is equal or there is no compiled code;
+- a line that follows another entry (see "Follows" below).
 
-These parts stay in the remaining diff, each with its cause:
+Each other entry that Semilla derives is a proposal: `proposed by Semilla, not confirmed by the agent: CAUSE; to confirm it: STATEMENT`. Its lines are not explained. These are proposals:
+
+- a rename or a move of an item by similarity, and equal code that follows a pairing of items that Semilla chose (the mark `pair chosen by Semilla: OLD → NEW (by similarity)`);
+- an added or a removed item, test, or statement ("Semilla found no partner"; the entry says who reaches it);
+- a changed declaration, and an edit inside a body (also a self-contained edit and an edit with a new shape of the control flow);
+- a transformation that Semilla finds alone (an extract, an inline, a reorder), and a pair of types that Semilla derives;
+- a syntax-only edit with no compare (a changed doc test, code that no checked configuration compiles);
+- a spotlight (`! spotlight: CAUSE; it needs a reason`).
+
+**Confirm a proposal.** Copy the printed statement into your intent file, and write its reason in place of `""` (a statement needs a reason: an empty reason is the error S0145). A sentence on the scope also confirms it. **Refuse a proposal.** Refuse a pair with `semilla pair refuse OLD NEW --reason '…'`, or state the correct pair. For each other proposal, state what you did: a pair of code, the correct pair, or a sentence. On a stored step, check the file with `semilla remaining --intent FILE`, then store it with `semilla fact --step N --intent FILE`.
+
+Only these parts have "no proposal", each with its cause:
 
 | Cause | The statement that explains it |
 |---|---|
 | `a tie: 2 candidates for one pair` | The hunk lists each candidate (what pairs with what) and one complete statement for each. Copy one. |
 | `not mapped: the alignment gives no unique answer` | The template of the node (`template: …`), or a sentence. |
-| `a new shape of the control flow: …` (points go away and other points come in, a point moves, new points) | A pair of code (`#[rewrite]`), or a sentence. |
-| `a body that Semilla pairs with low confidence: …` | A sentence on the body, or a pair of code. |
-| `a possible move of code across methods: …` | A sentence on the two items (`#[change(A, B, reason = "…")]`). |
-| `a change of build code` | A sentence on the file. |
 
 "Follows" (R102.5-1): an edit that is only the consequence of another entry is a part of that entry, and it is not a real edit. A call whose only change is the counterpart of a changed signature (an added, a removed, or a moved argument) is a part of the entry of the signature ("4 line(s) follow it: …"). A `use` line that changes only because other entries add or remove the uses of its names follows them. A call that also changes another argument is a real edit of its own.
 
@@ -512,15 +519,21 @@ Each option of a command is a short form of a statement and has the same check: 
 
 Each entry has one source (`Semilla`, or a statement `aN`, `iN`) and one state, on the line below the entry:
 
-- `derived by Semilla: …` (with `N line(s) follow it` for the calls of a changed signature);
+- `guaranteed by Semilla: …`: Semilla compared the compiled code of an item of the two trees and it is equal under the maps of your statements, or the edit is syntax only with a compare (a comment, a doc text, a layout, an attribute, an import, a visibility), or the line follows another entry; you need no statement;
+- `proposed by Semilla, not confirmed by the agent: …; to confirm it: STATEMENT`: a guess of Semilla (a pair by similarity, with the mark `pair chosen by Semilla`; an added or a removed item: "Semilla found no partner"; an edit inside a body; a spotlight). Its lines are not explained. Copy the statement into your intent file and write its reason, or refuse a pair with `semilla pair refuse`;
 - `follows …`: a `use` line that follows the uses of its names;
 - `stated by aN: the form holds (…)`: a statement whose check holds (a pair of code, a pair of items, a proved claim);
-- `stated by aN, not checked (a sentence on a scope); Semilla alone: CAUSE`;
+- `stated by aN, not checked (a sentence on a scope); Semilla alone: CAUSE`, or `…; confirms the proposal of Semilla: CAUSE`;
+- `stated by the reason of the agent: Semilla does not check it (…)`: a spotlight with its reason; its lines count as "sentence only";
 - `remaining: CAUSE`.
 
-The coverage line puts each changed line in exactly one group: `changed lines: T; derived by Semilla: D (E entries); stated: S (form: F, sentence only: Q; N statements); remaining: R (H hunks)`, then the counts of the map of the diff (`changed nodes: …`). `semilla step` and `semilla fact` end with the line `remaining diff: H hunk(s), R of T changed line(s)`.
+The count line puts each changed line in exactly one group (design 106): `changed lines: T; stated: S (form: F, sentence only: Q; N statements); for Semilla: R; guaranteed by Semilla: G (…); proposed by Semilla: P (K statements); no proposal: U (H hunks)`, then the counts of the map of the diff (`changed nodes: …`). T = S + R and R = G + P + U. `semilla step` and `semilla fact` end with the line `remaining diff: H hunk(s), U of T changed line(s) with no proposal; P proposed by Semilla (K statements)`. The loop: confirm or refuse each proposal (K statements), and add a statement for each hunk of the remaining diff (U lines).
 
-**The order of a step** (design 106). Semilla reads your statements first and checks them. Each statement that holds owns its places: Semilla derives no entry, no pair, and no field map of its own there. Then Semilla works only on the rest of the diff, under the maps of your statements. A step with a statement has the line `phases: the statements explain S of T changed line(s); Semilla gives the other R below` before the coverage line: R is the rest that Semilla gives. Some effects:
+**A spotlight** is a proposal with its cause: it never rejects a step. Its reason confirms it: `s.reason_for("KEY", "WHY");` in the intent file, or `--reason 'KEY=WHY'` (on a stored step: `semilla fact --step N --reason 'KEY=WHY'`). The key is the key that the line of the spotlight prints; with four or more open spotlights of one kind, one key `kind:KIND` covers each of them. Semilla does not check a reason: the reviewer reads it.
+
+**What a scope covers** (`s.changed`, the same rule for each form): a function covers its body; a type covers its declaration and each impl block of the type in its crate, also in another module; a trait covers its declaration and its default methods; a module covers its items and its file; an impl block (a string) and a field (a closure) are scopes of their own.
+
+**The order of a step** (design 106). Semilla reads your statements first and checks them. Each statement that holds owns its places: Semilla derives no entry, no pair, and no field map of its own there. Then Semilla works only on the rest of the diff, under the maps of your statements. The count line gives the rest: `for Semilla: R` (the changed lines that no statement explains). Some effects:
 
 - A stated pair of items wins over the pair that Semilla prefers. The other item is an added or a removed item.
 - A stated `#[relation]` owns the fields and the variants of its two types: Semilla pairs no field of them by name. Each use follows your field table, or it is a use that does more.
@@ -960,7 +973,7 @@ Each step builds the two trees and compares the compiled code (MIR): Semilla has
 
 ## When a reason is necessary
 
-A fact in the spotlight needs `--reason 'ANCHOR=TEXT'`. The reviewer reads the reason; Semilla does not check it. A compare result never asks for a reason. For an edit in an item, the anchor is the path of the item: `--reason 'ledger_core::fees::charge=the limit is new'`. For each other fact, the anchor is the one that the rejection prints: `--reason 'Cargo.toml:profile.dev.overflow-checks=the benchmark needs it'`, or `--reason 'ci.sh:=the CI runs it'`. A reason with no text is not accepted. Give the reason in the first call when the step has one of these:
+A fact in the spotlight is a proposal: the step is accepted, and the line `! spotlight: CAUSE; it needs a reason: --reason 'ANCHOR=…'` names the key. Give the reason with `--reason 'ANCHOR=TEXT'`, with `semilla fact --step N --reason 'ANCHOR=TEXT'` on a stored step, or with `s.reason_for("ANCHOR", "TEXT");` in the intent file. The reviewer reads the reason; Semilla does not check it. A compare result never asks for a reason. For an edit in an item, the anchor is the path of the item: `--reason 'ledger_core::fees::charge=the limit is new'`. For each other fact, the anchor is the one that the spotlight line prints: `--reason 'Cargo.toml:profile.dev.overflow-checks=the benchmark needs it'`, or `--reason 'ci.sh:=the CI runs it'`. A reason with no text is not accepted. Give the reason in the first call when the step has one of these:
 
 - an attribute outside the allow list (`doc`, `allow`, `warn`, `deny`, `forbid`, `expect`, `must_use`, `inline`, `cold`, `deprecated`, `derive`, `rustfmt::`, `clippy::`, `diagnostic::`). So `ignore`, `should_panic`, `cfg`, `path`, `repr`, `no_mangle`, and each proc-macro attribute need a reason. A new item also allows `#[test]` and `#[cfg(test)]`;
 - a manifest key outside the allow list (`package.version`, the descriptive `package` keys, a version change of a registry dependency), and each key of a cargo or rustup configuration;
@@ -974,7 +987,7 @@ A fact in the spotlight needs `--reason 'ANCHOR=TEXT'`. The reviewer reads the r
 ## A large step
 
 - A step of the size of a pull request (500 to 800 changed lines) is a usual step. The text output puts the facts in this order: a build code change; each body edit (with `code different` first); each declaration, added item, and removed item; each other code fact; the manifest facts; the docs facts, the file facts, and each other fact with no code. A fact keeps its number: `f6` can come before `f1`.
-- One reason can cover each open spotlight of one kind in the step: `--reason 'kind:KIND=TEXT'`. The `run again:` line prints a kind reason for a kind with 4 open spotlights or more: `run again: semilla step 'update to the new version' --reason 'kind:new-attribute=<why>' --reason 'kind:cfg-attribute=<why>' --reason 'kind:inactive-code=<why>'`. Each covered spotlight says so: "reason (key `kind:inactive-code`; one reason covers 26 spotlights of the kind inactive-code)". The reason of an exact key goes first. The kinds: `cfg-attribute`, `new-attribute`, `changed-attribute`, `inactive-code`, `indirect-change`, `changed-macro`, `build-input`, `build-setting`, `manifest-key`, `package-setting`, `new-dependency`, `dependency-features`, `dependency-setting`, `other-file`. A changed file of build code needs its own reason.
+- One reason can cover each open spotlight of one kind in the step: `--reason 'kind:KIND=TEXT'`. For a kind with 4 open spotlights or more, the line of each proposal of the kind prints the kind reason: ``to confirm it: `s.reason_for("kind:inactive-code", "");` ``. Each covered spotlight says so: "reason (key `kind:inactive-code`; one reason covers 26 spotlights of the kind inactive-code)". The reason of an exact key goes first. The kinds: `cfg-attribute`, `new-attribute`, `changed-attribute`, `inactive-code`, `indirect-change`, `changed-macro`, `build-input`, `build-setting`, `manifest-key`, `package-setting`, `new-dependency`, `dependency-features`, `dependency-setting`, `other-file`. A changed file of build code needs its own reason.
 - A spotlight line that is equal for a run of facts shows one time, after the last fact: "spotlight of f1 to f4: …". No list line has more than 500 characters: a cut names the command of the full text, "`semilla expand f3 --step 0` shows the full line" (a line of a fact) or "`semilla expand --step 0` shows the full line" (each other line). A cut keeps each result word and its configurations: it hides items of a list of code names first (the inlined callees of a proof). A fact line is never cut. A text that many facts have shows one time, at its first fact: "(the same text for f10 to f39)" or "(the same list for f10 to f39)". Each other fact says "the same text as f10" or "the same list as f10". The diff of a manifest file shows one time, after the last manifest fact of the file. A "build input" spotlight shows five causes, then "and 25 more (`semilla expand --step 0` shows each cause)". A fact shows its full text. A text of more than 80 characters, or with more than one line, goes in a block below the fact line: the line has the reference `[1]`, and the block starts with `[1]`.
 - A feature that only one tree has gives no compare for its configurations, and the step does not fail: "! configurations `dev, features serde1`, `release, features serde1` are not checked: only the code before the step has the feature `serde1`. The code after the step has no such configuration: no compare". Changed build code makes a cache entry of 500 MB or more for each tree. After each step, Semilla removes the entries that no stored step uses, and it keeps the 4 newest of them. `semilla cache --clean` removes each such entry: "removed 4 entries of the build code cache that no stored step uses: 4 kB freed".
 - The time to expect, from ten real crates with 300 to 1700 changed lines of Rust code: the first run takes 0.5 to 23 s with an empty cache; the `cargo check` of the two trees uses most of the time. After an accepted step, `semilla review --md` takes less than 1 second.

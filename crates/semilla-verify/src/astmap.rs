@@ -16,6 +16,11 @@ use semilla_syntax::{Edit, EditKind, ItemKind, Refactor, Workspace};
 
 use crate::{BodyOracle, StepInput, StepOutcome};
 
+mod fit;
+mod moved;
+mod syntax;
+mod types;
+
 /// [R79.2-1] The data of the compiled claims for the AST pass: what rustc resolved in the
 /// intent crate (design 78). Semilla never reads an anchor from the text of a path.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -189,20 +194,27 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
     } else {
         match bodies.intent_anchors(input.step) {
             Some(Ok(data)) => {
+                // [R106.15-1] Pass B: each path that the item tree of pass A resolves must name
+                // the definition of rustc.
+                let syntax = syntax::SyntaxClaims::new([input.before, input.after]).claims(&input.step.agent.intent);
                 closures = data.rewrites.clone();
                 callees = data.callees.clone();
                 variant_fields = data.variant_fields.clone();
                 conversions = data.conversions.clone();
                 links = data.links.clone();
-                claim_anchors(input, outcome, &data, &mut map)
+                claim_anchors(input, outcome, &data, &syntax.links, &mut map)
             }
             Some(Err(cause)) => {
                 map.gap = Some(format!("the claims give no anchor: {cause}"));
                 Vec::new()
             }
+            // [R106.15-1] Pass A with no compiled code: the paths of the files from their
+            // syntax, resolved with the item tree of each version.
             None => {
-                map.gap = Some(format!("the claims give no anchor: {NO_COMPILED}"));
-                Vec::new()
+                let resolver = syntax::SyntaxClaims::new([input.before, input.after]);
+                let data = resolver.claims(&input.step.agent.intent);
+                map.notes.extend(syntax::SyntaxClaims::waits(&input.step.agent.intent, &data));
+                claim_anchors(input, outcome, &data, &BTreeMap::new(), &mut map)
             }
         }
     };
@@ -292,14 +304,39 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
     }
     // [R92.6-1] [R92.7-1] The facts of one change make one fact, and each fact has one kind.
     crate::diffmap::shape(outcome, trees, &mut map, &indices);
-    // [R97.4-1] The nodes of each statement `#[rewrite]` make an entry of their own.
-    semilla_core::timing::phase(crate::rewrites::PHASE, || {
-        crate::rewrites::split_statements(outcome, trees, &mut AstMapRef(&mut map), &indices);
+    // [R97.4-1] [R106.17-1] The nodes of each site of a statement `#[rewrite]` make one entry:
+    // the closures fit the site by their syntax (pass A).
+    let pairs = semilla_core::timing::phase(crate::rewrites::PHASE, || {
+        let named = fit::sites(&input.step.agent.intent, trees, &outcome.edits, &indices);
+        let sites: Vec<Vec<BTreeSet<usize>>> = named.iter().map(|(_, sites)| sites.clone()).collect();
+        crate::rewrites::split_statements(outcome, trees, &mut AstMapRef(&mut map), &indices, &sites);
+        named
     });
-    // [R103.4-1] The nodes of each pair of types make an entry of their own.
-    semilla_core::timing::phase(crate::typepair::PHASE, || {
-        crate::typepair::split_pairs(outcome, trees, &mut AstMapRef(&mut map), &indices);
-    });
+    // [R106.21-3] With no compiled code, a statement that pass A places waits for the compiled
+    // check; it is not false for the cause that the compiled code is not there.
+    let phase_one = matches!(bodies.facts(input.step), Ok(None));
+    if phase_one {
+        outcome.transforms.rewrites.statements.iter_mut().for_each(|statement| {
+            let key = (statement.file.clone(), statement.function.clone());
+            statement.wait(pairs.iter().find(|(name, _)| *name == key).map_or(&[][..], |(_, sites)| sites));
+        });
+    }
+    // [R106.18-1] The nodes of each site of a stated extract, inline, or map of code make one
+    // entry: the syntax relates them to the body and the callee of the statement (pass A).
+    let sites = moved::sites(input, trees, &outcome.edits, &indices);
+    crate::diffmap::join_each(outcome, &mut map, &indices, &sites);
+    // [R106.20-1] The nodes of each stated pair of types make one entry: the syntax relates
+    // them to the two types and the map of the fields of the statement (pass A).
+    let taken: BTreeSet<usize> = pairs.iter().flat_map(|(_, sites)| sites).chain(&sites).flatten().copied().collect();
+    let named = types::sites(&input.step.agent.intent, trees, &outcome.edits, &indices, &taken);
+    let sites: Vec<BTreeSet<usize>> = named.iter().map(|(_, site)| site.clone()).filter(|site| !site.is_empty()).collect();
+    crate::diffmap::join_rebuilt(outcome, trees, &mut map, &indices, &sites);
+    if phase_one {
+        outcome.transforms.types.iter_mut().filter(|pair| !pair.derived).for_each(|pair| {
+            let key = (pair.file.clone(), pair.function.clone());
+            pair.wait(named.iter().find(|(name, _)| *name == key).map(|(_, site)| site));
+        });
+    }
     let nodes: Vec<&Edit> = outcome.edits.iter().filter(|edit| is_node(edit)).collect();
     let mut not_mapped = BTreeSet::new();
     for (edit, entry) in nodes.iter().zip(&map.entries) {
@@ -578,7 +615,27 @@ fn is_type(kind: ItemKind) -> bool {
 /// [R79.2-1] [R79.2-2] The anchors of the claims of the intent files of a step, from the compiled
 /// claims, with the check of each anchor against the two trees. An anchor that does not fit is
 /// an error of its claim (R79.2-2).
-fn claim_anchors(input: &StepInput, outcome: &StepOutcome, data: &CompiledClaims, map: &mut AstMap) -> Vec<ClaimAnchor> {
+/// [R106.15-1] The error of a path of a statement that the item tree of pass A (`syntax`, the
+/// links of [`syntax::SyntaxClaims`]) and rustc resolve to two different items. `None`: the
+/// two give one item, or the item tree gives none.
+fn differs(syntax: &BTreeMap<String, Option<String>>, link: &str, side: usize, path: &str) -> Option<String> {
+    let found = syntax.get(link)?.as_deref()?;
+    let found = found.strip_prefix(facade(side)).unwrap_or(found);
+    (found != path).then(|| {
+        format!(
+            "[S0120] the path `{link}` names `{found}` in the item tree of {} and `{path}` for rustc: pass A places a statement by the item tree (R106.15-1); write the path of the definition",
+            version_words(side)
+        )
+    })
+}
+
+fn claim_anchors(
+    input: &StepInput,
+    outcome: &StepOutcome,
+    data: &CompiledClaims,
+    syntax: &BTreeMap<String, Option<String>>,
+    map: &mut AstMap,
+) -> Vec<ClaimAnchor> {
     let Ok(parsed) = crate::intent::parse_files(&input.step.agent.intent) else {
         return Vec::new();
     };
@@ -644,6 +701,10 @@ fn claim_anchors(input: &StepInput, outcome: &StepOutcome, data: &CompiledClaims
                             let Some(Some(def)) = data.links.get(&link) else { continue };
                             let def = def.strip_prefix(facade(side)).unwrap_or(def).to_string();
                             match joins[side].item(&def) {
+                                Joined::Item(path) if let Some(message) = differs(syntax, &link, side, &path) => {
+                                    error(k, message);
+                                    stop = true;
+                                }
                                 Joined::Item(path) => {
                                     // [R79.2-1] A property anchors only a function of its scope that
                                     // it calls; an empty `same` claim is the full compare of its
@@ -821,6 +882,10 @@ fn claim_anchors(input: &StepInput, outcome: &StepOutcome, data: &CompiledClaims
                             texts[side].insert(plain(&link, side));
                             let def = def.strip_prefix(facade(side)).unwrap_or(def).to_string();
                             match joins[side].item(&def) {
+                                Joined::Item(path) if let Some(message) = differs(syntax, &link, side, &path) => {
+                                    error(k, message);
+                                    stop = true;
+                                }
                                 Joined::Item(path) => {
                                     let kind = trees[side].items.get(&path).map_or(ItemKind::Other, |item| item.kind);
                                     if is_type(kind) {

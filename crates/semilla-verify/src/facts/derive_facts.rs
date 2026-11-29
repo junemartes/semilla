@@ -491,6 +491,7 @@ impl Derive<'_, '_> {
             cases: Vec::new(),
             source: Vec::new(),
             check: String::new(),
+            check_head: 0,
             nodes: Vec::new(),
             syntax_only: false,
             not_stated: false,

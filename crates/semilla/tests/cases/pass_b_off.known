@@ -1,0 +1,20 @@
+# The cases that fail property 20 of the case runner (R106.11-1, design 106): with no pass B
+# (`semilla step --fast`), the entries, the owners, or the remaining diff differ. Only a
+# write run adds a case; a case that passes must leave the list. After `#`: the kinds of
+# the differences (the count of the nodes, the owners, the entries, the remaining diff).
+compiled/equiv_quote  # owner, entries, remaining
+compiled/expand_attr_one_owner  # owner, entries, remaining
+map101/arm_with_more_edit  # owner, entries, remaining
+map101/if_err_to_call  # owner, entries, remaining
+map103/derived_tie  # remaining
+map105/feature_item  # owner
+map106p4/pair_no_syntax_fit  # owner, entries, remaining
+map106p4/statement_cfg_waits  # owner
+map107/feature_forms  # owner
+map94/extract_tie  # remaining
+map95/generic_two_impls  # owner, entries, remaining
+map95/trait_object_call  # owner, entries, remaining
+map97/tie_two_bindings  # remaining
+names70/pub_use_through_use_name  # entries
+r68/u4_pub_use_same_type  # entries
+r68/u9_std_core_impl  # count, owner, entries

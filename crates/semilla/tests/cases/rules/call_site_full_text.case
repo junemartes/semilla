@@ -61,11 +61,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `depot::both` (src/lib.rs:8): the full compare: `#[same(depot::both)] fn both_same() {}`; a difference: `#[change(depot::both)] fn both_change(c_before: &before::depot::Cart, c_after: &after::depot::Cart, d_before: &before::depot::Cart, d_after: &after::depot::Cart) -> bool { … }` or `#[different(depot::both)] fn both_different() -> bool { … }`
     MIR changes with no claim: `depot::uses_limit` (src/lib.rs:12): the full compare: `#[same(depot::uses_limit)] fn uses_limit_same() {}`; a difference: `#[change(depot::uses_limit)] fn uses_limit_change() -> bool { … }` or `#[different(depot::uses_limit)] fn uses_limit_different() -> bool { … }`
     MIR changes with no claim: `depot::wrap` (src/lib.rs:9): the signature changes (`fn wrap (x : u32) -> u32` → `fn wrap (x : u32 , by : u32) -> u32`): `#[same(depot::wrap)] fn wrap(x: u32, by: u32) -> bool { after::depot::wrap(x, by) == before::depot::wrap(x) }`; a difference: `#[change(depot::wrap)] fn wrap_change() -> bool { … }` or `#[different(depot::wrap)] fn wrap_different() -> bool { … }`
-  changed lines: 6; derived by Semilla: 4 (1 entry, 2 follow other entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 15 in entries (11 implicit), 0 in the section of R92.4-1
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 15 in entries (11 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::uses_limit`:
   ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): added operand `+ 1` at `depot::uses_limit/tail` [semantics · code different]
-      remaining: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit))
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.changed(after::depot::uses_limit, "");`
       affected bodies: depot::uses_limit
       graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
       control flow: + check `overflow: limit() + limit() + 1` (src/lib.rs:12): ok → return, fail → panic `overflow`
@@ -75,7 +75,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   item `depot::wrap`:
   ◆ f1 type change (Semilla; R90.2-2, 4 changed MIR elements; a use of a changed declaration (R90.2-4, R92.6-1); 2 nodes): parameter of `depot::wrap` added: `by: u32` (the public API can change: a different crate can use the item) [declaration · code different]
-      derived by Semilla: a changed declaration; each use whose only change is the counterpart follows it; 2 line(s) follow it: src/lib.rs:8, src/lib.rs:-8
+      proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; 2 line(s) follow it: src/lib.rs:8, src/lib.rs:-8; to confirm it: `s.changed("depot::both", ""); s.changed(after::depot::wrap, "");`
       1 site(s): add the argument `limit () * 3` (in depot::both)
       affected bodies: depot::both, depot::wrap
       graph: +1 call (`limit`), +1 overflow check (implicit), +1 panic (implicit), 1 changed check (`overflow: wrap(c.total + 1) + d.total` → `overflow: wrap(c.total + 1, limit() * 3) + d.total`, implicit), +4 arrows (2 implicit), −1 arrow
@@ -87,28 +87,15 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `depot::wrap`: MIR changes
       ! public API: the compare does not cover the code of a different crate
   cover: each of the 6 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -10,7 +9,7 @@ `depot::uses_limit`
-   pub fn wrap(x: u32, by: u32) -> u32 { x }
-   pub fn wrap2(x: u32) -> u32 { x }
-   pub fn limit() -> u32 { 10 }
-  -pub fn uses_limit() -> u32 { limit() + limit() }
-  +pub fn uses_limit() -> u32 { limit() + limit() + 1 }
-   /// Gives three.
-   pub fn idle() -> u32 { 3 }
-   pub enum Mode { Idle, Busy }
-    cause (f2): a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit))
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::uses_limit=TEXT'; if it does not change, --same 'rewrite $a + $a => $a + $a + 1'
-    to explain it: `s.changed(after::depot::uses_limit, "…");` (a sentence: stated, not checked)
+  map check: 3 compiled difference(s): 2 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `depot::wrap` (src/lib.rs:9): possible cause f1 (an affected body of the entry)
   control flow: 3 bodies
     depot::both (src/lib.rs:8): graph changes: +1 call, +1 check, +1 panic, 1 changed check, +4 arrows, −1 arrow; MIR changes
     depot::uses_limit (src/lib.rs:12): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
     depot::wrap (src/lib.rs:9): same graph; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 1 hunk(s), 2 of 6 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (2 statements)
 === positions
 ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): added operand `+ 1` at `depot::uses_limit/tail` [semantics · code different]
     lines: src/lib.rs:12, src/lib.rs:-12

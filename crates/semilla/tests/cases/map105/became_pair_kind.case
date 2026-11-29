@@ -52,17 +52,17 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `shop::eins` (src/lib.rs:5): an added body: `#[new(shop::eins)] fn eins_new(x: u32) -> bool { let new = after::shop::eins(x); true }`
       MIR changes with no claim: `shop::two` (src/lib.rs:9): the full compare: `#[same(shop::two)] fn two_same() {}`; a difference: `#[change(shop::two)] fn two_change(x: u32) -> bool { … }` or `#[different(shop::two)] fn two_different() -> bool { … }`
-  phases: the statements explain 2 of 8 changed line(s); Semilla gives the other 6 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 8; derived by Semilla: 6 (2 entries); stated: 2 (form: 2, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 2 in 4 entries, 1 real edits, 0 not mapped; control-flow changes: 6 in entries (0 implicit, 1 explained by the check of a transformation), 0 in the section of R92.4-1
+  changed lines: 8; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 6; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 4 entries, 1 real edits, 0 not mapped; control-flow changes: 6 in entries (0 implicit, 1 explained by the check of a transformation), 0 in the section of R92.4-1
   what each statement proves:
   s.became at .semilla/intent/step.rs:3 (group `names`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:1, src/lib.rs:-1
   check: Semilla derives the rename from the syntax tree
   judgment: equal code (the compiled code of 1 body(ies) is equal under the name map)
-  remaining lines: 0 of 8 changed line(s) after the file
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 8 changed line(s) after the file
   real edits:
   item `shop::eins`:
   ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::eins` (the public API changes: a different crate can now use the item) [added · code different]
-      derived by Semilla: added code with no partner: the item `shop::eins`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::eins`; Semilla found no partner; to confirm it: `s.added(after::shop::eins, "");`
       affected bodies: shop::eins
       graph: +1 body, +1 call (`num::<impl u32>::wrapping_add`), +1 return, +2 arrows
       control flow: + graph of `shop::eins`: 3 points, 2 arrows (semilla expand --step 0)
@@ -77,16 +77,17 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       stated by a1: the form holds (`--same 'rename shop::one shop::uno'`)
   item `shop::two`:
   ◆ f2 same code (Semilla; R90.2-1, equal MIR): changed path `one` → `eins` at `shop::two/tail/recv/callee` [semantics · code equal]
-      derived by Semilla: same code
+      guaranteed by Semilla: same code
       graph: no change after the check: the equal MIR of the node (same code) explains 1 graph change(s)
       equivalence: MIR changes
   cover: each of the 8 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 2 bodies
     shop::eins (src/lib.rs:5): graph added: 3 points, 2 arrows
     shop::two (src/lib.rs:9): same structure: explained by f2 (1 graph change); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 8 changed line(s)
+remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)
 === positions
 ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::eins` (the public API changes: a different crate can now use the item) [added · code different]
     lines: src/lib.rs:2-5

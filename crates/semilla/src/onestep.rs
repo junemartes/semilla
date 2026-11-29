@@ -86,6 +86,9 @@ pub(crate) struct StepRequest {
     /// [R85.3-1] The list of the build configurations of the step (design 85): the entries of
     /// the options. Empty: the default list.
     pub configurations: Vec<String>,
+    /// [R106.30-1] Print the map of pass A on the error output before the compiled check of
+    /// the step (a terminal, or `--early-map`). The final text does not change.
+    pub early: bool,
 }
 
 /// One more place where a `--reason` text can split into a key and a reason (design 37.6).
@@ -409,6 +412,24 @@ impl App {
         }
     }
 
+    /// [R106.30-1] The map of pass A of the open step (no compiled code): the entries with their
+    /// owners, the statements with their places, and the remaining diff, each compare result
+    /// "pending". The text says that it is not final. The store does not keep it.
+    fn early_map(&mut self, index: usize) -> Result<String> {
+        let saved = self.no_bodies;
+        self.no_bodies = true;
+        let result = self.check(Some(index), false);
+        self.no_bodies = saved;
+        let report = result?.report.steps.first().cloned().unwrap_or_default();
+        let body = semilla_verify::views::text_report_with(std::slice::from_ref(&report), false);
+        let explained = semilla_core::explain::explain(&report);
+        Ok(format!(
+            "pass A: the map; the compiled check runs (this text is not final: the final text of the step follows)\n{}\n{}\npass A: end of the map\n",
+            body.lines().skip(1).collect::<Vec<_>>().join("\n"),
+            semilla_core::explain::remaining_line(&report, &explained)
+        ))
+    }
+
     /// Runs one `step` command. Returns the text and true if the step is stored.
     pub(crate) fn step_once(&mut self, request: &StepRequest) -> Result<(String, bool)> {
         // [R99.3-1] The tree of the working files of this command is for this command only: a
@@ -568,14 +589,15 @@ impl App {
 
         // B1: phase 2 runs in the command, so the result is final: phase 2 can reject a step (an
         // indirect change with no known cause). With `--fast`, phase 2 runs now only when a
-        // property claim or an identity candidate needs it.
+        // property claim needs it. [R106.19-3] A candidate pair of the matcher needs no phase 2:
+        // the pairs of pass A come from the syntax, and pass B only labels them.
         let property = claims
             .iter()
             .find(|c| semilla_core::ops::op(&c.op).is_some_and(|i| i.kind == semilla_core::OpKind::Property))
             .map(|c| c.op.clone());
         // Design 83: each step builds the two trees and has their MIR (the compiled check: the
         // build, the MIR compare, a compare result on each fact).
-        let mut full = !request.fast || property.is_some();
+        let full = !request.fast || property.is_some();
         let index = session.changeset.steps.len();
         let claim_count = claims.len();
         let claim_anchors: Vec<String> = claims
@@ -602,23 +624,23 @@ impl App {
         // [R96.8-1] A step with no compiled build always runs the build check with its own
         // `cargo check` (design 53), and the check of the step does not read it: it starts now.
         let mut early = EarlyTask::start((!full).then(|| (self.repo.clone(), tree.clone())));
+        // [R106.30-1] Pass A first: its map goes to the error output before the build of the
+        // compiled code. An error of pass A stops nothing: the check of the step gives it.
+        if full
+            && request.early
+            && !no_bodies
+            && let Ok(text) = self.early_map(index)
+        {
+            use std::io::Write as _;
+            let mut out = std::io::stderr().lock();
+            let _ = out.write_all(text.as_bytes()).and_then(|()| out.flush());
+        }
         let check_span = semilla_core::tasks::span("the check of the step");
         let mut result = self.check(Some(index), false);
         drop(check_span);
         // [R99.7-1] The end of the step command (the build check, the text, the stored step) is
         // on the time line (design 99).
         let _end_span = semilla_core::tasks::span("the end of the step command");
-        // A candidate pair for a derived identity: only phase 2 can derive it (design 24.2, rule 4).
-        if !full
-            && !no_bodies
-            && result
-                .as_ref()
-                .is_ok_and(|r| r.report.steps.first().is_some_and(|s| s.identity_candidates))
-        {
-            full = true;
-            self.no_bodies = false;
-            result = self.check(Some(index), false);
-        }
         // The key of each `--reason` text with two `=` or more (design 37.6).
         if !other_splits.is_empty()
             && let Ok(found) = &result
@@ -1094,14 +1116,8 @@ impl App {
             }
             // `tag` and `status` say this cause, and not "run `semilla step`" (batch 5x, part C).
             let failed = report.claims.iter().filter(|c| !c.status.is_verified()).count();
+            // [R106.4-3] An open spotlight is a proposal, not a cause of the reject.
             let mut causes = Vec::new();
-            if !missing.is_empty() {
-                causes.push(format!(
-                    "{} spotlight{} with no reason",
-                    missing.len(),
-                    if missing.len() == 1 { "" } else { "s" }
-                ));
-            }
             if failed > 0 {
                 causes.push(format!("{failed} claim{} not verified", if failed == 1 { "" } else { "s" }));
             }

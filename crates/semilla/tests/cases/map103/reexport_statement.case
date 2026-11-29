@@ -86,13 +86,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `shop::first` (src/lib.rs:4): the full compare: `#[same(shop::first)] fn first_same() {}`; a difference: `#[change(shop::first)] fn first_change(c_before: &before::shop::inner::Core, c_after: &after::shop::inner::Core) -> bool { … }` or `#[different(shop::first)] fn first_different() -> bool { … }`
       MIR changes with no claim: `shop::second` (src/lib.rs:8): the full compare: `#[same(shop::second)] fn second_same() {}`; a difference: `#[change(shop::second)] fn second_change(c_before: &before::shop::inner::Core, c_after: &after::shop::inner::Core) -> bool { … }` or `#[different(shop::second)] fn second_different() -> bool { … }`
-  phases: the statements explain 4 of 4 changed line(s); Semilla gives the other 0 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 4; derived by Semilla: 0 (0 entries); stated: 4 (form: 4, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 2 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 4 (form: 4, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 2 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[rewrite] fn exact at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 4 changed line(s): src/lib.rs:5, src/lib.rs:9, src/lib.rs:-5, src/lib.rs:-9
   check: the closure pair fits 2 site(s), each with one binding (R97.2-2): `shop::first` (src/lib.rs:-5), `shop::second` (src/lib.rs:-9); at the first site the parameter `c` binds to `c`; case table: 1 changed
   judgment: not decided: the form cannot decide; the old code calls `count`, and the new code calls `size` (f1: case 1)
-  remaining lines: 0 of 4 changed line(s) after the file
+  causes: hidden effects: 2 changed call targets; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 4 changed line(s) after the file
   real edits:
   item `shop::first`:
   ◆ f1 replace (a1; R97.3-1, the form of `fn exact` holds at 2 site(s): `shop::first` (src/lib.rs:5), `shop::second` (src/lib.rs:9); 1 case(s): 1 changed (form); at the first site the parameter `c` binds to `c`; a real edit that the statement states (statement 1); 2 nodes): 2 site(s): changed method_call: `c.count()` → `c.size()` [semantics · code different]
@@ -106,12 +106,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `shop::first`: MIR changes
       equivalence: `shop::second`: MIR changes
   cover: each of the 4 changed line(s) is in a fact
+  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 2 bodies
     shop::first (src/lib.rs:4): same structure: 1 changed call target; MIR changes
     shop::second (src/lib.rs:8): same structure: 1 changed call target; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s)
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
 ◆ f1 replace (a1; R97.3-1, the form of `fn exact` holds at 2 site(s): `shop::first` (src/lib.rs:5), `shop::second` (src/lib.rs:9); 1 case(s): 1 changed (form); at the first site the parameter `c` binds to `c`; a real edit that the statement states (statement 1); 2 nodes): 2 site(s): changed method_call: `c.count()` → `c.size()` [semantics · code different]
     lines: src/lib.rs:5, src/lib.rs:9, src/lib.rs:-5, src/lib.rs:-9

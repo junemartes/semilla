@@ -40,11 +40,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::Code::INTERNAL_START` (src/lib.rs:10): the full compare: `#[same(depot::Code::INTERNAL_START)] fn internal_start_same() {}`; a difference: `#[change(depot::Code::INTERNAL_START)] fn internal_start_change() -> bool { … }` or `#[different(depot::Code::INTERNAL_START)] fn internal_start_different() -> bool { … }`
-  changed lines: 8; derived by Semilla: 8 (1 entry, 2 follow other entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::Code::INTERNAL_START`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): value of `depot::Code::INTERNAL_START` changed: 1 << 31 → 1 << 30 (the public API can change: a different crate can use the item) [semantics · code different]
-      derived by Semilla: a changed declaration; each use whose only change is the counterpart follows it; 2 line(s) follow it: src/lib.rs:11, src/lib.rs:-7
+      proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; 2 line(s) follow it: src/lib.rs:11, src/lib.rs:-7; to confirm it: `s.changed("depot::Code::INTERNAL_START", ""); s.changed("depot::impl Code", "");`
       affected bodies: depot::Code::INTERNAL_START
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
@@ -54,12 +54,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
           | /// The crates use the codes above it.
       note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
   cover: each of the 8 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
     depot::Code::INTERNAL_START (src/lib.rs:10): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   comments: 1 comment(s) of the changed items have no edit in this step
 
-remaining diff: 0 hunk(s), 0 of 8 changed line(s)
+remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 8 proposed by Semilla (1 statement)
 === positions
 ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): value of `depot::Code::INTERNAL_START` changed: 1 << 31 → 1 << 30 (the public API can change: a different crate can use the item) [semantics · code different]
     lines: src/lib.rs:8-11, src/lib.rs:-4-7

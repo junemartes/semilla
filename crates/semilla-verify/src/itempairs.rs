@@ -24,6 +24,7 @@ pub const RULE_IMPL: &str = "R104.3-3";
 /// [R106.3-1] All maps together (design 106).
 pub const RULE_MAPS: &str = "R106.3-1";
 pub const RULE_STATE: &str = "R104.1-3";
+pub(crate) const RULE_PASS_A: &str = "R106.14-1";
 
 /// True if `path` is `root` or an item in it.
 fn under(path: &str, root: &str) -> bool {
@@ -105,13 +106,23 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
         };
         // [R106.3-1] When each body of the pair is equal code under the maps, a change of the
         // compiled code with no edit at its place (R92.4-1) is the change that the maps explain.
-        let explained = |other: &Fact| differ.is_empty() && !under_types.is_empty() && other.no_edit();
+        // [R106.15-2] An entry of the nodes of such a pair of types is a part of its map too:
+        // the pair of types joins no entries, so its nodes in the bodies of the pair are
+        // entries of their own.
+        let typed_facts: std::collections::BTreeSet<usize> = typed
+            .iter()
+            .filter(|pair| under_types.iter().any(|body| pair.equal.contains(body)))
+            .flat_map(|pair| &pair.edits)
+            .filter_map(|edit| outcome.fact_of.get(*edit).copied().flatten())
+            .collect();
+        let explained = |at: usize, other: &Fact| differ.is_empty() && !under_types.is_empty() && (other.no_edit() || typed_facts.contains(&at));
         let mut others: Vec<String> = outcome
             .report
             .facts
             .iter()
-            .filter(|other| inside(other) && !explained(other))
-            .map(|other| other.id.clone())
+            .enumerate()
+            .filter(|(at, other)| inside(other) && !explained(*at, other))
+            .map(|(_, other)| other.id.clone())
             .collect();
         // [R104.1-2] The new gate: the attribute edits of an owner of the new or the old path.
         let gate = outcome
@@ -146,7 +157,10 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
         if !alone.is_empty() {
             not_compared.push(index);
         }
-        let state = if !alone.is_empty() {
+        let state = if fact.compare == semilla_core::Compare::Pending {
+            // [R106.14-1] A pair of the syntax with no compiled code: pass A gives no guarantee.
+            format!("waits for the compiled check ({RULE_PASS_A}): the pair comes from the syntax, and no compiled code is compared")
+        } else if !alone.is_empty() {
             let list: Vec<String> = alone.iter().take(3).map(|name| format!("`{name}`")).collect();
             format!(
                 "not compared ({RULE_STATE}): the compare has {} body(ies) of the pair on one side only ({}), so the pair gives no guarantee of the compiled code",
@@ -192,10 +206,16 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
     }
     for (index, state) in updates {
         let fact = &mut outcome.report.facts[index];
+        let before = fact.check.len();
+        let at = fact.check.find("the pair check holds");
         fact.check = match fact.check.split_once("the pair check holds") {
             Some((head, tail)) => format!("{head}the pair check holds; {state}{tail}"),
             None => format!("{}; {state}", fact.check),
         };
+        // [R106.21-2] The state inside the start of the check makes the start longer.
+        if at.is_some_and(|at| at < fact.check_head) {
+            fact.check_head += fact.check.len().saturating_sub(before);
+        }
     }
 }
 
@@ -379,6 +399,7 @@ pub(crate) fn impl_moves(input: &StepInput, outcome: &mut StepOutcome) {
             let fact = &mut outcome.report.facts[index];
             fact.kind = Some(EntryKind::Move);
             fact.check = format!("{check}; one move with {other}");
+            fact.check_head = 0;
             fact.description = format!("moved impl block `{old_path}` → `{new_path}`: {}", fact.description);
             fact.positions = Position::normal(fact.positions.iter().cloned().chain(lines.iter().cloned()).collect());
         }

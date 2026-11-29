@@ -117,12 +117,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 1 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::b` (src/lib.rs:31): a type of the signature changes (the type `Cart` changes: `depot::Cart`: − `total: u32`, + `sum: u32`): `#[same(depot::b)] fn b(c_before: &before::depot::Cart, c_after: &after::depot::Cart) -> bool { !(same(c_before, c_after)) || after::depot::b(c_after) == before::depot::b(c_before) }`; a difference: `#[change(depot::b)] fn b_change() -> bool { … }` or `#[different(depot::b)] fn b_different() -> bool { … }`
     equal MIR: `depot::a` (src/lib.rs:30)
-  phases: the statements explain 4 of 6 changed line(s); Semilla gives the other 2 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 6; derived by Semilla: 2 (1 entry); stated: 4 (form: 4, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 1 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 1 in the section of R92.4-1
+  changed lines: 6; stated: 4 (form: 4, sentence only: 0; 1 statement); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 1 in the section of R92.4-1
   real edits:
   item `depot::b`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `2` → `3` at `depot::b/tail/args[0]/rhs` [semantics · code different]
-      derived by Semilla: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: c.total * 2` → `overflow: c.sum * 3`, implicit))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: c.total * 2` → `overflow: c.sum * 3`, implicit)); to confirm it: `s.changed(after::depot::b, "");`
       affected bodies: depot::b
       graph: same structure: 1 changed check (`overflow: c.total * 2` → `overflow: c.sum * 3`, implicit)
       control flow: ~ check `overflow: c.total * 2` → `overflow: c.sum * 3` (src/lib.rs:-31, src/lib.rs:31)
@@ -137,12 +136,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       stated by a1: the form holds (`--same 'rename Cart.total Cart.sum'`)
       note: 2 site(s) by name (the syntax tree does not give the type of the receiver or the target of the path)
   cover: each of the 6 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 2 bodies
     depot::a (src/lib.rs:30): same structure: 1 changed check; no edit in the body; equivalent (proved by equal MIR)
     depot::b (src/lib.rs:31): same structure: 1 changed check; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s)
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
 ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `2` → `3` at `depot::b/tail/args[0]/rhs` [semantics · code different]
     lines: src/lib.rs:31, src/lib.rs:-31

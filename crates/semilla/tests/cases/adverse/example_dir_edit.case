@@ -54,31 +54,20 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `demo::part::go` (examples/demo/part.rs:1): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot (example "demo")::part::go`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot (example "demo")::part::go/S0/init` [semantics · code different]
-      remaining: no graph data: Semilla is not sure that the edit keeps the shape of the control flow
+      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.changed("depot (example \"demo\")::part::go", "");`
       affected bodies: depot (example "demo")::part::go
       equivalence: MIR changes
   cover: each of the 2 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/examples/demo/part.rs
-  +++ b/examples/demo/part.rs
-  @@ -1,4 +1,4 @@ `depot (example "demo")::part::go`
-   pub fn go() {
-  -    let n = 1;
-  +    let n = 2;
-       println!("{}", n);
-   }
-    cause (f1): no graph data: Semilla is not sure that the edit keeps the shape of the control flow
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot (example "demo")::part::go=TEXT'; if it does not change, --same 'rewrite 1 => 2'
-    to explain it: `s.changed("depot (example \"demo\")::part::go", "…");` (a sentence: stated, not checked)
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
     demo::part::go (examples/demo/part.rs:1): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 1 hunk(s), 2 of 2 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot (example "demo")::part::go/S0/init` [semantics · code different]
     lines: examples/demo/part.rs:2, examples/demo/part.rs:-2

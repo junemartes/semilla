@@ -53,11 +53,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `shop::fee` (src/lib.rs:8): the same MIR text; a changed callee: `shop::fee::part`; the full compare: `#[same(shop::fee)] fn fee_same() {}`; a difference: `#[change(shop::fee)] fn fee_change(x: u32) -> bool { … }` or `#[different(shop::fee)] fn fee_different() -> bool { … }`
     MIR changes with no claim: `shop::fee::part fn part(x: u32) -> u32 { x / 5 }` (src/lib.rs:10): no template: `shop::fee::part fn part(x: u32) -> u32 { x / 5 }` is no item of the syntax tree and no definition of the name record (a body that the compiler makes)
     MIR changes with no claim: `shop::price` (src/lib.rs:2): the full compare: `#[same(shop::price)] fn price_same() {}`; a difference: `#[change(shop::price)] fn price_change(x: u32) -> bool { … }` or `#[different(shop::price)] fn price_different() -> bool { … }`
-  changed lines: 6; derived by Semilla: 4 (3 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 3 in 4 entries, 2 real edits, 0 not mapped; control-flow changes: 5 in entries (1 implicit), 0 in the section of R92.4-1
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 2 (2 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 4 entries, 2 real edits, 0 not mapped; control-flow changes: 5 in entries (1 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::fee`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed item: `/// Gives one tenth. fn part(x: u32) -> u32 { x / 10 }` → `/// Gives one tenth. fn part(x: u32) -> u32 { x / 5 }` at `shop::fee/S0` [semantics · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::fee, "");`
       affected bodies: shop::fee::part
       graph: same graph (the edit keeps the control flow)
       equivalence: `shop::fee`: MIR changes: the same MIR text; a changed callee: `shop::fee::part`
@@ -67,7 +67,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
   item `shop::price`:
   ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `max(min(x, 100), 1)` → `min(x, 100)` at `shop::price/tail/lhs` [semantics · code different]
-      remaining: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`max::<u32>`), 1 changed check (`overflow: max(min(x, 100), 1) + x / 10` → `overflow: min(x, 100) + x / 10`, implicit), +1 arrow, −2 arrows)
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`max::<u32>`), 1 changed check (`overflow: max(min(x, 100), 1) + x / 10` → `overflow: min(x, 100) + x / 10`, implicit), +1 arrow, −2 arrows); to confirm it: `s.changed(after::shop::price, "");`
       affected bodies: shop::price
       graph: −1 call (`max::<u32>`), 1 changed check (`overflow: max(min(x, 100), 1) + x / 10` → `overflow: min(x, 100) + x / 10`, implicit), +1 arrow, −2 arrows
       control flow: − call `max::<u32>` (src/lib.rs:-7): return → check `overflow: max(min(x, 100), 1) + x / 10`
@@ -79,27 +79,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   file `src/lib.rs`:
   ◆ f4 same code (Semilla; R90.3-2, equal tokens (a new layout)): layout of `src/lib.rs`: 1 changed line with equal tokens [layout · no code]
-      derived by Semilla: same code
+      guaranteed by Semilla: same code
   item `shop::price`:
   ◆ f3 same code (Semilla; R90.2-1, equal MIR): deleted statement `use core::cmp::max;` at `shop::price/S1` [semantics · code equal]
-      derived by Semilla: same code
+      guaranteed by Semilla: same code
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
   cover: each of the 6 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -2,7 +2,7 @@ `shop::price`
-   pub fn price(x: u32) -> u32 {
-       // The limit of the price.
-       use core::cmp::min;
-  -    max(min(x, 100), 1) + x / 10
-  +    min(x, 100) + x / 10
-   }
-   /// Gives the fee.
-   pub fn fee(x: u32) -> u32 {
-    cause (f2): a new shape of the control flow: 1 point(s) go away (graph: −1 call (`max::<u32>`), 1 changed check (`overflow: max(min(x, 100), 1) + x / 10` → `overflow: min(x, 100) + x / 10`, implicit), +1 arrow, −2 arrows)
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::price=TEXT'; if it does not change, --same 'rewrite max($a, 1) => min(x, 100)', and a `--same` fact (rename, move, or rewrite) that explains each other edit (one statement for 2 places: f2, f3)
-    to explain it: `s.changed(after::shop::price, "…");` (a sentence: stated, not checked)
+  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 3 bodies
     shop::fee (src/lib.rs:8): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `shop::fee::part`)
     shop::fee::part fn part(x: u32) -> u32 { x / 5 } (src/lib.rs:10): same graph (the edit keeps the control flow); MIR changes
@@ -107,7 +93,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   comments: 3 comment(s) of the changed items have no edit in this step
 
-remaining diff: 1 hunk(s), 2 of 6 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed item: `/// Gives one tenth. fn part(x: u32) -> u32 { x / 10 }` → `/// Gives one tenth. fn part(x: u32) -> u32 { x / 5 }` at `shop::fee/S0` [semantics · code different]
     lines: src/lib.rs:11, src/lib.rs:-13

@@ -121,13 +121,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       entries, in the list below: f1
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `<depot::money::Price as depot::money::Scale<u64>>::scale` (src/lib.rs:11): the full compare: `#[same(<depot::money::Price as depot::money::Scale<u64>>::scale)] fn scale_same() {}`; a difference: `#[change(<depot::money::Price as depot::money::Scale<u64>>::scale)] fn scale_change() -> bool { … }` or `#[different(<depot::money::Price as depot::money::Scale<u64>>::scale)] fn scale_different() -> bool { … }`
-  phases: the statements explain 2 of 2 changed line(s); Semilla gives the other 0 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 2 (form: 0, sentence only: 2; 1 statement); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 6 in entries (6 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 2 (form: 0, sentence only: 2; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 6 in entries (6 implicit), 0 in the section of R92.4-1
   a1 sentence on `<Price as Scale<u64>>::scale`: stated, not checked; only it explains 2 changed lines
   real edits:
   item `depot::money::<Price as Scale>::scale#0`:
   ◆ f1 replace (a1; R90.2-2, 3 changed MIR elements): changed expression `self.0 * by` → `self.0 * by + 1` at `depot::money::<Price as Scale>::scale#0/tail/args[0]` [semantics · code different]
-      stated by a1, not checked (a sentence on a scope); Semilla alone: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit))
+      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit))
       affected bodies: depot::money::<Price as Scale>::scale#0
       graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
       control flow: + check `overflow: self.0 * by + 1` (src/lib.rs:11): ok → return, fail → panic `overflow`
@@ -136,11 +135,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: MIR changes
   cover: each of the 2 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
     <depot::money::Price as depot::money::Scale<u64>>::scale (src/lib.rs:11): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s)
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
 ◆ f1 replace (a1; R90.2-2, 3 changed MIR elements): changed expression `self.0 * by` → `self.0 * by + 1` at `depot::money::<Price as Scale>::scale#0/tail/args[0]` [semantics · code different]
     lines: src/lib.rs:11, src/lib.rs:-11

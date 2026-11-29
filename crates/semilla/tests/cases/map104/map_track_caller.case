@@ -56,23 +56,22 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `depot::part_a` (src/lib.rs:8): an added body: `#[new(depot::part_a)] fn part_a_new(a: u32, b: u32) -> bool { let new = after::depot::part_a(a, b); true }`
       MIR changes with no claim: `depot::part_b` (src/lib.rs:12): an added body: `#[new(depot::part_b)] fn part_b_new(s: u32, b: u32) -> bool { let new = after::depot::part_b(s, b); true }`
       MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-  phases: the statements explain 0 of 13 changed line(s); Semilla gives the other 13 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 13; derived by Semilla: 11 (2 entries); stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); remaining: 2 (1 hunk); changed nodes: 4 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 24 in entries (0 implicit, 9 explained by the check of a transformation), 0 in the section of R92.4-1
+  changed lines: 13; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 13; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 13 (4 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 4 entries, 2 real edits, 0 not mapped; control-flow changes: 24 in entries (0 implicit, 9 explained by the check of a transformation), 0 in the section of R92.4-1
   what each statement proves:
   #[extract(depot::total, depot::part_a,depot::part_b)] fn total_split at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
   cause: the check of the extract does not hold (R94.6-1): no call of `depot::part_a,depot::part_b` in the new body of `depot::total` is new code of the step; the map check (R104.4-1): not checked (R104.4-3): the member `depot::part_a` has `#[track_caller]`: the caller location is a value that the call gives
-  remaining lines: 2 of 13 changed line(s) after the file
+  no proposal: 0 of 13 changed line(s) after the file
   real edits:
   item `depot::part_a`:
   ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::part_a` [added · code different]
-      derived by Semilla: added code with no partner: the item `depot::part_a`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `track_caller` on `depot::part_a`; to confirm it: `--reason 'depot::part_a=…'`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: depot::part_a
       graph: +1 body, +2 calls, +1 return, +3 arrows
       control flow: + graph of `depot::part_a`: 4 points, 3 arrows (semilla expand --step 0)
-      ✗ spotlight: a new item with an attribute that can change the behavior: `track_caller` on `depot::part_a`; it needs a reason: --reason 'depot::part_a=…'
+      ! spotlight: a new item with an attribute that can change the behavior: `track_caller` on `depot::part_a`; it needs a reason: --reason 'depot::part_a=…'
   item `depot::total`:
   ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `a.wrapping_mul(3).wrapping_add(b)` → `part_a(a, b)` at `depot::total/S0/init` [semantics · code different]
-      remaining: a new shape of the control flow: 2 point(s) go away and 1 point(s) come in (graph: +1 call (`part_a`), −2 calls, +2 arrows, −3 arrows)
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away and 1 point(s) come in (graph: +1 call (`part_a`), −2 calls, +2 arrows, −3 arrows); to confirm it: `#[change(depot::total, reason = "")] fn total_sentence() {}`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: depot::total (with 1 other edit of this body)
       graph: +1 call (`part_a`), −2 calls, +2 arrows, −3 arrows
       control flow: + call `part_a` (src/lib.rs:2): return → call `part_b`
@@ -81,30 +80,22 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 2 more (semilla expand --step 0)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   transformations:
+  item `depot::part_b`:
+  ◆ f4 extract (Semilla; R94.1-1, the new callee of the extract in `depot::total`; the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): added `depot::part_b` [added · code different]
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `#[change("depot::part_b", reason = "")] fn part_b_sentence() {}`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      affected bodies: depot::part_b
+      graph: no change after the check: the check of the extract explains 5 graph change(s)
   item `depot::total`:
-  ◆ f2 extract (Semilla; R94.1-1, the MIR of `depot::part_b` put in at the call is the MIR of the old code (2 element place(s) explained); 2 nodes; one change (R92.6-1)): changed expression `s.rotate_left(5) ^ b` → `part_b(s, b)` at `depot::total/S1/init`; added `depot::part_b` [semantics · code different]
-      derived by Semilla: a extract whose check holds; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
-      affected bodies: depot::total, depot::part_b
-      graph: no change after the check: the check of the extract explains 9 graph change(s)
+  ◆ f2 extract (Semilla; R94.1-1, the MIR of `depot::part_b` put in at the call is the MIR of the old code (2 element place(s) explained); the compiled code of this entry and of f4 is one extract that Semilla derives (R106.13-1)): changed expression `s.rotate_left(5) ^ b` → `part_b(s, b)` at `depot::total/S1/init` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `#[change(depot::total, reason = "")] fn total_sentence() {}`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      affected bodies: depot::total (with 1 other edit of this body)
+      graph: no change after the check: the check of the extract explains 4 graph change(s)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   cover: each of the 13 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,5 +1,5 @@ `depot::total`
-   pub fn total(a: u32, b: u32) -> u32 {
-  -    let s = a.wrapping_mul(3).wrapping_add(b);
-  +    let s = part_a(a, b);
-       let t = part_b(s, b);
-       t.wrapping_add(1)
-   }
-    cause (f1): a new shape of the control flow: 2 point(s) go away and 1 point(s) come in (graph: +1 call (`part_a`), −2 calls, +2 arrows, −3 arrows)
-    nearest statement: i1 `#[extract(depot::total, depot::part_a,depot::part_b)] fn total_split()`: false (a claim that is not proved does not state the entry)
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::total=TEXT'; if it does not change, --same 'rewrite $a.wrapping_mul(3).wrapping_add($b) => part_a($a, $b)' --same 'rewrite $a.rotate_left(5) ^ $b => part_b($a, $b)' (one statement for 2 places: f1, f2)
-    to explain it: `#[change(depot::total, reason = "…")] fn total_sentence() {}` (a sentence: stated, not checked)
+  map check: 3 compiled difference(s): 3 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 3 bodies
     depot::part_a (src/lib.rs:8): graph added: 4 points, 3 arrows
-    depot::part_b (src/lib.rs:12): graph added: 3 points, 2 arrows; explained by f2 (5 graph changes)
+    depot::part_b (src/lib.rs:12): graph added: 3 points, 2 arrows; explained by f4 (5 graph changes)
     depot::total (src/lib.rs:1): graph changes: +1 call (`part_a`), −2 calls, +2 arrows, −3 arrows; explained by f2 (4 graph changes); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs' --reason 'depot::part_a=<why>'

@@ -135,7 +135,7 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
         .collect();
     for fact in &mut outcome.report.facts {
         if let (Some(state), Some(sentence)) = (fact.state.as_mut(), sentence_of.get(&fact.id))
-            && state.state == State::Remaining
+            && matches!(state.state, State::Remaining | State::Proposed)
         {
             state.sentence.clone_from(sentence);
         }
@@ -441,20 +441,24 @@ fn innermost<'w>(tree: &'w Workspace, file: &str, line: usize) -> Option<&'w sem
 
 /// The statements of the agent whose form holds and that state each place of the entry: a fact
 /// of the kind `same` that has the entry fully below it, and a proved claim whose anchor maps a
-/// node of the entry.
-fn form_source(fact: &Fact, report: &StepReport) -> Option<(String, String)> {
+/// node of the entry. The state is "form", or "pending" for a statement that waits for the
+/// compiled check (R106.21-3).
+fn form_source(fact: &Fact, report: &StepReport) -> Option<(String, String, State)> {
     for id in &fact.source {
         if let Some(agent) = report.agent_facts.iter().find(|agent| &agent.id == id) {
             let partial = agent.partial.iter().any(|part| part.split([' ', ':']).next() == Some(fact.id.as_str()));
+            // [R106.21-3] A statement that waits for the compiled check states the entry, and
+            // its form is not checked yet.
+            let state = if agent.pending { State::Pending } else { State::Form };
             if agent.holds && agent.kind == "same" && !partial {
-                return Some((id.clone(), format!("`--same '{}'`", agent.text)));
+                return Some((id.clone(), format!("`--same '{}'`", agent.text), state));
             }
             continue;
         }
         if let Some(claim) = report.intent_claims.iter().find(|claim| &claim.id == id)
             && claim.result == IntentResult::Proved
         {
-            return Some((id.clone(), format!("the claim is proved: {}", claim.text)));
+            return Some((id.clone(), format!("the claim is proved: {}", claim.text), State::Form));
         }
     }
     None
@@ -462,6 +466,9 @@ fn form_source(fact: &Fact, report: &StepReport) -> Option<(String, String)> {
 
 /// [R102.3-1] [R102.4-1] [R102.5-1] The state of each entry of the step.
 fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool>) {
+    // [R106.5-1] A printed statement has the form of the hints (R107.4-1); a step with only
+    // options gets the method form.
+    let method_form = method != Some(false);
     let ties = ties(&outcome.report);
     let mut moves = moves(outcome);
     for (fact, cause) in swaps(&outcome.report) {
@@ -495,16 +502,35 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
                 })
         })
         .collect();
+    // [R106.5-1] The form of a printed statement: the attribute form for a file of that form,
+    // else the method form of design 105.
+    // [R106.4-3] The open spotlights of each kind: a kind with four or more gets one kind reason
+    // (design 37.19), as the command of the reasons gives it.
+    let mut open_kinds: BTreeMap<String, usize> = BTreeMap::new();
+    for fact in outcome.report.facts.iter().filter(|fact| fact.spotlight && fact.reason.is_none()) {
+        if let Some(kind) = fact.kind().filter(|kind| *kind != semilla_core::report::BUILD_CODE_KIND) {
+            *open_kinds.entry(kind.to_string()).or_default() += 1;
+        }
+    }
     let mut found: Vec<EntryState> = Vec::with_capacity(outcome.report.facts.len());
     for (index, fact) in outcome.report.facts.iter().enumerate() {
         let Some(kind) = fact.kind else {
             found.push(EntryState::default());
             continue;
         };
+        // [R106.4-1] A guarantee (compared and equal code, syntax only, a line that follows) and a
+        // proposal (each other entry that Semilla derives) (design 106).
         let derived = |why: String| EntryState {
             state: State::Derived,
             by: "Semilla".into(),
             why,
+            ..Default::default()
+        };
+        let proposal = |why: String, chosen: String| EntryState {
+            state: State::Proposed,
+            by: "Semilla".into(),
+            why,
+            chosen,
             ..Default::default()
         };
         let remaining = |why: String| EntryState {
@@ -513,19 +539,39 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
             why,
             ..Default::default()
         };
+        // [R106.4-4] Each entry that Semilla can describe is a proposal, also an edit with a new
+        // shape of the control flow, a build code change, and code with no compiled code: "no
+        // proposal" is only a tie and code that is not mapped (design 106; it replaces the rule of
+        // R102.4-1 for these entries).
+        let described = |why: String| EntryState {
+            state: State::Proposed,
+            by: "Semilla".into(),
+            why,
+            ..Default::default()
+        };
         let item = item_of(fact).map(str::to_string);
         let tie = item.as_ref().and_then(|item| ties.iter().find(|tie| tie.items.contains(item)));
-        let mut state = if let Some((id, why)) = form_source(fact, &outcome.report) {
+        let mut state = if let Some((id, why, form)) = form_source(fact, &outcome.report) {
             EntryState {
-                state: State::Form,
+                state: form,
                 by: id,
                 why,
                 ..Default::default()
             }
         } else if let Some(why) = derived_pairs.get(&index) {
-            derived(why.clone())
-        } else if let Some(tie) = tie.filter(|_| kind != EntryKind::SameCode && !fact.syntax_only) {
-            // [R102.4-2] A tie: each candidate with its statement.
+            let chosen = why
+                .split('`')
+                .skip(1)
+                .step_by(2)
+                .take(2)
+                .map(|text| format!("`{text}`"))
+                .collect::<Vec<_>>()
+                .join(" → ");
+            proposal(why.clone(), format!("the pair of types {chosen}"))
+        } else if let Some(tie) = tie {
+            // [R102.4-2] A tie: each candidate with its statement. [R106.19-2] The tie is a fact
+            // of pass A: the compiled kind of the entry and the mark "syntax only" are labels of
+            // pass B, so they do not change the state.
             EntryState {
                 state: State::Remaining,
                 by: "Semilla".into(),
@@ -536,17 +582,35 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
         } else if kind == EntryKind::NotMapped {
             remaining("not mapped: the alignment gives no unique answer (R90.6-1)".into())
         } else if fact.no_edit() {
-            derived("compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)".into())
+            proposal(
+                "compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)".into(),
+                String::new(),
+            )
         } else if fact.build_code_change || fact.category == Category::BuildCode {
-            remaining("a change of build code: Semilla does not see what it changes".into())
+            described("a change of build code: Semilla does not see what it changes".into())
         } else if matches!(kind, EntryKind::Extract | EntryKind::Inline | EntryKind::Reorder) {
             match &fact.order {
-                Some(cause) => remaining(format!(
+                Some(cause) => described(format!(
                     "a new shape of the control flow: a {} whose order can matter ({cause})",
                     kind.name()
                 )),
-                None => derived(format!("a {} whose check holds", kind.name())),
+                None => proposal(
+                    format!("a {} whose check holds", kind.name()),
+                    format!("the {} that the check finds", kind.name()),
+                ),
             }
+        } else if kind == EntryKind::SameCode
+            && item
+                .as_ref()
+                .is_some_and(|item| trees[0].items.contains_key(item) != trees[1].items.contains_key(item))
+        {
+            // [R106.4-2] Equal code of an item that only one tree has: the compare follows a
+            // pairing of items that Semilla chose, so the entry is a proposal, not a guarantee.
+            let item = item.clone().unwrap_or_default();
+            proposal(
+                "same code under a pairing of items that Semilla chose: the item is in only one tree".into(),
+                format!("`{item}` and its partner in the other tree (by similarity)"),
+            )
         } else if kind == EntryKind::SameCode {
             derived("same code".into())
         } else if matches!(kind, EntryKind::Rename | EntryKind::Move) {
@@ -559,13 +623,17 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
                 ),
                 _ => String::new(),
             };
-            derived(format!("a {} whose check holds, with each use{refuse}", kind.name()))
+            let chosen = match paths.as_slice() {
+                [old, new, ..] => format!("`{old}` → `{new}` (by similarity)"),
+                _ => String::new(),
+            };
+            proposal(format!("a {} whose check holds, with each use{refuse}", kind.name()), chosen)
         } else if fact.syntax_only
             && (matches!(fact.category, Category::Semantics | Category::Text) || (fact.category == Category::Macro && kind == EntryKind::Replace))
         {
             // [R102.4-3] Code with no MIR element (code that no checked configuration compiles, a
             // changed macro definition): Semilla has no compiled code to check its shape.
-            remaining(format!(
+            described(format!(
                 "no compiled code: Semilla cannot check the shape of the control flow ({} with no MIR element)",
                 fact.category.name()
             ))
@@ -585,12 +653,32 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
                     why: format!("a `use` line that changes only because other entries add or remove the uses of its names ({by})"),
                     ..Default::default()
                 }
-            } else {
+            } else if matches!(kind, EntryKind::Add | EntryKind::Delete)
+                && !matches!(fact.category, Category::Import | Category::Docs | Category::Layout)
+            {
+                // [R106.4-1] An added or a removed item with no compiled code: Semilla found no
+                // partner, and that is no proof that none exists (a proposal).
+                proposal(
+                    format!("syntax only: no MIR element ({}); Semilla found no partner", fact.category.name()),
+                    String::new(),
+                )
+            } else if matches!(fact.compare, Compare::CodeEqual | Compare::NoCode) {
                 derived(format!("syntax only: no MIR element ({})", fact.category.name()))
+            } else {
+                // [R106.4-1] A guarantee needs compiled code that is equal or no compiled code: a
+                // doc test or code that no checked configuration compiles has no compare.
+                proposal(
+                    format!(
+                        "syntax only ({}), and Semilla did not compare its compiled code (`{}`)",
+                        fact.category.name(),
+                        if fact.compare == Compare::Off { "off" } else { fact.compare.name() }
+                    ),
+                    String::new(),
+                )
             }
         } else if let Some(cause) = moves.get(&index) {
             // [R104.7-2] The hint: the statement of the map, after the gate of R87.1-1.
-            let mut state = remaining(cause.clone());
+            let mut state = described(cause.clone());
             let names: Vec<&str> = cause.split('`').skip(1).step_by(2).collect();
             if let Some(template) = outcome
                 .report
@@ -611,9 +699,12 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
         } else if kind == EntryKind::TypeChange && data_shape(fact, trees) {
             // [R102.4-6] A new shape of the data (a field, a variant, the members of a type, a type
             // alias): the agent states it (draft 5: `#[relation]`). (Decided by Claude.)
-            remaining("a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values".into())
+            described("a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values".into())
         } else if kind == EntryKind::TypeChange {
-            let mut state = derived("a changed declaration; each use whose only change is the counterpart follows it".into());
+            let mut state = proposal(
+                "a changed declaration; each use whose only change is the counterpart follows it".into(),
+                String::new(),
+            );
             state.follows = follow_lines(fact, trees);
             state
         } else if matches!(kind, EntryKind::Add | EntryKind::Delete) {
@@ -634,30 +725,72 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
                 .flatten()
                 .filter(|words| !words.is_empty());
             match (low_body, exits) {
-                (Some(cause), _) => remaining(cause.clone()),
-                (None, Some(words)) => remaining(format!(
+                (Some(cause), _) => described(cause.clone()),
+                (None, Some(words)) => described(format!(
                     "a new shape of the control flow: the {} statement {} {words}",
                     if kind == EntryKind::Add { "added" } else { "removed" },
                     if kind == EntryKind::Add { "brings" } else { "takes" }
                 )),
-                (None, None) => derived(format!(
-                    "{} with no partner: {}",
-                    if kind == EntryKind::Add { "added code" } else { "removed code" },
-                    reach(fact, &outcome.report)
-                )),
+                (None, None) => proposal(
+                    format!(
+                        "{} with no partner: {}; Semilla found no partner",
+                        if kind == EntryKind::Add { "added code" } else { "removed code" },
+                        reach(fact, &outcome.report)
+                    ),
+                    String::new(),
+                ),
             }
         } else {
             // A real edit of existing code: a self-contained edit keeps the shape.
             match fact.affected.iter().find_map(|body| low.get(body)) {
-                Some(cause) => remaining(cause.clone()),
+                Some(cause) => described(cause.clone()),
                 None => match shape(fact, &outcome.report) {
-                    Ok(why) => derived(why),
-                    Err(cause) => remaining(cause),
+                    Ok(why) => proposal(why, String::new()),
+                    Err(cause) => described(cause),
                 },
             }
         };
+        // [R106.4-3] A spotlight is a proposal with its cause; its reason confirms it.
+        if fact.spotlight && matches!(state.state, State::Derived | State::Proposed | State::Follows) {
+            match &fact.reason {
+                None => {
+                    let why = fact.spotlight_why.clone().unwrap_or_else(|| "a spotlight".into());
+                    state = proposal(format!("a spotlight: {why}"), String::new());
+                }
+                Some(reason) => {
+                    state = EntryState {
+                        state: State::Form,
+                        by: semilla_core::explain::REASON_SOURCE.into(),
+                        why: format!("a spotlight with the reason \"{reason}\" (R106.4-3)"),
+                        ..Default::default()
+                    };
+                }
+            }
+        }
+        // [R106.5-1] The statement that confirms the proposal, with an empty reason. A spotlight
+        // prints its reason also when it has no changed line (a file mode).
+        let open_spotlight = fact.spotlight && fact.reason.is_none();
+        if state.state == State::Proposed && (open_spotlight || !fact.positions.is_empty()) {
+            state.statement = if open_spotlight {
+                // [R106.4-3] The reason of a spotlight: `s.reason_for(KEY, WHY)`, or the option.
+                let key = match fact
+                    .kind()
+                    .filter(|kind| open_kinds.get(*kind).is_some_and(|count| *count >= semilla_core::report::KIND_REASON_MIN))
+                {
+                    Some(kind) => format!("{}{kind}", semilla_core::report::KIND_KEY),
+                    None => fact.reason_item.clone().unwrap_or_else(|| fact.reason_place()),
+                };
+                if method_form {
+                    format!("s.reason_for({key:?}, \"\");")
+                } else {
+                    format!("--reason '{key}=…'")
+                }
+            } else {
+                proposal_statement(fact, kind, trees, &sentences, method_form)
+            };
+        }
         // [R106.2-3] A false statement that names the item: the entry is a part of the rest.
-        if matches!(state.state, State::Derived | State::Follows)
+        if matches!(state.state, State::Derived | State::Follows | State::Proposed)
             && let Some(item) = item_of(fact)
         {
             // A false statement has no places: its text names the items (`extract A B,C`).
@@ -684,6 +817,162 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
     for (fact, state) in outcome.report.facts.iter_mut().zip(found) {
         if fact.kind.is_some() {
             fact.state = Some(state);
+        }
+    }
+}
+
+/// [R106.7-1] What a scope covers, one rule for each statement form and each way to name it: a
+/// type (a struct, an enum, a type alias) covers its declaration and each impl block of the type
+/// in its crate, also in another module, with their items. With two types of one name in the
+/// crate, only the impl blocks of its module (the self type of a block names the type by its last
+/// name). A trait covers its declaration with its default methods; an impl block and a field are
+/// items of their own.
+pub(crate) fn type_blocks(tree: &Workspace, root: &semilla_syntax::Item) -> Vec<String> {
+    if !matches!(root.kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Type) {
+        return Vec::new();
+    }
+    let Some((module, name)) = root.path.rsplit_once("::") else {
+        return Vec::new();
+    };
+    let same_name = tree
+        .items
+        .values()
+        .filter(|item| {
+            item.crate_name == root.crate_name
+                && matches!(item.kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Type)
+                && item.path.rsplit("::").next() == Some(name)
+        })
+        .count();
+    let mut out = Vec::new();
+    for block in tree
+        .items
+        .values()
+        .filter(|item| item.kind == ItemKind::Impl && item.crate_name == root.crate_name)
+    {
+        let names_type = crate::self_type_text(block).is_some_and(|ty| {
+            let ty = ty.trim_start_matches('&').trim_start_matches("mut ");
+            let base = ty.split('<').next().unwrap_or(ty);
+            base == name || base.ends_with(&format!("::{name}"))
+        });
+        let in_module = block.path.rsplit_once("::").is_some_and(|(owner, _)| owner == module);
+        if names_type && (same_name == 1 || in_module) {
+            out.push(block.path.clone());
+            // The items of the block: under the path of the block, and under the module of the
+            // block with the self type as the tree names them (`b::crate::a::Core::get`).
+            let mut prefixes = vec![format!("{}::", block.path)];
+            if let Some((owner, head)) = block.path.split_once("::impl ") {
+                prefixes.push(format!("{owner}::{head}::"));
+                prefixes.push(format!("{owner}::{}::", head.split('<').next().unwrap_or(head)));
+            }
+            for prefix in prefixes {
+                out.extend(
+                    tree.items
+                        .range(prefix.clone()..)
+                        .take_while(|(key, _)| key.starts_with(&prefix))
+                        .map(|(key, _)| key.clone()),
+                );
+            }
+        }
+    }
+    out
+}
+
+/// [R106.5-1] The path of an item in a statement: `before::PATH` or `after::PATH`, or a string for
+/// a path that is no Rust path (an impl block, a macro call, a twin).
+fn statement_item(path: &str, version: &str, method_form: bool) -> String {
+    let plain = !path.is_empty() && path.chars().all(|c| c.is_alphanumeric() || c == '_' || c == ':');
+    match (plain, method_form) {
+        (true, true) => format!("{version}::{path}"),
+        (true, false) => path.to_string(),
+        (false, _) => format!("{path:?}"),
+    }
+}
+
+/// [R106.5-1] The statement that confirms a proposal of Semilla, with an empty reason: a pair
+/// (`became`), an added or a removed item (`added`, `removed`), and each other entry a sentence
+/// on its item (`changed`). The attribute form gives the attribute statement of the same meaning.
+/// The narrowest item of each changed line of an entry, in the order of the lines, one time
+/// each, with the version of its tree (`before` or `after`).
+fn position_items(fact: &Fact, trees: [&Workspace; 2]) -> Vec<(String, &'static str)> {
+    let mut items: Vec<(String, &'static str)> = Vec::new();
+    let lines = fact
+        .positions
+        .iter()
+        .flat_map(|position| (position.start..=position.end).map(move |line| (position, line)));
+    for (position, line) in lines {
+        let (tree, version) = if position.old { (trees[0], "before") } else { (trees[1], "after") };
+        if let Some(item) = innermost(tree, &position.file, line).filter(|item| !items.iter().any(|(path, _)| *path == item.path)) {
+            items.push((item.path.clone(), version));
+        }
+    }
+    items
+}
+
+/// [R106.5-1] The statement that confirms a proposal, with an empty reason. A sentence has the
+/// text of the hints of R107.4-1 ([`sentence_statement`]): one text for one statement.
+pub(crate) fn proposal_statement(
+    fact: &Fact,
+    kind: EntryKind,
+    trees: [&Workspace; 2],
+    sentences: &BTreeMap<String, Result<String, String>>,
+    method_form: bool,
+) -> String {
+    let form = Some(method_form);
+    let Some(item) = item_of(fact) else {
+        return sentence_statement(&fact.file.clone().unwrap_or_default(), form, sentences, trees[1], "");
+    };
+    let paths: Vec<&str> = fact.description.split('`').skip(1).step_by(2).collect();
+    let whole = fact.at.as_ref().is_none_or(|at| at.path.is_empty());
+    let short = item
+        .rsplit("::")
+        .next()
+        .unwrap_or(item)
+        .chars()
+        .filter(|c| c.is_alphanumeric() || *c == '_')
+        .collect::<String>()
+        .to_lowercase();
+    match (kind, paths.as_slice()) {
+        // A pair of two Rust paths: `became`. A field or a variant field (a path with a dot) has
+        // no path expression: the sentence on its item.
+        (EntryKind::Rename | EntryKind::Move, [old, new, ..]) if fact.part == "identity" && !old.contains('.') && !new.contains('.') => {
+            if method_form {
+                format!(
+                    "s.became({}, {}, \"\");",
+                    statement_item(old, "before", true),
+                    statement_item(new, "after", true)
+                )
+            } else {
+                let word = if kind == EntryKind::Rename { "rename" } else { "moved" };
+                format!("#[{word}(before::{old}, after::{new})] fn {short}_pair() {{}}")
+            }
+        }
+        (EntryKind::Add, _) if whole && trees[1].items.contains_key(item) => {
+            if method_form {
+                format!("s.added({}, \"\");", statement_item(item, "after", true))
+            } else {
+                format!("#[new({})] fn {short}_new() {{}}", statement_item(item, "after", false))
+            }
+        }
+        (EntryKind::Delete, _) if whole && trees[0].items.contains_key(item) => {
+            if method_form {
+                format!("s.removed({}, \"\");", statement_item(item, "before", true))
+            } else {
+                format!("#[removed({})] fn {short}_removed() {{}}", statement_item(item, "before", false))
+            }
+        }
+        _ => {
+            // An edit with lines in more than one item (the same edit at many sites): one
+            // sentence for each item, so that the statements confirm each line of the entry. A
+            // pair keeps one sentence on its item.
+            let items = position_items(fact, trees);
+            if method_form && items.len() > 1 && !matches!(kind, EntryKind::Rename | EntryKind::Move) {
+                return items
+                    .iter()
+                    .map(|(path, _)| sentence_statement(path, form, sentences, trees[1], ""))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+            }
+            sentence_statement(item, form, sentences, trees[1], "")
         }
     }
 }
@@ -756,9 +1045,6 @@ fn hints<'m>(
     after: &Workspace,
 ) -> Vec<String> {
     let mut out = Vec::new();
-    // [R107.4-1] `Some(true)`: the method form; `Some(false)`: the attribute form; `None`: the
-    // options of the command (a step with only options).
-    let (method, attribute) = (form == Some(true), form == Some(false));
     // [R102.7-2] The option of the line of the gap list of the entry (design 54.4, R71.3-1): a
     // `rewrite` of the concrete pattern, or the two forms of an edit that the check did not decide.
     for gap in report.gaps.iter().filter(|gap| gap.facts.contains(&fact.id)) {
@@ -780,32 +1066,41 @@ fn hints<'m>(
     if let Some(template) = fact.template.as_ref().and_then(|text| text.strip_prefix("template: ")) {
         out.push(template.to_string());
     }
-    match item_of(fact).and_then(|item| sentences.get(item)) {
-        // [R107.4-1] The sentence in the form of the file.
-        Some(Ok(_)) if method => out.push(format!(
-            "`{}` (a sentence: stated, not checked)",
-            method_sentence(item_of(fact).unwrap_or_default(), true, after)
-        )),
-        Some(Ok(template)) => out.push(format!("`{template}` (a sentence: stated, not checked)")),
-        Some(Err(_)) | None => {
-            let target = item_of(fact).map(str::to_string).or_else(|| fact.file.clone()).unwrap_or_default();
-            if !target.is_empty() && method {
-                out.push(format!("`{}` (a sentence: stated, not checked)", method_sentence(&target, false, after)));
-            } else if !target.is_empty() && attribute {
-                // [R107.4-1] The attribute form: the thing as a string (R105.3-8).
-                out.push(format!(
-                    "`#[change({target:?}, reason = \"…\")] fn {}_sentence() {{}}` (a sentence: stated, not checked)",
-                    function_word(&target)
-                ));
-            } else if !target.is_empty() {
-                out.push(format!(
-                    "--change '{}=…' (a sentence: stated, not checked)",
-                    target.replace('\'', "'\\''")
-                ));
-            }
+    let target = item_of(fact).map(str::to_string).or_else(|| fact.file.clone()).unwrap_or_default();
+    if !target.is_empty() {
+        let statement = sentence_statement(&target, form, sentences, after, "…");
+        if statement.starts_with("--change") {
+            out.push(format!("{statement} (a sentence: stated, not checked)"));
+        } else {
+            out.push(format!("`{statement}` (a sentence: stated, not checked)"));
         }
     }
     out
+}
+
+/// [R107.4-1] [R106.5-1] The sentence on a thing, in one text for the hints (the reason `…`) and
+/// for the statement that confirms a proposal (an empty reason): `Some(true)` the method form,
+/// `Some(false)` the attribute form, `None` the option of the command.
+fn sentence_statement(
+    target: &str,
+    form: Option<bool>,
+    sentences: &BTreeMap<String, Result<String, String>>,
+    after: &Workspace,
+    why: &str,
+) -> String {
+    let template = sentences.get(target).and_then(|found| found.as_ref().ok());
+    let text = match (form, template) {
+        (Some(true), _) => method_sentence(target, template.is_some(), after),
+        (_, Some(template)) => template.clone(),
+        // [R107.4-1] The attribute form: the thing as a string (R105.3-8).
+        (Some(false), None) => format!("#[change({target:?}, reason = \"…\")] fn {}_sentence() {{}}", function_word(target)),
+        (None, None) => format!("--change '{}=…'", target.replace('\'', "'\\''")),
+    };
+    if why == "…" {
+        text
+    } else {
+        text.replace("\"…\"", &format!("{why:?}")).replace("=…'", &format!("={why}'"))
+    }
 }
 
 /// [R107.4-1] True if the hints of a step are in the method form: the step has no intent file,
@@ -872,7 +1167,7 @@ fn sentences(trees: [&Workspace; 2], report: &StepReport) -> Vec<Sentence> {
             let mut more: Vec<&semilla_syntax::Item> = Vec::new();
             for root in roots
                 .iter()
-                .filter(|root| matches!(root.kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Trait))
+                .filter(|root| matches!(root.kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Type))
             {
                 let Some((module, name)) = root.path.rsplit_once("::") else { continue };
                 let heads = [
@@ -886,6 +1181,8 @@ fn sentences(trees: [&Workspace; 2], report: &StepReport) -> Vec<Sentence> {
                         .values()
                         .filter(|item| heads.iter().any(|head| item.path == *head || item.path.starts_with(head.as_str()))),
                 );
+                // [R106.7-1] A type covers each impl block of the type in its crate (`type_blocks`).
+                more.extend(type_blocks(tree, root).into_iter().filter_map(|path| tree.items.get(&path)));
             }
             roots.extend(more);
             for item in roots {
@@ -1262,15 +1559,15 @@ mod tests {
         assert_eq!(state_of(&found, "f5").state, State::Derived);
         // R102.4-3: one to one with a changed text keeps the shape; points that go and come, and
         // a point that moves, are a new shape.
-        assert_eq!(state_of(&found, "f2").state, State::Derived);
+        assert_eq!(state_of(&found, "f2").state, State::Proposed);
         assert!(
             state_of(&found, "f3").why.contains("1 point(s) go away and 1 point(s) come in"),
             "{:?}",
             state_of(&found, "f3")
         );
         assert!(state_of(&found, "f4").why.contains("1 point(s) move"));
-        // Each remaining entry has a statement that explains it.
-        assert!(state_of(&found, "f3").hints.iter().any(|hint| hint.starts_with("--change 'demo::c=…'")));
+        // [R106.4-4] A new shape is a proposal of Semilla (design 106), not "no proposal".
+        assert_eq!(state_of(&found, "f3").state, State::Proposed);
     }
 
     // rule+ R102.4-5
@@ -1308,13 +1605,13 @@ mod tests {
             flow,
         );
         states(trees, &mut found, None);
-        assert_eq!(state_of(&found, "f1").state, State::Remaining);
+        assert_eq!(state_of(&found, "f1").state, State::Proposed);
         assert!(
             state_of(&found, "f1")
                 .why
                 .starts_with("a body that Semilla pairs with low confidence: 9 of the 16")
         );
-        assert_eq!(state_of(&found, "f2").state, State::Derived);
+        assert_eq!(state_of(&found, "f2").state, State::Proposed);
         // A small body is no case of the rule.
         let mut small = FlowReport::default();
         small.pairing.insert("demo::low".into(), [3, 4]);

@@ -87,16 +87,16 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `shop::other` (src/lib.rs:5): the full compare: `#[same(shop::other)] fn other_same() {}`; a difference: `#[change(shop::other)] fn other_change(x: u32) -> bool { … }` or `#[different(shop::other)] fn other_different() -> bool { … }`
     MIR changes with no claim: `shop::table` (src/lib.rs:1): the full compare: `#[same(shop::table)] fn table_same() {}`; a difference: `#[change(shop::table)] fn table_change(x: u32) -> bool { … }` or `#[different(shop::table)] fn table_different() -> bool { … }`
-  changed lines: 12; derived by Semilla: 4 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 8 (2 hunks); changed nodes: 6 in 5 entries, 4 real edits, 0 not mapped; control-flow changes: 204 in entries (204 implicit, 196 explained by the check of a transformation), 0 in the section of R92.4-1
+  changed lines: 12; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 12; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 12 (6 statements); no proposal: 0 (0 hunks); changed nodes: 6 in 6 entries, 4 real edits, 0 not mapped; control-flow changes: 204 in entries (204 implicit, 196 explained by the check of a transformation), 0 in the section of R92.4-1
   real edits:
   item `shop::other`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `x` at `shop::other/tail` [semantics · code different]
-      remaining: a body that Semilla pairs with low confidence: 50 of the 54 control-flow points of `shop::other` have no pair (the limit: more than 1 of 2)
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 50 of the 54 control-flow points of `shop::other` have no pair (the limit: more than 1 of 2); to confirm it: `s.changed(after::shop::other, "");`
       affected bodies: shop::other (with 2 other edits of this body)
       graph: no graph change of its own
       equivalence: MIR changes
   ◆ f3 add (Semilla; R90.2-3, 1 new MIR element): added statement `cells[5]` at `shop::other/tail` [semantics · code different]
-      remaining: a body that Semilla pairs with low confidence: 50 of the 54 control-flow points of `shop::other` have no pair (the limit: more than 1 of 2)
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 50 of the 54 control-flow points of `shop::other` have no pair (the limit: more than 1 of 2); to confirm it: `s.changed(after::shop::other, "");`
       affected bodies: shop::other (with 2 other edits of this body)
       graph: +1 bounds check (implicit), +1 panic (implicit), +2 arrows (implicit)
       control flow: + check `bounds: cells[5]` (src/lib.rs:32): ok → return, fail → panic `bounds`
@@ -104,12 +104,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   item `shop::table`:
   ◆ f5 replace (Semilla; R90.2-2, 1 changed MIR element): added statement `x` at `shop::table/tail` [semantics · code different]
-      remaining: a body that Semilla pairs with low confidence: 50 of the 54 control-flow points of `shop::table` have no pair (the limit: more than 1 of 2)
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 50 of the 54 control-flow points of `shop::table` have no pair (the limit: more than 1 of 2); to confirm it: `s.changed(after::shop::table, "");`
       affected bodies: shop::table (with 2 other edits of this body)
       graph: no graph change of its own
       equivalence: MIR changes
   ◆ f6 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `rows[3]` at `shop::table/tail` [semantics · code different]
-      remaining: a body that Semilla pairs with low confidence: 50 of the 54 control-flow points of `shop::table` have no pair (the limit: more than 1 of 2)
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 50 of the 54 control-flow points of `shop::table` have no pair (the limit: more than 1 of 2); to confirm it: `s.changed(after::shop::table, "");`
       affected bodies: shop::table (with 2 other edits of this body)
       graph: −1 bounds check (implicit), −1 panic (implicit), −2 arrows (implicit)
       control flow: − check `bounds: rows[3]` (src/lib.rs:-28): ok → return, fail → panic `bounds`
@@ -117,7 +117,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   transformations:
   item `shop::other`:
-  ◆ f1 extract (Semilla; R104.7-1, the map of code of the old `shop::table` into the new `shop::other`: 104 element place(s) are moved code (equal under one map of the locals); Semilla derives it alone (the only map that fits); to refuse it: `semilla pair refuse shop::table shop::other --reason '…'` (R104.3-4); 2 nodes; one change (R92.6-1)): added `let` [1] at `shop::other/S0`; deleted statement [2] at `shop::table/S0` [semantics · code different]
+  ◆ f1 extract (Semilla; R104.7-1, the map of code of the old `shop::table` into the new `shop::other`: 104 element place(s) are moved code (equal under one map of the locals); Semilla derives it alone (the only map that fits); to refuse it: `semilla pair refuse shop::table shop::other --reason '…'` (R104.3-4); the compiled code of this entry and of f4 is one extract that Semilla derives (R106.13-1)): added `let` [1] at `shop::other/S0` [semantics · code different]
         [1] let cells = [
                 0 * x,
                 1 * x,
@@ -144,7 +144,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
                 22 * x,
                 23 * x,
             ];
-        [2] let rows = [
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::shop::other, "");`
+      affected bodies: shop::other (with 2 other edits of this body)
+      graph: no change after the check: the check of the extract explains 98 graph change(s)
+      equivalence: MIR changes
+  item `shop::table`:
+  ◆ f4 extract (Semilla; R104.7-1, the map of code of the old `shop::table` into the new `shop::other`: 104 element place(s) are moved code (equal under one map of the locals); Semilla derives it alone (the only map that fits); to refuse it: `semilla pair refuse shop::table shop::other --reason '…'` (R104.3-4); the compiled code of this entry and of f1 is one extract that Semilla derives (R106.13-1)): deleted statement [1] at `shop::table/S0` [semantics · code different]
+        [1] let rows = [
                 0 * x,
                 1 * x,
                 2 * x,
@@ -170,46 +176,18 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
                 22 * x,
                 23 * x,
             ];
-      derived by Semilla: a extract whose check holds
-      affected bodies: shop::other, shop::table (with 1 other edit of this body)
-      graph: no change after the check: the check of the extract explains 196 graph change(s)
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::shop::table, "");`
+      affected bodies: shop::table (with 2 other edits of this body)
+      graph: no change after the check: the check of the extract explains 98 graph change(s)
       equivalence: MIR changes
   cover: each of the 12 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,4 +1,6 @@ `shop::table`
-   pub fn table(x: u32) -> u32 {
-  +    x
-  +}
-   
-   pub fn other(x: u32) -> u32 {
-       let cells = [
-    cause (f5): a body that Semilla pairs with low confidence: 50 of the 54 control-flow points of `shop::table` have no pair (the limit: more than 1 of 2)
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::table=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 3 places: f1, f5, f6)
-    to explain it: `s.changed(after::shop::table, "…");` (a sentence: stated, not checked)
-  @@ -25,9 +29,5 @@ `shop::table`
-           22 * x,
-           23 * x,
-       ];
-  -    rows[3]
-  -}
-  -
-  -pub fn other(x: u32) -> u32 {
-  -    x
-  +    cells[5]
-   }
-    cause (f6, f2, f3): a body that Semilla pairs with low confidence: 50 of the 54 control-flow points of `shop::table` have no pair (the limit: more than 1 of 2); a body that Semilla pairs with low confidence: 50 of the 54 control-flow points of `shop::other` have no pair (the limit: more than 1 of 2)
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::table=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 3 places: f1, f5, f6)
-    to explain it: `s.changed(after::shop::table, "…");` (a sentence: stated, not checked)
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::other=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 3 places: f1, f2, f3)
-    to explain it: `s.changed(after::shop::other, "…");` (a sentence: stated, not checked)
+  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 2 bodies
     shop::other (src/lib.rs:5): graph changes: +1 bounds check (implicit), +1 panic (implicit), +2 arrows (implicit); explained by f1 (98 graph changes); MIR changes
-    shop::table (src/lib.rs:1): graph changes: −1 bounds check (implicit), −1 panic (implicit), −2 arrows (implicit); explained by f1 (98 graph changes); MIR changes
+    shop::table (src/lib.rs:1): graph changes: −1 bounds check (implicit), −1 panic (implicit), −2 arrows (implicit); explained by f4 (98 graph changes); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 2 hunk(s), 8 of 12 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 12 changed line(s) with no proposal; 12 proposed by Semilla (6 statements)
 === positions
 ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `x` at `shop::other/tail` [semantics · code different]
     lines: src/lib.rs:-30-32
@@ -219,5 +197,7 @@ remaining diff: 2 hunk(s), 8 of 12 changed line(s) (`semilla remaining --step 0`
     lines: src/lib.rs:2-3
 ◆ f6 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `rows[3]` at `shop::table/tail` [semantics · code different]
     lines: src/lib.rs:-28-29
-◆ f1 extract (Semilla; R104.7-1, the map of code of the old `shop::table` into the new `shop::other`: 104 element place(s) are moved code (equal under one map of the locals); Semilla derives it alone (the only map that fits); to refuse it: `semilla pair refuse shop::table shop::other --reason '…'` (R104.3-4); 2 nodes; one change (R92.6-1)): added `let` [1] at `shop::other/S0`; deleted statement [2] at `shop::table/S0` [semantics · code different]
-    lines: src/lib.rs:4-6, src/lib.rs:-2
+◆ f1 extract (Semilla; R104.7-1, the map of code of the old `shop::table` into the new `shop::other`: 104 element place(s) are moved code (equal under one map of the locals); Semilla derives it alone (the only map that fits); to refuse it: `semilla pair refuse shop::table shop::other --reason '…'` (R104.3-4); the compiled code of this entry and of f4 is one extract that Semilla derives (R106.13-1)): added `let` [1] at `shop::other/S0` [semantics · code different]
+    lines: src/lib.rs:4-6
+◆ f4 extract (Semilla; R104.7-1, the map of code of the old `shop::table` into the new `shop::other`: 104 element place(s) are moved code (equal under one map of the locals); Semilla derives it alone (the only map that fits); to refuse it: `semilla pair refuse shop::table shop::other --reason '…'` (R104.3-4); the compiled code of this entry and of f1 is one extract that Semilla derives (R106.13-1)): deleted statement [1] at `shop::table/S0` [semantics · code different]
+    lines: src/lib.rs:-2

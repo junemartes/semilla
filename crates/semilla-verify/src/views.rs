@@ -837,7 +837,7 @@ pub const SAME_LINE_AS: &str = "the same line as ";
 /// state in full, so the line is never shared.
 fn is_state_line(line: &str) -> bool {
     let line = line.trim_start();
-    ["derived by Semilla: ", "follows ", "stated by ", "remaining: "]
+    ["guaranteed by Semilla: ", "proposed by Semilla", "follows ", "stated by ", "remaining: "]
         .iter()
         .any(|head| line.starts_with(head))
 }
@@ -904,6 +904,9 @@ struct Shared<'a> {
     bodies: BTreeMap<String, Vec<&'a str>>,
     /// The content change of a file with two facts or more: the facts, in the order of the list.
     diffs: BTreeMap<(&'a str, &'a str), Vec<&'a str>>,
+    /// [R106.21-2] For each entry with the check of an earlier entry of the same statements: the
+    /// id of the first such entry.
+    checks: BTreeMap<&'a str, &'a str>,
     /// The control flow graph diff of the step (design 60). With it, the `control flow:` lines
     /// replace the `branches:` line of each fact.
     flow: Option<&'a semilla_core::report::FlowReport>,
@@ -942,6 +945,7 @@ impl<'a> Shared<'a> {
         }
         shared.spotlights.retain(|_, ids| ids.len() > 1);
         shared.bodies.retain(|_, ids| ids.len() > 1);
+        shared.checks = semilla_core::report::Fact::same_checks(facts.iter().copied());
         shared
     }
 
@@ -1007,7 +1011,8 @@ fn fact_lines(fact: &semilla_core::report::Fact, shared: &Shared, names: bool) -
     // [R90.5-1] The head of an entry: the kind, the source, and the check (design 90); a record
     // of an earlier version keeps its origin. [R90.5-2] A real edit that no statement names has
     // the mark "not stated".
-    let origin = fact.entry_head().unwrap_or_else(|| origin.to_string());
+    // [R106.21-2] A later entry of a statement names the entry with the full check.
+    let origin = fact.entry_head_in(&shared.checks).unwrap_or_else(|| origin.to_string());
     let head = format!("{origin}: {text} [{}]{}", fact.label(), fact.mark());
     let mut lines: Vec<String> = blocks.iter().map(|line| format!("        {line}")).collect();
     // [R92.5-1] The line "not stated" with the statement that states the entry (design 92).
@@ -1191,8 +1196,9 @@ fn fact_lines(fact: &semilla_core::report::Fact, shared: &Shared, names: bool) -
             ),
             // Design 62: in a tag after the commit, the spotlight is an open item.
             None if shared.after_commit => put(&format!("      ! spotlight: {why}; {}", semilla_core::report::OPEN_SPOTLIGHT), false),
+            // [R106.4-3] An open spotlight is a proposal of Semilla: no mark of a failure.
             None => put(
-                &format!("      ✗ spotlight: {why}; it needs a reason: --reason '{}=…'", fact.reason_place()),
+                &format!("      ! spotlight: {why}; it needs a reason: --reason '{}=…'", fact.reason_place()),
                 false,
             ),
         }
@@ -1885,7 +1891,7 @@ pub fn agent_lines(step: &StepReport, limit: Option<usize>, below: &dyn Fn(usize
         lines.push(format!("  facts of the agent ({}):", semilla_core::report::AGENT_FACTS_NOTE));
     }
     for (index, fact) in step.agent_facts.iter().enumerate() {
-        lines.push(format!("  {} {}", if fact.holds { "✓" } else { "✗" }, fact.line()));
+        lines.push(format!("  {} {}", fact.mark(), fact.line()));
         lines.extend(fact.lines().iter().map(|line| format!("      {line}")));
         lines.extend(below(index));
     }
@@ -2120,6 +2126,14 @@ fn text_report_lists(steps: &[StepReport], short_failures: bool, names: bool, fu
         // Design 55.4: the cover check of the step.
         // The list of the lines with no fact has no cut.
         for line in step.cover_lines() {
+            text::put_line(&mut out, &format!("  {line}"));
+        }
+        // [R106.22-1] The class of the cause of each compiled difference.
+        for line in step
+            .compiled
+            .iter()
+            .flat_map(|compiled| compiled.lines(!names, &semilla_core::budget::step_text_command(step.step)))
+        {
             text::put_line(&mut out, &format!("  {line}"));
         }
         // [R102.7-1] The remaining diff of the step (design 102): the full text has each hunk.

@@ -374,7 +374,7 @@ fn an_indirect_change_with_no_cause_is_a_fact_in_the_spotlight() {
         fact.spotlight && fact.compare == Compare::CodeDifferent && fact.affected == ["demo::g"],
         "{fact:#?}"
     );
-    assert!(!report.accepted(), "the spotlight needs a reason");
+    assert!(report.open_spotlight(), "the spotlight needs a reason");
     // The claim that owns the edit lists its body.
     assert_eq!(report.claims[0].affected, ["demo::f"]);
     // The `affects` argument is retired: the agent cannot take the body.
@@ -410,7 +410,7 @@ fn the_test_harness_main_is_not_a_body_of_the_user() {
         fact.spotlight && fact.description.starts_with("the test harness of `demo` changed"),
         "{fact:#?}"
     );
-    assert!(!report.accepted(), "the spotlight needs a reason");
+    assert!(report.open_spotlight(), "the spotlight needs a reason");
 }
 
 #[test]
@@ -426,7 +426,7 @@ fn a_main_body_with_no_source_item_is_not_the_test_harness() {
             "{:#?}",
             report.facts
         );
-        assert!(!report.accepted());
+        assert!(report.open_spotlight());
     }
 }
 
@@ -2156,7 +2156,7 @@ fn a_body_on_one_side_only_needs_an_item_edit() {
         None,
     );
     assert_eq!(unknown_causes(&report), ["demo::f", "demo::g"], "{:#?}", report.facts);
-    assert!(!report.accepted());
+    assert!(report.open_spotlight());
     // A removed item explains its body.
     let removed = "pub fn g() -> u32 {\n    2\n}\n";
     let report = run(
@@ -2288,7 +2288,7 @@ fn a_spotlight_fact_needs_a_reason() {
     let report = run(src, &after, vec![], &[], None);
     assert_eq!(facts_of(&report), ["qualifiers demo::f/sig/qualifiers"]);
     assert!(report.facts[0].spotlight && report.facts[0].reason.is_none());
-    assert!(!report.accepted(), "a spotlight fact without a reason is rejected");
+    assert!(report.open_spotlight(), "a spotlight fact without a reason is rejected");
     // With a reason from the agent (stored with the step), the step is accepted.
     let (_d1, old) = load(src);
     let (_d2, new) = load(&after);
@@ -2438,7 +2438,7 @@ fn a_removed_argument_with_a_side_effect_is_in_the_spotlight() {
         fact.spotlight && fact.spotlight_why.as_deref().is_some_and(|w| w.contains("demo::q")),
         "{fact:?}"
     );
-    assert!(!report.accepted(), "the spotlight needs a reason");
+    assert!(report.open_spotlight(), "the spotlight needs a reason");
 }
 
 #[test]
@@ -3046,7 +3046,7 @@ fn a_reason_with_no_text_is_not_a_reason() {
     for (text, accepted) in [("", false), ("  \n", false), ("the CI runs it", true)] {
         let report = run_files(&[manifest, lib], &[manifest, lib, ("ci.sh", "echo\n")], &[("ci.sh:", text)]);
         assert!(report.facts[0].spotlight, "{:#?}", report.facts);
-        assert_eq!(report.accepted(), accepted, "reason {text:?}: {:#?}", report.facts);
+        assert_eq!(!report.open_spotlight(), accepted, "reason {text:?}: {:#?}", report.facts);
         assert_eq!(report.facts[0].reason.is_some(), accepted);
     }
 }
@@ -3065,7 +3065,7 @@ fn manifest_changes_are_facts_with_a_spotlight() {
     let (found, report) = facts(&profile);
     assert_eq!(found, ["Cargo.toml: profile.dev.overflow-checks added (false)"]);
     assert!(
-        report.facts[0].spotlight && !report.accepted() && report.uncovered.is_empty(),
+        report.facts[0].spotlight && report.open_spotlight() && report.uncovered.is_empty(),
         "{report:#?}"
     );
     // A manifest key can change a body: phase 1 does not know, so the compare result is pending.
@@ -3110,7 +3110,7 @@ fn other_files_are_file_facts() {
     assert_eq!(found, ["NOTES.txt: changed", "ci.yml: added"], "{:#?}", report.facts);
     // A1: a text file is on the allow list; a CI file is not, so it needs a reason.
     assert!(
-        !report.facts[0].spotlight && report.facts[1].spotlight && !report.accepted() && report.uncovered.is_empty(),
+        !report.facts[0].spotlight && report.facts[1].spotlight && report.open_spotlight() && report.uncovered.is_empty(),
         "{:#?}",
         report.facts
     );
@@ -3122,7 +3122,7 @@ fn other_files_are_file_facts() {
         &[("Cargo.toml", MANIFEST_V0), lib, ("build.rs", "fn main() { println!(\"x\"); }\n")],
         &[],
     );
-    assert!(report.facts[0].spotlight && !report.accepted(), "{:#?}", report.facts);
+    assert!(report.facts[0].spotlight && report.open_spotlight(), "{:#?}", report.facts);
 }
 
 #[test]
@@ -3141,7 +3141,7 @@ fn a_file_has_no_spotlight_only_on_the_allow_list() {
         report.facts[0].description,
         ".cargo/config: target.x86_64-unknown-linux-gnu.runner added (\"true\")"
     );
-    assert!(report.facts[0].spotlight && !report.accepted());
+    assert!(report.facts[0].spotlight && report.open_spotlight());
     assert!(
         report.facts[0].content.as_deref().is_some_and(|c| c.contains("+ runner = \"true\"")),
         "{:?}",
@@ -3150,10 +3150,10 @@ fn a_file_has_no_spotlight_only_on_the_allow_list() {
     for file in ["rust-toolchain", "crates/x/rust-toolchain"] {
         let report = added(&[(file, "beta\n")]);
         assert_eq!(report.facts[0].description, format!("{file}: toolchain.channel added (\"beta\")"));
-        assert!(report.facts[0].spotlight && !report.accepted(), "{:#?}", report.facts);
+        assert!(report.facts[0].spotlight && report.open_spotlight(), "{:#?}", report.facts);
     }
     let report = added(&[("sub/.cargo/config.toml", "[build]\nrustflags = [\"-Cdebug-assertions=off\"]\n")]);
-    assert!(report.facts.iter().all(|f| f.spotlight) && !report.accepted(), "{:#?}", report.facts);
+    assert!(report.facts.iter().all(|f| f.spotlight) && report.open_spotlight(), "{:#?}", report.facts);
     // Each file outside the allow list needs a reason: a script, a lint setting, an unknown file.
     for file in [
         "scripts/test.sh",
@@ -3166,7 +3166,7 @@ fn a_file_has_no_spotlight_only_on_the_allow_list() {
         "data.bin",
     ] {
         let report = added(&[(file, "x\n")]);
-        assert!(report.facts[0].spotlight && !report.accepted(), "{file}: {:#?}", report.facts);
+        assert!(report.facts[0].spotlight && report.open_spotlight(), "{file}: {:#?}", report.facts);
     }
     // Docs, license texts, and images need no reason, and the report shows the content.
     for file in ["README.md", "docs/notes.txt", "LICENSE-MIT", "CHANGELOG", "logo.png"] {
@@ -3468,7 +3468,7 @@ fn a_hand_written_impl_that_replaces_a_derive_is_not_neutral() {
         imp.spotlight_why.as_deref().is_some_and(|w| w.contains("replaces the derive")),
         "{imp:#?}"
     );
-    assert!(!report.accepted());
+    assert!(report.open_spotlight());
     assert!(report.errors.is_empty(), "{:?}", report.errors);
     // A new impl with no MIR record of its body: the result is not `code equal`.
     let report = run(before, after, vec![], &[("demo::other", equal("n0"))], None);
@@ -3606,7 +3606,7 @@ fn attributes_use_an_allow_list() {
         let report = run(base, &with(loud), vec![], &bodies, None);
         let fact = &report.facts[0];
         assert!(fact.spotlight && fact.category == Category::Attribute, "{loud}: {fact:#?}");
-        assert!(!report.accepted(), "{loud}");
+        assert!(report.open_spotlight(), "{loud}");
     }
 }
 
@@ -3789,7 +3789,7 @@ fn a_build_input_owns_the_indirect_changes_in_the_crates_that_it_reaches() {
     let report = run_spans(&old, &new, vec![], vec![body("a::f", "crates/a/src/lib.rs", 1, different(false))], &[]);
     let cause = fact(&report, "package.description");
     assert_eq!(cause.affected, ["a::f"], "{:#?}", report.facts);
-    assert!(cause.spotlight && cause.reason.is_none() && !report.accepted(), "{cause:#?}");
+    assert!(cause.spotlight && cause.reason.is_none() && report.open_spotlight(), "{cause:#?}");
     assert!(
         cause
             .spotlight_why
@@ -3847,7 +3847,7 @@ fn a_build_input_owns_the_indirect_changes_in_the_crates_that_it_reaches() {
         script.spotlight_why.as_deref().is_some_and(|why| !why.contains("the only cause")),
         "{script:#?}"
     );
-    assert!(unknown_causes(&report).is_empty() && !report.accepted(), "{:#?}", report.facts);
+    assert!(unknown_causes(&report).is_empty() && report.open_spotlight(), "{:#?}", report.facts);
     let report = run_spans(
         &base,
         &both,
@@ -3942,7 +3942,7 @@ fn a_body_from_a_file_that_semilla_does_not_parse_is_in_the_spotlight() {
         source.spotlight && source.spotlight_why.as_deref().is_some_and(|w| w.contains("does not parse")),
         "{source:#?}"
     );
-    assert!(!report.accepted());
+    assert!(report.open_spotlight());
     assert!(report.errors.is_empty(), "{:?}", report.errors);
 }
 
@@ -4542,13 +4542,20 @@ fn a_rename_with_no_claim_gets_a_derived_proof() {
     let fact = &report.facts[0];
     assert_eq!(fact.description, "renamed `demo::Account.balance` → `demo::Account.cents`");
     assert!(fact.mismatch() && fact.affected == [debug], "{fact:#?}");
-    // Phase 1: no compare yet, a note, and the flag that makes `step` run phase 2.
+    // Phase 1: no compare yet and a note. [R106.14-1] The pair of the matcher is a pair of
+    // phase 1: its fact waits for the compiled check, with no guarantee.
     let report = run_derived(before, &after, &[]);
     assert!(
         report.identity_candidates && report.notes.iter().any(|n| n.contains("phase 2 tries the derivation")),
         "{report:#?}"
     );
-    assert!(!descriptions(&report).iter().any(|d| d.starts_with("renamed")));
+    let fact = report
+        .facts
+        .iter()
+        .find(|fact| fact.description.starts_with("renamed"))
+        .expect("the pair of phase 1");
+    assert_eq!(fact.compare, semilla_core::Compare::Pending, "{fact:#?}");
+    assert!(fact.check.contains("waits for the compiled check"), "{fact:#?}");
     // A derived body of another trait than `Debug`: the fact needs a reason, as a claim does.
     let hashed = before.replace("Debug, Clone", "Debug, Clone, Hash");
     let mut with_hash = bodies.to_vec();
@@ -4559,7 +4566,7 @@ fn a_rename_with_no_claim_gets_a_derived_proof() {
         &with_hash,
     );
     assert!(
-        !report.accepted()
+        report.open_spotlight()
             && report.facts[0].spotlight
             && report.facts[0]
                 .spotlight_why
@@ -5279,7 +5286,7 @@ fn a_new_local_const_that_reads_a_file_needs_a_reason() {
                 .is_some_and(|why| why.contains("a file that the code reads at build time: `limit.txt` (`include_str!` in `demo::limit`)")),
         "{fact:#?}"
     );
-    assert!(!report.accepted(), "{report:#?}");
+    assert!(report.open_spotlight(), "{report:#?}");
 }
 
 #[test]
@@ -5312,7 +5319,7 @@ fn a_member_order_of_a_local_type_follows_the_rule_of_a_module_type() {
     let report = run_derived(&derive, &derive.replace("Low, High", "High, Low"), &[("demo::rank", equal("n0"))]);
     let fact = &report.facts[0];
     assert!(
-        fact.spotlight && fact.spotlight_why.as_deref().is_some_and(|why| why.contains("a derive")) && !report.accepted(),
+        fact.spotlight && fact.spotlight_why.as_deref().is_some_and(|why| why.contains("a derive")) && report.open_spotlight(),
         "{fact:#?}"
     );
     // A second change in the same item shows in the text. A new member only is not an order change.
@@ -5580,12 +5587,12 @@ fn a_renamed_macro_with_equal_bodies_is_one_rename_fact_with_its_call_sites() {
     assert!(report.accepted(), "{report:#?}");
     // The call sites are under the rename fact.
     let text = crate::views::text_report_with(std::slice::from_ref(&report), false);
-    assert!(text.contains("  ◆ f1 rename (Semilla; R90.2-5, the pair check holds; 4 nodes): renamed macro `demo::map_either` → `demo::map_both` [rename · code equal]\n      derived by Semilla: a rename whose check holds, with each use\n      2 site(s): changed macro call `map_either!` → `map_both!` (in demo::one, demo::two)\n"), "{text}");
+    assert!(text.contains("  ◆ f1 rename (Semilla; R90.2-5, the pair check holds; 4 nodes): renamed macro `demo::map_either` → `demo::map_both` [rename · code equal]\n      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; pair chosen by Semilla: `demo::map_either` → `demo::map_both` (by similarity); to confirm it: `s.changed(\"demo::map_either!\", \"\");`\n      2 site(s): changed macro call `map_either!` → `map_both!` (in demo::one, demo::two)\n"), "{text}");
     // A call site with one more change keeps its own fact. A changed body shows under the fact.
     let more = after.replace("map_both!(a, y => y * 2)", "map_both!(a, y => y * 3)");
     let report = run_derived(before, &more, &[("demo::one", different(false)), ("demo::two", different(false))]);
     let text = crate::views::text_report_with(std::slice::from_ref(&report), false);
-    assert!(text.contains("renamed macro `demo::map_either` → `demo::map_both` [rename · code different]\n      derived by Semilla: a rename whose check holds, with each use\n      1 site(s): changed macro call `map_either!` → `map_both!` (in demo::one)\n      ! the compiled code changes: demo::one\n"), "{text}");
+    assert!(text.contains("renamed macro `demo::map_either` → `demo::map_both` [rename · code different]\n      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; pair chosen by Semilla: `demo::map_either` → `demo::map_both` (by similarity); to confirm it: `s.changed(\"demo::map_either!\", \"\");`\n      1 site(s): changed macro call `map_either!` → `map_both!` (in demo::one)\n      ! the compiled code changes: demo::one\n"), "{text}");
     assert!(
         text.lines().any(|line| line.contains("◆ f")
             && line.contains(" not mapped (Semilla; R90.6-1, ")
@@ -5671,15 +5678,15 @@ fn the_text_output_shows_a_manifest_diff_and_an_equal_spotlight_text_one_time() 
     assert_eq!(text.matches("The bodies have one of these causes").count(), 1, "{text}");
     assert!(
         text.contains(&format!(
-            "      ✗ spotlight: a new dependency; {input} (the same text for f2 to f4); it needs a reason: --reason 'Cargo.toml:f2=…'\n"
+            "      ! spotlight: a new dependency; {input} (the same text for f2 to f4); it needs a reason: --reason 'Cargo.toml:f2=…'\n"
         )),
         "{text}"
     );
     assert!(
-        text.contains("      ✗ spotlight: a build input: the same text as f2; it needs a reason: --reason 'Cargo.toml:f3=…'\n"),
+        text.contains("      ! spotlight: a build input: the same text as f2; it needs a reason: --reason 'Cargo.toml:f3=…'\n"),
         "{text}"
     );
-    assert!(text.contains("      ✗ spotlight: a package setting that changes the build; a build input: the same text as f2; it needs a reason: --reason 'Cargo.toml:f4=…'\n"), "{text}");
+    assert!(text.contains("      ! spotlight: a package setting that changes the build; a build input: the same text as f2; it needs a reason: --reason 'Cargo.toml:f4=…'\n"), "{text}");
     // A long list of bodies that is equal for the facts shows one time.
     assert!(text.contains("demo::long_module_name::body_6 (the same list for f2 to f4)\n"), "{text}");
     assert_eq!(text.matches("      affected bodies: the same list as f2\n").count(), 2, "{text}");
@@ -5700,7 +5707,7 @@ fn the_text_output_shows_a_manifest_diff_and_an_equal_spotlight_text_one_time() 
         fact.spotlight_why = Some("a new dependency".into());
     }
     let text = crate::views::text_report_with(std::slice::from_ref(&short), false);
-    assert_eq!(text.matches("✗ spotlight: a new dependency; it needs a reason").count(), 3, "{text}");
+    assert_eq!(text.matches("! spotlight: a new dependency; it needs a reason").count(), 3, "{text}");
 }
 
 #[test]
@@ -5739,7 +5746,7 @@ fn the_text_output_merges_equal_facts_and_keeps_each_number_and_place() {
     );
     assert!(
         text.contains(&format!(
-            "  ◆ f3 derived: {same} [import · code equal]\n      ✗ spotlight: a new attribute; it needs a reason: --reason 'src/two.rs:f3=…'\n"
+            "  ◆ f3 derived: {same} [import · code equal]\n      ! spotlight: a new attribute; it needs a reason: --reason 'src/two.rs:f3=…'\n"
         )),
         "{text}"
     );
@@ -6118,7 +6125,8 @@ fn an_identifier_with_a_character_outside_ascii_shows_its_escape_form() {
         report
             .facts
             .iter()
-            .any(|fact| fact.description.contains("`\u{441}harge` (`\\u{441}harge`)")),
+            // [R106.14-1] Phase 1 gives the pair of the matcher: the rename fact has the form.
+            .any(|fact| fact.description.contains("`demo::\u{441}harge` (`\\u{441}harge`)")),
         "{:#?}",
         report.facts
     );
@@ -6135,7 +6143,7 @@ fn an_identifier_with_a_character_outside_ascii_shows_its_escape_form() {
             && renamed.description.contains("\\u{441}harge`)"),
         "{renamed:#?}"
     );
-    assert!(!report.accepted(), "the spotlight needs a reason");
+    assert!(report.open_spotlight(), "the spotlight needs a reason");
     // An ASCII rename has no such spotlight.
     let report = run_derived(before, &before.replace("charge", "charge_fee"), &[]);
     assert!(!report.facts.iter().any(|fact| why(fact).contains(NON_ASCII)), "{:#?}", report.facts);
@@ -6223,7 +6231,7 @@ fn a_changed_literal_with_a_new_character_outside_ascii_needs_a_reason() {
             "{:#?}",
             marked[0]
         );
-        assert!(!report.accepted() && !why(marked[0]).contains(NON_ASCII), "{:#?}", report.facts);
+        assert!(report.open_spotlight() && !why(marked[0]).contains(NON_ASCII), "{:#?}", report.facts);
         // One reason makes the step accepted.
         let (_d1, old) = load(base);
         let (_d2, new) = load(after);
@@ -8162,7 +8170,7 @@ fn an_edit_in_code_that_no_checked_configuration_compiles_gets_no_compare() {
         assert!(module.contains(old), "{name}");
         let after = module.replacen(old, new, 1);
         let report = run_units(&[manifest, ("src/lib.rs", module)], &[manifest, ("src/lib.rs", &after)], &oracle, &[]);
-        assert!(!report.facts.is_empty() && !report.accepted(), "{name}: {report:#?}");
+        assert!(!report.facts.is_empty() && report.open_spotlight(), "{name}: {report:#?}");
         assert!(report.facts.iter().all(|fact| fact.compare != Compare::CodeEqual), "{name}: {report:#?}");
         let marked: Vec<&semilla_core::report::Fact> = report
             .facts
@@ -8228,7 +8236,7 @@ fn an_edit_in_code_that_no_checked_configuration_compiles_gets_no_compare() {
     };
     let report = run_units(&[manifest, ("src/lib.rs", module)], &[manifest, ("src/lib.rs", &after)], &unknown, &[]);
     assert!(
-        !report.accepted() && report.facts.iter().all(|fact| fact.spotlight && fact.compare != Compare::CodeEqual),
+        report.open_spotlight() && report.facts.iter().all(|fact| fact.spotlight && fact.compare != Compare::CodeEqual),
         "{report:#?}"
     );
 }
@@ -8256,7 +8264,10 @@ fn an_edit_in_a_file_that_no_checked_unit_reads_is_never_neutral() {
         );
         // The edit fact has its text and no compare. The file has the one spotlight (design 37.3).
         let fact = report.facts.first().unwrap_or_else(|| panic!("{report:#?}"));
-        assert!(!report.accepted() && !fact.spotlight && fact.compare == Compare::NoCompare, "{report:#?}");
+        assert!(
+            report.open_spotlight() && !fact.spotlight && fact.compare == Compare::NoCompare,
+            "{report:#?}"
+        );
         let fact = report.facts.iter().find(|fact| fact.spotlight).unwrap_or_else(|| panic!("{report:#?}"));
         assert!(
             report.facts.iter().all(|fact| fact.compare != Compare::CodeEqual) && report.facts.iter().filter(|fact| fact.spotlight).count() == 1,
@@ -8295,7 +8306,10 @@ fn an_edit_in_a_macro_input_with_a_condition_is_never_neutral() {
     };
     let report = run_units(&[manifest, ("src/lib.rs", source)], &[manifest, ("src/lib.rs", &after)], &oracle, &[]);
     let fact = report.facts.first().unwrap_or_else(|| panic!("{report:#?}"));
-    assert!(!report.accepted() && fact.spotlight && fact.compare != Compare::CodeEqual, "{report:#?}");
+    assert!(
+        report.open_spotlight() && fact.spotlight && fact.compare != Compare::CodeEqual,
+        "{report:#?}"
+    );
     assert!(
         fact.spotlight_why.as_deref().unwrap().contains(
             "Semilla cannot see if a checked configuration compiles the changed code (the input of `pick!` at src/lib.rs:2 has a `cfg` condition)"
@@ -8318,7 +8332,7 @@ fn an_identity_in_code_that_no_checked_configuration_compiles_has_no_compare() {
         known: true,
     };
     let report = run_units(&[manifest, ("src/lib.rs", source)], &[manifest, ("src/lib.rs", &after)], &oracle, &[]);
-    assert!(!report.accepted() && !report.facts.is_empty(), "{report:#?}");
+    assert!(report.open_spotlight() && !report.facts.is_empty(), "{report:#?}");
     // Design 38.10: the derived rename shows, with no compare. The edits keep the spotlight.
     assert!(
         report.facts.iter().all(|fact| fact.compare != Compare::CodeEqual) && report.facts.iter().any(|fact| fact.spotlight),
@@ -8720,7 +8734,7 @@ fn a_move_into_a_new_module_gets_its_proof_in_one_step() {
                 "{name}: {report:#?}"
             ),
             "a changed caller" => assert!(
-                moved.is_some() && !report.accepted() && has("indirect change, cause not known: `demo::date::parse`"),
+                moved.is_some() && report.open_spotlight() && has("indirect change, cause not known: `demo::date::parse`"),
                 "{name}: {report:#?}"
             ),
             // [R104.1-2] Design 104: a new `cfg` gate on the path is an entry inside the pair.
@@ -8730,7 +8744,7 @@ fn a_move_into_a_new_module_gets_its_proof_in_one_step() {
             ),
             "a path attribute" => assert!(
                 moved.is_some()
-                    && !report.accepted()
+                    && report.open_spotlight()
                     && report
                         .facts
                         .iter()
@@ -8912,12 +8926,12 @@ fn a_reason_with_the_path_of_an_item_covers_each_spotlight_in_the_item() {
         facts_of(&report),
         ["qualifiers demo::m::f/sig/qualifiers", "qualifiers demo::m::g/sig/qualifiers"]
     );
-    assert!(!report.accepted());
+    assert!(report.open_spotlight());
     // The path of the function covers the spotlight in it, and no other spotlight.
     let report = check(&[("demo::m::f", "the caller checks")]);
     assert_eq!(reason(&report, "demo::m::f"), ("the caller checks".to_string(), "demo::m::f".to_string()));
     assert_eq!(reason(&report, "demo::m::g"), (String::new(), String::new()));
-    assert!(!report.accepted());
+    assert!(report.open_spotlight());
     // Each output shows the reason with the key that the agent gave.
     assert!(
         views::text_report(std::slice::from_ref(&report)).contains("; reason (key `demo::m::f`): \"the caller checks\""),
@@ -10144,7 +10158,7 @@ fn a_doc_test_attribute_needs_a_reason() {
                     .is_some_and(|why| why.contains("it changes each doc test of the crate")),
                 "{new}: {fact:#?}"
             );
-            assert!(!report.accepted(), "{new}");
+            assert!(report.open_spotlight(), "{new}");
         }
     }
 }
@@ -10624,7 +10638,7 @@ fn a_body_of_a_macro_call_goes_under_the_fact_of_the_call() {
     assert_eq!(report.facts.len(), 1, "{report:#?}");
     let fact = &report.facts[0];
     assert!(
-        !report.accepted() && fact.spotlight && fact.description.starts_with("changed macro `t`: "),
+        report.open_spotlight() && fact.spotlight && fact.description.starts_with("changed macro `t`: "),
         "{report:#?}"
     );
     assert_eq!(
@@ -10659,7 +10673,7 @@ fn a_body_of_a_macro_call_goes_under_the_fact_of_the_call() {
     );
     let report = run_derived_with(BASE, &BASE.replace("text.to_lowercase()", "text.to_uppercase()"), &oracle);
     assert!(
-        !report.accepted()
+        report.open_spotlight()
             && descriptions(&report)
                 .iter()
                 .any(|text| text.starts_with("code that Semilla does not see: `demo::tests::test9`")),
@@ -11085,7 +11099,7 @@ fn a_real_indirect_change_next_to_a_free_declaration_change_keeps_the_spotlight(
         let report = run_derived_with(UNDER_CFG, &UNDER_CFG.replace(old, new), &under_cfg_bodies(&different(false)));
         assert_eq!(unknown_causes(&report), ["demo::S::size"], "{new}: {:#?}", report.facts);
         let fact = report.facts.iter().find(|fact| fact.part == "indirect change").unwrap();
-        assert!(fact.spotlight && fact.reason.is_none() && !report.accepted(), "{new}: {fact:#?}");
+        assert!(fact.spotlight && fact.reason.is_none() && report.open_spotlight(), "{new}: {fact:#?}");
     }
     // A changed constant that the method reads is the cause: the body goes under its fact.
     let after = UNDER_CFG
@@ -11307,7 +11321,7 @@ fn a_macro_call_fact_lists_the_items_that_the_call_makes() {
     );
     assert_eq!(report.facts.len(), 1, "{report:#?}");
     assert!(
-        !report.accepted() && report.facts[0].spotlight && report.facts[0].description.starts_with("changed macro `same`: "),
+        report.open_spotlight() && report.facts[0].spotlight && report.facts[0].description.starts_with("changed macro `same`: "),
         "{report:#?}"
     );
 }
@@ -11402,7 +11416,7 @@ fn a_made_item_follows_the_rules_of_an_item_with_no_macro() {
     let report = run(&drop_impl, &["<demo::Guard as core::ops::Drop>::drop"], None);
     assert!(report.facts[0].description.ends_with("(makes: `impl Drop for Guard`)"), "{report:#?}");
     assert!(
-        !report.accepted()
+        report.open_spotlight()
             && report.facts[0].spotlight
             && report.facts[0]
                 .spotlight_why
@@ -11433,7 +11447,7 @@ fn a_made_item_follows_the_rules_of_an_item_with_no_macro() {
     // An attribute that can change the behavior: the rule of a new item.
     let report = run(&[("#[no_mangle] pub extern \"C\" fn made_fn() { }", true)], &["demo::made_fn"], None);
     assert!(
-        !report.accepted()
+        report.open_spotlight()
             && report.facts[0].spotlight_why.as_deref().is_some_and(|why| why
                 .starts_with("a new item with an attribute that can change the behavior: `no_mangle` on `pub fn made_fn`, which the macro call")),
         "{report:#?}"
@@ -11455,7 +11469,7 @@ fn a_made_item_follows_the_rules_of_an_item_with_no_macro() {
         "{report:#?}"
     );
     assert!(
-        !report.accepted()
+        report.open_spotlight()
             && report.facts[0]
                 .spotlight_why
                 .as_deref()
@@ -11476,7 +11490,7 @@ fn a_made_item_follows_the_rules_of_an_item_with_no_macro() {
     );
     assert!(
         report.facts[0].description.ends_with("(makes items that Semilla cannot list)")
-            && !report.accepted()
+            && report.open_spotlight()
             && report.api_level.as_deref() == Some("major"),
         "{report:#?}"
     );
@@ -13937,7 +13951,6 @@ fn an_element_that_a_move_takes_by_its_region_never_makes_a_different_edit_code_
     );
 }
 
-// rule+ R92.6-1
 #[test]
 fn a_change_inside_a_moved_statement_owns_its_elements() {
     // Design 41.6 and 41.7, rule 1: the element of `a + 2` goes to the move and to the literal.
@@ -13945,17 +13958,28 @@ fn a_change_inside_a_moved_statement_owns_its_elements() {
     let after = refactor_body("    let q = b + 2;\n    let p = a + 2;\n    p + q\n");
     let body = changed_body("demo::f", vec![element_at(&before, "a + 1")], vec![element_at(&after, "a + 2")]);
     let report = run_elements(&before, &after, Vec::new(), &ElementBodies(vec![body]));
-    // [R92.6-1] The moved statement and the literal in it own one element: one change, one fact
-    // (design 92; the move has an edit, so it is no refactoring of design 41.7).
-    let one = report
-        .facts
-        .iter()
-        .find(|fact| fact.description.contains("changed literal `1` → `2`") && fact.description.starts_with("moved statement `let p = a + 1;`"))
-        .unwrap_or_else(|| panic!("{:#?}", report.facts));
+    // [R106.12-1] The moved statement and the literal in it own one element: two entries of the
+    // syntax diff, each with the label that names the other (design 106; the move has an edit,
+    // so it is no refactoring of design 41.7).
+    let find = |start: &str| {
+        report
+            .facts
+            .iter()
+            .find(|fact| fact.description.starts_with(start))
+            .unwrap_or_else(|| panic!("{:#?}", report.facts))
+    };
+    let (moved, literal) = (find("moved statement `let p = a + 1;`"), find("changed literal `1` → `2`"));
     assert!(
-        one.compare == Compare::CodeDifferent && one.category == Category::Semantics && one.check.contains("one change (R92.6-1)"),
-        "{one:#?}"
+        literal.compare == Compare::CodeDifferent && literal.category == Category::Semantics,
+        "{literal:#?}"
     );
+    for (fact, other) in [(moved, literal), (literal, moved)] {
+        let label = format!(
+            "the compiled code of this entry and of {} shares a changed MIR element (R106.12-1)",
+            other.id
+        );
+        assert!(fact.check.contains(&label) && !fact.check.contains("R92.6-1)"), "{fact:#?}");
+    }
 }
 
 #[test]
@@ -17072,7 +17096,12 @@ fn the_gap_list_groups_equal_edits_and_gives_the_option_that_covers_them() {
         "{all_lines:#?}"
     );
     let text = views::text_report(std::slice::from_ref(&report));
-    assert!(text.matches("\n      remaining: no compiled code").count() >= 4, "{text}");
+    assert!(
+        text.matches("\n      proposed by Semilla, not confirmed by the agent: no compiled code")
+            .count()
+            >= 4,
+        "{text}"
+    );
     // The edit of the test function has its fact, and it is not in the gap list.
     let found = report
         .facts
@@ -17111,11 +17140,7 @@ fn the_gap_list_groups_equal_edits_and_gives_the_option_that_covers_them() {
     );
     // [R90.5-3] The coverage line replaces the line "not stated: 0 item(s)".
     // [R106.1-2] The line of the phases comes first for a step with a statement (design 106).
-    assert!(
-        full.gap_lines(None)[0].starts_with("  phases: the statements explain ") && full.gap_lines(None)[1].starts_with("  changed lines: "),
-        "{:?}",
-        full.gap_lines(None)
-    );
+    assert!(full.gap_lines(None)[0].starts_with("  changed lines: "), "{:?}", full.gap_lines(None));
     // Negative: a step with no fact of the agent and with no gap has no count line.
     let plain = run_agent(AGENT_BASE, AGENT_BASE, &[], &[]);
     assert!(plain.gap_line().is_none() && plain.gap_lines(None).is_empty());
@@ -17152,7 +17177,11 @@ fn a_long_gap_list_shows_its_first_lines_and_a_count() {
     // [R102.7-3] No command of the gap list: the remaining diff has each place (design 102).
     assert!(!short.iter().any(|line| line.contains("--change 'demo::f3=TEXT'")), "{short:#?}");
     let text = views::text_report_with(std::slice::from_ref(&report), true);
-    assert_eq!(text.matches("\n      remaining: ").count(), 9, "{text}");
+    assert_eq!(
+        text.matches("\n      proposed by Semilla, not confirmed by the agent: ").count(),
+        9,
+        "{text}"
+    );
     // The list is never a reject.
     assert!(report.accepted());
 }
@@ -18348,7 +18377,7 @@ fn each_fact_has_a_position_from_the_syntax_tree() {
     // cover line. `status --verbose` has the position of each fact.
     let short = text_of(&report);
     // [R92.5-1] The line "not stated" of the entry has its lines (design 92).
-    assert!(short.contains("at `demo::g/tail` [semantics]\n      remaining: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element)\n"), "{short}");
+    assert!(short.contains("at `demo::g/tail` [semantics]\n      proposed by Semilla, not confirmed by the agent: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element)"), "{short}");
     assert!(!short.contains("[added]\n      lines:"), "{short}");
     let verbose = views::text_report(std::slice::from_ref(&report));
     assert!(verbose.contains("      lines: src/net.rs:3-6\n"), "{verbose}");
@@ -18651,8 +18680,8 @@ fn a_tag_has_each_fact_whose_edit_is_fully_in_its_lines() {
     assert!(report.accepted());
     let text = text_of(&report);
     // [R92.5-1] Each entry has its line "not stated" in the group of its tag (design 92).
-    assert!(text.contains("  tag `first edit` (src/lib.rs:3): 1 fact(s): 1 semantics; 1 changed line(s)\n  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed literal `1` → `2` at `demo::f/S0/init/rhs` [semantics]\n      remaining: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element)\n  not in a tag: 5 fact(s): 4 semantics, 1 added; 11 changed line(s)\n"), "{text}");
-    assert!(text.contains("at `demo::g/tail` [semantics]\n      remaining: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element)\n"), "{text}");
+    assert!(text.contains("  tag `first edit` (src/lib.rs:3): 1 fact(s): 1 semantics; 1 changed line(s)\n  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed literal `1` → `2` at `demo::f/S0/init/rhs` [semantics]\n      proposed by Semilla, not confirmed by the agent: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element); to confirm it: `s.changed(\"demo::f\", \"\");`\n  not in a tag: 5 fact(s): 4 semantics, 1 added; 11 changed line(s)\n"), "{text}");
+    assert!(text.contains("at `demo::g/tail` [semantics]\n      proposed by Semilla, not confirmed by the agent: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element); to confirm it: `s.changed(\"demo::g\", \"\");`"), "{text}");
     // Two positions in two files, and a full file. The place `src/lib.rs:3-4` has the full
     // new side of the hunk `@@ -3,3 +3,2 @@`: it selects the two sides of the hunk, and the
     // tag has the deleted statement (f3). The two tags have the fact f5: it shows in the
@@ -18673,7 +18702,7 @@ fn a_tag_has_each_fact_whose_edit_is_fully_in_its_lines() {
         text.contains("  tag `retry option` (src/lib.rs:3-4, src/net.rs:2): 4 fact(s): 4 semantics; 6 changed line(s)\n"),
         "{text}"
     );
-    assert!(text.contains("  tag `net` (src/net.rs): 2 fact(s): 1 added, 1 semantics; 6 changed line(s)\n  ◆ f6 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `demo::net::wait` (the public API changes: a different crate can now use the item) [added]\n      derived by Semilla: syntax only: no MIR element (added)\n      also in this tag, shown in a tag above: f5\n  not in a tag: 1 fact(s): 1 semantics; 2 changed line(s)\n"), "{text}");
+    assert!(text.contains("  tag `net` (src/net.rs): 2 fact(s): 1 added, 1 semantics; 6 changed line(s)\n  ◆ f6 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `demo::net::wait` (the public API changes: a different crate can now use the item) [added]\n      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added(after::demo::net::wait, \"\");`\n      also in this tag, shown in a tag above: f5\n  not in a tag: 1 fact(s): 1 semantics; 2 changed line(s)\n"), "{text}");
     assert_eq!(text.matches("◆ f5 ").count(), 1, "{text}");
     // Each side of the hunk header `@@ -3,3 +3,2 @@` selects the two sides of the hunk.
     for place in ["src/lib.rs:+3,2", "src/lib.rs:-3,3", "src/lib.rs:-3-5", "src/lib.rs:2-6", "src/lib.rs"] {
@@ -18738,7 +18767,7 @@ fn a_fact_with_lines_in_a_tag_and_lines_out_of_it_is_in_the_tag_in_part() {
     assert!(report.accepted());
     assert_eq!(report.tags[0].notes, ["in part: f6 has lines that are not in the tag: src/net.rs:3-4"]);
     let text = text_of(&report);
-    assert!(text.contains("  tag `half` (src/net.rs:5-6): 0 fact(s); 1 fact(s) in part; 2 changed line(s)\n  ◆ f6 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `demo::net::wait` (the public API changes: a different crate can now use the item) [added]\n      derived by Semilla: syntax only: no MIR element (added)\n      in part: f6 has lines that are not in the tag: src/net.rs:3-4\n  not in a tag: 5 fact(s): 5 semantics; 9 changed line(s)\n"), "{text}");
+    assert!(text.contains("  tag `half` (src/net.rs:5-6): 0 fact(s); 1 fact(s) in part; 2 changed line(s)\n  ◆ f6 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `demo::net::wait` (the public API changes: a different crate can now use the item) [added]\n      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added(after::demo::net::wait, \"\");`\n      in part: f6 has lines that are not in the tag: src/net.rs:3-4\n  not in a tag: 5 fact(s): 5 semantics; 9 changed line(s)\n"), "{text}");
     // The fact shows one time, and it is not a part of the line "not in a tag".
     assert_eq!(text.matches("◆ f6 ").count(), 1, "{text}");
     assert!(!report.not_in_a_tag().contains(&"f6".to_string()));
@@ -18923,7 +18952,7 @@ fn a_change_fact_and_a_tag_in_one_step_and_the_width_of_a_change_fact() {
     // The gap list keeps its text; [R92.5-1] the line of the gap of `demo::g` is below its
     // entry, in no tag.
     assert_eq!(plain.gap_items(), tagged.gap_items());
-    assert!(text.contains("at `demo::g/tail` [semantics]\n      remaining: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element)\n  cover:"), "{text}");
+    assert!(text.contains("at `demo::g/tail` [semantics]\n      proposed by Semilla, not confirmed by the agent: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element)"), "{text}");
     // Negative test: a `change` fact that does not hold has no width.
     let wrong = tag_step(&[], &["demo::log=a change"], &[]);
     assert!(
@@ -20046,10 +20075,14 @@ fn equal_facts_stay_one_line_in_the_group_of_a_tag() {
     // The three facts get one text: the text output merges equal facts (design 37.16).
     let equal = |mut report: StepReport| {
         assert_eq!(report.facts.len(), 3);
-        report
-            .facts
-            .iter_mut()
-            .for_each(|fact| fact.description = "changed `use` line: `use std::fmt::Debug;` → `use std::fmt::Display;`".to_string());
+        report.facts.iter_mut().for_each(|fact| {
+            fact.description = "changed `use` line: `use std::fmt::Debug;` → `use std::fmt::Display;`".to_string();
+            // The syntax-only check has no compare, so each entry is a proposal with the
+            // statement of its own item: one statement keeps the texts equal.
+            if let Some(state) = fact.state.as_mut() {
+                state.statement = "s.changed(\"demo\", \"\");".to_string();
+            }
+        });
         report
     };
     let plain = equal(run_tagged(&old, &new, &[], &[], &[]));

@@ -1,6 +1,7 @@
 note: batch 10c2, a limit of R63.9-8 (design 63.9): a macro of the workspace whose code is only `line!()`; a doc line moves the call; the literal of `line!()` has the span of the call and no syntax context of `here!`, so `here!` has no record and no expansion line, and the body keeps its indirect fact and its spotlight
 must_match: the compiled code of `depot::f` changes with no edit at its place: `here!\(\)`
 must_not_match: expansions:
+must_match: ! map check mismatch \(part 2, a line matched with a wrong kind\): the compiled code of `depot::f` \(src/lib.rs:6\) changes, and the map gives it only the entry f1 "syntax only"
 === both Cargo.toml
 [package]
 name = "depot"
@@ -20,33 +21,36 @@ macro_rules! here {
 /// Doc.
 pub fn f() -> u32 { here!() }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::f` (src/lib.rs:6): the full compare: `#[same(depot::f)] fn f_same() {}`; a difference: `#[change(depot::f)] fn f_change() -> bool { … }` or `#[different(depot::f)] fn f_different() -> bool { … }`
-  changed lines: 1; derived by Semilla: 1 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 2 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 2 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   compiled code that changes with no edit:
   item `depot::f`:
   ◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::f` changes with no edit at its place: `here!()` [indirect · code different]
-      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; to confirm it: `s.reason_for("depot::f", "");`
       affected bodies: depot::f
       graph: same graph (the edit keeps the control flow)
       note: lines 6
-      ✗ spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; it needs a reason: --reason 'depot::f=…'
+      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; it needs a reason: --reason 'depot::f=…'
   syntax only:
   item `depot::f`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added docs `/// Doc.` [docs · no code]
-      derived by Semilla: syntax only: no MIR element (docs)
+      guaranteed by Semilla: syntax only: no MIR element (docs)
   cover: each of the 1 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
+  the map check finds 1 mismatch(es) (an alarm: the compiled diff does not match the map; the map is not complete, and the step is not rejected):
+  ! map check mismatch (part 2, a line matched with a wrong kind): the compiled code of `depot::f` (src/lib.rs:6) changes, and the map gives it only the entry f1 "syntax only" (a changed macro call, or a macro that reads the place of its call)
   control flow: 1 body
     depot::f (src/lib.rs:6): same graph; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-run again: semilla step 'the change' --reason 'depot::f=<why>'
+
+remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 0 proposed by Semilla (0 statements); the map is not complete: 1 mismatch(es) of the map check
 === positions
-the step is not accepted; the positions are from: semilla step 'the change' --reason 'depot::f=the reason of the test'
 ◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::f` changes with no edit at its place: `here!()` [indirect · code different]
     no position
 ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added docs `/// Doc.` [docs · no code]

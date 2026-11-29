@@ -34,11 +34,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `depot::fetch` (src/lib.rs:1): the same MIR text; a changed callee: `depot::fetch::{closure#0}`; the full compare: `#[same(depot::fetch)] fn fetch_same() {}`; a difference: `#[change(depot::fetch)] fn fetch_change(n: u32) -> bool { … }` or `#[different(depot::fetch)] fn fetch_different() -> bool { … }`
     MIR changes with no claim: `depot::fetch::{closure#0} { if n == 0 { return 0; } n + 1 }` (src/lib.rs:1): the template of `depot::fetch` covers its item `depot::fetch`
-  changed lines: 3; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 3 (1 hunk); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::fetch`:
   ◆ f1 add (Semilla; R90.2-3, 5 new MIR elements): added early exit `if n == 0 { return 0; }` at `depot::fetch/S0` [semantics · code different]
-      remaining: a new shape of the control flow: the added statement brings `+1 branch (`n == 0`)`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`n == 0`)`; to confirm it: `s.changed(after::depot::fetch, "");`
       affected bodies: depot::fetch
       graph: +1 branch (`n == 0`), +3 arrows, −1 arrow
       control flow: + branch `n == 0` (src/lib.rs:2): false → check `overflow: n + 1`, true → return
@@ -49,31 +49,18 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   compiled code that changes with no edit:
   item `depot::fetch`:
   ◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::fetch` changes with no edit at its place: `{ n + 1 }` (before the step) [indirect · code different]
-      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
       affected bodies: depot::fetch
       graph: no graph change of its own
       note: lines before the step 1; the cause: the edit of this body at src/lib.rs:2 (the step changes no other input of the body)
   cover: each of the 3 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,4 +1,7 @@ `depot::fetch`
-   pub async fn fetch(n: u32) -> u32 {
-  +    if n == 0 {
-  +        return 0;
-  +    }
-       n + 1
-   }
-   
-    cause (f1): a new shape of the control flow: the added statement brings `+1 branch (`n == 0`)`
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::fetch=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit
-    to explain it: `s.changed(after::depot::fetch, "…");` (a sentence: stated, not checked)
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 2 bodies
     depot::fetch (src/lib.rs:1): same graph; MIR changes (the same MIR text; a changed callee: `depot::fetch::{closure#0}`)
     depot::fetch::{closure#0} { if n == 0 { return 0; } n + 1 } (src/lib.rs:1): graph changes: +1 branch, +3 arrows, −1 arrow; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 1 hunk(s), 3 of 3 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (1 statement)
 === positions
 ◆ f1 add (Semilla; R90.2-3, 5 new MIR elements): added early exit `if n == 0 { return 0; }` at `depot::fetch/S0` [semantics · code different]
     lines: src/lib.rs:2-4

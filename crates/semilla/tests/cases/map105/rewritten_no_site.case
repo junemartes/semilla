@@ -63,16 +63,15 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     ✗ false: i1 `#[rewrite()] fn clamp_first__rewritten_1()`: the check of `--same 'rewrite fn clamp_first__rewritten_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site: no changed body of the scope has the old closure body with a binding whose new code is the new closure body (R97.5-1))
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::total` (src/lib.rs:9): the full compare: `#[same(shop::total)] fn total_same() {}`; a difference: `#[change(shop::total)] fn total_change(x: u32) -> bool { … }` or `#[different(shop::total)] fn total_different() -> bool { … }`
-  phases: the statements explain 0 of 2 changed line(s); Semilla gives the other 2 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); remaining: 2 (1 hunk); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 4 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 4 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   s.rewritten at .semilla/intent/step.rs:3 (group `clamp_first`, a1): false; only it explains 0 changed line(s)
   cause: no site: no changed body of the scope has the old closure body with a binding whose new code is the new closure body (R97.5-1)
-  remaining lines: 2 of 2 changed line(s) after the file
+  no proposal: 0 of 2 changed line(s) after the file
   real edits:
   item `shop::total`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `x` → `clamp(x)` at `shop::total/tail/args[0]` [semantics · code different]
-      remaining: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`clamp`), +2 arrows, −1 arrow)
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`clamp`), +2 arrows, −1 arrow); to confirm it: `s.changed(after::shop::total, "");`
       affected bodies: shop::total
       graph: +1 call (`clamp`), +2 arrows, −1 arrow
       control flow: + call `clamp` (src/lib.rs:10): return → call `double`
@@ -80,19 +79,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − arrow entry (src/lib.rs:-9) → call `double` (src/lib.rs:-10)
       equivalence: MIR changes
   cover: each of the 2 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -7,5 +7,5 @@ `shop::total`
-   }
-   
-   pub fn total(x: u32) -> u32 {
-  -    double(x)
-  +    double(clamp(x))
-   }
-    cause (f1): a new shape of the control flow: 1 point(s) come in (graph: +1 call (`clamp`), +2 arrows, −1 arrow)
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::total=TEXT'; if it does not change, --same 'rewrite x => clamp(x)'
-    to explain it: `s.changed(after::shop::total, "…");` (a sentence: stated, not checked)
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
     shop::total (src/lib.rs:9): graph changes: +1 call, +2 arrows, −1 arrow; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

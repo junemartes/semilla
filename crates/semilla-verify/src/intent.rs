@@ -767,6 +767,14 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
                             // [R77.4-1] A form of `--same` is a hint for the pairing: its check holds or
                             // fails as before, and it explains no body.
                             let (result, detail) = match fact {
+                                // [R106.21-3] A statement that waits for the compiled check.
+                                Some(fact) if fact.pending => (
+                                    IntentResult::Hint,
+                                    format!(
+                                        "the check of `--same '{text}'` waits for the compiled check (fact {} of the agent: {}); a hint pairs the old and the new code and explains no body",
+                                        fact.id, fact.result
+                                    ),
+                                ),
                                 Some(fact) if fact.holds => (
                                     IntentResult::Hint,
                                     format!(
@@ -794,6 +802,14 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
                                 .iter()
                                 .find(|fact| fact.kind == "same" && fact.options.contains(&text));
                             let (result, detail) = match fact {
+                                // [R106.21-3] A statement that waits for the compiled check.
+                                Some(fact) if fact.pending => (
+                                    IntentResult::Hint,
+                                    format!(
+                                        "the pair of types waits for the compiled check (fact {} of the agent: {}); it proves nothing alone",
+                                        fact.id, fact.result
+                                    ),
+                                ),
                                 Some(fact) if fact.holds => (
                                     IntentResult::Hint,
                                     format!(

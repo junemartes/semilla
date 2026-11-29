@@ -67,23 +67,24 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `shop::TABLE` (src/lib.rs:2): the full compare: `#[same(shop::TABLE)] fn table_same() {}`; a difference: `#[change(shop::TABLE)] fn table_change() -> bool { … }` or `#[different(shop::TABLE)] fn table_different() -> bool { … }`
     MIR changes with no claim: `shop::count` (src/lib.rs:18): no result of the equivalence check; the full compare: `#[same(shop::count)] fn count_same_2() {}`; a difference: `#[change(shop::count)] fn count_change_2() -> bool { … }` or `#[different(shop::count)] fn count_different_2() -> bool { … }`
     MIR changes with no claim: `shop::look` (src/lib.rs:6): the same MIR text; a constant that it names changes or has no value to compare: `shop::TABLE`; the full compare: `#[same(shop::look)] fn look_same() {}`; a difference: `#[change(shop::look)] fn look_change(i: usize) -> bool { … }` or `#[different(shop::look)] fn look_different() -> bool { … }`
-  changed lines: 4; derived by Semilla: 4 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::COUNT`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): value of `shop::COUNT` changed: AtomicU32::new(1) → AtomicU32::new(2) [semantics · code different]
-      derived by Semilla: a changed declaration; each use whose only change is the counterpart follows it
+      proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; to confirm it: `s.changed(after::shop::COUNT, "");`
       affected bodies: shop::COUNT, shop::count
       through: `shop::COUNT` (1 body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
   item `shop::TABLE`:
   ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): value of `shop::TABLE` changed: [1, 2, 3, 4, 5, 6, 7, 8] → [1, 2, 9, 4, 5, 6, 7, 8] [semantics · code different]
-      derived by Semilla: a changed declaration; each use whose only change is the counterpart follows it
+      proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; to confirm it: `s.changed(after::shop::TABLE, "");`
       affected bodies: shop::TABLE, shop::look
       through: `shop::TABLE` (1 body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
   cover: each of the 4 changed line(s) is in a fact
+  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 4 bodies
     shop::COUNT (src/lib.rs:4): same graph (the edit keeps the control flow); MIR changes
     shop::TABLE (src/lib.rs:2): same graph (the edit keeps the control flow); MIR changes
@@ -91,7 +92,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     shop::look (src/lib.rs:6): same graph; reads a changed constant: `shop::TABLE` ([2] 3 → 9 (1 of 8 elements differ)); MIR changes (the same MIR text; a constant that it names changes or has no value to compare: `shop::TABLE`)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s)
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
 === positions
 ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): value of `shop::COUNT` changed: AtomicU32::new(1) → AtomicU32::new(2) [semantics · code different]
     lines: src/lib.rs:4, src/lib.rs:-4

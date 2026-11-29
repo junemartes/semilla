@@ -546,6 +546,7 @@ pub fn source_files(input: &Input, report: &mut StepReport) {
             cases: Vec::new(),
             source: Vec::new(),
             check: String::new(),
+            check_head: 0,
             nodes: Vec::new(),
             syntax_only: false,
             not_stated: false,

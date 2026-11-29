@@ -34,11 +34,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `shop::c` (src/lib.rs:5): the full compare: `#[same(shop::c)] fn c_same() {}`; a difference: `#[change(shop::c)] fn c_change(v: u32) -> bool { … }` or `#[different(shop::c)] fn c_different() -> bool { … }`
     MIR changes with no claim: `shop::d` (src/lib.rs:6): the full compare: `#[same(shop::d)] fn d_same() {}`; a difference: `#[change(shop::d)] fn d_change(v: u32) -> bool { … }` or `#[different(shop::d)] fn d_different() -> bool { … }`
     MIR changes with no claim: `shop::e` (src/lib.rs:7): the full compare: `#[same(shop::e)] fn e_same() {}`; a difference: `#[change(shop::e)] fn e_change(w: u32) -> bool { … }` or `#[different(shop::e)] fn e_different() -> bool { … }`
-  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
   syntax only:
   item `shop::bump!`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `bump`: `macro_rules! bump { ($v:expr) => { $v + 1 } }` → `macro_rules! bump { ($v:expr) => { $v + 5 } }` [declaration · code different]
-      derived by Semilla: syntax only: no MIR element (declaration)
+      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.changed("shop::bump!", "");`
       affected bodies: shop::a, shop::b, shop::c, shop::d, shop::e
       graph: same structure: 5 changed checks
       control flow: ~ check `overflow: v + 1` → `overflow: v + 5` (src/lib.rs:-3, src/lib.rs:3)
@@ -47,6 +47,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 2 more (semilla expand --step 0)
       expansion: 5 calls of `bump`: expansion changed: changed literal `1` → `5` at `expansion/rhs` [semantics]: `shop::a/tail`, `shop::b/tail`, `shop::c/tail`, and 2 more (semilla expand --step 0)
   cover: each of the 2 changed line(s) is in a fact
+  map check: 5 compiled difference(s): 0 direct, 5 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `shop::a` (src/lib.rs:3): possible cause f1 (the code of a changed macro definition; the expansion of a macro call; an affected body of the entry)
+    indirect: `shop::b` (src/lib.rs:4): possible cause f1 (the code of a changed macro definition; the expansion of a macro call; an affected body of the entry)
+    indirect: `shop::c` (src/lib.rs:5): possible cause f1 (the code of a changed macro definition; the expansion of a macro call; an affected body of the entry)
+    … 2 more indirect (semilla expand --step 0)
   control flow: 5 bodies
     shop::a (src/lib.rs:3): same structure: 1 changed check; no edit in the body; MIR changes; the expansion of `bump!(v)` changes (semilla expand src/lib.rs:3 --step 0)
     shop::b (src/lib.rs:4): same structure: 1 changed check; no edit in the body; MIR changes; the expansion of `bump!(v)` changes (semilla expand src/lib.rs:4 --step 0)
@@ -57,7 +62,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     5 calls: expansion changed: `macro_rules! bump` (src/lib.rs:1): changed literal `1` → `5` at `expansion/rhs` [semantics]; from `macro_rules! bump` (src/lib.rs:1): `shop::a/tail`, `shop::b/tail`, `shop::c/tail`, and 2 more (semilla expand --step 0)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s)
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
 ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `bump`: `macro_rules! bump { ($v:expr) => { $v + 1 } }` → `macro_rules! bump { ($v:expr) => { $v + 5 } }` [declaration · code different]
     lines: src/lib.rs:1, src/lib.rs:-1

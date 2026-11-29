@@ -50,22 +50,23 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     ✗ false: i1 `#[same(depot::bump)] fn same_0()`: for p = &Pt { 0, 0 }: before returns () with `*p` = Pt { 1, 0 }, after returns () with `*p` = Pt { 2, 0 } (suggested test `semilla_test_bump_f54cf7`)
     changed bodies: 0 equal MIR, 0 explained by claims, 0 MIR changes with no claim, 1 MIR changes that the claims on the item do not explain
       not explained by its claims: `depot::bump` (src/lib.rs:7): MIR changes
-  phases: the statements explain 0 of 2 changed line(s); Semilla gives the other 2 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[same(depot::bump)] fn same_0 at .semilla/intent/step.rs:3 (i1): false; only it explains 0 changed line(s)
   cause: for p = &Pt { 0, 0 }: before returns () with `*p` = Pt { 1, 0 }, after returns () with `*p` = Pt { 2, 0 } (suggested test `semilla_test_bump_f54cf7`)
   judgment: different: for p = &Pt { 0, 0 }: before returns () with `*p` = Pt { 1, 0 }, after returns () with `*p` = Pt { 2, 0 } (suggested test `semilla_test_bump_f54cf7`)
-  remaining lines: 0 of 2 changed line(s) after the file
+  causes: hidden effects: 1 changed check (`overflow: p.x += 1` → `overflow: p.x += 2`, implicit); 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 2 changed line(s) after the file
   real edits:
   item `depot::bump`:
   ◆ f1 replace (i1; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::bump/S0/rhs` [semantics · code different]
-      derived by Semilla: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: p.x += 1` → `overflow: p.x += 2`, implicit))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: p.x += 1` → `overflow: p.x += 2`, implicit)); to confirm it: `#[change(depot::bump, reason = "")] fn bump_sentence() {}`
       affected bodies: depot::bump
       graph: same structure: 1 changed check (`overflow: p.x += 1` → `overflow: p.x += 2`, implicit)
       control flow: ~ check `overflow: p.x += 1` → `overflow: p.x += 2` (src/lib.rs:-8, src/lib.rs:8)
       equivalence: MIR changes
   cover: each of the 2 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
     depot::bump (src/lib.rs:7): same structure: 1 changed check (in dev; 1 more result(s) in other configurations: semilla expand --step 0); MIR changes
   suggested tests: 1 (design 75: each one passes on the old code and fails on the new code; Semilla does not run them)

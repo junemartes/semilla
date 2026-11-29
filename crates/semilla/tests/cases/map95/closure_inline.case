@@ -27,23 +27,35 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
     MIR changes with no claim: `depot::total::{closure#0} |x: u32| x.wrapping_mul(3) ^ b` (src/lib.rs:-2): the template of `depot::total` covers its item `depot::total`
-  changed lines: 3; derived by Semilla: 3 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 3 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 11 in entries (0 implicit, 11 explained by the check of a transformation), 0 in the section of R92.4-1
+  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 0 real edits, 0 not mapped; control-flow changes: 11 in entries (0 implicit, 11 explained by the check of a transformation), 0 in the section of R92.4-1
   transformations:
   item `depot::total`:
-  ◆ f1 inline (Semilla; R95.6-1, the MIR of `depot::total::{closure#0}` put in at the call is the MIR of the new code (2 element place(s) explained); the closure with 1 capture(s), 1 by reference, called in the body (R95.6-1); 3 nodes; one change (R92.6-1)): changed pattern `part` → `s` at `depot::total/S0/pat`; changed expression `|x: u32| x.wrapping_mul(3) ^ b` → `a.wrapping_mul(3) ^ b` at `depot::total/S0/init`; deleted statement `let s = part(a);` at `depot::total/S1` [semantics · code different]
-      derived by Semilla: a inline whose check holds
-      affected bodies: depot::total (with 1 other edit of this body)
-      graph: no change after the check: the check of the inline explains 11 graph change(s)
+  ◆ f1 inline (Semilla; R95.6-1, the MIR of `depot::total::{closure#0}` put in at the call is the MIR of the new code (2 element place(s) explained); the closure with 1 capture(s), 1 by reference, called in the body (R95.6-1); the compiled code of this entry and of f3 is one inline that Semilla derives (R106.13-1)): changed pattern `part` → `s` at `depot::total/S0/pat` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a inline whose check holds; pair chosen by Semilla: the inline that the check finds; to confirm it: `s.changed(after::depot::total, "");`
+      affected bodies: depot::total (with 2 other edits of this body)
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
+  ◆ f2 inline (Semilla; R95.6-1, a part of the inline of `depot::total::{closure#0}` (R95.6-1); the compiled code of this entry and of f3 is one inline that Semilla derives (R106.13-1)): changed expression `|x: u32| x.wrapping_mul(3) ^ b` → `a.wrapping_mul(3) ^ b` at `depot::total/S0/init` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a inline whose check holds; pair chosen by Semilla: the inline that the check finds; to confirm it: `s.changed(after::depot::total, "");`
+      affected bodies: depot::total (with 2 other edits of this body)
+      graph: no change after the check: the check of the inline explains 8 graph change(s)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
+  ◆ f3 inline (Semilla; R95.6-1, the MIR of `depot::total::{closure#0}` put in at the call is the MIR of the new code (2 element place(s) explained); the closure with 1 capture(s), 1 by reference, called in the body (R95.6-1); the compiled code of this entry and of f1, f2 is one inline that Semilla derives (R106.13-1)): deleted statement `let s = part(a);` at `depot::total/S1` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a inline whose check holds; pair chosen by Semilla: the inline that the check finds; to confirm it: `s.changed(after::depot::total, "");`
+      affected bodies: depot::total (with 2 other edits of this body)
+      graph: no change after the check: the check of the inline explains 3 graph change(s)
       equivalence: no result alone (the body has 3 edits; an edit of the fact adds or removes a node); the body: MIR changes
   cover: each of the 3 changed line(s) is in a fact
+  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 2 bodies
-    depot::total (src/lib.rs:1): graph changes: explained by f1 (6 graph changes); moved in from `depot::total::{closure#0}`: 1 call; MIR changes
-    depot::total::{closure#0} |x: u32| x.wrapping_mul(3) ^ b (src/lib.rs:-2): graph removed: 3 points, 2 arrows; explained by f1 (5 graph changes); moved out to `depot::total`: 1 call
+    depot::total (src/lib.rs:1): graph changes: explained by f2, f3 (6 graph changes); moved in from `depot::total::{closure#0}`: 1 call; MIR changes
+    depot::total::{closure#0} |x: u32| x.wrapping_mul(3) ^ b (src/lib.rs:-2): graph removed: 3 points, 2 arrows; explained by f2 (5 graph changes); moved out to `depot::total`: 1 call
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 3 changed line(s)
+remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (2 statements)
 === positions
-◆ f1 inline (Semilla; R95.6-1, the MIR of `depot::total::{closure#0}` put in at the call is the MIR of the new code (2 element place(s) explained); the closure with 1 capture(s), 1 by reference, called in the body (R95.6-1); 3 nodes; one change (R92.6-1)): changed pattern `part` → `s` at `depot::total/S0/pat`; changed expression `|x: u32| x.wrapping_mul(3) ^ b` → `a.wrapping_mul(3) ^ b` at `depot::total/S0/init`; deleted statement `let s = part(a);` at `depot::total/S1` [semantics · code different]
-    lines: src/lib.rs:2, src/lib.rs:-2-3
+◆ f1 inline (Semilla; R95.6-1, the MIR of `depot::total::{closure#0}` put in at the call is the MIR of the new code (2 element place(s) explained); the closure with 1 capture(s), 1 by reference, called in the body (R95.6-1); the compiled code of this entry and of f3 is one inline that Semilla derives (R106.13-1)): changed pattern `part` → `s` at `depot::total/S0/pat` [semantics · code different]
+    lines: src/lib.rs:2, src/lib.rs:-2
+◆ f2 inline (Semilla; R95.6-1, a part of the inline of `depot::total::{closure#0}` (R95.6-1); the compiled code of this entry and of f3 is one inline that Semilla derives (R106.13-1)): changed expression `|x: u32| x.wrapping_mul(3) ^ b` → `a.wrapping_mul(3) ^ b` at `depot::total/S0/init` [semantics · code different]
+    lines: src/lib.rs:2, src/lib.rs:-2
+◆ f3 inline (Semilla; R95.6-1, the MIR of `depot::total::{closure#0}` put in at the call is the MIR of the new code (2 element place(s) explained); the closure with 1 capture(s), 1 by reference, called in the body (R95.6-1); the compiled code of this entry and of f1, f2 is one inline that Semilla derives (R106.13-1)): deleted statement `let s = part(a);` at `depot::total/S1` [semantics · code different]
+    lines: src/lib.rs:-3

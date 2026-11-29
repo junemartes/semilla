@@ -2,7 +2,7 @@ note: an item behind a feature of the build is a path argument
 rule+: R105.3-11
 option: --intent
 option: .semilla/intent/step.rs
-must_match: remaining: 0 \(0 hunks\)
+must_match: no proposal: 0 \(0 hunks\)
 must_not_match: a1\): false
 === both Cargo.toml
 [package]
@@ -48,18 +48,18 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::extra` (src/lib.rs:2): the full compare: `#[same(shop::extra)] fn extra_same() {}`; a difference: `#[change(shop::extra)] fn extra_change(x: u32) -> bool { … }` or `#[different(shop::extra)] fn extra_different() -> bool { … }`
-  phases: the statements explain 3 of 3 changed line(s); Semilla gives the other 0 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 3; derived by Semilla: 0 (0 entries); stated: 3 (form: 0, sentence only: 3; 1 statement); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 3; stated: 3 (form: 0, sentence only: 3; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
   a1 sentence on `shop::extra`: stated, not checked; only it explains 3 changed lines
   what each statement proves:
   s.changed at .semilla/intent/step.rs:3 (group `limit`, a1): stated; only it explains 3 changed line(s): src/lib.rs:3, src/lib.rs:4, src/lib.rs:5
   check: a sentence (the behavior of existing code can change in each item)
   judgment: not decided: a sentence has no form check
-  remaining lines: 0 of 3 changed line(s) after the file
+  causes: control flow: +1 branch (`x > 9`), +3 arrows, −1 arrow; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 3 changed line(s) after the file
   real edits:
   item `shop::extra`:
   ◆ f1 add (a1, i1; R90.2-3, 4 new MIR elements): added early exit `if x > 9 { return 9; }` at `shop::extra/S0` [semantics · code different]
-      stated by a1, not checked (a sentence on a scope); Semilla alone: a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`
+      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`
       affected bodies: shop::extra
       graph: +1 branch (`x > 9`), +3 arrows, −1 arrow
       control flow: + branch `x > 9` (src/lib.rs:3): false → return, true → return
@@ -67,11 +67,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − arrow entry (src/lib.rs:-2) → return (src/lib.rs:-4)
       equivalence: MIR changes
   cover: each of the 3 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
     shop::extra (src/lib.rs:2): graph changes: +1 branch, +3 arrows, −1 arrow; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 3 changed line(s)
+remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
 ◆ f1 add (a1, i1; R90.2-3, 4 new MIR elements): added early exit `if x > 9 { return 9; }` at `shop::extra/S0` [semantics · code different]
     lines: src/lib.rs:3-5

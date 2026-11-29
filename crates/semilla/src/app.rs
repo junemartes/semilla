@@ -131,6 +131,8 @@ pub(crate) fn remaining_json(report: &semilla_core::report::StepReport) -> serde
         "form": explained.count(Group::Form),
         "sentence_only": explained.count(Group::Sentence),
         "remaining_lines": explained.count(Group::Remaining),
+        "proposed": explained.count(Group::Proposed),
+        "proposals": semilla_core::explain::proposal_count(&explained),
         "after_intent": semilla_core::explain::after_intent(&explained),
         "sentences": report.sentences.iter().map(|sentence| serde_json::json!({"id": sentence.id, "scope": sentence.scope, "text": sentence.text, "only": explained.lines.iter().filter(|line| line.group == Group::Sentence && line.by == sentence.id).count()})).collect::<Vec<_>>(),
         "entries": entries,
@@ -463,11 +465,10 @@ fn mark_not_checked(step: &mut semilla_core::report::StepReport, reason: &str) {
 }
 
 /// True if a step has a problem that is not a missing check: an error, a change with no fact, a
-/// spotlight with no reason, or a claim that is wrong.
+/// false fact, or a claim that is wrong.
 pub(crate) fn hard_problem(step: &semilla_core::report::StepReport) -> bool {
     !step.errors.is_empty()
         || !step.uncovered.is_empty()
-        || step.facts.iter().any(|fact| fact.spotlight && fact.reason.is_none())
         || step.claims.iter().any(|claim| !(claim.status.is_verified() || claim.status.is_pending() || matches!(claim.status, ClaimStatus::NotChecked { .. })))
         || step.agent_facts.iter().any(|fact| !fact.holds)
         // Design 67: a false claim or an error of an intent file.
@@ -607,17 +608,11 @@ pub(crate) fn intent_reads(step: &semilla_core::report::StepReport) -> Vec<Strin
         .collect()
 }
 
-/// The problems of a rejected step, one text for each: a fact with no reason, a claim that is
-/// not verified, an error, a change with no fact.
+/// The problems of a rejected step, one text for each: a claim that is not verified, a false
+/// fact of the agent, an error, a change with no fact.
 pub(crate) fn step_problems(step: &semilla_core::report::StepReport) -> Vec<String> {
+    // [R106.4-3] An open spotlight is a proposal, not a cause of a reject: it is not a problem.
     let mut problems = Vec::new();
-    for fact in step.facts.iter().filter(|f| f.spotlight && f.reason.is_none()) {
-        problems.push(format!(
-            "{} needs a reason ({})",
-            fact.description,
-            fact.spotlight_why.as_deref().unwrap_or("")
-        ));
-    }
     for claim in step.claims.iter().filter(|c| !c.status.is_verified()) {
         problems.push(format!(
             "claim {} is {}{}",
@@ -692,12 +687,6 @@ pub(crate) fn redo_route(set: &ChangeSet, report: &semilla_core::report::StepRep
         }
         for (key, reason) in &step.reasons {
             parts.push(format!("--reason {}", quote(&format!("{key}={reason}"))));
-        }
-        if step.index == report.step {
-            for fact in report.facts.iter().filter(|f| f.spotlight && f.reason.is_none()) {
-                let place = fact.at.as_ref().map_or_else(|| fact.part.clone(), std::string::ToString::to_string);
-                parts.push(format!("--reason {}", quote(&format!("{place}=<why>"))));
-            }
         }
         put_line(
             &mut text,
@@ -2847,8 +2836,11 @@ impl App {
         }
         if full {
             put_line(&mut text, "the one list (each entry, its source, and its state):");
-            for fact in report.output_order() {
-                let head = fact.entry_head().unwrap_or_default();
+            // [R106.21-2] A later entry of a statement names the entry with the full check.
+            let order = report.output_order();
+            let checks = semilla_core::report::Fact::same_checks(order.iter().copied());
+            for fact in order {
+                let head = fact.entry_head_in(&checks).unwrap_or_default();
                 let state = fact.state.as_ref().map_or_default(semilla_core::explain::EntryState::line);
                 put_line(&mut text, &format!("  {} {head}: {state}", fact.id));
             }
@@ -3991,7 +3983,7 @@ impl App {
         for step in verdict.report.steps.iter().filter(|step| !step.agent_facts.is_empty()) {
             let _ = write!(gaps, "\nstep {}  {}", step.step, semilla_core::text::quoted(&step.intent));
             for fact in &step.agent_facts {
-                let _ = write!(gaps, "\n  {} {}", if fact.holds { "✓" } else { "✗" }, fact.line());
+                let _ = write!(gaps, "\n  {} {}", fact.mark(), fact.line());
             }
         }
         if let Some(line) = verdict.report.gap_line() {
@@ -4532,7 +4524,7 @@ pub(crate) fn short_text(report: &Report) -> String {
         // Design 54.5: each fact of the agent with its check result, and one line with the
         // count of the items that are not stated.
         for fact in &step.agent_facts {
-            put_line(&mut text, &format!("  {} {}", if fact.holds { "✓" } else { "✗" }, fact.line()));
+            put_line(&mut text, &format!("  {} {}", fact.mark(), fact.line()));
         }
         if let Some(line) = step.gap_line() {
             put_line(&mut text, &format!("  {line}"));
@@ -4561,7 +4553,10 @@ pub(crate) fn short_text(report: &Report) -> String {
             } else {
                 put_line(
                     &mut text,
-                    &format!("  ✗ {} has a spotlight with no reason: {}", fact.id, fact.description),
+                    &format!(
+                        "  ! {} has a spotlight with no reason (a proposal of Semilla): {}",
+                        fact.id, fact.description
+                    ),
                 );
             }
         }

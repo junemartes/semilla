@@ -31,18 +31,19 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
   syntax only:
   item `depot::table!#0`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro call `table!( A = "macro_rules! a", )` → `table!( A = "macro_rules! b", )` (makes: `pub const A`) [declaration · code equal]
-      derived by Semilla: syntax only: no MIR element (declaration)
+      guaranteed by Semilla: syntax only: no MIR element (declaration)
       expansion: `table!( A = "macro_rules! b", )` at `depot::table!#0` (src/lib.rs:5): expansion changed: value of `depot::A` changed: "macro_rules! a" → "macro_rules! b" (the public API can change: a different crate can use the item) [semantics]
   cover: each of the 2 changed line(s) is in a fact
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   expansions: 1 changed
     `table!( A = "macro_rules! b", )` at `depot::table!#0` (src/lib.rs:5): expansion changed: `macro_rules! table` (src/lib.rs:1): value of `depot::A` changed: "macro_rules! a" → "macro_rules! b" (the public API can change: a different crate can use the item) [semantics]; the input of the call changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s)
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
 ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro call `table!( A = "macro_rules! a", )` → `table!( A = "macro_rules! b", )` (makes: `pub const A`) [declaration · code equal]
     lines: src/lib.rs:6, src/lib.rs:-6

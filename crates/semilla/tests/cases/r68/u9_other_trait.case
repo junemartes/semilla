@@ -34,29 +34,30 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `<shop::X as std::ops::Add>::add` (src/lib.rs:5): a removed body: `#[removed(<shop::X as core::ops::arith::Add>::add)] fn add_removed() -> bool { … }`
     MIR changes with no claim: `<shop::X as std::ops::Sub>::sub` (src/lib.rs:5): an added body: `#[new(<shop::X as core::ops::arith::Sub>::sub)] fn sub_new() -> bool { … }`
-  changed lines: 6; derived by Semilla: 6 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 6 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 14 in entries (8 implicit), 0 in the section of R92.4-1
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (2 statements); no proposal: 0 (0 hunks); changed nodes: 6 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 14 in entries (8 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::impl <X as core::ops::Sub>`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only; 3 nodes): trait impl `<X as core::ops::Sub>` added with: `type Output`, `fn sub` (the public API can change: a different crate can use the item) [added · code different]
-      derived by Semilla: added code with no partner: the item `shop::impl <X as core::ops::Sub>`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::impl <X as core::ops::Sub>`; Semilla found no partner; to confirm it: `s.added("shop::impl <X as core::ops::Sub>", "");`
       affected bodies: shop::<X as core::ops::Sub>::sub
       graph: +1 body, +1 overflow check (implicit), +1 return, +1 panic (implicit), +3 arrows (2 implicit)
       control flow: + graph of `<shop::X as std::ops::Sub>::sub`: 4 points, 3 arrows (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   item `shop::impl <X as std::ops::Add>`:
   ◆ f1 delete (Semilla; R90.2-3, a body of the old MIR only; 3 nodes): trait impl `<X as std::ops::Add>` removed with: `type Output`, `fn add` (the public API can change: a different crate can use the item) [removed · code different]
-      derived by Semilla: removed code with no partner: the item `shop::impl <X as std::ops::Add>`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::impl <X as std::ops::Add>`; Semilla found no partner; to confirm it: `s.removed("shop::impl <X as std::ops::Add>", "");`
       affected bodies: shop::<X as std::ops::Add>::add
       graph: −1 body, −1 overflow check (implicit), −1 return, −1 panic (implicit), −3 arrows (2 implicit)
       control flow: − graph of `<shop::X as std::ops::Add>::add`: 4 points, 3 arrows (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   cover: each of the 6 changed line(s) is in a fact
+  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 2 bodies
     <shop::X as std::ops::Add>::add (src/lib.rs:5): graph removed: 4 points, 3 arrows
     <shop::X as std::ops::Sub>::sub (src/lib.rs:5): graph added: 4 points, 3 arrows
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s)
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (2 statements)
 === positions
 ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only; 3 nodes): trait impl `<X as core::ops::Sub>` added with: `type Output`, `fn sub` (the public API can change: a different crate can use the item) [added · code different]
     lines: src/lib.rs:3, src/lib.rs:5-6

@@ -48,29 +48,37 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::list::larger` (src/list/mod.rs:11): the full compare: `#[same(depot::list::larger)] fn larger_same() {}`; a difference: `#[change(depot::list::larger)] fn larger_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::list::larger)] fn larger_different() -> bool { … }`
-  changed lines: 28; derived by Semilla: 28 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 28; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 28; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 28 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::list::larger`:
-  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element; 2 nodes; one change (R92.6-1)): changed path `a` → `b` at `depot::list::larger/S0/init/args[0]`; changed path `b` → `a` at `depot::list::larger/S0/init/args[1]` [semantics · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
-      affected bodies: depot::list::larger
+  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed path `a` → `b` at `depot::list::larger/S0/init/args[0]` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::depot::list::larger, "");`
+      affected bodies: depot::list::larger (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
-      equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
+      equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes (the same line for f2)
       docs of `depot::list::larger`, no edit in this step (src/list/mod.rs:10): `/// The larger one.`
       note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
+  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f1 shares a changed MIR element (R106.12-1)): changed path `b` → `a` at `depot::list::larger/S0/init/args[1]` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::depot::list::larger, "");`
+      affected bodies: depot::list::larger (with 1 other edit of this body)
+      graph: same graph (the edit keeps the control flow)
+      equivalence: the same line as f1
   transformations:
   item `depot::list`:
   ◆ f3 move (Semilla; R90.2-5, the pair check holds): source place of `depot::list`: file `src/list.rs` → file `src/list/mod.rs`; 1 of 2 items and 13 lines keep their tokens [move · no code]
-      derived by Semilla: a move whose check holds, with each use
+      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; pair chosen by Semilla: `depot::list` → `src/list.rs` (by similarity); to confirm it: `s.changed("depot::list", "");`
   cover: each of the 28 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
     depot::list::larger (src/list/mod.rs:11): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   comments: 1 comment(s) of the changed items have no edit in this step
 
-remaining diff: 0 hunk(s), 0 of 28 changed line(s)
+remaining diff: 0 hunk(s), 0 of 28 changed line(s) with no proposal; 28 proposed by Semilla (2 statements)
 === positions
-◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element; 2 nodes; one change (R92.6-1)): changed path `a` → `b` at `depot::list::larger/S0/init/args[0]`; changed path `b` → `a` at `depot::list::larger/S0/init/args[1]` [semantics · code different]
+◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed path `a` → `b` at `depot::list::larger/S0/init/args[0]` [semantics · code different]
+    lines: src/list.rs:-12, src/list/mod.rs:12
+◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f1 shares a changed MIR element (R106.12-1)): changed path `b` → `a` at `depot::list::larger/S0/init/args[1]` [semantics · code different]
     lines: src/list.rs:-12, src/list/mod.rs:12
 ◆ f3 move (Semilla; R90.2-5, the pair check holds): source place of `depot::list`: file `src/list.rs` → file `src/list/mod.rs`; 1 of 2 items and 13 lines keep their tokens [move · no code]
     lines: src/list.rs:-1-11, src/list.rs:-13-14, src/list/mod.rs:1-11, src/list/mod.rs:13-14

@@ -180,6 +180,11 @@ enum Command {
         /// a large project).
         #[arg(long)]
         fast: bool,
+        /// Print the map of pass A (the syntax and the intent file, no compiled code) on the
+        /// error output before the compiled check ends. A terminal gets it with no option. The
+        /// final text of the step does not change.
+        #[arg(long = "early-map")]
+        early_map: bool,
     },
     /// Add facts of the agent to a stored step: `semilla fact --same '…' --change '…'`.
     ///

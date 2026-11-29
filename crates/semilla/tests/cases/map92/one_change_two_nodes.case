@@ -1,7 +1,7 @@
-note: two changed nodes in one expression own one changed MIR element: one change, one entry
+note: two changed nodes in one expression own one changed MIR element: two entries of the syntax diff, each with the label of pass B (R106.12-1, it changes R92.6-1)
 rule+: R92.6-1
-must_match: changed nodes: 2 in 1 entries
-must_match: one change \(R92.6-1\)
+must_match: changed nodes: 2 in 2 entries
+must_match: the compiled code of this entry and of f2 shares a changed MIR element \(R106\.12-1\)
 === both Cargo.toml
 [package]
 name = "depot"
@@ -25,21 +25,29 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::total`:
-  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element; 2 nodes; one change (R92.6-1)): changed path `a` → `b` at `depot::total/S0/init/lhs`; changed literal `2` → `3` at `depot::total/S0/init/rhs` [semantics · code different]
-      derived by Semilla: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: a * 2` → `overflow: b * 3`, implicit))
-      affected bodies: depot::total
+  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed path `a` → `b` at `depot::total/S0/init/lhs` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: a * 2` → `overflow: b * 3`, implicit)); to confirm it: `s.changed(after::depot::total, "");`
+      affected bodies: depot::total (with 1 other edit of this body)
       graph: same structure: 1 changed check (`overflow: a * 2` → `overflow: b * 3`, implicit)
       control flow: ~ check `overflow: a * 2` → `overflow: b * 3` (src/lib.rs:-2, src/lib.rs:2)
       equivalence: MIR changes alone; the body: MIR changes
+  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f1 shares a changed MIR element (R106.12-1)): changed literal `2` → `3` at `depot::total/S0/init/rhs` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::depot::total, "");`
+      affected bodies: depot::total (with 1 other edit of this body)
+      graph: no graph change of its own
+      equivalence: MIR changes alone; the body: MIR changes
   cover: each of the 2 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
     depot::total (src/lib.rs:1): same structure: 1 changed check; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s)
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
-◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element; 2 nodes; one change (R92.6-1)): changed path `a` → `b` at `depot::total/S0/init/lhs`; changed literal `2` → `3` at `depot::total/S0/init/rhs` [semantics · code different]
+◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed path `a` → `b` at `depot::total/S0/init/lhs` [semantics · code different]
+    lines: src/lib.rs:2, src/lib.rs:-2
+◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f1 shares a changed MIR element (R106.12-1)): changed literal `2` → `3` at `depot::total/S0/init/rhs` [semantics · code different]
     lines: src/lib.rs:2, src/lib.rs:-2

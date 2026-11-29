@@ -51,16 +51,15 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     ✗ false: i1 `#[rewrite(shop::f)] fn square()`: the check of `--same 'rewrite fn square in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site: no changed body of the scope has the old closure body with a binding whose new code is the new closure body (R97.5-1))
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::f` (src/lib.rs:5): the full compare: `#[same(shop::f)] fn f_same() {}`; a difference: `#[change(shop::f)] fn f_change(x: u32) -> bool { … }` or `#[different(shop::f)] fn f_different() -> bool { … }`
-  phases: the statements explain 0 of 2 changed line(s); Semilla gives the other 2 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); remaining: 2 (1 hunk); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[rewrite(shop::f)] fn square at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
   cause: no site: no changed body of the scope has the old closure body with a binding whose new code is the new closure body (R97.5-1)
-  remaining lines: 2 of 2 changed line(s) after the file
+  no proposal: 0 of 2 changed line(s) after the file
   real edits:
   item `shop::f`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed method_call: `g(x).wrapping_mul(g(x))` → `g(x).pow(2)` at `shop::f/tail` [semantics · code different]
-      remaining: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`g`), 1 changed call target (`num::<impl u32>::wrapping_mul` → `num::<impl u32>::pow`), +1 arrow, −2 arrows)
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`g`), 1 changed call target (`num::<impl u32>::wrapping_mul` → `num::<impl u32>::pow`), +1 arrow, −2 arrows); to confirm it: `#[change(shop::f, reason = "")] fn f_sentence() {}`
       affected bodies: shop::f
       graph: −1 call (`g`), 1 changed call target (`num::<impl u32>::wrapping_mul` → `num::<impl u32>::pow`), +1 arrow, −2 arrows
       control flow: − call `g` (src/lib.rs:-6): return → call `num::<impl u32>::wrapping_mul`
@@ -69,20 +68,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: MIR changes
   cover: each of the 2 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -3,5 +3,5 @@ `shop::f`
-   }
-   
-   pub fn f(x: u32) -> u32 {
-  -    g(x).wrapping_mul(g(x))
-  +    g(x).pow(2)
-   }
-    cause (f1): a new shape of the control flow: 1 point(s) go away (graph: −1 call (`g`), 1 changed call target (`num::<impl u32>::wrapping_mul` → `num::<impl u32>::pow`), +1 arrow, −2 arrows)
-    nearest statement: i1 `#[rewrite(shop::f)] fn square()`: false (a claim that is not proved does not state the entry)
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::f=TEXT'; if it does not change, --same 'rewrite $a.wrapping_mul($a) => $a.pow(2)'
-    to explain it: `#[change(shop::f, reason = "…")] fn f_sentence() {}` (a sentence: stated, not checked)
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
     shop::f (src/lib.rs:5): graph changes: −1 call, 1 changed call target, +1 arrow, −2 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

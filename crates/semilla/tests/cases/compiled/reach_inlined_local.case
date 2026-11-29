@@ -40,27 +40,28 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `shop::cost` (src/lib.rs:9): the same MIR text; a changed callee: `shop::tier`; the full compare: `#[same(shop::cost)] fn cost_same() {}`; a difference: `#[change(shop::cost)] fn cost_change(k: u8, n: u32) -> bool { … }` or `#[different(shop::cost)] fn cost_different() -> bool { … }`
     MIR changes with no claim: `shop::tier` (src/lib.rs:1): the full compare: `#[same(shop::tier)] fn tier_same() {}`; a difference: `#[change(shop::tier)] fn tier_change(k: u8) -> bool { … }` or `#[different(shop::tier)] fn tier_different() -> bool { … }`
-  changed lines: 5; derived by Semilla: 5 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 3 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit, 1 explained by the check of a transformation), 0 in the section of R92.4-1
+  changed lines: 5; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 5; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 5 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit, 1 explained by the check of a transformation), 0 in the section of R92.4-1
   real edits:
   item `shop::tier`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `4` → `5` at `shop::tier/S0/arm[1].body` [semantics · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::tier, "");`
       affected bodies: shop::tier
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
   transformations:
   item `shop::cost`:
   ◆ f1 inline (Semilla; R94.3-1, equal MIR after the normal form (the copy and move chains of a local); 2 nodes): inlined variable `t` = `tier(k)` (1 use) at `shop::cost/S0` [move · code equal]
-      derived by Semilla: a inline whose check holds
+      proposed by Semilla, not confirmed by the agent: a inline whose check holds; pair chosen by Semilla: the inline that the check finds; to confirm it: `s.changed("shop::cost", "");`
       graph: no change after the check: the equal MIR at `n0` explains 1 graph change(s)
       equivalence: MIR changes: the same MIR text; a changed callee: `shop::tier`
   cover: each of the 5 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 2 bodies
     shop::cost (src/lib.rs:9): same structure: explained by f1 (1 graph change); MIR changes (the same MIR text; a changed callee: `shop::tier`)
     shop::tier (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 5 changed line(s)
+remaining diff: 0 hunk(s), 0 of 5 changed line(s) with no proposal; 5 proposed by Semilla (2 statements)
 === positions
 ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `4` → `5` at `shop::tier/S0/arm[1].body` [semantics · code different]
     lines: src/lib.rs:4, src/lib.rs:-4

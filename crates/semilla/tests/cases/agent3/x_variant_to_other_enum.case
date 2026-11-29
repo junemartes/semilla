@@ -119,19 +119,18 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `depot::mode_name` (src/lib.rs:24): a type of the signature changes (the type `Mode` changes: `depot::Mode`: `enum Mode { }` → `enum Mode { }`): `#[same(depot::mode_name)] fn mode_name(m_before: &before::depot::Mode, m_after: &after::depot::Mode) -> bool { !(same(m_bef… (147 characters more; `semilla expand --step 0` shows the full line) …e_change() -> bool { … }` or `#[different(depot::mode_name)] fn mode_name_different() -> bool { … }`
     MIR changes with no claim: `depot::start` (src/lib.rs:25): the signature changes (`fn start () -> Mode` → `fn start () -> Other`): `#[same(depot::start)] fn start() -> bool { let old = before::depot::start(); let new = after::depot::start(); true }`; a difference: `#[change(depot::start)] fn start_change() -> bool { … }` or `#[different(depot::start)] fn start_different() -> bool { … }`
-  phases: the statements explain 0 of 7 changed line(s); Semilla gives the other 7 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 7; derived by Semilla: 3 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 4 (1 hunk); changed nodes: 7 in 5 entries, 4 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 7; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 7; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 7 (4 statements); no proposal: 0 (0 hunks); changed nodes: 7 in 5 entries, 4 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::Mode::Idle`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): variant `depot::Mode::Idle` removed: `Idle` (the public API can change: a different crate can use the item) [removed · code different]
-      remaining: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("depot::Mode::Idle", "");`
       affected bodies: depot::mode_name
       through: `depot::Mode` (1 body), `depot::mode_name` (1 body)
       graph: no graph change of its own
       ! public API: the compare does not cover the code of a different crate
   item `depot::mode_name`:
   ◆ f3 delete (Semilla; R90.2-3, 3 removed MIR elements): removed match arm `Mode::Idle => "idle"` at `depot::mode_name/S0/arm[0].pat` [semantics · code different]
-      remaining: a new shape of the control flow: the removed statement takes `−1 branch (`m`)`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the removed statement takes `−1 branch (`m`)`; to confirm it: `s.changed(after::depot::mode_name, "");`
       affected bodies: depot::mode_name
       graph: −1 branch (`m`), +1 arrow, −3 arrows
       control flow: − branch `m` (src/lib.rs:-23): depot::Mode::Idle → return, depot::Mode::Busy → return
@@ -140,12 +139,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   item `depot::start`:
   ◆ f4 replace (Semilla; R90.2-2, 1 changed MIR element): changed path `Mode::Idle` → `Other::Rest` at `depot::start/tail` [semantics · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::depot::start, "");`
       affected bodies: depot::start (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): return type of `depot::start` `-> Mode` → `-> Other` (the public API can change: a different crate can use the item) [declaration · code different]
-      derived by Semilla: a changed declaration; each use whose only change is the counterpart follows it
+      proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; to confirm it: `s.changed(after::depot::start, "");`
       affected bodies: depot::start (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
@@ -153,28 +152,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `depot::Other`:
   ◆ f5 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `depot::start` (the name record); 2 nodes): added `depot::Other` (the public API changes: a different crate can now use the item) [added · no code]
-      derived by Semilla: syntax only: no MIR element (added)
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added(after::depot::Other, "");`
       ! public API: the compare does not cover the code of a different crate
   cover: each of the 7 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -19,9 +19,9 @@ `depot::Mode`
-           fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "bin {}", self.0) }
-       }
-   }
-  -pub enum Mode { Idle, Busy }
-  -pub fn mode_name(m: &Mode) -> &'static str { match m { Mode::Idle => "idle", Mode::Busy => "busy" } }
-  +pub enum Mode { Busy }
-   pub enum Other { Rest }
-  +pub fn mode_name(m: &Mode) -> &'static str { match m { Mode::Busy => "busy" } }
-   pub fn start() -> Other { Other::Rest }
-   pub fn limit() -> u32 { 10 }
-   pub fn uses_limit() -> u32 { limit() + limit() }
-    cause (f1, f3): a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; a new shape of the control flow: the removed statement takes `−1 branch (`m`)`
-    to explain it: `s.changed("depot::Mode::Idle", "…");` (a sentence: stated, not checked)
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::mode_name=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit
-    to explain it: `s.changed(after::depot::mode_name, "…");` (a sentence: stated, not checked)
+  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 2 bodies
     depot::mode_name (src/lib.rs:24): graph changes: −1 branch, +1 arrow, −3 arrows; MIR changes
     depot::start (src/lib.rs:25): same graph (the edit keeps the control flow); MIR changes

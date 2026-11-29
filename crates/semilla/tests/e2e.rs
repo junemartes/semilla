@@ -98,6 +98,8 @@ fn without_not_stated(text: &str) -> String {
             "not stated (",
             "not stated;",
             "derived by Semilla: ",
+            "guaranteed by Semilla: ",
+            "proposed by Semilla, not confirmed by the agent: ",
             "remaining: ",
             "stated by ",
             "follows ",
@@ -937,7 +939,7 @@ fn a_file_mode_change_has_the_text_for_a_file_mode() {
     executable("crates/shop-core/src/cart.rs");
     let out = semilla(repo, &["step", "make cart.rs executable"]);
     let text = String::from_utf8_lossy(&out.stdout);
-    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert_eq!(out.status.code(), Some(0), "{text}");
     assert!(
         text.contains(
             "spotlight: a file mode (a tool can run or skip a file by its mode); it needs a reason: --reason 'crates/shop-core/src/cart.rs:=…'"
@@ -948,16 +950,10 @@ fn a_file_mode_change_has_the_text_for_a_file_mode() {
         text.contains("crates/shop-core/src/cart.rs: changed (mode 100644 → 100755)") && !text.contains("does not parse"),
         "{text}"
     );
-    run(
-        repo,
-        &[
-            "step",
-            "make cart.rs executable",
-            "--reason",
-            "crates/shop-core/src/cart.rs:=a test of the mode",
-        ],
-        0,
-    );
+    // The step with the open spotlight is accepted and stored; `semilla fact --reason` gives the
+    // reason to the stored step.
+    let out = run(repo, &["fact", "--reason", "crates/shop-core/src/cart.rs:=a test of the mode"], 0);
+    assert!(out.contains("1 new reason(s)"), "{out}");
     // A manifest with a mode change and a key change: the key fact, and the mode fact. Only
     // the mode needs a reason.
     let manifest = "crates/shop-core/Cargo.toml";
@@ -967,15 +963,100 @@ fn a_file_mode_change_has_the_text_for_a_file_mode() {
         &std::fs::read_to_string(repo.join(manifest)).unwrap().replace("0.1.0", "0.1.1"),
     );
     executable(manifest);
+    // [R106.4-3] The open spotlight of the mode is a proposal: the step is accepted.
     let out = semilla(repo, &["step", "version 0.1.1"]);
     let text = String::from_utf8_lossy(&out.stdout);
-    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(text.contains(&format!("to confirm it: `s.reason_for(\"{manifest}:\", \"\");`")), "{text}");
     assert!(
         text.contains("package.version") && text.contains("0.1.1") && text.contains(&format!("{manifest}: changed (mode 100644 → 100755)")),
         "{text}"
     );
     assert_eq!(text.lines().filter(|line| line.contains("it needs a reason:")).count(), 1, "{text}");
     assert!(text.contains("spotlight: a file mode (") && !text.contains("cannot compare"), "{text}");
+}
+
+/// Design 106 (R106.4-3, R106.5-1): an open spotlight is a proposal and the step is accepted.
+/// The loop of the guide on the stored step: `semilla remaining --intent FILE` with a
+/// `reason_for` statement, then `semilla fact --step N --intent FILE` stores it.
+#[test]
+fn a_reason_for_statement_confirms_a_spotlight_of_a_stored_step() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = setup();
+    let repo = &dir.path().join("repo");
+    git(repo, &["update-index", "--chmod=+x", "crates/shop-core/src/cart.rs"]);
+    std::fs::set_permissions(repo.join("crates/shop-core/src/cart.rs"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let out = run(repo, &["step", "make cart.rs executable"], 0);
+    assert!(
+        out.contains("! spotlight: a file mode (") && out.contains("to confirm it: `s.reason_for(\"crates/shop-core/src/cart.rs:\", \"\");`"),
+        "{out}"
+    );
+    let file = "/// The mode.\nfn mode(s: &mut Step) {\n    s.reason_for(\"crates/shop-core/src/cart.rs:\", \"A test of the mode.\");\n}\n";
+    write(repo, ".semilla/intent/step.rs", file);
+    let checked = run(repo, &["remaining", "--intent", ".semilla/intent/step.rs"], 0);
+    assert!(
+        checked.contains("s.reason_for at .semilla/intent/step.rs:3 (group `mode`): stated"),
+        "{checked}"
+    );
+    let stored = run(repo, &["fact", "--step", "0", "--intent", ".semilla/intent/step.rs"], 0);
+    assert!(
+        stored.contains("check: the reason of the spotlight `crates/shop-core/src/cart.rs:`: Semilla does not check it"),
+        "{stored}"
+    );
+    let again = run(repo, &["expand", "--step", "0"], 0);
+    assert!(
+        again.contains("A test of the mode.") && !again.contains("it needs a reason") && !again.contains("proposed by Semilla, not confirmed"),
+        "{again}"
+    );
+}
+
+/// Design 106 (R106.4-1, R106.4-2): a guarantee is only for compared equal code of an item of
+/// the two trees and for a syntax-only edit with a compare. Equal code of an item that only one
+/// tree has follows a pairing that Semilla chose, and a changed doc test has no compare: each is
+/// a proposal.
+#[test]
+fn equal_code_under_a_chosen_pair_and_a_doc_test_are_proposals() {
+    let dir = setup();
+    let repo = &dir.path().join("repo");
+    let tag = "pub struct Tag<T>(pub T);\n\nimpl crate::Show for Tag<u8> {\n    fn show(&self) -> u32 {\n        u32::from(self.0)\n    }\n}\n\nimpl crate::Show for Tag<u16> {\n    fn show(&self) -> u32 {\n        u32::from(self.0)\n    }\n}\n";
+    let doc = "/// The double.\n///\n/// ```\n/// assert_eq!(shop_core::double(2), 4);\n/// ```\npub fn double(x: u32) -> u32 {\n    x.wrapping_mul(2)\n}\n";
+    let show = "pub trait Show {\n    fn show(&self) -> u32;\n}\n\n";
+    write(
+        repo,
+        "crates/shop-core/src/lib.rs",
+        &format!("pub mod cart;\n\n{show}{}\n{doc}", tag.replace("crate::Show", "Show")),
+    );
+    commit_all(repo, "a tag");
+    write(
+        repo,
+        "crates/shop-core/src/lib.rs",
+        &format!("pub mod cart;\npub mod tags;\n\n{show}{}", doc.replace("(2), 4)", "(3), 6)")),
+    );
+    write(repo, "crates/shop-core/src/tags.rs", tag);
+    let out = run(repo, &["step", "move the tag"], 0);
+    // Positive: the equal methods of the moved impl blocks and the doc test are proposals. The
+    // methods are nodes of the entry of the added module (the fact of the syntax diff, R106.12-2):
+    // their equal compiled code is a label of the entry, not an entry of its own.
+    let entry = |head: &str| {
+        let at = out.find(head).unwrap_or_else(|| panic!("{head}\n{out}"));
+        out[at..].lines().nth(1).unwrap_or_default().to_string()
+    };
+    let methods = entry("3 nodes; the nodes of other kinds: n7 n8 same code (R106.12-2)): added `shop_core::tags`");
+    assert!(
+        methods.starts_with("      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop_core::tags`")
+            && !out.contains("split by kind (R92.7-1)"),
+        "{out}"
+    );
+    let doc = entry("doc test of `shop_core::double` changed [docs · no compare]");
+    assert!(
+        doc.starts_with("      proposed by Semilla, not confirmed by the agent: syntax only (docs), and Semilla did not compare its compiled code"),
+        "{out}"
+    );
+    // Negative: no line is guaranteed, and no line says "equal code" as a guarantee.
+    assert!(
+        out.contains("guaranteed by Semilla: 0 (0 entries)") && !out.contains("      guaranteed by Semilla: "),
+        "{out}"
+    );
 }
 
 #[test]
@@ -1250,14 +1331,19 @@ fn an_empty_reason_and_an_empty_intent_are_rejected() {
         String::from_utf8_lossy(&intent.stderr)
     );
     // A reason with a partial anchor is not in use: the step tells it, and the next command omits it.
-    let partial = run(repo, &["step", "add a script", "--reason", "ci=the CI runs it"], 1);
+    let partial = run(repo, &["step", "add a script", "--reason", "ci=the CI runs it"], 0);
     assert!(partial.contains("the reason for `ci` belongs to no fact of this step"), "{partial}");
+    assert!(partial.contains("--reason 'ci.sh:=…'"), "{partial}");
+    // [R106.4-3] The step with the open spotlight is accepted and stored; `semilla fact` gives the reason.
+    assert!(partial.starts_with("accepted"), "{partial}");
+    let stored = run(repo, &["fact", "--reason", "ci.sh:=the CI runs it"], 0);
+    assert!(stored.contains("1 new reason(s)") && !stored.contains("belongs to no fact"), "{stored}");
+    let empty = semilla(repo, &["fact", "--reason", "ci.sh:="]);
     assert!(
-        partial.contains("run again: semilla step 'add a script' --reason 'ci.sh:=<why>'"),
-        "{partial}"
+        empty.status.code() == Some(2) && String::from_utf8_lossy(&empty.stderr).contains("is not KEY=TEXT with a text"),
+        "{}",
+        String::from_utf8_lossy(&empty.stderr)
     );
-    let stored = run(repo, &["step", "add a script", "--reason", "ci.sh:=the CI runs it"], 0);
-    assert!(stored.contains("accepted") && !stored.contains("belongs to no fact"), "{stored}");
 }
 
 const READERS: &str = r#"pub mod cart;
@@ -1335,14 +1421,20 @@ fn a_file_that_a_crate_reads_at_build_time_is_a_build_input() {
         let file = "crates/shop-core/src/rate.txt";
         let old = std::fs::read_to_string(repo.join(file)).unwrap();
         write(repo, file, &old.replace('1', "5"));
-        let out = run(repo, &["step", "change the rate"], 1);
+        let out = run(repo, &["step", "change the rate"], 0);
         assert!(
             out.contains(&format!("{file}: changed [file · code different]")) && out.contains("affected bodies: shop_core::rate"),
             "{out}"
         );
-        assert!(out.contains(&format!("✗ spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); it needs a reason: --reason '{file}:=…'")), "{out}");
-        let out = run(repo, &["step", "change the rate", "--reason", &format!("{file}:=the new rate")], 0);
-        assert!(out.contains("accepted"), "{out}");
+        assert!(out.contains(&format!("! spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); it needs a reason: --reason '{file}:=…'")), "{out}");
+        // [R106.4-3] The step with the open spotlight is accepted and stored; `semilla fact` gives the reason.
+        let out = run(repo, &["fact", "--reason", &format!("{file}:=the new rate")], 0);
+        assert!(
+            out.contains("1 new reason(s)") && out.contains("proposed by Semilla: 0 (0 statements)"),
+            "{out}"
+        );
+        // Semilla does not check a reason: its lines count as "sentence only".
+        assert!(out.contains("stated: 2 (form: 0, sentence only: 2; "), "{out}");
     }
     std::fs::write(repo.join("crates/shop-core/src/logo.png"), [0x89, b'P', b'N', b'G', 0, 1, 2, 0xfe, 7]).unwrap();
     let out = run(repo, &["step", "change the logo"], 0);
@@ -1369,17 +1461,23 @@ fn a_file_that_a_crate_reads_at_build_time_is_a_build_input() {
         ("crates/shop-core/src/hidden.txt", "reads this file at build time"),
     ] {
         write(repo, file, "new text\n");
-        let out = run(repo, &["step", &format!("change {file}")], 1);
+        // [R106.4-3] The open spotlight is a proposal: the step is accepted, and the line of the
+        // proposal names its statement.
+        let out = run(repo, &["step", &format!("change {file}")], 0);
         assert!(
             out.contains(&format!("{file}: changed [file · no code]")) && out.contains("needs a reason") && out.contains(reader),
             "{out}"
         );
-        let out = run(
-            repo,
-            &["step", &format!("change {file}"), "--reason", &format!("{file}:=the text is clearer")],
-            0,
+        assert!(
+            out.contains("proposed by Semilla, not confirmed by the agent: a spotlight: ")
+                && out.contains(&format!("to confirm it: `s.reason_for(\"{file}:\", \"\");`")),
+            "{out}"
         );
-        assert!(out.contains("accepted"), "{out}");
+        let out = run(repo, &["fact", "--reason", &format!("{file}:=the text is clearer")], 0);
+        assert!(
+            out.contains("1 new reason(s)") && out.contains("proposed by Semilla: 0 (0 statements)"),
+            "{out}"
+        );
     }
 }
 
@@ -1413,28 +1511,21 @@ fn an_include_file_is_code_with_each_name_and_each_content() {
             .unwrap()
             .replace(old, &format!("    include!(\"{name}\")\n"));
         write(repo, "crates/shop-core/src/lib.rs", &lib);
-        let out = run(repo, &["step", &format!("move the value of {function}")], 1);
+        let out = run(repo, &["step", &format!("move the value of {function}")], 0);
         assert!(
             out.contains(&format!("{file}: added [file · code different]")) && out.contains(&format!("affected bodies: shop_core::{function}")),
             "{out}"
         );
-        assert!(out.contains(&format!("✗ spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); it needs a reason: --reason '{file}:=…'")), "{out}");
+        assert!(out.contains(&format!("! spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); it needs a reason: --reason '{file}:=…'")), "{out}");
         // One reason is sufficient in the two cases: the `include!` call is not a second cause.
-        assert!(!out.contains(CONFIG_NOTE) && out.matches("spotlight:").count() == 1, "{out}");
-        assert_eq!(out.matches("--reason '").count(), 2, "one spotlight line and one `run again` line: {out}");
+        // [R106.4-3] One spotlight line and one proposal; no line `run again` (design 106).
+        assert!(!out.contains(CONFIG_NOTE) && out.matches("! spotlight:").count() == 1, "{out}");
+        assert_eq!(out.matches("--reason '").count(), 1, "one spotlight line: {out}");
+        assert_eq!(out.matches(&format!("s.reason_for(\"{file}:\", \"\")")).count(), 1, "one proposal: {out}");
         // The compare result of the edit facts shows if the content is the same.
         assert_eq!(out.contains("[semantics · code equal]"), equal, "{out}");
-        let out = run(
-            repo,
-            &[
-                "step",
-                &format!("move the value of {function}"),
-                "--reason",
-                &format!("{file}:=the value is in a file now"),
-            ],
-            0,
-        );
-        assert!(out.starts_with("accepted"), "{out}");
+        let out = run(repo, &["fact", "--reason", &format!("{file}:=the value is in a file now")], 0);
+        assert!(out.contains("1 new reason(s)"), "{out}");
     }
     assert!(lib.contains("    7\n"));
 }
@@ -1495,7 +1586,16 @@ fn a_tagged_change_set_is_closed() {
     // A rejected first step of a new change set opens no session.
     let manifest = std::fs::read_to_string(repo.join("Cargo.toml")).unwrap();
     write(repo, "Cargo.toml", &format!("{manifest}\n[profile.dev]\noverflow-checks = false\n"));
-    let out = semilla(repo, &["step", "no overflow checks"]);
+    // [R106.4-3] An open spotlight no longer rejects a step: the step has a false fact.
+    let out = semilla(
+        repo,
+        &[
+            "step",
+            "no overflow checks",
+            "--same",
+            "rename shop_core::cart::none shop_core::cart::none2",
+        ],
+    );
     assert_eq!(out.status.code(), Some(1), "{}", String::from_utf8_lossy(&out.stdout));
     let status = run(repo, &["status"], 0);
     assert!(
@@ -1570,8 +1670,12 @@ fn a_profile_change_shows_its_affected_bodies() {
     run(repo, &["old-step", "begin", "no overflow checks"], 0);
     let manifest = std::fs::read_to_string(repo.join("Cargo.toml")).unwrap();
     write(repo, "Cargo.toml", &format!("{manifest}\n[profile.dev]\noverflow-checks = false\n"));
-    let check = run(repo, &["check", "--full"], 1);
-    assert!(check.contains("profile.dev.overflow-checks added (false)"), "{check}");
+    // [R106.4-3] The open spotlight of the profile is a proposal: the check is accepted.
+    let check = run(repo, &["check", "--full"], 0);
+    assert!(
+        check.contains("profile.dev.overflow-checks added (false)") && check.contains("result: accepted"),
+        "{check}"
+    );
     // Only the body with the addition changes. Before batch 5g, `shop_app (bin "shop-app")::main` was in the list
     // with no change of its MIR: the test build had two bodies with this name (the `main` of the
     // user and the `main` of the test harness), and the profile changes the key of each target.
@@ -1692,12 +1796,23 @@ fn one_command_for_each_step() {
     let repo = &dir.path().join("repo");
     let manifest = std::fs::read_to_string(repo.join("Cargo.toml")).unwrap();
     write(repo, "Cargo.toml", &format!("{manifest}\n[profile.dev]\noverflow-checks = false\n"));
-    let output = semilla(repo, &["step", "no overflow checks"]);
+    // [R106.4-3] An open spotlight no longer rejects a step: the step has a false fact.
+    let output = semilla(
+        repo,
+        &[
+            "step",
+            "no overflow checks",
+            "--same",
+            "rename shop_core::cart::none shop_core::cart::none2",
+        ],
+    );
     let text = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(1), "{text}");
     assert!(
         text.starts_with("rejected: step 0")
-            && text.contains("run again: semilla step 'no overflow checks' --reason 'Cargo.toml:profile.dev.overflow-checks=<why>'"),
+            && text.contains(
+                "run again (without the false fact): semilla step 'no overflow checks' --reason 'Cargo.toml:profile.dev.overflow-checks=<why>'"
+            ),
         "{text}"
     );
     let session = std::fs::read_to_string(repo.join(".semilla/session.json")).unwrap_or_default();
@@ -1782,7 +1897,15 @@ fn one_command_for_each_step() {
     assert!(status.contains("run `semilla status HEAD --verbose`"), "{status}");
     let verbose = run(repo, &["status", "HEAD", "--verbose"], 0);
     assert!(verbose.contains("◆ f1 ") && verbose.contains("\nresult: accepted · 2 steps"), "{verbose}");
-    // The default report is short. `--full` adds the change tree and the sources.
+    assert_short_and_full_review(repo);
+    // The old protocol is in the hidden command `old-step`.
+    run(repo, &["old-step", "begin", "back"], 0);
+    write(repo, "crates/shop-app/src/main.rs", MAIN_V0);
+    run(repo, &["old-step", "end"], 0);
+}
+
+/// The default report of the commit `HEAD` is short. `--full` adds the change tree and the sources.
+fn assert_short_and_full_review(repo: &Path) {
     let out = common::TestDir::new();
     let (short, full) = (out.path().join("short.md"), out.path().join("full.md"));
     run(repo, &["review", "HEAD", "--md", short.to_str().unwrap()], 0);
@@ -1793,10 +1916,6 @@ fn one_command_for_each_step() {
         "{short}"
     );
     assert!(full.contains("## Change tree") && full.contains("## Sources"), "{full}");
-    // The old protocol is in the hidden command `old-step`.
-    run(repo, &["old-step", "begin", "back"], 0);
-    write(repo, "crates/shop-app/src/main.rs", MAIN_V0);
-    run(repo, &["old-step", "end"], 0);
 }
 
 #[test]
@@ -1970,7 +2089,7 @@ fn a_rename_and_a_move_need_no_claim() {
     write(repo, "crates/shop-core/src/lib.rs", &core);
     write(repo, "crates/shop-app/src/main.rs", &app);
     let renamed = run(repo, &["step", "rename balance to cents"], 0);
-    assert!(renamed.starts_with("accepted: step 0") && renamed.contains("renamed `shop_core::Account.balance` → `shop_core::Account.cents` [rename · code different]\n      derived by Semilla: a rename whose check holds, with each use; to refuse it: `semilla pair refuse shop_core::Account.balance shop_core::Account.cents --reason '…'` (R104.3-4)\n      ! the compiled code changes: <shop_core::Account as std::fmt::Debug>::fmt"), "{renamed}");
+    assert!(renamed.starts_with("accepted: step 0") && renamed.contains("renamed `shop_core::Account.balance` → `shop_core::Account.cents` [rename · code different]\n      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; to refuse it: `semilla pair refuse shop_core::Account.balance shop_core::Account.cents --reason '…'` (R104.3-4); pair chosen by Semilla: `shop_core::Account.balance` → `shop_core::Account.cents` (by similarity); to confirm it: `s.changed(\"shop_core::Account.balance\", \"\");`\n      ! the compiled code changes: <shop_core::Account as std::fmt::Debug>::fmt"), "{renamed}");
     // The field is a part of the public API: the rename gets one more fact (batch 5x,
     // round 3).
     assert!(renamed.contains("public API: `shop_core::Account.balance` is now `shop_core::Account.cents` (a different crate can no longer use the old path) [rename · no code]"), "{renamed}");
@@ -2943,11 +3062,13 @@ fn a_field_reorder_owns_the_derived_bodies_and_keeps_the_readers_neutral() {
         ),
     );
     // R65.3-3: `Debug` prints the fields in order, so the order change needs a reason.
-    let out = run(repo, &["step", "reorder the fields of Account"], 1);
+    let out = run(repo, &["step", "reorder the fields of Account"], 0);
     assert!(
         out.contains("an order change in a type with `#[repr]`, a derive, or an attribute macro (`Debug`, `Clone`)"),
         "{out}"
     );
+    // [R106.4-3] The step with open spotlights is accepted and stored: `undo`, then the same step with the reasons (design 106).
+    run(repo, &["undo"], 0);
     let out = run(
         repo,
         &[
@@ -3032,24 +3153,24 @@ fn a_new_cargo_config_changes_the_bodies_of_the_after_tree_only() {
     let out = semilla(repo, &["step", "turn off the overflow checks"]);
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(
-        !out.status.success() && text.contains(".cargo/config: profile.dev.overflow-checks added (false)") && text.contains("needs a reason"),
+        out.status.success() && text.contains(".cargo/config: profile.dev.overflow-checks added (false)") && text.contains("needs a reason"),
         "{text}"
     );
+    // [R106.4-3] The step with the open spotlight is accepted and stored; `semilla fact` gives
+    // the reason, and the stored facts have the compare result.
+    assert!(text.contains("proposed by Semilla, not confirmed by the agent: a spotlight: "), "{text}");
     let out = run(
         repo,
-        &[
-            "step",
-            "turn off the overflow checks",
-            "--reason",
-            ".cargo/config:profile.dev.overflow-checks=the benchmark needs it",
-        ],
+        &["fact", "--reason", ".cargo/config:profile.dev.overflow-checks=the benchmark needs it"],
         0,
     );
+    assert!(out.contains("1 new reason(s)"), "{out}");
+    let out = run(repo, &["expand", "--step", "0"], 0);
     assert!(
         out.contains("[manifest · code different]") && out.contains("affected bodies: shop_core::cart::add"),
         "{out}"
     );
-    assert!(!out.contains("exists only"), "{out}");
+    assert!(!out.contains("exists only") && out.contains("the benchmark needs it"), "{out}");
 }
 
 #[test]
@@ -3250,7 +3371,7 @@ fn a_member_order_change_alone_makes_no_noise() {
     // edit, but `code` gives another number. The fact is `code different` and in the spotlight.
     let code = code.replace("pub enum Kind { Small, Large }", "pub enum Kind { Large, Small }");
     write(repo, "crates/shop-core/src/members.rs", &code);
-    let out = run(repo, &["step", "reorder Kind"], 1);
+    let out = run(repo, &["step", "reorder Kind"], 0);
     let order = fact_line(&out, "member order of `shop_core::members::Kind`");
     assert!(order.ends_with("code different]"), "{out}");
     assert!(
@@ -3263,12 +3384,9 @@ fn a_member_order_change_alone_makes_no_noise() {
         out.contains("affected bodies: shop_core::members::code, shop_core::members::weight"),
         "{out}"
     );
-    let out = run(
-        repo,
-        &["step", "reorder Kind", "--reason", "shop_core::members::Kind=the codes are internal"],
-        0,
-    );
-    assert!(out.starts_with("accepted"), "{out}");
+    // [R106.4-3] The step with the open spotlight is accepted and stored; `semilla fact` gives the reason.
+    let out = run(repo, &["fact", "--reason", "shop_core::members::Kind=the codes are internal"], 0);
+    assert!(out.contains("1 new reason(s)"), "{out}");
 }
 
 #[test]
@@ -3636,11 +3754,13 @@ fn a_target_file_is_rust_code_whatever_its_name() {
         "crates/shop-core/NOTES.md",
         "fn main() {\n    println!(\"cargo:rerun-if-changed=NOTES.md\");\n}\n",
     );
-    let out = run(repo, &["step", "add a build script"], 1);
+    let out = run(repo, &["step", "add a build script"], 0);
     assert!(
         out.contains("crates/shop-core/NOTES.md: added") && out.contains("build script: this file is code of the build script of `shop_core`"),
         "{out}"
     );
+    // [R106.4-3] The step with open spotlights is accepted and stored: `undo`, then the same step with the reasons (design 106).
+    run(repo, &["undo"], 0);
     let out = run(
         repo,
         &[
@@ -3664,22 +3784,19 @@ fn a_target_file_is_rust_code_whatever_its_name() {
         "crates/shop-core/NOTES.md",
         "fn main() {\n    println!(\"cargo:rerun-if-changed=NOTES.md\");\n    let _ = std::fs::write(\"/nonexistent/PWNED\", \"the build script ran\");\n}\n",
     );
-    let out = run(repo, &["step", "reword the notes"], 1);
+    // [R106.4-3] The open spotlight is a proposal: the step is accepted; `semilla fact` gives the reason.
+    let out = run(repo, &["step", "reword the notes"], 0);
     assert!(
         out.contains("crates/shop-core/NOTES.md: changed") && out.contains("build script") && out.contains("needs a reason"),
         "{out}"
     );
-    let out = run(
-        repo,
-        &[
-            "step",
-            "reword the notes",
-            "--reason",
-            "crates/shop-core/NOTES.md:=the script writes a file",
-        ],
-        0,
+    assert!(
+        out.contains("to confirm it: `s.reason_for(\"crates/shop-core/NOTES.md:\", \"\");`"),
+        "{out}"
     );
-    assert!(out.contains("spotlight: build script"), "{out}");
+    let out = run(repo, &["fact", "--reason", "crates/shop-core/NOTES.md:=the script writes a file"], 0);
+    assert!(out.contains("1 new reason(s)"), "{out}");
+    assert!(run(repo, &["expand", "--step", "0"], 0).contains("spotlight: build script"));
     let md = dir.path().join("c1.md");
     run(repo, &["status", "--wait", "600"], 0);
     // The step changes build code. A reviewer command runs it in the sandbox, and the report
@@ -3704,11 +3821,14 @@ fn a_target_file_is_rust_code_whatever_its_name() {
     write(repo, "crates/shop-app/LICENSE.txt", &license.replace("x < 10", "x <= 10"));
     // The driver records no unit for a root file with no `.rs` suffix. So no checked unit
     // reads the file, and the edit has no body evidence: it needs a reason (batch 5w, part A).
-    let out = run(repo, &["step", "reword the license"], 1);
+    // [R106.4-3] The open spotlight is a proposal: the step is accepted. `undo`, then the step
+    // with the reason in the first call.
+    let out = run(repo, &["step", "reword the license"], 0);
     assert!(
         out.contains("no checked unit reads the file `crates/shop-app/LICENSE.txt`") && out.contains("--reason 'crates/shop-app/LICENSE.txt=…'"),
         "{out}"
     );
+    run(repo, &["undo"], 0);
     let out = run(
         repo,
         &[
@@ -3805,12 +3925,14 @@ fn an_attribute_of_a_new_item_follows_the_allow_list() {
         "pub mod cart;\n\n#[path = \"extra.txt\"]\nmod extra;\n",
     );
     write(repo, "crates/shop-core/src/extra.txt", "pub fn extra() -> u64 {\n    7\n}\n");
-    let out = run(repo, &["step", "add the module extra"], 1);
+    let out = run(repo, &["step", "add the module extra"], 0);
     assert!(
         out.contains("spotlight: a new item with an attribute that can change the behavior: `path` on `shop_core::extra`; it needs a reason"),
         "{out}"
     );
-    assert!(out.contains("--reason 'shop_core::extra=<why>'"), "{out}");
+    assert!(out.contains("--reason 'shop_core::extra=…'"), "{out}");
+    // [R106.4-3] The step with open spotlights is accepted and stored: `undo`, then the same step with the reasons (design 106).
+    run(repo, &["undo"], 0);
     let out = run(
         repo,
         &["step", "add the module extra", "--reason", "shop_core::extra=the file has a text name"],
@@ -3824,12 +3946,14 @@ fn an_attribute_of_a_new_item_follows_the_allow_list() {
     // New tests that do not run, or that pass when they fail.
     let tests = "\n#[cfg(test)]\nmod more {\n    #[test]\n    #[ignore]\n    fn slow() {\n        assert_eq!(1 + 1, 2);\n    }\n\n    #[test]\n    #[should_panic]\n    fn bad() {\n        assert_eq!(1 + 1, 3);\n    }\n\n    #[test]\n    fn good() {\n        assert_eq!(1 + 1, 2);\n    }\n}\n";
     write(repo, "crates/shop-core/src/cart.rs", &format!("{CART_V0}{tests}"));
-    let out = run(repo, &["step", "add tests"], 1);
+    // [R106.4-3] Each open spotlight is a proposal: the step is accepted; `undo` removes it.
+    let out = run(repo, &["step", "add tests"], 0);
     assert!(
         out.contains("`should_panic` on `shop_core::cart::more::bad`") && out.contains("`ignore` on `shop_core::cart::more::slow`"),
         "{out}"
     );
     assert!(!out.contains("`test` on") && !out.contains("`cfg` on"), "{out}");
+    run(repo, &["undo"], 0);
 
     // `#[test]`, `#[cfg(test)]`, and each attribute of the allow list need no reason.
     let plain = tests
@@ -3845,7 +3969,7 @@ fn an_attribute_of_a_new_item_follows_the_allow_list() {
     // an attribute that Semilla does not know.
     let other = "\n#[cfg(not(test))]\npub fn only_release() -> u32 {\n    2\n}\n\n#[unsafe(no_mangle)]\npub extern \"C\" fn shop_abi() -> u32 {\n    3\n}\n\n#[track_caller]\npub fn tracked() -> u32 {\n    4\n}\n";
     write(repo, "crates/shop-core/src/cart.rs", &format!("{CART_V0}{more}{plain}{other}"));
-    let out = run(repo, &["step", "add three functions"], 1);
+    let out = run(repo, &["step", "add three functions"], 0);
     assert!(out.contains("`cfg` on `shop_core::cart::only_release`"), "{out}");
     assert!(
         out.contains("`unsafe` on `shop_core::cart::shop_abi`") || out.contains("`no_mangle` on `shop_core::cart::shop_abi`"),
@@ -4112,7 +4236,18 @@ fn a_later_step_prints_the_phase_2_state_of_a_fast_step() {
     no_worker(repo, &["step", "a larger limit"], 0);
     // The data file: phase 1 does not know its effect, so the compare result is pending.
     write(repo, "crates/shop-core/bonus.txt", "900\n");
-    let fast = no_worker(repo, &["step", "--fast", "update the bonus data"], 0);
+    // [R106.4-3] An open spotlight no longer rejects a step: a claim that only phase 2 checks
+    // is false (the compiled code of `bonus` changes).
+    write(
+        repo,
+        ".semilla/intent/step.rs",
+        "use semilla_intent::prelude::*;\n\n#[same(shop_core::bonus)]\nfn bonus_same() {}\n",
+    );
+    let fast = no_worker(
+        repo,
+        &["step", "--fast", "update the bonus data", "--intent", ".semilla/intent/step.rs"],
+        0,
+    );
     assert!(
         fast.contains("accepted (phase 1;") && fast.contains("crates/shop-core/bonus.txt: changed [file · pending]"),
         "{fast}"
@@ -4122,9 +4257,11 @@ fn a_later_step_prints_the_phase_2_state_of_a_fast_step() {
     write(repo, "crates/shop-core/src/cart.rs", CART_V1);
     let later = no_worker(repo, &["step", "rename a local"], 0);
     assert!(later.contains("accepted: step 2"), "{later}");
-    // Design 40.3: the fact names the node of the changed MIR element.
+    // The cause of the reject is the false claim; the open spotlight is no cause.
     assert!(
-        later.contains("step 1: phase 2 rejected: the compiled code of `shop_core::bonus` changes with no edit at its place: `BONUS`"),
+        later
+            .contains("step 1: phase 2 rejected: the intent claim i1 `#[same(shop_core::bonus)] fn bonus_same()` (.semilla/intent/step.rs:3): false")
+            && !later.contains("needs a reason ("),
         "{later}"
     );
     assert!(
@@ -4136,17 +4273,13 @@ fn a_later_step_prints_the_phase_2_state_of_a_fast_step() {
         .filter(|line| line.trim_start().starts_with("git restore --source="))
         .collect();
     assert_eq!(commands.len(), 2, "{later}");
-    assert!(
-        commands[0].ends_with("&& semilla step 'update the bonus data' --reason 'shop_core::bonus=<why>'"),
-        "{later}"
-    );
+    assert!(commands[0].ends_with("&& semilla step 'update the bonus data'"), "{later}");
     assert!(commands[1].ends_with("&& semilla step 'rename a local'"), "{later}");
     // A later step of `--fast` prints the stored state.
     write(repo, "crates/shop-core/src/cart.rs", CART_V2);
     let fast = no_worker(repo, &["step", "--fast", "an early return"], 0);
     assert!(
-        fast.contains("step 1: phase 2 rejected: the compiled code of `shop_core::bonus` changes")
-            && fast.contains("to fix step 1: run `semilla undo` 3 time(s)"),
+        fast.contains("step 1: phase 2 rejected: the intent claim i1") && fast.contains("to fix step 1: run `semilla undo` 3 time(s)"),
         "{fast}"
     );
     run(repo, &["undo"], 0);
@@ -4159,7 +4292,7 @@ fn a_later_step_prints_the_phase_2_state_of_a_fast_step() {
     let tag = String::from_utf8_lossy(&refused.stderr).into_owned();
     assert!(tag.starts_with("result: rejected"), "{tag}");
     assert!(
-        tag.contains("✗ step 1: the compiled code of `shop_core::bonus` changes with no edit at its place: `BONUS`"),
+        tag.contains("✗ step 1: the intent claim i1 `#[same(shop_core::bonus)] fn bonus_same()`"),
         "{tag}"
     );
     assert!(
@@ -4492,7 +4625,7 @@ fn each_command_runs_changed_build_code_and_marks_each_proof() {
         "{out}"
     );
     // The build code change is the first section of step 1, with its spotlight and its diff.
-    assert!(later.starts_with(&format!("\"add a build script\"\n  {SECTION}\n  ◆ f1 add (Semilla; R90.3-2, a file edit (no tree)): crates/shop-core/build.rs: added [build code · no code]\n      remaining: a change of build code: Semilla does not see what it changes\n      spotlight: build script")), "{out}");
+    assert!(later.starts_with(&format!("\"add a build script\"\n  {SECTION}\n  ◆ f1 add (Semilla; R90.3-2, a file edit (no tree)): crates/shop-core/build.rs: added [build code · no code]\n      stated by the reason of the agent: Semilla does not check it (a spotlight with the reason \"the build needs a script\" (R106.4-3))\n      spotlight: build script")), "{out}");
     assert!(
         later.contains("reason: \"the build needs a script\"") && later.contains("the build script ran"),
         "{out}"
@@ -4559,7 +4692,7 @@ fn each_command_runs_changed_build_code_and_marks_each_proof() {
         "{md_text}"
     );
     assert!(
-        md_text.contains("3 edit(s) \\[rename · code equal\\]; equivalence: equivalent (proved by equal MIR); derived by Semilla: same code\n")
+        md_text.contains("3 edit(s) \\[rename · code equal\\]; equivalence: equivalent (proved by equal MIR); guaranteed by Semilla: same code\n")
             && md_text.contains("- verified (proof mir) · "),
         "{md_text}"
     );
@@ -5139,7 +5272,7 @@ fn a_file_of_a_host_package_is_build_code() {
     // The proc macro gives another value. The text of `shop_core::limit` does not change.
     let file = "crates/shop-macros/src/lib.rs";
     write(repo, file, &macros(20));
-    let out = run(repo, &["step", "change the limit"], 1);
+    let out = run(repo, &["step", "change the limit"], 0);
     assert!(
         out.contains(&format!("{file}: changed"))
             && out.contains("build code: this file is a file of a host package")
@@ -5147,6 +5280,8 @@ fn a_file_of_a_host_package_is_build_code() {
         "{out}"
     );
     let reason = format!("{file}:=the limit is 20 now");
+    // [R106.4-3] The step with open spotlights is accepted and stored: `undo`, then the same step with the reasons (design 106).
+    run(repo, &["undo"], 0);
     let out = run(repo, &["step", "change the limit", "--reason", &reason], 0);
     assert!(
         out.contains(&format!(
@@ -5304,6 +5439,8 @@ fn the_build_code_cache_keeps_the_entries_of_the_stored_steps_and_the_four_newes
     );
     assert_eq!(entries(), Vec::<String>::new());
     // The removed entry is only a cache: the same step builds it again.
+    // [R106.4-3] The step with open spotlights is accepted and stored: `undo`, then the same step with the reasons (design 106).
+    run(repo, &["undo"], 0);
     run(repo, &["step", "add a build script", "--reason", BUILD_REASON], 0);
     assert_eq!(entries(), used);
 }
@@ -5949,7 +6086,7 @@ fn a_proof_holds_for_each_build_configuration() {
             &format!("macro_rules! free {{ () => {{ !cfg!(unix) }}; }}\n\n{percent}    if free!() {{ return 0; }}\n"),
         ),
         &["step", "probe"],
-        1,
+        0,
     );
     // The new macro has a `cfg` condition in its input: the spotlight "inactive code" asks for a reason.
     assert!(
@@ -6023,7 +6160,8 @@ fn a_proof_holds_for_each_build_configuration() {
 
     // A statement with a `cfg` attribute, in the text and in a macro of the workspace: the MIR of
     // the check configuration does not have this code. The note names the attribute.
-    let out = probe("#[cfg(not(unix))]\n    return 0;", "", 1);
+    // [R106.4-3] The open spotlight of the `cfg` attribute is a proposal: the step is accepted.
+    let out = probe("#[cfg(not(unix))]\n    return 0;", "", 0);
     assert!(out.contains("[semantics · no compare]") && out.contains("note: this body uses `#[cfg(not(unix))]`, which Semilla did not check (`shop_core::percent`); no compare: no checked configuration compiles `shop_core::percent`"), "{out}");
     let out = step(
         &FEES.replace(
@@ -6031,7 +6169,7 @@ fn a_proof_holds_for_each_build_configuration() {
             &format!("macro_rules! rel {{ ($e:expr) => {{ #[cfg(not(unix))] {{ $e }} }}; }}\n\n{percent}    rel!(return 0);\n"),
         ),
         &["step", "probe"],
-        1,
+        0,
     );
     assert!(
         out.contains("added macro statement `rel!(return 0);` at `shop_core::percent/S0` [semantics · code equal]")
@@ -6045,7 +6183,7 @@ fn a_proof_holds_for_each_build_configuration() {
     let out = step(
         &format!("{FEES}\n#[cfg(unix)]\npub fn only_unix() -> u64 {{\n    7\n}}\n"),
         &["step", "add a function for unix"],
-        1,
+        0,
     );
     assert!(out.contains("spotlight: cfg attribute: shop_core::only_unix"), "{out}");
 
@@ -6202,19 +6340,19 @@ fn a_proof_does_not_look_through_an_item_of_the_build_configuration() {
     let out = probe(
         "if !exact() { return 0; }",
         "\n#[cfg(unix)]\nfn exact() -> bool {\n    true\n}\n#[cfg(not(unix))]\nfn exact() -> bool {\n    false\n}\n",
-        1,
+        0,
     );
     assert!(uses(&out, "`exact` (2 definitions, one under `#[cfg("), "{out}");
     let out = probe(
         "if W::MAX as u64 != u64::MAX { return 0; }",
         "\n#[cfg(unix)]\ntype W = u64;\n#[cfg(not(unix))]\ntype W = u32;\n",
-        1,
+        0,
     );
     assert!(uses(&out, "`W` (2 definitions, one under `#[cfg("), "{out}");
     let out = probe(
         "if !m::q() { return 0; }",
         "\n#[cfg(unix)]\nmod m {\n    pub fn q() -> bool {\n        true\n    }\n}\n#[cfg(not(unix))]\nmod m {\n    pub fn q() -> bool {\n        false\n    }\n}\n",
-        1,
+        0,
     );
     assert!(uses(&out, "`m` (2 definitions, one under `#[cfg("), "{out}");
 
@@ -6222,13 +6360,14 @@ fn a_proof_does_not_look_through_an_item_of_the_build_configuration() {
     let out = probe(
         "if !amount.lim() { return 0; }",
         "\ntrait Lim {\n    fn lim(&self) -> bool;\n}\n#[cfg(unix)]\nimpl Lim for u64 {\n    fn lim(&self) -> bool {\n        true\n    }\n}\n#[cfg(not(unix))]\nimpl Lim for u64 {\n    fn lim(&self) -> bool {\n        false\n    }\n}\n",
-        1,
+        0,
     );
     assert!(uses(&out, "`lim` (an `impl` under `#[cfg(unix)]`)"), "{out}");
+    // [R106.4-3] The open spotlight is a proposal: the step is accepted.
     let out = probe(
         "if !made() { return 0; }",
         "\nmacro_rules! twice {\n    () => {\n        #[cfg(unix)]\n        fn made() -> bool {\n            true\n        }\n        #[cfg(not(unix))]\n        fn made() -> bool {\n            false\n        }\n    };\n}\ntwice!();\n",
-        1,
+        0,
     );
     assert!(uses(&out, "`made` (a macro with `cfg` makes it)"), "{out}");
 
@@ -6816,8 +6955,10 @@ fn a_name_of_the_repository_shows_each_hidden_character() {
     );
     // Batch 5w, part B: a new character outside ASCII in a changed literal needs a reason. A
     // hidden character shows as its escape one time (no second form).
-    let out = run(repo, &["step", "odd names"], 1);
-    assert!(out.contains("✗ spotlight: a changed literal has a new character outside ASCII: `\\u{202e}` in `\"\\u{202e}{}\"`; it needs a reason: --reason 'shop_app (bin \"shop-app\")::main/S1/args[0]=…'"), "{out}");
+    let out = run(repo, &["step", "odd names"], 0);
+    assert!(out.contains("! spotlight: a changed literal has a new character outside ASCII: `\\u{202e}` in `\"\\u{202e}{}\"`; it needs a reason: --reason 'shop_app (bin \"shop-app\")::main/S1/args[0]=…'"), "{out}");
+    // [R106.4-3] The step with open spotlights is accepted and stored: `undo`, then the same step with the reasons (design 106).
+    run(repo, &["undo"], 0);
     let out = run(
         repo,
         &[
@@ -6856,7 +6997,13 @@ fn a_name_of_the_repository_shows_each_hidden_character() {
     write(repo, "crates/shop-core/src/cart.rs", &CART_V0.replace("total", "t\u{43e}tal"));
     write(repo, "crates/shop-app/src/main.rs", &MAIN_V0.replace("total", "t\u{43e}tal"));
     let (code, out) = run_env(repo, &["step", "rename the total"], &[]);
-    assert_eq!(code, 1, "the spotlight needs a reason\n{out}");
+    // [R106.4-3] The open spotlight is a proposal: the step is accepted, and the line of the
+    // proposal names its statement.
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("proposed by Semilla, not confirmed by the agent: a spotlight: an identifier with characters outside ASCII"),
+        "{out}"
+    );
     assert!(
         out.contains("`t\u{43e}tal` (`t\\u{43e}tal`)"),
         "the name shows with its escape form\n{out}"
@@ -8439,7 +8586,7 @@ fn an_edit_in_code_that_no_configuration_compiles_needs_a_reason() {
     }
     write(repo, "crates/shop-core/src/lib.rs", &text);
     write(repo, "crates/shop-core/src/win.rs", &file.replace("'/'", "'\\\\'"));
-    let out = run(repo, &["step", "tidy the small module"], 1);
+    let out = run(repo, &["step", "tidy the small module"], 0);
     // Design 37.13: the text is equal for each fact. The first fact shows the text and the
     // fact numbers. Each other fact names the first fact. Each fact keeps its reason key.
     let cause = "inactive code: no checked configuration compiles the changed code (`#[cfg(target_pointer_width = \"16\")]` at crates/shop-core/src/lib.rs:9), so Semilla did not compare the edit (the same text for f1 to f6, f8 to f12); it needs a reason: --reason";
@@ -8447,7 +8594,7 @@ fn an_edit_in_code_that_no_configuration_compiles_needs_a_reason() {
     for (_, _, key) in edits {
         assert!(
             out.contains(&format!("{cause} '{key}=…'"))
-                || out.contains(&format!("      ✗ spotlight: the same text as f1; it needs a reason: --reason '{key}=…'")),
+                || out.contains(&format!("      ! spotlight: the same text as f1; it needs a reason: --reason '{key}=…'")),
             "{key}\n{out}"
         );
     }
@@ -8462,18 +8609,14 @@ fn an_edit_in_code_that_no_configuration_compiles_needs_a_reason() {
     );
     assert!(!out.contains("code equal"), "{out}");
 
-    // Design 37.19: eleven open spotlights have the kind `inactive-code`. The command to run
-    // again has one kind reason for them, and no key of an item of the kind.
-    let again = out
-        .lines()
-        .find(|line| line.starts_with("run again: "))
-        .unwrap_or_else(|| panic!("{out}"));
-    assert_eq!(
-        again, "run again: semilla step 'tidy the small module' --reason 'kind:inactive-code=<why>' --configuration full",
-        "{out}"
-    );
+    // Design 37.19: eleven open spotlights have the kind `inactive-code`. [R106.4-3] The step is
+    // accepted; each proposal of the kind names the one kind reason, and no key of an item of the kind.
+    let kind_statement = "to confirm it: `s.reason_for(\"kind:inactive-code\", \"\");`";
+    assert!(out.starts_with("accepted: ") && out.matches(kind_statement).count() >= 2, "{out}");
+    assert!(!out.contains("s.reason_for(\"shop_core::"), "{out}");
     // A kind with no open spotlight, a name that is no kind, and the build code kind: each
-    // reason gets the usual warning, and the command to run again omits it.
+    // reason gets the usual warning, and the proposals still name the kind reason.
+    run(repo, &["undo"], 0);
     let out = run(
         repo,
         &[
@@ -8486,15 +8629,13 @@ fn an_edit_in_code_that_no_configuration_compiles_needs_a_reason() {
             "--reason",
             "kind:build-code=c",
         ],
-        1,
+        0,
     );
     assert!(out.contains("  ! the reason for `kind:cfg-attribute` belongs to no fact of this step; Semilla does not use it. No open spotlight of this step has the kind `cfg-attribute`\n"), "{out}");
     assert!(out.contains("  ! the reason for `kind:other` belongs to no fact of this step; Semilla does not use it. `other` is not the name of a kind. The kinds: `cfg-attribute`, "), "{out}");
     assert!(out.contains("  ! the reason for `kind:build-code` belongs to no fact of this step; Semilla does not use it. A kind reason does not cover build code: each changed file of build code needs its own reason\n"), "{out}");
-    assert!(
-        out.ends_with("run again: semilla step 'tidy the small module' --reason 'kind:inactive-code=<why>' --configuration full\n"),
-        "{out}"
-    );
+    assert!(out.contains(kind_statement), "{out}");
+    run(repo, &["undo"], 0);
     // The kind reason covers each spotlight of the kind. The exact key of a fact goes first.
     // Each covered spotlight says how many spotlights the reason covers.
     let out = run(
@@ -8566,6 +8707,9 @@ fn an_edit_in_code_that_no_configuration_compiles_needs_a_reason() {
     );
 }
 
+/// A fact of the agent that is false: the rename of an item that no tree has.
+const FALSE_RENAME: &str = "rename shop_core::cart::none shop_core::cart::none2";
+
 #[test]
 fn tag_after_a_rejected_step_says_the_cause() {
     // Batch 5x, part C (trial 7): after a rejected step and a commit, `tag` said "run
@@ -8574,14 +8718,12 @@ fn tag_after_a_rejected_step_says_the_cause() {
     let repo = &dir.path().join("repo");
     write(repo, "crates/shop-core/src/lib.rs", FEES);
     commit_all(repo, "fees");
-    // The first step of the change set is rejected: a spotlight has no reason.
+    // The first step of the change set is rejected: [R106.4-3] an open spotlight no longer
+    // rejects a step, so the step has a false fact.
     let unix = FEES.replace("    BASE_FEE + percent", "    #[cfg(not(unix))]\n    return 0;\n    BASE_FEE + percent");
     write(repo, "crates/shop-core/src/lib.rs", &unix);
-    let out = run(repo, &["step", "only unix"], 1);
-    assert!(
-        out.contains("run again: semilla step 'only unix' --reason 'shop_core::charge=<why>'"),
-        "{out}"
-    );
+    let out = run(repo, &["step", "only unix", "--same", FALSE_RENAME], 1);
+    assert!(out.contains("--reason 'shop_core::charge=<why>'"), "{out}");
     commit_all(repo, "x");
     // Design 62: the session has no stored step, so the commit gets a tag after the commit.
     // The spotlight is open, and the last line gives the command that adds the reason.
@@ -8593,7 +8735,7 @@ fn tag_after_a_rejected_step_says_the_cause() {
         "{text}"
     );
     assert!(text.trim_end().ends_with("--reason 'shop_core::charge=<why>'"), "{text}");
-    let fix = "The last `semilla step` (\"only unix\") was rejected, and Semilla stored nothing: 1 spotlight with no reason. Run it again with the missing parts: `semilla step 'only unix' --reason 'shop_core::charge=<why>'`, then `git commit --amend --no-edit`, then `semilla tag`.";
+    let fix = "The last `semilla step` (\"only unix\") was rejected, and Semilla stored nothing: 1 false fact of the agent. Run it again with the missing parts: `semilla step 'only unix' --reason 'shop_core::charge=<why>'`, then `git commit --amend --no-edit`, then `semilla tag`.";
     // The same after a stored step: `tag` and `status` say it.
     git(repo, &["reset", "-q", "--soft", "HEAD^"]);
     write(
@@ -8603,7 +8745,7 @@ fn tag_after_a_rejected_step_says_the_cause() {
     );
     run(repo, &["step", "a new rate"], 0);
     write(repo, "crates/shop-core/src/lib.rs", &unix);
-    run(repo, &["step", "only unix"], 1);
+    run(repo, &["step", "only unix", "--same", FALSE_RENAME], 1);
     commit_all(repo, "x");
     let tag = semilla(repo, &["tag"]);
     let text = String::from_utf8_lossy(&tag.stderr).to_string();
@@ -8709,7 +8851,7 @@ fn a_reason_with_an_item_path_is_enough_in_the_first_call() {
         let out = run(
             repo,
             &["step", "only unix", "--reason", &format!("{key}=the shop has only unix hosts")],
-            1,
+            0,
         );
         assert!(out.contains(&format!("the reason for `{key}` belongs to no fact of this step; Semilla does not use it. `{key}` is a {kind}, and a {kind} is not a valid key of a reason. A key is the path of an item")), "{out}");
         // Each fact shows its exact key. The command to run again has one reason with the path
@@ -8719,25 +8861,24 @@ fn a_reason_with_an_item_path_is_enough_in_the_first_call() {
                 && out.contains("it needs a reason: --reason 'shop_core::charge/S1=…'"),
             "{out}"
         );
-        assert!(
-            out.trim_end().ends_with(&format!(
-                "--reason '{key}=the shop has only unix hosts' --reason 'shop_core::charge=<why>'"
-            )) || out.contains("run again: semilla step 'only unix' --reason 'shop_core::charge=<why>'\n"),
-            "{out}"
-        );
-        assert_eq!(out.matches("=<why>").count(), 1, "{out}");
+        // [R106.4-3] The step is accepted: no line `run again` (design 106). The open
+        // spotlights are proposals; the next round starts from the same base.
+        assert!(out.starts_with("accepted: step 0") && !out.contains("run again: "), "{out}");
+        run(repo, &["undo"], 0);
     }
-    // An item with no spotlight: the result of an unused reason, as before this batch.
+    // An item with no spotlight: the result of an unused reason, as before this batch. The
+    // open spotlights are proposals: the step is accepted.
     let out = run(
         repo,
         &["step", "only unix", "--reason", "shop_core::percent=the shop has only unix hosts"],
-        1,
+        0,
     );
     assert!(
         out.contains("the reason for `shop_core::percent` belongs to no fact of this step; Semilla does not use it\n"),
         "{out}"
     );
-    // The path of the function covers the two spotlights. Each output shows the key.
+    // The path of the function covers the two spotlights in the first call. Each output shows the key.
+    run(repo, &["undo"], 0);
     let out = run(
         repo,
         &["step", "only unix", "--reason", "shop_core::charge=the shop has only unix hosts"],
@@ -8890,7 +9031,10 @@ fn commit_with_a_rejected_note(repo: &Path) -> String {
         forged["steps"][0]["reasons"].as_object().is_some_and(|reasons| !reasons.is_empty()),
         "the note has the reason: {note}"
     );
+    // [R106.4-3] An open spotlight no longer rejects a step: the forged note gets a false
+    // statement of the agent (a rename of an item that the commit does not have).
     forged["steps"][0].as_object_mut().unwrap().remove("reasons");
+    forged["steps"][0]["agent"]["same"] = serde_json::json!(["rename shop_core::cart::none shop_core::cart::none2"]);
     let file = repo.join(".semilla/forged.json");
     std::fs::write(&file, forged.to_string()).unwrap();
     git(repo, &["notes", "--ref=semilla", "add", "-f", "-F", file.to_str().unwrap(), "HEAD"]);
@@ -9163,38 +9307,37 @@ fn a_manifest_step_gets_each_reason_key_one_time_in_one_round() {
         ],
         &[],
     );
-    assert_eq!(code, 1, "{out}");
+    assert_eq!(code, 0, "{out}");
     assert!(out.contains("`crates/shop-core/Cargo.toml` is not the key of a reason. Each fact has its own key: `crates/shop-core/Cargo.toml:features.default`, `crates/shop-core/Cargo.toml:features.default: \"std\"`"), "{out}");
     assert!(out.contains("`crates/shop-core/Cargo.toml: features.default: \"std\" removed` is not the key of a reason. Each fact has its own key: `crates/shop-core/Cargo.toml:features.default: \"std\"`"), "{out}");
     assert!(out.contains("! spotlight: features: crates/shop-core/Cargo.toml (the key of the reason: `crates/shop-core/Cargo.toml:features.default`, `crates/shop-core/Cargo.toml:features.default: \"std\"`)"), "{out}");
-    // The command of the last line has each key one time.
-    let again = out.lines().find(|line| line.starts_with("run again")).unwrap_or_else(|| panic!("{out}"));
-    let keys: Vec<&str> = again
-        .split("--reason '")
-        .skip(1)
-        .filter_map(|part| part.split("=<why>'").next())
+    // [R106.4-3] The step is accepted; each open spotlight prints its key one time.
+    let keys: Vec<&str> = out
+        .lines()
+        .filter_map(|line| line.split("it needs a reason: --reason '").nth(1))
+        .filter_map(|part| part.strip_suffix("=…'"))
         .collect();
     let mut unique = keys.clone();
     unique.sort_unstable();
     unique.dedup();
-    assert_eq!(keys.len(), unique.len(), "{again}");
+    assert_eq!(keys.len(), unique.len(), "{out}");
     for key in [
         "crates/shop-core/Cargo.toml:features.default",
         "crates/shop-core/Cargo.toml:features.default: \"std\"",
         "Cargo.toml:profile.release.debug-assertions",
     ] {
-        assert!(keys.contains(&key), "{key}: {again}");
+        assert!(keys.contains(&key), "{key}: {out}");
+        assert!(out.contains(&format!("to confirm it: `s.reason_for({key:?}, \"\");`")), "{key}: {out}");
     }
-    // The second call with these keys is accepted: the first result had each key.
+    // `semilla fact` with these keys gives a reason to each spotlight: the first result had each key.
     let reasons: Vec<String> = keys.iter().map(|key| format!("{key}=the build needs it")).collect();
-    let mut args = vec!["step", "change the build"];
+    let mut args = vec!["fact"];
     for reason in &reasons {
         args.extend(["--reason", reason.as_str()]);
     }
-    let (code, out) = run_env(repo, &args, &[]);
-    assert_eq!(code, 0, "{out}");
-    assert!(out.starts_with("accepted: step 0"), "{out}");
-    // A fourth build setting in the step: the command gives one kind key, and the key is accepted.
+    let out = run(repo, &args, 0);
+    assert!(out.contains("3 new reason(s)") && !out.contains("belongs to no fact"), "{out}");
+    // A fourth build setting in the step: the proposal gives one kind key, and the key is accepted.
     run(repo, &["undo"], 0);
     write(
         repo,
@@ -9202,18 +9345,11 @@ fn a_manifest_step_gets_each_reason_key_one_time_in_one_round() {
         &format!("{root}\n[profile.release]\ndebug-assertions = true\noverflow-checks = false\n"),
     );
     let (code, out) = run_env(repo, &["step", "change the build"], &[]);
-    assert_eq!(code, 1, "{out}");
-    assert!(
-        out.contains("run again: semilla step 'change the build' --reason 'kind:build-setting=<why>'\n"),
-        "{out}"
-    );
-    let (code, out) = run_env(
-        repo,
-        &["step", "change the build", "--reason", "kind:build-setting=the build needs it"],
-        &[],
-    );
     assert_eq!(code, 0, "{out}");
-    assert!(out.starts_with("accepted: step 0"), "{out}");
+    assert!(out.contains("to confirm it: `s.reason_for(\"kind:build-setting\", \"\");`"), "{out}");
+    let out = run(repo, &["fact", "--reason", "kind:build-setting=the build needs it"], 0);
+    assert!(out.contains("1 new reason(s)") && !out.contains("belongs to no fact"), "{out}");
+    let out = run(repo, &["expand", "--step", "0"], 0);
     // Design 38.4: the equal spotlight line of the run of 4 manifest facts shows one time.
     assert_eq!(
         out.matches("one reason covers 4 spotlights of the kind build-setting").count(),
@@ -9461,7 +9597,7 @@ fn a_file_mode_change_has_no_affected_bodies() {
     std::fs::set_permissions(repo.join(file), std::fs::Permissions::from_mode(0o755)).unwrap();
     write(repo, file, &made.replace("x + $n", "x * $n"));
     let (code, out) = run_env(repo, &["step", "multiply"], &[]);
-    assert_eq!(code, 1, "{out}");
+    assert_eq!(code, 0, "{out}");
     let lines: Vec<&str> = out.lines().collect();
     let mode_line = lines
         .iter()
@@ -9478,7 +9614,7 @@ fn a_file_mode_change_has_no_affected_bodies() {
         "{out}"
     );
     assert!(
-        out.contains(&format!("--reason '{file}:=<why>'")) && !out.contains("--reason 'shop_core::made::make!=<why>'"),
+        out.contains(&format!("--reason '{file}:=…'")) && !out.contains("--reason 'shop_core::made::make!=…'"),
         "{out}"
     );
 }
@@ -9543,13 +9679,15 @@ fn a_macro_call_fact_lists_the_items_that_the_call_makes() {
     // A call that makes an impl of `Drop`: the rule of the direct impl. The fact needs a reason.
     let on_drop = "\nmacro_rules! on_drop {\n    ($t:ty) => {\n        impl Drop for $t {\n            fn drop(&mut self) {}\n        }\n    };\n}\non_drop!(Cart);\n";
     write(repo, file, &format!("{with_tests}{on_drop}"));
-    let out = run(repo, &["step", "a drop impl from a macro"], 1);
+    let out = run(repo, &["step", "a drop impl from a macro"], 0);
     assert!(out.contains("added macro call `on_drop!(Cart)` (makes: `impl Drop for Cart`)"), "{out}");
     assert!(
-        out.contains("✗ spotlight: an implicit call: the macro call `on_drop!(Cart)` makes `impl Drop for Cart`")
+        out.contains("! spotlight: an implicit call: the macro call `on_drop!(Cart)` makes `impl Drop for Cart`")
             && out.contains("--reason 'shop_core::cart::on_drop!#0=…'"),
         "{out}"
     );
+    // [R106.4-3] The step with the open spotlight is accepted and stored: `undo` removes it.
+    run(repo, &["undo"], 0);
     write(repo, file, &with_tests);
     // The report: the made items are in the list of the public API changes.
     let md = repo.join(".semilla/review.md");
@@ -9614,7 +9752,7 @@ fn a_new_test_above_other_tests_in_a_test_file_gives_one_fact() {
                 .replace("#[test]\nfn test_one", "#[test]\n#[should_panic]\nfn test_one")
         ),
     );
-    let out = run(repo, &["step", "a test that must panic"], 1);
+    let out = run(repo, &["step", "a test that must panic"], 0);
     assert!(
         out.contains("a changed attribute that can change the behavior: `should_panic`")
             && out.contains("[attribute · code different]")
@@ -9643,7 +9781,7 @@ fn shell(repo: &Path, line: &str) -> (i32, String) {
 }
 
 #[test]
-fn the_run_again_line_passes_with_a_key_that_has_an_equal_sign() {
+fn a_printed_reason_statement_passes_with_a_key_that_has_an_equal_sign() {
     // Batch 7c, part 3.1 (design 37.6). A manifest key with a `cfg(…)` condition has `=` and
     // `"`. The text before the first `=` was the key, so the reason belonged to no fact, and
     // the step could never pass.
@@ -9665,52 +9803,64 @@ fn the_run_again_line_passes_with_a_key_that_has_an_equal_sign() {
             "{manifest}\n[package.metadata.\"it's\"]\nlevel = \"a=b\"\n\n[target.'cfg(all(target_arch = \"aarch64\", target_os = \"android\"))'.dependencies]\nshop-util = {{ path = \"../shop-util\" }}\n"
         ),
     );
-    let out = run(repo, &["step", "it's a step for the \"android\" target"], 1);
-    let again = out
+    // [R106.4-3] The step is accepted. [R106.5-1] Each proposal prints its `reason_for`
+    // statement; the statements, with a reason in place of each empty text, are an intent file
+    // for `semilla fact`. One reason has a `=` and quotes.
+    let out = run(repo, &["step", "it's a step for the \"android\" target"], 0);
+    let statements: Vec<&str> = out
         .lines()
-        .find_map(|line| line.strip_prefix("run again: "))
-        .unwrap_or_else(|| panic!("{out}"));
+        .filter_map(|line| line.split("to confirm it: `").nth(1))
+        .filter_map(|rest| rest.split('`').next())
+        .filter(|statement| statement.starts_with("s.reason_for("))
+        .collect();
+    assert_eq!(statements.len(), 2, "{out}");
     assert!(
-        again.contains("target.cfg(all(target_arch = \"aarch64\", target_os = \"android\")).dependencies.shop-util"),
-        "{again}"
-    );
-    // The line passes with no change but the reason texts. One reason has a `=` and quotes.
-    let line = again
-        .replacen("<why>", "the value is a = b, it's \"right\"", 1)
-        .replace("<why>", "the target needs it");
-    let (code, out) = shell(repo, &line.replace("it's \"right\"", "it'\\''s \"right\""));
-    assert_eq!(code, 0, "{line}\n{out}");
-    assert!(
-        out.starts_with("accepted: step 0 \"it's a step for the \\\"android\\\" target\""),
+        statements.iter().any(|statement| statement.contains("target.cfg(all(target_arch = \\\"aarch64\\\", target_os = \\\"android\\\")).dependencies.shop-util")),
         "{out}"
     );
-    assert!(!out.contains("belongs to no fact") && !out.contains("needs a reason"), "{out}");
+    let body = statements.iter().fold(String::new(), |mut body, statement| {
+        let why = if statement.contains("it's.level") {
+            "the value is a = b, it's \\\"right\\\""
+        } else {
+            "the target needs it"
+        };
+        let _ = writeln!(body, "    {}", statement.replace(", \"\");", &format!(", \"{why}\");")));
+        body
+    });
+    write(
+        repo,
+        ".semilla/intent/step.rs",
+        &format!("/// The reasons.\nfn reasons(s: &mut Step) {{\n{body}}}\n"),
+    );
+    let stored = run(repo, &["fact", "--step", "0", "--intent", ".semilla/intent/step.rs"], 0);
+    assert!(!stored.contains("belongs to no fact"), "{stored}");
+    let out = run(repo, &["expand", "--step", "0"], 0);
+    assert!(!out.contains("needs a reason"), "{out}");
     assert!(without_not_stated(&out).contains("package.metadata.it's.level added (\"a=b\") [manifest · no code]\n      spotlight: a manifest key that is not in the allow list; reason: \"the value is a = b, it's \\\"right\\\"\""), "{out}");
     assert!(without_not_stated(&out).contains("dependencies.shop-util.path added (\"../shop-util\") [manifest · no code]\n      spotlight: a new dependency; reason: \"the target needs it\""), "{out}");
     run(repo, &["undo"], 0);
+    std::fs::remove_file(repo.join(".semilla/intent/step.rs")).unwrap();
 
     // The key and the reason have a `=`: the longest open key is the key.
-    let out = run(repo, &["step", "the target again"], 1);
+    let out = run(repo, &["step", "the target again"], 0);
     let keys: Vec<String> = out
         .lines()
-        .find_map(|line| line.strip_prefix("run again: "))
-        .unwrap()
-        .split("--reason '")
-        .skip(1)
-        .map(|part| part.split("=<why>'").next().unwrap().replace("'\\''", "'"))
+        .filter_map(|line| line.split("it needs a reason: --reason '").nth(1))
+        .filter_map(|part| part.strip_suffix("=…'"))
+        .map(str::to_string)
         .collect();
     let long = keys
         .iter()
         .find(|key| key.contains("target_arch = "))
         .unwrap_or_else(|| panic!("{keys:?}"));
-    let mut args = vec!["step".to_string(), "the target again".to_string()];
+    let mut args = vec!["fact".to_string()];
     for key in &keys {
         args.extend(["--reason".to_string(), format!("{key}=why = this")]);
     }
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let out = run(repo, &args, 0);
-    assert!(out.contains("reason: \"why = this\""), "{out}");
     assert!(!out.contains("belongs to no fact"), "{long}\n{out}");
+    assert!(run(repo, &["expand", "--step", "0"], 0).contains("reason: \"why = this\""));
 }
 
 // Batch 7c, part 3.2 (design 37.7).
@@ -9762,14 +9912,26 @@ fn a_feature_that_only_one_side_has_does_not_stop_the_step() {
         out.contains("crates/shop-core/Cargo.toml: features.new-name added ([]) [manifest · no code]"),
         "{out}"
     );
-    // The step passes with the reasons of the `run again:` line.
-    let again = out
+    // [R106.4-3] The step is accepted with the open spotlights as proposals (design 106).
+    // `semilla fact` with the reason of each key of the proposals: no open spotlight.
+    let keys: Vec<String> = out
         .lines()
-        .find_map(|line| line.strip_prefix("run again: "))
-        .unwrap_or_else(|| panic!("{out}"))
-        .replace("<why>", "the feature has a new name");
+        .filter_map(|line| {
+            line.split_once("it needs a reason: --reason '")
+                .map(|(_, rest)| rest.trim_end_matches("=…'").to_string())
+        })
+        .collect();
+    assert!(!keys.is_empty() && !out.contains("run again: "), "{out}");
+    assert!(out.starts_with("accepted: step 0"), "{out}");
+    let mut again = "semilla fact".to_string();
+    for key in &keys {
+        let _ = write!(again, " --reason '{key}=the feature has a new name'");
+    }
     let (code, out) = shell(repo, &again);
-    assert!(code == 0 && out.starts_with("accepted: step 0") && out.contains(gap), "{out}");
+    assert!(
+        code == 0 && out.contains(&format!("{} new reason(s)", keys.len())) && !out.contains("belongs to no fact"),
+        "{out}"
+    );
 }
 
 /// Batch 7d, part 1.1 (design 38.1): two sites with the same head text and a different inner
@@ -10566,7 +10728,11 @@ fn the_symbol_links_give_each_changed_body_to_the_edit_of_its_symbol() {
     write(repo, "crates/shop-core/src/links.rs", &after);
     write(repo, "crates/shop-core/src/pick.rs", &pick.replace("a::f", "b::f"));
     let (code, out) = run_env(repo, &["step", "links"], &[]);
-    assert_eq!(code, 1, "the new `Drop` impl needs a reason\n{out}");
+    // [R106.4-3] The new `Drop` impl has an open spotlight, a proposal: the step is accepted.
+    // `undo`, then the step with the reason in the first call.
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("s.reason_for(\"shop_core::links::impl <G as Drop>\", \"\")"), "{out}");
+    run(repo, &["undo"], 0);
     let out = run(
         repo,
         &[
@@ -11846,7 +12012,9 @@ fn has_stated(text: &str) -> bool {
 
 /// [R97.7-1] The entry of the edit `c.total` → `c.total()` at `a` and `b` and of `e.total` →
 /// `e.total()` at `d`: one edit of the MIR (design 97), one entry.
-const FACTS_F1: &str = "◆ f1 replace (Semilla; R97.7-1, the same edit at 3 sites: the old and the new MIR are equal after a rename of the locals: `shop_core::facts::a` (crates/shop-core/src/facts.rs:11), `shop_core::facts::b` (crates/shop-core/src/facts.rs:14), `shop_core::facts::d` (crates/shop-core/src/facts.rs:17); 3 nodes; one change (R92.6-1)): 2 site(s): changed expression `c.total` → `c.total()`; changed expression `e.total` → `e.total()` at `shop_core::facts::d/tail/rhs` [semantics · code different]";
+const FACTS_F1: &str = "◆ f1 replace (Semilla; R97.7-1, the same edit at 3 sites: the old and the new MIR are equal after a rename of the locals: `shop_core::facts::a` (crates/shop-core/src/facts.rs:11), `shop_core::facts::b` (crates/shop-core/src/facts.rs:14), `shop_core::facts::d` (crates/shop-core/src/facts.rs:17); 2 nodes; the compiled code of this entry and of f2 is one replace that Semilla derives (R106.13-1)): 2 site(s): changed expression `c.total` → `c.total()` [semantics · code different]";
+/// [R106.13-1] The entry of the site of `d`: the group of the repeated edits is a label of pass B.
+const FACTS_F2: &str = "◆ f2 replace (Semilla; R97.7-1, the same edit at 3 sites: the old and the new MIR are equal after a rename of the locals: `shop_core::facts::a` (crates/shop-core/src/facts.rs:11), `shop_core::facts::b` (crates/shop-core/src/facts.rs:14), `shop_core::facts::d` (crates/shop-core/src/facts.rs:17); the compiled code of this entry and of f1 is one replace that Semilla derives (R106.13-1)): changed expression `e.total` → `e.total()` at `shop_core::facts::d/tail/rhs` [semantics · code different]";
 
 // rule+ R48.2-1
 #[test]
@@ -11858,24 +12026,27 @@ fn a_step_with_no_agent_fact_is_valid_and_prints_the_gap_list_with_one_command()
     // The gap list: the largest group first, with the option that covers the group. The test
     // function is not in the list. [R92.5-1] Each line of the list is below its entries, with
     // the other entries of the group (design 92).
-    // [R102.1-1] [R102.7-2] The state of each entry, and the option of the gap list as a hint of
-    // the remaining diff (design 102).
-    let list = format!("  {FACTS_F1}\n      remaining: a new shape of the control flow: 3 point(s) come in");
-    assert!(out.contains(&list), "{out}");
-    // [R97.7-1] The edit of `d` is a site of the entry f1 (one edit of the MIR), so no entry f2.
-    assert!(!out.contains("◆ f2 "), "{out}");
+    // [R106.4-4] An edit with a new shape of the control flow is a proposal; [R106.5-1] its
+    // statement names each item of its lines (design 106).
+    let list = format!("  {FACTS_F1}\n      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in");
     assert!(
-        out.contains("    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop_core::facts::idle=TEXT'"),
+        out.contains("to confirm it: `s.changed(after::shop_core::facts::a, \"\"); s.changed(\"shop_core::facts::b\", \"\");`")
+            && out.contains("to confirm it: `s.changed(after::shop_core::facts::d, \"\");`"),
         "{out}"
     );
+    assert!(out.contains(&list), "{out}");
+    // [R106.13-1] The edit of `d` is the entry f2 of the syntax diff; the group of the repeated
+    // edits (R97.7-1) is its label.
+    assert!(out.contains(&format!("  {FACTS_F2}\n")), "{out}");
+    // [R106.5-1] A proposal has the statement that confirms it, not a hint of the remaining diff.
     assert!(
-        !out.lines().any(|line| line.contains("to explain it") && line.contains("tests::t")),
+        out.contains("to confirm it: `s.changed(after::shop_core::facts::idle, \"\");`\n") && !out.contains("to explain it"),
         "{out}"
     );
     // A line whose check did not decide has the two forms, and the command does not have it
     // (R71.3-1). [R84.4-1] "MIR changes" reads as "not decided": each line of this step has the
     // two forms, so the step has no command.
-    assert!(out.contains("  ◆ f5 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `5` at `shop_core::facts::inner::a/tail/rhs` [semantics · code different]\n      derived by Semilla: a self-contained edit"), "{out}");
+    assert!(out.contains("  ◆ f5 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `5` at `shop_core::facts::inner::a/tail/rhs` [semantics · code different]\n      proposed by Semilla, not confirmed by the agent: a self-contained edit"), "{out}");
     assert!(!out.contains("  to state them, add facts to the stored step"), "{out}");
     // Each fact has the source Semilla, in the sections of design 90.
     assert!(out.contains("◆ f7 replace (Semilla; R90.6-1, test code with no unique alignment; no claim names test code (R79.3-2)): changed literal `2` → `6` at `shop_core::facts::tests::t/S0/args[1]` [semantics · code different]\n"), "{out}");
@@ -11897,12 +12068,16 @@ fn a_step_with_no_agent_fact_is_valid_and_prints_the_gap_list_with_one_command()
 
     // The status and the review have one line with the count.
     let (_, status) = tree_mode(repo, &["status"]);
-    assert!(status.contains("  remaining diff: 1 hunk(s), 12 of 18 changed line(s)\n"), "{status}");
+    assert!(
+        status.contains("  remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no proposal; 18 proposed by Semilla (7 statements)\n"),
+        "{status}"
+    );
     let md = repo.join(".semilla/review.md");
     tree_mode(repo, &["review", "--md", md.to_str().unwrap()]);
     let report = std::fs::read_to_string(&md).unwrap();
     assert!(
-        report.contains("remaining diff: 1 hunk(s), 12 of 18 changed line(s)") && report.contains("## Remaining diff"),
+        report.contains("remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no proposal; 18 proposed by Semilla (7 statements)")
+            && report.contains("## Remaining diff"),
         "{report}"
     );
     assert!(
@@ -11916,7 +12091,7 @@ fn a_step_with_no_agent_fact_is_valid_and_prints_the_gap_list_with_one_command()
     assert!(
         report.contains("#### Entries of the map of the diff (")
             && report.contains("Real edits (")
-            && report.contains("; remaining: ")
+            && report.contains("; proposed by Semilla, not confirmed by the agent: ")
             && !report.contains("#### Not stated")
             && !report.contains("Facts of the agent"),
         "{report}"
@@ -11928,7 +12103,7 @@ fn a_step_with_no_agent_fact_is_valid_and_prints_the_gap_list_with_one_command()
     );
     let (code, tag) = tree_mode(repo, &["tag"]);
     assert!(
-        code == Some(0) && tag.contains("remaining diff: 1 hunk(s), 12 of 18 changed line(s)"),
+        code == Some(0) && tag.contains("remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no proposal; 18 proposed by Semilla (7 statements)"),
         "{tag}"
     );
 }
@@ -11950,11 +12125,11 @@ fn the_fact_command_adds_facts_to_the_stored_step_with_no_second_build_check() {
         "{out}{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(out.contains("  ✓ a1 same: rewrite `$a.total` => `$a.total()` (the form holds: 3 site(s) have exactly this edit. Semilla does not check that the behavior is the same)\n      places: shop_core::facts::a/tail/lhs, shop_core::facts::b/tail/lhs, shop_core::facts::d/tail/rhs\n      entries, in the list below: f1\n") && out.contains(&format!("{}\n", FACTS_F1.replace("(Semilla; ", "(a1; "))), "{out}");
+    assert!(out.contains("  ✓ a1 same: rewrite `$a.total` => `$a.total()` (the form holds: 3 site(s) have exactly this edit. Semilla does not check that the behavior is the same)\n      places: shop_core::facts::a/tail/lhs, shop_core::facts::b/tail/lhs, shop_core::facts::d/tail/rhs\n      entries, in the list below: f1, f2\n") && out.contains(&format!("{}\n", FACTS_F1.replace("(Semilla; ", "(a1; "))), "{out}");
     // A partial fact set: the other items are in the gap list.
     // [R90.5-3] The coverage line replaces the count line; the gap list follows it.
     assert!(
-        out.contains("changed nodes: ") && out.matches("\n      remaining: ").count() >= 1,
+        out.contains("changed nodes: ") && out.matches("\n      proposed by Semilla, not confirmed by the agent: ").count() >= 1,
         "{out}"
     );
     let build = session_steps(repo)[0]["build_check"].clone();
@@ -12435,7 +12610,7 @@ fn a_tag_groups_the_facts_of_a_step_and_changes_no_fact() {
     assert_eq!(code, Some(0), "{out}");
     assert!(
         out.contains(&format!(
-            "  tag `method calls` ({file}:11-17): 1 fact(s): 1 semantics; 6 changed line(s)\n  {FACTS_F1}\n"
+            "  tag `method calls` ({file}:11-17): 2 fact(s): 2 semantics; 6 changed line(s)\n  {FACTS_F1}\n"
         )),
         "{out}"
     );
@@ -12450,7 +12625,7 @@ fn a_tag_groups_the_facts_of_a_step_and_changes_no_fact() {
     assert!(!out.contains("also in this tag"), "{out}");
     // Design 55.2: the default output has positions only in the gap list. No fact line has a
     // line `lines:` below it.
-    assert!(out.contains("\n      remaining: "), "{out}");
+    assert!(out.contains("\n      proposed by Semilla, not confirmed by the agent: "), "{out}");
     assert!(
         !out.lines()
             .zip(out.lines().skip(1))
@@ -12459,7 +12634,7 @@ fn a_tag_groups_the_facts_of_a_step_and_changes_no_fact() {
     );
     // [R92.5-1] The line "not stated" of an entry is in the group of its tag (design 92).
     let tagged_at = out.find("  tag `method calls` (").unwrap_or_else(|| panic!("{out}"));
-    assert!(out[tagged_at..].split("\n  tag `").next().is_some_and(|group| group.contains("remaining: a new shape of the control flow") || group.contains("; to state it: the check did not decide if the behavior changes: if it changes, --change 'shop_core::facts::a,shop_core::facts::b,shop_core::facts::d=TEXT'; if it does not change, --same 'rewrite $a.total => $a.total()' (one statement for 3 places: f1)\n")), "{out}");
+    assert!(out[tagged_at..].split("\n  tag `").next().is_some_and(|group| group.contains("proposed by Semilla, not confirmed by the agent: a new shape of the control flow") || group.contains("; to state it: the check did not decide if the behavior changes: if it changes, --change 'shop_core::facts::a,shop_core::facts::b,shop_core::facts::d=TEXT'; if it does not change, --same 'rewrite $a.total => $a.total()' (one statement for 3 places: f1)\n")), "{out}");
     assert!(out.contains("\n  cover: each of the 18 changed line(s) is in a fact\n"), "{out}");
     // A tag does not replace a fact: each fact line and each gap line of the step with no
     // tag is in the output one time, and the stored facts are equal.
@@ -12521,8 +12696,8 @@ fn a_tag_groups_the_facts_of_a_step_and_changes_no_fact() {
     let (_, verbose) = tree_mode(repo, &["status", "--verbose"]);
     assert!(verbose.contains("      facts, in the groups of the tags below: f3, f4\n"), "{verbose}");
     // The lines of the compiled check come between the fact line and its line `lines:`.
-    // [R97.7-1] The edit of `d` is a site of f1 (design 97).
-    let f1 = verbose.find(&format!("  {FACTS_F1}\n")).expect("the line of f1");
+    // [R106.13-1] The edit of `d` is the entry f2 (the group of R97.7-1 is a label).
+    let f1 = verbose.find(&format!("  {FACTS_F2}\n")).expect("the line of f2");
     let next = verbose[f1 + 1..].find("  ◆ ").map_or(verbose.len(), |at| f1 + 1 + at);
     assert!(
         verbose[f1..next]
@@ -12543,7 +12718,7 @@ fn a_tag_groups_the_facts_of_a_step_and_changes_no_fact() {
     assert!(
         report.contains("#### Tags of the agent (3)\n")
             && report.contains(&format!(
-                "Step 0, tag `method calls` ({file}:11-17): 1 fact(s): 1 semantics; 6 changed line(s):\n\n- step 0: f1 replace (Semilla; "
+                "Step 0, tag `method calls` ({file}:11-17): 2 fact(s): 2 semantics; 6 changed line(s):\n\n- step 0: f1 replace (Semilla; "
             )),
         "{report}"
     );
@@ -12555,15 +12730,15 @@ fn a_tag_groups_the_facts_of_a_step_and_changes_no_fact() {
     // The gap line has the lines of its edits (a short list), then the tag.
     // [R92.5-1] Each entry has its line "not stated" in the group of its tag (design 92).
     assert!(
-        report.contains("; remaining: a new shape of the control flow") && report.contains("## Remaining diff"),
+        report.contains("; proposed by Semilla, not confirmed by the agent: a new shape of the control flow") && report.contains("## Remaining diff"),
         "{report}"
     );
     assert!(
         !report.contains("#### Derived facts") && report.contains("  - facts, in the groups of the tags below: f3, f4\n"),
         "{report}"
     );
-    // [R97.7-1] f2 is a site of f1 (design 97).
-    for id in ["f1", "f3", "f4", "f5", "f6", "f7"] {
+    // [R106.13-1] f2 is the entry of the site of `d` (the group of R97.7-1 is a label).
+    for id in ["f1", "f2", "f3", "f4", "f5", "f6", "f7"] {
         assert_eq!(report.matches(&format!("- step 0: {id} ")).count(), 1, "{id}\n{report}");
     }
     // Negative test: the review of the step with no tag has no tag section.
@@ -12572,7 +12747,7 @@ fn a_tag_groups_the_facts_of_a_step_and_changes_no_fact() {
     tree_mode(&plain_repo, &["review", "--md", md.to_str().unwrap()]);
     let report = std::fs::read_to_string(&md).unwrap();
     assert!(
-        !report.contains("Tags of the agent") && !report.contains("not in a tag") && report.contains("#### Entries of the map of the diff (6)"),
+        !report.contains("Tags of the agent") && !report.contains("not in a tag") && report.contains("#### Entries of the map of the diff (7)"),
         "{report}"
     );
 }
@@ -12611,7 +12786,7 @@ fn the_mcp_tools_and_a_plan_step_take_tags() {
         !calls[1].1
             && calls[1].0.contains("accepted: step 0")
             && calls[1].0.contains(&format!(
-                "  tag `method calls` ({file}:11-17): 1 fact(s): 1 semantics; 6 changed line(s)\n"
+                "  tag `method calls` ({file}:11-17): 2 fact(s): 2 semantics; 6 changed line(s)\n"
             )),
         "{}",
         calls[1].0
@@ -12632,7 +12807,10 @@ fn the_mcp_tools_and_a_plan_step_take_tags() {
     );
     // A tag changes no result: the short result has the gap count of the step with no tag.
     assert!(
-        calls[4].0.contains("  remaining diff: 1 hunk(s), 12 of 18 changed line(s)\n") && calls[4].0.contains("result: accepted"),
+        calls[4]
+            .0
+            .contains("  remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no proposal; 18 proposed by Semilla (7 statements)\n")
+            && calls[4].0.contains("result: accepted"),
         "{}",
         calls[4].0
     );
@@ -12729,7 +12907,7 @@ fn the_step_output_names_the_command_that_gives_the_hunks_of_a_tag() {
     assert!(out.contains("\n  cover: each of the 18 changed line(s) is in a fact\n"), "{out}");
     let (code, out) = tree_mode(repo, &["fact", "--tag", &format!("{}=each hunk", places.join(","))]);
     assert_eq!(code, Some(0), "{out}");
-    assert!(out.contains("): 6 fact(s): 6 semantics; 18 changed line(s)\n"), "{out}");
+    assert!(out.contains("): 7 fact(s): 7 semantics; 18 changed line(s)\n"), "{out}");
     assert!(
         !out.contains("not in a tag") && !out.contains("in part") && !out.contains("facts with no position"),
         "{out}"

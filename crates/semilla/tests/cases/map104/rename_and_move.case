@@ -57,13 +57,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `depot::Core::bump_inner` (src/lib.rs:6): no template: the step pairs `depot::Wrap::bump` with `depot::Core::bump_inner` (a rename or a twin pair), and one scope path names one item in the two versions: claim each version with its own claim
-  phases: the statements explain 0 of 8 changed line(s); Semilla gives the other 8 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 8; derived by Semilla: 8 (3 entries); stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); remaining: 0 (0 hunks); changed nodes: 4 in 5 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (3 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 5 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[moved(before::depot::Wrap::bump, after::depot::Core::bump_inner)] fn bump_moved at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 0 changed line(s)
   check: Semilla derives the move from the syntax tree
   judgment: not decided: a pair with no other entry (the compiled code of 1 of 1 body(ies) differs under the name map)
-  remaining lines: 0 of 8 changed line(s) after the file
+  causes: no control-flow change; 1 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 8 changed line(s) after the file
   compiled code that changes with no edit:
   item `depot::Core::bump_inner`:
   ◆ f5 move (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::Wrap::bump` is now `depot::Core::bump_inner` (a different crate can no longer use the old path) [move · no code]
@@ -76,23 +76,25 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `depot::Wrap`:
   ◆ f2 delete, syntax only (Semilla; R92.3-1, no MIR element and no partner; a different crate can use it (a public item); 2 nodes): removed `depot::Wrap` (the public API changes: a different crate can no longer use the item) [removed · no code]
-      derived by Semilla: syntax only: no MIR element (removed)
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (removed); Semilla found no partner; to confirm it: `#[removed(depot::Wrap)] fn wrap_removed() {}`
       ! public API: the compare does not cover the code of a different crate
   item `depot::impl Core`:
   ◆ f4 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `depot::impl Core` with: `fn bump_inner` [added · code different]
-      derived by Semilla: syntax only: no MIR element (added)
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `#[new("depot::impl Core")] fn implcore_new() {}`
       affected bodies: depot::Core::bump_inner
   item `depot::impl Wrap`:
   ◆ f3 delete, syntax only (Semilla; R92.3-1, no MIR element and no partner; a different crate can use it (a public item)): removed `depot::impl Wrap` with: `fn bump` [removed · code different]
-      derived by Semilla: syntax only: no MIR element (removed)
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (removed); Semilla found no partner; to confirm it: `#[removed("depot::impl Wrap")] fn implwrap_removed() {}`
       affected bodies: depot::Core::bump_inner
   cover: each of the 8 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `depot::Core::bump_inner` (src/lib.rs:6): possible cause f1, f3, f4 (an affected body of the entry)
   control flow: 1 body
     depot::Core::bump_inner (src/lib.rs:6): same graph; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
   ! pair: `depot::impl Wrap` (removed) and `depot::impl Core` (added) are 94% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
-remaining diff: 0 hunk(s), 0 of 8 changed line(s)
+remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 8 proposed by Semilla (3 statements)
 === positions
 ◆ f5 move (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::Wrap::bump` is now `depot::Core::bump_inner` (a different crate can no longer use the old path) [move · no code]
     no position

@@ -36,38 +36,39 @@ pub mod unused;
 === new src/unused.rs
 pub fn dead() -> u32 { 2 }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::unused::dead` (src/unused.rs:1): an added body: `#[new(depot::unused::dead)] fn dead_new() -> bool { let new = after::depot::unused::dead(); true }`
-  changed lines: 3; derived by Semilla: 3 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   file `src/unused.rs`:
   ◆ f3 replace (Semilla; R90.3-2, no changed node (the fact of today)): src/unused.rs: each edit of this file is in code that no checked configuration compiles [text · no compare]
-      derived by Semilla: a self-contained edit with no change of the compiled code
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (no checked unit reads the file `src/unused.rs`; Semilla finds no option that checks it), so Semilla did not compare the edit; to confirm it: `s.reason_for("src/unused.rs", "");`
       note: no compare: no checked configuration compiles `src/unused.rs`
-      ✗ spotlight: inactive code: no checked configuration compiles the changed code (no checked unit reads the file `src/unused.rs`; Semilla finds no option that checks it), so Semilla did not compare the edit; it needs a reason: --reason 'src/unused.rs=…'
+      ! spotlight: inactive code: no checked configuration compiles the changed code (no checked unit reads the file `src/unused.rs`; Semilla finds no option that checks it), so Semilla did not compare the edit; it needs a reason: --reason 'src/unused.rs=…'
   ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): src/unused.rs: changed [file · no code]
-      derived by Semilla: a self-contained edit with no change of the compiled code
-      ✗ spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); it needs a reason: --reason 'src/unused.rs:=…'
+      proposed by Semilla, not confirmed by the agent: a spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); to confirm it: `s.reason_for("src/unused.rs:", "");`
+      ! spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); it needs a reason: --reason 'src/unused.rs:=…'
   item `depot::unused`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only; 2 nodes): added `depot::unused` (the public API changes: a different crate can now use the item) [added · code different]
-      derived by Semilla: added code with no partner: the item `depot::unused`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::unused`; Semilla found no partner; to confirm it: `s.added(after::depot::unused, "");`
       affected bodies: depot::unused::dead
       graph: +1 body, +1 return, +1 arrow
       control flow: + graph of `depot::unused::dead`: 2 points, 1 arrow (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   cover: each of the 3 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
     depot::unused::dead (src/unused.rs:1): graph added: 2 points, 1 arrow
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: inactive code: src/unused.rs (no checked unit reads the file)
-run again: semilla step 'the change' --reason 'src/unused.rs:=<why>' --reason 'src/unused.rs=<why>'
+
+remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (2 statements)
 === positions
-the step is not accepted; the positions are from: semilla step 'the change' --reason 'src/unused.rs:=the reason of the test' --reason 'src/unused.rs=the reason of the test'
 ◆ f3 replace (Semilla; R90.3-2, no changed node (the fact of today)): src/unused.rs: each edit of this file is in code that no checked configuration compiles [text · no compare]
     lines: src/unused.rs:1, src/unused.rs:-1
 ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): src/unused.rs: changed [file · no code]

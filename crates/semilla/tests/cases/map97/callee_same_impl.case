@@ -86,13 +86,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::total` (src/lib.rs:22): the full compare: `#[same(shop::total)] fn total_same() {}`; a difference: `#[change(shop::total)] fn total_change(b_before: &before::shop::Bag, b_after: &after::shop::Bag) -> bool { … }` or `#[different(shop::total)] fn total_different() -> bool { … }`
-  phases: the statements explain 2 of 2 changed line(s); Semilla gives the other 0 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 2 (form: 2, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 7 in entries (1 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 7 in entries (1 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[rewrite(shop::total)] fn size at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 2 changed line(s): src/lib.rs:23, src/lib.rs:-23
   check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::total` (src/lib.rs:-23); at the first site the parameter `c` binds to `b`; case table: 1 changed
   judgment: not decided: the form cannot decide; the old code calls `size`, and the new code calls no function (f1: case 1)
-  remaining lines: 0 of 2 changed line(s) after the file
+  causes: hidden effects: 1 changed check (`overflow: b.size() + 1` → `overflow: b.items.len() + 1`, implicit); control flow: +1 call (`Vec::<u32>::len`), −1 call (`Bag::size`), +2 arrows, −2 arrows; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 2 changed line(s) after the file
   real edits:
   item `shop::total`:
   ◆ f1 replace (a1; R97.3-1, the form of `fn size` holds at 1 site(s): `shop::total` (src/lib.rs:23); 1 case(s): 1 changed (form); at the first site the parameter `c` binds to `b`; a real edit that the statement states (statement 1)): changed expression `b.size()` → `b.items.len()` at `shop::total/tail/lhs` [semantics · code different]
@@ -106,11 +106,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 2 more (semilla expand --step 0)
       equivalence: MIR changes
   cover: each of the 2 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
     shop::total (src/lib.rs:22): graph changes: +1 call, −1 call, 1 changed check, +2 arrows, −2 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s)
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
 ◆ f1 replace (a1; R97.3-1, the form of `fn size` holds at 1 site(s): `shop::total` (src/lib.rs:23); 1 case(s): 1 changed (form); at the first site the parameter `c` binds to `b`; a real edit that the statement states (statement 1)): changed expression `b.size()` → `b.items.len()` at `shop::total/tail/lhs` [semantics · code different]
     lines: src/lib.rs:23, src/lib.rs:-23

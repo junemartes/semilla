@@ -110,6 +110,7 @@ impl App {
                 reasons,
                 tree,
                 fast,
+                early_map,
                 ..
             } => {
                 let intent = intent.context("give the intent: `semilla step \"<intent>\"`")?;
@@ -126,6 +127,7 @@ impl App {
                     tree,
                     fast,
                     configurations: self.new_list.clone(),
+                    early: early_map || std::io::IsTerminal::is_terminal(&std::io::stderr()),
                 };
                 return self.step_with_clean(&request).map(Break);
             }

@@ -429,7 +429,7 @@ fn the_facts_of_a_tag_are_the_facts_of_a_step_and_the_work_stays() {
     let clone = dir.path().join("clone");
     git(dir.path(), &["clone", "-q", "repo", "clone"]);
     git(&clone, &["reset", "-q", "--soft", "HEAD^"]);
-    let stepped = run(&clone, &["step", "a change"], 1);
+    let stepped = run(&clone, &["step", "a change"], 0);
     let lines = fact_lines(&tagged);
     assert!(lines.len() >= 5, "{tagged}");
     assert_eq!(lines, fact_lines(&stepped), "tag:\n{tagged}\nstep:\n{stepped}");

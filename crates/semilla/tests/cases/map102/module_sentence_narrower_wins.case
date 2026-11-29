@@ -81,29 +81,30 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `depot::shop::pick` (src/lib.rs:2): the full compare: `#[same(depot::shop::pick)] fn pick_same() {}`; a difference: `#[change(depot::shop::pick)] fn pick_change(o: Option<u32>) -> bool { … }` or `#[different(depot::shop::pick)] fn pick_different() -> bool { … }`
       MIR changes with no claim: `depot::shop::total` (src/lib.rs:6): the full compare: `#[same(depot::shop::total)] fn total_same() {}`; a difference: `#[change(depot::shop::total)] fn total_change(x: u32) -> bool { … }` or `#[different(depot::shop::total)] fn total_different() -> bool { … }`
-  phases: the statements explain 7 of 7 changed line(s); Semilla gives the other 0 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 7; derived by Semilla: 0 (0 entries); stated: 7 (form: 0, sentence only: 7; 2 statements); remaining: 0 (0 hunks); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 11 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 7; stated: 7 (form: 0, sentence only: 7; 2 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 11 in entries (0 implicit), 0 in the section of R92.4-1
   a1 sentence on `depot::shop`: stated, not checked; only it explains 2 changed lines
   a2 sentence on `depot::shop::pick`: stated, not checked; only it explains 5 changed lines
   what each statement proves:
   #[change(depot::shop)] fn shop at .semilla/intent/step.rs:3 (a1): stated; only it explains 2 changed line(s): src/lib.rs:7, src/lib.rs:-10
   check: a sentence (the behavior of existing code can change in each item)
   judgment: not decided: a sentence has no form check
+  causes: control flow: −1 branch (`o`), −3 arrows, +1 call (`Option::<u32>::unwrap_or`), +2 arrows, +1 call (`clamp`), +2 arrows, −1 arrow; 0 indirect difference(s) name it as a possible cause
   #[change(depot::shop::pick)] fn pick at .semilla/intent/step.rs:6 (a2): stated; only it explains 5 changed line(s): src/lib.rs:3, src/lib.rs:-3, src/lib.rs:-4, src/lib.rs:-5, src/lib.rs:-6
   check: a sentence (the behavior of existing code can change in each item)
   judgment: not decided: a sentence has no form check
-  remaining lines: 0 of 7 changed line(s) after the file
+  causes: control flow: −1 branch (`o`), −3 arrows, +1 call (`Option::<u32>::unwrap_or`), +2 arrows; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 7 changed line(s) after the file
   real edits:
   item `depot::shop::pick`:
   ◆ f1 delete (a1, a2, i2; R90.2-3, 7 removed MIR elements): deleted statement `match o { Some(v) => v, None => 0, }` at `depot::shop::pick/S0` [semantics · code different]
-      stated by a2, not checked (a sentence on a scope); Semilla alone: a new shape of the control flow: points go away here (−1 branch (`o`), −3 arrows) and other points come in at the same place (f2: +1 call (`Option::<u32>::unwrap_or`), +2 arrows)
+      stated by a2, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the control flow: points go away here (−1 branch (`o`), −3 arrows) and other points come in at the same place (f2: +1 call (`Option::<u32>::unwrap_or`), +2 arrows)
       affected bodies: depot::shop::pick (with 1 other edit of this body)
       graph: −1 branch (`o`), −3 arrows
       control flow: − branch `o` (src/lib.rs:-3): std::option::Option::None → return, std::option::Option::Some → return
       control flow: − arrow entry (src/lib.rs:-2) → branch `o` (src/lib.rs:-3)
       equivalence: MIR changes
   ◆ f2 add (a1, a2, i2; R90.2-3, 1 new MIR element): added statement `o.unwrap_or(0)` at `depot::shop::pick/tail` [semantics · code different]
-      stated by a2, not checked (a sentence on a scope); Semilla alone: a new shape of the control flow: points come in here (+1 call (`Option::<u32>::unwrap_or`), +2 arrows) and other points go away at the same place (f1: −1 branch (`o`), −3 arrows)
+      stated by a2, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the control flow: points come in here (+1 call (`Option::<u32>::unwrap_or`), +2 arrows) and other points go away at the same place (f1: −1 branch (`o`), −3 arrows)
       affected bodies: depot::shop::pick (with 1 other edit of this body)
       graph: +1 call (`Option::<u32>::unwrap_or`), +2 arrows
       control flow: + call `Option::<u32>::unwrap_or` (src/lib.rs:3): return → return
@@ -111,7 +112,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   item `depot::shop::total`:
   ◆ f3 replace (a1; R90.2-2, 2 changed MIR elements): changed expression `x` → `clamp(x)` at `depot::shop::total/tail/args[0]` [semantics · code different]
-      stated by a1, not checked (a sentence on a scope); Semilla alone: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`clamp`), +2 arrows, −1 arrow)
+      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`clamp`), +2 arrows, −1 arrow)
       affected bodies: depot::shop::total
       graph: +1 call (`clamp`), +2 arrows, −1 arrow
       control flow: + call `clamp` (src/lib.rs:7): return → call `double`
@@ -119,12 +120,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − arrow entry (src/lib.rs:-9) → call `double` (src/lib.rs:-10)
       equivalence: MIR changes
   cover: each of the 7 changed line(s) is in a fact
+  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 2 bodies
     depot::shop::pick (src/lib.rs:2): graph changes: +1 call, −1 branch, +2 arrows, −3 arrows; MIR changes
     depot::shop::total (src/lib.rs:6): graph changes: +1 call, +2 arrows, −1 arrow; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 7 changed line(s)
+remaining diff: 0 hunk(s), 0 of 7 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
 ◆ f1 delete (a1, a2, i2; R90.2-3, 7 removed MIR elements): deleted statement `match o { Some(v) => v, None => 0, }` at `depot::shop::pick/S0` [semantics · code different]
     lines: src/lib.rs:-3-6

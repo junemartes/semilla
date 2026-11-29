@@ -536,7 +536,7 @@ pub fn lower(path: &str, text: &str) -> Option<Lowered> {
             // The count of the arguments: rustc gives the error of a wrong count.
             let expected = match method.as_str() {
                 "intent" => 1,
-                "changed" | "added" | "removed" | "reshaped" => 2,
+                "changed" | "added" | "removed" | "reshaped" | "reason_for" => 2,
                 "became" | "moved_code" | "rewritten" => 3,
                 "rewritten_in" => 4,
                 _ => usize::MAX,
@@ -552,6 +552,21 @@ pub fn lower(path: &str, text: &str) -> Option<Lowered> {
                     entry.why.clone_from(&text);
                     format!("intent!({text:?});")
                 }),
+                // [R106.4-3] The reason for a spotlight: the same entry as `--reason 'KEY=WHY'`
+                // (design 106). It has no attribute statement: a comment keeps its place.
+                "reason_for" => {
+                    let key = reader.literal(&args[0], "the key of the spotlight");
+                    let why = reader.literal(&args[1], "`why`");
+                    match (key, why) {
+                        (Some(key), Some(why)) => {
+                            entry.kind = "reason".into();
+                            entry.strings.push(key.clone());
+                            entry.why = why;
+                            Some(format!("// the reason for the spotlight {key:?}"))
+                        }
+                        _ => None,
+                    }
+                }
                 "changed" => {
                     let item = reader.item(&method, &args[0], true);
                     let why = reader.literal(&args[1], "`why`");
@@ -1214,6 +1229,7 @@ mod doc_tests {
             "reshaped",
             "added",
             "removed",
+            "reason_for",
         ];
         for method in methods {
             let start = text.find(&format!("## `s.{method}`")).unwrap_or_else(|| panic!("no part for `{method}`"));

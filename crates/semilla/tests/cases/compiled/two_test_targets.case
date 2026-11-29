@@ -83,23 +83,20 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `integration::suite` (tests/lib.rs:1): the template of `integration::suite` covers its item `lexer (test "integration")::suite`
     equal MIR: `integration::suite::DATA` (lexer-core/tests/lib.rs:5)
     equal MIR: `integration::suite::DATA load!("anchored")` (tests/lib.rs:9)
-  changed lines: 1; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 1 (1 hunk); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   file `testdata/regression.txt`:
   ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): testdata/regression.txt: changed [file · code different]
-      remaining: no graph data: Semilla is not sure that the edit keeps the shape of the control flow
+      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.changed("testdata/regression.txt", "");`
       affected bodies: lexer (test "integration")::suite, lexer_core (test "integration")::suite
       expansion: `load!("regression")` at `lexer (test "integration")::suite/S3` (tests/lib.rs:10): expansion changed: only the context of the call changes: the file `testdata/regression.txt` (`include_bytes!(concat!("../testdata/", $name, ".txt"))`); changed code `n` → `ntwo\n`
       expansion: `load!("regression")` at `lexer_core (test "integration")::suite/S3` (lexer-core/tests/lib.rs:10): expansion changed: only the context of the call changes: the file `testdata/regression.txt` (`include_bytes!(concat!("../../testdata/", $name, ".txt"))`); changed code `n` → `ntwo\n`
   cover: each of the 1 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/testdata/regression.txt
-  +++ b/testdata/regression.txt
-  @@ -1 +1,2 @@
-   one
-  +two
-    cause (f1): no graph data: Semilla is not sure that the edit keeps the shape of the control flow
-    to explain it: `s.changed("testdata/regression.txt", "…");` (a sentence: stated, not checked)
+  map check: 4 compiled difference(s): 0 direct, 4 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `integration::suite` (lexer-core/tests/lib.rs:1): possible cause f1 (an affected body of the entry)
+    indirect: `integration::suite` (tests/lib.rs:1): possible cause f1 (an affected body of the entry)
+    indirect: `integration::suite::DATA` (lexer-core/tests/lib.rs:5): possible cause f1 (an affected body of the entry)
+    … 1 more indirect (semilla expand --step 0)
   control flow: 4 bodies
     integration::suite (lexer-core/tests/lib.rs:1): same graph; no edit in the body; MIR changes
     integration::suite (tests/lib.rs:1): same graph; no edit in the body; MIR changes
@@ -110,7 +107,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `load!("regression")` at `lexer_core (test "integration")::suite/S3` (lexer-core/tests/lib.rs:10): expansion changed: `macro_rules! load` (lexer-core/tests/lib.rs:3): only the context of the call changes: the file `testdata/regression.txt` (`include_bytes!(concat!("../../testdata/", $name, ".txt"))`); changed code `n` → `ntwo\n`; the code of the call reads `testdata/regression.txt`, which the step changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 1 hunk(s), 1 of 1 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
 === positions
 ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): testdata/regression.txt: changed [file · code different]
     lines: testdata/regression.txt:2

@@ -27,18 +27,33 @@ pub(super) fn fact_items_where(
     // Design 38.9: the order of the text output (a stable sort: the order of the numbers stays
     // inside one place).
     views.sort_by_key(|view| view.fact.text_rank());
-    let items: Vec<(usize, &str, String, Option<String>)> = views.into_iter().map(|view| FactItem { model, view, full }.item()).collect();
+    // [R106.21-2] In each step, a later entry of a statement names the entry with the full check.
+    let steps: std::collections::BTreeSet<usize> = views.iter().map(|view| view.step).collect();
+    let checks: Checks<'_> = steps
+        .into_iter()
+        .map(|step| {
+            let facts = views.iter().filter(|view| view.step == step).map(|view| &view.fact);
+            (step, semilla_core::report::Fact::same_checks(facts))
+        })
+        .collect();
+    let checks = &checks;
+    let items: Vec<(usize, &str, String, Option<String>)> = views.iter().map(|view| FactItem { model, view, full, checks }.item()).collect();
     without_equal_diffs(items)
 }
 
+/// For each step, the id of the entry with the full check, by the id of each later entry.
+type Checks<'a> = std::collections::BTreeMap<usize, std::collections::BTreeMap<&'a str, &'a str>>;
+
 /// The item of one fact in the text report.
-struct FactItem<'m, 'v> {
+struct FactItem<'m, 'v, 'c> {
     model: &'m Model<'m>,
     view: &'v FactView,
     full: bool,
+    /// [R106.21-2] For each step, the entry with the full check of each later entry.
+    checks: &'c Checks<'v>,
 }
 
-impl<'v> FactItem<'_, 'v> {
+impl<'v> FactItem<'_, 'v, '_> {
     /// The step, the fact id, the fact line, and the diff block of the fact.
     fn item(&self) -> (usize, &'v str, String, Option<String>) {
         let (view, fact) = (self.view, &self.view.fact);
@@ -90,7 +105,11 @@ impl<'v> FactItem<'_, 'v> {
         // The origin of the fact (design 54.5): `derived` or `stated`.
         let origin = if fact.status.is_empty() { "derived" } else { fact.status.as_str() };
         // [R90.5-1] The head of an entry of the map of the diff (design 90).
-        let origin = fact.entry_head().unwrap_or_else(|| origin.to_string());
+        let origin = self
+            .checks
+            .get(&view.step)
+            .and_then(|first| fact.entry_head_in(first))
+            .unwrap_or_else(|| origin.to_string());
         // Design 54.7: a long text and a text with more than one line are in a block
         // below the fact line.
         // R71.1-1: a text over the budget shows the changed part, the sizes, and the command.

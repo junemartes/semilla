@@ -44,11 +44,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `shop::a` (src/lib.rs:5): the full compare: `#[same(shop::a)] fn a_same() {}`; a difference: `#[change(shop::a)] fn a_change() -> bool { … }` or `#[different(shop::a)] fn a_different() -> bool { … }`
     MIR changes with no claim: `shop::d` (src/lib.rs:9): the full compare: `#[same(shop::d)] fn d_same() {}`; a difference: `#[change(shop::d)] fn d_change() -> bool { … }` or `#[different(shop::d)] fn d_different() -> bool { … }`
     MIR changes with no claim: `shop::e` (src/lib.rs:11): the full compare: `#[same(shop::e)] fn e_same() {}`; a difference: `#[change(shop::e)] fn e_change(x: u32) -> bool { … }` or `#[different(shop::e)] fn e_different() -> bool { … }`
-  changed lines: 11; derived by Semilla: 11 (6 entries, 2 follow other entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 7 in 6 entries, 3 real edits, 0 not mapped; control-flow changes: 7 in entries (1 implicit), 0 in the section of R92.4-1
+  changed lines: 11; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 11; guaranteed by Semilla: 6 (3 entries, 2 follow other entries); proposed by Semilla: 5 (3 statements); no proposal: 0 (0 hunks); changed nodes: 7 in 6 entries, 3 real edits, 0 not mapped; control-flow changes: 7 in entries (1 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::a`:
   ◆ f4 add (Semilla; R90.2-3, 2 new MIR elements): added `let` `let _: BTreeSet<u32> = BTreeSet::new();` at `shop::a/S0` [semantics · code different]
-      derived by Semilla: added code with no partner: a part of `shop::a`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::a`; Semilla found no partner; to confirm it: `s.changed(after::shop::a, "");`
       affected bodies: shop::a
       graph: +1 call (`BTreeSet::<u32>::new`), +1 drop (`std::collections::BTreeSet<u32>`), +3 arrows, −1 arrow
       control flow: + call `BTreeSet::<u32>::new` (src/lib.rs:5): return → drop `std::collections::BTreeSet<u32>`
@@ -60,14 +60,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
   item `shop::d`:
   ◆ f5 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `"ten"` → `"five"` at `shop::d/tail` [semantics · code different]
-      derived by Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::d, "");`
       affected bodies: shop::d
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
       docs of `shop::d`, no edit in this step (src/lib.rs:8): `/// D: says "ten".`
   item `shop::e`:
   ◆ f6 replace (Semilla; R90.2-2, 7 changed MIR elements): replace macro input `println!("{}", x);` → `println!("{} {}", x, x);` at `shop::e/S0` [macro · code different]
-      derived by Semilla: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed `construct` point (`{}`, implicit))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed `construct` point (`{}`, implicit)); to confirm it: `s.changed(after::shop::e, "");`
       affected bodies: shop::e
       graph: same structure: 1 changed `construct` point (`{}`, implicit)
       control flow: ~ construct `{}` (src/lib.rs:-10, src/lib.rs:11): callees −`Arguments::<'_>::new::<4, 1>` +`Arguments::<'_>::new::<7, 2>`
@@ -77,11 +77,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `shop::a`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `shop::a`: added `#[inline]` [attribute · code equal]
-      derived by Semilla: syntax only: no MIR element (attribute)
+      guaranteed by Semilla: syntax only: no MIR element (attribute)
       equivalence: the same line as f4
   item `shop::b`:
   ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): visibility of `shop::b`: `private` → `pub` (the public API changes: a different crate can now use the item) [visibility · code equal]
-      derived by Semilla: syntax only: no MIR element (visibility)
+      guaranteed by Semilla: syntax only: no MIR element (visibility)
       ! public API: the compare does not cover the code of a different crate
       docs of `shop::b`, no edit in this step (src/lib.rs:6): `/// B: is private.`
   item `shop::use#0`:
@@ -89,6 +89,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       follows the uses of its names: a `use` line that changes only because other entries add or remove the uses of its names (a new form of the `use` lines: each name of the line stays imported in its module)
       comment above `shop::use#0`, no edit in this step (src/lib.rs:1): `// The map of the sums.`
   cover: each of the 11 changed line(s) is in a fact
+  map check: 3 compiled difference(s): 3 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 3 bodies
     shop::a (src/lib.rs:5): graph changes: +1 call, +1 drop, +3 arrows, −1 arrow; MIR changes
     shop::d (src/lib.rs:9): same graph (the edit keeps the control flow); MIR changes
@@ -98,7 +99,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   comments: 5 comment(s) of the changed items have no edit in this step
 
-remaining diff: 0 hunk(s), 0 of 11 changed line(s)
+remaining diff: 0 hunk(s), 0 of 11 changed line(s) with no proposal; 5 proposed by Semilla (3 statements)
 === positions
 ◆ f4 add (Semilla; R90.2-3, 2 new MIR elements): added `let` `let _: BTreeSet<u32> = BTreeSet::new();` at `shop::a/S0` [semantics · code different]
     lines: src/lib.rs:5

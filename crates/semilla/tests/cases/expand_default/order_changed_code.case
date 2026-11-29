@@ -61,60 +61,41 @@ pub struct Packed {
     pub a: u8,
 }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `<shop::Item as std::fmt::Debug>::fmt` (shop/src/lib.rs:1): no template: the check of the intent files stops before the templates: the compile of the facade `before` failed (error[E0463]: can't find crate for `depot` which `shop` depends on)
     MIR changes with no claim: `dyn std::fmt::Debug` (no place): no result of the equivalence check; no template: `dyn std::fmt::Debug` is no item of the syntax tree and no definition of the name record (a body that the compiler makes)
-  changed lines: 4; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 4 (1 hunk); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::Item`:
   ◆ f1 reorder, the order can matter (Semilla; R94.4-3, the MIR of 1 body(ies) reads the order of the fields: `<shop::Item as std::fmt::Debug>::fmt`): member order of `shop::Item`: `a, b` → `b, a` [declaration · code different]
-      remaining: a new shape of the control flow: a reorder whose order can matter (the MIR of 1 body(ies) reads the order of the fields: `<shop::Item as std::fmt::Debug>::fmt`)
+      proposed by Semilla, not confirmed by the agent: a spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`depot::Marker`, `Debug`): the code that it makes reads the members in order; to confirm it: `s.reason_for("shop::Item", "");`
       affected bodies: <shop::Item as std::fmt::Debug>::fmt
       through: `shop::Item` (1 body)
       graph: same graph (the edit keeps the control flow)
       expansion: derived `Debug` of `shop::Item`: expansion changed: changed literal `"a"` → `"b"` at `shop::<Item as ::core::fmt::Debug>::fmt/tail/args[2]` [semantics]; changed expression `self.a` → `self.b` at `shop::<Item as ::core::fmt::Debug>::fmt/tail/args[3]/operand` [semantics]; changed lite… (113 characters more; `semilla expand f1 --step 0` shows the full line) ….b` → `self.a` at `shop::<Item as ::core::fmt::Debug>::fmt/tail/args[5]/operand/operand` [semantics]
-      ✗ spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`depot::Marker`, `Debug`): the code that it makes reads the members in order; it needs a reason: --reason 'shop::Item=…'
+      ! spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`depot::Marker`, `Debug`): the code that it makes reads the members in order; it needs a reason: --reason 'shop::Item=…'
   item `shop::Packed`:
   ◆ f2 reorder, the order can matter (Semilla; R94.4-3, a `#[repr]` of the type fixes the layout: the order of the fields is a part of it): member order of `shop::Packed`: `a, b` → `b, a` [declaration · no compare]
-      remaining: a new shape of the control flow: a reorder whose order can matter (a `#[repr]` of the type fixes the layout: the order of the fields is a part of it)
+      proposed by Semilla, not confirmed by the agent: a spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`depot::Marker`): the code that it makes reads the members in order; to confirm it: `s.reason_for("shop::Packed", "");`
       note: no compare: the MIR bodies do not show each effect of a member order
-      ✗ spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`depot::Marker`): the code that it makes reads the members in order; it needs a reason: --reason 'shop::Packed=…'
+      ! spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`depot::Marker`): the code that it makes reads the members in order; it needs a reason: --reason 'shop::Packed=…'
   cover: each of the 4 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/shop/src/lib.rs
-  +++ b/shop/src/lib.rs
-  @@ -1,12 +1,12 @@ `shop::Item.a`
-   #[derive(depot::Marker, Debug)]
-   pub struct Item {
-  -    pub a: u8,
-       pub b: u32,
-  +    pub a: u8,
-   }
-   
-   #[derive(depot::Marker)]
-   #[repr(C)]
-   pub struct Packed {
-  -    pub a: u8,
-       pub b: u32,
-  +    pub a: u8,
-   }
-    cause (f1, f2): a new shape of the control flow: a reorder whose order can matter (the MIR of 1 body(ies) reads the order of the fields: `<shop::Item as std::fmt::Debug>::fmt`); a new shape of the control flow: a reorder whose order can matter (a `#[repr]` of the type fixes the layout: the order of the fields is a part of it)
-    to explain it: `s.changed("shop::Item", "…");` (a sentence: stated, not checked)
-    to explain it: `s.changed("shop::Packed", "…");` (a sentence: stated, not checked)
+  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `<shop::Item as std::fmt::Debug>::fmt` (shop/src/lib.rs:1): possible cause f1 (the body names a changed symbol; the expansion of a macro call; an affected body of the entry)
   control flow: 2 bodies
     <shop::Item as std::fmt::Debug>::fmt (shop/src/lib.rs:1): same graph; no edit in the body; MIR changes; the expansion of derive `Debug` changes (semilla expand shop/src/lib.rs:1 --step 0)
     dyn std::fmt::Debug (no place): the candidates of a call through `dyn std::fmt::Debug`: +`&u8`, +`u32`, −`&u32`, −`u8`
   expansions: 1 changed, 3 equal
     derive `Debug` at `shop::Item` (shop/src/lib.rs:1): expansion changed: `derive Debug` (crate core): changed literal `"a"` → `"b"` at `shop::<Item as ::core::fmt::Debug>::fmt/tail/args[2]` [semantics]; changed expression `self.a` → `self.b` at `shop::<Item as ::core::fmt::Debug>::fmt/tail/args[3]… (179 characters more; `semilla expand --step 0` shows the full line) …as ::core::fmt::Debug>::fmt/tail/args[5]/operand/operand` [semantics]; the input of the call changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-run again: semilla step 'the change' --reason 'shop::Item=<why>' --reason 'shop::Packed=<why>'
+
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
 === positions
-the step is not accepted; the positions are from: semilla step 'the change' --reason 'shop::Item=the reason of the test' --reason 'shop::Packed=the reason of the test'
 ◆ f1 reorder, the order can matter (Semilla; R94.4-3, the MIR of 1 body(ies) reads the order of the fields: `<shop::Item as std::fmt::Debug>::fmt`): member order of `shop::Item`: `a, b` → `b, a` [declaration · code different]
     lines: shop/src/lib.rs:4, shop/src/lib.rs:-3
 ◆ f2 reorder, the order can matter (Semilla; R94.4-3, a `#[repr]` of the type fixes the layout: the order of the fields is a part of it): member order of `shop::Packed`: `a, b` → `b, a` [declaration · no compare]

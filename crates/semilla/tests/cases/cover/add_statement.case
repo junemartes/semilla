@@ -35,21 +35,22 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::run` (src/lib.rs:5): the full compare: `#[same(depot::run)] fn run_same() {}`; a difference: `#[change(depot::run)] fn run_change() -> bool { … }` or `#[different(depot::run)] fn run_different() -> bool { … }`
-  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::run`:
   ◆ f1 add (Semilla; R90.2-3, 1 new MIR element): added `let` `#[cfg(all())] let _b = 2;` at `depot::run/S1` [semantics · code different]
-      derived by Semilla: added code with no partner: a part of `depot::run`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::run`; Semilla found no partner; to confirm it: `s.changed(after::depot::run, "");`
       affected bodies: depot::run
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
       note: this body uses `#[cfg(all())]`, which Semilla did not check (`depot::run`)
   cover: each of the 2 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
     depot::run (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s)
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
 ◆ f1 add (Semilla; R90.2-3, 1 new MIR element): added `let` `#[cfg(all())] let _b = 2;` at `depot::run/S1` [semantics · code different]
     lines: src/lib.rs:7-8

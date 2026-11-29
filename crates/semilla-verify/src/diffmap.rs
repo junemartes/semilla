@@ -16,6 +16,7 @@
 //! Each rule reads data that the step already has: no search, no solver.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use semilla_core::{Anchor, AstEntry, AstMap, AstState, Compare, EntryKind, Fact, NodeMir, Position};
 use semilla_syntax::{Edit, EditKind, ItemKind, Workspace};
@@ -354,13 +355,15 @@ fn set_state(entry: &mut AstEntry, found: &NodeKind, open: &mut Vec<usize>, plac
 }
 
 /// The priority of a kind for the kind of an entry with more than one node: a real edit first.
+/// [R106.12-2] A node that is not mapped makes its entry "not mapped": the lines of the entry stay
+/// in the remaining diff.
 fn priority(kind: EntryKind) -> u8 {
     match kind {
-        EntryKind::TypeChange => 0,
-        EntryKind::Replace => 1,
-        EntryKind::Add => 2,
-        EntryKind::Delete => 3,
-        EntryKind::NotMapped => 4,
+        EntryKind::NotMapped => 0,
+        EntryKind::TypeChange => 1,
+        EntryKind::Replace => 2,
+        EntryKind::Add => 3,
+        EntryKind::Delete => 4,
         EntryKind::Extract => 5,
         EntryKind::Inline => 6,
         EntryKind::Reorder => 7,
@@ -409,91 +412,18 @@ fn node_kinds(outcome: &StepOutcome, trees: [&Workspace; 2], map: &AstMap, indic
         .collect()
 }
 
-/// The mark in the check of a fact that [`shape`] made from two facts or more (R92.6-1), or from
-/// a part of a fact (R92.7-1). [`entries`] writes the full check.
-const MERGED: &str = "one change (R92.6-1)";
-const SPLIT: &str = "split by kind (R92.7-1)";
-
-/// [R92.6-1] [R92.7-1] The entries of the map are the facts of the step (design 92). Two facts
-/// whose nodes come from one change make one fact: the nodes own one changed MIR element by its
-/// place (rules 1 and 1b of design 40.3), and the nodes have one kind. Then a fact with nodes
-/// of more than one kind splits into one fact for each kind: the fact keeps the nodes of its
-/// strongest kind, and each other kind gets a new fact with the texts of its nodes. It runs in
-/// the AST pass, after the projection and before the facts of the agent, the gap list, and
-/// the tags: they read the facts of the result.
+/// [R106.12-1] [R106.12-2] The entries of the map are the facts of the syntax diff (design 106,
+/// pass A). The compiled code changes no entry: two facts whose nodes own one changed MIR
+/// element stay two entries, and a fact with nodes of more than one compiled kind stays one
+/// entry. A transformation joins no entries (R106.13-1, R106.15-2). [`entries`] gives each such
+/// entry a label of pass B. Here each node gets its kind. It runs in the AST pass, after the projection and before the facts of the agent, the gap list,
+/// and the tags: they read the facts of the result.
 pub(crate) fn shape(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &mut AstMap, indices: &[usize]) {
-    fn root(parent: &mut [usize], mut at: usize) -> usize {
-        while parent[at] != at {
-            parent[at] = parent[parent[at]];
-            at = parent[at];
-        }
-        at
-    }
     let kinds = node_kinds(outcome, trees, map, indices);
-    let count = outcome.report.facts.len();
-    let place_of: BTreeMap<usize, usize> = indices.iter().enumerate().map(|(place, index)| (*index, place)).collect();
-    let fact_at = |fact_of: &[Option<usize>], index: usize| fact_of.get(index).copied().flatten().filter(|fact| *fact < count);
-    // [R92.6-1] The groups of the facts of one change (the lowest fact of a group is its root).
-    let mut parent: Vec<usize> = (0..count).collect();
-    // [R94.1-1] The node of a callee and the nodes of its call make one entry (design 94).
-    for (a, b) in outcome.transforms.joins.clone() {
-        let (Some(x), Some(y)) = (fact_at(&outcome.fact_of, a), fact_at(&outcome.fact_of, b)) else {
-            continue;
-        };
-        let (x, y) = (root(&mut parent, x), root(&mut parent, y));
-        if x != y {
-            parent[x.max(y)] = x.min(y);
-        }
-    }
-    for (place, index) in indices.iter().enumerate() {
-        let (Some(mir), Some(own)) = (outcome.report.node_mir.get(index), fact_at(&outcome.fact_of, *index)) else {
-            continue;
-        };
-        for other in &mir.shared {
-            let (Some(theirs), Some(other_place)) = (fact_at(&outcome.fact_of, *other), place_of.get(other)) else {
-                continue;
-            };
-            if theirs == own || kinds[place].kind != kinds[*other_place].kind {
-                continue;
-            }
-            let (a, b) = (root(&mut parent, own), root(&mut parent, theirs));
-            if a != b {
-                parent[a.max(b)] = a.min(b);
-            }
-        }
-    }
-    let roots: Vec<usize> = (0..count).map(|fact| root(&mut parent, fact)).collect();
-    if roots.iter().enumerate().any(|(fact, root)| *root != fact) {
-        for fact in 0..count {
-            if roots[fact] != fact {
-                let from = outcome.report.facts[fact].clone();
-                let into_id = outcome.report.facts[roots[fact]].id.clone();
-                absorb(&mut outcome.report.facts[roots[fact]], from.clone());
-                if let Some(flow) = outcome.report.flow.as_mut() {
-                    move_lines(flow, &from.id, &into_id);
-                }
-            }
-        }
-        let mut new_index: Vec<Option<usize>> = vec![None; count];
-        let mut next = 0;
-        for fact in 0..count {
-            if roots[fact] == fact {
-                new_index[fact] = Some(next);
-                next += 1;
-            }
-        }
-        for slot in &mut outcome.fact_of {
-            if let Some(fact) = slot.filter(|fact| *fact < count) {
-                *slot = new_index[roots[fact]];
-            }
-        }
-        let mut at = 0;
-        outcome.report.facts.retain(|_| {
-            at += 1;
-            roots[at - 1] == at - 1
-        });
-    }
-    // [R92.7-1] One kind for each fact.
+    // [R106.13-1] [R106.15-2] A transformation joins no entries, also the transformation of a
+    // statement of the agent: pass A cannot see the compiled region of a transformation, so
+    // the join is a label of pass B ([`entries`]).
+    // [R92.7-1] The kind of each node of a fact.
     let count = outcome.report.facts.len();
     let mut held: Vec<Vec<(usize, NodeKind)>> = vec![Vec::new(); count];
     for (place, index) in indices.iter().enumerate() {
@@ -501,35 +431,9 @@ pub(crate) fn shape(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &mut
             held[fact].push((place, kinds[place].clone()));
         }
     }
-    let mut groups: Vec<BTreeMap<EntryKind, Vec<usize>>> = vec![BTreeMap::new(); count];
-    for (fact, nodes) in held.iter_mut().enumerate() {
-        // [R104.8-1] A call at a use of a changed signature follows it only when its compiled code
-        // changes only in the arguments that the signature adds, removes, or moves: a call that
-        // does one more thing keeps its own kind (a real edit of its own, R92.7-1 splits it).
-        if nodes.iter().any(|(_, found)| found.kind == EntryKind::TypeChange) {
-            for (place, found) in nodes.iter_mut().filter(|(_, found)| found.kind != EntryKind::TypeChange) {
-                if let Some(cause) = call_does_more(outcome, indices[*place]) {
-                    found.check = format!(
-                        "{}; the call does one more thing than the counterpart of the signature ({RULE_CALL}): {cause}",
-                        found.check
-                    );
-                    found.order = found.order.take();
-                    found.kind = if found.kind == EntryKind::TypeChange {
-                        EntryKind::Replace
-                    } else {
-                        found.kind
-                    };
-                    found.rule = RULE_CALL;
-                }
-            }
-        }
-        let keep: Vec<bool> = nodes.iter().map(|(_, found)| found.rule == RULE_CALL).collect();
-        let mut kept: Vec<(usize, NodeKind)> = nodes.iter().zip(&keep).filter(|(_, keep)| **keep).map(|(node, _)| node.clone()).collect();
-        nodes.retain(|(_, found)| found.rule != RULE_CALL);
-        one_change(nodes.iter_mut().map(|(_, found)| found));
-        nodes.append(&mut kept);
+    for nodes in &mut held {
+        fact_kinds(outcome, nodes.iter_mut().map(|(place, found)| (indices[*place], found)));
         for (place, found) in nodes.iter() {
-            groups[fact].entry(found.kind).or_default().push(*place);
             // [R92.6-1] A node that the change of its fact explains is mapped.
             let entry = &mut map.entries[*place];
             if found.kind != kinds[*place].kind && entry.state == AstState::NotMapped {
@@ -545,7 +449,7 @@ pub(crate) fn shape(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &mut
             }
         }
     }
-    let mut next_id = outcome
+    let first_id = outcome
         .report
         .facts
         .iter()
@@ -553,33 +457,9 @@ pub(crate) fn shape(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &mut
         .max()
         .unwrap_or(0)
         + 1;
-    for (fact, by_kind) in groups.into_iter().enumerate() {
-        let Some(main) = by_kind.keys().copied().min_by_key(|kind| priority(*kind)) else {
-            continue;
-        };
-        for (kind, places) in by_kind.into_iter().filter(|(kind, _)| *kind != main) {
-            let _ = kind;
-            let part = split_fact(
-                &outcome.report.facts[fact],
-                &places
-                    .iter()
-                    .map(|place| (&map.entries[*place], &outcome.edits[indices[*place]]))
-                    .collect::<Vec<_>>(),
-                next_id,
-                trees,
-            );
-            next_id += 1;
-            let at = outcome.report.facts.len();
-            outcome.report.facts.push(part);
-            for place in places {
-                outcome.fact_of[indices[place]] = Some(at);
-            }
-        }
-    }
     // [R94.1-2] The code that a transformation does not explain: a real edit of its own.
     for (at, left) in outcome.transforms.left.clone().into_iter().enumerate() {
-        let fact = crate::transforms::left_fact(trees, &left, next_id);
-        next_id += 1;
+        let fact = crate::transforms::left_fact(trees, &left, first_id + at);
         outcome.transforms.left[at].fact.clone_from(&fact.id);
         outcome.report.facts.push(fact);
     }
@@ -595,6 +475,55 @@ pub(crate) fn shape(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &mut
             entry.entry.clone_from(&fact.id);
         }
     }
+}
+
+/// [R106.13-1] [R106.15-2] The other facts of each fact (by their index) that a transformation
+/// joins to it in the compiled code, with the kind of the transformation and `true` when a
+/// statement of the agent owns the two nodes: a label of pass B on the entries of pass A.
+fn joined_facts(outcome: &StepOutcome) -> Vec<BTreeMap<usize, (EntryKind, bool)>> {
+    let count = outcome.report.facts.len();
+    let stated = &outcome.transforms.stated;
+    let fact_at = |index: usize| outcome.fact_of.get(index).copied().flatten().filter(|fact| *fact < count);
+    let mut joined = vec![BTreeMap::new(); count];
+    for (a, b) in &outcome.transforms.joins {
+        let (Some(x), Some(y)) = (fact_at(*a), fact_at(*b)) else { continue };
+        let Some(kind) = outcome
+            .transforms
+            .nodes
+            .get(b)
+            .or_else(|| outcome.transforms.nodes.get(a))
+            .map(|found| found.kind)
+        else {
+            continue;
+        };
+        let label = (kind, stated.contains(a) && stated.contains(b));
+        if x != y {
+            joined[x].insert(y, label);
+            joined[y].insert(x, label);
+        }
+    }
+    joined
+}
+
+/// [R92.6-1] [R104.8-1] The kinds of the nodes of one fact (`nodes`: the index of the edit of
+/// each node, and its kind): [`one_change`], but a call at a use of a changed signature follows
+/// it only when its compiled code changes only in the arguments that the signature adds,
+/// removes, or moves. A call that does one more thing keeps its own kind and gets the cause (a
+/// real edit of its own: the label of its entry names it, R106.12-2).
+fn fact_kinds<'a>(outcome: &StepOutcome, nodes: impl Iterator<Item = (usize, &'a mut NodeKind)>) {
+    let mut nodes: Vec<(usize, &mut NodeKind)> = nodes.collect();
+    if nodes.iter().any(|(_, found)| found.kind == EntryKind::TypeChange) {
+        for (index, found) in nodes.iter_mut().filter(|(_, found)| found.kind != EntryKind::TypeChange) {
+            if let Some(cause) = call_does_more(outcome, *index) {
+                found.check = format!(
+                    "{}; the call does one more thing than the counterpart of the signature ({RULE_CALL}): {cause}",
+                    found.check
+                );
+                found.rule = RULE_CALL;
+            }
+        }
+    }
+    one_change(nodes.into_iter().filter(|(_, found)| found.rule != RULE_CALL).map(|(_, found)| found));
 }
 
 /// [R92.6-1] The kinds of the nodes of one fact that come from one change (design 92):
@@ -737,67 +666,6 @@ pub(crate) fn call_texts_do_more(old: &str, new: &str, alone: [usize; 2]) -> Opt
     None
 }
 
-/// [R92.6-1] Adds the fact `from` of one change to the fact `into`: the texts, the lines, the
-/// bodies, and the marks of the two facts.
-fn absorb(into: &mut Fact, from: Fact) {
-    into.description = format!("{}; {}", into.description, from.description);
-    into.positions = Position::normal(into.positions.iter().cloned().chain(from.positions).collect());
-    for body in from.affected {
-        if !into.affected.contains(&body) {
-            into.affected.push(body);
-        }
-    }
-    for body in from.equal_sites {
-        if !into.equal_sites.contains(&body) && !into.affected.contains(&body) {
-            into.equal_sites.push(body);
-        }
-    }
-    into.equal_sites.retain(|body| !into.affected.contains(body));
-    into.sites.extend(from.sites);
-    for (symbol, bodies) in from.through {
-        let known = into.through.entry(symbol).or_default();
-        for body in bodies {
-            if !known.contains(&body) {
-                known.push(body);
-            }
-        }
-    }
-    if from.compare == Compare::CodeDifferent || into.compare == Compare::Off {
-        into.compare = from.compare;
-    }
-    let join = |a: Option<String>, b: Option<String>| match (a, b) {
-        (Some(a), Some(b)) if a != b => Some(format!("{a}; {b}")),
-        (a, b) => a.or(b),
-    };
-    into.spotlight |= from.spotlight;
-    into.spotlight_why = join(into.spotlight_why.take(), from.spotlight_why);
-    into.note = join(into.note.take(), from.note);
-    into.reason = into.reason.take().or(from.reason);
-    into.branches = into.branches.take().or(from.branches);
-    into.causes.extend(from.causes);
-    into.unsafe_code |= from.unsafe_code;
-    into.test &= from.test;
-    into.other_edits = into.other_edits.max(from.other_edits).saturating_sub(1);
-    into.check = MERGED.into();
-}
-
-/// [R92.6-1] The lines of the graph section of a fact go to the fact that holds it now.
-fn move_lines(flow: &mut semilla_core::report::FlowReport, from: &str, into: &str) {
-    for lines in [&mut flow.facts, &mut flow.equivalence, &mut flow.expansion_lines] {
-        if let Some(moved) = lines.remove(from) {
-            let known = lines.entry(into.to_string()).or_default();
-            for line in moved {
-                if !known.contains(&line) {
-                    known.push(line);
-                }
-            }
-        }
-    }
-    if let Some(moved) = flow.reaches.remove(from) {
-        flow.reaches.entry(into.to_string()).or_insert(moved);
-    }
-}
-
 /// [R92.7-1] The fact of the nodes of one kind of a fact: the texts of the nodes, their lines,
 /// and the category and the compare result of the fact. The lines below the fact (the bodies,
 /// the spotlight) stay with the fact.
@@ -855,8 +723,156 @@ fn split_fact(fact: &Fact, nodes: &[(&AstEntry, &Edit)], id: usize, trees: [&Wor
         category: fact.category,
         compare: fact.compare,
         test: fact.test,
-        check: SPLIT.into(),
         ..Default::default()
+    }
+}
+
+/// [R106.17-2] The mark in the check of a fact that pass A made from the nodes of one site of
+/// a statement in two facts or more ([`join_site`]). [`entries`] writes the full check.
+const MERGED: &str = "one change (R92.6-1)";
+
+/// [R106.17-2] The sites of one statement of the agent (pass A: the syntax fit of the
+/// statement): the nodes of the sites in a fact with other nodes leave it ([`split_off`]), then
+/// the facts that hold the nodes of one site join the first one. A fact of the syntax diff with
+/// two sites of the statement stays one fact.
+pub(crate) fn join_sites(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &mut AstMap, indices: &[usize], sites: &[BTreeSet<usize>]) {
+    let all: BTreeSet<usize> = sites.iter().flatten().copied().collect();
+    split_off(outcome, trees, map, indices, &all);
+    for site in sites {
+        join_site(outcome, map, indices, site);
+    }
+}
+
+/// [R106.20-1] The sites of the stated pairs of types: the join of [`join_sites`], then the
+/// text of each joined fact from its nodes (R101.7-1), with the lines of the facts that it
+/// joined.
+pub(crate) fn join_rebuilt(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &mut AstMap, indices: &[usize], sites: &[BTreeSet<usize>]) {
+    join_sites(outcome, trees, map, indices, sites);
+    for site in sites {
+        let Some(fact) = site.iter().find_map(|index| outcome.fact_of.get(*index).copied().flatten()) else {
+            continue;
+        };
+        let lines = outcome.report.facts[fact].positions.clone();
+        rebuild(outcome, trees, map, indices, fact);
+        let all = lines.into_iter().chain(outcome.report.facts[fact].positions.iter().cloned()).collect();
+        outcome.report.facts[fact].positions = Position::normal(all);
+    }
+}
+
+/// [R106.18-1] The facts that hold the nodes of each site join the first one (a site of a
+/// stated extract, inline, or map of code: no node leaves its fact).
+pub(crate) fn join_each(outcome: &mut StepOutcome, map: &mut AstMap, indices: &[usize], sites: &[BTreeSet<usize>]) {
+    for site in sites {
+        join_site(outcome, map, indices, site);
+    }
+}
+
+/// [R106.17-2] The facts that hold the nodes of one site join the first one.
+fn join_site(outcome: &mut StepOutcome, map: &mut AstMap, indices: &[usize], site: &BTreeSet<usize>) {
+    let held: BTreeSet<usize> = site.iter().filter_map(|index| outcome.fact_of.get(*index).copied().flatten()).collect();
+    let mut held = held.into_iter();
+    let Some(into) = held.next() else {
+        return;
+    };
+    let rest: Vec<usize> = held.collect();
+    if rest.is_empty() {
+        return;
+    }
+    let into_id = outcome.report.facts[into].id.clone();
+    for from in &rest {
+        let fact = outcome.report.facts[*from].clone();
+        if let Some(flow) = outcome.report.flow.as_mut() {
+            move_lines(flow, &fact.id, &into_id);
+        }
+        absorb(&mut outcome.report.facts[into], fact);
+    }
+    let count = outcome.report.facts.len();
+    let gone: BTreeSet<usize> = rest.iter().copied().collect();
+    let new_index: Vec<Option<usize>> = (0..count)
+        .scan(0, |next, fact| {
+            let at = (!gone.contains(&fact)).then_some(*next);
+            *next += usize::from(at.is_some());
+            Some(at)
+        })
+        .collect();
+    for slot in &mut outcome.fact_of {
+        if let Some(fact) = slot.filter(|fact| *fact < count) {
+            *slot = new_index[if gone.contains(&fact) { into } else { fact }];
+        }
+    }
+    let mut at = 0;
+    outcome.report.facts.retain(|_| {
+        at += 1;
+        !gone.contains(&(at - 1))
+    });
+    for (entry, index) in map.entries.iter_mut().zip(indices) {
+        if let Some(fact) = outcome
+            .fact_of
+            .get(*index)
+            .copied()
+            .flatten()
+            .and_then(|fact| outcome.report.facts.get(fact))
+        {
+            entry.entry.clone_from(&fact.id);
+        }
+    }
+}
+
+/// [R92.6-1] Adds the fact `from` of one change to the fact `into`: the texts, the lines, the
+/// bodies, and the marks of the two facts.
+fn absorb(into: &mut Fact, from: Fact) {
+    into.description = format!("{}; {}", into.description, from.description);
+    into.positions = Position::normal(into.positions.iter().cloned().chain(from.positions).collect());
+    for body in from.affected {
+        if !into.affected.contains(&body) {
+            into.affected.push(body);
+        }
+    }
+    for body in from.equal_sites {
+        if !into.equal_sites.contains(&body) && !into.affected.contains(&body) {
+            into.equal_sites.push(body);
+        }
+    }
+    into.equal_sites.retain(|body| !into.affected.contains(body));
+    into.sites.extend(from.sites);
+    for (symbol, bodies) in from.through {
+        let known = into.through.entry(symbol).or_default();
+        let new: Vec<String> = bodies.into_iter().filter(|body| !known.contains(body)).collect();
+        known.extend(new);
+    }
+    if from.compare == Compare::CodeDifferent || into.compare == Compare::Off {
+        into.compare = from.compare;
+    }
+    let join = |a: Option<String>, b: Option<String>| match (a, b) {
+        (Some(a), Some(b)) if a != b => Some(format!("{a}; {b}")),
+        (a, b) => a.or(b),
+    };
+    into.spotlight |= from.spotlight;
+    into.spotlight_why = join(into.spotlight_why.take(), from.spotlight_why);
+    into.note = join(into.note.take(), from.note);
+    // [R106.21-1] The joined fact keeps each mark of the two facts, one time each.
+    into.reason = join(into.reason.take(), from.reason);
+    into.branches = join(into.branches.take(), from.branches);
+    let comments: Vec<_> = from.comments.into_iter().filter(|comment| !into.comments.contains(comment)).collect();
+    into.comments.extend(comments);
+    let causes: Vec<String> = from.causes.into_iter().filter(|cause| !into.causes.contains(cause)).collect();
+    into.causes.extend(causes);
+    into.unsafe_code |= from.unsafe_code;
+    into.test &= from.test;
+    into.other_edits = into.other_edits.max(from.other_edits).saturating_sub(1);
+    into.check = MERGED.into();
+}
+
+/// [R92.6-1] The lines of the graph section of a fact go to the fact that holds it now.
+fn move_lines(flow: &mut semilla_core::report::FlowReport, from: &str, into: &str) {
+    for lines in [&mut flow.facts, &mut flow.equivalence, &mut flow.expansion_lines] {
+        let Some(moved) = lines.remove(from) else { continue };
+        let known = lines.entry(into.to_string()).or_default();
+        let new: Vec<String> = moved.into_iter().filter(|line| !known.contains(line)).collect();
+        known.extend(new);
+    }
+    if let Some(moved) = flow.reaches.remove(from) {
+        flow.reaches.entry(into.to_string()).or_insert(moved);
     }
 }
 
@@ -940,6 +956,10 @@ pub(crate) fn rebuild(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &A
     let mut part = split_fact(old, &nodes, number, trees);
     part.check.clone_from(&old.check);
     part.id.clone_from(&old.id);
+    // [R106.21-1] The text from the nodes keeps each note of a public API change of the old
+    // text: the edits of the nodes do not have it, and each output shows it with the fact.
+    let kept_notes: String = old.api_notes().into_iter().filter(|note| !part.description.contains(note)).collect();
+    part.description.push_str(&kept_notes);
     let fresh = Fact {
         id: part.id.clone(),
         at: part.at.clone(),
@@ -966,6 +986,7 @@ pub(crate) fn entries(outcome: &mut StepOutcome, trees: [&Workspace; 2]) {
     // The nodes of each fact, with their kinds and their claims.
     let count = outcome.report.facts.len();
     let kinds = node_kinds(outcome, trees, &map, &indices);
+    let one_element = shared_facts(outcome, &indices, &kinds);
     let mut held: Vec<Vec<(usize, NodeKind, &AstEntry)>> = vec![Vec::new(); count];
     for (place, ((entry, index), found)) in map.entries.iter().zip(&indices).zip(kinds).enumerate() {
         let Some(fact) = outcome.fact_of.get(*index).copied().flatten().filter(|fact| *fact < count) else {
@@ -974,8 +995,10 @@ pub(crate) fn entries(outcome: &mut StepOutcome, trees: [&Workspace; 2]) {
         held[fact].push((place + 1, found, entry));
     }
     for nodes in &mut held {
-        one_change(nodes.iter_mut().map(|(_, found, _)| found));
+        fact_kinds(outcome, nodes.iter_mut().map(|(number, found, _)| (indices[*number - 1], found)));
     }
+    let ids: Vec<String> = outcome.report.facts.iter().map(|fact| fact.id.clone()).collect();
+    let derived: Vec<String> = joined_facts(outcome).iter().map(|joined| joined_label(joined, &ids)).collect();
     // The file edits of each fact (a file is not a node of a tree).
     let mut files: Vec<Option<EditKind>> = vec![None; count];
     for (index, edit) in outcome.edits.iter().enumerate().filter(|(_, edit)| !crate::astmap::is_node(edit)) {
@@ -998,33 +1021,44 @@ pub(crate) fn entries(outcome: &mut StepOutcome, trees: [&Workspace; 2]) {
     for (fact_index, fact) in outcome.report.facts.iter_mut().enumerate() {
         let nodes = &held[fact_index];
         fact.nodes = nodes.iter().map(|(number, ..)| *number).collect();
-        // [R92.6-1] [R92.7-1] The mark of a fact that the shape of the entries made.
-        let shaped = if fact.check == MERGED || fact.check == SPLIT {
-            format!("; {}", fact.check)
-        } else {
-            String::new()
-        };
-        let (kind, syntax_only, check) = match nodes.iter().min_by_key(|(_, found, _)| (priority(found.kind), found.syntax_only)) {
+        // [R106.21-4] Of the nodes with the first kind, a node that the check of a
+        // transformation explains gives the check: a node of the site that the compiled check
+        // refuses is not the first node of the entry.
+        let explained_by_check = |number: usize| outcome.transforms.nodes.contains_key(&indices[number - 1]);
+        let (kind, syntax_only, check, start) = match nodes
+            .iter()
+            .min_by_key(|(number, found, _)| (priority(found.kind), !explained_by_check(*number), found.syntax_only))
+        {
             Some((_, found, _)) => {
                 let more = if nodes.len() > 1 {
                     format!("; {} nodes", nodes.len())
                 } else {
                     String::new()
                 };
+                let labels = labels(found.kind, nodes, one_element[fact_index].iter().map(|other| ids[*other].as_str()));
+                // [R106.17-2] The mark of an entry that pass A made from the nodes of one site.
+                let shaped = if fact.check == MERGED { format!("; {MERGED}") } else { String::new() };
+                // [R106.21-2] The start of the check that the kind gives, before the labels.
+                let start = format!("{}, {}", found.rule, found.check);
                 (
                     found.kind,
                     nodes.iter().all(|(_, found, _)| found.syntax_only),
-                    format!("{}, {}{more}{shaped}", found.rule, found.check),
+                    format!("{start}{more}{shaped}{labels}{}", derived[fact_index]),
+                    start.len(),
                 )
             }
             // [R94.1-2] The entry of the code that a transformation does not explain keeps its
             // kind and its check.
-            None if fact.part == "transformation" && fact.kind.is_some() => (fact.kind.unwrap_or(EntryKind::Replace), false, fact.check.clone()),
-            None => no_node_kind(fact, files[fact_index]),
+            None if fact.part == "transformation" && fact.kind.is_some() => (fact.kind.unwrap_or(EntryKind::Replace), false, fact.check.clone(), 0),
+            None => {
+                let (kind, syntax_only, check) = no_node_kind(fact, files[fact_index]);
+                (kind, syntax_only, check, 0)
+            }
         };
         fact.kind = Some(kind);
         fact.syntax_only = syntax_only;
         fact.check = check;
+        fact.check_head = start;
         // [R94.3-2] [R94.4-3] A transformation whose parts depend on each other.
         fact.order = nodes.iter().find_map(|(_, found, _)| found.order.clone().filter(|_| found.kind == kind));
         if fact.order.is_none() && nodes.is_empty() {
@@ -1033,6 +1067,7 @@ pub(crate) fn entries(outcome: &mut StepOutcome, trees: [&Workspace; 2]) {
                 && fact.no_edit()
             {
                 fact.check = format!("{}, {cause}", crate::transforms::RULE_ORDER);
+                fact.check_head = 0;
             }
         }
         // [R90.3-1] The source: the facts of the agent that state the entry, and the claims
@@ -1061,6 +1096,86 @@ pub(crate) fn entries(outcome: &mut StepOutcome, trees: [&Workspace; 2]) {
         // [R90.5-2] A real edit that no statement names.
         fact.not_stated = fact.counts_as_real() && fact.source.is_empty() && !proved;
     }
+}
+
+/// [R106.12-1] The other facts of each fact (by their index) whose nodes own a changed MIR element
+/// of a node of the fact by its place (rules 1 and 1b of design 40.3), with the same kind: the
+/// compiled code of the two entries shares a changed element. `kinds` has the kind of each node of the map.
+fn shared_facts(outcome: &StepOutcome, indices: &[usize], kinds: &[NodeKind]) -> Vec<BTreeSet<usize>> {
+    let count = outcome.report.facts.len();
+    let fact_at = |index: usize| outcome.fact_of.get(index).copied().flatten().filter(|fact| *fact < count);
+    let place_of: BTreeMap<usize, usize> = indices.iter().enumerate().map(|(place, index)| (*index, place)).collect();
+    let mut shared = vec![BTreeSet::new(); count];
+    for (place, index) in indices.iter().enumerate() {
+        let (Some(mir), Some(own)) = (outcome.report.node_mir.get(index), fact_at(*index)) else {
+            continue;
+        };
+        for other in &mir.shared {
+            let (Some(theirs), Some(other_place)) = (fact_at(*other), place_of.get(other)) else {
+                continue;
+            };
+            if theirs != own && kinds[place].kind == kinds[*other_place].kind {
+                shared[own].insert(theirs);
+                shared[theirs].insert(own);
+            }
+        }
+    }
+    shared
+}
+
+/// [R106.12-1] [R106.12-2] The labels of pass B on an entry of pass A (design 106): the other
+/// entries whose compiled code shares a changed element with this entry (`shared`), and the nodes whose
+/// compiled kind is not the kind of the entry (`kind`), with the cause of a call that does one
+/// more thing (R104.8-1). Empty for an entry with no label.
+fn labels<'a>(kind: EntryKind, nodes: &[(usize, NodeKind, &AstEntry)], shared: impl Iterator<Item = &'a str>) -> String {
+    let mut text = String::new();
+    let shared: Vec<&str> = shared.collect();
+    if !shared.is_empty() {
+        let _ = write!(
+            text,
+            "; the compiled code of this entry and of {} shares a changed MIR element (R106.12-1)",
+            shared.join(", ")
+        );
+    }
+    let mut other: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (number, found, _) in nodes.iter().filter(|(_, found, _)| found.kind != kind) {
+        let name = if found.rule == RULE_CALL {
+            format!("{}, a call that does one more thing ({RULE_CALL})", found.kind.name())
+        } else {
+            found.kind.name().to_string()
+        };
+        other.entry(name).or_default().push(format!("n{number}"));
+    }
+    if !other.is_empty() {
+        let parts: Vec<String> = other.iter().map(|(name, numbers)| format!("{} {name}", numbers.join(" "))).collect();
+        let _ = write!(text, "; the nodes of other kinds: {} (R106.12-2)", parts.join(", "));
+    }
+    text
+}
+
+/// [R106.13-1] [R106.15-2] The label of pass B on an entry that a transformation joins to other
+/// entries in the compiled code (`joined`: the index of each other fact, with the kind of the
+/// transformation and `true` for a transformation of a statement). Empty for an entry with no
+/// such join.
+fn joined_label(joined: &BTreeMap<usize, (EntryKind, bool)>, ids: &[String]) -> String {
+    let mut by_kind: BTreeMap<(bool, &str), Vec<&str>> = BTreeMap::new();
+    for (other, (kind, stated)) in joined {
+        by_kind.entry((*stated, kind.name())).or_default().push(ids[*other].as_str());
+    }
+    let mut text = String::new();
+    for ((stated, kind), others) in &by_kind {
+        let whose = if *stated {
+            "of a statement of the agent (R106.15-2)"
+        } else {
+            "that Semilla derives (R106.13-1)"
+        };
+        let _ = write!(
+            text,
+            "; the compiled code of this entry and of {} is one {kind} {whose}",
+            others.join(", ")
+        );
+    }
+    text
 }
 
 /// [R94.4-3] The mark "the order can matter" of an entry with no node: an item with a new order

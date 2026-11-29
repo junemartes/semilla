@@ -20,55 +20,42 @@ pub fn a() -> u32 { two!() }
 
 pub fn b() -> u32 { two!() }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::a` (src/lib.rs:5): the full compare: `#[same(depot::a)] fn a_same() {}`; a difference: `#[change(depot::a)] fn a_change() -> bool { … }` or `#[different(depot::a)] fn a_different() -> bool { … }`
-  changed lines: 4; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 0 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::a`:
   ◆ f2 reorder, the order can matter (Semilla; R94.4-3, the items in another order): moved `depot::a` past 1 item that can give a macro: `depot::two!#1`; a macro has a textual scope: a macro call in `depot::a` can have a new meaning [macro · no code]
-      remaining: a new shape of the control flow: a reorder whose order can matter (an item gets a new order to an item that can give a macro: a macro call can get a different definition (design 54.2))
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a reorder whose order can matter (an item gets a new order to an item that can give a macro: a macro call can get a different definition (design 54.2)); to confirm it: `s.changed(after::depot::a, "");`
       expansion: `two!()` at `depot::a/tail` (src/lib.rs:5): expansion changed: changed literal `2` → `3` at `expansion` [semantics]
   compiled code that changes with no edit:
   item `depot::a`:
   ◆ f1 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::a` changes with no edit at its place: `two!()` [indirect · code different]
-      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; to confirm it: `s.reason_for("depot::a", "");`
       affected bodies: depot::a
       graph: same graph (the edit keeps the control flow)
       note: lines 5
-      ✗ spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; it needs a reason: --reason 'depot::a=…'
+      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; it needs a reason: --reason 'depot::a=…'
   transformations:
   file `src/lib.rs`:
   ◆ f3 same code (Semilla; R90.3-2, equal tokens (a new layout)): layout of `src/lib.rs`: 2 changed lines with equal tokens [layout · no code]
-      derived by Semilla: same code
+      guaranteed by Semilla: same code
   cover: each of the 4 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,7 +1,7 @@ `depot::a`
-   macro_rules! two { () => { 2 } }
-   
-  -pub fn a() -> u32 { two!() }
-   macro_rules! two { () => { 3 } }
-   
-  +pub fn a() -> u32 { two!() }
-   
-   pub fn b() -> u32 { two!() }
-    cause (f2): a new shape of the control flow: a reorder whose order can matter (an item gets a new order to an item that can give a macro: a macro call can get a different definition (design 54.2))
-    to explain it: --change 'depot::a=TEXT'
-    to explain it: `s.changed(after::depot::a, "…");` (a sentence: stated, not checked)
+  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `depot::a` (src/lib.rs:5): possible cause f2 (the expansion of a macro call)
   control flow: 1 body
     depot::a (src/lib.rs:5): same graph; no edit in the body; MIR changes; the expansion of `two!()` changes (semilla expand src/lib.rs:5 --step 0)
   expansions: 1 changed, 1 equal
     `two!()` at `depot::a/tail` (src/lib.rs:5): expansion changed: `macro_rules! two` (src/lib.rs:3): changed literal `2` → `3` at `expansion` [semantics]; the input of the call changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-run again: semilla step 'the change' --reason 'depot::a=<why>'
+
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
-the step is not accepted; the positions are from: semilla step 'the change' --reason 'depot::a=the reason of the test'
 ◆ f2 reorder, the order can matter (Semilla; R94.4-3, the items in another order): moved `depot::a` past 1 item that can give a macro: `depot::two!#1`; a macro has a textual scope: a macro call in `depot::a` can have a new meaning [macro · no code]
     lines: src/lib.rs:5, src/lib.rs:-3
 ◆ f1 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::a` changes with no edit at its place: `two!()` [indirect · code different]

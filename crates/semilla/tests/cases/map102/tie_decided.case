@@ -1,6 +1,6 @@
 note: a use that follows one candidate decides the pair: no tie, and the rename is derived
 rule-: R102.4-2
-must_match: derived by Semilla: a rename whose check holds, with each use
+must_match: (guaranteed by Semilla|proposed by Semilla, not confirmed by the agent): a rename whose check holds, with each use
 must_not_match: a tie: 
 === both Cargo.toml
 [package]
@@ -35,11 +35,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::eins` (src/lib.rs:5): an added body: `#[new(depot::eins)] fn eins_new(x: u32) -> bool { let new = after::depot::eins(x); true }`
-  changed lines: 8; derived by Semilla: 8 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (2 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::eins`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::eins` (the public API changes: a different crate can now use the item) [added · code different]
-      derived by Semilla: added code with no partner: the item `depot::eins`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::eins`; Semilla found no partner; to confirm it: `s.added(after::depot::eins, "");`
       affected bodies: depot::eins
       graph: +1 body, +1 call (`num::<impl u32>::wrapping_add`), +1 return, +2 arrows
       control flow: + graph of `depot::eins`: 3 points, 2 arrows (semilla expand --step 0)
@@ -47,17 +47,18 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   compiled code that changes with no edit:
   item `depot::uno`:
   ◆ f3 rename (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::one` is now `depot::uno` (a different crate can no longer use the old path) [rename · no code]
-      derived by Semilla: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
   transformations:
   item `depot::one`:
   ◆ f1 rename (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): renamed `depot::one` → `depot::uno` [rename · code equal]
-      derived by Semilla: a rename whose check holds, with each use; to refuse it: `semilla pair refuse depot::one depot::uno --reason '…'` (R104.3-4)
+      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; to refuse it: `semilla pair refuse depot::one depot::uno --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::one` → `depot::uno` (by similarity); to confirm it: `s.became(before::depot::one, after::depot::uno, "");`
   cover: each of the 8 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
     depot::eins (src/lib.rs:5): graph added: 3 points, 2 arrows
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 8 changed line(s)
+remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 8 proposed by Semilla (2 statements)
 === positions
 ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::eins` (the public API changes: a different crate can now use the item) [added · code different]
     lines: src/lib.rs:2-5

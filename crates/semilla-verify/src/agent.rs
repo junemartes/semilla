@@ -252,6 +252,19 @@ fn closure_statement(check: &Check, plan: &crate::transforms::Plan, name: &str, 
         return Vec::new();
     }
     result.holds = true;
+    let units = (0..check.units.len())
+        .filter(|unit| check.units[*unit].edit.is_some_and(|edit| statement.edits.contains(&edit)))
+        .collect();
+    // [R106.21-3] Pass A places the statement, and no compiled code is compared.
+    if statement.pending > 0 {
+        result.pending = true;
+        result.result = format!(
+            "pending: the closure pair fits {} site(s) by the syntax (R106.17-1); it waits for the compiled check ({}): no compiled code is compared, so it gives no guarantee",
+            statement.pending,
+            crate::rewrites::RULE_PENDING
+        );
+        return units;
+    }
     let same = statement.sites.iter().filter(|site| site.same).count();
     // [R107.5-2] The line of a site is a line of the old tree: it has the `-` sign.
     let sites: Vec<String> = statement
@@ -289,9 +302,7 @@ fn closure_statement(check: &Check, plan: &crate::transforms::Plan, name: &str, 
         crate::rewrites::RULE_SITE,
         sites.join(", ")
     );
-    (0..check.units.len())
-        .filter(|unit| check.units[*unit].edit.is_some_and(|edit| statement.edits.contains(&edit)))
-        .collect()
+    units
 }
 
 /// [R103.1-1] [R103.4-1] The check of a pair of types `#[relation]` (design 103): the statement
@@ -311,15 +322,25 @@ fn relation_statement(check: &Check, plan: &crate::transforms::Plan, name: &str,
         return Vec::new();
     }
     result.holds = true;
-    result.result = format!(
-        "holds: `{}` → `{}`, {} field line(s); {} node(s) follow in {} body(ies) ({})",
-        pair.old,
-        pair.new,
-        pair.lines.len(),
-        pair.follows.len(),
-        pair.bodies.len(),
-        crate::typepair::RULE_FOLLOWS
-    );
+    // [R106.21-3] Pass A places the statement, and no compiled code is compared.
+    if pair.pending {
+        result.pending = true;
+        result.result = format!(
+            "pending: the item tree resolves the two types, and the syntax relates {} node(s) to them (R106.20-1); it waits for the compiled check ({}): no compiled code is compared, so it gives no guarantee",
+            pair.edits.len(),
+            crate::rewrites::RULE_PENDING
+        );
+    } else {
+        result.result = format!(
+            "holds: `{}` → `{}`, {} field line(s); {} node(s) follow in {} body(ies) ({})",
+            pair.old,
+            pair.new,
+            pair.lines.len(),
+            pair.follows.len(),
+            pair.bodies.len(),
+            crate::typepair::RULE_FOLLOWS
+        );
+    }
     (0..check.units.len())
         .filter(|unit| check.units[*unit].edit.is_some_and(|edit| pair.edits.contains(&edit)))
         .collect()
@@ -1052,11 +1073,13 @@ impl<'a> Check<'a> {
                         continue;
                     };
                     for item in ws.items.values() {
+                        // [R106.7-1] The items under the path of the root: also the default
+                        // methods of a trait. An impl block and a module also cover their span.
                         let inside = item.path == root.path
                             || [("::"), ("."), ("#")]
                                 .iter()
                                 .any(|sep| item.path.starts_with(&format!("{}{sep}", root.path)))
-                            || (matches!(root.kind, ItemKind::Impl | ItemKind::Mod | ItemKind::Trait)
+                            || (matches!(root.kind, ItemKind::Impl | ItemKind::Mod)
                                 && item.file == root.file
                                 && item.line_start >= root.line_start
                                 && item.line_end <= root.line_end);
@@ -1064,6 +1087,8 @@ impl<'a> Check<'a> {
                             scope.insert(item.path.clone());
                         }
                     }
+                    // [R106.7-1] A type covers each impl block of the type in its crate.
+                    scope.extend(crate::remaining::type_blocks(ws, root));
                 }
                 let one_side = if found.iter().all(|(old, _)| old.is_none()) {
                     Some("added")

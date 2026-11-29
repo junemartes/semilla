@@ -334,8 +334,9 @@ fn an_entry_that_no_statement_names_has_a_line_with_the_statement_that_states_it
 }
 
 /// The outcome of a syntax-only step with the MIR evidence of its nodes, and the facts after
-/// the shape of the entries.
-fn shaped(before: &str, after: &str, evidence: &dyn Fn(usize) -> NodeMir) -> StepOutcome {
+/// the shape of the entries, then the fields of the one fact (`diffmap::entries`): the kind and
+/// the check with the labels of pass B.
+fn labeled(before: &str, after: &str, evidence: &dyn Fn(usize) -> NodeMir) -> StepOutcome {
     let (mut outcome, trees, _, _dirs) = run(before, after, AgentFacts::default());
     let indices: Vec<usize> = outcome
         .edits
@@ -350,13 +351,12 @@ fn shaped(before: &str, after: &str, evidence: &dyn Fn(usize) -> NodeMir) -> Ste
     let mut map = outcome.report.ast.clone().unwrap();
     diffmap::shape(&mut outcome, [&trees[0], &trees[1]], &mut map, &indices);
     outcome.report.ast = Some(map);
+    diffmap::entries(&mut outcome, [&trees[0], &trees[1]]);
     outcome
 }
 
-// rule+ R92.6-1
-// rule- R92.6-1
 #[test]
-fn two_nodes_that_own_one_changed_element_are_one_entry() {
+fn two_nodes_that_own_one_changed_element_stay_two_entries_with_a_label() {
     let old = "pub fn total(a: u32, b: u32) -> u32 {\n    let x = a * 2;\n    x + b\n}\n";
     let new = "pub fn total(a: u32, b: u32) -> u32 {\n    let x = b * 3;\n    x + b\n}\n";
     let (plain, ..) = run(old, new, AgentFacts::default());
@@ -372,32 +372,41 @@ fn two_nodes_that_own_one_changed_element_are_one_entry() {
         paired: [1, 1],
         ..Default::default()
     };
-    let one = shaped(old, new, &|place| NodeMir {
+    // The compiled code changes no entry of pass A: two entries, each with the label.
+    let two = labeled(old, new, &|place| NodeMir {
         shared: [edits[1 - place]].into_iter().collect(),
         ..paired.clone()
     });
-    assert_eq!(one.report.facts.len(), 1, "{:#?}", one.report.facts);
-    let fact = &one.report.facts[0];
-    assert!(
-        fact.description.contains("`a` → `b`") && fact.description.contains("`2` → `3`") && fact.check.contains("R92.6-1"),
-        "{fact:#?}"
-    );
-    assert!(one.fact_of.iter().flatten().all(|at| *at == 0));
-    // Negative: two nodes with their own elements stay two entries.
-    let two = shaped(old, new, &|_| paired.clone());
     assert_eq!(two.report.facts.len(), 2, "{:#?}", two.report.facts);
+    let ids: Vec<&str> = two.report.facts.iter().map(|fact| fact.id.as_str()).collect();
+    assert_eq!(ids, ["f1", "f2"]);
+    for (fact, other) in two.report.facts.iter().zip(["f2", "f1"]) {
+        assert!(
+            fact.check.contains(&format!(
+                "the compiled code of this entry and of {other} shares a changed MIR element (R106.12-1)"
+            )) && !fact.check.contains("R92.6-1"),
+            "{fact:#?}"
+        );
+    }
+    assert_eq!(two.fact_of.iter().flatten().copied().collect::<Vec<_>>(), [0, 1]);
+    // Negative: two nodes with their own elements have no label.
+    let alone = labeled(old, new, &|_| paired.clone());
+    assert_eq!(alone.report.facts.len(), 2, "{:#?}", alone.report.facts);
+    assert!(
+        alone.report.facts.iter().all(|fact| !fact.check.contains("R106.12-1")),
+        "{:#?}",
+        alone.report.facts
+    );
 }
 
-// rule+ R92.7-1
-// rule- R92.7-1
 #[test]
-fn an_entry_with_nodes_of_two_kinds_splits_into_one_entry_for_each_kind() {
+fn an_entry_with_nodes_of_two_compiled_kinds_stays_one_entry_with_a_label() {
     let old = "pub fn a(x: u32) -> u32 {\n    x + 2\n}\npub fn b(x: u32) -> u32 {\n    x + 2\n}\n";
     let new = old.replace("x + 2", "x + 3");
     let (plain, ..) = run(old, &new, AgentFacts::default());
     assert_eq!(plain.report.facts.len(), 1, "one fold fact: {:#?}", plain.report.facts);
-    // The first node changes the MIR, the second does not: two kinds.
-    let split = shaped(old, &new, &|place| {
+    // The first node changes the MIR, the second does not: two kinds, one entry.
+    let one = labeled(old, &new, &|place| {
         if place == 0 {
             NodeMir {
                 paired: [1, 1],
@@ -410,20 +419,106 @@ fn an_entry_with_nodes_of_two_kinds_splits_into_one_entry_for_each_kind() {
             }
         }
     });
-    assert_eq!(split.report.facts.len(), 2, "{:#?}", split.report.facts);
-    let map = split.report.ast.clone().unwrap();
+    assert_eq!(one.report.facts.len(), 1, "{:#?}", one.report.facts);
+    let map = one.report.ast.clone().unwrap();
     let kinds: Vec<Option<EntryKind>> = map.entries.iter().map(|entry| entry.kind).collect();
     assert_eq!(kinds, [Some(EntryKind::Replace), Some(EntryKind::SameCode)], "{:#?}", map.entries);
-    assert_eq!((map.entries[0].entry.as_str(), map.entries[1].entry.as_str()), ("f1", "f2"));
-    assert!(
-        split.report.facts[1].description.contains("demo::b") && split.report.facts[1].check.contains("R92.7-1"),
-        "{:#?}",
-        split.report.facts[1]
-    );
-    // Negative: nodes of one kind stay one entry.
-    let one = shaped(old, &new, &|_| NodeMir {
+    assert_eq!((map.entries[0].entry.as_str(), map.entries[1].entry.as_str()), ("f1", "f1"));
+    let fact = &one.report.facts[0];
+    assert_eq!(fact.kind, Some(EntryKind::Replace));
+    assert!(fact.check.contains("the nodes of other kinds: n2 same code (R106.12-2)"), "{fact:#?}");
+    // Negative: nodes of one kind have no label.
+    let same = labeled(old, &new, &|_| NodeMir {
         paired: [1, 1],
         ..Default::default()
     });
+    assert_eq!(same.report.facts.len(), 1, "{:#?}", same.report.facts);
+    assert!(!same.report.facts[0].check.contains("R106.12-2"), "{:#?}", same.report.facts[0]);
+}
+
+/// The facts of two changed nodes in two functions after the shape and the fields of the one
+/// fact, with a join of a transformation from the second node to the first, and with the two
+/// nodes stated or not.
+fn joined(stated: bool) -> StepOutcome {
+    let old = "pub fn a(x: u32) -> u32 {\n    x + 2\n}\npub fn b(x: u32) -> u32 {\n    x * 5\n}\n";
+    let new = old.replace("x + 2", "x + 3").replace("x * 5", "x * 6");
+    let (mut outcome, trees, _, _dirs) = run(old, &new, AgentFacts::default());
+    let indices: Vec<usize> = outcome
+        .edits
+        .iter()
+        .enumerate()
+        .filter(|(_, edit)| astmap::is_node(edit))
+        .map(|(index, _)| index)
+        .collect();
+    assert_eq!((indices.len(), outcome.report.facts.len()), (2, 2), "{:#?}", outcome.report.facts);
+    for index in &indices {
+        let kind = crate::diffmap::NodeKind {
+            kind: EntryKind::Extract,
+            syntax_only: false,
+            rule: "R94.1-1",
+            check: "a part of the extract".into(),
+            order: None,
+        };
+        if stated {
+            outcome.transforms.take(*index, kind);
+        } else {
+            outcome.transforms.nodes.insert(*index, kind);
+        }
+    }
+    outcome.transforms.joins.push((indices[1], indices[0]));
+    let mut map = outcome.report.ast.clone().unwrap();
+    diffmap::shape(&mut outcome, [&trees[0], &trees[1]], &mut map, &indices);
+    outcome.report.ast = Some(map);
+    diffmap::entries(&mut outcome, [&trees[0], &trees[1]]);
+    outcome
+}
+
+#[test]
+fn a_transformation_joins_no_entries_and_is_a_label() {
+    // [R106.13-1] A transformation that Semilla derives: two entries with the label.
+    let derived = joined(false);
+    assert_eq!(derived.report.facts.len(), 2, "{:#?}", derived.report.facts);
+    for (fact, other) in derived.report.facts.iter().zip(["f2", "f1"]) {
+        assert!(
+            fact.check.contains(&format!(
+                "the compiled code of this entry and of {other} is one extract that Semilla derives (R106.13-1)"
+            )) && !fact.check.contains("R92.6-1"),
+            "{fact:#?}"
+        );
+    }
+    // [R106.15-2] The transformation of a statement of the agent: two entries too, with the
+    // label of the statement.
+    let stated = joined(true);
+    assert_eq!(stated.report.facts.len(), 2, "{:#?}", stated.report.facts);
+    for (fact, other) in stated.report.facts.iter().zip(["f2", "f1"]) {
+        assert!(
+            fact.check.contains(&format!(
+                "the compiled code of this entry and of {other} is one extract of a statement of the agent (R106.15-2)"
+            )) && !fact.check.contains("R106.13-1"),
+            "{fact:#?}"
+        );
+    }
+}
+
+#[test]
+fn a_node_that_is_not_mapped_makes_its_entry_not_mapped() {
+    let old = "pub fn a(x: u32) -> u32 {\n    x + 2\n}\npub fn b(x: u32) -> u32 {\n    x + 2\n}\n";
+    let new = old.replace("x + 2", "x + 3");
+    let one = labeled(old, &new, &|place| {
+        if place == 0 {
+            NodeMir {
+                paired: [1, 1],
+                ..Default::default()
+            }
+        } else {
+            NodeMir {
+                doubt: true,
+                ..Default::default()
+            }
+        }
+    });
     assert_eq!(one.report.facts.len(), 1, "{:#?}", one.report.facts);
+    let fact = &one.report.facts[0];
+    assert_eq!(fact.kind, Some(EntryKind::NotMapped), "{fact:#?}");
+    assert!(fact.check.contains("n1 replace (R106.12-2)"), "{fact:#?}");
 }

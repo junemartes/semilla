@@ -46,11 +46,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `shop::pick` (src/lib.rs:1): the full compare: `#[same(shop::pick)] fn pick_same() {}`; a difference: `#[change(shop::pick)] fn pick_change(v: &[u32], i: usize, j: usize) -> bool { … }` or `#[different(shop::pick)] fn pick_different() -> bool { … }`
     MIR changes with no claim: `shop::pick::{closure#0} |k: usize| v[k]` (src/lib.rs:-2): the template of `shop::pick` covers its item `shop::pick`
     equal MIR: `shop::other::{closure#0} |k: usize| v[k]` (src/lib.rs:6)
-  changed lines: 10; derived by Semilla: 5 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 5 (1 hunk); changed nodes: 5 in 5 entries, 5 real edits, 0 not mapped; control-flow changes: 47 in entries (27 implicit), 0 in the section of R92.4-1
+  changed lines: 10; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 10; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 10 (5 statements); no proposal: 0 (0 hunks); changed nodes: 5 in 5 entries, 5 real edits, 0 not mapped; control-flow changes: 47 in entries (27 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::fresh`:
   ◆ f5 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::fresh` (the public API changes: a different crate can now use the item) [added · code different]
-      derived by Semilla: added code with no partner: the item `shop::fresh`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::fresh`; Semilla found no partner; to confirm it: `s.added(after::shop::fresh, "");`
       affected bodies: shop::fresh
       graph: +2 bodys, +2 calls, +2 bounds checks (implicit), +2 panics (implicit), +2 returns, +8 arrows (4 implicit)
       control flow: + graph of `shop::fresh`: 6 points, 5 arrows (semilla expand --step 0)
@@ -58,7 +58,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `shop::other`:
   ◆ f1 replace (Semilla; R90.2-2, 5 changed MIR elements): changed method_call: `get(i)` → `get(i).wrapping_add(v[0])` at `shop::other/tail` [semantics · code different]
-      remaining: a new shape of the control flow: 3 point(s) come in (graph: +1 bounds check (implicit), +1 call (`num::<impl u32>::wrapping_add`), +1 panic (implicit), +4 arrows (3 implicit), −1 arrow (implicit))
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 3 point(s) come in (graph: +1 bounds check (implicit), +1 call (`num::<impl u32>::wrapping_add`), +1 panic (implicit), +4 arrows (3 implicit), −1 arrow (implicit)); to confirm it: `s.changed(after::shop::other, "");`
       affected bodies: shop::other
       graph: +1 bounds check (implicit), +1 call (`num::<impl u32>::wrapping_add`), +1 panic (implicit), +4 arrows (3 implicit), −1 arrow (implicit)
       control flow: + check `bounds: v[0]` (src/lib.rs:7): ok → call `num::<impl u32>::wrapping_add`, fail → panic `bounds`
@@ -69,13 +69,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `shop::other::{closure#0} |k: usize| v[k]`: equivalent (proved by equal MIR)
   item `shop::pick`:
   ◆ f2 delete (Semilla; R90.2-3, 2 removed MIR elements): deleted statement `let get = |k: usize| v[k];` at `shop::pick/S0` [semantics · code different]
-      remaining: a new shape of the control flow: points go away here (−1 body, −1 bounds check moved out (implicit), −1 return, −1 panic moved out (implicit), −3 arrows (2 implicit)) and other points come in at the same place (f3: +1 bounds check moved in (implicit), +1 bounds check (implicit), +1 panic moved in (implicit), +1 panic (implicit), +5 arrows (implicit))
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 body, −1 bounds check moved out (implicit), −1 return, −1 panic moved out (implicit), −3 arrows (2 implicit)) and other points come in at the same place (f3: +1 bounds check moved in (implicit), +1 bounds check (implicit), +1 panic moved in (implicit), +1 panic (implicit), +5 arrows (implicit)); to confirm it: `s.changed(after::shop::pick, "");`
       affected bodies: shop::pick (with 2 other edits of this body)
       graph: −1 body, −1 bounds check moved out (implicit), −1 return, −1 panic moved out (implicit), −3 arrows (2 implicit)
       control flow: − graph of `shop::pick::{closure#0} |k: usize| v[k]`: 4 points, 3 arrows (semilla expand --step 0)
       equivalence: MIR changes
   ◆ f3 add (Semilla; R90.2-3, 3 new MIR elements): added statement `v[i].wrapping_add(v[j])` at `shop::pick/tail` [semantics · code different]
-      remaining: a new shape of the control flow: points come in here (+1 bounds check moved in (implicit), +1 bounds check (implicit), +1 panic moved in (implicit), +1 panic (implicit), +5 arrows (implicit)) and other points go away at the same place (f2: −1 body, −1 bounds check moved out (implicit), −1 return, −1 panic moved out (implicit), −3 arrows (2 implicit))
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 bounds check moved in (implicit), +1 bounds check (implicit), +1 panic moved in (implicit), +1 panic (implicit), +5 arrows (implicit)) and other points go away at the same place (f2: −1 body, −1 bounds check moved out (implicit), −1 return, −1 panic moved out (implicit), −3 arrows (2 implicit)); to confirm it: `s.changed(after::shop::pick, "");`
       affected bodies: shop::pick (with 2 other edits of this body)
       graph: +1 bounds check moved in (implicit), +1 bounds check (implicit), +1 panic moved in (implicit), +1 panic (implicit), +5 arrows (implicit)
       control flow: moved check `bounds: v[i]` (src/lib.rs:2) from `shop::pick::{closure#0}`: ok → check `bounds: v[j]`, fail → panic `bounds`
@@ -84,7 +84,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 2 more (semilla expand --step 0)
       equivalence: MIR changes
   ◆ f4 replace (Semilla; R90.2-2, 6 changed MIR elements): deleted statement `get(i).wrapping_add(get(j))` at `shop::pick/tail` [semantics · code different]
-      remaining: a new shape of the control flow: 2 point(s) go away (graph: −2 calls, −3 arrows)
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away (graph: −2 calls, −3 arrows); to confirm it: `s.changed(after::shop::pick, "");`
       affected bodies: shop::pick (with 2 other edits of this body)
       graph: −2 calls, −3 arrows
       control flow: − call `get` [closure] (src/lib.rs:-3): return → call `get` [closure]
@@ -92,28 +92,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − arrow entry (src/lib.rs:-1) → call `get` [closure] (src/lib.rs:-3)
       equivalence: MIR changes
   cover: each of the 10 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,11 +1,10 @@ `shop::pick`
-   pub fn pick(v: &[u32], i: usize, j: usize) -> u32 {
-  -    let get = |k: usize| v[k];
-  -    get(i).wrapping_add(get(j))
-  +    v[i].wrapping_add(v[j])
-   }
-   
-   pub fn other(v: &[u32], i: usize) -> u32 {
-       let get = |k: usize| v[k];
-  -    get(i)
-  +    get(i).wrapping_add(v[0])
-   }
-   
-   pub fn fresh(v: &[u32]) -> u32 {
-    cause (f2, f4, f3, f1): a new shape of the control flow: points go away here (−1 body, −1 bounds check moved out (implicit), −1 return, −1 panic moved out (implicit), −3 arrows (2 implicit)) and other points come in at the same place (f3: +1 bounds check moved in (implicit), +1 bounds check (implicit), +1 panic moved in (implicit), +1 panic (implicit), +5 arrows (implicit)); a new shape of the control flow: 2 point(s) go away (graph: −2 calls, −3 arrows); a new shape of the control flow: points come in here (+1 bounds check moved in (implicit), +1 bounds check (implicit), +1 panic moved in (implicit), +1 panic (implicit), +5 arrows (implicit)) and other points go away at the same place (f2: −1 body, −1 bounds check moved out (implicit), −1 return, −1 panic moved out (implicit), −3 arrows (2 implicit)); a new shape of the control flow: 3 point(s) come in (graph: +1 bounds check (implicit), +1 call (`num::<impl u32>::wrapping_add`), +1 panic (implicit), +4 arrows (3 implicit), −1 arrow (implicit))
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::pick=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 3 places: f2, f3, f4)
-    to explain it: `s.changed(after::shop::pick, "…");` (a sentence: stated, not checked)
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::other=TEXT'; if it does not change, --same 'rewrite $a($b) => $a($b).wrapping_add(v[0])'
-    to explain it: `s.changed(after::shop::other, "…");` (a sentence: stated, not checked)
+  map check: 5 compiled difference(s): 5 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 6 bodies
     shop::fresh (src/lib.rs:10): graph added: 6 points, 5 arrows
     shop::fresh::{closure#0} |k: usize| v[k] (src/lib.rs:11): graph added: 4 points, 3 arrows
@@ -123,7 +102,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     shop::pick::{closure#0} |k: usize| v[k] (src/lib.rs:-2): graph removed: 4 points, 3 arrows; moved out to `shop::pick`: 1 check, 1 panic
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 1 hunk(s), 5 of 10 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 10 changed line(s) with no proposal; 10 proposed by Semilla (5 statements)
 === positions
 ◆ f5 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::fresh` (the public API changes: a different crate can now use the item) [added · code different]
     lines: src/lib.rs:8-12

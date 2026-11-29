@@ -24,36 +24,37 @@ impl Tool { pub fn size(&self) -> u32 { 4 } }
 
 pub fn last_item() -> u32 { 0 }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::Tool::size` (src/lib.rs:9): an added body: `#[new(depot::Tool::size)] fn size_new(this: &after::depot::Tool) -> bool { let new = after::depot::Tool::size(this); true }`
-  changed lines: 4; derived by Semilla: 4 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::Tool::size`:
   ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::Tool::size` (the public API changes: a different crate can now use the item) [added · code different]
-      derived by Semilla: added code with no partner: the item `depot::Tool::size`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::Tool::size`; Semilla found no partner; to confirm it: `s.added(after::depot::Tool::size, "");`
       affected bodies: depot::Tool::size
       graph: +1 body, +1 return, +1 arrow
       control flow: + graph of `depot::Tool::size`: 2 points, 1 arrow (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   item `depot::impl Tool`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::impl Tool` with: `fn size` [added · code different]
-      derived by Semilla: added code with no partner: the item `depot::impl Tool`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::impl Tool`; to confirm it: `s.reason_for("depot::impl Tool", "");`
       affected bodies: depot::Tool::size
       graph: no graph change of its own
-      ✗ spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::impl Tool`; it needs a reason: --reason 'depot::impl Tool=…'
+      ! spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::impl Tool`; it needs a reason: --reason 'depot::impl Tool=…'
   cover: each of the 4 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
     depot::Tool::size (src/lib.rs:9): graph added: 2 points, 1 arrow
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: cfg attribute: depot::impl Tool
-run again: semilla step 'the change' --reason 'depot::impl Tool=<why>'
+
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
 === positions
-the step is not accepted; the positions are from: semilla step 'the change' --reason 'depot::impl Tool=the reason of the test'
 ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::Tool::size` (the public API changes: a different crate can now use the item) [added · code different]
     lines: src/lib.rs:9
 ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::impl Tool` with: `fn size` [added · code different]

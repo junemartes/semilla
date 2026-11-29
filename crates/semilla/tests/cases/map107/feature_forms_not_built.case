@@ -110,8 +110,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     ✗ false: i3 `#[relation()] fn extra__reshaped_3(old: (u32, usize))`: the compiler gives an error at this statement: error[E0433]: cannot find `extra` in `shop`
       note: the claims give no anchor: the intent crate has 4 error(s) of rustc and 2 error(s) of Semilla (`semilla intent check` shows them)
     changed bodies: no changed body
-  phases: the statements explain 2 of 12 changed line(s); Semilla gives the other 10 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 12; derived by Semilla: 6 (3 entries, 1 follow other entries); stated: 2 (form: 0, sentence only: 2; 3 statements, 2 explain no line); remaining: 4 (2 hunks); changed nodes: 8 in 6 entries, 2 real edits, 0 not mapped
+  changed lines: 12; stated: 2 (form: 0, sentence only: 2; 3 statements, 2 explain no line); for Semilla: 10; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 10 (5 statements); no proposal: 0 (0 hunks); changed nodes: 8 in 6 entries, 2 real edits, 0 not mapped
   a1 sentence on `shop::extra::run`: stated, not checked; only it explains 2 changed lines
   the errors of the intent files (the compiler; each statement at an error is false):
   > error[E0433]: cannot find `extra` in `shop`
@@ -185,78 +184,49 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   what each statement proves:
   s.changed at .semilla/intent/step.rs:3 (group `extra`, a1): false; only it explains 2 changed line(s): src/lib.rs:27, src/lib.rs:-25
   cause: the compiler gives an error at this statement: error[E0433]: cannot find `extra` in `shop`
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   s.rewritten_in at .semilla/intent/step.rs:4 (group `extra`, a2): false; only it explains 0 changed line(s)
   cause: the compiler gives an error at this statement: error[E0433]: cannot find `extra` in `shop`
   s.reshaped at .semilla/intent/step.rs:5 (group `extra`, a3): false; only it explains 0 changed line(s)
   cause: the compiler gives an error at this statement: error[E0433]: cannot find `extra` in `shop`
-  remaining lines: 4 of 12 changed line(s) after the file
+  no proposal: 0 of 12 changed line(s) after the file
   real edits:
   item `shop::extra::offset`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `shop::extra::offset` `b: &(u32, usize)` → `b: &Bits` (the public API can change: a different crate can use the item) [declaration · no compare]
-      derived by Semilla: a changed declaration; each use whose only change is the counterpart follows it
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit; to confirm it: `s.reason_for("kind:inactive-code", "");`
       ! public API: the compare does not cover the code of a different crate
       note: no compare: no checked configuration compiles `shop::extra::offset`
-      ✗ spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit (the same text for f1 to f6); it needs a reason: --reason 'shop::extra::offset/sig/param[b]=…'
+      ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit (the same text for f1 to f6); it needs a reason: --reason 'shop::extra::offset/sig/param[b]=…'
   item `shop::extra::start`:
   ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): return type of `shop::extra::start` `-> (u32, usize)` → `-> Bits` (the public API can change: a different crate can use the item) [declaration · no compare]
-      derived by Semilla: a changed declaration; each use whose only change is the counterpart follows it; 1 line(s) follow it: src/lib.rs:12
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit; to confirm it: `s.reason_for("kind:inactive-code", "");`
       ! public API: the compare does not cover the code of a different crate
       note: no compare: no checked configuration compiles `shop::extra::start`
-      ✗ spotlight: the same text as f1; it needs a reason: --reason 'shop::extra::start/sig/ret=…'
+      ! spotlight: the same text as f1; it needs a reason: --reason 'shop::extra::start/sig/ret=…'
   syntax only:
   item `shop::extra::Bits`:
   ◆ f6 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `shop::extra::offset`, `shop::extra::start` (the name record); 3 nodes): added `shop::extra::Bits` (the public API changes: a different crate can now use the item) [added · no compare]
-      derived by Semilla: syntax only: no MIR element (added)
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit; to confirm it: `s.reason_for("kind:inactive-code", "");`
       ! public API: the compare does not cover the code of a different crate
       note: no compare: no checked configuration compiles `shop::extra::Bits`
-      ✗ spotlight: the same text as f1; it needs a reason: --reason 'shop::extra::Bits=…'
+      ! spotlight: the same text as f1; it needs a reason: --reason 'shop::extra::Bits=…'
   item `shop::extra::run`:
   ◆ f3 replace, syntax only (a1; R90.2-6, no MIR element; the matcher): changed expression `offset(&b)` → `offset(&b) + 1` at `shop::extra::run/tail` [semantics · no compare]
-      stated by a1, not checked (a sentence on a scope); Semilla alone: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element)
+      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit
       note: no compare: no checked configuration compiles `shop::extra::run`
-      ✗ spotlight: the same text as f1; it needs a reason: --reason 'shop::extra::run/tail=…'
+      ! spotlight: the same text as f1; it needs a reason: --reason 'shop::extra::run/tail=…'
   item `shop::extra::start`:
   ◆ f4 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed call: `(input, 0)` → `Bits(input, 0)` at `shop::extra::start/tail` [semantics · no compare]
-      remaining: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element)
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit; to confirm it: `s.reason_for("kind:inactive-code", "");`
       note: no compare: no checked configuration compiles `shop::extra::start`
-      ✗ spotlight: the same text as f1; it needs a reason: --reason 'shop::extra::start/tail=…'
+      ! spotlight: the same text as f1; it needs a reason: --reason 'shop::extra::start/tail=…'
   item `shop::extra::web`:
   ◆ f5 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed path `crate::fee` → `low_fee` at `shop::extra::web/tail/callee` [semantics · no compare]
-      remaining: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element)
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit; to confirm it: `s.reason_for("kind:inactive-code", "");`
       note: no compare: no checked configuration compiles `shop::extra::web`
-      ✗ spotlight: the same text as f1; it needs a reason: --reason 'shop::extra::web/tail/callee=…'
+      ! spotlight: the same text as f1; it needs a reason: --reason 'shop::extra::web/tail/callee=…'
   cover: each of the 12 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -8,10 +8,10 @@ `shop::extra::start`
-           x
-       }
-   
-  -        (input, 0)
-       pub struct Bits(pub u32, pub usize);
-   
-       pub fn start(input: u32) -> Bits {
-  +        Bits(input, 0)
-       }
-   
-       pub fn offset(b: &Bits) -> usize {
-    cause (f4): no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element)
-    to explain it: --change 'shop::extra::start=TEXT'
-    to explain it: `s.changed("shop::extra::start", "…");` (a sentence: stated, not checked)
-  @@ -17,7 +19,7 @@ `shop::extra::web`
-       }
-   
-       pub fn web(x: u32) -> u32 {
-  -        crate::fee(x)
-  +        low_fee(x)
-       }
-   
-       pub fn run(input: u32) -> usize {
-    cause (f5): no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element)
-    nearest statement: i2 `#[rewrite(shop::extra::web)] fn extra__rewritten_in_2()`: false (a claim that is not proved does not state the entry)
-    to explain it: --change 'shop::extra::web=TEXT'
-    to explain it: `s.changed("shop::extra::web", "…");` (a sentence: stated, not checked)
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: inactive code: shop::extra::offset/sig/param[b] (no checked configuration compiles `shop::extra::offset`)
   ! spotlight: inactive code: shop::extra::run/tail (no checked configuration compiles `shop::extra::run`)

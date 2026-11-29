@@ -1,0 +1,77 @@
+note: R106.15-1, negative: the path of the statement names an item with a `cfg` condition; pass A does not know the configuration of the build, so the statement waits for the compiled check and maps no node with no pass B; the case is in the known list of property 20 (kind "owner")
+option: --intent
+option: .semilla/intent/step.rs
+exit: 0
+must_match: s.changed at .semilla/intent/step.rs:3 \(group `limit`, a1\): stated; only it explains 3 changed line\(s\)
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = ["extra"]
+extra = []
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+#[cfg(feature = "extra")]
+pub fn extra(x: u32) -> u32 {
+    x
+}
+=== new src/lib.rs
+#[cfg(feature = "extra")]
+pub fn extra(x: u32) -> u32 {
+    if x > 9 {
+        return 9;
+    }
+    x
+}
+=== new .semilla/intent/step.rs
+/// A limit.
+fn limit(s: &mut Step) {
+    s.changed(after::shop::extra, "A limit of 9.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 change: `shop::extra` "A limit of 9." (holds: the behavior of existing code can change in each item; covers 1 fact(s) in 1 item(s) with 3 changed line(s))
+      places: shop::extra/S0
+      entries, in the list below: f1
+  intent (1 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(shop::extra)] fn limit__changed_1()` (.semilla/intent/step.rs:3) (reason = "A limit of 9."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `shop::extra` (src/lib.rs:2): the full compare: `#[same(shop::extra)] fn extra_same() {}`; a difference: `#[change(shop::extra)] fn extra_change(x: u32) -> bool { … }` or `#[different(shop::extra)] fn extra_different() -> bool { … }`
+  changed lines: 3; stated: 3 (form: 0, sentence only: 3; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
+  a1 sentence on `shop::extra`: stated, not checked; only it explains 3 changed lines
+  what each statement proves:
+  s.changed at .semilla/intent/step.rs:3 (group `limit`, a1): stated; only it explains 3 changed line(s): src/lib.rs:3, src/lib.rs:4, src/lib.rs:5
+  check: a sentence (the behavior of existing code can change in each item)
+  judgment: not decided: a sentence has no form check
+  causes: control flow: +1 branch (`x > 9`), +3 arrows, −1 arrow; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 3 changed line(s) after the file
+  real edits:
+  item `shop::extra`:
+  ◆ f1 add (a1, i1; R90.2-3, 4 new MIR elements): added early exit `if x > 9 { return 9; }` at `shop::extra/S0` [semantics · code different]
+      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`
+      affected bodies: shop::extra
+      graph: +1 branch (`x > 9`), +3 arrows, −1 arrow
+      control flow: + branch `x > 9` (src/lib.rs:3): false → return, true → return
+      control flow: + arrow entry (src/lib.rs:2) → branch `x > 9` (src/lib.rs:3)
+      control flow: − arrow entry (src/lib.rs:-2) → return (src/lib.rs:-4)
+      equivalence: MIR changes
+  cover: each of the 3 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    shop::extra (src/lib.rs:2): graph changes: +1 branch, +3 arrows, −1 arrow; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+=== positions
+◆ f1 add (a1, i1; R90.2-3, 4 new MIR elements): added early exit `if x > 9 { return 9; }` at `shop::extra/S0` [semantics · code different]
+    lines: src/lib.rs:3-5

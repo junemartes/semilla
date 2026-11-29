@@ -186,6 +186,7 @@ fn anchor_places(element: &Element) -> impl Iterator<Item = &(usize, MirPlace)> 
 pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) {
     let bodies: Vec<BodyChanges> = std::mem::take(&mut outcome.flow_changes);
     if bodies.is_empty() || outcome.report.flow.is_none() {
+        outcome.flow_changes = bodies;
         return;
     }
     let full_step = semilla_core::budget::step_text_command(outcome.report.step);
@@ -211,6 +212,25 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
             .count();
         flow.pairing.insert(body.name.clone(), [alone, body.points[0] + body.points[1]]);
     }
+    // [R106.22-1] The causes of the compiled differences read the bodies after the map.
+    outcome.flow_changes = bodies;
+}
+
+/// [R106.22-2] True for a graph change that the source does not show: an implicit change (no
+/// source node), a drop, an unwind path, or a new target of the same call.
+fn hidden(part: &Part, implicit: bool) -> bool {
+    implicit || part.label == "changed call target" || part.label.contains("drop") || part.label.contains("unwind")
+}
+
+/// [R106.22-2] The short form of the hidden graph changes (`true`) or of the other graph
+/// changes (`false`) of an entry.
+fn hidden_summary(parts: &[(Part, bool)], which: bool) -> String {
+    let chosen: Vec<(Part, bool)> = parts
+        .iter()
+        .filter(|(part, implicit)| hidden(part, *implicit) == which)
+        .cloned()
+        .collect();
+    summary(&chosen)
 }
 
 /// True for the line of a body that one tree has (`graph added: 6 points, 5 arrows`).

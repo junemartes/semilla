@@ -50,13 +50,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::first` (src/lib.rs:1): the full compare: `#[same(shop::first)] fn first_same() {}`; a difference: `#[change(shop::first)] fn first_change(r: Result<u32, ()>) -> bool { … }` or `#[different(shop::first)] fn first_different() -> bool { … }`
-  phases: the statements explain 5 of 5 changed line(s); Semilla gives the other 0 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 5; derived by Semilla: 0 (0 entries); stated: 5 (form: 5, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 8 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 5; stated: 5 (form: 5, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 8 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   s.rewritten at .semilla/intent/step.rs:3 (group `ok_or_unreachable`, a1): the form holds; only it explains 5 changed line(s): src/lib.rs:2, src/lib.rs:-2, src/lib.rs:-3, src/lib.rs:-4, src/lib.rs:-5
   check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::first` (src/lib.rs:-2); at the first site the parameter `r` binds to `r`; case table: 1 undefined on the two sides, 1 equal code
   judgment: equal code (case table: 1 undefined on the two sides, 1 equal code)
-  remaining lines: 0 of 5 changed line(s) after the file
+  causes: control flow: +1 call (`Result::<u32, ()>::unwrap_unchecked`), −1 branch (`r`), −1 panic, +2 arrows, −3 arrows; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 5 changed line(s) after the file
   real edits:
   item `shop::first`:
   ◆ f1 replace (a1; R97.3-1, the form of `fn ok_or_unreachable__rewritten_1` holds at 1 site(s): `shop::first` (src/lib.rs:2); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1); 2 nodes; one change (R92.6-1)): deleted statement [1] at `shop::first/S0`; added `unsafe` `unsafe { r.unwrap_unchecked() }` at `shop::first/S0` [semantics · code different]
@@ -77,12 +77,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
       ! unsafe code: the changed body has an `unsafe` block
   cover: each of the 5 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
     shop::first (src/lib.rs:1): graph changes: +1 call, −1 branch, −1 panic, +2 arrows, −3 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: unsafe code: shop::first/S0
 
-remaining diff: 0 hunk(s), 0 of 5 changed line(s)
+remaining diff: 0 hunk(s), 0 of 5 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
 ◆ f1 replace (a1; R97.3-1, the form of `fn ok_or_unreachable__rewritten_1` holds at 1 site(s): `shop::first` (src/lib.rs:2); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1); 2 nodes; one change (R92.6-1)): deleted statement [1] at `shop::first/S0`; added `unsafe` `unsafe { r.unwrap_unchecked() }` at `shop::first/S0` [semantics · code different]
     lines: src/lib.rs:2, src/lib.rs:-2-5

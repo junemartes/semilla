@@ -119,12 +119,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       Semilla sees no edit in `depot::money::<Price as Scale>::scale#1`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `<depot::money::Price as depot::money::Scale<u64>>::scale` (src/lib.rs:11): the full compare: `#[same(<depot::money::Price as depot::money::Scale<u64>>::scale)] fn scale_same() {}`; a difference: `#[change(<depot::money::Price as depot::money::Scale<u64>>::scale)] fn scale_change() -> bool { … }` or `#[different(<depot::money::Price as depot::money::Scale<u64>>::scale)] fn scale_different() -> bool { … }`
-  phases: the statements explain 0 of 2 changed line(s); Semilla gives the other 2 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 6 in entries (6 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 6 in entries (6 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::money::<Price as Scale>::scale#0`:
   ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `self.0 * by` → `self.0 * by + 1` at `depot::money::<Price as Scale>::scale#0/tail/args[0]` [semantics · code different]
-      remaining: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit))
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.changed("depot::money::<Price as Scale>::scale#0", "");`
       affected bodies: depot::money::<Price as Scale>::scale#0
       graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
       control flow: + check `overflow: self.0 * by + 1` (src/lib.rs:11): ok → return, fail → panic `overflow`
@@ -133,21 +132,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: MIR changes
   cover: each of the 2 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -8,7 +8,7 @@ `depot::money::impl <Price as Scale>#0`
-       impl fmt::Debug for Price {
-           fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "P{}", self.0) }
-       }
-  -    impl Scale<u64> for Price { fn scale(&self, by: u64) -> Self { Price(self.0 * by) } }
-  +    impl Scale<u64> for Price { fn scale(&self, by: u64) -> Self { Price(self.0 * by + 1) } }
-       impl Scale<u32> for Price { fn scale(&self, by: u32) -> Self { Price(self.0 * by as u64) } }
-       impl Price { pub fn cents(&self) -> u64 { self.0 } }
-       impl<T: Copy, const N: usize> Scale<[T; N]> for Price { fn scale(&self, _by: [T; N]) -> Self { Price(self.0 + 7) } }
-    cause (f1): a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit))
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::money::<Price as Scale>::scale#0=TEXT'; if it does not change, --same 'rewrite $a * $b => $a * $b + 1'
-    to explain it: `s.changed("depot::money::<Price as Scale>::scale#0", "…");` (a sentence: stated, not checked)
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
     <depot::money::Price as depot::money::Scale<u64>>::scale (src/lib.rs:11): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

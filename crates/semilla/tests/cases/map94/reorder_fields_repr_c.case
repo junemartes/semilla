@@ -1,7 +1,7 @@
 note: the fields of a `#[repr(C)]` struct in another order: the layout changes, a real edit
 rule+: R94.4-3
 rule-: R94.4-1
-exit: 1
+exit: 0
 must_match: ◆ f\d+ reorder, the order can matter \(Semilla; R94\.4-3, a `#\[repr\]` of the type fixes the layout
 === both Cargo.toml
 [package]
@@ -29,36 +29,23 @@ pub fn make(x: u32) -> Pair {
     Pair { a: x, b: 2 }
 }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-
-  changed lines: 2; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped
   real edits:
   item `depot::Pair`:
   ◆ f1 reorder, the order can matter (Semilla; R94.4-3, a `#[repr]` of the type fixes the layout: the order of the fields is a part of it): member order of `depot::Pair`: `a, b` → `b, a` [declaration · no compare]
-      remaining: a new shape of the control flow: a reorder whose order can matter (a `#[repr]` of the type fixes the layout: the order of the fields is a part of it)
+      proposed by Semilla, not confirmed by the agent: a spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`#[repr]`): the code that it makes reads the members in order; to confirm it: `s.reason_for("depot::Pair", "");`
       note: no compare: the MIR bodies do not show each effect of a member order
-      ✗ spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`#[repr]`): the code that it makes reads the members in order; it needs a reason: --reason 'depot::Pair=…'
+      ! spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`#[repr]`): the code that it makes reads the members in order; it needs a reason: --reason 'depot::Pair=…'
   cover: each of the 2 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,7 +1,7 @@ `depot::Pair.a`
-   #[repr(C)]
-   pub struct Pair {
-  -    pub a: u32,
-       pub b: u64,
-  +    pub a: u32,
-   }
-   
-   pub fn make(x: u32) -> Pair {
-    cause (f1): a new shape of the control flow: a reorder whose order can matter (a `#[repr]` of the type fixes the layout: the order of the fields is a part of it)
-    to explain it: `s.changed("depot::Pair", "…");` (a sentence: stated, not checked)
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-run again: semilla step 'the change' --reason 'depot::Pair=<why>'
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
-the step is not accepted; the positions are from: semilla step 'the change' --reason 'depot::Pair=the reason of the test'
 ◆ f1 reorder, the order can matter (Semilla; R94.4-3, a `#[repr]` of the type fixes the layout: the order of the fields is a part of it): member order of `depot::Pair`: `a, b` → `b, a` [declaration · no compare]
     lines: src/lib.rs:4, src/lib.rs:-3

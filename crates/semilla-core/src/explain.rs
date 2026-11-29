@@ -34,17 +34,31 @@ pub enum State {
     /// [R102.4-1] Semilla does not explain the entry alone: its lines are in the remaining diff
     /// unless a sentence explains them.
     Remaining,
+    /// [R106.4-1] Semilla derives the entry, and it is no guarantee (a pair by similarity, an added
+    /// or a removed item, an edit inside a body, a spotlight): a proposal that the agent
+    /// confirms with a statement (design 106). Its lines are not explained.
+    Proposed,
+    /// [R106.21-3] A statement that pass A places states the entry, and no compiled code is
+    /// compared (a step of `--fast`): the entry waits for the compiled check. Its lines are
+    /// stated, and they are not explained.
+    Pending,
 }
+
+/// [R106.4-3] The source of a spotlight with a reason. Semilla does not check a reason, so its
+/// lines count as "sentence only", not as a form that holds.
+pub const REASON_SOURCE: &str = "the reason of the agent";
 
 impl State {
     /// The word of the state in an output.
     #[must_use]
     pub fn word(self) -> &'static str {
         match self {
-            State::Derived => "derived by Semilla",
+            State::Derived => "guaranteed by Semilla",
+            State::Proposed => "proposed by Semilla",
             State::Follows => "follows",
             State::Form => "stated: the form holds",
             State::Remaining => "remaining",
+            State::Pending => "stated: waits for the compiled check",
         }
     }
 }
@@ -76,6 +90,13 @@ pub struct EntryState {
     /// place, so the entry is a part of the rest that Semilla works on (design 106).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub false_statement: String,
+    /// [R106.4-2] The pairing that Semilla chose for a proposal (empty: no pairing).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub chosen: String,
+    /// [R106.5-1] The statement that confirms a proposal, in the form of the intent file, with
+    /// an empty reason.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub statement: String,
 }
 
 impl EntryState {
@@ -85,7 +106,7 @@ impl EntryState {
         let line = self.state_line();
         match self.state {
             // [R106.2-3] A false statement covers no place: the entry is what Semilla gives alone.
-            State::Derived | State::Follows if !self.false_statement.is_empty() => format!(
+            State::Derived | State::Follows | State::Proposed if !self.false_statement.is_empty() => format!(
                 "{line}; the statement {} that names it is false: its places are a part of the rest (R106.2-3)",
                 self.false_statement
             ),
@@ -95,20 +116,51 @@ impl EntryState {
 
     fn state_line(&self) -> String {
         match self.state {
+            // [R106.5-1] A proposal that a statement on its scope confirms.
+            State::Proposed if !self.sentence.is_empty() => format!(
+                "stated by {}, not checked (a sentence on a scope); confirms the proposal of Semilla: {}",
+                self.sentence, self.why
+            ),
             State::Remaining if !self.sentence.is_empty() => format!(
                 "stated by {}, not checked (a sentence on a scope); Semilla alone: {}",
                 self.sentence, self.why
             ),
             State::Remaining => format!("remaining: {}", self.why),
             State::Follows => format!("follows {}: {}", self.by, self.why),
+            // [R106.4-3] Semilla does not check the reason of a spotlight.
+            State::Form if self.by == REASON_SOURCE => format!("stated by {}: Semilla does not check it ({})", self.by, self.why),
             State::Form => format!("stated by {}: the form holds ({})", self.by, self.why),
-            State::Derived if self.follows.is_empty() => format!("derived by Semilla: {}", self.why),
+            State::Pending => format!("stated by {}: waits for the compiled check ({})", self.by, self.why),
+            State::Derived if self.follows.is_empty() => format!("guaranteed by Semilla: {}", self.why),
             State::Derived => format!(
-                "derived by Semilla: {}; {} line(s) follow it: {}",
+                "guaranteed by Semilla: {}; {} line(s) follow it: {}",
                 self.why,
                 self.follows.iter().map(Position::lines).sum::<usize>(),
                 Position::list(&self.follows)
             ),
+            State::Proposed => {
+                let chosen = if self.chosen.is_empty() {
+                    String::new()
+                } else {
+                    format!("; pair chosen by Semilla: {}", self.chosen)
+                };
+                let follows = if self.follows.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        "; {} line(s) follow it: {}",
+                        self.follows.iter().map(Position::lines).sum::<usize>(),
+                        Position::list(&self.follows)
+                    )
+                };
+                // [R106.5-1] The statement that confirms it, with an empty reason.
+                let confirm = if self.statement.is_empty() {
+                    String::new()
+                } else {
+                    format!("; to confirm it: `{}`", self.statement)
+                };
+                format!("proposed by Semilla, not confirmed by the agent: {}{chosen}{follows}{confirm}", self.why)
+            }
         }
     }
 }
@@ -142,13 +194,19 @@ impl Sentence {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Group {
-    /// An entry that Semilla derives, or a line that follows another entry.
+    /// [R106.4-1] A guarantee of Semilla (compared and equal code, syntax only, a line that
+    /// follows), or a line that follows another entry.
     Derived,
     /// A site of a statement whose form holds.
     Form,
     /// Only a sentence explains the line: "stated, not checked".
     Sentence,
-    /// Nothing explains the line.
+    /// [R106.4-1] A proposal of Semilla that the agent did not confirm: not explained.
+    Proposed,
+    /// [R106.21-3] A site of a statement that waits for the compiled check: stated, not
+    /// explained.
+    Pending,
+    /// Nothing explains the line, and Semilla has no proposal for it.
     Remaining,
 }
 
@@ -206,7 +264,10 @@ impl Explained {
     /// The count of the lines that a statement (or an entry) explains.
     #[must_use]
     pub fn by(&self, id: &str) -> usize {
-        self.lines.iter().filter(|line| line.by == id && line.group != Group::Remaining).count()
+        self.lines
+            .iter()
+            .filter(|line| line.by == id && !matches!(line.group, Group::Remaining | Group::Pending))
+            .count()
     }
 
     /// The distinct sources of the lines of one group, in the order of the lines.
@@ -290,26 +351,41 @@ pub fn explain(step: &StepReport) -> Explained {
         // The state of each holder for this line.
         let mut best: Option<(Group, String, bool)> = None;
         let mut open: Option<String> = None;
+        let mut proposed: Option<String> = None;
         for fact in &holders {
             let state = fact.state.clone().unwrap_or_default();
             let follows = state.follows.iter().any(|range| range.contains(&position));
             let (group, by, follow) = match state.state {
+                // [R106.4-1] A line of a proposal (also a line that follows it) is not explained.
+                State::Proposed => {
+                    proposed.get_or_insert_with(|| fact.id.clone());
+                    continue;
+                }
                 _ if follows => (Group::Derived, fact.id.clone(), true),
                 State::Remaining => {
                     open.get_or_insert_with(|| fact.id.clone());
                     continue;
                 }
+                State::Form if state.by == REASON_SOURCE => (Group::Sentence, state.by.clone(), false),
                 State::Form => (Group::Form, if state.by.is_empty() { fact.id.clone() } else { state.by.clone() }, false),
+                State::Pending => (
+                    Group::Pending,
+                    if state.by.is_empty() { fact.id.clone() } else { state.by.clone() },
+                    false,
+                ),
                 State::Follows => (Group::Derived, fact.id.clone(), true),
                 State::Derived => (Group::Derived, fact.id.clone(), false),
             };
             // A statement wins over a derived entry: the line counts as stated.
-            if best.as_ref().is_none_or(|(known, ..)| group == Group::Form && *known != Group::Form) {
+            let statement = |group: Group| matches!(group, Group::Form | Group::Pending);
+            if best.as_ref().is_none_or(|(known, ..)| statement(group) && !statement(*known)) {
                 best = Some((group, by, follow));
             }
         }
+        // [R106.4-1] A statement wins over a proposal of the same line.
+        let stated = best.as_ref().is_some_and(|(group, ..)| matches!(group, Group::Form | Group::Pending));
         let found = match (open, best) {
-            (None, Some((group, by, follows))) => Line {
+            (None, Some((group, by, follows))) if proposed.is_none() || stated => Line {
                 file: position.file.clone(),
                 old: position.old,
                 line: position.start,
@@ -333,13 +409,25 @@ pub fn explain(step: &StepReport) -> Explained {
                         by: sentence.id.clone(),
                         follows: false,
                     },
-                    None => Line {
-                        file: position.file.clone(),
-                        old: position.old,
-                        line: position.start,
-                        group: Group::Remaining,
-                        by: open.unwrap_or_default(),
-                        follows: false,
+                    // A proposal only: the group "proposed"; a line of no entry or of an entry with
+                    // no proposal: the group "no proposal".
+                    None => match (open, proposed) {
+                        (None, Some(by)) => Line {
+                            file: position.file.clone(),
+                            old: position.old,
+                            line: position.start,
+                            group: Group::Proposed,
+                            by,
+                            follows: false,
+                        },
+                        (open, _) => Line {
+                            file: position.file.clone(),
+                            old: position.old,
+                            line: position.start,
+                            group: Group::Remaining,
+                            by: open.unwrap_or_default(),
+                            follows: false,
+                        },
                     },
                 }
             }
@@ -353,19 +441,24 @@ fn plural(count: usize, noun: &str) -> String {
     format!("{count} {noun}{}", if count == 1 { "" } else { "s" })
 }
 
-/// [R102.8-1] The coverage line of a step: `changed lines: T; derived by Semilla: D (E
-/// entries); stated: S (form: F, sentence only: Q; N statements); remaining: R (H hunks)`. The
-/// sum holds: each changed line is in exactly one group.
+/// [R106.6-1] The count line of a step (design 106, F6): `changed lines: T; stated: S (form: F,
+/// sentence only: Q; N statements); for Semilla: R; guaranteed by Semilla: G (E entries, J follow
+/// other entries); proposed by Semilla: P (K statements); no proposal: U (H hunks)`. Each changed
+/// line is in exactly one group: T = S + R, S = F + Q (+ the pending lines of R106.21-3), R = G + P + U.
 #[must_use]
 pub fn coverage_line(step: &StepReport, explained: &Explained) -> String {
     let total = explained.lines.len();
     let derived = explained.count(Group::Derived);
     let form = explained.count(Group::Form);
     let sentence = explained.count(Group::Sentence);
+    let proposed = explained.count(Group::Proposed);
     let remaining = explained.count(Group::Remaining);
+    // [R106.21-3] The lines of a statement that waits for the compiled check are stated, and
+    // they are not a form that holds: the part `pending: P` shows them (only when P > 0).
+    let pending = explained.count(Group::Pending);
     let entries = explained.sources(Group::Derived).len();
     let mut statements = explained.sources(Group::Form);
-    for id in explained.sources(Group::Sentence) {
+    for id in explained.sources(Group::Sentence).into_iter().chain(explained.sources(Group::Pending)) {
         if !statements.contains(&id) {
             statements.push(id);
         }
@@ -392,6 +485,7 @@ pub fn coverage_line(step: &StepReport, explained: &Explained) -> String {
     } else {
         format!(", {silent} explain no line")
     };
+    let pending = if pending == 0 { String::new() } else { format!(", pending: {pending}") };
     let follows = explained.follows();
     let follows = if follows == 0 {
         String::new()
@@ -399,50 +493,54 @@ pub fn coverage_line(step: &StepReport, explained: &Explained) -> String {
         format!(", {follows} follow other entries")
     };
     format!(
-        "changed lines: {total}; derived by Semilla: {derived} ({}{follows}); stated: {} (form: {form}, sentence only: {sentence}; {}{silent}); remaining: {remaining} ({})",
-        plural(entries, "entry").replace("entrys", "entries"),
-        form + sentence,
+        "changed lines: {total}; stated: {} (form: {form}, sentence only: {sentence}{pending}; {}{silent}); for Semilla: {}; guaranteed by Semilla: {derived} ({}{follows}); proposed by Semilla: {proposed} ({}); no proposal: {remaining} ({})",
+        form + sentence + explained.count(Group::Pending),
         plural(count, "statement"),
+        after_intent(explained),
+        plural(entries, "entry").replace("entrys", "entries"),
+        plural(proposal_count(explained), "statement"),
         plural(step.remaining.len(), "hunk"),
     )
 }
 
+/// [R106.5-1] The count of the proposals of a step: each entry with a proposed line is one
+/// statement that the agent confirms.
+#[must_use]
+pub fn proposal_count(explained: &Explained) -> usize {
+    explained.sources(Group::Proposed).len()
+}
+
 /// [R106.1-2] The count of the changed lines that no statement explains: the rest after phase 1
-/// of a step (design 106). Semilla works on these lines only.
+/// of a step (design 106). Semilla works on these lines only (`for Semilla: R` of the count line).
 #[must_use]
 pub fn after_intent(explained: &Explained) -> usize {
-    explained.lines.len() - explained.count(Group::Form) - explained.count(Group::Sentence)
+    explained.lines.len() - explained.count(Group::Form) - explained.count(Group::Sentence) - explained.count(Group::Pending)
 }
 
-/// [R106.1-2] The line of the phases of a step with statements: `phases: the statements explain S
-/// of T changed line(s); Semilla gives the other R below`, between the statements and what Semilla gives for the rest. A step with no
-/// statement has no line: phase 1 is empty, and the rest is the full diff.
-#[must_use]
-pub fn after_intent_line(step: &StepReport, explained: &Explained) -> Option<String> {
-    if step.agent_facts.is_empty() && step.intent_claims.is_empty() {
-        return None;
-    }
-    let stated = explained.count(Group::Form) + explained.count(Group::Sentence);
-    // The words differ from the last line of the blocks of design 105 (`remaining lines: …
-    // after the file`): this line counts the lines that no statement explains, not the lines
-    // that nothing explains.
-    Some(format!(
-        "phases: the statements explain {stated} of {} changed line(s); Semilla gives the other {} below, under the maps of the statements that hold (R106.1-2)",
-        explained.lines.len(),
-        after_intent(explained)
-    ))
-}
-
-/// [R102.7-3] The last line of `semilla step` and `semilla fact`: `remaining diff: H hunk(s), L of
-/// T changed line(s)`.
+/// [R106.6-1] The last line of `semilla step` and `semilla fact`: `remaining diff: H hunk(s), U of
+/// T changed line(s) with no proposal; P proposed by Semilla (K statements)`.
 #[must_use]
 pub fn remaining_line(step: &StepReport, explained: &Explained) -> String {
     format!(
-        "remaining diff: {} hunk(s), {} of {} changed line(s)",
+        "remaining diff: {} hunk(s), {} of {} changed line(s) with no proposal; {} proposed by Semilla ({}){}",
         step.remaining.len(),
         explained.count(Group::Remaining),
-        explained.lines.len()
+        explained.lines.len(),
+        explained.count(Group::Proposed),
+        plural(proposal_count(explained), "statement"),
+        incomplete_tail(step.mismatch_count())
     )
+}
+
+/// [R106.23-1] The end of the last line of a step with a mismatch of the map check: the map is
+/// not complete. The step is not rejected.
+#[must_use]
+pub fn incomplete_tail(mismatches: usize) -> String {
+    if mismatches == 0 {
+        String::new()
+    } else {
+        format!("; the map is not complete: {mismatches} mismatch(es) of the map check")
+    }
 }
 
 /// [R102.7-1] One hunk of the remaining diff: a normal unified diff hunk with context, its
@@ -512,7 +610,8 @@ impl RemainingHunk {
 /// lines (the cut names the command of the full diff).
 #[must_use]
 pub fn remaining_lines(step: &StepReport, limit: Option<usize>, command: &str) -> Vec<String> {
-    let mut out = Vec::new();
+    // [R106.23-1] Each mismatch of the map check shows first in the review, with its cause.
+    let mut out = step.compiled.as_ref().map_or_default(crate::causes::CompiledCauses::mismatch_lines);
     if step.remaining.is_empty() {
         return out;
     }
@@ -589,7 +688,10 @@ pub fn proves_lines(report: &StepReport, before: Option<usize>) -> Vec<String> {
             .filter(|line| {
                 !statement.id.is_empty()
                     && line.by == statement.id
-                    && matches!(line.group, crate::explain::Group::Form | crate::explain::Group::Sentence)
+                    && matches!(
+                        line.group,
+                        crate::explain::Group::Form | crate::explain::Group::Sentence | crate::explain::Group::Pending
+                    )
             })
             .collect();
         let mut places: Vec<String> = lines
@@ -612,8 +714,16 @@ pub fn proves_lines(report: &StepReport, before: Option<usize>) -> Vec<String> {
         } else {
             format!(" ({})", names.join(", "))
         };
+        // [R106.21-3] The lines of a statement that waits for the compiled check are not explained.
+        let waits = lines.iter().all(|line| line.group == crate::explain::Group::Pending);
         let only = if statement.result == "shown" {
             String::new()
+        } else if !places.is_empty() && waits {
+            format!(
+                "; it explains no line before the compiled check; {} changed line(s) wait for it: {}",
+                lines.len(),
+                places.join(", ")
+            )
         } else if places.is_empty() {
             "; only it explains 0 changed line(s)".to_string()
         } else {
@@ -657,12 +767,17 @@ pub fn proves_lines(report: &StepReport, before: Option<usize>) -> Vec<String> {
         below.extend(statement.notes.iter().map(|note| format!("    {note}")));
         below.truncate(3);
         out.extend(below);
+        // [R106.22-2] What the statement causes: after the three lines, so it never hides one.
+        if !statement.causes.is_empty() {
+            out.push(format!("    causes: {}", statement.causes));
+        }
     }
     let remaining = explained.count(crate::explain::Group::Remaining);
     let total = explained.lines.len();
     out.push(match before {
-        Some(before) => format!("remaining lines: {before} of {total} changed line(s) before the file, {remaining} after it"),
-        None => format!("remaining lines: {remaining} of {total} changed line(s) after the file"),
+        // [R106.6-1] The words of the count line: the lines with no proposal.
+        Some(before) => format!("no proposal: {before} of {total} changed line(s) before the file, {remaining} after it"),
+        None => format!("no proposal: {remaining} of {total} changed line(s) after the file"),
     });
     out
 }
@@ -745,12 +860,7 @@ mod tests {
         );
         // R102.8-1: the sum holds: T = D + S + R, and S = F + Q.
         let line = coverage_line(&both, &found);
-        assert!(
-            line.starts_with(
-                "changed lines: 6; derived by Semilla: 5 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 1 ("
-            ),
-            "{line}"
-        );
+        assert!(line.starts_with("changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 5 (1 entry); proposed by Semilla: 0 (0 statements); no proposal: 1 ("), "{line}");
     }
 
     // rule+ R102.6-1
@@ -807,6 +917,46 @@ mod tests {
             state.line().starts_with("stated by a1, not checked (a sentence on a scope)"),
             "{}",
             state.line()
+        );
+    }
+
+    #[test]
+    fn a_line_of_a_proposal_is_not_explained_and_a_statement_or_a_sentence_confirms_it() {
+        // R106.4-1 (positive): the line of a proposal is in the group "proposed", not explained.
+        let report = step(vec![fact("f1", vec![at(true, 2, 3), at(false, 2, 5)], State::Proposed)]);
+        let found = explain(&report);
+        assert_eq!((found.count(Group::Proposed), found.count(Group::Derived)), (6, 0));
+        // R106.6-1: each line in one group: T = S + R and R = G + P + U.
+        let line = coverage_line(&report, &found);
+        assert!(line.starts_with("changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (1 statement); no proposal: 0 ("), "{line}");
+        assert!(remaining_line(&report, &found).ends_with("0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (1 statement)"));
+        // R106.4-1 (negative): a guarantee is explained; a statement wins over a proposal; a
+        // sentence on the scope confirms the proposal.
+        let guarantee = step(vec![fact("f1", vec![at(true, 2, 3), at(false, 2, 5)], State::Derived)]);
+        assert_eq!(explain(&guarantee).count(Group::Derived), 6);
+        let mut stated = step(vec![
+            fact("f1", vec![at(true, 2, 3), at(false, 2, 5)], State::Proposed),
+            fact("f2", vec![at(false, 2, 2)], State::Form),
+        ]);
+        assert_eq!(explain(&stated).count(Group::Form), 1);
+        stated.sentences = vec![Sentence {
+            id: "a1".into(),
+            scope: "x".into(),
+            text: "t".into(),
+            lines: vec![at(true, 1, 9), at(false, 1, 9)],
+        }];
+        assert_eq!(explain(&stated).count(Group::Proposed), 0);
+        // The line below the entry: the proposal, the pairing that Semilla chose, the statement.
+        let state = EntryState {
+            state: State::Proposed,
+            why: "a rename".into(),
+            chosen: "`a` → `b`".into(),
+            statement: "s.became(before::a, after::b, \"\");".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            state.line(),
+            "proposed by Semilla, not confirmed by the agent: a rename; pair chosen by Semilla: `a` → `b`; to confirm it: `s.became(before::a, after::b, \"\");`"
         );
     }
 

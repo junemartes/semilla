@@ -23,11 +23,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::count` (src/lib.rs:1): the full compare: `#[same(depot::count)] fn count_same() {}`; a difference: `#[change(depot::count)] fn count_change(n: usize) -> bool { … }` or `#[different(depot::count)] fn count_different() -> bool { … }`
-  changed lines: 3; derived by Semilla: 1 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 11 in entries (1 implicit), 0 in the section of R92.4-1
+  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 11 in entries (1 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::count`:
   ◆ f1 add (Semilla; R90.2-3, 2 new MIR elements): added `let` `let names: Vec<String> = Vec::new();` at `depot::count/S0` [semantics · code different]
-      derived by Semilla: added code with no partner: a part of `depot::count`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::count`; Semilla found no partner; to confirm it: `s.changed(after::depot::count, "");`
       affected bodies: depot::count (with 1 other edit of this body)
       graph: +1 call (`Vec::<String>::new`), +1 drop (`names: std::vec::Vec<std::string::String>`), +4 arrows, −2 arrows
       control flow: + call `Vec::<String>::new` (src/lib.rs:2): return → call `Vec::<String>::len`
@@ -36,30 +36,19 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 3 more (semilla expand --step 0)
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
   ◆ f2 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `1` → `names.len()` at `depot::count/tail/rhs` [semantics · code different]
-      remaining: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`Vec::<String>::len`), 1 changed check (`overflow: n + 1` → `overflow: n + names.len()`, implicit), +1 arrow)
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`Vec::<String>::len`), 1 changed check (`overflow: n + 1` → `overflow: n + names.len()`, implicit), +1 arrow); to confirm it: `s.changed(after::depot::count, "");`
       affected bodies: depot::count (with 1 other edit of this body)
       graph: +1 call (`Vec::<String>::len`), 1 changed check (`overflow: n + 1` → `overflow: n + names.len()`, implicit), +1 arrow
       control flow: + call `Vec::<String>::len` (src/lib.rs:3): return → check `overflow: n + names.len()`
       control flow: ~ check `overflow: n + 1` → `overflow: n + names.len()` (src/lib.rs:-2, src/lib.rs:3)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   cover: each of the 3 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,4 +1,4 @@ `depot::count`
-   pub fn count(n: usize) -> usize {
-  -    n + 1
-       let names: Vec<String> = Vec::new();
-  +    n + names.len()
-   }
-    cause (f2): a new shape of the control flow: 1 point(s) come in (graph: +1 call (`Vec::<String>::len`), 1 changed check (`overflow: n + 1` → `overflow: n + names.len()`, implicit), +1 arrow)
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::count=TEXT'; if it does not change, --same 'rewrite 1 => names.len()', and a `--same` fact (rename, move, or rewrite) that explains each other edit (one statement for 2 places: f1, f2)
-    to explain it: `s.changed(after::depot::count, "…");` (a sentence: stated, not checked)
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
     depot::count (src/lib.rs:1): graph changes: +2 calls, +1 drop, 1 changed check, +5 arrows, −2 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 1 hunk(s), 2 of 3 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (2 statements)
 === positions
 ◆ f1 add (Semilla; R90.2-3, 2 new MIR elements): added `let` `let names: Vec<String> = Vec::new();` at `depot::count/S0` [semantics · code different]
     lines: src/lib.rs:2

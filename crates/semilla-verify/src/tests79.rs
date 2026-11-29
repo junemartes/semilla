@@ -361,16 +361,14 @@ fn a_call_of_a_generic_claim_anchors_the_definition_with_its_parameters() {
 
 // rule- R79.2-1
 #[test]
-fn the_anchor_comes_from_the_definition_that_rustc_resolved_never_from_the_text() {
-    // No compiled claims: no anchor, and the map says why.
+fn the_anchor_of_pass_a_comes_from_the_item_tree_and_rustc_names_the_same_item() {
+    // [R106.15-1] No compiled claims: pass A resolves the scope with the item tree.
     let run = run79(&files(&lib(OLD)), &files(&lib(NEW)), Some(CLAIM_F), None, false);
-    assert!(open(run.entry("added", "demo::f/S1")));
-    assert!(
-        run.map().gap.as_deref().is_some_and(|gap| gap.contains("the claims that rustc compiles")),
-        "{:?}",
-        run.map().gap
-    );
-    // The scope text `demo::f` resolves (by rustc) to `demo::g`: the anchor is `g`.
+    let inserted = run.entry("added", "demo::f/S1");
+    assert_eq!((inserted.state, inserted.by.as_str()), (AstState::Claim, "i1"), "{:?}", run.map().anchors);
+    assert!(run.map().gap.is_none(), "{:?}", run.map().gap);
+    // Negative: rustc resolves the scope text `demo::f` to `demo::g`, and the item tree to
+    // `demo::f`: an error that names the two, and no anchor.
     let data = compiled(
         &[("before::demo::f", Some("before::demo::g")), ("after::demo::f", Some("after::demo::g"))],
         &[("f_same", &["demo::g"], &["demo::g"])],
@@ -378,7 +376,15 @@ fn the_anchor_comes_from_the_definition_that_rustc_resolved_never_from_the_text(
     );
     let run = run79(&files(&lib(OLD)), &files(&lib(NEW)), Some(CLAIM_F), Some(Ok(data)), false);
     assert!(open(run.entry("added", "demo::f/S1")));
-    assert_eq!(run.entry("added", "demo::g/S0").state, AstState::Claim);
+    assert_ne!(run.entry("added", "demo::g/S0").state, AstState::Claim);
+    assert!(
+        run.map()
+            .errors
+            .iter()
+            .any(|line| line.contains("names `demo::f` in the item tree of the old version and `demo::g` for rustc")),
+        "{:?}",
+        run.map().errors
+    );
     // A property that does not call the new version gives no anchor of it.
     let data = compiled(
         &[("before::demo::f", Some("before::demo::f")), ("after::demo::f", Some("after::demo::f"))],
@@ -395,6 +401,30 @@ fn the_anchor_comes_from_the_definition_that_rustc_resolved_never_from_the_text(
         run.map().anchors.iter().any(|line| line == "i1: same `demo::f` → (none)"),
         "{:?}",
         run.map().anchors
+    );
+}
+
+#[test]
+fn pass_a_follows_a_use_line_and_a_cfg_condition_waits_for_the_compiled_check() {
+    // [R106.15-1] The scope `demo::f` names `demo::inner::f` through a `use` line of the item
+    // tree, with no compiled claims.
+    let old = "mod inner {\n    pub fn f(x: u32) -> u32 {\n        x\n    }\n}\npub use inner::f;\n";
+    let new = "mod inner {\n    pub fn f(x: u32) -> u32 {\n        let y = x;\n        y\n    }\n}\npub use inner::f;\n";
+    let run = run79(&[("src/lib.rs", old)], &[("src/lib.rs", new)], Some(CLAIM_F), None, false);
+    let inserted = run.entry("added", "demo::inner::f/S0");
+    assert_eq!((inserted.state, inserted.by.as_str()), (AstState::Claim, "i1"), "{:?}", run.map().anchors);
+    // Negative: an item with a `cfg` condition needs the configuration of the build, so the
+    // statement waits for pass B and maps no node.
+    let gated = |text: &str| text.replace("pub fn f", "#[cfg(any())]\n    pub fn f");
+    let run = run79(&[("src/lib.rs", &gated(old))], &[("src/lib.rs", &gated(new))], Some(CLAIM_F), None, false);
+    assert_ne!(run.entry("added", "demo::inner::f/S0").state, AstState::Claim, "{:?}", run.map().anchors);
+    assert!(
+        run.map()
+            .notes
+            .iter()
+            .any(|note| note.contains("the scope `demo::f` of a statement waits for the compiled check (R106.15-1)")),
+        "{:?}",
+        run.map().notes
     );
 }
 
@@ -795,10 +825,13 @@ fn the_coverage_line_of_the_map_replaces_the_ast_line_and_the_node_lines_follow_
     let lines = intent::semantic_lines(&run.outcome.report, Some(10));
     assert!(!lines.iter().any(|line| line.contains("AST changes")), "{lines:#?}");
     let gap = run.outcome.report.gap_lines(Some(10));
-    // [R106.1-2] A step with a statement has the line of the phases first (design 106).
-    assert!(gap[0].trim_start().starts_with("phases: the statements explain "), "{gap:#?}");
+    // [R106.6-1] The count line has the part of the rest after phase 1 (design 106).
     assert!(
-        gap[1].trim_start().starts_with("changed lines: ") && gap[1].contains("; changed nodes: "),
+        gap[0].trim_start().starts_with("changed lines: ") && gap[0].contains("; for Semilla: "),
+        "{gap:#?}"
+    );
+    assert!(
+        gap[0].trim_start().starts_with("changed lines: ") && gap[0].contains("; changed nodes: "),
         "{gap:#?}"
     );
     // A node that is not mapped is no reject: the step passes with J > 0.
@@ -923,4 +956,199 @@ fn an_added_impl_block_with_a_member_that_is_not_mapped_is_not_mapped() {
         "{}",
         method.template
     );
+}
+
+const OLD_FIT: &str = "pub struct Cart {\n    pub items: Vec<u32>,\n    pub count: usize,\n}\n\npub fn total(c: &Cart) -> usize {\n    c.items.len() + 1\n}\n\npub fn twice(c: &Cart) -> usize {\n    c.items.len() * 2\n}\n\npub fn first(r: Result<u32, ()>) -> u32 {\n    match r {\n        Ok(v) => v,\n        Err(_) => unsafe { core::hint::unreachable_unchecked() },\n    }\n}\n";
+const NEW_FIT: &str = "pub struct Cart {\n    pub items: Vec<u32>,\n    pub count: usize,\n}\n\npub fn total(c: &Cart) -> usize {\n    c.count + 1\n}\n\npub fn twice(c: &Cart) -> usize {\n    c.count * 2\n}\n\npub fn first(r: Result<u32, ()>) -> u32 {\n    unsafe { r.unwrap_unchecked() }\n}\n";
+
+impl Run {
+    /// The entry (the fact) of the node whose anchor text is `at`.
+    fn fact_at(&self, at: &str) -> String {
+        self.map()
+            .entries
+            .iter()
+            .find(|entry| entry.at == at)
+            .map_or_else(|| panic!("no entry at {at}: {:#?}", self.map().entries), |entry| entry.entry.clone())
+    }
+}
+
+#[test]
+fn the_closures_of_a_statement_fit_their_sites_by_the_syntax_and_each_site_is_one_entry() {
+    // [R106.17-1] [R106.17-2] Pass A (no compiled code): the closures fit `total` (the scope)
+    // by the syntax; the same edit in `twice` is outside the scope and leaves the entry.
+    let scoped = "use semilla_intent::prelude::*;\n#[rewrite(after::demo::total)]\nfn count() {\n    (|c: &before::demo::Cart| c.items.len(), |c: &after::demo::Cart| c.count)\n}\n";
+    let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(scoped), None, false);
+    assert_ne!(run.fact_at("demo::total/tail/lhs"), run.fact_at("demo::twice/tail/lhs"));
+    // The removed `match` and the added `unsafe` block of one site are one entry: the two
+    // closures fit them with one binding of `r`, and the inner `unsafe` block of the old
+    // code (not in the old closure) does not change the fit.
+    let pair = "use semilla_intent::prelude::*;\n#[rewrite]\nfn ok_or_unreachable<T, E>() {\n    (\n        |r: Result<T, E>| match r {\n            Ok(v) => v,\n            Err(_) => core::hint::unreachable_unchecked(),\n        },\n        |r: Result<T, E>| unsafe { r.unwrap_unchecked() },\n    )\n}\n";
+    let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(pair), None, false);
+    let site: Vec<String> = run
+        .map()
+        .entries
+        .iter()
+        .filter(|entry| entry.at == "demo::first/S0")
+        .map(|entry| entry.entry.clone())
+        .collect();
+    assert_eq!(site.len(), 2, "{:#?}", run.map().entries);
+    assert_eq!(site[0], site[1], "{:#?}", run.map().entries);
+    // Negative: closures that fit no site join nothing and split nothing.
+    let other = "use semilla_intent::prelude::*;\n#[rewrite]\nfn other() {\n    (|c: &before::demo::Cart| c.items.first(), |c: &after::demo::Cart| c.count)\n}\n";
+    let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(other), None, false);
+    assert_eq!(run.fact_at("demo::total/tail/lhs"), run.fact_at("demo::twice/tail/lhs"));
+    let site: BTreeSet<String> = run
+        .map()
+        .entries
+        .iter()
+        .filter(|entry| entry.at == "demo::first/S0")
+        .map(|entry| entry.entry.clone())
+        .collect();
+    assert_eq!(site.len(), 2, "{:#?}", run.map().entries);
+}
+
+/// The old tree of the tests of R106.18-1: the code of `part` is in `total`.
+const OLD_MOVED: &str = "pub fn total(a: u32, b: u32) -> u32 {\n    a * 3 + b\n}\n";
+
+/// The new tree of the tests of R106.18-1: `total` calls the new function `part`, with the
+/// body `PART`.
+const NEW_MOVED: &str = "pub fn total(a: u32, b: u32) -> u32 {\n    part(a, b)\n}\n\nATTRfn part(x: u32, y: u32) -> u32 {\n    PART\n}\n";
+
+/// True when the added call in `total` and the added `part` are one entry.
+fn call_and_callee_one_entry(run: &Run) -> bool {
+    let callee = run.fact_at("demo::part");
+    run.map()
+        .entries
+        .iter()
+        .any(|entry| entry.at == "demo::total/tail" && entry.entry == callee)
+}
+
+#[test]
+fn the_site_of_a_stated_extract_comes_from_the_syntax_and_is_one_entry() {
+    // [R106.18-1] Pass A (no compiled code): the statement names `total` and `part`; the body
+    // of `part` (the parameters as holes) is the old code of `total`, and `total` calls `part`,
+    // so the call and the callee are one entry.
+    let statement = "use semilla_intent::prelude::*;\n#[extract(before::demo::total, into = after::demo::part)]\nfn total_into_part() {}\n";
+    let new = |part: &str, attr: &str| NEW_MOVED.replace("PART", part).replace("ATTR", attr);
+    let run = run79(&files(&lib(OLD_MOVED)), &files(&lib(&new("x * 3 + y", ""))), Some(statement), None, false);
+    assert!(call_and_callee_one_entry(&run), "{:#?}", run.map().entries);
+    // Negative: the body of `part` is a real edit (not the old code), so the syntax shows no
+    // moved code; a callee with `#[track_caller]` gives no site (R104.4-3); and with no
+    // statement the two nodes stay two entries.
+    let run = run79(&files(&lib(OLD_MOVED)), &files(&lib(&new("x * 5 + y", ""))), Some(statement), None, false);
+    assert!(!call_and_callee_one_entry(&run), "{:#?}", run.map().entries);
+    let run = run79(
+        &files(&lib(OLD_MOVED)),
+        &files(&lib(&new("x * 3 + y", "#[track_caller]\n"))),
+        Some(statement),
+        None,
+        false,
+    );
+    assert!(!call_and_callee_one_entry(&run), "{:#?}", run.map().entries);
+    let run = run79(&files(&lib(OLD_MOVED)), &files(&lib(&new("x * 3 + y", ""))), None, None, false);
+    assert!(!call_and_callee_one_entry(&run), "{:#?}", run.map().entries);
+}
+
+/// The old tree of the tests of R106.20-1: a tuple, a constructor, and a field access.
+const OLD_TYPES: &str = "pub fn make(x: u32) -> (u32, usize) {\n    (x, 0)\n}\n\npub fn first(b: &(u32, usize)) -> u32 {\n    b.0\n}\n";
+
+/// The new tree of the tests of R106.20-1: the tuple is the struct `Bits`, and the constructor
+/// of `make` gives `X`.
+const NEW_TYPES: &str = "pub struct Bits {\n    pub input: u32,\n    pub offset: usize,\n}\n\npub fn make(x: u32) -> Bits {\n    Bits { input: X, offset: 0 }\n}\n\npub fn first(b: &Bits) -> u32 {\n    b.input\n}\n";
+
+#[test]
+fn the_nodes_of_a_stated_pair_of_types_come_from_the_syntax_and_are_one_entry() {
+    // [R106.20-1] Pass A (no compiled code): the statement maps `input` to `.0` and `offset` to
+    // `.1`, so the constructor of `make` and its result type are their old code under the map
+    // and join the entry of the declaration. The field access of `first` needs the type of `b`:
+    // it keeps its entry, and so does the signature of its body.
+    let statement = "use semilla_intent::prelude::*;\n#[relation]\nfn bits(old: (u32, usize)) -> after::demo::Bits {\n    after::demo::Bits { input: old.0, offset: old.1 }\n}\n";
+    let new = |value: &str| NEW_TYPES.replace('X', value);
+    let run = run79(&files(&lib(OLD_TYPES)), &files(&lib(&new("x"))), Some(statement), None, false);
+    let declaration = run.fact_at("demo::Bits");
+    assert_eq!(run.fact_at("demo::make/tail"), declaration, "{:#?}", run.map().entries);
+    assert_eq!(run.fact_at("demo::make/sig/ret"), declaration, "{:#?}", run.map().entries);
+    assert_ne!(run.fact_at("demo::first/tail"), declaration, "{:#?}", run.map().entries);
+    assert_ne!(run.fact_at("demo::first/sig/param[b]"), declaration, "{:#?}", run.map().entries);
+    // Negative: a constructor that does more than the map is no part of the site, and with no
+    // statement the constructor keeps its entry.
+    let run = run79(&files(&lib(OLD_TYPES)), &files(&lib(&new("x + 1"))), Some(statement), None, false);
+    assert_ne!(run.fact_at("demo::make/tail"), run.fact_at("demo::Bits"), "{:#?}", run.map().entries);
+    let run = run79(&files(&lib(OLD_TYPES)), &files(&lib(&new("x"))), None, None, false);
+    assert_ne!(run.fact_at("demo::make/tail"), run.fact_at("demo::Bits"), "{:#?}", run.map().entries);
+}
+
+#[test]
+fn a_joined_entry_of_a_pair_of_types_keeps_the_public_api_note_of_each_fact() {
+    // [R106.21-1] The entry of the declaration joins the facts of the public items `Bits` and
+    // `make`. Its text comes from its nodes again, and it keeps the note of a public API change
+    // of the facts that it joins, one time.
+    let statement = "use semilla_intent::prelude::*;\n#[relation]\nfn bits(old: (u32, usize)) -> after::demo::Bits {\n    after::demo::Bits { input: old.0, offset: old.1 }\n}\n";
+    let new = NEW_TYPES.replace('X', "x");
+    let fact_of = |run: &Run| {
+        let id = run.fact_at("demo::Bits");
+        run.outcome
+            .report
+            .facts
+            .iter()
+            .find(|fact| fact.id == id)
+            .expect("the fact of the declaration")
+            .clone()
+    };
+    let joined = fact_of(&run79(&files(&lib(OLD_TYPES)), &files(&lib(&new)), Some(statement), None, false));
+    assert!(joined.api_change(), "{}", joined.description);
+    assert!(
+        joined.api_notes().iter().all(|note| joined.description.matches(note).count() == 1),
+        "{}",
+        joined.description
+    );
+    // Negative: with private items no fact has the note, and the joined text gets none.
+    let private = |text: &str| text.replace("pub fn", "fn").replace("pub struct", "struct");
+    let joined = fact_of(&run79(
+        &files(&lib(&private(OLD_TYPES))),
+        &files(&lib(&private(&new))),
+        Some(statement),
+        None,
+        false,
+    ));
+    assert!(!joined.api_change(), "{}", joined.description);
+}
+
+/// The fact of the agent `a1` of a run.
+fn agent_one(run: &Run) -> &semilla_core::report::AgentFact {
+    run.outcome
+        .report
+        .agent_facts
+        .iter()
+        .find(|fact| fact.id == "a1")
+        .expect("the fact of the agent a1")
+}
+
+#[test]
+fn a_statement_that_pass_a_places_waits_for_the_compiled_check_when_no_compiled_code_is_compared() {
+    // [R106.21-3] No compiled code: the closures fit two sites by the syntax, and the two types
+    // of the relation resolve in the item tree. Each statement waits for the compiled check: it
+    // keeps its places, it is not false, and its lines are pending, not a form that holds.
+    let pair = "use semilla_intent::prelude::*;\n#[rewrite]\nfn ok_or_unreachable<T, E>() {\n    (\n        |r: Result<T, E>| match r {\n            Ok(v) => v,\n            Err(_) => core::hint::unreachable_unchecked(),\n        },\n        |r: Result<T, E>| unsafe { r.unwrap_unchecked() },\n    )\n}\n";
+    let relation = "use semilla_intent::prelude::*;\n#[relation]\nfn bits(old: (u32, usize)) -> after::demo::Bits {\n    after::demo::Bits { input: old.0, offset: old.1 }\n}\n";
+    let types = NEW_TYPES.replace('X', "x");
+    for run in [
+        run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(pair), None, false),
+        run79(&files(&lib(OLD_TYPES)), &files(&lib(&types)), Some(relation), None, false),
+    ] {
+        let fact = agent_one(&run);
+        assert!(fact.pending && fact.holds && fact.result.starts_with("pending: "), "{fact:#?}");
+        assert!(fact.result.contains("waits for the compiled check (R106.21-3)"), "{fact:#?}");
+        let explained = semilla_core::explain::explain(&run.outcome.report);
+        assert!(explained.count(semilla_core::explain::Group::Pending) > 0, "{explained:#?}");
+        assert_eq!(explained.count(semilla_core::explain::Group::Form), 0, "{explained:#?}");
+        let line = semilla_core::explain::coverage_line(&run.outcome.report, &explained);
+        assert!(line.contains(", pending: "), "{line}");
+    }
+    // Negative: closures that the syntax fits to no node are false, with the cause of pass A.
+    let other = "use semilla_intent::prelude::*;\n#[rewrite]\nfn other() {\n    (|c: &before::demo::Cart| c.items.first(), |c: &after::demo::Cart| c.count)\n}\n";
+    let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(other), None, false);
+    let fact = agent_one(&run);
+    assert!(!fact.holds && !fact.pending, "{fact:#?}");
+    assert!(fact.result.contains("the closures fit no changed node by the syntax"), "{fact:#?}");
 }

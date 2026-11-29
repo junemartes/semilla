@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 use semilla_core::Fact;
 use semilla_core::report::{EntryGraph, FlowCover, FlowReport, NoEntryGraph};
 
-use super::{Placed, RULE_NO_ENTRY, anchor_places, best, check_words, head_whole, no_edit, number, rank, summary, units};
+use super::{Placed, RULE_NO_ENTRY, anchor_places, best, check_words, head_whole, hidden_summary, no_edit, number, rank, summary, units};
 use crate::MirPlace;
 use crate::flow::{BodyChanges, Element, FACT_LINES, Part};
 
@@ -381,6 +381,8 @@ impl Tally {
             Some(EntryGraph {
                 word: if only_changed { "same structure".into() } else { "graph changes".into() },
                 summary: summary(own.expect("parts")),
+                hidden: own.map_or_default(|list| hidden_summary(list, true)),
+                shown: own.map_or_default(|list| hidden_summary(list, false)),
                 changes,
                 implicit,
                 explained: count,

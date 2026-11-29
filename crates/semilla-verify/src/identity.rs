@@ -942,20 +942,24 @@ pub(crate) fn settle<'a>(
     if map.is_empty() {
         return finish(first, notes, &templates, causes);
     }
-    // Phase 1 of a step has no MIR: phase 2 checks each pair. A syntax-only check (the virtual
-    // crate of an expansion compare, R83.1-3) checks on the syntax tree.
-    if first.bodies.is_empty() && !input.step.syntax_only {
+    // [R106.14-1] Phase 1 of a step has no MIR: the pairs of the syntax (the statements, the
+    // matcher) are the pairs of pass A, and phase 2 only checks each one. A syntax-only check
+    // (the virtual crate of an expansion compare, R83.1-3) checks on the syntax tree.
+    let no_compare = first.bodies.is_empty() && !input.step.syntax_only;
+    let phase_one = no_compare && matches!(bodies.facts(input.step), Ok(None));
+    if no_compare && !own.is_empty() {
+        notes.push(format!(
+            "a rename or a move is possible ({}): phase 2 tries the derivation",
+            pair_text(&own)
+        ));
+    }
+    // Phase 2 with no compared body (a build that gives no MIR): the pairs wait, as before.
+    if no_compare && !phase_one {
         let plain_outcome = crate::verify_core(input, bodies, exprs, true, false, bases);
-        if !own.is_empty() {
-            notes.push(format!(
-                "a rename or a move is possible ({}): phase 2 tries the derivation",
-                pair_text(&own)
-            ));
-        }
         return finish(plain_outcome, notes, &templates, causes);
     }
     let hinted: Vec<Candidate> = options.keys().cloned().collect();
-    let mut failed = failed_pairs(input, &map, claims, &first, &hinted);
+    let mut failed = failed_pairs(input, &map, claims, &first, &hinted, phase_one);
     // A child of a pair that does not pass does not pass.
     loop {
         let more: Vec<(usize, String)> = map
@@ -975,7 +979,7 @@ pub(crate) fn settle<'a>(
         failed.extend(more);
     }
     if failed.is_empty() {
-        let outcome = convert(input, &map, claims, first);
+        let outcome = convert(input, &map, claims, first, phase_one);
         return finish(outcome, notes, &templates, causes);
     }
     // [R90.8-3] A pair that does not pass stays "delete" and "add": the cause, a template, and
@@ -1014,7 +1018,7 @@ pub(crate) fn settle<'a>(
         (Vec::new(), Vec::new(), crate::verify_core(input, bodies, exprs, true, false, bases))
     } else {
         let (claims, outcome) = run_map(input, bodies, exprs, &kept, bases);
-        let again = failed_pairs(input, &kept, &claims, &outcome, &hinted);
+        let again = failed_pairs(input, &kept, &claims, &outcome, &hinted, phase_one);
         if again.is_empty() {
             (kept, claims, outcome)
         } else {
@@ -1050,7 +1054,7 @@ pub(crate) fn settle<'a>(
     let outcome = if kept.is_empty() {
         outcome
     } else {
-        convert(input, &kept, &claims, outcome)
+        convert(input, &kept, &claims, outcome, phase_one)
     };
     finish(outcome, notes, &templates, causes)
 }
@@ -1082,7 +1086,14 @@ fn depth(path: &str) -> usize {
 
 /// [R90.8-2] The result of each pair of a map in one run of the core check: the index of each
 /// pair that does not pass, with the cause. A stated pair needs its evidence too (design 54.17).
-fn failed_pairs(input: &StepInput, map: &[Candidate], claims: &[Claim], outcome: &StepOutcome, stated: &[Candidate]) -> Vec<(usize, String)> {
+fn failed_pairs(
+    input: &StepInput,
+    map: &[Candidate],
+    claims: &[Claim],
+    outcome: &StepOutcome,
+    stated: &[Candidate],
+    phase_one: bool,
+) -> Vec<(usize, String)> {
     let report = &outcome.report;
     // An error of the step is a failure of each pair. [R92.2-2] An edit with no fact is a
     // failure of each pair that it touches: an edit in an item of the pair, or in an item whose
@@ -1112,6 +1123,9 @@ fn failed_pairs(input: &StepInput, map: &[Candidate], claims: &[Claim], outcome:
     for (index, (pair, claim)) in map.iter().zip(claims).enumerate() {
         let cause = match report.claims.iter().find(|r| r.claim == claim.id).map(|r| &r.status) {
             Some(status) if status.is_verified() => whole.clone().or_else(|| touches(pair).then(|| "an edit has no fact".to_string())),
+            // [R106.14-1] With no MIR, the compiled check of the pair waits for phase 2: the
+            // pair holds by its syntax now.
+            Some(ClaimStatus::Pending { .. }) if phase_one => whole.clone().or_else(|| touches(pair).then(|| "an edit has no fact".to_string())),
             Some(ClaimStatus::Refuted { reason } | ClaimStatus::Malformed { reason } | ClaimStatus::Pending { reason }) => Some(reason.clone()),
             Some(other) => Some(other.text()),
             None => Some("no result".into()),
@@ -1350,7 +1364,7 @@ fn edit_category(edit: &semilla_syntax::Edit) -> Category {
 
 /// Makes the results of the derived claims into facts. The edits and the bodies of each claim go
 /// to its fact.
-fn convert(input: &StepInput, map: &[Candidate], claims: &[Claim], mut outcome: StepOutcome) -> StepOutcome {
+fn convert(input: &StepInput, map: &[Candidate], claims: &[Claim], mut outcome: StepOutcome, phase_one: bool) -> StepOutcome {
     let first = input.step.claims.len();
     let report = &mut outcome.report;
     let mut identity_facts = Vec::new();
@@ -1447,7 +1461,10 @@ fn convert(input: &StepInput, map: &[Candidate], claims: &[Claim], mut outcome: 
             category: if pair.op == "rename" { Category::Rename } else { Category::Move },
             // The bodies of the fact are the derived bodies that show the name (design 35). A
             // function that no checked configuration compiles has no compare (design 38.10).
-            compare: if !result.affected.is_empty() {
+            // [R106.14-1] With no compiled code, the pair waits for the compiled check.
+            compare: if phase_one {
+                Compare::Pending
+            } else if !result.affected.is_empty() {
                 Compare::CodeDifferent
             } else if uncompiled {
                 Compare::NoCompare

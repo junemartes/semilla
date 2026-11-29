@@ -44,13 +44,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `shop::clamp` (src/lib.rs:1): an added body: `#[new(shop::clamp)] fn clamp_new(x: u32) -> bool { let new = after::shop::clamp(x); true }`
       MIR changes with no claim: `shop::total` (src/lib.rs:5): the full compare: `#[same(shop::total)] fn total_same() {}`; a difference: `#[change(shop::total)] fn total_change(x: u32) -> bool { … }` or `#[different(shop::total)] fn total_different() -> bool { … }`
-  phases: the statements explain 6 of 6 changed line(s); Semilla gives the other 0 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 6; derived by Semilla: 0 (0 entries); stated: 6 (form: 6, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 2 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 11 in entries (0 implicit, 11 explained by the check of a transformation), 0 in the section of R92.4-1
+  changed lines: 6; stated: 6 (form: 6, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 11 in entries (0 implicit, 11 explained by the check of a transformation), 0 in the section of R92.4-1
   what each statement proves:
   s.moved_code at .semilla/intent/step.rs:3 (group `limit`, a1): the form holds; only it explains 6 changed line(s): src/lib.rs:1, src/lib.rs:2, src/lib.rs:3, src/lib.rs:4, src/lib.rs:6, src/lib.rs:-2
   check: the MIR of `shop::clamp` put in at the call explains 1 element place(s) of the old body (R94.6-1)
   judgment: equal code (the moved code is equal code with the call put in)
-  remaining lines: 0 of 6 changed line(s) after the file
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 6 changed line(s) after the file
   transformations:
   item `shop::total`:
   ◆ f1 extract (a1; R94.1-1, the MIR of `shop::clamp` put in at the call is the MIR of the old code (1 element place(s) explained); the callee is public: a different crate can call it; 2 nodes; one change (R92.6-1)): changed expression `x.min(100)` → `clamp(x)` at `shop::total/tail/recv`; added `shop::clamp` (the public API changes: a different crate can now use the item) [semantics · code different]
@@ -60,12 +60,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
       ! public API: the compare does not cover the code of a different crate
   cover: each of the 6 changed line(s) is in a fact
+  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 2 bodies
     shop::clamp (src/lib.rs:1): graph added: 3 points, 2 arrows; explained by f1 (5 graph changes)
     shop::total (src/lib.rs:5): graph changes: explained by f1 (6 graph changes); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s)
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
 ◆ f1 extract (a1; R94.1-1, the MIR of `shop::clamp` put in at the call is the MIR of the old code (1 element place(s) explained); the callee is public: a different crate can call it; 2 nodes; one change (R92.6-1)): changed expression `x.min(100)` → `clamp(x)` at `shop::total/tail/recv`; added `shop::clamp` (the public API changes: a different crate can now use the item) [semantics · code different]
     lines: src/lib.rs:1-4, src/lib.rs:6, src/lib.rs:-2

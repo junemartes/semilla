@@ -33,11 +33,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(mut v_before: Vec<u32>, mut v_after: Vec<u32>, a: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-  changed lines: 3; derived by Semilla: 0 (0 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 3 (1 hunk); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 8 in entries (3 implicit), 0 in the section of R92.4-1
+  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 8 in entries (3 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::total`:
   ◆ f1 inline, the order can matter (Semilla; R94.3-2, the place where the value is evaluated moves: two parts that each can panic: `v.len() + a as usize` and `v.push(1)`; 2 nodes): inlined variable `s` = `v.len() + a as usize` (1 use) at `depot::total/S0` [move · code different]
-      remaining: a new shape of the control flow: a inline whose order can matter (the place where the value is evaluated moves: two parts that each can panic: `v.len() + a as usize` and `v.push(1)`)
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a inline whose order can matter (the place where the value is evaluated moves: two parts that each can panic: `v.len() + a as usize` and `v.push(1)`); to confirm it: `s.changed("depot::total", "");`
       ! the compiled code changes: depot::total
       graph: 2 moved calls, +3 arrows (1 implicit), −3 arrows (2 implicit)
       control flow: ~ moved call `Vec::<u32>::push` (src/lib.rs:-3, src/lib.rs:2)
@@ -46,25 +46,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 5 more (semilla expand --step 0)
       equivalence: MIR changes
   cover: each of the 3 changed line(s) is in a fact
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,7 +1,6 @@ `depot::total`
-   pub fn total(v: &mut Vec<u32>, a: u32) -> usize {
-  -    let s = v.len() + a as usize;
-       v.push(1);
-  -    keep(s)
-  +    keep(v.len() + a as usize)
-   }
-   
-   fn keep(x: usize) -> usize {
-    cause (f1): a new shape of the control flow: a inline whose order can matter (the place where the value is evaluated moves: two parts that each can panic: `v.len() + a as usize` and `v.push(1)`)
-    to explain it: `s.changed("depot::total", "…");` (a sentence: stated, not checked)
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
     depot::total (src/lib.rs:1): graph changes: 2 moved calls, +3 arrows, −3 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 1 hunk(s), 3 of 3 changed line(s) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (1 statement)
 === positions
 ◆ f1 inline, the order can matter (Semilla; R94.3-2, the place where the value is evaluated moves: two parts that each can panic: `v.len() + a as usize` and `v.push(1)`; 2 nodes): inlined variable `s` = `v.len() + a as usize` (1 use) at `depot::total/S0` [move · code different]
     lines: src/lib.rs:3, src/lib.rs:-2, src/lib.rs:-4

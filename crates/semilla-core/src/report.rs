@@ -277,6 +277,18 @@ pub struct StepReport {
     /// Semilla), as the compiler renders them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub intent_messages: Vec<String>,
+    /// [R106.22-1] The compiled differences of the step, each with its cause (design 106.22).
+    /// `None`: no compiled code (`--fast`, or a record of an earlier version).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compiled: Option<crate::causes::CompiledCauses>,
+}
+
+impl StepReport {
+    /// [R106.23-1] The count of the mismatches of the map check of the step.
+    #[must_use]
+    pub fn mismatch_count(&self) -> usize {
+        self.compiled.as_ref().map_or(0, |compiled| compiled.mismatches.len())
+    }
 }
 
 /// [R105.6-1] One statement of an intent file (the method form or the attribute form) and what
@@ -309,6 +321,10 @@ pub struct MethodStatement {
     /// A note (for example: a hole of one side only).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// [R106.22-2] What the statement causes: the control-flow changes of its entries (the
+    /// hidden effects first) and the count of the indirect differences that name it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub causes: String,
 }
 
 impl MethodStatement {
@@ -442,6 +458,13 @@ pub struct EntryGraph {
     /// [R102.3-1] The count of the arrow changes of the entry.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub arrows: usize,
+    /// [R106.22-2] The short form of the hidden graph changes of the entry (a change that the
+    /// source does not show: an implicit point, a drop, an unwind path, a new call target),
+    /// and of the other graph changes.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub hidden: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub shown: String,
 }
 
 impl EntryGraph {
@@ -1383,9 +1406,25 @@ pub struct AgentFact {
     pub scope_items: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scope_files: Vec<String>,
+    /// [R106.21-3] True when pass A places the statement and no compiled code is compared (a
+    /// step of `--fast`): the statement waits for the compiled check. It is not false, and it
+    /// gives no guarantee. `holds` is true, so the statement keeps its places.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pending: bool,
 }
 
 impl AgentFact {
+    /// [R106.21-3] The mark of the fact in an output: `✓` (holds), `✗` (false), or `…` (waits
+    /// for the compiled check).
+    #[must_use]
+    pub fn mark(&self) -> &'static str {
+        match (self.pending, self.holds) {
+            (true, _) => "…",
+            (false, true) => "✓",
+            (false, false) => "✗",
+        }
+    }
+
     /// The first line of the fact in an output, without the mark.
     #[must_use]
     pub fn line(&self) -> String {
@@ -1727,6 +1766,11 @@ pub struct Fact {
     /// [R90.3-1] The check of the entry: the rule that checked it, and what holds.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub check: String,
+    /// [R106.21-2] The length in bytes of the start of `check` that the kind of the nodes gives
+    /// (the rule and what holds). The rest of `check` is the labels of this entry. 0: the check
+    /// has no such start.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub check_head: usize,
     /// [R90.3-1] The changed nodes of the entry: the numbers `nI` of the map (the order of the
     /// syntax diff). Empty for an entry with no node (a file, the compiled code of a body with
     /// no edit, a line of the public API).
@@ -1875,6 +1919,11 @@ impl Fact {
     /// `None`: a record of an earlier version.
     #[must_use]
     pub fn entry_head(&self) -> Option<String> {
+        self.head_with(&self.check)
+    }
+
+    /// [R90.5-1] The head of the entry with the check text `check`.
+    fn head_with(&self, check: &str) -> Option<String> {
         let kind = self.kind?;
         let source = if self.source.is_empty() {
             "Semilla".to_string()
@@ -1888,7 +1937,54 @@ impl Fact {
         };
         // [R94.3-2] [R94.4-3] The mark of a transformation whose parts depend on each other.
         let order = if self.order.is_some() { ", the order can matter" } else { "" };
-        Some(format!("{}{order}{syntax} ({source}; {})", kind.name(), self.check))
+        Some(format!("{}{order}{syntax} ({source}; {check})", kind.name()))
+    }
+
+    /// [R106.21-2] The head of the entry with the short reference: when `first` names an earlier
+    /// entry with the same check of the same statements ([`Fact::same_checks`]), the head names
+    /// that entry in place of the full check, and keeps the labels of this entry.
+    #[must_use]
+    pub fn entry_head_in(&self, first: &std::collections::BTreeMap<&str, &str>) -> Option<String> {
+        match (first.get(self.id.as_str()), self.statement_check()) {
+            (Some(earlier), Some((_, _, ""))) => self.head_with(&format!("the same check as {earlier}")),
+            (Some(earlier), Some((_, _, labels))) => self.head_with(&format!("the same check as {earlier}; {labels}")),
+            _ => self.entry_head(),
+        }
+    }
+
+    /// [R106.21-2] The check of an entry of a statement in three parts: the statements, the
+    /// start of the check that the kind of the nodes gives, and the labels of the entry. `None`:
+    /// Semilla gives the entry, or the check has no such start.
+    fn statement_check(&self) -> Option<(String, &str, &str)> {
+        let head = self
+            .check
+            .get(..self.check_head)
+            .filter(|head| !head.is_empty() && !self.source.is_empty())?;
+        let labels = self.check.get(self.check_head..)?;
+        (labels.is_empty() || labels.starts_with("; ")).then(|| (self.source.join(", "), head, labels.trim_start_matches("; ")))
+    }
+
+    /// [R106.21-2] The short reference of the entries of one statement (design 106): for each
+    /// entry of `facts` whose statements and check start another entry with a lower number has,
+    /// the id of the entry with the lowest number. That entry shows the full check, so each
+    /// output (the step, the review, the full text) names the same entry, in any order of its
+    /// entries. A reader of one entry finds the full check on the entry that it names.
+    #[must_use]
+    pub fn same_checks<'a>(facts: impl IntoIterator<Item = &'a Fact>) -> std::collections::BTreeMap<&'a str, &'a str> {
+        let number = |id: &str| id.trim_start_matches('f').parse::<usize>().unwrap_or(usize::MAX);
+        let mut groups: std::collections::BTreeMap<(String, &'a str), Vec<&'a str>> = std::collections::BTreeMap::new();
+        facts.into_iter().for_each(|fact| {
+            if let Some((source, head, _)) = fact.statement_check() {
+                groups.entry((source, head)).or_default().push(fact.id.as_str());
+            }
+        });
+        groups
+            .into_values()
+            .flat_map(|ids| {
+                let first = ids.iter().copied().min_by_key(|id| (number(id), *id)).unwrap_or_default();
+                ids.into_iter().filter(move |id| *id != first).map(move |id| (id, first))
+            })
+            .collect()
     }
 }
 
@@ -2242,6 +2338,43 @@ impl Fact {
     #[must_use]
     pub fn api_change(&self) -> bool {
         !self.is_api_note() && (self.description.contains("(the public API can change") || self.description.contains("(the public API changes"))
+    }
+
+    /// [R106.21-1] The notes of a public API change in the text of the fact (design 36.3), in
+    /// their order, one time each: each group ` (the public API can change…)` or ` (the public
+    /// API changes…)` up to its closing parenthesis.
+    #[must_use]
+    pub fn api_notes(&self) -> Vec<&str> {
+        let text = self.description.as_str();
+        let mut starts: Vec<usize> = [" (the public API can change", " (the public API changes"]
+            .iter()
+            .flat_map(|lead| text.match_indices(lead).map(|(at, _)| at))
+            .collect();
+        starts.sort_unstable();
+        let mut notes: Vec<&str> = Vec::new();
+        starts
+            .into_iter()
+            .filter_map(|at| {
+                let close = text[at + 1..]
+                    .char_indices()
+                    .scan(0i32, |depth, (index, c)| {
+                        *depth += match c {
+                            '(' => 1,
+                            ')' => -1,
+                            _ => 0,
+                        };
+                        Some((index, *depth))
+                    })
+                    .find(|(_, depth)| *depth == 0)?
+                    .0;
+                Some(&text[at..=at + 1 + close])
+            })
+            .for_each(|note| {
+                if !notes.contains(&note) {
+                    notes.push(note);
+                }
+            });
+        notes
     }
 
     /// The place of the fact in the list of a step (design 37.18). The text output and the
@@ -2740,11 +2873,19 @@ impl StepReport {
             .collect()
     }
 
+    /// [R106.4-3] True if a spotlight of the step has no reason: a proposal of Semilla that the
+    /// agent did not confirm (design 106). It does not reject the step.
+    #[must_use]
+    pub fn open_spotlight(&self) -> bool {
+        self.facts.iter().any(|fact| fact.spotlight && fact.reason.is_none())
+    }
+
     #[must_use]
     pub fn accepted(&self) -> bool {
         self.errors.is_empty()
             && self.uncovered.is_empty()
-            && self.facts.iter().all(|fact| !fact.spotlight || fact.reason.is_some())
+            // [R106.4-3] A spotlight with no reason is a proposal of Semilla: it never rejects a
+            // step alone (design 106).
             && self.claims.iter().all(|claim| claim.status.is_verified())
             && self.agent_facts.iter().all(|fact| fact.holds)
             && self.tags.iter().all(|tag| tag.error.is_none())
@@ -3002,7 +3143,8 @@ impl StepReport {
         // place of the line "not stated".
         if self.has_states() {
             let explained = crate::explain::explain(self);
-            let open = explained.count(crate::explain::Group::Remaining) > 0;
+            // [R106.6-1] A proposal of Semilla also gives the line.
+            let open = explained.count(crate::explain::Group::Remaining) + explained.count(crate::explain::Group::Proposed) > 0;
             return (open || !self.agent_facts.is_empty()).then(|| crate::explain::remaining_line(self, &explained));
         }
         gap_count_line(self.gap_items().len(), self.gaps.iter().map(|gap| gap.places.len()).sum())
@@ -3029,10 +3171,8 @@ impl StepReport {
                 let explained = crate::explain::explain(self);
                 let nodes = map_node_line(map, &self.facts, self.flow.as_ref());
                 let mut line = format!("{}; {}", crate::explain::coverage_line(self, &explained), nodes);
-                // [R106.1-2] The rest after the statements of phase 1 (design 106).
-                if let Some(after) = crate::explain::after_intent_line(self, &explained) {
-                    line = format!("{after}\n{line}");
-                }
+                // [R106.1-2] [R106.6-1] The rest after the statements of phase 1 is the part `for
+                // Semilla: R` of the count line (design 106).
                 for sentence in crate::explain::sentence_lines(self, &explained) {
                     let _ = write!(line, "\n  {sentence}");
                 }
@@ -3111,15 +3251,25 @@ impl Report {
     pub fn gap_line(&self) -> Option<String> {
         // [R102.7-3] Steps with the states of design 102: the remaining diff of each step together.
         if !self.steps.is_empty() && self.steps.iter().all(StepReport::has_states) {
-            let (mut hunks, mut lines, mut total) = (0, 0, 0);
+            let (mut hunks, mut lines, mut total, mut proposed, mut statements) = (0, 0, 0, 0, 0);
             for step in &self.steps {
                 let explained = crate::explain::explain(step);
                 hunks += step.remaining.len();
                 lines += explained.count(crate::explain::Group::Remaining);
                 total += explained.lines.len();
+                proposed += explained.count(crate::explain::Group::Proposed);
+                statements += crate::explain::proposal_count(&explained);
             }
             let stated = self.steps.iter().any(|step| !step.agent_facts.is_empty());
-            return (lines > 0 || stated).then(|| format!("remaining diff: {hunks} hunk(s), {lines} of {total} changed line(s)"));
+            // [R106.6-1] The words of the last line of a step: the lines with no proposal, then
+            // the lines that Semilla proposes.
+            return (lines > 0 || proposed > 0 || stated).then(|| {
+                format!(
+                    "remaining diff: {hunks} hunk(s), {lines} of {total} changed line(s) with no proposal; {proposed} proposed by Semilla ({statements} statement{}){}",
+                    if statements == 1 { "" } else { "s" },
+                    crate::explain::incomplete_tail(self.steps.iter().map(StepReport::mismatch_count).sum())
+                )
+            });
         }
         gap_count_line(
             self.steps.iter().map(|step| step.gap_items().len()).sum(),
@@ -4056,6 +4206,43 @@ mod tests {
     /// Design 58.4 and 58.7: the lines of a comment. A text of one line of 80 characters or
     /// less is in the line. Each other text is a block with each line of the comment, and no
     /// line has a cut. A comment with an edit shows the number of its fact, and no text.
+    #[test]
+    fn a_later_entry_of_a_statement_names_the_entry_with_the_full_check_and_keeps_its_labels() {
+        // [R106.21-2] Two entries of `a1` with one check: the second one names the first one.
+        let entry = |id: &str, source: &str, labels: &str| {
+            let head = "R103.4-1, the pair holds: 2 maps".to_string();
+            Fact {
+                id: id.into(),
+                kind: Some(EntryKind::TypeChange),
+                source: if source.is_empty() { Vec::new() } else { vec![source.into()] },
+                check_head: head.len(),
+                check: format!("{head}{labels}"),
+                ..Default::default()
+            }
+        };
+        let facts = [
+            entry("f1", "a1", "; 3 nodes"),
+            entry("f3", "a1", "; the label (R106.15-2)"),
+            entry("f4", "a1", ""),
+            entry("f5", "a2", ""),
+            entry("f6", "", ""),
+            entry("f7", "", ""),
+        ];
+        let first = Fact::same_checks(&facts);
+        let heads: Vec<String> = facts.iter().filter_map(|fact| fact.entry_head_in(&first)).collect();
+        assert_eq!(heads[0], "type change (a1; R103.4-1, the pair holds: 2 maps; 3 nodes)");
+        assert_eq!(heads[1], "type change (a1; the same check as f1; the label (R106.15-2))");
+        assert_eq!(heads[2], "type change (a1; the same check as f1)");
+        // Negative: another statement, and the entries of Semilla, keep the full check.
+        assert_eq!(heads[3], "type change (a2; R103.4-1, the pair holds: 2 maps)");
+        assert_eq!(heads[5], "type change (Semilla; R103.4-1, the pair holds: 2 maps)");
+        assert_eq!(first.len(), 2, "{first:?}");
+        // Negative: a check that no longer starts with its start keeps the full text.
+        let mut changed = entry("f8", "a1", "");
+        changed.check = "R103.4-1, the pair holds: 2 maps, more".into();
+        assert!(Fact::same_checks([&facts[0], &changed]).is_empty());
+    }
+
     // rule+ R58.7-1
     // rule- R58.7-1
     // rule- R58.4-2
@@ -4359,6 +4546,18 @@ mod tests {
             ..equal.clone()
         };
         assert!(possible.api_change() && possible.order() == api.order());
+        // [R106.21-1] Each note of a public API change, to its closing parenthesis, one time.
+        let twice = Fact {
+            description:
+                "a (the public API can change: `f(x)` (a) is new); b (the public API can change: `f(x)` (a) is new); c (the public API changes)"
+                    .into(),
+            ..equal.clone()
+        };
+        assert_eq!(
+            twice.api_notes(),
+            [" (the public API can change: `f(x)` (a) is new)", " (the public API changes)"]
+        );
+        assert_eq!(equal.api_notes(), Vec::<&str>::new());
         let mut claim = ClaimResult {
             claim: "c1".into(),
             step: 2,
