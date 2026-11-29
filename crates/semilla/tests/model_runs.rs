@@ -189,21 +189,24 @@ fn seq(name: &str, items: &[&str]) -> String {
     parts.join(" && ")
 }
 
-fn shapes() -> Vec<Shape> {
-    // The intrinsics (`PURE_INTRINSICS` of the effect summary, `intrinsic()` of the check).
-    const I: &str = "intrinsics";
-    // The drop of a `Vec`, a `String`, and a `Box` of the global allocator (`drop_is_free`).
-    const D: &str = "drop_is_free";
-    // The sequence model of `Vec` and of slices (`seq_model`, `scalar_vec`).
-    const S: &str = "sequence model";
-    // The types of the standard library that the model has (`modeled`).
-    const M: &str = "modeled types";
-    // The facts of the configuration check (`is_fixed_int_const`, `FREE_ALIASES`,
-    // `PURE_BUILTIN`, `NOT_CONFIG`): one value in each configuration.
-    const C: &str = "configuration facts";
-    let mut out = Vec::new();
-    let mut add = |list: &'static str, entry: &'static str, params: &'static str, ret: &'static str, body: &'static str, points: Vec<Point>| {
-        out.push(Shape {
+// The intrinsics (`PURE_INTRINSICS` of the effect summary, `intrinsic()` of the check).
+const I: &str = "intrinsics";
+// The drop of a `Vec`, a `String`, and a `Box` of the global allocator (`drop_is_free`).
+const D: &str = "drop_is_free";
+// The sequence model of `Vec` and of slices (`seq_model`, `scalar_vec`).
+const S: &str = "sequence model";
+// The types of the standard library that the model has (`modeled`).
+const M: &str = "modeled types";
+// The facts of the configuration check (`is_fixed_int_const`, `FREE_ALIASES`,
+// `PURE_BUILTIN`, `NOT_CONFIG`): one value in each configuration.
+const C: &str = "configuration facts";
+
+/// The shapes of the model run, in the order of the lists.
+struct Shapes(Vec<Shape>);
+
+impl Shapes {
+    fn add(&mut self, list: &'static str, entry: &'static str, params: &'static str, ret: &'static str, body: &'static str, points: Vec<Point>) {
+        self.0.push(Shape {
             list,
             entry,
             params,
@@ -211,728 +214,800 @@ fn shapes() -> Vec<Shape> {
             body,
             points,
         });
-    };
-    let ints = |spec: &[(&str, &str)], seed: u64| int_points(spec, seed);
-
-    add(
-        I,
-        "wrapping_add",
-        "x: u32, y: u32",
-        "u32",
-        "x.wrapping_add(y)",
-        ints(&[("x", "u32"), ("y", "u32")], 1),
-    );
-    add(
-        I,
-        "wrapping_sub",
-        "x: i32, y: i32",
-        "i32",
-        "x.wrapping_sub(y)",
-        ints(&[("x", "i32"), ("y", "i32")], 2),
-    );
-    add(
-        I,
-        "wrapping_mul",
-        "x: u8, y: u8",
-        "u8",
-        "x.wrapping_mul(y)",
-        ints(&[("x", "u8"), ("y", "u8")], 3),
-    );
-    add(
-        I,
-        "add_with_overflow",
-        "x: u32, y: u32",
-        "(u32, bool)",
-        "x.overflowing_add(y)",
-        ints(&[("x", "u32"), ("y", "u32")], 4),
-    );
-    add(
-        I,
-        "sub_with_overflow",
-        "x: i16, y: i16",
-        "(i16, bool)",
-        "x.overflowing_sub(y)",
-        ints(&[("x", "i16"), ("y", "i16")], 5),
-    );
-    add(
-        I,
-        "mul_with_overflow",
-        "x: u64, y: u64",
-        "(u64, bool)",
-        "x.overflowing_mul(y)",
-        ints(&[("x", "u64"), ("y", "u64")], 6),
-    );
-    add(
-        I,
-        "saturating_add",
-        "x: u32, y: u32",
-        "u32",
-        "x.saturating_add(y)",
-        ints(&[("x", "u32"), ("y", "u32")], 7),
-    );
-    add(
-        I,
-        "saturating_sub",
-        "x: i32, y: i32",
-        "i32",
-        "x.saturating_sub(y)",
-        ints(&[("x", "i32"), ("y", "i32")], 8),
-    );
-    add(
-        I,
-        "unchecked_add",
-        "x: u32, y: u32",
-        "u32",
-        "unsafe { (x / 2).unchecked_add(y / 2) }",
-        ints(&[("x", "u32"), ("y", "u32")], 9),
-    );
-    add(
-        I,
-        "unchecked_sub",
-        "x: u32, y: u32",
-        "u32",
-        "unsafe { x.max(y).unchecked_sub(x.min(y)) }",
-        ints(&[("x", "u32"), ("y", "u32")], 10),
-    );
-    add(
-        I,
-        "unchecked_mul",
-        "x: u16, y: u16",
-        "u32",
-        "unsafe { (x as u32).unchecked_mul(y as u32) }",
-        ints(&[("x", "u16"), ("y", "u16")], 11),
-    );
-    let mut rotate = ints(&[("x", "u32")], 12);
-    for (index, amount) in ["0", "1", "31", "32", "33", "u32::MAX"].iter().enumerate() {
-        let count = rotate.len();
-        let _ = write!(rotate[index % count].when, " && n == {amount}");
     }
-    rotate.retain(|point| point.when.contains("n =="));
-    add(I, "rotate_left", "x: u32, n: u32", "u32", "x.rotate_left(n)", rotate.clone());
-    add(I, "rotate_right", "x: u32, n: u32", "u32", "x.rotate_right(n)", rotate);
-    add(
-        I,
-        "integer_min",
-        "x: i32, y: i32",
-        "i32",
-        "x.min(y)",
-        ints(&[("x", "i32"), ("y", "i32")], 13),
-    );
-    add(
-        I,
-        "integer_max",
-        "x: u64, y: u64",
-        "u64",
-        "x.max(y)",
-        ints(&[("x", "u64"), ("y", "u64")], 14),
-    );
-    add(I, "black_box", "x: u32", "u32", "std::hint::black_box(x)", ints(&[("x", "u32")], 15));
-    add(
-        I,
-        "likely, unlikely",
-        "x: u32, y: u32",
-        "Option<u32>",
-        "x.checked_add(y)",
-        ints(&[("x", "u32"), ("y", "u32")], 16),
-    );
-    add(
-        I,
-        "likely, unlikely",
-        "x: u8, y: u8",
-        "Option<u8>",
-        "x.checked_mul(y)",
-        ints(&[("x", "u8"), ("y", "u8")], 17),
-    );
-    add(
-        I,
-        "three_way_compare",
-        "x: i32, y: i32",
-        "std::cmp::Ordering",
-        "x.cmp(&y)",
-        ints(&[("x", "i32"), ("y", "i32")], 18),
-    );
-    add(I, "ctpop", "x: u32", "u32", "x.count_ones()", ints(&[("x", "u32")], 19));
-    add(I, "ctlz", "x: u64", "u32", "x.leading_zeros()", ints(&[("x", "u64")], 20));
-    add(I, "cttz", "x: u16", "u32", "x.trailing_zeros()", ints(&[("x", "u16")], 21));
-    add(I, "bswap", "x: u32", "u32", "x.swap_bytes()", ints(&[("x", "u32")], 22));
-    add(I, "bitreverse", "x: u8", "u8", "x.reverse_bits()", ints(&[("x", "u8")], 23));
-    add(
-        I,
-        "ctlz_nonzero",
-        "x: u32",
-        "u32",
-        "match std::num::NonZeroU32::new(x) { Some(n) => n.leading_zeros(), None => 99 }",
-        ints(&[("x", "u32")], 24),
-    );
-    add(
-        I,
-        "size_of, align_of",
-        "x: u32",
-        "usize",
-        "std::mem::size_of::<(u8, u32)>() + std::mem::align_of::<u64>() + x as usize",
-        ints(&[("x", "u32")], 25),
-    );
-    add(
-        I,
-        "needs_drop",
-        "x: u32",
-        "bool",
-        "std::mem::needs_drop::<String>() && x > 3",
-        ints(&[("x", "u32")], 26),
-    );
-    add(
-        I,
-        "assume",
-        "x: u32",
-        "u32",
-        "unsafe { std::hint::assert_unchecked(x < 1000) }; x + 1",
-        vec![at("x == 0"), at("x == 999"), at("x == 512")],
-    );
+}
 
-    add(
-        D,
-        "Vec<u32>",
-        "x: u32",
-        "u32",
-        "let mut v = Vec::new(); v.push(x); let n = v.len() as u32; drop(v); n.wrapping_add(x)",
-        ints(&[("x", "u32")], 30),
-    );
-    add(
-        D,
-        "Vec<u8>",
-        "x: u8",
-        "usize",
-        "let mut v: Vec<u8> = Vec::new(); v.extend_from_slice(&[x, x]); let n = v.len(); drop(v); n + x as usize",
-        ints(&[("x", "u8")], 31),
-    );
-    add(
-        D,
-        "String",
-        "x: u32",
-        "u32",
-        "let s = String::new(); drop(s); x.wrapping_mul(3)",
-        ints(&[("x", "u32")], 32),
-    );
-    add(
-        D,
-        "Vec<u32> input",
-        "v: Vec<u32>, x: u32",
-        "u32",
-        "drop(v); x ^ 5",
-        vec![
-            at(format!("{} && x == 1", seq("v", &[]))),
-            at(format!("{} && x == u32::MAX", seq("v", &["7", "8"]))),
-        ],
-    );
-    add(
-        D,
-        "Box<u32> input",
-        "b: Box<u32>, x: u32",
-        "u32",
-        "drop(b); x",
-        vec![at("*b == 3 && x == 4")],
-    );
+fn shapes() -> Vec<Shape> {
+    let mut out = Shapes(Vec::new());
+    out.arithmetic_intrinsics();
+    out.other_intrinsics();
+    out.allocator_drops();
+    out.vec_changes();
+    out.vec_places();
+    out.slices();
+    out.arrays();
+    out.options_and_results();
+    out.orders_and_ranges();
+    out.config_facts();
+    out.0
+}
 
-    let long: Vec<String> = (0..64).map(|index| (index * 3).to_string()).collect();
-    let long: Vec<&str> = long.iter().map(String::as_str).collect();
-    add(
-        S,
-        "vec_new, vec_push",
-        "x: u32",
-        "Vec<u32>",
-        "let mut v = Vec::new(); v.push(x); v",
-        ints(&[("x", "u32")], 40),
-    );
-    add(
-        S,
-        "vec_with_capacity",
-        "n: usize",
-        "Vec<u32>",
-        "Vec::with_capacity(n)",
-        vec![
-            at("n == 0"),
-            at("n == 1"),
-            at("n == 64"),
-            at("n == 4294967295"),
-            at("n == 1152921504606846976"),
-            panics("n == 2305843009213693952"),
-            panics("n == usize::MAX"),
-        ],
-    );
-    add(
-        S,
-        "vec_push",
-        "v: &mut Vec<u32>, x: u32",
-        "()",
-        "v.push(x)",
-        vec![
-            at(format!("{} && x == u32::MAX", seq("v", &[]))),
-            at(format!("{} && x == 0", seq("v", &["1"]))),
-            at(format!("{} && x == 1", seq("v", &["u32::MAX", "u32::MAX"]))),
-            at(format!("{} && x == 6", seq("v", &long))),
-        ],
-    );
-    add(
-        S,
-        "vec_pop",
-        "v: &mut Vec<u32>",
-        "Option<u32>",
-        "v.pop()",
-        vec![
-            at(seq("v", &[])),
-            at(seq("v", &["7"])),
-            at(seq("v", &["1", "2"])),
-            at(seq("v", &["u32::MAX"])),
-        ],
-    );
-    add(
-        S,
-        "vec_len",
-        "v: &Vec<u8>",
-        "usize",
-        "v.len()",
-        vec![
-            at(seq("v", &[])),
-            at(seq("v", &["0"])),
-            at(seq("v", &["1", "2", "3"])),
-            at(seq("v", &long)),
-        ],
-    );
-    add(
-        S,
-        "vec_is_empty",
-        "v: &Vec<u32>",
-        "bool",
-        "v.is_empty()",
-        vec![at(seq("v", &[])), at(seq("v", &["1"]))],
-    );
-    add(
-        S,
-        "vec_clear",
-        "v: &mut Vec<u32>",
-        "()",
-        "v.clear()",
-        vec![at(seq("v", &[])), at(seq("v", &["1", "2"]))],
-    );
-    add(
-        S,
-        "vec_truncate",
-        "v: &mut Vec<u32>, k: usize",
-        "()",
-        "v.truncate(k)",
-        vec![
-            at(format!("{} && k == 0", seq("v", &["1", "2", "3"]))),
-            at(format!("{} && k == 2", seq("v", &["1", "2", "3"]))),
-            at(format!("{} && k == 3", seq("v", &["1", "2", "3"]))),
-            at(format!("{} && k == 4", seq("v", &["1", "2", "3"]))),
-            at(format!("{} && k == usize::MAX", seq("v", &["1"]))),
-        ],
-    );
-    add(
-        S,
-        "vec_insert",
-        "v: &mut Vec<u32>, i: usize, x: u32",
-        "()",
-        "v.insert(i, x)",
-        vec![
-            at(format!("{} && i == 0 && x == 5", seq("v", &[]))),
-            at(format!("{} && i == 1 && x == 9", seq("v", &["1", "2"]))),
-            at(format!("{} && i == 2 && x == u32::MAX", seq("v", &["1", "2"]))),
-            panics(format!("{} && i == 3 && x == 9", seq("v", &["1", "2"]))),
-        ],
-    );
-    add(
-        S,
-        "vec_remove",
-        "v: &mut Vec<u32>, i: usize",
-        "u32",
-        "v.remove(i)",
-        vec![
-            at(format!("{} && i == 0", seq("v", &["4"]))),
-            at(format!("{} && i == 2", seq("v", &["1", "2", "3"]))),
-            at(format!("{} && i == 1", seq("v", &["1", "2", "3"]))),
-            panics(format!("{} && i == 2", seq("v", &["1", "2"]))),
-            panics(format!("{} && i == 0", seq("v", &[]))),
-        ],
-    );
-    add(
-        S,
-        "vec_extend_from_slice",
-        "v: &mut Vec<u32>, w: &[u32]",
-        "()",
-        "v.extend_from_slice(w)",
-        vec![
-            at(format!("{} && {}", seq("v", &[]), seq("w", &[]))),
-            at(format!("{} && {}", seq("v", &["1"]), seq("w", &["2", "3"]))),
-            at(format!("{} && {}", seq("v", &["u32::MAX"]), seq("w", &["0"]))),
-        ],
-    );
-    add(
-        S,
-        "vec_deref",
-        "v: &Vec<u32>",
-        "usize",
-        "let s: &[u32] = v; s.len()",
-        vec![at(seq("v", &[])), at(seq("v", &["1", "2"]))],
-    );
-    add(
-        S,
-        "vec_index",
-        "v: &Vec<u32>, i: usize",
-        "u32",
-        "v[i]",
-        vec![
-            at(format!("{} && i == 0", seq("v", &["5"]))),
-            at(format!("{} && i == 2", seq("v", &["1", "2", "3"]))),
-            panics(format!("{} && i == 2", seq("v", &["1", "2"]))),
-            panics(format!("{} && i == 0", seq("v", &[]))),
-            panics(format!("{} && i == usize::MAX", seq("v", &["1"]))),
-        ],
-    );
-    add(
-        S,
-        "vec_index (a write)",
-        "v: &mut Vec<u32>, i: usize, x: u32",
-        "()",
-        "v[i] = x",
-        vec![
-            at(format!("{} && i == 0 && x == 1", seq("v", &["5"]))),
-            at(format!("{} && i == 1 && x == u32::MAX", seq("v", &["1", "2"]))),
-            panics(format!("{} && i == 1 && x == 2", seq("v", &["1"]))),
-        ],
-    );
-    add(
-        S,
-        "slice_len",
-        "s: &[u16]",
-        "usize",
-        "s.len()",
-        vec![at(seq("s", &[])), at(seq("s", &["u16::MAX"])), at(seq("s", &["1", "2", "3"]))],
-    );
-    add(
-        S,
-        "slice_is_empty",
-        "s: &[u32]",
-        "bool",
-        "s.is_empty()",
-        vec![at(seq("s", &[])), at(seq("s", &["0"]))],
-    );
-    add(
-        S,
-        "slice_swap",
-        "v: &mut Vec<u32>, a: usize, b: usize",
-        "()",
-        "v.swap(a, b)",
-        vec![
-            at(format!("{} && a == 0 && b == 1", seq("v", &["1", "2"]))),
-            at(format!("{} && a == 2 && b == 2", seq("v", &["1", "2", "3"]))),
-            panics(format!("{} && a == 0 && b == 1", seq("v", &["1"]))),
-        ],
-    );
-    add(
-        S,
-        "slice_first",
-        "s: &[u32]",
-        "Option<u32>",
-        "s.first().copied()",
-        vec![at(seq("s", &[])), at(seq("s", &["9"])), at(seq("s", &["1", "2"]))],
-    );
-    add(
-        S,
-        "slice_last",
-        "s: &[i8]",
-        "Option<i8>",
-        "s.last().copied()",
-        vec![at(seq("s", &[])), at(seq("s", &["i8::MIN"])), at(seq("s", &["1", "-2"]))],
-    );
-    add(
-        S,
-        "slice_get",
-        "s: &[u32], i: usize",
-        "Option<u32>",
-        "s.get(i).copied()",
-        vec![
-            at(format!("{} && i == 1", seq("s", &["1", "2"]))),
-            at(format!("{} && i == 2", seq("s", &["1", "2"]))),
-            at(format!("{} && i == 0", seq("s", &[]))),
-            at(format!("{} && i == usize::MAX", seq("s", &["1"]))),
-        ],
-    );
-    add(
-        S,
-        "slice index",
-        "s: &[u32], i: usize",
-        "u32",
-        "s[i]",
-        vec![
-            at(format!("{} && i == 0", seq("s", &["3"]))),
-            panics(format!("{} && i == 1", seq("s", &["3"]))),
-        ],
-    );
-    add(
-        S,
-        "array value",
-        "x: u8, i: usize",
-        "u8",
-        "let a = [x; 64]; a[i]",
-        vec![
-            at("x == 7 && i == 0"),
-            at("x == u8::MAX && i == 63"),
-            panics("x == 7 && i == 64"),
-            panics("x == 1 && i == usize::MAX"),
-        ],
-    );
-    add(
-        S,
-        "array literal",
-        "i: usize",
-        "u32",
-        "[10, 20, 30][i]",
-        vec![at("i == 0"), at("i == 2"), panics("i == 3")],
-    );
-    add(
-        S,
-        "constant index",
-        "s: &[u32]",
-        "u32",
-        "if s.len() > 2 { s[2] } else { 0 }",
-        vec![at(seq("s", &["1", "2", "3"])), at(seq("s", &["1"]))],
-    );
-    add(
-        S,
-        "vec_push (bool)",
-        "v: &mut Vec<bool>, b: bool",
-        "()",
-        "v.push(b)",
-        vec![at(format!("{} && b", seq("v", &[]))), at(format!("{} && !b", seq("v", &["true"])))],
-    );
-    add(
-        S,
-        "slice_first (char)",
-        "v: &Vec<char>",
-        "Option<char>",
-        "v.first().copied()",
-        vec![at(seq("v", &[])), at(seq("v", &["'a'"])), at(seq("v", &["'\\u{10ffff}'"]))],
-    );
+impl Shapes {
+    /// The wrapping, overflowing, saturating, and unchecked arithmetic intrinsics.
+    fn arithmetic_intrinsics(&mut self) {
+        self.add(
+            I,
+            "wrapping_add",
+            "x: u32, y: u32",
+            "u32",
+            "x.wrapping_add(y)",
+            int_points(&[("x", "u32"), ("y", "u32")], 1),
+        );
+        self.add(
+            I,
+            "wrapping_sub",
+            "x: i32, y: i32",
+            "i32",
+            "x.wrapping_sub(y)",
+            int_points(&[("x", "i32"), ("y", "i32")], 2),
+        );
+        self.add(
+            I,
+            "wrapping_mul",
+            "x: u8, y: u8",
+            "u8",
+            "x.wrapping_mul(y)",
+            int_points(&[("x", "u8"), ("y", "u8")], 3),
+        );
+        self.add(
+            I,
+            "add_with_overflow",
+            "x: u32, y: u32",
+            "(u32, bool)",
+            "x.overflowing_add(y)",
+            int_points(&[("x", "u32"), ("y", "u32")], 4),
+        );
+        self.add(
+            I,
+            "sub_with_overflow",
+            "x: i16, y: i16",
+            "(i16, bool)",
+            "x.overflowing_sub(y)",
+            int_points(&[("x", "i16"), ("y", "i16")], 5),
+        );
+        self.add(
+            I,
+            "mul_with_overflow",
+            "x: u64, y: u64",
+            "(u64, bool)",
+            "x.overflowing_mul(y)",
+            int_points(&[("x", "u64"), ("y", "u64")], 6),
+        );
+        self.add(
+            I,
+            "saturating_add",
+            "x: u32, y: u32",
+            "u32",
+            "x.saturating_add(y)",
+            int_points(&[("x", "u32"), ("y", "u32")], 7),
+        );
+        self.add(
+            I,
+            "saturating_sub",
+            "x: i32, y: i32",
+            "i32",
+            "x.saturating_sub(y)",
+            int_points(&[("x", "i32"), ("y", "i32")], 8),
+        );
+        self.add(
+            I,
+            "unchecked_add",
+            "x: u32, y: u32",
+            "u32",
+            "unsafe { (x / 2).unchecked_add(y / 2) }",
+            int_points(&[("x", "u32"), ("y", "u32")], 9),
+        );
+        self.add(
+            I,
+            "unchecked_sub",
+            "x: u32, y: u32",
+            "u32",
+            "unsafe { x.max(y).unchecked_sub(x.min(y)) }",
+            int_points(&[("x", "u32"), ("y", "u32")], 10),
+        );
+        self.add(
+            I,
+            "unchecked_mul",
+            "x: u16, y: u16",
+            "u32",
+            "unsafe { (x as u32).unchecked_mul(y as u32) }",
+            int_points(&[("x", "u16"), ("y", "u16")], 11),
+        );
+    }
 
-    add(
-        M,
-        "Option",
-        "x: Option<u32>",
-        "u32",
-        "x.unwrap_or(7)",
-        vec![at("x.is_none()"), at("matches!(x, Some(0))"), at("matches!(x, Some(u32::MAX))")],
-    );
-    add(
-        M,
-        "Option",
-        "x: Option<u32>",
-        "Option<u32>",
-        "x.map(|v| v.wrapping_add(1))",
-        vec![at("x.is_none()"), at("matches!(x, Some(u32::MAX))"), at("matches!(x, Some(5))")],
-    );
-    add(
-        M,
-        "Option",
-        "x: Option<u8>",
-        "bool",
-        "x.is_some()",
-        vec![at("x.is_none()"), at("matches!(x, Some(u8::MAX))")],
-    );
-    add(
-        M,
-        "Option",
-        "x: Option<u32>",
-        "Result<u32, u8>",
-        "x.ok_or(3)",
-        vec![at("x.is_none()"), at("matches!(x, Some(9))")],
-    );
-    add(
-        M,
-        "Option",
-        "x: Option<u32>, y: Option<u32>",
-        "Option<u32>",
-        "Some(x?.wrapping_add(y?))",
-        vec![
-            at("x.is_none() && matches!(y, Some(1))"),
-            at("matches!(x, Some(u32::MAX)) && matches!(y, Some(2))"),
-            at("matches!(x, Some(3)) && y.is_none()"),
-        ],
-    );
-    add(
-        M,
-        "Option",
-        "x: &mut Option<u32>",
-        "Option<u32>",
-        "x.take()",
-        vec![at("x.is_none()"), at("matches!(*x, Some(4))")],
-    );
-    add(
-        M,
-        "Result",
-        "r: Result<u32, u8>",
-        "Option<u32>",
-        "r.ok()",
-        vec![at("matches!(r, Ok(u32::MAX))"), at("matches!(r, Err(0))")],
-    );
-    add(
-        M,
-        "Result",
-        "r: Result<i32, bool>",
-        "i32",
-        "r.unwrap_or(-1)",
-        vec![at("matches!(r, Ok(i32::MIN))"), at("matches!(r, Err(true))")],
-    );
-    add(
-        M,
-        "Result",
-        "r: Result<u32, u8>",
-        "Result<u32, u16>",
-        "r.map_err(|e| e as u16 + 1)",
-        vec![at("matches!(r, Ok(6))"), at("matches!(r, Err(u8::MAX))")],
-    );
-    add(
-        M,
-        "Result",
-        "r: Result<u32, u8>",
-        "Result<u32, u8>",
-        "Ok(r? / 2)",
-        vec![at("matches!(r, Ok(u32::MAX))"), at("matches!(r, Err(2))")],
-    );
-    add(
-        M,
-        "Ordering",
-        "x: u32, y: u32",
-        "std::cmp::Ordering",
-        "x.cmp(&y).reverse()",
-        ints(&[("x", "u32"), ("y", "u32")], 50),
-    );
-    add(
-        M,
-        "Ordering",
-        "x: i32, y: i32",
-        "bool",
-        "x.cmp(&y).is_lt()",
-        ints(&[("x", "i32"), ("y", "i32")], 51),
-    );
-    add(
-        M,
-        "Ordering",
-        "a: u8, b: u8, c: u8, d: u8",
-        "std::cmp::Ordering",
-        "a.cmp(&b).then(c.cmp(&d))",
-        vec![
-            at("a == 1 && b == 1 && c == 2 && d == 3"),
-            at("a == 0 && b == u8::MAX && c == 2 && d == 1"),
-            at("a == 5 && b == 5 && c == 5 && d == 5"),
-        ],
-    );
-    add(
-        M,
-        "ControlFlow",
-        "x: u32",
-        "std::ops::ControlFlow<u32>",
-        "if x > 9 { std::ops::ControlFlow::Break(x) } else { std::ops::ControlFlow::Continue(()) }",
-        ints(&[("x", "u32")], 52),
-    );
-    add(
-        M,
-        "ControlFlow",
-        "x: u32",
-        "Option<u32>",
-        "let c: std::ops::ControlFlow<u32, ()> = if x % 2 == 0 { std::ops::ControlFlow::Break(x) } else { std::ops::ControlFlow::Continue(()) }; c.break_value()",
-        ints(&[("x", "u32")], 53),
-    );
-    add(
-        M,
-        "Range",
-        "a: u32, b: u32, x: u32",
-        "bool",
-        "(a..b).contains(&x)",
-        vec![
-            at("a == 1 && b == 5 && x == 4"),
-            at("a == 1 && b == 5 && x == 5"),
-            at("a == 0 && b == u32::MAX && x == 0"),
-            at("a == 3 && b == 1 && x == 2"),
-        ],
-    );
-    add(
-        M,
-        "Range",
-        "a: u32, b: u32",
-        "bool",
-        "(a..b).is_empty()",
-        vec![at("a == 1 && b == 1"), at("a == 0 && b == u32::MAX"), at("a == u32::MAX && b == 0")],
-    );
-    add(
-        M,
-        "Range",
-        "a: u32, b: u32",
-        "u32",
-        "let r = a..b; r.end.wrapping_sub(r.start)",
-        ints(&[("a", "u32"), ("b", "u32")], 54),
-    );
-    add(
-        M,
-        "Range",
-        "a: u8",
-        "std::ops::Range<u8>",
-        "a..a.wrapping_add(3)",
-        vec![at("a == 0"), at("a == u8::MAX")],
-    );
+    /// The other intrinsics: rotates, minimum and maximum, hints, compares, bit counts, sizes, and
+    /// assumptions.
+    fn other_intrinsics(&mut self) {
+        let mut rotate = int_points(&[("x", "u32")], 12);
+        for (index, amount) in ["0", "1", "31", "32", "33", "u32::MAX"].iter().enumerate() {
+            let count = rotate.len();
+            let _ = write!(rotate[index % count].when, " && n == {amount}");
+        }
+        rotate.retain(|point| point.when.contains("n =="));
+        self.add(I, "rotate_left", "x: u32, n: u32", "u32", "x.rotate_left(n)", rotate.clone());
+        self.add(I, "rotate_right", "x: u32, n: u32", "u32", "x.rotate_right(n)", rotate);
+        self.add(
+            I,
+            "integer_min",
+            "x: i32, y: i32",
+            "i32",
+            "x.min(y)",
+            int_points(&[("x", "i32"), ("y", "i32")], 13),
+        );
+        self.add(
+            I,
+            "integer_max",
+            "x: u64, y: u64",
+            "u64",
+            "x.max(y)",
+            int_points(&[("x", "u64"), ("y", "u64")], 14),
+        );
+        self.add(
+            I,
+            "black_box",
+            "x: u32",
+            "u32",
+            "std::hint::black_box(x)",
+            int_points(&[("x", "u32")], 15),
+        );
+        self.add(
+            I,
+            "likely, unlikely",
+            "x: u32, y: u32",
+            "Option<u32>",
+            "x.checked_add(y)",
+            int_points(&[("x", "u32"), ("y", "u32")], 16),
+        );
+        self.add(
+            I,
+            "likely, unlikely",
+            "x: u8, y: u8",
+            "Option<u8>",
+            "x.checked_mul(y)",
+            int_points(&[("x", "u8"), ("y", "u8")], 17),
+        );
+        self.add(
+            I,
+            "three_way_compare",
+            "x: i32, y: i32",
+            "std::cmp::Ordering",
+            "x.cmp(&y)",
+            int_points(&[("x", "i32"), ("y", "i32")], 18),
+        );
+        self.add(I, "ctpop", "x: u32", "u32", "x.count_ones()", int_points(&[("x", "u32")], 19));
+        self.add(I, "ctlz", "x: u64", "u32", "x.leading_zeros()", int_points(&[("x", "u64")], 20));
+        self.add(I, "cttz", "x: u16", "u32", "x.trailing_zeros()", int_points(&[("x", "u16")], 21));
+        self.add(I, "bswap", "x: u32", "u32", "x.swap_bytes()", int_points(&[("x", "u32")], 22));
+        self.add(I, "bitreverse", "x: u8", "u8", "x.reverse_bits()", int_points(&[("x", "u8")], 23));
+        self.add(
+            I,
+            "ctlz_nonzero",
+            "x: u32",
+            "u32",
+            "match std::num::NonZeroU32::new(x) { Some(n) => n.leading_zeros(), None => 99 }",
+            int_points(&[("x", "u32")], 24),
+        );
+        self.add(
+            I,
+            "size_of, align_of",
+            "x: u32",
+            "usize",
+            "std::mem::size_of::<(u8, u32)>() + std::mem::align_of::<u64>() + x as usize",
+            int_points(&[("x", "u32")], 25),
+        );
+        self.add(
+            I,
+            "needs_drop",
+            "x: u32",
+            "bool",
+            "std::mem::needs_drop::<String>() && x > 3",
+            int_points(&[("x", "u32")], 26),
+        );
+        self.add(
+            I,
+            "assume",
+            "x: u32",
+            "u32",
+            "unsafe { std::hint::assert_unchecked(x < 1000) }; x + 1",
+            vec![at("x == 0"), at("x == 999"), at("x == 512")],
+        );
+    }
 
-    add(
-        C,
-        "is_fixed_int_const",
-        "x: u32",
-        "u32",
-        "(u8::MAX as u32).wrapping_add(x)",
-        ints(&[("x", "u32")], 60),
-    );
-    add(
-        C,
-        "is_fixed_int_const",
-        "x: i64",
-        "i64",
-        "i64::MIN.wrapping_add(x)",
-        ints(&[("x", "i64")], 61),
-    );
-    add(C, "is_fixed_int_const", "x: u32", "u32", "u64::BITS + x % 7", ints(&[("x", "u32")], 62));
-    add(
-        C,
-        "is_fixed_int_const",
-        "x: i128",
-        "i128",
-        "i128::MAX ^ x",
-        vec![at("x == 0"), at("x == -1"), at("x == i128::MIN")],
-    );
-    add(
-        C,
-        "FREE_ALIASES",
-        "x: u32",
-        "std::fmt::Result",
-        "if x > 3 { Ok(()) } else { Err(std::fmt::Error) }",
-        vec![at("x == 0"), at("x == u32::MAX")],
-    );
-    add(C, "NOT_CONFIG", "x: u32", "u32", "line!().wrapping_add(x)", ints(&[("x", "u32")], 63));
-    add(C, "NOT_CONFIG", "x: u32", "u32", "column!() + x % 3", ints(&[("x", "u32")], 64));
-    add(
-        C,
-        "PURE_BUILTIN",
-        "x: u32",
-        "usize",
-        "stringify!(a + b).len() + x as usize",
-        vec![at("x == 0"), at("x == u32::MAX")],
-    );
-    add(
-        C,
-        "PURE_BUILTIN",
-        "x: u32",
-        "usize",
-        "concat!(\"ab\", 1).len() + (x % 2) as usize",
-        vec![at("x == 0"), at("x == 1")],
-    );
-    out
+    /// The drops of the global allocator.
+    fn allocator_drops(&mut self) {
+        self.add(
+            D,
+            "Vec<u32>",
+            "x: u32",
+            "u32",
+            "let mut v = Vec::new(); v.push(x); let n = v.len() as u32; drop(v); n.wrapping_add(x)",
+            int_points(&[("x", "u32")], 30),
+        );
+        self.add(
+            D,
+            "Vec<u8>",
+            "x: u8",
+            "usize",
+            "let mut v: Vec<u8> = Vec::new(); v.extend_from_slice(&[x, x]); let n = v.len(); drop(v); n + x as usize",
+            int_points(&[("x", "u8")], 31),
+        );
+        self.add(
+            D,
+            "String",
+            "x: u32",
+            "u32",
+            "let s = String::new(); drop(s); x.wrapping_mul(3)",
+            int_points(&[("x", "u32")], 32),
+        );
+        self.add(
+            D,
+            "Vec<u32> input",
+            "v: Vec<u32>, x: u32",
+            "u32",
+            "drop(v); x ^ 5",
+            vec![
+                at(format!("{} && x == 1", seq("v", &[]))),
+                at(format!("{} && x == u32::MAX", seq("v", &["7", "8"]))),
+            ],
+        );
+        self.add(
+            D,
+            "Box<u32> input",
+            "b: Box<u32>, x: u32",
+            "u32",
+            "drop(b); x",
+            vec![at("*b == 3 && x == 4")],
+        );
+    }
+
+    /// The sequence model of `Vec`: new, capacity, push, pop, length, clear, and truncate.
+    fn vec_changes(&mut self) {
+        let long: Vec<String> = (0..64).map(|index| (index * 3).to_string()).collect();
+        let long: Vec<&str> = long.iter().map(String::as_str).collect();
+        self.add(
+            S,
+            "vec_new, vec_push",
+            "x: u32",
+            "Vec<u32>",
+            "let mut v = Vec::new(); v.push(x); v",
+            int_points(&[("x", "u32")], 40),
+        );
+        self.add(
+            S,
+            "vec_with_capacity",
+            "n: usize",
+            "Vec<u32>",
+            "Vec::with_capacity(n)",
+            vec![
+                at("n == 0"),
+                at("n == 1"),
+                at("n == 64"),
+                at("n == 4294967295"),
+                at("n == 1152921504606846976"),
+                panics("n == 2305843009213693952"),
+                panics("n == usize::MAX"),
+            ],
+        );
+        self.add(
+            S,
+            "vec_push",
+            "v: &mut Vec<u32>, x: u32",
+            "()",
+            "v.push(x)",
+            vec![
+                at(format!("{} && x == u32::MAX", seq("v", &[]))),
+                at(format!("{} && x == 0", seq("v", &["1"]))),
+                at(format!("{} && x == 1", seq("v", &["u32::MAX", "u32::MAX"]))),
+                at(format!("{} && x == 6", seq("v", &long))),
+            ],
+        );
+        self.add(
+            S,
+            "vec_pop",
+            "v: &mut Vec<u32>",
+            "Option<u32>",
+            "v.pop()",
+            vec![
+                at(seq("v", &[])),
+                at(seq("v", &["7"])),
+                at(seq("v", &["1", "2"])),
+                at(seq("v", &["u32::MAX"])),
+            ],
+        );
+        self.add(
+            S,
+            "vec_len",
+            "v: &Vec<u8>",
+            "usize",
+            "v.len()",
+            vec![
+                at(seq("v", &[])),
+                at(seq("v", &["0"])),
+                at(seq("v", &["1", "2", "3"])),
+                at(seq("v", &long)),
+            ],
+        );
+        self.add(
+            S,
+            "vec_is_empty",
+            "v: &Vec<u32>",
+            "bool",
+            "v.is_empty()",
+            vec![at(seq("v", &[])), at(seq("v", &["1"]))],
+        );
+        self.add(
+            S,
+            "vec_clear",
+            "v: &mut Vec<u32>",
+            "()",
+            "v.clear()",
+            vec![at(seq("v", &[])), at(seq("v", &["1", "2"]))],
+        );
+        self.add(
+            S,
+            "vec_truncate",
+            "v: &mut Vec<u32>, k: usize",
+            "()",
+            "v.truncate(k)",
+            vec![
+                at(format!("{} && k == 0", seq("v", &["1", "2", "3"]))),
+                at(format!("{} && k == 2", seq("v", &["1", "2", "3"]))),
+                at(format!("{} && k == 3", seq("v", &["1", "2", "3"]))),
+                at(format!("{} && k == 4", seq("v", &["1", "2", "3"]))),
+                at(format!("{} && k == usize::MAX", seq("v", &["1"]))),
+            ],
+        );
+    }
+
+    /// The sequence model of `Vec` at a place: insert, remove, extend, deref, and index.
+    fn vec_places(&mut self) {
+        self.add(
+            S,
+            "vec_insert",
+            "v: &mut Vec<u32>, i: usize, x: u32",
+            "()",
+            "v.insert(i, x)",
+            vec![
+                at(format!("{} && i == 0 && x == 5", seq("v", &[]))),
+                at(format!("{} && i == 1 && x == 9", seq("v", &["1", "2"]))),
+                at(format!("{} && i == 2 && x == u32::MAX", seq("v", &["1", "2"]))),
+                panics(format!("{} && i == 3 && x == 9", seq("v", &["1", "2"]))),
+            ],
+        );
+        self.add(
+            S,
+            "vec_remove",
+            "v: &mut Vec<u32>, i: usize",
+            "u32",
+            "v.remove(i)",
+            vec![
+                at(format!("{} && i == 0", seq("v", &["4"]))),
+                at(format!("{} && i == 2", seq("v", &["1", "2", "3"]))),
+                at(format!("{} && i == 1", seq("v", &["1", "2", "3"]))),
+                panics(format!("{} && i == 2", seq("v", &["1", "2"]))),
+                panics(format!("{} && i == 0", seq("v", &[]))),
+            ],
+        );
+        self.add(
+            S,
+            "vec_extend_from_slice",
+            "v: &mut Vec<u32>, w: &[u32]",
+            "()",
+            "v.extend_from_slice(w)",
+            vec![
+                at(format!("{} && {}", seq("v", &[]), seq("w", &[]))),
+                at(format!("{} && {}", seq("v", &["1"]), seq("w", &["2", "3"]))),
+                at(format!("{} && {}", seq("v", &["u32::MAX"]), seq("w", &["0"]))),
+            ],
+        );
+        self.add(
+            S,
+            "vec_deref",
+            "v: &Vec<u32>",
+            "usize",
+            "let s: &[u32] = v; s.len()",
+            vec![at(seq("v", &[])), at(seq("v", &["1", "2"]))],
+        );
+        self.add(
+            S,
+            "vec_index",
+            "v: &Vec<u32>, i: usize",
+            "u32",
+            "v[i]",
+            vec![
+                at(format!("{} && i == 0", seq("v", &["5"]))),
+                at(format!("{} && i == 2", seq("v", &["1", "2", "3"]))),
+                panics(format!("{} && i == 2", seq("v", &["1", "2"]))),
+                panics(format!("{} && i == 0", seq("v", &[]))),
+                panics(format!("{} && i == usize::MAX", seq("v", &["1"]))),
+            ],
+        );
+        self.add(
+            S,
+            "vec_index (a write)",
+            "v: &mut Vec<u32>, i: usize, x: u32",
+            "()",
+            "v[i] = x",
+            vec![
+                at(format!("{} && i == 0 && x == 1", seq("v", &["5"]))),
+                at(format!("{} && i == 1 && x == u32::MAX", seq("v", &["1", "2"]))),
+                panics(format!("{} && i == 1 && x == 2", seq("v", &["1"]))),
+            ],
+        );
+    }
+
+    /// The sequence model of slices.
+    fn slices(&mut self) {
+        self.add(
+            S,
+            "slice_len",
+            "s: &[u16]",
+            "usize",
+            "s.len()",
+            vec![at(seq("s", &[])), at(seq("s", &["u16::MAX"])), at(seq("s", &["1", "2", "3"]))],
+        );
+        self.add(
+            S,
+            "slice_is_empty",
+            "s: &[u32]",
+            "bool",
+            "s.is_empty()",
+            vec![at(seq("s", &[])), at(seq("s", &["0"]))],
+        );
+        self.add(
+            S,
+            "slice_swap",
+            "v: &mut Vec<u32>, a: usize, b: usize",
+            "()",
+            "v.swap(a, b)",
+            vec![
+                at(format!("{} && a == 0 && b == 1", seq("v", &["1", "2"]))),
+                at(format!("{} && a == 2 && b == 2", seq("v", &["1", "2", "3"]))),
+                panics(format!("{} && a == 0 && b == 1", seq("v", &["1"]))),
+            ],
+        );
+        self.add(
+            S,
+            "slice_first",
+            "s: &[u32]",
+            "Option<u32>",
+            "s.first().copied()",
+            vec![at(seq("s", &[])), at(seq("s", &["9"])), at(seq("s", &["1", "2"]))],
+        );
+        self.add(
+            S,
+            "slice_last",
+            "s: &[i8]",
+            "Option<i8>",
+            "s.last().copied()",
+            vec![at(seq("s", &[])), at(seq("s", &["i8::MIN"])), at(seq("s", &["1", "-2"]))],
+        );
+        self.add(
+            S,
+            "slice_get",
+            "s: &[u32], i: usize",
+            "Option<u32>",
+            "s.get(i).copied()",
+            vec![
+                at(format!("{} && i == 1", seq("s", &["1", "2"]))),
+                at(format!("{} && i == 2", seq("s", &["1", "2"]))),
+                at(format!("{} && i == 0", seq("s", &[]))),
+                at(format!("{} && i == usize::MAX", seq("s", &["1"]))),
+            ],
+        );
+        self.add(
+            S,
+            "slice index",
+            "s: &[u32], i: usize",
+            "u32",
+            "s[i]",
+            vec![
+                at(format!("{} && i == 0", seq("s", &["3"]))),
+                panics(format!("{} && i == 1", seq("s", &["3"]))),
+            ],
+        );
+    }
+
+    /// The sequence model of arrays, of constant indexes, and of other element types.
+    fn arrays(&mut self) {
+        self.add(
+            S,
+            "array value",
+            "x: u8, i: usize",
+            "u8",
+            "let a = [x; 64]; a[i]",
+            vec![
+                at("x == 7 && i == 0"),
+                at("x == u8::MAX && i == 63"),
+                panics("x == 7 && i == 64"),
+                panics("x == 1 && i == usize::MAX"),
+            ],
+        );
+        self.add(
+            S,
+            "array literal",
+            "i: usize",
+            "u32",
+            "[10, 20, 30][i]",
+            vec![at("i == 0"), at("i == 2"), panics("i == 3")],
+        );
+        self.add(
+            S,
+            "constant index",
+            "s: &[u32]",
+            "u32",
+            "if s.len() > 2 { s[2] } else { 0 }",
+            vec![at(seq("s", &["1", "2", "3"])), at(seq("s", &["1"]))],
+        );
+        self.add(
+            S,
+            "vec_push (bool)",
+            "v: &mut Vec<bool>, b: bool",
+            "()",
+            "v.push(b)",
+            vec![at(format!("{} && b", seq("v", &[]))), at(format!("{} && !b", seq("v", &["true"])))],
+        );
+        self.add(
+            S,
+            "slice_first (char)",
+            "v: &Vec<char>",
+            "Option<char>",
+            "v.first().copied()",
+            vec![at(seq("v", &[])), at(seq("v", &["'a'"])), at(seq("v", &["'\\u{10ffff}'"]))],
+        );
+    }
+
+    /// The modeled types `Option` and `Result`.
+    fn options_and_results(&mut self) {
+        self.add(
+            M,
+            "Option",
+            "x: Option<u32>",
+            "u32",
+            "x.unwrap_or(7)",
+            vec![at("x.is_none()"), at("matches!(x, Some(0))"), at("matches!(x, Some(u32::MAX))")],
+        );
+        self.add(
+            M,
+            "Option",
+            "x: Option<u32>",
+            "Option<u32>",
+            "x.map(|v| v.wrapping_add(1))",
+            vec![at("x.is_none()"), at("matches!(x, Some(u32::MAX))"), at("matches!(x, Some(5))")],
+        );
+        self.add(
+            M,
+            "Option",
+            "x: Option<u8>",
+            "bool",
+            "x.is_some()",
+            vec![at("x.is_none()"), at("matches!(x, Some(u8::MAX))")],
+        );
+        self.add(
+            M,
+            "Option",
+            "x: Option<u32>",
+            "Result<u32, u8>",
+            "x.ok_or(3)",
+            vec![at("x.is_none()"), at("matches!(x, Some(9))")],
+        );
+        self.add(
+            M,
+            "Option",
+            "x: Option<u32>, y: Option<u32>",
+            "Option<u32>",
+            "Some(x?.wrapping_add(y?))",
+            vec![
+                at("x.is_none() && matches!(y, Some(1))"),
+                at("matches!(x, Some(u32::MAX)) && matches!(y, Some(2))"),
+                at("matches!(x, Some(3)) && y.is_none()"),
+            ],
+        );
+        self.add(
+            M,
+            "Option",
+            "x: &mut Option<u32>",
+            "Option<u32>",
+            "x.take()",
+            vec![at("x.is_none()"), at("matches!(*x, Some(4))")],
+        );
+        self.add(
+            M,
+            "Result",
+            "r: Result<u32, u8>",
+            "Option<u32>",
+            "r.ok()",
+            vec![at("matches!(r, Ok(u32::MAX))"), at("matches!(r, Err(0))")],
+        );
+        self.add(
+            M,
+            "Result",
+            "r: Result<i32, bool>",
+            "i32",
+            "r.unwrap_or(-1)",
+            vec![at("matches!(r, Ok(i32::MIN))"), at("matches!(r, Err(true))")],
+        );
+        self.add(
+            M,
+            "Result",
+            "r: Result<u32, u8>",
+            "Result<u32, u16>",
+            "r.map_err(|e| e as u16 + 1)",
+            vec![at("matches!(r, Ok(6))"), at("matches!(r, Err(u8::MAX))")],
+        );
+        self.add(
+            M,
+            "Result",
+            "r: Result<u32, u8>",
+            "Result<u32, u8>",
+            "Ok(r? / 2)",
+            vec![at("matches!(r, Ok(u32::MAX))"), at("matches!(r, Err(2))")],
+        );
+    }
+
+    /// The modeled types `Ordering`, `ControlFlow`, and `Range`.
+    fn orders_and_ranges(&mut self) {
+        self.add(
+            M,
+            "Ordering",
+            "x: u32, y: u32",
+            "std::cmp::Ordering",
+            "x.cmp(&y).reverse()",
+            int_points(&[("x", "u32"), ("y", "u32")], 50),
+        );
+        self.add(
+            M,
+            "Ordering",
+            "x: i32, y: i32",
+            "bool",
+            "x.cmp(&y).is_lt()",
+            int_points(&[("x", "i32"), ("y", "i32")], 51),
+        );
+        self.add(
+            M,
+            "Ordering",
+            "a: u8, b: u8, c: u8, d: u8",
+            "std::cmp::Ordering",
+            "a.cmp(&b).then(c.cmp(&d))",
+            vec![
+                at("a == 1 && b == 1 && c == 2 && d == 3"),
+                at("a == 0 && b == u8::MAX && c == 2 && d == 1"),
+                at("a == 5 && b == 5 && c == 5 && d == 5"),
+            ],
+        );
+        self.add(
+            M,
+            "ControlFlow",
+            "x: u32",
+            "std::ops::ControlFlow<u32>",
+            "if x > 9 { std::ops::ControlFlow::Break(x) } else { std::ops::ControlFlow::Continue(()) }",
+            int_points(&[("x", "u32")], 52),
+        );
+        self.add(
+            M,
+            "ControlFlow",
+            "x: u32",
+            "Option<u32>",
+            "let c: std::ops::ControlFlow<u32, ()> = if x % 2 == 0 { std::ops::ControlFlow::Break(x) } else { std::ops::ControlFlow::Continue(()) }; c.break_value()",
+            int_points(&[("x", "u32")], 53),
+        );
+        self.add(
+            M,
+            "Range",
+            "a: u32, b: u32, x: u32",
+            "bool",
+            "(a..b).contains(&x)",
+            vec![
+                at("a == 1 && b == 5 && x == 4"),
+                at("a == 1 && b == 5 && x == 5"),
+                at("a == 0 && b == u32::MAX && x == 0"),
+                at("a == 3 && b == 1 && x == 2"),
+            ],
+        );
+        self.add(
+            M,
+            "Range",
+            "a: u32, b: u32",
+            "bool",
+            "(a..b).is_empty()",
+            vec![at("a == 1 && b == 1"), at("a == 0 && b == u32::MAX"), at("a == u32::MAX && b == 0")],
+        );
+        self.add(
+            M,
+            "Range",
+            "a: u32, b: u32",
+            "u32",
+            "let r = a..b; r.end.wrapping_sub(r.start)",
+            int_points(&[("a", "u32"), ("b", "u32")], 54),
+        );
+        self.add(
+            M,
+            "Range",
+            "a: u8",
+            "std::ops::Range<u8>",
+            "a..a.wrapping_add(3)",
+            vec![at("a == 0"), at("a == u8::MAX")],
+        );
+    }
+
+    /// The facts of the configuration check.
+    fn config_facts(&mut self) {
+        self.add(
+            C,
+            "is_fixed_int_const",
+            "x: u32",
+            "u32",
+            "(u8::MAX as u32).wrapping_add(x)",
+            int_points(&[("x", "u32")], 60),
+        );
+        self.add(
+            C,
+            "is_fixed_int_const",
+            "x: i64",
+            "i64",
+            "i64::MIN.wrapping_add(x)",
+            int_points(&[("x", "i64")], 61),
+        );
+        self.add(
+            C,
+            "is_fixed_int_const",
+            "x: u32",
+            "u32",
+            "u64::BITS + x % 7",
+            int_points(&[("x", "u32")], 62),
+        );
+        self.add(
+            C,
+            "is_fixed_int_const",
+            "x: i128",
+            "i128",
+            "i128::MAX ^ x",
+            vec![at("x == 0"), at("x == -1"), at("x == i128::MIN")],
+        );
+        self.add(
+            C,
+            "FREE_ALIASES",
+            "x: u32",
+            "std::fmt::Result",
+            "if x > 3 { Ok(()) } else { Err(std::fmt::Error) }",
+            vec![at("x == 0"), at("x == u32::MAX")],
+        );
+        self.add(
+            C,
+            "NOT_CONFIG",
+            "x: u32",
+            "u32",
+            "line!().wrapping_add(x)",
+            int_points(&[("x", "u32")], 63),
+        );
+        self.add(C, "NOT_CONFIG", "x: u32", "u32", "column!() + x % 3", int_points(&[("x", "u32")], 64));
+        self.add(
+            C,
+            "PURE_BUILTIN",
+            "x: u32",
+            "usize",
+            "stringify!(a + b).len() + x as usize",
+            vec![at("x == 0"), at("x == u32::MAX")],
+        );
+        self.add(
+            C,
+            "PURE_BUILTIN",
+            "x: u32",
+            "usize",
+            "concat!(\"ab\", 1).len() + (x % 2) as usize",
+            vec![at("x == 0"), at("x == 1")],
+        );
+    }
 }
 
 /// The result of one body.
