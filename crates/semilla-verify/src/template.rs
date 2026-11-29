@@ -67,7 +67,7 @@ fn impl_of<'a>(names: &'a NameIndex, def: &Def) -> Option<&'a Def> {
     names
         .defs_in(file)
         .filter(|other| other.kind == "implementation" && other.span.is_some_and(|(s, e)| s <= start && end <= e && (s, e) != (start, end)))
-        .min_by_key(|other| other.span.map(|(s, e)| e - s).unwrap_or(usize::MAX))
+        .min_by_key(|other| other.span.map_or(usize::MAX, |(s, e)| e - s))
 }
 
 /// [R87.2-1] The names of an item of a tree for a template: from the name record of the tree
@@ -115,21 +115,20 @@ fn def_names(tree: &Workspace, names: &NameIndex, def: &Def, file: String, start
                 ));
             }
             let generic = impl_generics(tree, block);
-            match trait_path {
-                Some(trait_path) => (
+            if let Some(trait_path) = trait_path {
+                (
                     format!("<{self_type} as {trait_path}>::{}", def.name),
                     Err("an item of a trait impl: a call names the trait and the types of an instance".to_string()),
                     Err("an item of a trait impl".to_string()),
                     generic,
-                ),
-                None => {
-                    let receiver = if self_type.contains('<') {
-                        Err(format!("the type `{self_type}` of `self` has generic arguments"))
-                    } else {
-                        Ok(format!("before::{adt}"))
-                    };
-                    (format!("{adt}::{}", def.name), Ok(format!("{adt}::{}", def.name)), receiver, generic)
-                }
+                )
+            } else {
+                let receiver = if self_type.contains('<') {
+                    Err(format!("the type `{self_type}` of `self` has generic arguments"))
+                } else {
+                    Ok(format!("before::{adt}"))
+                };
+                (format!("{adt}::{}", def.name), Ok(format!("{adt}::{}", def.name)), receiver, generic)
             }
         }
     };
@@ -156,7 +155,7 @@ fn syntax_names(tree: &Workspace, path: &str, item: &semilla_syntax::Item) -> Re
     }
     let (file, start, end) = crate::records::item_place(tree, item).ok_or_else(|| "the item has no place in its file".to_string())?;
     let text = tree.rust_files.get(&file).and_then(|text| text.get(start..end)).unwrap_or("").to_string();
-    let owner = path.rsplit_once("::").map(|(owner, _)| owner).unwrap_or(path);
+    let owner = path.rsplit_once("::").map_or(path, |(owner, _)| owner);
     Ok(ItemNames {
         scope: path.to_string(),
         expect: path.to_string(),
@@ -198,7 +197,7 @@ pub(crate) fn made_names(tree: &Workspace, record: &str) -> Result<ItemNames, St
         .filter(|def| !def.kind.is_empty() && def.kind != "implementation" && short_form(&def.path) == plain)
         .collect();
     let mut paths: Vec<&str> = found.iter().map(|def| def.path.as_str()).collect();
-    paths.sort();
+    paths.sort_unstable();
     paths.dedup();
     let def = match paths.as_slice() {
         [_] => found[0],
@@ -240,8 +239,7 @@ pub(crate) fn made_names(tree: &Workspace, record: &str) -> Result<ItemNames, St
     let (self_type, _) = impl_parts(
         def.path
             .rsplit_once(">::")
-            .map(|(head, _)| head)
-            .unwrap_or(&def.path)
+            .map_or(def.path.as_str(), |(head, _)| head)
             .trim_start_matches('<'),
     );
     if !plain_path(self_type.split('<').next().unwrap_or("")) {
@@ -308,8 +306,7 @@ fn impl_generics(tree: &Workspace, block: &Def) -> Vec<String> {
     tree.rust_files
         .get(file)
         .and_then(|text| text.get(start..end))
-        .map(semilla_intent::parse::impl_generics)
-        .unwrap_or_default()
+        .map_or_default(semilla_intent::parse::impl_generics)
 }
 
 /// [R87.2-1] The names of a signature for the template printer: each type path from the name
@@ -406,7 +403,7 @@ pub(crate) struct Offer {
 
 impl Offer {
     /// The text of the line after the gate.
-    pub fn render(&self, verdict: &dyn Fn(&str) -> Option<(String, Option<String>)>, ast_ok: &dyn Fn(usize) -> bool) -> String {
+    pub(crate) fn render(&self, verdict: &dyn Fn(&str) -> Option<(String, Option<String>)>, ast_ok: &dyn Fn(usize) -> bool) -> String {
         let tail = if let Some((_, text)) = self.ast.as_ref().filter(|(at, _)| ast_ok(*at)) {
             text.clone()
         } else if let Some(cause) = &self.none {
@@ -442,13 +439,13 @@ impl Offer {
                     format!("{}: {body}", group.label)
                 });
             }
-            if !any {
+            if any {
+                parts.join("; ")
+            } else {
                 format!(
                     "no template: {}",
                     first_cause.unwrap_or_else(|| "the check of the intent files rejects each template".into())
                 )
-            } else {
-                parts.join("; ")
             }
         };
         let tail = if self.what.is_empty() { tail } else { format!("{}: {tail}", self.what) };
@@ -475,7 +472,7 @@ pub struct Pending {
 /// The mark of a template in a note that waits for the gate.
 const NOTE_MARK: &str = "\u{2063}template\u{2063}";
 
-/// [R92.1-1] The text of a template in a note before the gate: the gate writes `template: `…``
+/// [R92.1-1] The text of a template in a note before the gate: the gate writes ``template: `…` ``
 /// or `no template: CAUSE` in its place.
 pub(crate) fn note_template(template: &str) -> String {
     format!("{NOTE_MARK}{template}")
@@ -696,7 +693,7 @@ fn apply(outcome: &mut StepOutcome, pending: &Pending, result: &BTreeMap<String,
         }
     }
     // [R92.1-1] The template of each note of a pair.
-    for note in outcome.report.notes.iter_mut() {
+    for note in &mut outcome.report.notes {
         let Some(at) = note.find(NOTE_MARK) else { continue };
         let template = note[at + NOTE_MARK.len()..].to_string();
         let text = match result.get(&template) {
@@ -707,7 +704,7 @@ fn apply(outcome: &mut StepOutcome, pending: &Pending, result: &BTreeMap<String,
         note.replace_range(at.., &text);
     }
     // [R97.8-1] The template of the closure form of an entry (design 97).
-    for fact in outcome.report.facts.iter_mut() {
+    for fact in &mut outcome.report.facts {
         let Some(text) = fact.template.as_mut() else { continue };
         let Some(at) = text.find(NOTE_MARK) else { continue };
         let template = text[at + NOTE_MARK.len()..].to_string();

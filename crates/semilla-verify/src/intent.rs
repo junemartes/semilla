@@ -55,10 +55,12 @@ pub struct Answer {
 /// [R69.5-1] The result of a claim with no answer of the oracle. The oracle answered the other
 /// claims: no answer for this one is a defect of Semilla, never a result that comes later. No
 /// answer at all: phase 1, and phase 2 gives the result.
+#[must_use]
 pub fn no_answer(answered: bool) -> (IntentResult, &'static str) {
-    match answered {
-        true => (IntentResult::Claimed, NO_ANSWER),
-        false => (IntentResult::Pending, "the compiled check of the step gives the result (phase 2)"),
+    if answered {
+        (IntentResult::Claimed, NO_ANSWER)
+    } else {
+        (IntentResult::Pending, "the compiled check of the step gives the result (phase 2)")
     }
 }
 
@@ -66,6 +68,9 @@ pub fn no_answer(answered: bool) -> (IntentResult, &'static str) {
 pub const NO_ANSWER: &str = "the compiled check gave no result for this claim (a defect of Semilla)";
 
 /// Parses the intent files of a step.
+///
+/// # Errors
+/// Returns each error of each file.
 pub fn parse_files(files: &[IntentFile]) -> Result<Vec<semilla_intent::File>, Vec<semilla_intent::Error>> {
     let mut parsed = Vec::new();
     let mut errors = Vec::new();
@@ -146,6 +151,7 @@ fn ra_parse_clean(text: &str) -> bool {
 }
 
 /// The text of the `--same` fact of a claim of the forms of `--same` (R67.4-1).
+#[must_use]
 pub fn same_text(claim: &semilla_intent::Claim) -> Option<String> {
     // [R97.1-1] The closure form of `#[rewrite]` (a body with the two closures): the fact of the
     // agent names the statement in its file (the closures have no text form).
@@ -198,7 +204,7 @@ pub(crate) fn change_facts(files: &[IntentFile]) -> Vec<String> {
         for claim in file.claims().filter(|claim| claim.kind == ClaimKind::Change) {
             match &claim.options.reason {
                 Some(reason) => {
-                    let names: Vec<String> = claim.targets.iter().map(|target| target.name()).collect();
+                    let names: Vec<String> = claim.targets.iter().map(semilla_intent::Target::name).collect();
                     match grouped.iter_mut().find(|(func, text, _)| *func == claim.func.name && text == reason) {
                         Some((_, _, items)) => items.extend(names),
                         None => grouped.push((claim.func.name.clone(), reason.clone(), names)),
@@ -284,6 +290,7 @@ pub fn option_statement(kind: &str, text: &str) -> Option<String> {
 /// statement of an intent file. The second value is false when the option has no statement that
 /// gives the option again (a path that the parser of the intent language does not read): the
 /// option keeps its text, so its check and its error message stay.
+#[must_use]
 pub fn read_option(kind: &str, text: &str) -> (String, bool) {
     let Some(statement) = option_statement(kind, text) else {
         return (text.to_string(), false);
@@ -323,6 +330,7 @@ fn option_texts(claim: &semilla_intent::Claim) -> Vec<String> {
 /// `intent!` text and each claim. A relation (a function with no attribute) gets no id. The
 /// step and `semilla intent check` use this one numbering, so an answer of the oracle is the
 /// answer of the claim with its id.
+#[must_use]
 pub fn item_ids(files: &[semilla_intent::File]) -> Vec<Vec<Option<String>>> {
     let mut number = 0;
     files
@@ -345,10 +353,12 @@ pub fn item_ids(files: &[semilla_intent::File]) -> Vec<Vec<Option<String>>> {
 /// The claims of a step: the ids and the queries for the oracle.
 /// [R102.6-1] True for a sentence on a scope (design 102): `#[change(SCOPE, reason = "…")]` with
 /// an empty body. Semilla never checks a sentence: it asks the oracle no query for it.
+#[must_use]
 pub fn is_sentence(claim: &semilla_intent::Claim) -> bool {
     claim.kind == ClaimKind::Change && claim.func.body.is_none() && claim.options.reason.is_some()
 }
 
+#[must_use]
 pub fn queries(files: &[semilla_intent::File], dry: bool) -> Vec<Query> {
     let mut out = Vec::new();
     let ids = item_ids(files);
@@ -480,12 +490,6 @@ fn coverage_with(
     answers: Option<&[Answer]>,
     later: &[(String, String, String, Vec<String>)],
 ) -> (Vec<BodyCover>, crate::template::Pending) {
-    let mut pending = crate::template::Pending::default();
-    let Some(flow) = &outcome.report.flow else {
-        return (Vec::new(), pending);
-    };
-    let renames: BTreeMap<String, String> = outcome.renames.items.iter().map(|(old, new)| (old.clone(), new.clone())).collect();
-    let names: std::collections::BTreeSet<&str> = flow.bodies.iter().map(|body| body.name.as_str()).collect();
     // The proved claims: the id, the kind, the bodies that each one explains, and its item.
     struct Proved<'a> {
         id: &'a str,
@@ -496,6 +500,12 @@ fn coverage_with(
         /// behavior, so a difference of Semilla does not contradict it.
         except: bool,
     }
+    let mut pending = crate::template::Pending::default();
+    let Some(flow) = &outcome.report.flow else {
+        return (Vec::new(), pending);
+    };
+    let renames: BTreeMap<String, String> = outcome.renames.items.iter().map(|(old, new)| (old.clone(), new.clone())).collect();
+    let names: std::collections::BTreeSet<&str> = flow.bodies.iter().map(|body| body.name.as_str()).collect();
     let mut proved: Vec<Proved> = Vec::new();
     // [R84.2-1] The bodies of the items that a claim names (each result): a body of such an item
     // is not "MIR changes with no claim".
@@ -550,17 +560,12 @@ fn coverage_with(
             _ => item,
         };
         let map = if outcome.not_mapped.contains(&item) {
-            let count = outcome
-                .report
-                .ast
-                .as_ref()
-                .map(|map| {
-                    map.entries
-                        .iter()
-                        .filter(|entry| entry.state == semilla_core::AstState::NotMapped && entry.at.split('/').next() == Some(item.as_str()))
-                        .count()
-                })
-                .unwrap_or(0);
+            let count = outcome.report.ast.as_ref().map_or(0, |map| {
+                map.entries
+                    .iter()
+                    .filter(|entry| entry.state == semilla_core::AstState::NotMapped && entry.at.split('/').next() == Some(item.as_str()))
+                    .count()
+            });
             if count == 0 {
                 "a node of its item is not mapped (complete the intent file)".to_string()
             } else {
@@ -607,7 +612,7 @@ fn coverage_with(
         let (state, claims, detail) = if !disagree.is_empty() {
             (
                 CoverState::Disagree,
-                disagree.iter().map(|id| id.to_string()).collect(),
+                disagree.iter().map(std::string::ToString::to_string).collect(),
                 format!("Semilla: {semilla}; claim {}: proved", disagree.join(", ")),
             )
         } else if !explaining.is_empty() {
@@ -641,8 +646,8 @@ fn coverage_with(
                     .trim_start_matches(": ")
                     .to_string()
             };
-            let mut offer = match templates.get(&item) {
-                Some(first) => crate::template::Offer {
+            let mut offer = if let Some(first) = templates.get(&item) {
+                crate::template::Offer {
                     none: None,
                     what: String::new(),
                     groups: vec![crate::template::Group {
@@ -651,11 +656,10 @@ fn coverage_with(
                         note: format!("the template of `{first}` covers its item `{item}`"),
                     }],
                     ..Default::default()
-                },
-                None => {
-                    templates.insert(item.clone(), body.name.clone());
-                    body_template(input, outcome, &renames, &item, body, &mut pending)
                 }
+            } else {
+                templates.insert(item.clone(), body.name.clone());
+                body_template(input, outcome, &renames, &item, body, &mut pending)
             };
             offer.cause = cause;
             let detail = offer.render(&|_| None, &|_| true);
@@ -704,17 +708,16 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
         }
     };
     let renames: BTreeMap<String, String> = outcome.renames.items.iter().map(|(old, new)| (old.clone(), new.clone())).collect();
-    let (asked, answers) = match outcome.intent_answers.take() {
-        Some(found) => found,
-        None => {
-            let asked = queries(&parsed, false);
-            let answers = if asked.is_empty() {
-                None
-            } else {
-                bodies.intent(input.step, &renames, &asked)
-            };
-            (asked, answers)
-        }
+    let (asked, answers) = if let Some(found) = outcome.intent_answers.take() {
+        found
+    } else {
+        let asked = queries(&parsed, false);
+        let answers = if asked.is_empty() {
+            None
+        } else {
+            bodies.intent(input.step, &renames, &asked)
+        };
+        (asked, answers)
     };
     // The stored reads of the last check: `ID before::PATH HASH`.
     let stored: BTreeMap<&str, Vec<&str>> =
@@ -760,7 +763,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
                                 .report
                                 .agent_facts
                                 .iter()
-                                .find(|fact| fact.kind == "same" && fact.options.iter().any(|option| *option == text));
+                                .find(|fact| fact.kind == "same" && fact.options.contains(&text));
                             // [R77.4-1] A form of `--same` is a hint for the pairing: its check holds or
                             // fails as before, and it explains no body.
                             let (result, detail) = match fact {
@@ -789,7 +792,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
                                 .report
                                 .agent_facts
                                 .iter()
-                                .find(|fact| fact.kind == "same" && fact.options.iter().any(|option| *option == text));
+                                .find(|fact| fact.kind == "same" && fact.options.contains(&text));
                             let (result, detail) = match fact {
                                 Some(fact) if fact.holds => (
                                     IntentResult::Hint,
@@ -857,26 +860,23 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
                                 .filter(|body| body.state == CoverState::Claim && body.claims.contains(&id))
                                 .map(|body| body.name.clone())
                                 .collect();
-                            let (result, detail, configs, reads, errors) = match found {
-                                Some(answer) => {
-                                    // [R75.1-3] The test of a false claim goes to the list of the step.
-                                    for test in &answer.tests {
-                                        let flow = outcome.report.flow.get_or_insert_with(Default::default);
-                                        crate::equiv::merge_test(&mut flow.tests, test);
-                                    }
-                                    // [R80.3-2] The line of each item of a scope comes first.
-                                    (
-                                        answer.result.unwrap_or(IntentResult::Claimed),
-                                        answer.detail,
-                                        answer.scope.into_iter().chain(answer.configs).collect(),
-                                        answer.reads,
-                                        answer.errors,
-                                    )
+                            let (result, detail, configs, reads, errors) = if let Some(answer) = found {
+                                // [R75.1-3] The test of a false claim goes to the list of the step.
+                                for test in &answer.tests {
+                                    let flow = outcome.report.flow.get_or_insert_with(Default::default);
+                                    crate::equiv::merge_test(&mut flow.tests, test);
                                 }
-                                None => {
-                                    let (result, detail) = no_answer(answers.is_some());
-                                    (result, detail.into(), Vec::new(), Vec::new(), Vec::new())
-                                }
+                                // [R80.3-2] The line of each item of a scope comes first.
+                                (
+                                    answer.result.unwrap_or(IntentResult::Claimed),
+                                    answer.detail,
+                                    answer.scope.into_iter().chain(answer.configs).collect(),
+                                    answer.reads,
+                                    answer.errors,
+                                )
+                            } else {
+                                let (result, detail) = no_answer(answers.is_some());
+                                (result, detail.into(), Vec::new(), Vec::new(), Vec::new())
                             };
                             // A cause with the place of a part in a body (design 61.10, C2).
                             let detail = crate::equiv::cause_text(&detail, input.before, input.after).0;
@@ -906,11 +906,11 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
                             let changed: Vec<String> = reads
                                 .iter()
                                 .filter(|read| {
-                                    let path = read.rsplit_once(' ').map(|(path, _)| path).unwrap_or(read);
+                                    let path = read.rsplit_once(' ').map_or(read.as_str(), |(path, _)| path);
                                     before.iter().any(|old| old.rsplit_once(' ').map(|(known, _)| known) == Some(path))
                                         && !before.contains(&read.as_str())
                                 })
-                                .map(|read| format!("`{}`", read.rsplit_once(' ').map(|(path, _)| path).unwrap_or(read)))
+                                .map(|read| format!("`{}`", read.rsplit_once(' ').map_or(read.as_str(), |(path, _)| path)))
                                 .collect();
                             claims.push(IntentClaim {
                                 id: id.clone(),
@@ -1002,8 +1002,7 @@ fn body_template(
     let reverse = renames
         .iter()
         .find(|(_, new)| new.as_str() == item)
-        .map(|(old, _)| old.clone())
-        .unwrap_or_else(|| item.to_string());
+        .map_or_else(|| item.to_string(), |(old, _)| old.clone());
     let found = [input.before.items.get(&reverse), input.after.items.get(item)];
     // [R87.2-1] The names of the item in each tree that has it: the name record of the compiler.
     let record = body.name.split("::{").next().unwrap_or(&body.name);
@@ -1225,8 +1224,8 @@ fn changed_types(input: &StepInput, old_path: &str, new_path: &str, signature: &
         .split(|c: char| !(c.is_alphanumeric() || c == '_'))
         .filter(|word| !word.is_empty())
         .collect();
-    let owner = new_path.rsplit_once("::").map(|(owner, _)| owner).unwrap_or("");
-    let old_owner = old_path.rsplit_once("::").map(|(owner, _)| owner).unwrap_or("");
+    let owner = new_path.rsplit_once("::").map_or("", |(owner, _)| owner);
+    let old_owner = old_path.rsplit_once("::").map_or("", |(owner, _)| owner);
     let mut out = Vec::new();
     for (path, item) in &input.after.items {
         if !matches!(
@@ -1287,6 +1286,7 @@ fn changed_types(input: &StepInput, old_path: &str, new_path: &str, signature: &
 }
 
 /// The lines of the section "intent" of a step (design 67, part D).
+#[must_use]
 pub fn lines(claims: &[IntentClaim]) -> Vec<String> {
     if claims.is_empty() {
         return Vec::new();
@@ -1398,9 +1398,9 @@ fn cover_lines(step: &semilla_core::StepReport, limit: Option<usize>, indent: &s
     };
     let mut bodies: Vec<&BodyCover> = step.coverage.iter().collect();
     bodies.sort_by_key(|body| rank(body.state));
-    let shown = limit
-        .map(|most| most.max(bodies.iter().filter(|body| body.state == CoverState::Disagree).count()))
-        .unwrap_or(bodies.len());
+    let shown = limit.map_or(bodies.len(), |most| {
+        most.max(bodies.iter().filter(|body| body.state == CoverState::Disagree).count())
+    });
     // R76.1-1: a long line of the short output is cut, and it names the full text of the step.
     let command = semilla_core::budget::step_text_command(step.step);
     for body in bodies.iter().take(shown) {
@@ -1419,6 +1419,7 @@ fn cover_lines(step: &semilla_core::StepReport, limit: Option<usize>, indent: &s
 }
 
 /// [R77.4-1] True for the kind of a hint of an intent file (a form of `--same`).
+#[must_use]
 pub fn is_hint(kind: &str) -> bool {
     // [R80.1-1] A relation is a hint too: claims use it, and it proves nothing alone.
     [ClaimKind::Rename, ClaimKind::Moved, ClaimKind::Rewrite]

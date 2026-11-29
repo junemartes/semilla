@@ -68,8 +68,8 @@ fn repo(dir: &Path) -> PathBuf {
 fn entries(text: &str) -> Vec<String> {
     let mask = |line: &str| {
         let mut out = String::new();
-        let mut words = line.split('`').enumerate();
-        while let Some((at, part)) = words.next() {
+        let words = line.split('`').enumerate();
+        for (at, part) in words {
             if at % 2 == 1 && part.starts_with("fn ") {
                 out.push_str("`fn NAME`");
             } else if at % 2 == 1 {

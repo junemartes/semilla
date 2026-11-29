@@ -30,7 +30,7 @@ use crate::{SourcePair, UiData};
 const MERMAID_JS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/vendor/mermaid/mermaid.min.js"));
 
 /// The script that draws the flow views. It runs after the Mermaid library.
-const REPORT_JS: &str = r#"(function () {
+const REPORT_JS: &str = r"(function () {
   'use strict';
   if (typeof mermaid === 'undefined') return;
   var dark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -41,7 +41,7 @@ const REPORT_JS: &str = r#"(function () {
     console.error('semilla: Mermaid cannot draw a flow view', error);
   });
 })();
-"#;
+";
 
 const CSS: &str = r#"
 :root {
@@ -131,6 +131,7 @@ ul.uncovered li { margin: 0.4rem 0; }
 "#;
 
 /// Renders the report as one self-contained HTML file. The file loads nothing from the network.
+#[must_use]
 pub fn render_html(data: &UiData) -> String {
     let model = Model::new(data);
     let mut out = String::with_capacity(64 * 1024 + if model.flows.is_empty() { 0 } else { MERMAID_JS.len() });
@@ -179,6 +180,7 @@ pub fn render_html(data: &UiData) -> String {
 ///
 /// The full report (`full`) has the same content as [`render_html`]: it adds the public API
 /// changes, the change tree, the other flow views, and all sources.
+#[must_use]
 pub fn render_markdown(data: &UiData, full: bool) -> String {
     let model = Model::new(data);
     let mut out = String::new();
@@ -479,10 +481,8 @@ impl<'a> Model<'a> {
                         .filter(|intent| !intent.is_empty())
                         .or_else(|| report.map(|report| report.intent.clone()))
                         .unwrap_or_default(),
-                    claims: step
-                        .map(|step| step.claims.iter().map(|claim| claim.id.clone()).collect())
-                        .unwrap_or_default(),
-                    errors: report.map(|report| report.errors.clone()).unwrap_or_default(),
+                    claims: step.map_or_default(|step| step.claims.iter().map(|claim| claim.id.clone()).collect()),
+                    errors: report.map_or_default(|report| report.errors.clone()),
                 }
             })
             .collect()
@@ -607,18 +607,17 @@ impl StatusText {
         };
         let value = serde_json::to_value(&result.status).unwrap_or_default();
         let name = value.get("status").and_then(|name| name.as_str()).unwrap_or(view.status).to_string();
-        let detail = match value.get("proof").and_then(|proof| proof.as_str()) {
-            Some(proof) => Some(format!("proof {proof}")),
-            None => {
-                let parts: Vec<String> = value
-                    .as_object()
-                    .into_iter()
-                    .flatten()
-                    .filter(|(key, _)| key.as_str() != "status")
-                    .filter_map(|(_, value)| value.as_str().map(str::to_string))
-                    .collect();
-                (!parts.is_empty()).then(|| parts.join("; "))
-            }
+        let detail = if let Some(proof) = value.get("proof").and_then(|proof| proof.as_str()) {
+            Some(format!("proof {proof}"))
+        } else {
+            let parts: Vec<String> = value
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter(|(key, _)| key.as_str() != "status")
+                .filter_map(|(_, value)| value.as_str().map(str::to_string))
+                .collect();
+            (!parts.is_empty()).then(|| parts.join("; "))
         };
         StatusText {
             name,
@@ -1175,7 +1174,7 @@ fn html_summary(out: &mut String, model: &Model) {
     }
     if !report.pairs.is_empty() {
         out.push_str("<h3>Pair warnings</h3>\n");
-        let items: Vec<String> = report.pairs.iter().map(|pair| pair.text()).collect();
+        let items: Vec<String> = report.pairs.iter().map(semilla_core::PairWarning::text).collect();
         html_list(out, "pairs", &items);
     }
     let spotlight = model.spotlight();
@@ -1705,8 +1704,7 @@ fn fact_items_where(
                 .iter()
                 .find(|step| step.step == view.step)
                 .and_then(|step| step.not_stated_line(fact))
-                .map(|line| format!(" · {line}"))
-                .unwrap_or_default();
+                .map_or_default(|line| format!(" · {line}"));
             // Design 54.7: a long text and a text with more than one line are in a block
             // below the fact line.
             // R71.1-1: a text over the budget shows the changed part, the sizes, and the command.
@@ -1799,7 +1797,7 @@ fn fact_items_where(
                 text.push_str(&format!(
                     "; spotlight: {why}; {}: {}",
                     fact.reason_label(),
-                    fact.reason.as_deref().map(text::quoted).unwrap_or_else(|| "MISSING".into())
+                    fact.reason.as_deref().map_or_else(|| "MISSING".into(), text::quoted)
                 ));
             }
             // [R98.8-1] The graph part of the entry (design 98), then the lines of its changes.
@@ -1866,12 +1864,11 @@ fn without_equal_diffs(items: Vec<(usize, &str, String, Option<String>)>) -> Vec
                 .iter()
                 .find(|(known, _, block, _, _)| *known == step && block.as_ref() == Some(content))
         });
-        match first {
-            Some((_, first, _, _, _)) => result.push((format!("{text}; the same diff as {first}"), None)),
-            None => {
-                shown.push((step, id, content.clone(), plain, result.len()));
-                result.push((text, content));
-            }
+        if let Some((_, first, _, _, _)) = first {
+            result.push((format!("{text}; the same diff as {first}"), None))
+        } else {
+            shown.push((step, id, content.clone(), plain, result.len()));
+            result.push((text, content));
         }
     }
     result
@@ -1886,7 +1883,7 @@ fn md_fact_list(out: &mut String, items: &[(String, Option<String>)]) {
 /// [R92.8-1] A name of a section with a capital first letter.
 fn capitalized(name: &str) -> String {
     let mut chars = name.chars();
-    chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
+    chars.next().map_or_default(|first| first.to_uppercase().chain(chars).collect())
 }
 
 /// The list items of [`md_fact_list`] at an indent.
@@ -1960,10 +1957,7 @@ fn md_facts(out: &mut String, model: &Model, steps: &[usize], full: bool) {
         let _ = writeln!(out, "{}\n", md(&semilla_core::report::gap_count_line(items, places).unwrap_or_default()));
         for step in reports.iter().filter(|step| !sectioned(&[**step])) {
             for gap in &step.gaps {
-                let tags = step
-                    .tags_of(&gap.facts)
-                    .map(|tags| format!("; {}", md_with_code(&tags)))
-                    .unwrap_or_default();
+                let tags = step.tags_of(&gap.facts).map_or_default(|tags| format!("; {}", md_with_code(&tags)));
                 // The lines of the edits (design 55.2), if the list is short.
                 let positions = step.positions_of(&gap.facts);
                 let lines = if positions.is_empty() || positions.len() > GAP_POSITIONS_MAX {
@@ -2340,7 +2334,7 @@ fn md_summary(out: &mut String, model: &Model, full: bool) {
     let lists: [(&str, Vec<String>); 5] = [
         ("Organization errors", report.organization.clone()),
         ("Warnings", report.warnings.clone()),
-        ("Pair warnings", report.pairs.iter().map(|pair| pair.text()).collect()),
+        ("Pair warnings", report.pairs.iter().map(semilla_core::PairWarning::text).collect()),
         (
             "Spotlight",
             model.spotlight().iter().map(|(step, text)| format!("step {step}: {text}")).collect(),

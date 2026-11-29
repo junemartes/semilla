@@ -25,7 +25,11 @@
 
 use semilla_intent::{BinOp, Claim, Error, Expr, ExprKind, File, Func, IPath, Lit, Stmt, Target, Type, UnOp, Version};
 
-use super::*;
+use super::{
+    Answer, Arc, BTreeMap, BTreeSet, Decls, Effect, Exit, Instant, Ir, IrTy, Loc, LoopMode, PathOut, SeqE, Side, Solver, Sq, Step, Step2, Stop, T,
+    Ty, V, and, app, binary, bv_lit, cast, checked, differ, discriminants, eq_t, flatten, free_parts, input, lit_bool, lit_bv, method, not,
+    outcome_differs, past_deadline, pattern, run_state, rust_expr, same_type, start_state, stop_cause, t, terms_of, tx, value_text, with_free,
+};
 
 /// One tree of the step for the check of a claim.
 pub struct Tree<'a> {
@@ -133,7 +137,7 @@ fn check_claim_in(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: 
     if matches!(first.verdict, ClaimVerdict::Proved { .. }) {
         let ev = Eval::new(file, old, new, step, options, false);
         let (old_name, new_name) = ev.item_versions(claim);
-        let item = claim.targets.first().map(Target::text).unwrap_or_default();
+        let item = claim.targets.first().map_or_default(Target::text);
         let missing: Vec<String> = [(Version::Before, old_name), (Version::After, new_name)]
             .into_iter()
             .filter(|(version, name)| name.as_ref().is_none_or(|name| !first.reads.contains(&(*version, name.clone()))))
@@ -166,7 +170,7 @@ fn check_claim_in(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: 
     if matches!(first.verdict, ClaimVerdict::Proved { .. }) {
         let ev = Eval::new(file, old, new, step, options, false);
         let (old_name, new_name) = ev.item_versions(claim);
-        let item = claim.targets.first().map(Target::text).unwrap_or_default();
+        let item = claim.targets.first().map_or_default(Target::text);
         let item = item.trim_start_matches("before::").trim_start_matches("after::").to_string();
         for (version, name) in [(Version::Before, old_name), (Version::After, new_name)] {
             let Some(name) = name else { continue };
@@ -204,7 +208,7 @@ fn check_claim_in(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: 
     if matches!(first.verdict, ClaimVerdict::Proved { .. }) && !options.dry {
         let ev = Eval::new(file, old, new, step, options, false);
         let (old_name, new_name) = ev.item_versions(claim);
-        let item = claim.targets.first().map(Target::text).unwrap_or_default();
+        let item = claim.targets.first().map_or_default(Target::text);
         let item = item.trim_start_matches("before::").trim_start_matches("after::").to_string();
         for (version, name) in [(Version::Before, old_name), (Version::After, new_name)] {
             if let Some(name) = name {
@@ -479,7 +483,7 @@ fn ty_text_in(ty: &Ty, depth: usize) -> String {
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
-        Some(IrTy::Adt { n, .. }) | Some(IrTy::Opaque { n, .. }) | Some(IrTy::Clo { n, .. }) => n.clone(),
+        Some(IrTy::Adt { n, .. } | IrTy::Opaque { n, .. } | IrTy::Clo { n, .. }) => n.clone(),
         Some(IrTy::Ref(true, inner)) => format!("&mut {}", ty_text_in(&ty.at(*inner), depth + 1)),
         Some(IrTy::Ref(false, inner)) => format!("&{}", ty_text_in(&ty.at(*inner), depth + 1)),
         Some(IrTy::Seq { e, n, k }) => match (k.as_str(), n) {
@@ -514,8 +518,7 @@ fn filler(ty: &Ty, depth: usize) -> V {
         Some(IrTy::Tuple(items)) => V::Tup(items.iter().map(|item| filler(&ty.at(*item), depth + 1)).collect()),
         Some(IrTy::Adt { e: false, v, .. }) => V::Tup(
             v.first()
-                .map(|list| list.iter().map(|item| filler(&ty.at(*item), depth + 1)).collect())
-                .unwrap_or_default(),
+                .map_or_default(|list| list.iter().map(|item| filler(&ty.at(*item), depth + 1)).collect()),
         ),
         Some(IrTy::Adt { e: true, v, d, dt, .. }) => {
             let (w, ds) = discriminants(&ty.ir, d, *dt);
@@ -688,7 +691,7 @@ impl<'a, 'b> Eval<'a, 'b> {
     fn type_candidates(&self, version: Version, wanted: &str) -> Vec<String> {
         let tree = self.tree(version);
         let mut names: BTreeSet<String> = BTreeSet::new();
-        for name in tree.names.iter() {
+        for name in tree.names {
             let Some(form) = (tree.workspace)(name) else { continue };
             for item in &form.t {
                 if let IrTy::Adt { n, .. } = item
@@ -794,49 +797,47 @@ impl<'a, 'b> Eval<'a, 'b> {
                 }
                 ("Option", [item]) => {
                     let text = format!("std::option::Option<{}>", ty_text(item));
-                    let found = match ver
+                    let found = if let Some(found) = ver
                         .and_then(|ver| self.named_type(ver, &text))
                         .or_else(|| self.named_type(Version::After, &text))
                         .or_else(|| self.named_type(Version::Before, &text))
                     {
-                        Some(found) => found,
-                        None => {
-                            let item = self.import(item);
-                            let dt = self.add(IrTy::Int(64, true)).id;
-                            self.add(IrTy::Adt {
-                                n: text,
-                                v: vec![Vec::new(), vec![item]],
-                                vn: vec!["None".into(), "Some".into()],
-                                d: vec!["0".into(), "1".into()],
-                                dt: Some(dt),
-                                e: true,
-                                fs: vec![Vec::new(), vec!["0".into()]],
-                            })
-                        }
+                        found
+                    } else {
+                        let item = self.import(item);
+                        let dt = self.add(IrTy::Int(64, true)).id;
+                        self.add(IrTy::Adt {
+                            n: text,
+                            v: vec![Vec::new(), vec![item]],
+                            vn: vec!["None".into(), "Some".into()],
+                            d: vec!["0".into(), "1".into()],
+                            dt: Some(dt),
+                            e: true,
+                            fs: vec![Vec::new(), vec!["0".into()]],
+                        })
                     };
                     return Ok((found, ver));
                 }
                 ("Result", [ok, err]) => {
                     let text = format!("std::result::Result<{}, {}>", ty_text(ok), ty_text(err));
-                    let found = match ver
+                    let found = if let Some(found) = ver
                         .and_then(|ver| self.named_type(ver, &text))
                         .or_else(|| self.named_type(Version::After, &text))
                         .or_else(|| self.named_type(Version::Before, &text))
                     {
-                        Some(found) => found,
-                        None => {
-                            let (ok, err) = (self.import(ok), self.import(err));
-                            let dt = self.add(IrTy::Int(64, true)).id;
-                            self.add(IrTy::Adt {
-                                n: text,
-                                v: vec![vec![ok], vec![err]],
-                                vn: vec!["Ok".into(), "Err".into()],
-                                d: vec!["0".into(), "1".into()],
-                                dt: Some(dt),
-                                e: true,
-                                fs: vec![vec!["0".into()], vec!["0".into()]],
-                            })
-                        }
+                        found
+                    } else {
+                        let (ok, err) = (self.import(ok), self.import(err));
+                        let dt = self.add(IrTy::Int(64, true)).id;
+                        self.add(IrTy::Adt {
+                            n: text,
+                            v: vec![vec![ok], vec![err]],
+                            vn: vec!["Ok".into(), "Err".into()],
+                            d: vec!["0".into(), "1".into()],
+                            dt: Some(dt),
+                            e: true,
+                            fs: vec![vec!["0".into()], vec!["0".into()]],
+                        })
                     };
                     return Ok((found, ver));
                 }
@@ -856,47 +857,45 @@ impl<'a, 'b> Eval<'a, 'b> {
         } else {
             format!("{name}<{}>", path.generics.iter().map(Type::text).collect::<Vec<_>>().join(", "))
         };
-        match path.version {
-            Some(version) => match self.named_type(version, &text) {
-                Some(found) => Ok((found, Some(version))),
-                None => {
-                    let candidates = self.type_candidates(version, &name);
+        if let Some(version) = path.version {
+            if let Some(found) = self.named_type(version, &text) {
+                Ok((found, Some(version)))
+            } else {
+                let candidates = self.type_candidates(version, &name);
+                Err(fail(
+                    &path.place,
+                    format!(
+                        "`{}`: the {} version has no type `{text}` in the compiler data of its bodies{}",
+                        path.text(),
+                        version.word(),
+                        candidate_text(&candidates)
+                    ),
+                ))
+            }
+        } else {
+            let (a, b) = (self.named_type(Version::Before, &text), self.named_type(Version::After, &text));
+            match (a, b) {
+                (Some(a), Some(b)) if same_type(&a, &b, 0, self.old.rename) => Ok((b, Some(Version::After))),
+                (Some(_), Some(_)) => Err(fail(
+                    &path.place,
+                    format!("`{text}` is a different type in the two versions: write `before::{text}` or `after::{text}`"),
+                )),
+                (Some(_), None) => Err(fail(
+                    &path.place,
+                    format!("only the old version has the type `{text}`: write `before::{text}`"),
+                )),
+                (None, Some(_)) => Err(fail(
+                    &path.place,
+                    format!("only the new version has the type `{text}`: write `after::{text}`"),
+                )),
+                (None, None) if self.is_workspace_crate(&path.segments[0]) => {
+                    let candidates = self.type_candidates(Version::After, &name);
                     Err(fail(
                         &path.place,
-                        format!(
-                            "`{}`: the {} version has no type `{text}` in the compiler data of its bodies{}",
-                            path.text(),
-                            version.word(),
-                            candidate_text(&candidates)
-                        ),
+                        format!("no version has the type `{text}`{}", candidate_text(&candidates)),
                     ))
                 }
-            },
-            None => {
-                let (a, b) = (self.named_type(Version::Before, &text), self.named_type(Version::After, &text));
-                match (a, b) {
-                    (Some(a), Some(b)) if same_type(&a, &b, 0, self.old.rename) => Ok((b, Some(Version::After))),
-                    (Some(_), Some(_)) => Err(fail(
-                        &path.place,
-                        format!("`{text}` is a different type in the two versions: write `before::{text}` or `after::{text}`"),
-                    )),
-                    (Some(_), None) => Err(fail(
-                        &path.place,
-                        format!("only the old version has the type `{text}`: write `before::{text}`"),
-                    )),
-                    (None, Some(_)) => Err(fail(
-                        &path.place,
-                        format!("only the new version has the type `{text}`: write `after::{text}`"),
-                    )),
-                    (None, None) if self.is_workspace_crate(&path.segments[0]) => {
-                        let candidates = self.type_candidates(Version::After, &name);
-                        Err(fail(
-                            &path.place,
-                            format!("no version has the type `{text}`{}", candidate_text(&candidates)),
-                        ))
-                    }
-                    (None, None) => Err(Fail::Claimed(format!("the type `{text}` is outside the model of this batch"))),
-                }
+                (None, None) => Err(Fail::Claimed(format!("the type `{text}` is outside the model of this batch"))),
             }
         }
     }
@@ -1162,8 +1161,7 @@ impl<'a, 'b> Eval<'a, 'b> {
                     world
                         .slots
                         .get(loc.slot)
-                        .map(|target| value_text(target, Some(&ty.at(*inner)), &values))
-                        .unwrap_or_else(|| "?".into())
+                        .map_or_else(|| "?".into(), |target| value_text(target, Some(&ty.at(*inner)), &values))
                 ),
                 _ => value_text(value, Some(ty), &values),
             }
@@ -1389,12 +1387,11 @@ impl<'a, 'b> Eval<'a, 'b> {
                         out.extend(ev.eval(then, next, want)?);
                     }
                     if let Some(next) = Self::with(&world, &not(c)) {
-                        match other {
-                            Some(other) => out.extend(ev.eval(other, next, want)?),
-                            None => {
-                                let unit = ev.add(IrTy::Unit);
-                                out.push((next, Self::val(V::Unit, unit, None)));
-                            }
+                        if let Some(other) = other {
+                            out.extend(ev.eval(other, next, want)?)
+                        } else {
+                            let unit = ev.add(IrTy::Unit);
+                            out.push((next, Self::val(V::Unit, unit, None)));
                         }
                     }
                     Ok(out)
@@ -1559,12 +1556,11 @@ impl<'a, 'b> Eval<'a, 'b> {
             branches
         };
         let Some(stmt) = stmts.get(at) else {
-            return Ok(restore(match tail {
-                Some(tail) => self.eval(tail, world, want)?,
-                None => {
-                    let unit = self.add(IrTy::Unit);
-                    vec![(world, Self::val(V::Unit, unit, None))]
-                }
+            return Ok(restore(if let Some(tail) = tail {
+                self.eval(tail, world, want)?
+            } else {
+                let unit = self.add(IrTy::Unit);
+                vec![(world, Self::val(V::Unit, unit, None))]
             }));
         };
         let branches = match stmt {
@@ -1805,26 +1801,24 @@ impl<'a, 'b> Eval<'a, 'b> {
                         "the records of `{n}` have no field names (a record of an earlier driver)"
                     )));
                 }
-                match index_of(&names) {
-                    Some(index) => (index, value.ty.at(fields[index])),
-                    None => {
-                        let which = value.ver.map(|ver| format!("the {} ", ver.word())).unwrap_or_else(|| "the type ".into());
-                        let path = value
-                            .ver
-                            .map(|ver| format!("{}::{n}.{name}", ver.prefix()))
-                            .unwrap_or_else(|| format!("{n}.{name}"));
-                        return Err(fail(
-                            &e.place,
-                            format!(
-                                "`{path}`: {which}`{n}` has no field `{name}`; its fields: {}",
-                                if names.is_empty() {
-                                    "none".to_string()
-                                } else {
-                                    semilla_intent::quoted_list(&names)
-                                }
-                            ),
-                        ));
-                    }
+                if let Some(index) = index_of(&names) {
+                    (index, value.ty.at(fields[index]))
+                } else {
+                    let which = value.ver.map_or_else(|| "the type ".into(), |ver| format!("the {} ", ver.word()));
+                    let path = value
+                        .ver
+                        .map_or_else(|| format!("{n}.{name}"), |ver| format!("{}::{n}.{name}", ver.prefix()));
+                    return Err(fail(
+                        &e.place,
+                        format!(
+                            "`{path}`: {which}`{n}` has no field `{name}`; its fields: {}",
+                            if names.is_empty() {
+                                "none".to_string()
+                            } else {
+                                semilla_intent::quoted_list(&names)
+                            }
+                        ),
+                    ));
                 }
             }
             Some(IrTy::Adt { n, e: true, .. }) => {
@@ -2115,8 +2109,8 @@ impl<'a, 'b> Eval<'a, 'b> {
         let bool_ty = self.bool_ty();
         let rename_old = self.old.rename;
         let same = |x: &Val, y: &Val| match (x.ver, y.ver) {
-            (Some(Version::Before), Some(Version::After)) | (Some(Version::Before), None) => same_type(&x.ty, &y.ty, 0, rename_old),
-            (Some(Version::After), Some(Version::Before)) | (None, Some(Version::Before)) => same_type(&y.ty, &x.ty, 0, rename_old),
+            (Some(Version::Before), Some(Version::After) | None) => same_type(&x.ty, &y.ty, 0, rename_old),
+            (Some(Version::After) | None, Some(Version::Before)) => same_type(&y.ty, &x.ty, 0, rename_old),
             _ => same_type(&x.ty, &y.ty, 0, &|text: &str| text.to_string()),
         };
         if !same(&a, &b) {
@@ -2225,7 +2219,7 @@ impl<'a, 'b> Eval<'a, 'b> {
             }
             if let (Some(kind), V::Enum { d, w, ds, f }) = (variant_kind(&value.ty), &value.v) {
                 let is = |index: usize| eq_t(d, &bv_lit(ds.get(index).copied().unwrap_or(index as u128), *w));
-                let good = if kind == "Option" { 1 } else { 0 };
+                let good = usize::from(kind == "Option");
                 let bool_ty = self.bool_ty();
                 match name {
                     "is_some" | "is_ok" if (name == "is_some") == (kind == "Option") => {
@@ -2336,8 +2330,7 @@ impl<'a, 'b> Eval<'a, 'b> {
                     semilla_intent::prelude::METHODS
                         .iter()
                         .find(|(known, _)| *known == name)
-                        .map(|(_, types)| *types)
-                        .unwrap_or(""),
+                        .map_or("", |(_, types)| *types),
                     ty_text(&value.ty)
                 ),
             ));
@@ -2372,70 +2365,67 @@ impl<'a, 'b> Eval<'a, 'b> {
                 return self.relation(e, func, args, world);
             }
         }
-        match path.version {
-            Some(version) => {
-                let tree = self.tree(version);
-                if let Some((found, form)) = self.function(version, &name, &path.place)? {
-                    return self.call_form(e, world, version, &found, form, Vec::new(), args);
-                }
-                if let Some((ty, index, ver)) = self.variant_of(path)? {
-                    return self.variant_call(e, ty, index, ver, args, world);
-                }
-                let candidates = semilla_intent::candidates(&name, tree.names, 6);
-                Err(fail(
-                    &path.place,
-                    format!(
-                        "`{}`: the {} version has no function `{name}`{}",
-                        path.text(),
-                        version.word(),
-                        candidate_text(&candidates)
-                    ),
-                ))
+        if let Some(version) = path.version {
+            let tree = self.tree(version);
+            if let Some((found, form)) = self.function(version, &name, &path.place)? {
+                return self.call_form(e, world, version, &found, form, Vec::new(), args);
             }
-            None => {
-                let (a, b) = (
-                    self.function(Version::Before, &name, &path.place)?,
-                    self.function(Version::After, &name, &path.place)?,
-                );
-                match (a, b) {
-                    (Some((old_name, _)), Some((found, form))) if !(self.step.changed)(&found) && !(self.step.changed)(&old_name) => {
-                        self.call_form(e, world, Version::After, &found, form, Vec::new(), args)
+            if let Some((ty, index, ver)) = self.variant_of(path)? {
+                return self.variant_call(e, ty, index, ver, args, world);
+            }
+            let candidates = semilla_intent::candidates(&name, tree.names, 6);
+            Err(fail(
+                &path.place,
+                format!(
+                    "`{}`: the {} version has no function `{name}`{}",
+                    path.text(),
+                    version.word(),
+                    candidate_text(&candidates)
+                ),
+            ))
+        } else {
+            let (a, b) = (
+                self.function(Version::Before, &name, &path.place)?,
+                self.function(Version::After, &name, &path.place)?,
+            );
+            match (a, b) {
+                (Some((old_name, _)), Some((found, form))) if !(self.step.changed)(&found) && !(self.step.changed)(&old_name) => {
+                    self.call_form(e, world, Version::After, &found, form, Vec::new(), args)
+                }
+                (Some(_), Some(_)) => Err(fail(
+                    &path.place,
+                    format!("`{name}` has a different body in the two versions: write `before::{name}` or `after::{name}`"),
+                )),
+                (Some(_), None) => Err(fail(
+                    &path.place,
+                    format!("only the old version has the function `{name}`: write `before::{name}`"),
+                )),
+                (None, Some(_)) => Err(fail(
+                    &path.place,
+                    format!("only the new version has the function `{name}`: write `after::{name}`"),
+                )),
+                (None, None) => {
+                    if let Some((ty, index, ver)) = self.variant_of(path)? {
+                        return self.variant_call(e, ty, index, ver, args, world);
                     }
-                    (Some(_), Some(_)) => Err(fail(
-                        &path.place,
-                        format!("`{name}` has a different body in the two versions: write `before::{name}` or `after::{name}`"),
-                    )),
-                    (Some(_), None) => Err(fail(
-                        &path.place,
-                        format!("only the old version has the function `{name}`: write `before::{name}`"),
-                    )),
-                    (None, Some(_)) => Err(fail(
-                        &path.place,
-                        format!("only the new version has the function `{name}`: write `after::{name}`"),
-                    )),
-                    (None, None) => {
-                        if let Some((ty, index, ver)) = self.variant_of(path)? {
-                            return self.variant_call(e, ty, index, ver, args, world);
-                        }
-                        if self.is_workspace_crate(&path.segments[0]) || path.segments.len() == 1 {
-                            let mut names: Vec<String> = self.new.names.to_vec();
-                            names.extend(self.file.items.iter().filter_map(|item| match item {
-                                semilla_intent::Item::Relation(func) => Some(func.name.clone()),
-                                _ => None,
-                            }));
-                            let candidates = semilla_intent::candidates(&name, &names, 6);
-                            return Err(fail(
-                                &path.place,
-                                format!(
-                                    "no function `{name}` in the two versions, in the relations of the file, or in the prelude{}",
-                                    candidate_text(&candidates)
-                                ),
-                            ));
-                        }
-                        Err(Fail::Claimed(format!(
-                            "the call of `{name}` (a function outside the workspace) is outside the model of this batch"
-                        )))
+                    if self.is_workspace_crate(&path.segments[0]) || path.segments.len() == 1 {
+                        let mut names: Vec<String> = self.new.names.to_vec();
+                        names.extend(self.file.items.iter().filter_map(|item| match item {
+                            semilla_intent::Item::Relation(func) => Some(func.name.clone()),
+                            _ => None,
+                        }));
+                        let candidates = semilla_intent::candidates(&name, &names, 6);
+                        return Err(fail(
+                            &path.place,
+                            format!(
+                                "no function `{name}` in the two versions, in the relations of the file, or in the prelude{}",
+                                candidate_text(&candidates)
+                            ),
+                        ));
                     }
+                    Err(Fail::Claimed(format!(
+                        "the call of `{name}` (a function outside the workspace) is outside the model of this batch"
+                    )))
                 }
             }
         }
@@ -2551,20 +2541,17 @@ impl<'a, 'b> Eval<'a, 'b> {
         };
         let place = semilla_intent::Place::default();
         let find = |version: Version, name: &str| self.function(version, name, &place).ok().flatten().map(|(found, _)| found);
-        match version {
-            Some(Version::Before) => {
-                let old = find(Version::Before, &name);
-                let new = old.as_ref().and_then(|old| find(Version::After, &(self.old.rename)(old)));
-                (old, new)
-            }
-            _ => {
-                let new = find(Version::After, &name);
-                let renamed = new
-                    .as_ref()
-                    .and_then(|new| self.old.names.iter().find(|old| (self.old.rename)(old) == *new && *old != new).cloned());
-                let old = renamed.or_else(|| find(Version::Before, &name));
-                (old, new)
-            }
+        if let Some(Version::Before) = version {
+            let old = find(Version::Before, &name);
+            let new = old.as_ref().and_then(|old| find(Version::After, &(self.old.rename)(old)));
+            (old, new)
+        } else {
+            let new = find(Version::After, &name);
+            let renamed = new
+                .as_ref()
+                .and_then(|new| self.old.names.iter().find(|old| (self.old.rename)(old) == *new && *old != new).cloned());
+            let old = renamed.or_else(|| find(Version::Before, &name));
+            (old, new)
         }
     }
 

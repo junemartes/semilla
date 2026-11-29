@@ -71,6 +71,7 @@ const LIMIT: &str = "pub fn limit() -> u32 {\n    10\n}\n";
 // rule+ R83.1-1
 #[test]
 fn a_removed_option_of_the_mode_is_one_error_line() {
+    use std::io::{BufRead, Write};
     let dir = common::TestDir::new();
     let repo = repository(dir.path(), LIMIT, &LIMIT.replace("10", "20"));
     let gone = |what: &str| format!("error: {what} is gone (design 83): ");
@@ -112,7 +113,6 @@ fn a_removed_option_of_the_mode_is_one_error_line() {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    use std::io::{BufRead, Write};
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = std::io::BufReader::new(child.stdout.take().unwrap());
     let mut ask = |message: serde_json::Value| -> serde_json::Value {

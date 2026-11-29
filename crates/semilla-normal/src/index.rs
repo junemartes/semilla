@@ -25,11 +25,13 @@ pub const FORMAT: &str = "semilla-index-1";
 pub type Digest = [u8; 16];
 
 /// The digest of a text.
+#[must_use]
 pub fn digest(text: &str) -> Digest {
     digest_bytes(text.as_bytes())
 }
 
 /// The digest of bytes.
+#[must_use]
 pub fn digest_bytes(bytes: &[u8]) -> Digest {
     let full = Sha256::digest(bytes);
     let mut out = [0u8; 16];
@@ -51,6 +53,7 @@ pub struct TextFacts {
 
 impl TextFacts {
     /// The facts of a text and a shape.
+    #[must_use]
     pub fn of(text: &str, shape: &str) -> TextFacts {
         TextFacts {
             text: digest(text),
@@ -92,6 +95,7 @@ pub fn path_runs(text: &str) -> Vec<String> {
 /// its path part `P` (with `::` in it) is in a path of the text that starts with `P`. A key
 /// whose path part has no `::` (a generic key, a key that starts with `<`) can match: the
 /// answer is true. So the answer is false only if no key matches (R88.3-2).
+#[must_use]
 pub fn may_rename(paths: &[String], renames: &[(String, String)]) -> bool {
     renames.iter().any(|(key, _)| {
         let end = key.char_indices().find(|(_, c)| !path_char(*c)).map_or(key.len(), |(at, _)| at);
@@ -118,6 +122,7 @@ pub struct Known {
 
 impl Known {
     /// Facts that the index gives.
+    #[must_use]
     pub fn index(facts: Arc<TextFacts>) -> Known {
         Known {
             facts: OnceLock::from(facts),
@@ -190,6 +195,7 @@ pub struct UnitIndex {
 /// Builds the index of the bytes of a record file, and gives the records of the file with it.
 /// `None` if a line does not have the plain form of R86.2-1: then the caller reads the file with
 /// the full parse (`parse_records`), with its errors, and stores no index.
+#[must_use]
 pub fn build(bytes: &[u8], file: Option<&Arc<std::fs::File>>) -> Option<(UnitIndex, Vec<BodyRecord>)> {
     let mut builder = Builder::default();
     let mut records = Vec::new();
@@ -200,7 +206,7 @@ pub fn build(bytes: &[u8], file: Option<&Arc<std::fs::File>>) -> Option<(UnitInd
         records.extend(builder.line(start, line, file)?);
     }
     let index = builder.finish();
-    for record in records.iter_mut() {
+    for record in &mut records {
         record.unit.clone_from(&index.settings);
     }
     Some((index, records))
@@ -334,6 +340,7 @@ fn set_forms(record: &mut BodyRecord, q: Form, qx: Form, file: Option<&Arc<std::
 /// The records of a file from its index. `file` is the open record file, for the forms that
 /// load on their first read. `None` if a line of the index does not decode (then the caller
 /// builds the index again).
+#[must_use]
 pub fn records(index: &UnitIndex, file: Option<&Arc<std::fs::File>>) -> Option<Vec<BodyRecord>> {
     let mut out = Vec::with_capacity(index.entries.len());
     for entry in &index.entries {
@@ -373,6 +380,7 @@ fn put_form(out: &mut Vec<u8>, form: Form) {
 }
 
 /// The bytes of an index.
+#[must_use]
 pub fn encode(index: &UnitIndex) -> Vec<u8> {
     let mut out = Vec::new();
     put_bytes(&mut out, index.settings.as_bytes());
@@ -435,6 +443,7 @@ impl<'a> Reader<'a> {
 }
 
 /// The index of its bytes. `None` if the bytes are not an index of this format.
+#[must_use]
 pub fn decode(bytes: &[u8]) -> Option<UnitIndex> {
     let mut reader = Reader { bytes, at: 0 };
     let settings = reader.text()?;

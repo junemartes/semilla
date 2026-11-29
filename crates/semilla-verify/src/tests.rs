@@ -666,7 +666,7 @@ fn without_bodies_a_claim_of_a_rewrite_is_verified_by_its_shape() {
         None,
     );
     assert_eq!(status_of(&report, "c1"), &ClaimStatus::Verified { proof: "shape".into() });
-    assert!(report.uncovered.is_empty());
+    assert_eq!(report.uncovered, [] as [semilla_core::Uncovered; 0]);
     assert!(report.accepted(), "{report:#?}");
 }
 
@@ -849,7 +849,7 @@ impl BodyOracle for FactBodies {
                 .iter()
                 .map(|(name, calls)| BodyFacts {
                     name: name.to_string(),
-                    externals: calls.iter().filter(|c| !c.contains(' ')).map(|c| c.to_string()).collect(),
+                    externals: calls.iter().filter(|c| !c.contains(' ')).map(std::string::ToString::to_string).collect(),
                     origins: calls.iter().filter_map(origin).collect(),
                     callees: local(calls, &["live", "maybe", "dead"]),
                     live: Some(local(calls, &["live", "maybe"])),
@@ -963,7 +963,7 @@ fn property_claims_check_the_code_after_the_step() {
         result(&report, "c10")
     );
     assert_eq!(result(&report, "c9").status, ClaimStatus::Verified { proof: "mir".into() });
-    let text = views::text_report(&[report.clone()]);
+    let text = views::text_report(std::slice::from_ref(&report));
     assert!(
         text.contains("verified (partial)") && text.contains("scope: only partly verified"),
         "{text}"
@@ -1011,7 +1011,7 @@ impl BodyOracle for PanicBodies {
                 .iter()
                 .map(|(name, panics)| BodyFacts {
                     name: name.to_string(),
-                    panics: panics.iter().map(|p| p.to_string()).collect(),
+                    panics: panics.iter().map(std::string::ToString::to_string).collect(),
                     ..Default::default()
                 })
                 .collect(),
@@ -1116,7 +1116,7 @@ fn calls_only_always_allows_core_and_alloc() {
             .collect();
         let facts = BodyFacts {
             name: "demo::save".into(),
-            externals: externals.iter().map(|call| call.to_string()).collect(),
+            externals: externals.iter().map(std::string::ToString::to_string).collect(),
             origins,
             drop_types: drops.iter().map(|ty| (ty.to_string(), "std".to_string())).collect(),
             ..Default::default()
@@ -1153,7 +1153,7 @@ fn calls_only_always_allows_core_and_alloc() {
         "{:?}",
         result.after
     );
-    assert!(result.complete_calls.is_empty());
+    assert_eq!(result.complete_calls, [] as [std::string::String; 0]);
     // A function that `std` or another crate defines needs an entry. A path that starts with
     // the text `core` is not the crate `core`.
     for (call, entry) in [
@@ -1636,7 +1636,7 @@ fn the_mir_asserts_are_panic_sites() {
     assert_eq!(assert_sites(text), ["division by zero", "bounds check", "overflow"]);
     // B3 (trial 3, D6): the zero check of a division by a constant that is not zero never fails.
     let by_100 = "fn _(_1: u64) -> u64 {\n    let _7: bool;\n    bb1: {\n        _7 = Eq(const u64 = 100, const u64 = 0);\n        assert(!_7, division_by_zero(_1)) -> [success: bb2, unwind continue];\n    }\n}";
-    assert!(assert_sites(by_100).is_empty());
+    assert_eq!(assert_sites(by_100), [] as [std::string::String; 0]);
     let by_zero = by_100.replace("const u64 = 100", "const u64 = 0");
     assert_eq!(assert_sites(&by_zero), ["division by zero"]);
     // `x / -1` on `i64`: the zero check never fails, the overflow check stays.
@@ -1833,7 +1833,10 @@ fn a_changed_callee_is_not_a_local_rename() {
     let (_d1, old) = load(before);
     let (_d2, new) = load(after);
     let edits = semilla_syntax::diff(&old, &new, &Default::default());
-    assert!(crate::hints::likely_local_renames(&edits, &old, &new).is_empty());
+    assert_eq!(
+        crate::hints::likely_local_renames(&edits, &old, &new),
+        [] as [(std::string::String, std::string::String, std::string::String); 0]
+    );
 }
 
 const TWINS: &str = "#[cfg(windows)]\npub fn sep() -> char {\n    '\\\\'\n}\n\n#[cfg(not(windows))]\npub fn sep() -> char {\n    '/'\n}\n\npub fn other(a: u32, b: u32, c: u32) -> u32 {\n    a * b + c\n}\n";
@@ -1900,7 +1903,7 @@ fn a_doc_or_attribute_edit_does_not_hide_an_indirect_change() {
         claim("c1", "change-literal", Some("demo::f/tail/rhs"), serde_json::json!({})),
         claim("c2", "change-literal", Some("demo::g/tail/rhs"), serde_json::json!({})),
     ];
-    assert!(run(src, body_edit, claims, &bodies, None).uncovered.is_empty());
+    assert_eq!(run(src, body_edit, claims, &bodies, None).uncovered, [] as [semilla_core::Uncovered; 0]);
 }
 
 const MOVE_BEFORE: &str = "pub mod a {\n    use crate::LIMIT;\n    pub fn over(x: u32) -> bool {\n        x > LIMIT\n    }\n}\npub mod b {\n    use crate::a::over;\n    pub fn run() -> bool {\n        over(3)\n    }\n}\npub mod c {\n    pub use crate::a::over;\n}\npub const LIMIT: u32 = 10;\n";
@@ -2233,7 +2236,7 @@ fn facts_of(report: &StepReport) -> Vec<String> {
     report
         .facts
         .iter()
-        .map(|f| format!("{} {}", f.part, f.at.as_ref().map(|a| a.to_string()).unwrap_or_default()))
+        .map(|f| format!("{} {}", f.part, f.at.as_ref().map_or_default(std::string::ToString::to_string)))
         .collect()
 }
 
@@ -2247,7 +2250,7 @@ fn type_changes_are_derived_facts() {
     // A field type: one fact, no claim, nothing uncovered.
     let (found, report) = facts(&src.replace("pub balance: u32", "pub balance: u64"));
     assert_eq!(found, ["type demo::Account.balance"]);
-    assert!(report.uncovered.is_empty() && report.accepted(), "{:#?}", report);
+    assert!(report.uncovered.is_empty() && report.accepted(), "{report:#?}");
     assert_eq!(report.facts[0].status, "derived");
     // A visibility and a type of one field: two facts.
     let (found, _) = facts(&src.replace("pub balance: u32", "balance: u64"));
@@ -2330,7 +2333,7 @@ impl BodyOracle for CallBodies {
                 .iter()
                 .map(|(name, _, callees)| BodyFacts {
                     name: name.to_string(),
-                    callees: callees.iter().map(|c| c.to_string()).collect(),
+                    callees: callees.iter().map(std::string::ToString::to_string).collect(),
                     ..Default::default()
                 })
                 .collect(),
@@ -2391,7 +2394,7 @@ fn a_parameter_fact_owns_its_call_sites() {
         "{:?}",
         report.facts[0].affected
     );
-    assert!(report.accepted(), "{:#?}", report);
+    assert!(report.accepted(), "{report:#?}");
     // A site with more than the forced edit is an ordinary edit (F6).
     let more = calls_after().replace("f(1, None)", "f(5, None)");
     let report = run_calls(CALLS, &more, call_bodies(true));
@@ -2453,7 +2456,7 @@ fn a_field_fact_owns_its_literals_and_patterns() {
         groups,
         [("add the field `y : 0`".to_string(), 1), ("add `..` to the pattern".to_string(), 1)]
     );
-    assert!(report.accepted(), "{:#?}", report);
+    assert!(report.accepted(), "{report:#?}");
     // A changed body that does not use the type stays an indirect-change error.
     let mut changed = bodies;
     changed[2].1 = different(false);
@@ -2479,11 +2482,7 @@ fn a_retired_op_is_malformed_and_change_signature_covers_only_the_edits_without_
     // A const value is a fact (batch 4b): no claim.
     let value = src.replace("= 10", "= 11");
     let report = run(src, &value, vec![], &[], None);
-    assert!(
-        report.uncovered.is_empty() && report.facts.len() == 1 && report.accepted(),
-        "{:#?}",
-        report
-    );
+    assert!(report.uncovered.is_empty() && report.facts.len() == 1 && report.accepted(), "{report:#?}");
     // A `macro_rules!` body has no fact: `change-signature` covers it.
     let mac = format!("{src}macro_rules! m {{\n    () => {{ 1 }};\n}}\n");
     let mac_after = mac.replace("{ 1 }", "{ 2 }");
@@ -2494,11 +2493,7 @@ fn a_retired_op_is_malformed_and_change_signature_covers_only_the_edits_without_
         &[],
         None,
     );
-    assert!(
-        report.uncovered.is_empty() && report.facts.is_empty() && report.accepted(),
-        "{:#?}",
-        report
-    );
+    assert!(report.uncovered.is_empty() && report.facts.is_empty() && report.accepted(), "{report:#?}");
     // A parameter is a fact: `change-signature` does not take it, and the claim is empty.
     let param = src.replace("pub fn f(a: u32)", "pub fn f(a: u32, b: u8)");
     let report = run(
@@ -2524,7 +2519,7 @@ fn each_op_argument_is_checked() {
     let kept_else = before.replace("    if c {\n        x += 1;\n    } else {\n        x += 2;\n    }\n", "    x += 2;\n");
     let remove = |keep: &str| vec![claim("c1", "remove-if", Some("demo::f/S1"), serde_json::json!({"keep": keep}))];
     let report = run(before, &kept_else, remove("else"), &[], None);
-    assert!(status_of(&report, "c1").is_verified() && report.uncovered.is_empty(), "{:#?}", report);
+    assert!(status_of(&report, "c1").is_verified() && report.uncovered.is_empty(), "{report:#?}");
     assert!(
         refuted(&run(before, &kept_else, remove("then"), &[], None)),
         "the then-branch was not kept"
@@ -2808,7 +2803,7 @@ fn an_identity_step_allows_derived_bodies_and_inlined_callers() {
         ("<demo::Account as std::clone::Clone>::clone", equal("n0")),
     ];
     let report = run(before, &after, rename(), &bodies, None);
-    assert!(report.accepted(), "{:#?}", report);
+    assert!(report.accepted(), "{report:#?}");
     assert!(
         matches!(status_of(&report, "c1"), ClaimStatus::Verified { proof } if proof.contains("1 derived body shows the name")),
         "{:?}",
@@ -2976,7 +2971,7 @@ impl BodyOracle for ExternalCalls {
                 .iter()
                 .map(|(name, _, calls)| BodyFacts {
                     name: name.to_string(),
-                    externals: calls.iter().map(|c| c.to_string()).collect(),
+                    externals: calls.iter().map(std::string::ToString::to_string).collect(),
                     ..Default::default()
                 })
                 .collect(),
@@ -3066,8 +3061,7 @@ fn manifest_changes_are_facts_with_a_spotlight() {
     assert_eq!(found, ["Cargo.toml: profile.dev.overflow-checks added (false)"]);
     assert!(
         report.facts[0].spotlight && !report.accepted() && report.uncovered.is_empty(),
-        "{:#?}",
-        report
+        "{report:#?}"
     );
     // A manifest key can change a body: phase 1 does not know, so the compare result is pending.
     assert_eq!(report.facts[0].compare, Compare::Pending);
@@ -3076,7 +3070,7 @@ fn manifest_changes_are_facts_with_a_spotlight() {
         &[("Cargo.toml", &profile), lib],
         &[("Cargo.toml:profile.dev.overflow-checks", "the release build needs the speed")],
     );
-    assert!(with_reason.accepted(), "{:#?}", with_reason);
+    assert!(with_reason.accepted(), "{with_reason:#?}");
     // A version change of an existing dependency: a plain fact.
     let (found, report) = facts(&MANIFEST_V0.replace("1.0.1", "1.0.2"));
     assert_eq!(found, ["Cargo.toml: dependencies.serde \"1.0.1\" → \"1.0.2\""]);
@@ -3215,7 +3209,7 @@ fn add_arm_covers_a_new_arm() {
         &[],
         None,
     );
-    assert!(status_of(&report, "c1").is_verified() && report.uncovered.is_empty(), "{:#?}", report);
+    assert!(status_of(&report, "c1").is_verified() && report.uncovered.is_empty(), "{report:#?}");
     // A second change in another arm is not hidden by `add-arm`.
     let hidden = after.replace("\"a\".to_string()", "\"x\".to_string()");
     let report = run(
@@ -3288,7 +3282,7 @@ fn remove_if_on_an_if_expression() {
     let after = before.replace("if c { 0 } else { a / 10 }", "a / 10");
     let claim_keep = |keep: &str| vec![claim("c1", "remove-if", Some("demo::f/S0/init"), serde_json::json!({"keep": keep}))];
     let report = run(before, &after, claim_keep("else"), &[], None);
-    assert!(status_of(&report, "c1").is_verified() && report.uncovered.is_empty(), "{:#?}", report);
+    assert!(status_of(&report, "c1").is_verified() && report.uncovered.is_empty(), "{report:#?}");
     assert!(matches!(
         status_of(&run(before, &after, claim_keep("then"), &[], None), "c1"),
         ClaimStatus::Refuted { .. }
@@ -3328,7 +3322,7 @@ fn rewrite_pattern_with_a_crate_anchor_covers_all_items() {
         &[],
         None,
     );
-    assert!(status_of(&report, "c1").is_verified() && report.uncovered.is_empty(), "{:#?}", report);
+    assert!(status_of(&report, "c1").is_verified() && report.uncovered.is_empty(), "{report:#?}");
 }
 
 #[test]
@@ -3549,7 +3543,7 @@ fn the_final_assertion_finds_a_changed_body_with_no_owner() {
     });
     assert_eq!(owners::check(&input, &report), ["demo::g"]);
     report.facts[0].affected = vec!["demo::g".into()];
-    assert!(owners::check(&input, &report).is_empty());
+    assert_eq!(owners::check(&input, &report), [] as [std::string::String; 0]);
     // The assignment always gives an owner.
     let mut report = StepReport::default();
     owners::assign(&input, &mut report);
@@ -3623,7 +3617,7 @@ fn manifest_keys_use_an_allow_list() {
     assert!(!spotlight(&MANIFEST_V0.replace("1.0.1", "1.0.2")));
     // T4 (trial 2, A3a): `default-members` decides which tests run.
     let workspace = |extra: &str| format!("{MANIFEST_V0}\n[workspace]\nmembers = [\".\"]\n{extra}");
-    let (_d1, _) = ((), ());
+    let (_d1, ()) = ((), ());
     let report = run_files(
         &[("Cargo.toml", &workspace("")), lib],
         &[("Cargo.toml", &workspace("default-members = [\".\"]\n")), lib],
@@ -4015,7 +4009,7 @@ fn a_changed_macro_owns_the_bodies_that_expand_it() {
         &NoOracle,
     )
     .report;
-    assert_eq!(report.claims[0].affected, ["demo::f"], "{:#?}", report);
+    assert_eq!(report.claims[0].affected, ["demo::f"], "{report:#?}");
     // `g` does not expand the macro: no known cause.
     assert_eq!(unknown_causes(&report), ["demo::g"]);
     assert!(report.errors.is_empty(), "{:?}", report.errors);
@@ -5170,7 +5164,7 @@ fn a_group_of_a_rename_with_its_docs_has_the_kind_rename() {
     let after = before.replace("balance", "cents");
     let bodies = [("demo::get", equal("n0")), ("<demo::Account as std::fmt::Debug>::fmt", different(false))];
     let report = run_derived(before, &after, &bodies);
-    assert!(report.facts.iter().any(|f| f.is_doc()), "{:?}", descriptions(&report));
+    assert!(report.facts.iter().any(semilla_core::Fact::is_doc), "{:?}", descriptions(&report));
     assert_eq!(organize::derived_kind(&[&report]), Some(GroupKind::Rename), "{:?}", descriptions(&report));
     // Only a doc change: no code changed.
     let docs = run_derived(before, &before.replace("Returns the balance.", "Gives the balance."), &[]);
@@ -6201,7 +6195,7 @@ fn a_changed_literal_with_a_new_character_outside_ascii_needs_a_reason() {
     );
     // A new literal with no old literal: no character list.
     assert_eq!(new_literals("\"us\"", "\"us\" | \"\u{3bc}s\""), [new("\"\u{3bc}s\"", &[])]);
-    assert!(new_literals("\"\u{3bc}s\"", "\"\u{3bc}s\" | \"us\"").is_empty());
+    assert_eq!(new_literals("\"\u{3bc}s\"", "\"\u{3bc}s\" | \"us\""), [] as [facts::NewLiteral; 0]);
 
     let why = |fact: &semilla_core::report::Fact| fact.spotlight_why.clone().unwrap_or_default();
     let base = "pub const UNIT: &str = \"\u{b5}s\";\npub const MARK: char = 'u';\npub fn unit(text: &str) -> u32 {\n    match text {\n        \"usec\" | \"us\" | \"\u{b5}s\" => 1,\n        \"nsec\" | \"ns\" => 2,\n        _ => 0,\n    }\n}\n";
@@ -6641,7 +6635,7 @@ pub fn holds(g: Guard) -> u8 { let _g = g; 1 }
 fn the_exact_rule_uses_the_kind_and_the_scope_of_a_name() {
     let (_d0, before) = load(EXACT_SRC);
     let opaque = crate::opaque::Opaque::new(&before, &before);
-    let types = |list: &[&str]| list.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+    let types = |list: &[&str]| list.iter().map(std::string::ToString::to_string).collect::<Vec<_>>();
     let note = |name: &str, list: &[&str]| opaque.note(true, name, None, &types(list));
     note("demo::with_tool", &["demo::Tool"]);
     note("demo::with_other", &["demo::Other"]);
@@ -6771,7 +6765,7 @@ fn an_inner_cfg_attr_puts_no_item_under_cfg_and_a_note_has_a_name() {
         let (_d1, before) = load(src);
         let (_d2, after) = load(&edit(src));
         let opaque = crate::opaque::Opaque::new(&before, &after);
-        let types: Vec<String> = types.iter().map(|text| text.to_string()).collect();
+        let types: Vec<String> = types.iter().map(std::string::ToString::to_string).collect();
         opaque.note(false, "demo::keep", None, &types);
         opaque.note(true, "demo::keep", None, &types);
         let stop = opaque.callee(true, "demo::keep", None, &types);
@@ -6861,7 +6855,7 @@ pub fn root_limit() -> u8 { crate::low::LIMIT }
 fn the_scope_of_a_name_uses_the_module_and_the_self_type() {
     let (_d0, before) = load(SCOPE_SRC);
     let opaque = crate::opaque::Opaque::new(&before, &before);
-    let types = |list: &[&str]| list.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+    let types = |list: &[&str]| list.iter().map(std::string::ToString::to_string).collect::<Vec<_>>();
     let note = |name: &str, list: &[&str]| opaque.note(true, name, None, &types(list));
     note("demo::hashed", &["demo::Set"]);
     note("demo::sized", &["demo::Set"]);
@@ -7913,7 +7907,7 @@ fn equal_code_in_only_some_configurations_is_a_note() {
     // fact gets a note. It has no spotlight, it needs no reason, and it is not neutral.
     let before = "pub fn f(a: u64) -> u64 {\n    let b = a;\n    b\n}\npub fn g(a: u64) -> u64 {\n    let b = a;\n    b\n}\n";
     let after = before.replace("let b = a;\n    b\n}\npub fn g", "a\n}\npub fn g");
-    let names = |list: &[&str]| list.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+    let names = |list: &[&str]| list.iter().map(std::string::ToString::to_string).collect::<Vec<_>>();
     let partial = |name: &str| BodyComparison {
         graphs: Vec::new(),
         name: name.into(),
@@ -8001,10 +7995,10 @@ fn a_condition_that_semilla_did_not_check_is_a_note() {
         name: "demo::f".into(),
         span: None,
         status,
-        config: config.iter().map(|text| text.to_string()).collect(),
+        config: config.iter().map(std::string::ToString::to_string).collect(),
         differs_in: Vec::new(),
         equal_in: Vec::new(),
-        stopped: stopped.iter().map(|text| text.to_string()).collect(),
+        stopped: stopped.iter().map(std::string::ToString::to_string).collect(),
         range: None,
         elements: None,
     };
@@ -8089,8 +8083,8 @@ impl BodyOracle for UnitBodies {
         let unit = crate::Unit {
             target: "demo".into(),
             package: String::new(),
-            cfg: self.cfg.iter().map(|name| name.to_string()).collect(),
-            files: self.files.iter().map(|file| file.to_string()).collect(),
+            cfg: self.cfg.iter().map(std::string::ToString::to_string).collect(),
+            files: self.files.iter().map(std::string::ToString::to_string).collect(),
             root: "src/lib.rs".into(),
         };
         let truth = ConfigTruth {
@@ -8180,7 +8174,7 @@ fn an_edit_in_code_that_no_checked_configuration_compiles_gets_no_compare() {
             .facts
             .iter()
             .filter(|fact| fact.spotlight)
-            .map(|fact| fact.at.as_ref().map(|at| at.to_string()).unwrap_or_else(|| fact.part.clone()))
+            .map(|fact| fact.at.as_ref().map_or_else(|| fact.part.clone(), std::string::ToString::to_string))
             .collect();
         let reasons: Vec<(&str, &str)> = keys.iter().map(|key| (key.as_str(), "the edit is for a different target")).collect();
         let report = run_units(
@@ -8497,8 +8491,7 @@ fn a_macro_import_of_a_different_target_does_not_stop_a_rename() {
     let names = |file: &str| {
         roots
             .get(file)
-            .map(|set: &std::collections::BTreeSet<String>| set.iter().cloned().collect::<Vec<_>>().join(" "))
-            .unwrap_or_default()
+            .map_or_default(|set: &std::collections::BTreeSet<String>| set.iter().cloned().collect::<Vec<_>>().join(" "))
     };
     assert_eq!(
         (names("src/lib.rs"), names("src/main.rs"), names("src/util.rs")),
@@ -8533,7 +8526,7 @@ fn a_macro_import_of_a_different_target_does_not_stop_a_rename() {
         config: Vec::new(),
         differs_in: Vec::new(),
         equal_in: Vec::new(),
-        stopped: stopped.iter().map(|text| text.to_string()).collect(),
+        stopped: stopped.iter().map(std::string::ToString::to_string).collect(),
         range: None,
         elements: None,
     };
@@ -8761,6 +8754,9 @@ fn a_move_into_a_new_module_gets_its_proof_in_one_step() {
 /// Batch 5x, part B, rule 5: a moved constant and a moved struct with its `impl` block.
 #[test]
 fn a_moved_constant_and_a_moved_struct_get_their_proof() {
+    // A struct with an `impl` block.
+    const YEAR: &str = "pub struct Year(pub u64);\nimpl Year {\n    pub fn leap(&self) -> bool {\n        self.0 % 4 == 0\n    }\n}\n";
+    const PARSE: &str = "pub fn parse(y: u64) -> bool {\n    Year(y).leap()\n}\n";
     // A constant.
     let before = move_files(
         "mod date;\n",
@@ -8817,9 +8813,6 @@ fn a_moved_constant_and_a_moved_struct_get_their_proof() {
         "{report:#?}"
     );
 
-    // A struct with an `impl` block.
-    const YEAR: &str = "pub struct Year(pub u64);\nimpl Year {\n    pub fn leap(&self) -> bool {\n        self.0 % 4 == 0\n    }\n}\n";
-    const PARSE: &str = "pub fn parse(y: u64) -> bool {\n    Year(y).leap()\n}\n";
     let date = format!("{YEAR}{PARSE}");
     let date_after = format!("use crate::calendar::Year;\n{PARSE}");
     let before = move_files("mod date;\n", &date, None);
@@ -8957,7 +8950,7 @@ fn a_nested_function_is_its_own_body() {
     // Batch 5x, part E (trial 7): an edit in a nested function showed the outer function as the
     // affected body. The outer function is affected only if its MIR changes.
     let before = "pub fn outer(n: u32) -> u32 {\n    fn inner() -> u32 {\n        7\n    }\n    n + inner()\n}\n";
-    let after = before.replace("7", "8");
+    let after = before.replace('7', "8");
     let outer = |status| body("demo::outer", "src/lib.rs", 1, status);
     let inner = |name: &str| body(name, "src/lib.rs", 2, different(false));
     let affected = |bodies: Vec<BodyComparison>| -> Vec<String> {
@@ -9362,6 +9355,9 @@ fn a_plain_doc_comment_does_not_stop_the_proof_of_a_rename() {
 /// change with no such effect stays proved neutral.
 #[test]
 fn a_visibility_change_of_the_public_api_is_a_fact_to_read() {
+    // A method of a `pub` type in a private module: a public signature can give the type to a
+    // different crate. A method of a type that is not `pub` stays neutral.
+    const YEAR: &str = "pub struct Year(pub u64);\nimpl Year {\n    fn leap(&self) -> bool {\n        self.0 % 4 == 0\n    }\n}\npub fn parse(y: u64) -> bool {\n    Year(y).leap()\n}\n";
     const DATE: &str = "pub fn parse(y: u64) -> bool {\n    is_leap(y)\n}\nfn is_leap(y: u64) -> bool {\n    y % 4 == 0\n}\n";
     const CALENDAR: &str = "fn leap(y: u64) -> bool {\n    y % 4 == 0\n}\npub fn days(y: u64) -> u64 {\n    if leap(y) { 366 } else { 365 }\n}\n";
     const LIB: &str = "pub mod calendar;\nmod date;\n";
@@ -9487,9 +9483,6 @@ fn a_visibility_change_of_the_public_api_is_a_fact_to_read() {
         );
         assert_eq!(class, Compare::CodeEqual, "{lib}");
     }
-    // A method of a `pub` type in a private module: a public signature can give the type to a
-    // different crate. A method of a type that is not `pub` stays neutral.
-    const YEAR: &str = "pub struct Year(pub u64);\nimpl Year {\n    fn leap(&self) -> bool {\n        self.0 % 4 == 0\n    }\n}\npub fn parse(y: u64) -> bool {\n    Year(y).leap()\n}\n";
     let year_public: &str = Box::leak(YEAR.replace("    fn leap", "    pub fn leap").into_boxed_str());
     let (text, class) = visibility(&files(LIB, YEAR, CALENDAR), &files(LIB, year_public, CALENDAR));
     assert_eq!(class, Compare::CodeEqual, "{text}");
@@ -9577,6 +9570,7 @@ fn a_visibility_change_of_the_public_api_is_a_fact_to_read() {
 /// proved neutral, and an identity claim stays verified. A private item gets no such fact.
 #[test]
 fn a_rename_or_a_move_that_changes_the_public_api_gets_a_fact_to_read() {
+    const RENAME: &str = "public API: `demo::calendar::days` is now `demo::calendar::day_count` (a different crate can no longer use the old path)";
     const DATE: &str = "pub fn parse(y: u64) -> bool {\n    is_leap(y)\n}\npub fn is_leap(y: u64) -> bool {\n    y % 4 == 0\n}\n";
     const DATE_MOVED: &str = "use crate::calendar::is_leap;\n\npub fn parse(y: u64) -> bool {\n    is_leap(y)\n}\n";
     const CALENDAR: &str = "fn leap(y: u64) -> bool {\n    y % 4 == 0\n}\npub fn days(y: u64) -> u64 {\n    if leap(y) { 366 } else { 365 }\n}\n";
@@ -9650,7 +9644,6 @@ fn a_rename_or_a_move_that_changes_the_public_api_gets_a_fact_to_read() {
     // A rename of a `pub fn` in a public module: the old public name stops to exist.
     let renamed = CALENDAR.replace("days", "day_count");
     let after = move_files(LIB, DATE, Some(&renamed));
-    const RENAME: &str = "public API: `demo::calendar::days` is now `demo::calendar::day_count` (a different crate can no longer use the old path)";
     let report = run_derived_files(&before, &after, &bodies);
     proved(&report, "renamed `demo::calendar::days` → `demo::calendar::day_count`");
     assert_eq!(api(&report), [RENAME]);
@@ -9833,7 +9826,7 @@ fn the_name_of_a_trait_impl_item_accepts_the_forms_of_the_source() {
         "{names:?}"
     );
     assert_eq!(one("demo::impl <demo::Label as From< A >>"), ["demo::impl <Label as From>"], "{names:?}");
-    assert!(one("demo::<Label as Into<A>>::from").is_empty());
+    assert_eq!(one("demo::<Label as Into<A>>::from"), [] as [std::string::String; 0]);
     // A name with no `impl ` word is the impl block.
     assert_eq!(
         one("demo::<Label as From<B>>"),
@@ -10754,7 +10747,7 @@ fn the_spotlight_of_an_include_call_names_the_file() {
             name: "demo::f".into(),
             span: None,
             status: different(false),
-            config: uses.iter().map(|text| text.to_string()).collect(),
+            config: uses.iter().map(std::string::ToString::to_string).collect(),
             differs_in: Vec::new(),
             equal_in: Vec::new(),
             stopped: Vec::new(),
@@ -12970,7 +12963,7 @@ fn the_item_index_gives_the_answer_of_the_full_search() {
 #[test]
 fn an_equal_list_of_a_body_is_read_one_time() {
     let mut seen = std::collections::HashMap::new();
-    let list = |words: &[&str]| words.iter().map(|word| word.to_string()).collect::<Vec<String>>();
+    let list = |words: &[&str]| words.iter().map(std::string::ToString::to_string).collect::<Vec<String>>();
     assert!(crate::opaque::first_list(&mut seen, "demo::f", &list(&["cfg demo::A", "u8"])));
     assert!(!crate::opaque::first_list(&mut seen, "demo::f", &list(&["cfg demo::A", "u8"])));
     // A different list of the item, and the list of a different item, are new.
@@ -13035,7 +13028,7 @@ fn a_change_after_the_cut_point_splits_the_fold() {
 fn the_merge_of_the_text_output_compares_the_full_texts() {
     let fact = |id: &str, content: &str| semilla_core::Fact {
         id: id.into(),
-        at: Some(Anchor::item(&format!("demo::{id}"))),
+        at: Some(Anchor::item(format!("demo::{id}"))),
         part: "comment".into(),
         description: "changed comment `a…` → `b…`".into(),
         content: Some(content.into()),
@@ -13347,7 +13340,7 @@ fn a_rename_in_twin_module_files_maps_the_checked_twin() {
     ]);
     // With no list of the read files, each twin can give the body: the keys stay.
     assert_eq!(checks::body_renames(&renames, &before, &after), renames);
-    let read: BTreeSet<String> = ["src/lib.rs", "src/sys/unix.rs"].iter().map(|file| file.to_string()).collect();
+    let read: BTreeSet<String> = ["src/lib.rs", "src/sys/unix.rs"].iter().map(std::string::ToString::to_string).collect();
     assert_eq!(
         checks::body_renames_read(&renames, &before, &after, [Some(&read), Some(&read)]),
         map(&[
@@ -13532,8 +13525,7 @@ fn an_idle_edit_of_a_binding_that_copies_a_place_keeps_the_doubt_rule() {
             .facts
             .iter()
             .find(|fact| fact.description.contains(text))
-            .map(|fact| fact.compare.clone())
-            .unwrap_or_else(|| panic!("{text}: {report:#?}"))
+            .map_or_else(|| panic!("{text}: {report:#?}"), |fact| fact.compare)
     };
     assert_eq!(
         (compare("`a` → `t`"), compare("`1` → `2`")),
@@ -15082,7 +15074,7 @@ fn pure_rename(before: &str, after: &str, renames: &[&str]) {
     let report = run_tree(before, after);
     assert_eq!(
         rename_and_other(&report),
-        (renames.iter().map(|text| text.to_string()).collect(), Vec::new()),
+        (renames.iter().map(std::string::ToString::to_string).collect(), Vec::new()),
         "{report:#?}"
     );
     assert!(report.facts.iter().all(|fact| fact.note.is_none()), "{report:#?}");
@@ -15249,12 +15241,12 @@ fn the_second_edit_has_its_own_fact_with_the_compiled_check() {
     );
 }
 
-const TANK: &str = r#"
+const TANK: &str = r"
 pub struct Tank { pub level: u32, pub cap: u32 }
 pub fn a(t: &Tank) -> u32 { t.level + 1 }
 pub fn b(t: &Tank) -> bool { t.level < t.cap }
 pub fn c() -> Tank { Tank { level: 1, cap: 2 } }
-"#;
+";
 const TANK_RENAME: [(&str, &str); 4] = [
     ("pub level", "pub depth"),
     ("t.level + 1", "t.depth + 1"),
@@ -15262,10 +15254,10 @@ const TANK_RENAME: [(&str, &str); 4] = [
     ("Tank { level: 1", "Tank { depth: 1"),
 ];
 const TANK_FACT: &str = "renamed `demo::Tank.level` → `demo::Tank.depth`";
-const PUMP: &str = r#"pub struct Pump { pub level: u32, pub depth: u32 }
+const PUMP: &str = r"pub struct Pump { pub level: u32, pub depth: u32 }
 pub fn p(p: &Pump) -> u32 { p.level }
 pub fn q() -> Pump { Pump { level: 1, depth: 2 } }
-"#;
+";
 
 /// Design 51, rules R2 and R3: a member after `.` is a site by name. With a free name, the
 /// sites stay under the rename fact, and the fact gives their count. The label of a struct
@@ -15326,7 +15318,7 @@ fn a_second_edit_at_a_field_rename_has_its_own_fact() {
     );
 }
 
-const CART_TOTAL: &str = r#"
+const CART_TOTAL: &str = r"
 pub struct Cart { pub items: Vec<u32> }
 impl Cart {
     pub fn total(&self) -> u32 { self.items.iter().sum() }
@@ -15334,7 +15326,7 @@ impl Cart {
 pub fn a(c: &Cart) -> u32 { c.total() }
 pub fn b(c: &Cart) -> u32 { c.total() + 1 }
 pub fn c(c: &Cart) -> bool { Cart::total(c) > 9 }
-"#;
+";
 const CART_TOTAL_RENAME: [(&str, &str); 4] = [
     ("pub fn total", "pub fn sum"),
     ("{ c.total() }", "{ c.sum() }"),
@@ -15612,7 +15604,7 @@ fn a_second_edit_at_a_move_has_its_own_fact() {
     );
 }
 
-const SCOPE: &str = r#"
+const SCOPE: &str = r"
 pub mod disk {
     pub struct Disk { pub size: u32 }
     impl Disk {
@@ -15634,7 +15626,7 @@ pub mod far {
     pub fn full(k: u32) -> u32 { crate::disk::load(k) + self::near() }
     pub fn near() -> u32 { demo::disk::load(1) }
 }
-"#;
+";
 const SCOPE_RENAME: [(&str, &str); 5] = [
     ("pub fn load(k: u32)", "pub fn fetch(k: u32)"),
     ("super::load(k)", "super::fetch(k)"),
@@ -15898,7 +15890,7 @@ fn the_pure_renames_of_batch_9a_keep_their_facts() {
 // ---- Batch 9a3 (design 52): the own tokens of a node, a sure binding, a `use` line in a block ----
 
 /// The example crate of design 52.
-const YARD: &str = r#"pub mod gauge {
+const YARD: &str = r"pub mod gauge {
     pub const LOW: u32 = 1;
     pub const HIGH: u32 = 9;
     #[derive(Clone, Copy)]
@@ -15926,7 +15918,7 @@ pub mod work {
     pub fn w2() -> u32 { use crate::spare::read; read(4) }
     pub fn w3() -> u32 { use crate::spare::*; read(5) }
 }
-"#;
+";
 
 /// The fact lines of a step in the default mode: the text and the category of each fact. A
 /// fact of the public API does not count.
@@ -16549,8 +16541,8 @@ fn run_agent(before: &str, after: &str, same: &[&str], change: &[&str]) -> StepR
     let mut step = step(Vec::new());
     step.syntax_only = true;
     step.agent = semilla_core::AgentFacts {
-        same: same.iter().map(|text| text.to_string()).collect(),
-        change: change.iter().map(|text| text.to_string()).collect(),
+        same: same.iter().map(std::string::ToString::to_string).collect(),
+        change: change.iter().map(std::string::ToString::to_string).collect(),
         ..Default::default()
     };
     verify_step_with(
@@ -16968,8 +16960,7 @@ fn a_statement_with_a_new_position_is_not_a_rewrite_site() {
         let fact = agent_fact(&report, "a1");
         assert!(
             !report.accepted() && !fact.holds && fact.result.starts_with("false: no changed place has the old form"),
-            "{claim}: {:#?}",
-            fact
+            "{claim}: {fact:#?}"
         );
         assert!(
             report.facts.len() == 2 && report.facts.iter().all(|fact| fact.status == "derived"),
@@ -17168,8 +17159,8 @@ fn run_agent_files(before: &[(&str, &str)], after: &[(&str, &str)], same: &[&str
     let mut step = step(Vec::new());
     step.syntax_only = true;
     step.agent = semilla_core::AgentFacts {
-        same: same.iter().map(|text| text.to_string()).collect(),
-        change: change.iter().map(|text| text.to_string()).collect(),
+        same: same.iter().map(std::string::ToString::to_string).collect(),
+        change: change.iter().map(std::string::ToString::to_string).collect(),
         ..Default::default()
     };
     verify_step_with(
@@ -17248,7 +17239,7 @@ fn a_path_agrees_part_by_part_with_the_path_of_an_item() {
     }
     // The macro call that can make the item of a path with no item.
     assert_eq!(index.makers("<Coin as Scale>::scale"), [("shop::money::unit!#0", "Coin".to_string())]);
-    assert!(index.makers("<Dime as Scale>::scale").is_empty());
+    assert_eq!(index.makers("<Dime as Scale>::scale"), [] as [(&str, std::string::String); 0]);
 }
 
 /// Design 54.10: a fact of the agent takes each form of a path. The negative tests: a path
@@ -18151,7 +18142,7 @@ fn the_note_of_a_macro_call_prints_only_with_no_item_candidate() {
         "{fact:#?}"
     );
     // Negative: no call has the name. No note.
-    assert!(macro_notes("<Dime as Other>::scale").is_empty());
+    assert_eq!(macro_notes("<Dime as Other>::scale"), [] as [std::string::String; 0]);
 }
 
 // Batch 9b4, D1 (design 55.1): an attribute fact shows each attribute that the item gets,
@@ -18274,11 +18265,11 @@ fn run_tagged(before: &[(&str, &str)], after: &[(&str, &str)], same: &[&str], ch
     let mut step = step(Vec::new());
     step.syntax_only = true;
     step.agent = semilla_core::AgentFacts {
-        same: same.iter().map(|text| text.to_string()).collect(),
-        change: change.iter().map(|text| text.to_string()).collect(),
+        same: same.iter().map(std::string::ToString::to_string).collect(),
+        change: change.iter().map(std::string::ToString::to_string).collect(),
         ..Default::default()
     };
-    step.tags = tags.iter().map(|text| text.to_string()).collect();
+    step.tags = tags.iter().map(std::string::ToString::to_string).collect();
     verify_step_with(
         &StepInput {
             step: &step,
@@ -18383,7 +18374,7 @@ fn each_changed_line_of_a_step_is_in_a_fact() {
         &[],
         &[],
     );
-    assert!(same.cover_lines().is_empty());
+    assert_eq!(same.cover_lines(), [] as [std::string::String; 0]);
 }
 
 /// Design 55.4: a changed line with no fact is a defect of Semilla. The check does not hide
@@ -18435,7 +18426,7 @@ fn a_file_with_only_a_new_layout_gets_one_layout_fact() {
     assert!(only_layout(&report));
     assert!(report.gaps.is_empty() && report.gap_line().is_none());
     assert!(!report.facts[0].category.can_change_behavior());
-    assert!(report.no_fact.is_empty());
+    assert_eq!(report.no_fact, [] as [semilla_core::Position; 0]);
     assert_eq!(report.changed_lines, 7);
     // Negative test: a line with a layout change and a token change is not a layout line. The
     // fact of the token has the line, and the step has no layout fact.
@@ -18445,7 +18436,7 @@ fn a_file_with_only_a_new_layout_gets_one_layout_fact() {
         placed(&report),
         ["semantics | changed expression `b` → `b + 1` at `demo::f/tail/args[1]` | src/lib.rs:2, src/lib.rs:-2-3"]
     );
-    assert!(report.no_fact.is_empty());
+    assert_eq!(report.no_fact, [] as [semilla_core::Position; 0]);
     assert_eq!(report.gap_items().len(), 1);
 }
 
@@ -18478,7 +18469,7 @@ fn a_change_of_the_line_endings_gets_one_fact_for_the_file() {
             .any(|fact| fact.starts_with("layout | line endings of `src/lib.rs`: CRLF → LF in 6 lines")),
         "{facts:#?}"
     );
-    assert!(report.no_fact.is_empty());
+    assert_eq!(report.no_fact, [] as [semilla_core::Position; 0]);
 }
 
 /// Design 55.5, class 3: a changed comment that is in no body gets a fact with its text.
@@ -18529,7 +18520,7 @@ fn a_doc_change_shows_its_text_and_names_the_code_of_a_doc_test() {
         "{text}"
     );
     assert!(text.contains("+ /// does not check the value."), "{text}");
-    assert!(report.no_fact.is_empty());
+    assert_eq!(report.no_fact, [] as [semilla_core::Position; 0]);
     // Negative test: a doc change with an equal code block is no change of a doc test.
     let after = before.replace("does not check it.", "does not check the value.");
     let report = run_derived(before, &after, &[]);
@@ -18570,7 +18561,7 @@ fn each_other_class_of_a_changed_line_is_in_a_fact() {
             "file | README.md: changed | README.md:2, README.md:-2"
         ]
     );
-    assert!(report.no_fact.is_empty());
+    assert_eq!(report.no_fact, [] as [semilla_core::Position; 0]);
     let before = "macro_rules! m {\n    ($a:expr) => { $a + 1 };\n}\n#[cfg(unix)]\npub fn f(a: u32) -> u32 {\n    let b = a * 2;\n    let c = m!(b);\n    println!(\"{}\", c);\n    c\n}\npub mod inner {\n    pub fn g() {}\n}\n";
     let after = "macro_rules! m {\n    ($a:expr) => { $a + 2 };\n}\n#[cfg(windows)]\npub fn f(a: u32) -> u32 {\n    let c = m!(a * 2);\n    println!(\"{} {}\", c, a);\n    c\n}\npub mod inner {\n    pub fn g() {}\n    pub fn h() {}\n}\npub mod other;\n";
     let report = run_derived(before, after, &[]);
@@ -18585,7 +18576,7 @@ fn each_other_class_of_a_changed_line_is_in_a_fact() {
     ] {
         assert!(facts.iter().any(|fact| fact == expected), "{expected}\n{facts:#?}");
     }
-    assert!(report.no_fact.is_empty());
+    assert_eq!(report.no_fact, [] as [semilla_core::Position; 0]);
     assert_eq!(report.changed_lines, 11);
     // Negative test (design 55.2, rule 7): a file that Semilla parses has no fact of the file.
     assert!(!facts.iter().any(|fact| fact.starts_with("file | ")), "{facts:#?}");
@@ -18622,7 +18613,7 @@ fn an_old_record_with_no_position_and_no_tag_reads() {
     // An old record of a step has no key `tags`.
     let step: Step =
         serde_json::from_value(serde_json::json!({"index": 0, "intent": "x", "claims": [], "tree_before": "a", "tree_after": "b"})).unwrap();
-    assert!(step.tags.is_empty());
+    assert_eq!(step.tags, [] as [std::string::String; 0]);
 }
 
 /// Design 55.3 (batch 9b4, T2; batch 9b4b, P2): a tag has each fact whose edit is fully in its
@@ -18872,7 +18863,7 @@ fn a_tag_changes_no_fact_no_gap_and_no_result() {
 fn a_change_fact_and_a_tag_in_one_step_and_the_width_of_a_change_fact() {
     let change = ["demo::f=the factors change", "src/net.rs=the retry count is 5, and a wait time"];
     let plain = tag_step(&[], &change, &[]);
-    let lines: Vec<String> = plain.agent_facts.iter().map(|fact| fact.line()).collect();
+    let lines: Vec<String> = plain.agent_facts.iter().map(semilla_core::AgentFact::line).collect();
     assert_eq!(
         lines,
         [
@@ -19071,7 +19062,10 @@ fn a_block_at_a_slid_place_has_the_lines_that_git_shows() {
             "added | added `demo::b` (the public API changes: a different crate can now use the item) | src/lib.rs:4-7"
         ]
     );
-    assert_eq!(report.hunks.iter().map(|hunk| hunk.header()).collect::<Vec<_>>(), ["@@ -2,0 +3,5 @@"]);
+    assert_eq!(
+        report.hunks.iter().map(semilla_core::report::DiffHunk::header).collect::<Vec<_>>(),
+        ["@@ -2,0 +3,5 @@"]
+    );
     // Negative test: line 8 (the brace of `b`) is an equal line of the command. It is in no
     // position.
     assert_eq!((report.changed_lines, open_lines(&report).as_str()), (5, ""));
@@ -19161,7 +19155,7 @@ fn a_line_of_an_item_pair_after_a_new_macro_definition_joins_a_fact_of_the_item(
         facts.contains(&"semantics | added statement `e(a)` at `demo::f/tail` | src/lib.rs:10-13".to_string()),
         "{facts:#?}"
     );
-    assert!(report.no_fact_causes.is_empty());
+    assert_eq!(report.no_fact_causes, [] as [semilla_core::report::NoFactCause; 0]);
     // Negative test: `f` is also at a new place across a definition that the two trees have.
     // The step has a `macro` fact for the new order, and no line is open.
     let report = run_derived(&format!("{old}\n{SCOPE_MACRO}"), &format!("{SCOPE_MACRO}\n{new}"), &[]);
@@ -19193,7 +19187,7 @@ fn the_full_text_gives_the_cause_of_a_line_with_no_fact() {
     let short = crate::views::text_report_with(std::slice::from_ref(&report), false);
     assert!(short.contains("! changed lines with no fact") && !short.contains("! cause"), "{short}");
     // Negative test: a step with full cover has no cause line.
-    assert!(tag_step(&[], &[], &[]).cause_lines().is_empty());
+    assert_eq!(tag_step(&[], &[], &[]).cause_lines(), [] as [std::string::String; 0]);
 }
 
 /// Design 55.5: the lines with no fact pair their tokens first. The `use` line of a renamed
@@ -19863,7 +19857,7 @@ fn a_tag_with_each_hunk_header_has_each_fact_with_a_position() {
     }
     assert!(plain.no_fact.is_empty(), "{:?}", plain.no_fact);
     // One tag with the new side of each hunk, or the old side for a hunk with no new line.
-    let places: Vec<String> = plain.hunks.iter().map(|hunk| hunk.place()).collect();
+    let places: Vec<String> = plain.hunks.iter().map(semilla_core::report::DiffHunk::place).collect();
     assert!(
         places.contains(&"src/lib.rs:-10,4".to_string()) && places.contains(&"src/lib.rs:+21,4".to_string()),
         "{places:#?}"
@@ -19882,7 +19876,7 @@ fn a_tag_with_each_hunk_header_has_each_fact_with_a_position() {
     // The facts with no position are the two facts of the public API of the rename.
     assert_eq!(report.facts.len(), placed.len() + 1);
     assert_eq!(tag.lines, report.changed_lines);
-    assert!(report.not_in_a_tag().is_empty());
+    assert_eq!(report.not_in_a_tag(), [] as [std::string::String; 0]);
     let text = text_of(&report);
     assert!(!text.contains("not in a tag") && !text.contains("in part"), "{text}");
     assert!(text.contains(&format!("{} changed line(s)\n", report.changed_lines)), "{text}");
@@ -19987,7 +19981,7 @@ fn a_fact_with_no_position_is_not_a_part_of_the_count_of_the_facts_in_no_tag() {
     assert_eq!(unplaced.len(), 1);
     let fact = report.fact(&unplaced[0]).unwrap();
     assert!(fact.positions.is_empty() && fact.description.starts_with("public API: `demo::old_name` is now `demo::new_name`"));
-    assert!(report.not_in_a_tag().is_empty());
+    assert_eq!(report.not_in_a_tag(), [] as [std::string::String; 0]);
     let text = text_of(&report);
     let id = &unplaced[0];
     assert!(text.contains(&format!("  facts with no position (a tag selects changed lines; these facts have none): 1 fact(s): 1 rename\n  ◆ {id} rename (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: ")), "{text}");
@@ -20066,7 +20060,10 @@ fn a_fact_with_only_equal_lines_gets_the_changed_lines_of_the_wider_node() {
     let after = "pub fn parse(input: &str) -> Result<u32, String> {\n    input.parse().map_err(|_| String::new())\n}\n\npub fn load(input: &str) -> u32 {\n    let size = parse(input).unwrap_or(0);\n    size + 1\n}\n\npub fn try_load(input: &str) -> Result<u32, String> {\n    let size = parse(input)?;\n    Ok(size + 1)\n}\n";
     let report = run_derived(before, after, &[]);
     let facts = placed(&report);
-    assert_eq!(report.hunks.iter().map(|hunk| hunk.header()).collect::<Vec<_>>(), ["@@ -5 +5,6 @@"]);
+    assert_eq!(
+        report.hunks.iter().map(semilla_core::report::DiffHunk::header).collect::<Vec<_>>(),
+        ["@@ -5 +5,6 @@"]
+    );
     // Line 7 of the old tree (`Ok(size + 1)`) is an equal line of the command. The smallest
     // wider node with a changed line is the function `load`: its changed old line is line 5.
     assert!(

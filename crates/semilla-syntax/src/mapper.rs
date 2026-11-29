@@ -1,7 +1,7 @@
 //! The statement mapper of a body (design 41).
 //!
 //! The mapper works on the whole body of a pair of matched functions, not on one block at a
-//! time. It follows the refactoring-aware AST diff of RefactoringMiner (Alikhanifard and
+//! time. It follows the refactoring-aware AST diff of `RefactoringMiner` (Alikhanifard and
 //! Tsantalis, 2024):
 //! 1. Leaf statements first (a statement with no block), in rounds. Each round maps only the
 //!    statements that no earlier round mapped:
@@ -24,25 +24,25 @@ use crate::tree::Node;
 
 /// The most statement pairs that the mapper scores in one body (the rename votes, round 3, and
 /// the composites). Above the limit, the body keeps the alignment of batch 8b. Decided by Claude.
-pub const MAX_SCORED: usize = 20_000;
+pub(crate) const MAX_SCORED: usize = 20_000;
 /// The smallest score of a pair in round 3: the share of the tokens that need no replacement.
 /// Decided by Claude.
-pub const MIN_SCORE: f64 = 0.6;
+pub(crate) const MIN_SCORE: f64 = 0.6;
 /// The smallest share of the children of two composites that map to each other. Decided by
 /// Claude.
-pub const MIN_SHARE: f64 = 0.5;
+pub(crate) const MIN_SHARE: f64 = 0.5;
 /// The smallest share of equal words (names and literals) of a pair in round 3: the punctuation
 /// of a short statement does not make a pair. Decided by Claude.
-pub const MIN_WORDS: f64 = 0.5;
+pub(crate) const MIN_WORDS: f64 = 0.5;
 /// The preference of round 3 for a pair whose parents correspond (the same block): a pair at a
 /// different place wins only with a score that is higher by more than this value. Decided by
 /// Claude.
-pub const LOCAL_BONUS: f64 = 0.2;
+pub(crate) const LOCAL_BONUS: f64 = 0.2;
 /// The smallest score of a pair of round 3 at a different place (the parents do not
 /// correspond). Decided by Claude.
-pub const FAR_SCORE: f64 = 0.7;
+pub(crate) const FAR_SCORE: f64 = 0.7;
 /// The smallest similarity of two different headers of a composite pair. Decided by Claude.
-pub const MIN_HEADER: f64 = 0.5;
+pub(crate) const MIN_HEADER: f64 = 0.5;
 
 /// One statement of a body.
 pub(crate) struct Stmt<'a> {
@@ -101,13 +101,13 @@ pub(crate) struct BodyMap<'a> {
 
 impl BodyMap<'_> {
     /// The old text of a node with the local renames (`text` has the renames of the claims).
-    pub fn old_text(&self, text: &str) -> String {
+    pub(crate) fn old_text(&self, text: &str) -> String {
         rename_tokens(text, &self.renames)
     }
 
     /// The variable of an extract use (`old` is `E`, `new` is `v`) or an inline use (`old` is
     /// `v`, `new` is `E`), if the pair is one.
-    pub fn variable_use(&self, old_text: &str, old: &Node, new: &Node) -> Option<usize> {
+    pub(crate) fn variable_use(&self, old_text: &str, old: &Node, new: &Node) -> Option<usize> {
         self.variables.iter().position(|variable| {
             if variable.inline {
                 old.kind == "path" && same_expr(&old.text, &variable.var) && same_expr(&new.text, &variable.expr)
@@ -138,7 +138,7 @@ pub(crate) fn tokens(text: &str) -> Vec<&str> {
                 if start < at {
                     out.push(&piece[start..at]);
                 }
-                out.push(&piece[at..at + 1]);
+                out.push(&piece[at..=at]);
                 start = at + 1;
             }
         }
@@ -300,7 +300,7 @@ fn header(node: &Node, text: &dyn Fn(&str) -> String) -> String {
     format!(
         "{} < {} > ( {} )",
         node.kind,
-        node.attr.as_deref().map(text).unwrap_or_default(),
+        node.attr.as_deref().map_or_default(text),
         parts.join(" ; ")
     )
 }
@@ -484,7 +484,7 @@ fn word_score(a: &str, b: &str, variables: &[Candidate]) -> f64 {
 
 /// The address of a node: the key of the node maps.
 pub(crate) fn at(node: &Node) -> *const Node {
-    node as *const Node
+    std::ptr::from_ref::<Node>(node)
 }
 
 struct Mapper<'a, 'f> {
@@ -732,6 +732,9 @@ impl Mapper<'_, '_> {
     /// sum of the share and the header score.
     fn round_composites(&mut self, variables: &[Candidate]) -> bool {
         for _ in 0..2 {
+            fn roles(node: &Node) -> Vec<&str> {
+                node.children.iter().map(|child| child.role.as_str()).collect()
+            }
             let olds: BTreeSet<usize> = (0..self.old.len()).filter(|&o| !self.old[o].leaf && self.pair_old[o].is_none()).collect();
             let news: BTreeSet<usize> = (0..self.new.len()).filter(|&n| !self.new[n].leaf && self.pair_new[n].is_none()).collect();
             let pairs = olds.len() * news.len();
@@ -741,9 +744,6 @@ impl Mapper<'_, '_> {
             self.budget -= pairs;
             if olds.is_empty() || news.is_empty() {
                 continue;
-            }
-            fn roles(node: &Node) -> Vec<&str> {
-                node.children.iter().map(|child| child.role.as_str()).collect()
             }
             let group = |leaf: bool, free: bool, paired: bool| if !leaf && (free || paired) { "composite" } else { "other" };
             let old_things: Vec<Thing> = (0..self.old.len())
@@ -891,12 +891,12 @@ pub(crate) fn map_body<'a>(old_body: &'a Node, new_body: &'a Node, old_text: &dy
         }
     }
     let full_old = |text: &str| rename_tokens(&old_text(text), &renames);
-    for stmt in old.iter_mut() {
+    for stmt in &mut old {
         stmt.key = full_old(&stmt.node.text);
         stmt.header = header(stmt.node, &full_old);
         stmt.words = header_words(stmt.node, &full_old);
     }
-    for stmt in new.iter_mut() {
+    for stmt in &mut new {
         stmt.key = stmt.node.text.clone();
         stmt.header = header(stmt.node, &|text: &str| text.to_string());
         stmt.words = header_words(stmt.node, &|text: &str| text.to_string());
@@ -1041,7 +1041,7 @@ mod tests {
         let (_d1, old) = crate::tests::workspace(&[("Cargo.toml", MANIFEST), ("src/lib.rs", before)]);
         let (_d2, new) = crate::tests::workspace(&[("Cargo.toml", MANIFEST), ("src/lib.rs", after)]);
         let (edits, maps) = diff_maps(&old, &new, &Renames::default());
-        let text = |anchor: &Option<semilla_core::Anchor>| anchor.as_ref().map(|a| a.to_string()).unwrap_or_else(|| "-".into());
+        let text = |anchor: &Option<semilla_core::Anchor>| anchor.as_ref().map_or_else(|| "-".into(), std::string::ToString::to_string);
         let mark = |refactor: &Option<Refactor>| match refactor {
             Some(Refactor::Moved { .. }) => " (move)".to_string(),
             Some(Refactor::Extract { var, .. }) => format!(" (extract {var})"),

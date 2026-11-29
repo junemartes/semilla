@@ -18,7 +18,7 @@ use rustc_public::mir::mono::{Instance, InstanceKind};
 use rustc_public_bridge::IndexedVal;
 
 /// The cause of the extraction step that failed, for the mark "no form: <cause>".
-pub fn no_form(cause: &str) -> String {
+pub(crate) fn no_form(cause: &str) -> String {
     format!("no form: {cause}")
 }
 
@@ -29,7 +29,7 @@ fn concrete<'tcx, T: TypeVisitableExt<ty::TyCtxt<'tcx>>>(value: &T) -> bool {
 
 /// The body of an instance, only if the compiler has MIR for it: a user item (not a virtual
 /// call, an intrinsic, a shim, or drop glue) with concrete arguments and available MIR.
-pub fn instance_body(instance: &Instance) -> Option<Body> {
+pub(crate) fn instance_body(instance: &Instance) -> Option<Body> {
     if instance.kind != InstanceKind::Item || !instance.has_body() {
         return None;
     }
@@ -45,7 +45,7 @@ pub fn instance_body(instance: &Instance) -> Option<Body> {
 }
 
 /// The type of a field of an ADT variant with the arguments.
-pub fn field_ty<'tcx>(
+pub(crate) fn field_ty<'tcx>(
     tcx: ty::TyCtxt<'tcx>,
     typing: ty::TypingEnv<'tcx>,
     adt: rustc_public::ty::AdtDef,
@@ -60,7 +60,7 @@ pub fn field_ty<'tcx>(
 }
 
 /// The type of an ADT with the arguments.
-pub fn def_ty_with_args<'tcx>(
+pub(crate) fn def_ty_with_args<'tcx>(
     tcx: ty::TyCtxt<'tcx>,
     typing: ty::TypingEnv<'tcx>,
     def: rustc_public::DefId,
@@ -97,7 +97,7 @@ fn normalized<'tcx>(
 /// form there. Such a type stays as the declaration gives it, with the arguments in place. The
 /// text is then a function of the declaration and the arguments, as the text of a generic
 /// layout (`declared_layout`).
-pub fn field_ty_with_args(
+pub(crate) fn field_ty_with_args(
     adt: rustc_public::ty::AdtDef,
     variant: rustc_public::ty::VariantIdx,
     field: usize,
@@ -118,7 +118,7 @@ pub fn field_ty_with_args(
 
 /// `needs_drop` with no query for a type that the typing environment cannot know (a parameter
 /// in the fully monomorphized environment): such a type counts as a type with a destructor.
-pub fn needs_drop<'tcx>(tcx: ty::TyCtxt<'tcx>, typing: ty::TypingEnv<'tcx>, ty: ty::Ty<'tcx>) -> bool {
+pub(crate) fn needs_drop<'tcx>(tcx: ty::TyCtxt<'tcx>, typing: ty::TypingEnv<'tcx>, ty: ty::Ty<'tcx>) -> bool {
     if typing == ty::TypingEnv::fully_monomorphized() && !concrete(&ty) {
         return true;
     }

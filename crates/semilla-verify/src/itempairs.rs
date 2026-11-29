@@ -222,7 +222,7 @@ fn changed_in(report: &semilla_core::StepReport, tree: &Workspace, file: &str, o
             from..to
         })
         .collect();
-    let text: Vec<&str> = tree.rust_files.get(file).map(|text| text.lines().collect()).unwrap_or_default();
+    let text: Vec<&str> = tree.rust_files.get(file).map_or_default(|text| text.lines().collect());
     let blank = |line: usize| line >= 1 && text.get(line - 1).is_some_and(|text| text.trim().is_empty());
     let mut out: Vec<usize> = changed.iter().copied().filter(|line| start <= *line && *line <= end).collect();
     let more: Vec<usize> = changed
@@ -231,7 +231,7 @@ fn changed_in(report: &semilla_core::StepReport, tree: &Workspace, file: &str, o
         .filter(|line| blank(*line) && (out.contains(&(line + 1)) || out.contains(&line.saturating_sub(1))))
         .collect();
     out.extend(more);
-    out.sort();
+    out.sort_unstable();
     out.dedup();
     out
 }

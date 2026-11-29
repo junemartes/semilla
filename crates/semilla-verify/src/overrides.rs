@@ -74,31 +74,28 @@ pub(crate) fn override_text(before: &Workspace, after: &Workspace, method: &str,
     let base = crate::records::item_of_def(without, &default)
         .or_else(|| without.items.contains_key(&default).then(|| default.clone()))
         .and_then(|path| without.items.get(&path));
-    let text = match base {
-        Some(base) => {
-            let (old, new) = if added {
-                (&base.source, &own.source)
-            } else {
-                (&own.source, &base.source)
-            };
-            let sides = crate::edits::sides_text(old, new);
-            if added {
-                format!("`{method}` now overrides the default body of `{default}`: {sides}")
-            } else {
-                format!("`{method}` is removed: the impl now uses the default body of `{default}`: {sides}")
-            }
+    let text = if let Some(base) = base {
+        let (old, new) = if added {
+            (&base.source, &own.source)
+        } else {
+            (&own.source, &base.source)
+        };
+        let sides = crate::edits::sides_text(old, new);
+        if added {
+            format!("`{method}` now overrides the default body of `{default}`: {sides}")
+        } else {
+            format!("`{method}` is removed: the impl now uses the default body of `{default}`: {sides}")
         }
-        None => {
-            let body = format!("`{}`", semilla_syntax::tree::one_line(&own.source));
-            if added {
-                format!(
-                    "`{method}` now overrides the default body of `{default}` (a trait of another crate: Semilla does not show its default body): {body}"
-                )
-            } else {
-                format!(
-                    "`{method}` is removed: the impl now uses the default body of `{default}` (a trait of another crate: Semilla does not show its default body); the removed body: {body}"
-                )
-            }
+    } else {
+        let body = format!("`{}`", semilla_syntax::tree::one_line(&own.source));
+        if added {
+            format!(
+                "`{method}` now overrides the default body of `{default}` (a trait of another crate: Semilla does not show its default body): {body}"
+            )
+        } else {
+            format!(
+                "`{method}` is removed: the impl now uses the default body of `{default}` (a trait of another crate: Semilla does not show its default body); the removed body: {body}"
+            )
         }
     };
     Some((text, default))

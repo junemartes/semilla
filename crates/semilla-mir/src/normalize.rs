@@ -8,10 +8,10 @@
 //! 1. Remove the statements that have no runtime effect (storage markers, borrow check marks).
 //! 2. Remove the debug information (the names of user variables).
 //! 3. Jump over empty blocks that contain only a `goto`.
-//! 3b. Merge a block that ends with a `goto` with its target, if the target has no other
+//!    3b. Merge a block that ends with a `goto` with its target, if the target has no other
 //!    reachable predecessor (the unwind edges count). The code runs in the same order, so the behavior is
 //!    the same. The N3 inliner needs this rule: it adds a `goto` into the callee entry.
-//! 3c. Forward a copy along each path (design 46): replace each use of `_t` after
+//!    3c. Forward a copy along each path (design 46): replace each use of `_t` after
 //!    `_t = copy p` (or `move p`) with a read of `p`, and remove the copy when no use of `_t`
 //!    stays. A use is an operand that reads `_t` with no projection (`copy _t`, `move _t`).
 //!    Each other mention of `_t` must be a use: a place, a borrow, or a drop of `_t` stops the
@@ -31,58 +31,58 @@
 //!    5. In a coroutine body, the copy and the use are in one block. (This MIR has no `yield`
 //!       terminator; inline assembly is in condition 2.)
 //!    6. No move of `_t` is on a path from the copy to the use (fix round 1).
-//!    The proof: take a run of the use, and the last run of the copy before it (condition 1).
-//!    The run from the copy to the use is a path of condition 2, so no statement and no
-//!    terminator of it writes the local of `p` by its name. Each point that ran before the use
-//!    has a path to the use (the run itself), so by condition 3 no statement before the use
-//!    took the address of the local: no pointer to it exists, and no write through a pointer,
-//!    no callee, and no drop can change it. A call or a drop that names the local is not on the
-//!    path (condition 2). So `p` has the same value at the use as at the copy. The copy is the
-//!    only write of `_t` (each other mention is a use), and no move of `_t` ends its value on
-//!    the run (condition 6), so `_t` also has the value of the copy at the use, and the use
-//!    reads the same value as before. A forwarded use reads `p` and writes nothing, so it does
-//!    not change the value at an other use. Each use decides on the body before the forward
-//!    of its copy: a use that becomes `f(copy p)` gives the callee a copy, not a pointer, so it
-//!    cannot change `p` for an other use of the same copy. The copy goes away only when no use
-//!    of `_t` stays, so no code reads `_t` after that, and the copy has no other effect. Two
-//!    uses of `_t` on one path are possible only for a `Copy` type: the MIR builder reads a
-//!    place of a type that is not `Copy` with `move`, and the borrow checker rejects a read
-//!    after a move. A type that is not `Copy` can have two moves only on separate paths (the
-//!    arms of a `match`); then no path goes from one move to the other use, and condition 6
-//!    holds. The rule does not depend on this: condition 6 checks it. The cause of fix round
-//!    1: with one use only, an added or deleted read of a binding (`note(s);`) changed the
-//!    count of the mentions, and the forward of the kept use happened on one side only. The
-//!    normal form has no storage markers (rule 1), and a move
-//!    reads the same value as a copy (rule 8), so a local keeps its value until a write. A
-//!    borrow after the use that no path takes back to the use does not stop the rule: a pointer
-//!    that a later statement makes cannot change a value that the use read before. The N3
-//!    inliner needs this rule, because the inlined code and the original code copy values in
-//!    different places. Before design 46, the rule needed one block, and a borrow anywhere in
-//!    the body stopped it: an added statement with a block end (an overflow check, a bounds
-//!    check, a call, a `?`, an `if`) between a binding and its use changed the text of the
-//!    unchanged statements.
-//! 3c2. Forward a copy across a call (batch 5u): since design 46, a part of rule 3c. A call on a
-//!    path that names neither local cannot change `p`: the callee gets no pointer to it. The
-//!    source text `i < v.len()` and `v.len() > i` differ only in the place of this copy.
-//! 3d. Forward a reference: replace each `(*r)...` with `P...` when the only assignments to the
-//!    local `r` are `r = &P` (shared or mutable) with the same place `P`, `P` is a local or
-//!    fields of a local (no deref and no index, so it names one fixed place), and each other use
-//!    of `r` is a deref. Then `(*r)` and `P` name the same memory, so each read and each write
-//!    is the same, and the assignments to `r` have no use left. A use of `r` that is not a deref
-//!    (a copy, a move into a call, a borrow of `r`) stops the rule. The N3 inliner needs this
-//!    rule for a callee with a `&mut` parameter: the inlined code writes through the reference,
-//!    and the original code writes the local. The aliasing model (retags, stacked borrows) is not
-//!    behavior here, as in the rest of the normalization.
-//! 3e. Use `Eq` for a branch on `Ne` (batch 5u): replace `_t = Ne(a, b); switchInt(_t) -> [0: X,
+//!       The proof: take a run of the use, and the last run of the copy before it (condition 1).
+//!       The run from the copy to the use is a path of condition 2, so no statement and no
+//!       terminator of it writes the local of `p` by its name. Each point that ran before the use
+//!       has a path to the use (the run itself), so by condition 3 no statement before the use
+//!       took the address of the local: no pointer to it exists, and no write through a pointer,
+//!       no callee, and no drop can change it. A call or a drop that names the local is not on the
+//!       path (condition 2). So `p` has the same value at the use as at the copy. The copy is the
+//!       only write of `_t` (each other mention is a use), and no move of `_t` ends its value on
+//!       the run (condition 6), so `_t` also has the value of the copy at the use, and the use
+//!       reads the same value as before. A forwarded use reads `p` and writes nothing, so it does
+//!       not change the value at an other use. Each use decides on the body before the forward
+//!       of its copy: a use that becomes `f(copy p)` gives the callee a copy, not a pointer, so it
+//!       cannot change `p` for an other use of the same copy. The copy goes away only when no use
+//!       of `_t` stays, so no code reads `_t` after that, and the copy has no other effect. Two
+//!       uses of `_t` on one path are possible only for a `Copy` type: the MIR builder reads a
+//!       place of a type that is not `Copy` with `move`, and the borrow checker rejects a read
+//!       after a move. A type that is not `Copy` can have two moves only on separate paths (the
+//!       arms of a `match`); then no path goes from one move to the other use, and condition 6
+//!       holds. The rule does not depend on this: condition 6 checks it. The cause of fix round
+//!       1: with one use only, an added or deleted read of a binding (`note(s);`) changed the
+//!       count of the mentions, and the forward of the kept use happened on one side only. The
+//!       normal form has no storage markers (rule 1), and a move
+//!       reads the same value as a copy (rule 8), so a local keeps its value until a write. A
+//!       borrow after the use that no path takes back to the use does not stop the rule: a pointer
+//!       that a later statement makes cannot change a value that the use read before. The N3
+//!       inliner needs this rule, because the inlined code and the original code copy values in
+//!       different places. Before design 46, the rule needed one block, and a borrow anywhere in
+//!       the body stopped it: an added statement with a block end (an overflow check, a bounds
+//!       check, a call, a `?`, an `if`) between a binding and its use changed the text of the
+//!       unchanged statements.
+//!       3c2. Forward a copy across a call (batch 5u): since design 46, a part of rule 3c. A call on a
+//!       path that names neither local cannot change `p`: the callee gets no pointer to it. The
+//!       source text `i < v.len()` and `v.len() > i` differ only in the place of this copy.
+//!       3d. Forward a reference: replace each `(*r)...` with `P...` when the only assignments to the
+//!       local `r` are `r = &P` (shared or mutable) with the same place `P`, `P` is a local or
+//!       fields of a local (no deref and no index, so it names one fixed place), and each other use
+//!       of `r` is a deref. Then `(*r)` and `P` name the same memory, so each read and each write
+//!       is the same, and the assignments to `r` have no use left. A use of `r` that is not a deref
+//!       (a copy, a move into a call, a borrow of `r`) stops the rule. The N3 inliner needs this
+//!       rule for a callee with a `&mut` parameter: the inlined code writes through the reference,
+//!       and the original code writes the local. The aliasing model (retags, stacked borrows) is not
+//!       behavior here, as in the rest of the normalization.
+//!       3e. Use `Eq` for a branch on `Ne` (batch 5u): replace `_t = Ne(a, b); switchInt(_t) -> [0: X,
 //!    otherwise: Y]` with `_t = Eq(a, b); switchInt(_t) -> [0: Y, otherwise: X]` when the
-//!    assignment is the last statement of the block and `_t` has no other mention in the body.
-//!    The MIR operators `Eq` and `Ne` are only for the primitive types (integers, `bool`, `char`,
-//!    floats, pointers), and for each of them `Ne(a, b)` is `!Eq(a, b)`, also for a NaN. A
-//!    comparison with a `PartialEq` impl is a call, and the rule does not change a call. `_t`
-//!    is a `bool`: the switch goes to the block of 0 for `false`, and to the other block for
-//!    `true`. So the new switch goes to the same block as the old switch for each `a` and `b`,
-//!    and no other code reads `_t`. The source text `a == b` and `!(a != b)` in a condition
-//!    differ only in this operator and in the order of the two blocks.
+//!       assignment is the last statement of the block and `_t` has no other mention in the body.
+//!       The MIR operators `Eq` and `Ne` are only for the primitive types (integers, `bool`, `char`,
+//!       floats, pointers), and for each of them `Ne(a, b)` is `!Eq(a, b)`, also for a NaN. A
+//!       comparison with a `PartialEq` impl is a call, and the rule does not change a call. `_t`
+//!       is a `bool`: the switch goes to the block of 0 for `false`, and to the other block for
+//!       `true`. So the new switch goes to the same block as the old switch for each `a` and `b`,
+//!       and no other code reads `_t`. The source text `a == b` and `!(a != b)` in a condition
+//!       differ only in this operator and in the order of the two blocks.
 //! 4. Remove the blocks that the entry cannot reach.
 //! 5. Order the blocks by a depth-first walk from the entry.
 //! 6. Number the locals in the order of their first use. The return local and the arguments keep
@@ -108,7 +108,7 @@ use rustc_public::ty::{GenericArgKind, RigidTy, Ty, TyKind};
 use crate::print::Printer;
 
 /// The canonical form of a body: its text and the local functions that it refers to.
-pub struct Canonical {
+pub(crate) struct Canonical {
     pub text: String,
     pub callees: Vec<String>,
     /// The uses of the build configuration in the body (see `config.rs`), sorted.
@@ -117,7 +117,7 @@ pub struct Canonical {
 
 /// Returns the canonical text of a body that `canonical_body` made. Two bodies with the same
 /// text have the same behavior.
-pub fn canonical_text(body: &Body) -> Canonical {
+pub(crate) fn canonical_text(body: &Body) -> Canonical {
     let mut printer = Printer::default();
     let text = printer.body(body);
     let mut config = std::mem::take(&mut printer.config);
@@ -132,7 +132,7 @@ pub fn canonical_text(body: &Body) -> Canonical {
 /// Returns the shape of the control flow graph: the kind of each terminator and its successors,
 /// without the statements and without the operands. Two bodies with the same shape can still
 /// have a different logic, but a different shape always means a change in the control flow.
-pub fn shape(body: &Body) -> String {
+pub(crate) fn shape(body: &Body) -> String {
     let mut out = String::new();
     for (index, block) in body.blocks.iter().enumerate() {
         let kind = &block.terminator.kind;
@@ -163,7 +163,7 @@ pub fn shape(body: &Body) -> String {
             Some(UnwindAction::Terminate) => " ut".to_string(),
             Some(UnwindAction::Unreachable) => " uu".to_string(),
         };
-        let normal: Vec<String> = normal_successors(kind).iter().map(|target| target.to_string()).collect();
+        let normal: Vec<String> = normal_successors(kind).iter().map(std::string::ToString::to_string).collect();
         if index > 0 {
             out.push(';');
         }
@@ -187,7 +187,7 @@ fn normal_successors(kind: &TerminatorKind) -> Vec<BasicBlockIdx> {
 }
 
 /// Returns true if the control flow graph has no cycle. The unwind edges count.
-pub fn is_loop_free(body: &Body) -> bool {
+pub(crate) fn is_loop_free(body: &Body) -> bool {
     // 0: not visited, 1: on the current path, 2: done.
     let mut state = vec![0u8; body.blocks.len()];
     let mut stack: Vec<(BasicBlockIdx, usize)> = vec![(0, 0)];
@@ -216,7 +216,7 @@ pub fn is_loop_free(body: &Body) -> bool {
 ///
 /// The same original name always gets the same number, so two different closures in one body
 /// stay different.
-pub fn stable_closure_names(text: &str) -> String {
+pub(crate) fn stable_closure_names(text: &str) -> String {
     let mut numbers: HashMap<String, usize> = HashMap::new();
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -246,13 +246,13 @@ pub fn stable_closure_names(text: &str) -> String {
 }
 
 /// Returns a new body with the N0 rules applied.
-pub fn canonical_body(body: &Body) -> Body {
+pub(crate) fn canonical_body(body: &Body) -> Body {
     canonical_body_with_order(body).0
 }
 
 /// Returns a new body with the N0 rules applied, and the number of each of its locals in `body`
 /// (rule 6 numbers the locals again; design 45 records the declaration of each local).
-pub fn canonical_body_with_order(body: &Body) -> (Body, Vec<Local>) {
+pub(crate) fn canonical_body_with_order(body: &Body) -> (Body, Vec<Local>) {
     let arg_count = body.arg_locals().len();
 
     let mut blocks = body.blocks.clone();
@@ -367,6 +367,22 @@ fn reachable_blocks(blocks: &[BasicBlock]) -> Vec<bool> {
 /// place, and `(*r)` names the same place. Then the assignments to `r` have no use, and the
 /// rule removes them.
 fn forward_references(blocks: &mut [BasicBlock], arg_count: usize, local_count: usize) {
+    struct Rewrite<'a>(&'a [Option<Place>]);
+    impl MutMirVisitor for Rewrite<'_> {
+        fn visit_place(&mut self, place: &mut Place, ptx: PlaceContext, location: Location) {
+            if let Some(source) = &self.0[place.local]
+                && place.projection.first() == Some(&ProjectionElem::Deref)
+            {
+                let mut projection = source.projection.clone();
+                projection.extend(place.projection.drain(1..));
+                *place = Place {
+                    local: source.local,
+                    projection,
+                };
+            }
+            self.super_place(place, ptx, location);
+        }
+    }
     #[derive(Clone, Default)]
     struct Uses {
         /// The borrowed place of the assignments `r = &P`.
@@ -401,17 +417,20 @@ fn forward_references(blocks: &mut [BasicBlock], arg_count: usize, local_count: 
     let mut uses = vec![Uses::default(); local_count];
     for block in blocks.iter() {
         for statement in &block.statements {
-            if let StatementKind::Assign(target, Rvalue::Ref(_, _, source)) = &statement.kind {
-                if target.projection.is_empty() && target.local > arg_count && simple(source) && source.local != target.local {
-                    let entry = &mut uses[target.local];
-                    match &entry.source {
-                        Some(old) if old != source => entry.bad = true,
-                        _ => entry.source = Some(source.clone()),
-                    }
-                    // The borrowed place is a use of its own local (not a deref).
-                    uses[source.local].bad = true;
-                    continue;
+            if let StatementKind::Assign(target, Rvalue::Ref(_, _, source)) = &statement.kind
+                && target.projection.is_empty()
+                && target.local > arg_count
+                && simple(source)
+                && source.local != target.local
+            {
+                let entry = &mut uses[target.local];
+                match &entry.source {
+                    Some(old) if old != source => entry.bad = true,
+                    _ => entry.source = Some(source.clone()),
                 }
+                // The borrowed place is a use of its own local (not a deref).
+                uses[source.local].bad = true;
+                continue;
             }
             let single = BasicBlock {
                 statements: vec![statement.clone()],
@@ -433,22 +452,6 @@ fn forward_references(blocks: &mut [BasicBlock], arg_count: usize, local_count: 
         return;
     }
 
-    struct Rewrite<'a>(&'a [Option<Place>]);
-    impl MutMirVisitor for Rewrite<'_> {
-        fn visit_place(&mut self, place: &mut Place, ptx: PlaceContext, location: Location) {
-            if let Some(source) = &self.0[place.local] {
-                if place.projection.first() == Some(&ProjectionElem::Deref) {
-                    let mut projection = source.projection.clone();
-                    projection.extend(place.projection.drain(1..));
-                    *place = Place {
-                        local: source.local,
-                        projection,
-                    };
-                }
-            }
-            self.super_place(place, ptx, location);
-        }
-    }
     for block in blocks.iter_mut() {
         block.statements.retain(|statement| {
             !matches!(&statement.kind, StatementKind::Assign(target, Rvalue::Ref(..))
@@ -595,12 +598,12 @@ impl Mentions {
                 self.index += 1;
             }
             fn visit_operand(&mut self, operand: &Operand, location: Location) {
-                if let Operand::Copy(place) | Operand::Move(place) = operand {
-                    if place.projection.is_empty() {
-                        self.out.reads[place.local].push((self.block, self.index));
-                        if matches!(operand, Operand::Move(_)) {
-                            self.out.moves[place.local].push((self.block, self.index));
-                        }
+                if let Operand::Copy(place) | Operand::Move(place) = operand
+                    && place.projection.is_empty()
+                {
+                    self.out.reads[place.local].push((self.block, self.index));
+                    if matches!(operand, Operand::Move(_)) {
+                        self.out.moves[place.local].push((self.block, self.index));
                     }
                 }
                 self.super_operand(operand, location);
@@ -626,10 +629,9 @@ impl Mentions {
             for (index, statement) in block.statements.iter().enumerate() {
                 if let StatementKind::Assign(_, Rvalue::Ref(_, _, place) | Rvalue::AddressOf(_, place) | Rvalue::Reborrow(_, _, place)) =
                     &statement.kind
+                    && !place.projection.iter().any(|elem| matches!(elem, ProjectionElem::Deref))
                 {
-                    if !place.projection.iter().any(|elem| matches!(elem, ProjectionElem::Deref)) {
-                        out.borrows[place.local].push((at, index));
-                    }
+                    out.borrows[place.local].push((at, index));
                 }
             }
         }
@@ -810,12 +812,13 @@ fn replace_reads_at(blocks: &mut [BasicBlock], (block, index): Point, temp: Loca
     }
     impl MutMirVisitor for Replace<'_> {
         fn visit_operand(&mut self, operand: &mut Operand, location: Location) {
-            if let Operand::Copy(place) | Operand::Move(place) = operand {
-                if place.local == self.temp && place.projection.is_empty() {
-                    *operand = Operand::Copy(self.source.clone());
-                    self.count += 1;
-                    return;
-                }
+            if let Operand::Copy(place) | Operand::Move(place) = operand
+                && place.local == self.temp
+                && place.projection.is_empty()
+            {
+                *operand = Operand::Copy(self.source.clone());
+                self.count += 1;
+                return;
             }
             self.super_operand(operand, location);
         }
@@ -950,7 +953,7 @@ fn order_blocks(blocks: Vec<BasicBlock>) -> Vec<BasicBlock> {
 }
 
 /// Applies `map` to each block target of a terminator, the unwind targets included.
-pub fn remap_targets(kind: &mut TerminatorKind, map: impl Fn(BasicBlockIdx) -> BasicBlockIdx) {
+pub(crate) fn remap_targets(kind: &mut TerminatorKind, map: impl Fn(BasicBlockIdx) -> BasicBlockIdx) {
     let remap_unwind = |unwind: &mut UnwindAction| {
         if let UnwindAction::Cleanup(target) = unwind {
             *target = map(*target);

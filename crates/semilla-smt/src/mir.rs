@@ -694,7 +694,7 @@ fn discriminants(ir: &Ir, d: &[String], dt: Option<u32>) -> (u32, Vec<u128>) {
         w,
         d.iter()
             .enumerate()
-            .map(|(index, text)| text.parse::<u128>().map(|value| value & m).unwrap_or(index as u128))
+            .map(|(index, text)| text.parse::<u128>().map_or(index as u128, |value| value & m))
             .collect(),
     )
 }
@@ -781,12 +781,12 @@ fn sort_of_bv(w: u32) -> String {
 fn sym_name(text: &str) -> String {
     let mut hash: u64 = 1469598103934665603;
     for byte in text.bytes() {
-        hash ^= byte as u64;
+        hash ^= u64::from(byte);
         hash = hash.wrapping_mul(1099511628211);
     }
     let short: String = text
         .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
+        .filter(char::is_ascii_alphanumeric)
         .rev()
         .take(16)
         .collect::<String>()
@@ -1002,7 +1002,7 @@ enum LoopMode {
 const CUT: &str = "@cut";
 const BOUND: &str = "@bound";
 
-impl<'a, 'b> Run<'a, 'b> {
+impl Run<'_, '_> {
     fn read(&self, state: &State, loc: &Loc) -> Result<V, Stop> {
         let mut value = state.slots.get(loc.slot).cloned().ok_or_else(|| Stop("a place with no slot".into()))?;
         let mut variant: Option<usize> = None;
@@ -1275,15 +1275,14 @@ impl<'a, 'b> Run<'a, 'b> {
         if term.s.len() <= SHARED_TERM {
             return term;
         }
-        let name = match self.decls.terms.get(&term.s) {
-            Some(name) => name.clone(),
-            None => {
-                let name = format!("|t{}|", self.decls.terms.len());
-                self.decls.lines.push(format!("(define-fun {name} () {sort} {})", term.s));
-                self.decls.names.insert(name.clone());
-                self.decls.terms.insert(term.s.clone(), name.clone());
-                name
-            }
+        let name = if let Some(name) = self.decls.terms.get(&term.s) {
+            name.clone()
+        } else {
+            let name = format!("|t{}|", self.decls.terms.len());
+            self.decls.lines.push(format!("(define-fun {name} () {sort} {})", term.s));
+            self.decls.names.insert(name.clone());
+            self.decls.terms.insert(term.s.clone(), name.clone());
+            name
         };
         tx(name, term.x)
     }
@@ -1667,7 +1666,7 @@ impl<'a, 'b> Run<'a, 'b> {
             IrRvalue::Ref(_, place) => {
                 // [R78.4-6] In a claim run: a reborrow `&*x` of an opaque value (a `&str`
                 // constant, the message of `panics_with`) is the same opaque value.
-                if CLAIM_RUN.with(|cell| cell.get())
+                if CLAIM_RUN.with(std::cell::Cell::get)
                     && matches!(place.p.as_slice(), [IrProj::D])
                     && let Ok(V::Opq(term)) = self
                         .loc(state, &IrPlace { l: place.l, p: Vec::new() })
@@ -1697,7 +1696,7 @@ impl<'a, 'b> Run<'a, 'b> {
     fn opaque_aggregate(&mut self, state: &State, ty: &Ty, variant: usize, operands: &[IrOp], values: Vec<V>) -> Result<V, Stop> {
         // The tries of the equivalence check before the congruence try keep the cause of
         // before 13b (R80.2-1).
-        if NO_CONGRUENCE.with(|cell| cell.get()) {
+        if NO_CONGRUENCE.with(std::cell::Cell::get) {
             MET_OPAQUE.with(|cell| cell.set(true));
             return Err(Stop("a value of a type that the check does not model".into()));
         }
@@ -2090,18 +2089,16 @@ impl<'a, 'b> Run<'a, 'b> {
                         _ => None,
                     })
                 };
-                let holds = match (pointee(ty_of(self, state, 0)), pointee(ty_of(self, state, 1))) {
-                    (Some(ta), Some(tb)) => self.relate(state, &a, &ta, &b, &tb, 0)?,
-                    _ => {
-                        let shape = |value: &V| flatten(value).into_iter().map(|(sort, _)| sort).collect::<Vec<_>>();
-                        if shape(&a) != shape(&b) {
-                            return Err(Stop(
-                                "the two values of `same` have other shapes, and no `#[relation]` of their two types gives their correspondence"
-                                    .into(),
-                            ));
-                        }
-                        not(&differ(&a, &b))
+                let holds = if let (Some(ta), Some(tb)) = (pointee(ty_of(self, state, 0)), pointee(ty_of(self, state, 1))) {
+                    self.relate(state, &a, &ta, &b, &tb, 0)?
+                } else {
+                    let shape = |value: &V| flatten(value).into_iter().map(|(sort, _)| sort).collect::<Vec<_>>();
+                    if shape(&a) != shape(&b) {
+                        return Err(Stop(
+                            "the two values of `same` have other shapes, and no `#[relation]` of their two types gives their correspondence".into(),
+                        ));
                     }
+                    not(&differ(&a, &b))
                 };
                 self.write(state, &dest, V::Bool(holds))?;
                 self.jump(state, target)?;
@@ -2210,7 +2207,7 @@ impl<'a, 'b> Run<'a, 'b> {
     /// [R78.4-6] The outcome of the closure of a prelude function: the result of the prelude
     /// function in its destination, or the run of the second closure of `same_outcome`.
     fn caught(&mut self, state: &mut State, catch: &Catch, outcome: Outcome) -> Result<Next, Stop> {
-        let effects: Vec<Effect> = state.effects.get(catch.effects..).map(<[Effect]>::to_vec).unwrap_or_default();
+        let effects: Vec<Effect> = state.effects.get(catch.effects..).map_or_default(<[Effect]>::to_vec);
         // [R82.2-1] The effects of the call: the effects on the world, and the value of each
         // place that the closure can write, after the call.
         let mut places = Vec::new();
@@ -2342,7 +2339,7 @@ impl<'a, 'b> Run<'a, 'b> {
         // `Vec`s have the model in a check of the intent files only: the equivalence check of a
         // step keeps the call as before (its results stay).
         if let Some(model) = &callee.s
-            && (!matches!(model.as_str(), "vec_eq" | "vec_ne") || INTENT_MODEL.with(|cell| cell.get()))
+            && (!matches!(model.as_str(), "vec_eq" | "vec_ne") || INTENT_MODEL.with(std::cell::Cell::get))
         {
             return self.seq_call(state, model, &values, &dest_loc, dest_ty.as_ref(), target, unwind);
         }
@@ -2417,7 +2414,7 @@ impl<'a, 'b> Run<'a, 'b> {
             if let Some(cause) = &form.u {
                 return Err(Stop(format!("the callee `{name}` has no form ({cause})")));
             }
-            if depth >= MAX_DEPTH + 1 {
+            if depth > MAX_DEPTH {
                 if changed {
                     return Err(Stop(format!("the callee `{name}` changes in the step, and the inline step is too deep")));
                 }
@@ -2592,7 +2589,7 @@ impl<'a, 'b> Run<'a, 'b> {
         for (position, inner_ty, target_loc) in writes {
             // [R82.2-3] A writer of a type that the check does not model: the place gets a value
             // with no meaning (a free function of the call), and the claim names the write.
-            if INTENT_MODEL.with(|cell| cell.get()) && has_opaque(&inner_ty, 0) {
+            if INTENT_MODEL.with(std::cell::Cell::get) && has_opaque(&inner_ty, 0) {
                 let text = format!("`{renamed}` writes a place of the type `{}`", short_type(&type_name(Some(&inner_ty))));
                 if !self.decls.unmodeled.contains(&text) {
                     self.decls.unmodeled.push(text);
@@ -2626,7 +2623,7 @@ impl<'a, 'b> Run<'a, 'b> {
     /// in a claim run whose callee has the prefix of a version, outside each inlined body of a
     /// tree (the claim body, its closures, and its own helpers).
     fn trace_call(&mut self, state: &mut State, callee: &IrCallee, args: &[IrOp], values: &[V], dest: &Loc, dest_ty: Option<&Ty>) {
-        if !CLAIM_RUN.with(|cell| cell.get()) || callee.m.is_some() {
+        if !CLAIM_RUN.with(std::cell::Cell::get) || callee.m.is_some() {
             return;
         }
         let version = |name: &str| name.starts_with(BEFORE_PREFIX) || name.starts_with(AFTER_PREFIX);
@@ -3124,7 +3121,7 @@ fn call_value(decls: &mut Decls, ty: &Ty, name: &str, args: &[T], sorts: &[Strin
         return Err(Stop("a call result of a deep type".into()));
     }
     let apply = |decls: &mut Decls, sort: String| -> T {
-        let symbol = format!("{name}_{}", sort.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>());
+        let symbol = format!("{name}_{}", sort.chars().filter(char::is_ascii_alphanumeric).collect::<String>());
         let signature = sorts.join(" ");
         decls.declare(
             &format!("{symbol}|{signature}"),
@@ -3224,24 +3221,23 @@ fn call_value(decls: &mut Decls, ty: &Ty, name: &str, args: &[T], sorts: &[Strin
         Some(IrTy::Seq { e, n: fixed, .. }) => {
             let e = SeqE::of(&ty.at(e)).ok_or_else(|| Stop("a call result of a sequence that the check does not model".into()))?;
             let seq = apply(decls, e.sort());
-            let n = match fixed {
-                Some(fixed) => bv_lit(u128::from(fixed), 64),
-                None => {
-                    let name = format!("{name}n");
-                    let symbol = format!("{name}_{}", "BitVec64");
-                    let signature = sorts.join(" ");
-                    decls.declare(
-                        &format!("{symbol}|{signature}"),
-                        format!("(declare-fun |{symbol}| ({signature}) (_ BitVec 64))"),
-                    );
-                    if args.is_empty() {
-                        tx(format!("|{symbol}|"), false)
-                    } else {
-                        tx(
-                            format!("(|{symbol}| {})", args.iter().map(|arg| arg.s.as_str()).collect::<Vec<_>>().join(" ")),
-                            false,
-                        )
-                    }
+            let n = if let Some(fixed) = fixed {
+                bv_lit(u128::from(fixed), 64)
+            } else {
+                let name = format!("{name}n");
+                let symbol = format!("{name}_{}", "BitVec64");
+                let signature = sorts.join(" ");
+                decls.declare(
+                    &format!("{symbol}|{signature}"),
+                    format!("(declare-fun |{symbol}| ({signature}) (_ BitVec 64))"),
+                );
+                if args.is_empty() {
+                    tx(format!("|{symbol}|"), false)
+                } else {
+                    tx(
+                        format!("(|{symbol}| {})", args.iter().map(|arg| arg.s.as_str()).collect::<Vec<_>>().join(" ")),
+                        false,
+                    )
                 }
             };
             decls.assume.push(format!(
@@ -3957,14 +3953,13 @@ fn input(
         Some(IrTy::Seq { e, n, .. }) => {
             let e = SeqE::of(&ty.at(e)).ok_or_else(|| Stop("an input of a sequence that the check does not model".into()))?;
             decls.declare(&symbol, format!("(declare-const {symbol} {})", e.sort()));
-            let length = match n {
-                Some(n) => bv_lit(u128::from(n), 64),
-                None => {
-                    let length = format!("|in {name}.len|");
-                    decls.declare(&length, format!("(declare-const {length} (_ BitVec 64))"));
-                    decls.assume.push(format!("(bvule {length} {})", bv_lit(i64::MAX as u128, 64).s));
-                    t(length)
-                }
+            let length = if let Some(n) = n {
+                bv_lit(u128::from(n), 64)
+            } else {
+                let length = format!("|in {name}.len|");
+                decls.declare(&length, format!("(declare-const {length} (_ BitVec 64))"));
+                decls.assume.push(format!("(bvule {length} {})", bv_lit(i64::MAX as u128, 64).s));
+                t(length)
             };
             decls.assume.push(format!("(= (seq.len {symbol}) (bv2nat {}))", length.s));
             decls.seqs.push((symbol.clone(), e));
@@ -4155,7 +4150,7 @@ fn local_maps(a: &CutState, b: &CutState, base: usize, rename: &dyn Fn(&str) -> 
     let mut maps: Vec<Vec<(usize, usize)>> = vec![Vec::new()];
     // The shared input slots map to themselves.
     for slot in 0..base.min(a.slots.len()).min(b.slots.len()) {
-        for map in maps.iter_mut() {
+        for map in &mut maps {
             map.push((slot, slot));
         }
     }
@@ -4275,22 +4270,21 @@ fn fresh_state(
         }
         let Some(Some(ty)) = types.get(slot).cloned() else { continue };
         let pair = map.iter().position(|(sa, sb)| if old { *sa == slot } else { *sb == slot });
-        let value = match pair.and_then(|index| shared.get(&index).cloned()) {
-            Some(value) => value,
-            None => {
-                let name = match pair {
-                    Some(index) => format!("@loop {index}"),
-                    None => format!("@loop {} {slot}", if old { "o" } else { "n" }),
-                };
-                let value = input(decls, &ty, &name, &mut extra_slots, &mut extra_types, &mut muts, 0)?;
-                if matches!(value, V::Ptr(_)) || !extra_slots.is_empty() {
-                    return Err(Stop("a reference in the state of the loop".into()));
-                }
-                if let Some(index) = pair {
-                    shared.insert(index, value.clone());
-                }
-                value
+        let value = if let Some(value) = pair.and_then(|index| shared.get(&index).cloned()) {
+            value
+        } else {
+            let name = match pair {
+                Some(index) => format!("@loop {index}"),
+                None => format!("@loop {} {slot}", if old { "o" } else { "n" }),
+            };
+            let value = input(decls, &ty, &name, &mut extra_slots, &mut extra_types, &mut muts, 0)?;
+            if matches!(value, V::Ptr(_)) || !extra_slots.is_empty() {
+                return Err(Stop("a reference in the state of the loop".into()));
             }
+            if let Some(index) = pair {
+                shared.insert(index, value.clone());
+            }
+            value
         };
         slots[slot] = value;
     }
@@ -4539,7 +4533,7 @@ fn outcomes_differ(a: &Outcome, a_effects: &[Effect], b: &Outcome, b_effects: &[
 /// 82). The equivalence check of a step keeps its formula, so a step with no intent file keeps
 /// its queries.
 fn seq_eq(x: &Sq, y: &Sq) -> T {
-    if INTENT_MODEL.with(|cell| cell.get()) {
+    if INTENT_MODEL.with(std::cell::Cell::get) {
         and(&[eq_t(&x.s, &y.s), eq_t(&x.n, &y.n)])
     } else {
         eq_t(&x.s, &y.s)
@@ -4627,7 +4621,7 @@ fn outcome_differs(a: &PathOut, b: &PathOut) -> T {
                 return t("true");
             }
             // `except = [panic_message]` of a claim (R67.3-7): the kind decides.
-            if claim::IGNORE_PANIC_ARGS.with(|cell| cell.get()) {
+            if claim::IGNORE_PANIC_ARGS.with(std::cell::Cell::get) {
                 return or(&parts);
             }
             if a1.len() != a2.len() {
@@ -4770,7 +4764,7 @@ fn value_text(value: &V, ty: Option<&Ty>, model: &BTreeMap<String, String>) -> S
             let bits = parse_bv(&raw);
             match (bits, ty.and_then(|ty| ty.get())) {
                 (Some(v), Some(IrTy::Int(w, true))) => signed_lit(v, *w).to_string(),
-                (Some(v), Some(IrTy::Char)) => char::from_u32(v as u32).map(|c| format!("{c:?}")).unwrap_or_else(|| v.to_string()),
+                (Some(v), Some(IrTy::Char)) => char::from_u32(v as u32).map_or_else(|| v.to_string(), |c| format!("{c:?}")),
                 (Some(v), _) => v.to_string(),
                 (None, _) => raw,
             }
@@ -4784,10 +4778,7 @@ fn value_text(value: &V, ty: Option<&Ty>, model: &BTreeMap<String, String>) -> S
         V::Tup(items) => {
             let types: Vec<Option<Ty>> = match ty.and_then(|ty| ty.get()) {
                 Some(IrTy::Tuple(list)) => list.iter().map(|id| ty.map(|ty| ty.at(*id))).collect(),
-                Some(IrTy::Adt { v, .. }) => v
-                    .first()
-                    .map(|list| list.iter().map(|id| ty.map(|ty| ty.at(*id))).collect())
-                    .unwrap_or_default(),
+                Some(IrTy::Adt { v, .. }) => v.first().map_or_default(|list| list.iter().map(|id| ty.map(|ty| ty.at(*id))).collect()),
                 Some(IrTy::Clo { v, .. }) => v.iter().map(|id| ty.map(|ty| ty.at(*id))).collect(),
                 _ => Vec::new(),
             };
@@ -4953,7 +4944,7 @@ fn pattern(value: &V, ty: Option<&Ty>, model: &BTreeMap<String, String>, top: bo
             .collect()
     };
     match (value, kind) {
-        (V::Bv(..) | V::Bool(_), _) => debug_text(value, ty, model).map(Pat::Lit).unwrap_or(Pat::Any),
+        (V::Bv(..) | V::Bool(_), _) => debug_text(value, ty, model).map_or(Pat::Any, Pat::Lit),
         (V::Tup(items), Some(IrTy::Tuple(list))) => Pat::Tuple(parts(items, list)),
         (V::Tup(items), Some(IrTy::Adt { n, v, fs, e: false, .. })) => {
             let types = v.first().cloned().unwrap_or_default();
@@ -4976,7 +4967,7 @@ fn pattern(value: &V, ty: Option<&Ty>, model: &BTreeMap<String, String>, top: bo
             let types = v.get(index).cloned().unwrap_or_default();
             pattern_of(
                 format!("{}::{variant}", path(n)),
-                fs.get(index).map(Vec::as_slice).unwrap_or_default(),
+                fs.get(index).map_or_default(Vec::as_slice),
                 parts(fields, &types),
             )
         }
@@ -5058,7 +5049,7 @@ fn rust_expr(value: &V, ty: Option<&Ty>, model: &BTreeMap<String, String>) -> Re
                 .map(|(item, id)| rust_expr(item, ty.map(|ty| ty.at(*id)).as_ref(), model))
                 .collect::<Result<_, _>>()?;
             let variant = format!("{}::{}", path(n), vn.get(index).ok_or_else(missing)?);
-            Ok(literal_text_of(&variant, fs.get(index).map(Vec::as_slice).unwrap_or_default(), &parts))
+            Ok(literal_text_of(&variant, fs.get(index).map_or_default(Vec::as_slice), &parts))
         }
         (V::Seq(_), IrTy::Seq { k, .. }) => {
             let text = debug_text(value, ty, model).ok_or_else(missing)?;
@@ -5135,10 +5126,9 @@ fn run_case(
             .iter()
             .enumerate()
             .map(|(index, slot)| {
-                out.after
-                    .get(index)
-                    .map(|value| pattern(value, types.get(*slot).and_then(|ty| ty.as_ref()), model, true))
-                    .unwrap_or(semilla_core::run::Pat::Any)
+                out.after.get(index).map_or(semilla_core::run::Pat::Any, |value| {
+                    pattern(value, types.get(*slot).and_then(|ty| ty.as_ref()), model, true)
+                })
             })
             .collect();
         RunOut { exit, muts }
@@ -5254,7 +5244,7 @@ fn panic_text(exit: &Exit) -> String {
 fn literal_text(text: &str) -> Option<String> {
     let start = text.find("memory [")? + "memory [".len();
     let end = start + text[start..].find(']')?;
-    let hex: String = text[start..end].chars().filter(|c| c.is_ascii_hexdigit()).collect();
+    let hex: String = text[start..end].chars().filter(char::is_ascii_hexdigit).collect();
     let bytes: Option<Vec<u8>> = (0..hex.len() / 2)
         .map(|at| u8::from_str_radix(&hex[2 * at..2 * at + 2], 16).ok())
         .collect();
@@ -5379,7 +5369,10 @@ pub fn check_bodies_until(solver: &Solver, old: &Side, new: &Side, step: &Step, 
 
 fn check_bodies_in(solver: &Solver, old: &Side, new: &Side, step: &Step) -> Checked {
     // A nested check (a closure link) has its own sets of the helpers (R66.10-4).
-    let outer = (SKIPPED_HELPERS.with(|cell| cell.take()), HELPER_STOPS.with(|cell| cell.take()));
+    let outer = (
+        SKIPPED_HELPERS.with(std::cell::RefCell::take),
+        HELPER_STOPS.with(std::cell::RefCell::take),
+    );
     let checked = check_bodies_helpers(solver, old, new, step);
     SKIPPED_HELPERS.with(|cell| cell.replace(outer.0));
     HELPER_STOPS.with(|cell| cell.replace(outer.1));
@@ -5427,7 +5420,7 @@ fn check_bodies_helpers(solver: &Solver, old: &Side, new: &Side, step: &Step) ->
     // (the first try, then the second try). A try that decides gives the result; else the
     // result and its cause stay.
     NO_CONGRUENCE.with(|cell| cell.set(false));
-    let met = MET_OPAQUE.with(|cell| cell.get());
+    let met = MET_OPAQUE.with(std::cell::Cell::get);
     // The tries have their own budget, apart from the budget of the step: they never change
     // another result of the step.
     if met && matches!(&checked.verdict, Verdict::NotDecided { cause } if !crate::budget::is_stop(cause)) {
@@ -5469,7 +5462,7 @@ fn check_bodies_tries(solver: &Solver, old: &Side, new: &Side, step: &Step) -> C
         if stopped(&result.0) || !matches!(result.0, Verdict::NotDecided { .. }) {
             break;
         }
-        let found = HELPER_STOPS.with(|cell| cell.take());
+        let found = HELPER_STOPS.with(std::cell::RefCell::take);
         let skipped = SKIPPED_HELPERS.with(|cell| cell.borrow().clone());
         if found.is_subset(&skipped) {
             break;
@@ -5508,10 +5501,10 @@ fn check_bodies_tries(solver: &Solver, old: &Side, new: &Side, step: &Step) -> C
         let decides = !matches!(second.0, Verdict::NotDecided { .. });
         // The first try can inline small helpers of the standard library (design 66, part C);
         // the second try inlines each of them too.
-        if decides || second.1.len() >= first_inlined.len().max(1) {
-            if decides || matches!(&result.0, Verdict::NotDecided { cause } if cause.contains("depends on")) {
-                result = second;
-            }
+        if (decides || second.1.len() >= first_inlined.len().max(1))
+            && (decides || matches!(&result.0, Verdict::NotDecided { cause } if cause.contains("depends on")))
+        {
+            result = second;
         }
     }
     let (verdict, inlined) = result;
@@ -5690,8 +5683,7 @@ fn changed_constants(decls: &Decls) -> (Vec<String>, Vec<String>) {
             for (item, hash) in after {
                 let known = before.iter().find(|(name, _)| name == item);
                 let parts: Vec<String> = known
-                    .map(|(_, value)| semilla_core::text::unknown_causes(value))
-                    .unwrap_or_default()
+                    .map_or_default(|(_, value)| semilla_core::text::unknown_causes(value))
                     .into_iter()
                     .chain(semilla_core::text::unknown_causes(hash))
                     .collect();
@@ -5752,7 +5744,7 @@ thread_local! {
 /// its limits). A pair by name or by place never makes a proof: it only gives the order of the
 /// pairs. Only the identities that an outcome uses count.
 fn closure_links(solver: &Solver, old: &Side, new: &Side, step: &Step, decls: &mut Decls, outs: &[&[PathOut]], queries: &mut usize) {
-    if decls.clos.is_empty() || LINK_DEPTH.with(|depth| depth.get()) >= MAX_LINK_DEPTH || past_deadline() {
+    if decls.clos.is_empty() || LINK_DEPTH.with(std::cell::Cell::get) >= MAX_LINK_DEPTH || past_deadline() {
         return;
     }
     let mut used = String::new();
@@ -6152,8 +6144,7 @@ fn decide(
                             .mut_names
                             .iter()
                             .find(|(at, _)| at == slot)
-                            .map(|(_, name)| name.clone())
-                            .unwrap_or_else(|| "*_".into()),
+                            .map_or_else(|| "*_".into(), |(_, name)| name.clone()),
                         types[*slot].clone(),
                     )
                 })
@@ -6238,6 +6229,7 @@ impl Relation {
     }
 
     /// The short name of the function (`cart`).
+    #[must_use]
     pub fn short(&self) -> &str {
         self.name.rsplit("::").next().unwrap_or(&self.name)
     }
@@ -6274,6 +6266,7 @@ pub fn with_used_relations<R>(f: impl FnOnce() -> R) -> (R, Vec<String>) {
 /// a body of the old tree, its new type for a body of the new tree): an aggregate or a constant
 /// of the type, a write into a place of the type, or a `&mut` borrow of a part of such a place.
 /// The rule reads the compiler types of the form, never a name.
+#[must_use]
 pub fn makes_or_changes(ir: &Arc<Ir>, relation: &Relation, old: bool) -> bool {
     let Some((a, b)) = relation.types() else { return false };
     if ir.u.is_some() {
@@ -6369,6 +6362,7 @@ fn relations() -> Arc<Vec<Relation>> {
 }
 
 /// The relations of the check that runs on this thread.
+#[must_use]
 pub fn relations_now() -> Vec<Relation> {
     relations().to_vec()
 }
@@ -6473,6 +6467,7 @@ fn relation_for(old: &Ty, new: &Ty) -> Option<Relation> {
 /// inside a tuple, a reference, a sequence, or a struct or an enum of one definition (an
 /// `Option<T>`). Then equal MIR of the two versions is no proof: the two bodies read and write
 /// values of two types, and only the relation tells if the outcomes correspond.
+#[must_use]
 pub fn relation_applies(old: &Arc<Ir>, new: &Arc<Ir>) -> bool {
     !relations().is_empty() && (0..=old.a.min(new.a)).any(|local| local_fits(old, new, local))
 }
@@ -6960,7 +6955,7 @@ mod tests {
             seq_units("(seq.++ (seq.unit #x00000001) (seq.unit (_ bv2 32)))"),
             ["#x00000001", "(_ bv2 32)"]
         );
-        assert!(seq_units("(as seq.empty (Seq (_ BitVec 32)))").is_empty());
+        assert_eq!(seq_units("(as seq.empty (Seq (_ BitVec 32)))"), [] as [std::string::String; 0]);
         let mut model = BTreeMap::new();
         model.insert("s".to_string(), "(seq.++ (seq.unit #x00000002) (seq.unit #x00000001))".to_string());
         let ty = Ty {
@@ -7345,7 +7340,7 @@ mod tests {
                         d: Vec::new(),
                         dt: None,
                         e: false,
-                        fs: vec![fields.iter().map(|f| f.to_string()).collect()],
+                        fs: vec![fields.iter().map(std::string::ToString::to_string).collect()],
                     },
                 ],
                 ..Ir::default()
@@ -7369,7 +7364,7 @@ mod tests {
                         d: Vec::new(),
                         dt: None,
                         e: false,
-                        fs: vec![fields.iter().map(|f| f.to_string()).collect()],
+                        fs: vec![fields.iter().map(std::string::ToString::to_string).collect()],
                     },
                 ],
                 ..Ir::default()

@@ -26,7 +26,7 @@ pub(crate) struct Check {
 
 impl Check {
     /// The errors of rustc and of Semilla.
-    pub fn errors(&self) -> (usize, usize) {
+    pub(crate) fn errors(&self) -> (usize, usize) {
         let rustc = self.compiled.diagnostics.iter().filter(|d| d.level == "error").count();
         let semilla = self.findings.iter().filter(|f| f.error).count();
         (rustc, semilla)
@@ -219,8 +219,7 @@ fn pair_key(oracle: &crate::oracle::NormalOracle, before: &str, after: &str, con
         let cache = oracle.cache_folder(tree, "n0", config)?.1;
         let time = std::fs::metadata(cache.join(".complete"))
             .and_then(|meta| meta.modified())
-            .map(|time| format!("{time:?}"))
-            .unwrap_or_default();
+            .map_or_default(|time| format!("{time:?}"));
         Ok(format!("{} {time}", cache.display()))
     };
     Ok(format!("{}\n{}\n{}", oracle.repo.cache_dir().display(), folder(before)?, folder(after)?))
@@ -413,11 +412,7 @@ pub(crate) fn impl_trait(name: &str) -> Option<String> {
 /// (a trait of the standard library has a path in `core`, `alloc`, and `std`: one definition,
 /// design 68.9).
 pub(crate) fn same_trait(a: &str, b: &str) -> bool {
-    let tail = |path: &str| {
-        path.split_once("::")
-            .map(|(_, rest)| rest.to_string())
-            .unwrap_or_else(|| path.to_string())
-    };
+    let tail = |path: &str| path.split_once("::").map_or_else(|| path.to_string(), |(_, rest)| rest.to_string());
     a == b || (a.contains("::") && b.contains("::") && tail(a) == tail(b))
 }
 
@@ -450,8 +445,7 @@ fn pair(oracle: &crate::oracle::NormalOracle, step: &semilla_core::Step, config:
         })?;
         let time = std::fs::metadata(cache.join(".complete"))
             .and_then(|meta| meta.modified())
-            .map(|time| format!("{time:?}"))
-            .unwrap_or_default();
+            .map_or_default(|time| format!("{time:?}"));
         keys.push_str(&format!("{}\n{time}\n", cache.display()));
         libraries.push(found);
     }
@@ -638,8 +632,7 @@ fn clean_panic(
         .diagnostics
         .iter()
         .find(|d| d.level == "error" && (is_panic(&d.message) || is_panic(&d.rendered)))
-        .map(|d| d.message.lines().next().unwrap_or("").to_string())
-        .unwrap_or_default();
+        .map_or_default(|d| d.message.lines().next().unwrap_or("").to_string());
     let _ = message;
     compiled
         .diagnostics
@@ -648,7 +641,7 @@ fn clean_panic(
         Some((file_at, line, _, function)) if set.len() == 1 => (Some(files[*file_at].path.clone()), *line, format!("the claim `fn {function}`")),
         _ => (None, 0, "a claim of the intent files (the search found no one claim)".to_string()),
     };
-    let place = file.as_ref().map(|file| format!("\n  --> {file}:{line}:1")).unwrap_or_default();
+    let place = file.as_ref().map_or_default(|file| format!("\n  --> {file}:{line}:1"));
     let text =
         format!("the compiler stopped with an internal error at {function}; Semilla does not check this claim (`semilla intent explain S0121`)");
     compiled.diagnostics.insert(
@@ -675,8 +668,7 @@ pub(crate) fn render_finding(finding: &semilla_intent::heads::Finding, text: &st
     let start_column = finding.column.saturating_sub(1);
     let length = text
         .get(finding.start..finding.end)
-        .map(|part| part.lines().next().unwrap_or("").chars().count())
-        .unwrap_or(1)
+        .map_or(1, |part| part.lines().next().unwrap_or("").chars().count())
         .max(1);
     let mut out = format!(
         "{word}[{}]: {}\n{pad}--> {}:{}:{}\n{pad} |\n{} | {line_text}\n{pad} | {}{}\n",
@@ -752,7 +744,7 @@ mod tests {
         let (heads, _) = heads_of(&clean);
         let mut compiled = fake(&clean);
         clean_panic(&mut compiled, &heads, &clean, &|sources| Some(fake(sources)));
-        assert!(compiled.diagnostics.is_empty());
+        assert_eq!(compiled.diagnostics, [] as [semilla_normal::intent::Diagnostic; 0]);
     }
 }
 

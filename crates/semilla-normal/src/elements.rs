@@ -123,6 +123,7 @@ pub struct Symbol {
 pub struct RecordSymbol(pub String, pub i64, pub i64, pub i64);
 
 /// The symbol of a record entry, with its place. `None` for an entry that is not valid.
+#[must_use]
 pub fn record_symbol(files: &[String], symbol: &RecordSymbol) -> Option<Symbol> {
     let RecordSymbol(path, file, start, end) = symbol;
     let place = match usize::try_from(*file) {
@@ -148,6 +149,7 @@ pub struct RecordDefs {
 
 impl RecordDefs {
     /// Each definition with the symbols that it names, and the flags of each one.
+    #[must_use]
     pub fn entries(&self) -> Vec<(Symbol, Vec<(Symbol, u8)>)> {
         let symbol = |index: &u32| self.s.get(*index as usize).and_then(|found| record_symbol(&self.f, found));
         self.d
@@ -273,7 +275,7 @@ impl ElementDiff {
                     .iter()
                     .any(|found| (found.kind, &found.callee, &found.call) == (known.kind, &known.callee, &known.call))
             });
-            for known in self.transforms.iter_mut() {
+            for known in &mut self.transforms {
                 if let Some(found) = other
                     .transforms
                     .iter()
@@ -392,6 +394,7 @@ pub struct RecordElements {
 
 impl RecordElements {
     /// The symbols of each element (design 44). `None` if the data is not valid.
+    #[must_use]
     pub fn symbols(&self) -> Option<Vec<Vec<Symbol>>> {
         let table: Vec<Option<Symbol>> = self.s.iter().map(|symbol| record_symbol(&self.f, symbol)).collect();
         let mut out = vec![Vec::new(); self.n];
@@ -410,6 +413,7 @@ impl RecordElements {
 
     /// The kind and the declaration ranges of each local (design 45). An entry that is not
     /// valid has the kind `-1` and no range.
+    #[must_use]
     pub fn declarations(&self) -> Vec<(i64, Vec<Place>)> {
         let place = |file: &i64, start: &i64, end: &i64| -> Option<Place> {
             let file = self.f.get(usize::try_from(*file).ok()?)?.clone();
@@ -431,6 +435,7 @@ impl RecordElements {
 
     /// The ranges of each element: the tokens and the outermost macro call. `None` if the
     /// data is not valid.
+    #[must_use]
     pub fn ranges(&self) -> Option<Vec<(Option<Place>, Option<Place>)>> {
         let mut out = vec![(None, None); self.n];
         let place = |file: i64, start: i64, end: i64| -> Option<Option<Place>> {
@@ -457,11 +462,17 @@ impl RecordElements {
 }
 
 /// Writes shared element ranges (for `BodyRecord::elements`).
+///
+/// # Errors
+/// Returns the error of `serializer`.
 pub fn serialize_shared<S: serde::Serializer>(value: &Option<std::sync::Arc<RecordElements>>, serializer: S) -> Result<S::Ok, S::Error> {
     value.as_deref().serialize(serializer)
 }
 
 /// Reads shared element ranges (for `BodyRecord::elements`).
+///
+/// # Errors
+/// Returns the error of `deserializer` when the value is not a list of element ranges.
 pub fn deserialize_shared<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<std::sync::Arc<RecordElements>>, D::Error> {
     Ok(Option::<RecordElements>::deserialize(deserializer)?.map(std::sync::Arc::new))
 }
@@ -630,7 +641,7 @@ fn unprojected(text: &str, changed: &BTreeSet<usize>) -> (String, Vec<(usize, Op
             while range.0 > at && text.as_bytes()[range.0 - 1] == b'(' {
                 match matching(range.0 - 1) {
                     Some(close) if layer(&text[range.1..close]) => {
-                        field = text[range.1..close].split_once(": ").map(|(_, ty)| ty.to_string()).unwrap_or_default();
+                        field = text[range.1..close].split_once(": ").map_or_default(|(_, ty)| ty.to_string());
                         range = (range.0 - 1, close + 1);
                     }
                     _ => break,
@@ -787,7 +798,7 @@ fn fold_copies(parsed: &Parsed, keys: &mut [(String, Vec<Number>)], args: usize)
         {
             continue;
         }
-        for number in keys[next].1.iter_mut() {
+        for number in &mut keys[next].1 {
             if *number == Number::Local(temp) {
                 *number = Number::Local(source);
             }
@@ -962,14 +973,14 @@ pub fn diff_cached(old: (&str, &RecordElements), new: (&str, &RecordElements)) -
     let key = hasher.finish();
     if let Some(found) = DIFFS
         .lock()
-        .unwrap_or_else(|error| error.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .as_ref()
         .and_then(|known| known.get(&key))
     {
         return found.clone();
     }
     let found = diff(old, new);
-    let mut known = DIFFS.lock().unwrap_or_else(|error| error.into_inner());
+    let mut known = DIFFS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let known = known.get_or_insert_with(Default::default);
     if known.len() >= MOST_DIFFS {
         known.clear();
@@ -980,6 +991,7 @@ pub fn diff_cached(old: (&str, &RecordElements), new: (&str, &RecordElements)) -
 
 /// Compares two canonical texts with their element ranges. `None` if the ranges do not fit the
 /// texts (an old record, or a text with a line that is not an element).
+#[must_use]
 pub fn diff(old: (&str, &RecordElements), new: (&str, &RecordElements)) -> Option<ElementDiff> {
     diff_keyed(old, new, [None, None])
 }
@@ -993,6 +1005,7 @@ pub type OrderKey = (String, Vec<(usize, usize)>);
 /// for each element, in the order of the text), in place of the order of the source places. The
 /// places of the output stay the places of the ranges. A side with keys has no anchored pairs
 /// (the offsets of its places are not the offsets of one body).
+#[must_use]
 pub fn diff_keyed(old: (&str, &RecordElements), new: (&str, &RecordElements), order: [Option<&[OrderKey]>; 2]) -> Option<ElementDiff> {
     diff_inner(old, new, order, [&BTreeSet::new(), &BTreeSet::new()])
 }
@@ -1001,6 +1014,7 @@ pub fn diff_keyed(old: (&str, &RecordElements), new: (&str, &RecordElements), or
 /// 100): the elements of each side whose token place is in `explained` leave the rest of their
 /// region before it pairs (R100.1-1 to R100.1-3), so the rest pairs only with the elements that no
 /// transformation explains. The equal pairs (step (a) of R90.1-1) do not change.
+#[must_use]
 pub fn diff_explained(old: (&str, &RecordElements), new: (&str, &RecordElements), explained: [&BTreeSet<Place>; 2]) -> Option<ElementDiff> {
     diff_inner(old, new, [None, None], explained)
 }
@@ -1342,7 +1356,7 @@ fn diff_inner(
         };
         let mut table_pairs: Vec<(usize, usize, bool)> = partner.iter().enumerate().filter_map(|(a, b)| Some((a, (*b)?, true))).collect();
         table_pairs.extend(changed_pairs.iter().map(|(a, b)| (*a, *b, false)));
-        table_pairs.sort();
+        table_pairs.sort_unstable();
         let decls = |record: &RecordElements| -> Vec<(i64, Option<Place>)> {
             record
                 .declarations()
@@ -1819,7 +1833,7 @@ fn shape(key: &str, types: &[&str]) -> String {
 ///    other side after the types of the changed locals of each are replaced (and the unwind
 ///    action: an unwind edge that one side has and the other side has not needs a first
 ///    element of the cleanup block that differs, and takes its causes);
-/// 2b. it has no such pair, and its key is equal to the key of an element that differs on the
+///    2b. it has no such pair, and its key is equal to the key of an element that differs on the
 ///    other side after each field or downcast projection of a changed local is removed, with
 ///    at least one removed projection, and with equal projections where both sides have one
 ///    (fix round 1 of design 46: rule 3c forwards a binding that copies a place on one side
@@ -1880,7 +1894,7 @@ fn dependence(sides: &[Side; 2], locals: &Bijection, partner: &[Option<usize>], 
     // The sources of each changed local.
     let local_sources = |side: usize, local: usize| -> Vec<Source> {
         let data = &sides[side];
-        let places = declarations[side].get(local).map(|(_, places)| places.clone()).unwrap_or_default();
+        let places = declarations[side].get(local).map_or_default(|(_, places)| places.clone());
         let mut found: Vec<Source> = places.into_iter().map(|place| Source::Declaration(side, place)).collect();
         if let Some((writers, readers)) = users[side].get(&local) {
             let readers = readers.iter().filter(|index| inferred(side, local) && !writers.contains(index));
@@ -2086,7 +2100,7 @@ fn dependence(sides: &[Side; 2], locals: &Bijection, partner: &[Option<usize>], 
                         tags.push(None);
                         continue;
                     };
-                    let tag = places.get_mut(local).and_then(|list| list.pop_front()).flatten();
+                    let tag = places.get_mut(local).and_then(std::collections::VecDeque::pop_front).flatten();
                     if changed[side].contains(local) {
                         types.extend(typed(side, *local));
                     }
@@ -2246,7 +2260,7 @@ mod tests {
             assert_eq!(first, second);
             // Each element that differs is in one region with its partner.
             assert_eq!(first.changed.len(), first.old.len().min(first.new.len()), "{count}");
-            assert!(!first.new.is_empty());
+            assert_ne!(first.new, [] as [crate::elements::Element; 0]);
         }
     }
 
@@ -2299,7 +2313,7 @@ mod tests {
         let old = text(&["_2 = _1", "_0 = _2", "return"]);
         let new = old.replace("let _2: u32", "let _2: u64");
         let found = diff((&old, &record(3)), (&new, &record(3))).unwrap();
-        assert!(!found.old.is_empty());
+        assert_ne!(found.old, [] as [crate::elements::Element; 0]);
         let new = old.replace("fn _(_1: u32)", "fn _(_1: u64)");
         assert!(diff_other(&old, &new));
     }
@@ -2811,7 +2825,7 @@ mod tests {
         );
         let found = super::diff((&old, &record_at(&[0, 10, 20])), (&new, &record_at(&[0, 5, 10, 20]))).unwrap();
         assert!(found.old.iter().chain(&found.new).all(|element| element.sources.is_empty()), "{found:?}");
-        assert!(!found.new.is_empty());
+        assert_ne!(found.new, [] as [crate::elements::Element; 0]);
     }
 
     #[test]
@@ -3092,7 +3106,7 @@ mod tests {
         );
         assert_eq!((found[2].0, found[2].1.len()), (LOCAL_TEMPORARY, 1));
         // A file index that is not valid gives no range.
-        assert!(found[3].1.is_empty());
+        assert_eq!(found[3].1, [] as [crate::elements::Place; 0]);
     }
 
     #[test]

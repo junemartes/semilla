@@ -92,7 +92,7 @@ fn call(app: &mut App, name: &str, args: &Value) -> Result<String> {
             crate::configs::form_error(&format!("the tool `{name}` takes no argument of the build configurations"))
         ),
     }
-    let guard = guard.map(|line| format!("{line}\n")).unwrap_or_default();
+    let guard = guard.map_or_default(|line| format!("{line}\n"));
     match name {
         "ops" => {
             let ops: Vec<&semilla_core::ops::OpInfo> = semilla_core::ops::OPS
@@ -105,8 +105,7 @@ fn call(app: &mut App, name: &str, args: &Value) -> Result<String> {
             let strings = |key: &str| {
                 args.get(key)
                     .and_then(Value::as_array)
-                    .map(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>())
-                    .unwrap_or_default()
+                    .map_or_default(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>())
             };
             let reasons = match args.get("reasons") {
                 Some(Value::Object(map)) => map
@@ -140,20 +139,15 @@ fn call(app: &mut App, name: &str, args: &Value) -> Result<String> {
             let strings = |key: &str| {
                 args.get(key)
                     .and_then(Value::as_array)
-                    .map(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>())
-                    .unwrap_or_default()
+                    .map_or_default(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>())
             };
             let step = args.get("step").and_then(Value::as_u64).map(|step| step as usize);
             // Design 62: `reasons` maps a key to its text, as for the tool `step`.
-            let reasons: Vec<String> = args
-                .get("reasons")
-                .and_then(Value::as_object)
-                .map(|map| {
-                    map.iter()
-                        .map(|(key, value)| format!("{key}={}", value.as_str().unwrap_or_default()))
-                        .collect()
-                })
-                .unwrap_or_default();
+            let reasons: Vec<String> = args.get("reasons").and_then(Value::as_object).map_or_default(|map| {
+                map.iter()
+                    .map(|(key, value)| format!("{key}={}", value.as_str().unwrap_or_default()))
+                    .collect()
+            });
             let (text, stored) = match text("commit") {
                 Some(commit) => app.add_to_commit(commit, step, &strings("same"), &strings("change"), &strings("tags"), &reasons)?,
                 // R68.11-1: a reason for a stored step of the session too.
@@ -168,8 +162,7 @@ fn call(app: &mut App, name: &str, args: &Value) -> Result<String> {
             let paths: Vec<std::path::PathBuf> = args
                 .get("intent")
                 .and_then(Value::as_array)
-                .map(|list| list.iter().filter_map(Value::as_str).map(std::path::PathBuf::from).collect())
-                .unwrap_or_default();
+                .map_or_default(|list| list.iter().filter_map(Value::as_str).map(std::path::PathBuf::from).collect());
             let files = app.read_intent_files(&paths)?;
             app.remaining(args.get("step").and_then(Value::as_u64).map(|step| step as usize), &files, false, true)
                 .map(|(text, _)| text)
@@ -222,7 +215,7 @@ fn call(app: &mut App, name: &str, args: &Value) -> Result<String> {
 }
 
 /// Serves MCP over stdin and stdout until stdin closes.
-pub fn serve(dir: &Path) -> Result<()> {
+pub(crate) fn serve(dir: &Path) -> Result<()> {
     let mut app = App::open(dir)?;
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout();
@@ -246,7 +239,7 @@ pub fn serve(dir: &Path) -> Result<()> {
 }
 
 /// Handles one JSON-RPC message. Notifications get no response.
-pub fn handle(app: &mut App, message: &Value) -> Option<Value> {
+pub(crate) fn handle(app: &mut App, message: &Value) -> Option<Value> {
     let id = message.get("id").cloned();
     let method = message.get("method").and_then(Value::as_str).unwrap_or("");
     let params = message.get("params").cloned().unwrap_or(json!({}));

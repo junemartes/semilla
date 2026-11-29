@@ -19,10 +19,11 @@ pub struct Total {
 static TOTALS: Mutex<BTreeMap<&'static str, Total>> = Mutex::new(BTreeMap::new());
 
 fn totals() -> std::sync::MutexGuard<'static, BTreeMap<&'static str, Total>> {
-    TOTALS.lock().unwrap_or_else(|error| error.into_inner())
+    TOTALS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// True if the timing lines are on.
+#[must_use]
 pub fn enabled() -> bool {
     std::env::var_os("SEMILLA_TIMING").is_some()
 }
@@ -66,11 +67,13 @@ pub fn phase<R>(name: &'static str, work: impl FnOnce() -> R) -> R {
 }
 
 /// A copy of the totals of this process (for a test).
+#[must_use]
 pub fn snapshot() -> BTreeMap<&'static str, Total> {
     totals().clone()
 }
 
 /// The total of one phase now (for a test). A phase with no run is the default.
+#[must_use]
 pub fn total(phase: &str) -> Total {
     totals().get(phase).cloned().unwrap_or_default()
 }

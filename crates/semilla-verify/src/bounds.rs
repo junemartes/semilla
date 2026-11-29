@@ -55,7 +55,7 @@ fn take(node: &SyntaxNode, params: Option<ast::GenericParamList>, clause: Option
             }));
         }
     };
-    for param in params.iter().flat_map(|list| list.generic_params()) {
+    for param in params.iter().flat_map(semilla_syntax::rs::ast::GenericParamList::generic_params) {
         match &param {
             ast::GenericParam::LifetimeParam(param) => {
                 let name = compare_opt(param.lifetime().as_ref());
@@ -69,7 +69,7 @@ fn take(node: &SyntaxNode, params: Option<ast::GenericParamList>, clause: Option
                 drop_bounds(param.type_bound_list());
             }
             ast::GenericParam::TypeParam(param) => {
-                let name = param.name().map(|name| name.text().to_string()).unwrap_or_default();
+                let name = param.name().map_or_default(|name| name.text().to_string());
                 all.extend(
                     param
                         .type_bound_list()
@@ -88,7 +88,7 @@ fn take(node: &SyntaxNode, params: Option<ast::GenericParamList>, clause: Option
             let bounded = match (predicate.lifetime(), predicate.ty()) {
                 (Some(lifetime), None) => compare(&lifetime),
                 (None, Some(ty)) => {
-                    let binder = predicate.for_binder().map(|binder| format!("{} ", compare(&binder))).unwrap_or_default();
+                    let binder = predicate.for_binder().map_or_default(|binder| format!("{} ", compare(&binder)));
                     format!("{binder}{}", compare(&ty))
                 }
                 _ => return None,

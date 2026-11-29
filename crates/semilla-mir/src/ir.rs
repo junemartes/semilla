@@ -28,15 +28,15 @@ use rustc_public_bridge::IndexedVal;
 use serde::Serialize;
 
 /// The most blocks of a body with a form.
-pub const MAX_BLOCKS: usize = 400;
+pub(crate) const MAX_BLOCKS: usize = 400;
 /// The most types in the table of one body.
 const MAX_TYPES: usize = 200;
 /// The most blocks of a callee of the standard library with a form in the record.
-pub const MAX_STD_BLOCKS: usize = 24;
+pub(crate) const MAX_STD_BLOCKS: usize = 24;
 
 /// The form of one body.
 #[derive(Serialize, Default, Clone)]
-pub struct Ir {
+pub(crate) struct Ir {
     /// The count of the parameters.
     pub a: usize,
     /// The type of each local (an index into `t`).
@@ -55,7 +55,7 @@ pub struct Ir {
 }
 
 #[derive(Serialize, Clone, PartialEq)]
-pub enum IrTy {
+pub(crate) enum IrTy {
     Bool,
     Char,
     Unit,
@@ -119,21 +119,21 @@ pub enum IrTy {
 }
 
 #[derive(Serialize, Clone)]
-pub struct IrBlock {
+pub(crate) struct IrBlock {
     pub s: Vec<IrStmt>,
     pub t: IrTerm,
 }
 
 /// A place: the local and the projections.
 #[derive(Serialize, Clone)]
-pub struct IrPlace {
+pub(crate) struct IrPlace {
     pub l: usize,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub p: Vec<IrProj>,
 }
 
 #[derive(Serialize, Clone)]
-pub enum IrProj {
+pub(crate) enum IrProj {
     /// A deref.
     D,
     /// A field.
@@ -149,7 +149,7 @@ pub enum IrProj {
 }
 
 #[derive(Serialize, Clone)]
-pub enum IrOp {
+pub(crate) enum IrOp {
     C(IrPlace),
     M(IrPlace),
     K(IrConst),
@@ -158,7 +158,7 @@ pub enum IrOp {
 }
 
 #[derive(Serialize, Clone)]
-pub enum IrConst {
+pub(crate) enum IrConst {
     /// An integer, a `bool` (0 or 1), or a `char`: the bits as a decimal text, and the type.
     I(String, u32),
     /// A value with no bytes (the unit value, a unit struct): its type.
@@ -185,7 +185,7 @@ pub enum IrConst {
 }
 
 #[derive(Serialize, Clone)]
-pub enum IrRvalue {
+pub(crate) enum IrRvalue {
     Use(IrOp),
     Bin(String, IrOp, IrOp),
     Chk(String, IrOp, IrOp),
@@ -201,7 +201,7 @@ pub enum IrRvalue {
 }
 
 #[derive(Serialize, Clone)]
-pub enum IrAgg {
+pub(crate) enum IrAgg {
     T,
     A(u32, usize),
     /// An array of scalars: the type of an element (design 64, part C).
@@ -215,7 +215,7 @@ pub enum IrAgg {
 
 /// A place in the source: the tokens and the outermost macro call (as in the graph).
 #[derive(Serialize, Clone)]
-pub struct IrStmt {
+pub(crate) struct IrStmt {
     pub k: IrStmtKind,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub r: Option<[i64; 3]>,
@@ -224,14 +224,14 @@ pub struct IrStmt {
 }
 
 #[derive(Serialize, Clone)]
-pub enum IrStmtKind {
+pub(crate) enum IrStmtKind {
     Set(IrPlace, IrRvalue),
     SetDisc(IrPlace, usize),
     U(String),
 }
 
 #[derive(Serialize, Clone)]
-pub struct IrTerm {
+pub(crate) struct IrTerm {
     pub k: IrTermKind,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub r: Option<[i64; 3]>,
@@ -255,14 +255,14 @@ pub struct IrTerm {
 /// (`RuntimeChecks`) the value of the session, and with the panic strategy `abort` a panic runs
 /// no cleanup path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Gen {
+pub(crate) struct Gen {
     pub overflow_checks: bool,
     pub abort: bool,
 }
 
 impl Gen {
     /// The settings of the session of the compiler.
-    pub fn of_session(tcx: rustc_middle::ty::TyCtxt<'_>) -> Gen {
+    pub(crate) fn of_session(tcx: rustc_middle::ty::TyCtxt<'_>) -> Gen {
         // [R75.2-1] A switch for the test of a model defect (design 75): with the variable
         // `SEMILLA_TEST_RULE_OFF=R69.1-1`, the driver keeps each optional overflow check, as the
         // driver before batch 11a did. Only the run check of the test suite sets it.
@@ -281,7 +281,7 @@ impl Gen {
     /// The settings of the code of an instance: the session, or no settings if the compiler takes
     /// the machine code of the instance from an upstream crate (a shared generic instance): the
     /// driver does not know the settings of that crate.
-    pub fn of_instance(instance: &rustc_public::mir::mono::Instance) -> Option<Gen> {
+    pub(crate) fn of_instance(instance: &rustc_public::mir::mono::Instance) -> Option<Gen> {
         rustc_middle::ty::tls::with(|tcx| {
             let internal = rustc_public::rustc_internal::internal(tcx, *instance);
             internal.upstream_monomorphization(tcx).is_none().then(|| Gen::of_session(tcx))
@@ -350,7 +350,7 @@ fn panic_text(tcx: rustc_middle::ty::TyCtxt<'_>, item: rustc_attr_ir::LangItem) 
         let rustc_middle::mir::TerminatorKind::Call { args, .. } = &block.terminator().kind else {
             continue;
         };
-        for arg in args.iter() {
+        for arg in args {
             let rustc_middle::mir::Operand::Constant(constant) = &arg.node else {
                 continue;
             };
@@ -380,7 +380,7 @@ fn runtime_check(tcx: rustc_middle::ty::TyCtxt<'_>, kind: &rustc_public::mir::Ru
 
 /// What a panic or an unwind on the cleanup path does.
 #[derive(Serialize, Clone)]
-pub enum IrUnwind {
+pub(crate) enum IrUnwind {
     /// The places that the cleanup path drops, in order (no place: no drop).
     Drops(Vec<IrPlace>),
     /// The program stops (`abort`).
@@ -390,7 +390,7 @@ pub enum IrUnwind {
 }
 
 #[derive(Serialize, Clone)]
-pub struct IrCallee {
+pub(crate) struct IrCallee {
     /// The callee text (R60.2-11).
     pub p: String,
     /// The name of the body of a function outside the standard library (for the inline step).
@@ -440,7 +440,7 @@ pub struct IrCallee {
 }
 
 #[derive(Serialize, Clone)]
-pub enum IrTermKind {
+pub(crate) enum IrTermKind {
     Goto(usize),
     /// A switch: the operand, the value and the target of each arm, the target of `otherwise`.
     Sw(IrOp, Vec<(String, usize)>, usize),
@@ -474,7 +474,7 @@ struct Builder<'a, 'tcx> {
 /// Builds the form of a body. `item` is the def of the body (for the typing environment). `settings`
 /// is the settings of the session that builds the machine code of the body (R69.1-1): the form
 /// is the MIR as the code generation reads it.
-pub fn build(body: &Body, item: Option<rustc_public::DefId>, settings: Option<Gen>) -> Ir {
+pub(crate) fn build(body: &Body, item: Option<rustc_public::DefId>, settings: Option<Gen>) -> Ir {
     rustc_middle::ty::tls::with(|tcx| {
         let local = item.map(|item| rustc_public::rustc_internal::internal(tcx, item));
         if let Some(def) = local
@@ -535,7 +535,7 @@ pub fn build(body: &Body, item: Option<rustc_public::DefId>, settings: Option<Ge
     })
 }
 
-impl<'a, 'tcx> Builder<'a, 'tcx> {
+impl Builder<'_, '_> {
     fn ty(&mut self, ty: Ty, depth: usize) -> u32 {
         if let Some(id) = self.ids.get(&ty) {
             return *id;
@@ -620,7 +620,7 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
                 let mut names = Vec::new();
                 let mut field_names = Vec::new();
                 for variant in def.variants_iter() {
-                    field_names.push(variant.fields().iter().map(|field| field.name.to_string()).collect::<Vec<String>>());
+                    field_names.push(variant.fields().iter().map(|field| field.name.clone()).collect::<Vec<String>>());
                     // A field type with a projection that the environment cannot normalize
                     // makes the type opaque (design 61.9, part 0).
                     let Some(types) = (0..variant.fields().len())
@@ -812,7 +812,7 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
                     return None;
                 }
                 let def = rustc_public::CrateDef::def_id(&unevaluated.def);
-                let digest = crate::guarded(|| crate::consts::definition_digest(def, unevaluated.promoted.map(|index| index as u32)))?;
+                let digest = crate::guarded(|| crate::consts::definition_digest(def, unevaluated.promoted.map(|index| index)))?;
                 let args = crate::print::Printer::for_body(self.body).generic_args(&unevaluated.args);
                 let path = match unevaluated.promoted {
                     Some(index) => format!("{}::promoted[{index}]{args}", unevaluated.def.name()),
@@ -898,7 +898,7 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
         }
         let value = internal.eval(tcx, self.typing, rustc_span::DUMMY_SP).ok()?;
         let found = tcx.try_destructure_mir_constant_for_user_output(value, ty)?;
-        let variant = found.variant.map(|index| index.as_usize()).unwrap_or(0);
+        let variant = found.variant.map_or(0, rustc_abi::VariantIdx::as_usize);
         let mut fields = Vec::new();
         for (field, field_ty) in found.fields {
             let scalar = matches!(
@@ -1027,7 +1027,7 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
             Some(UnwindAction::Cleanup(start)) => {
                 let mut drops = Vec::new();
                 let mut block = *start;
-                for _ in 0..self.body.blocks.len() + 1 {
+                for _ in 0..=self.body.blocks.len() {
                     let current = &self.body.blocks[block];
                     if current.statements.iter().any(|statement| {
                         !matches!(
@@ -1078,8 +1078,7 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
                 }
                 let text = place
                     .ty(self.body.locals())
-                    .map(|ty| format!("{}", rustc_public::rustc_internal::internal(self.tcx, ty)))
-                    .unwrap_or_default();
+                    .map_or_default(|ty| format!("{}", rustc_public::rustc_internal::internal(self.tcx, ty)));
                 let uw = self.unwind(Some(unwind));
                 IrTermKind::Drop(self.place(place), *target, text, uw)
             }
@@ -1154,9 +1153,8 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
             .body
             .blocks
             .iter()
-            .find(|block| std::ptr::eq(&block.terminator.kind, kind))
-            .map(|block| block.terminator.source_info.span)
-            .unwrap_or(self.body.span);
+            .find(|block| std::ptr::eq(&raw const block.terminator.kind, kind))
+            .map_or(self.body.span, |block| block.terminator.source_info.span);
         rustc_public::rustc_internal::internal(self.tcx, found)
     }
 
@@ -1265,7 +1263,7 @@ fn message_call(body: &Body, func: &Operand, args: &[Operand], destination: &Pla
 /// True if generic arguments have no parameter and no bound variable: only then can the driver
 /// resolve an instance with them (a resolve with a parameter panics in the compiler, and a panic
 /// in a query of the compiler is not safe to catch).
-pub fn concrete(args: &rustc_public::ty::GenericArgs) -> bool {
+pub(crate) fn concrete(args: &rustc_public::ty::GenericArgs) -> bool {
     rustc_middle::ty::tls::with(|tcx| {
         let internal = rustc_public::rustc_internal::internal(tcx, args);
         !rustc_middle::ty::TypeVisitableExt::has_param(&internal)
@@ -1319,7 +1317,7 @@ fn assert_name(msg: &AssertMessage) -> String {
 /// of at most [`MAX_STD_BLOCKS`] blocks and no generic parameter, to depth 2 (the inline step of
 /// the check, design 61, C3). Also the form of each instance of a generic function of the
 /// workspace that the body calls (with the arguments of the instance, design 61, part B).
-pub fn std_callees(ir: &Ir, body: &Body) -> BTreeMap<String, Ir> {
+pub(crate) fn std_callees(ir: &Ir, body: &Body) -> BTreeMap<String, Ir> {
     // [R93.5-2] The form of a callee is a function of its instance (or of the key of a closure
     // of an instance) in one compile: the driver builds it one time, and each caller gets a
     // copy. A form whose build called `unique` is built again for each caller, as before.
@@ -1383,7 +1381,7 @@ pub fn std_callees(ir: &Ir, body: &Body) -> BTreeMap<String, Ir> {
             if found.contains_key(&text) {
                 continue;
             }
-            let Some((callee, form)) = memo(FormKey::Instance(instance.clone()), &|| {
+            let Some((callee, form)) = memo(FormKey::Instance(instance), &|| {
                 let callee = crate::safe::instance_body(&instance)?;
                 (callee.blocks.len() <= if in_std { MAX_STD_BLOCKS } else { MAX_BLOCKS }).then(|| {
                     let form = build(&callee, None, Gen::of_instance(&instance));
@@ -1405,7 +1403,7 @@ pub fn std_callees(ir: &Ir, body: &Body) -> BTreeMap<String, Ir> {
 /// atomic, a cell): the path and the value of its initializer. The check reads such a static from
 /// the world (R64.2), so the value is not a constant value of the record (`cv`): it only gives the
 /// line of the reader. A static of the standard library is not a part of a step.
-pub fn static_initials(item: rustc_public::CrateItem) -> Vec<(String, String)> {
+pub(crate) fn static_initials(item: rustc_public::CrateItem) -> Vec<(String, String)> {
     let Some(body) = item.body() else { return Vec::new() };
     let mut found: Vec<(String, String)> = Vec::new();
     let mut add = |constant: &rustc_public::ty::MirConst| {
@@ -1457,7 +1455,7 @@ pub fn static_initials(item: rustc_public::CrateItem) -> Vec<(String, String)> {
 /// The values of the constant items and the associated constants that a body reads (design 61,
 /// A2): the path and the value, from the body with its generic parameters (an instance body has
 /// the values in place of the paths).
-pub fn const_values(item: rustc_public::CrateItem) -> Vec<(String, String)> {
+pub(crate) fn const_values(item: rustc_public::CrateItem) -> Vec<(String, String)> {
     let Some(body) = item.body() else { return Vec::new() };
     let mut found: Vec<(String, String)> = Vec::new();
     let mut add = |constant: &rustc_public::ty::MirConst| {
@@ -1551,7 +1549,7 @@ pub fn const_values(item: rustc_public::CrateItem) -> Vec<(String, String)> {
 // Closures (design 66, part A).
 
 /// The facts of a closure type that the check needs.
-pub struct CloInfo {
+pub(crate) struct CloInfo {
     /// The name of the body: its def path, as the name of its record (`shop::f::{closure#0}`).
     pub name: String,
     /// The key of the closure: the name, with the generic arguments of its parent item if it has
@@ -1578,7 +1576,7 @@ pub struct CloInfo {
 }
 
 /// The facts of a closure type (design 66, part A). No facts for a type that is not a closure.
-pub fn closure_info(ty: Ty) -> Option<CloInfo> {
+pub(crate) fn closure_info(ty: Ty) -> Option<CloInfo> {
     let TyKind::RigidTy(RigidTy::Closure(def, args)) = ty.kind() else {
         return None;
     };
@@ -1601,7 +1599,10 @@ pub fn closure_info(ty: Ty) -> Option<CloInfo> {
         let key = if parent.is_empty() {
             name.clone()
         } else {
-            format!("{name}::<{}>", parent.iter().map(|arg| arg.to_string()).collect::<Vec<_>>().join(", "))
+            format!(
+                "{name}::<{}>",
+                parent.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")
+            )
         };
         let instance = concrete && (!parent.is_empty() || in_std);
         let known = instance || (!in_std && (parent.is_empty() || parent == identity));
@@ -1639,7 +1640,7 @@ pub fn closure_info(ty: Ty) -> Option<CloInfo> {
 /// type is the closure type: the facts of the closure and the mode of the call (see
 /// `IrCallee::c`). No result for a call through a reference to a closure (`<&F as Fn>::call`:
 /// an impl of the standard library) and for each other call.
-pub fn closure_call(body: &Body, func: &Operand) -> Option<(CloInfo, u8)> {
+pub(crate) fn closure_call(body: &Body, func: &Operand) -> Option<(CloInfo, u8)> {
     let ty = func.ty(body.locals()).ok()?;
     let TyKind::RigidTy(RigidTy::FnDef(def, args)) = ty.kind() else {
         return None;
@@ -1657,7 +1658,7 @@ pub fn closure_call(body: &Body, func: &Operand) -> Option<(CloInfo, u8)> {
 
 /// The body of a closure of an instance (design 66, part A): the body of the closure item with
 /// the concrete arguments of the closure type.
-pub fn closure_body(info: &CloInfo) -> Option<Body> {
+pub(crate) fn closure_body(info: &CloInfo) -> Option<Body> {
     let kind = match info.kind {
         rustc_middle::ty::ClosureKind::Fn => rustc_public::ty::ClosureKind::Fn,
         rustc_middle::ty::ClosureKind::FnMut => rustc_public::ty::ClosureKind::FnMut,
@@ -1679,7 +1680,7 @@ fn closure_keys(func: &Operand, body: &Body) -> Vec<(String, String)> {
     let mut found: Vec<(String, String)> = Vec::new();
     rustc_middle::ty::tls::with(|tcx| {
         let internal = rustc_public::rustc_internal::internal(tcx, &args);
-        for arg in internal.iter() {
+        for arg in internal {
             for part in arg.walk() {
                 let Some(part) = part.as_type() else { continue };
                 if let rustc_middle::ty::Closure(..) = part.kind()

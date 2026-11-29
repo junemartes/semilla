@@ -79,6 +79,7 @@ impl RecordGraph {
     /// True if the two graphs have the same points (kind, text, mark, callees) in the same order and
     /// the same arrows. The places can differ. Then the map of each point to the point with
     /// the same index pairs each point and shares each arrow: the graph is the same.
+    #[must_use]
     pub fn same_shape(&self, other: &RecordGraph) -> bool {
         // A coroutine record with the mark has no points, so two such graphs are never the same shape:
         // the empty lists prove nothing (design 60, A6).
@@ -94,6 +95,7 @@ impl RecordGraph {
     }
 
     /// The place of a range of a point: the file, the start, and the end.
+    #[must_use]
     pub fn place(&self, range: &Option<[i64; 3]>) -> Option<crate::elements::Place> {
         let [file, start, end] = (*range)?;
         let file = self.f.get(usize::try_from(file).ok()?)?;
@@ -139,21 +141,33 @@ pub struct GraphPair {
 }
 
 /// Writes a shared graph (for `BodyRecord::graph`).
+///
+/// # Errors
+/// Returns the error of `serializer`.
 pub fn serialize_shared<S: serde::Serializer>(value: &Option<std::sync::Arc<RecordGraph>>, serializer: S) -> Result<S::Ok, S::Error> {
     value.as_deref().serialize(serializer)
 }
 
 /// Reads a shared graph (for `BodyRecord::graph`).
+///
+/// # Errors
+/// Returns the error of `deserializer` when the value is not a graph.
 pub fn deserialize_shared<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<std::sync::Arc<RecordGraph>>, D::Error> {
     Ok(Option::<RecordGraph>::deserialize(deserializer)?.map(std::sync::Arc::new))
 }
 
 /// Writes a shared text (for `BodyRecord::q`).
+///
+/// # Errors
+/// Returns the error of `serializer`.
 pub fn serialize_text<S: serde::Serializer>(value: &Option<std::sync::Arc<String>>, serializer: S) -> Result<S::Ok, S::Error> {
     value.as_deref().serialize(serializer)
 }
 
 /// Reads a shared text (for `BodyRecord::q`).
+///
+/// # Errors
+/// Returns the error of `deserializer` when the value is not a text.
 pub fn deserialize_text<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<std::sync::Arc<String>>, D::Error> {
     Ok(Option::<String>::deserialize(deserializer)?.map(std::sync::Arc::new))
 }

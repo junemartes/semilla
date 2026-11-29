@@ -5,7 +5,7 @@
 use super::*;
 use crate::cases::{Callees, cases, counts, table};
 
-const OK_OLD: &str = r#"fn _(_1: &{closure#0}, _2: std::result::Result<T, E>) -> T generics <T#0, E#1, #2, #3, #4> {
+const OK_OLD: &str = r"fn _(_1: &{closure#0}, _2: std::result::Result<T, E>) -> T generics <T#0, E#1, #2, #3, #4> {
     let _0: T;
     let _3: isize;
     let _4: isize;
@@ -43,8 +43,8 @@ const OK_OLD: &str = r#"fn _(_1: &{closure#0}, _2: std::result::Result<T, E>) ->
         unreachable;
     }
 }
-"#;
-const OK_NEW: &str = r#"fn _(_1: &{closure#0}, _2: std::result::Result<T, E>) -> T generics <T#0, E#1, #2, #3, #4> {
+";
+const OK_NEW: &str = r"fn _(_1: &{closure#0}, _2: std::result::Result<T, E>) -> T generics <T#0, E#1, #2, #3, #4> {
     let _0: T;
     bb0: {
         _0 = const unsafe fn(std::result::Result<T, E>) -> T {std::result::Result::<T, E>::unwrap_unchecked}(_2) -> [return: bb1, unwind: bb2];
@@ -56,8 +56,8 @@ const OK_NEW: &str = r#"fn _(_1: &{closure#0}, _2: std::result::Result<T, E>) ->
         resume;
     }
 }
-"#;
-const ERR_OLD: &str = r#"fn _(_1: &{closure#0}, _2: std::result::Result<T, E>) -> () generics <T#0, E#1, #2, #3, #4> {
+";
+const ERR_OLD: &str = r"fn _(_1: &{closure#0}, _2: std::result::Result<T, E>) -> () generics <T#0, E#1, #2, #3, #4> {
     let _0: ();
     let _3: &std::result::Result<T, E>;
     let _4: bool;
@@ -86,8 +86,8 @@ const ERR_OLD: &str = r#"fn _(_1: &{closure#0}, _2: std::result::Result<T, E>) -
         drop(_2) -> [return: bb4, unwind terminate];
     }
 }
-"#;
-const ERR_NEW: &str = r#"fn _(_1: &{closure#0}, _2: std::result::Result<T, E>) -> () generics <T#0, E#1, #2, #3, #4> {
+";
+const ERR_NEW: &str = r"fn _(_1: &{closure#0}, _2: std::result::Result<T, E>) -> () generics <T#0, E#1, #2, #3, #4> {
     let _0: ();
     let _3: T;
     bb0: {
@@ -104,8 +104,8 @@ const ERR_NEW: &str = r#"fn _(_1: &{closure#0}, _2: std::result::Result<T, E>) -
         resume;
     }
 }
-"#;
-const UNWRAP: &str = r#"fn _(_1: std::result::Result<T, E>) -> T generics <T#0, E#1> {
+";
+const UNWRAP: &str = r"fn _(_1: std::result::Result<T, E>) -> T generics <T#0, E#1> {
     let _0: T;
     let _2: isize;
     let _3: E;
@@ -127,8 +127,8 @@ const UNWRAP: &str = r#"fn _(_1: std::result::Result<T, E>) -> T generics <T#0, 
         unreachable;
     }
 }
-"#;
-const UNREACHABLE: &str = r#"fn _() -> ! {
+";
+const UNREACHABLE: &str = r"fn _() -> ! {
     let _0: !;
     let _1: ();
     bb0: {
@@ -139,8 +139,8 @@ const UNREACHABLE: &str = r#"fn _() -> ! {
         unreachable;
     }
 }
-"#;
-const IS_ERR: &str = r#"fn _(_1: &std::result::Result<T, E>) -> bool generics <T#0, E#1> {
+";
+const IS_ERR: &str = r"fn _(_1: &std::result::Result<T, E>) -> bool generics <T#0, E#1> {
     let _0: bool;
     let _2: isize;
     let _3: bool;
@@ -151,8 +151,8 @@ const IS_ERR: &str = r#"fn _(_1: &std::result::Result<T, E>) -> bool generics <T
         return;
     }
 }
-"#;
-const BUILD_OLD: &str = r#"fn _(_1: &A, _2: shop::Layout, _3: usize) -> shop::Table generics <A#0> {
+";
+const BUILD_OLD: &str = r"fn _(_1: &A, _2: shop::Layout, _3: usize) -> shop::Table generics <A#0> {
     let _0: shop::Table;
     let _4: &A;
     let _5: shop::Mode;
@@ -179,8 +179,8 @@ const BUILD_OLD: &str = r#"fn _(_1: &A, _2: shop::Layout, _3: usize) -> shop::Ta
         unreachable;
     }
 }
-"#;
-const BUILD_NEW: &str = r#"fn _(_1: &A, _2: shop::Layout, _3: usize) -> shop::Table generics <A#0> {
+";
+const BUILD_NEW: &str = r"fn _(_1: &A, _2: shop::Layout, _3: usize) -> shop::Table generics <A#0> {
     let _0: shop::Table;
     let _4: &A;
     let _5: shop::Mode;
@@ -197,7 +197,7 @@ const BUILD_NEW: &str = r#"fn _(_1: &A, _2: shop::Layout, _3: usize) -> shop::Ta
         return;
     }
 }
-"#;
+";
 
 /// The old closure `|o: Option<u32>| match o { Some(v) => v, None => panic!() }`; the new closure
 /// returns `0` (or `1`) for `None`.
@@ -261,15 +261,15 @@ fn a_branch_of_the_pattern_fits_a_branch_of_the_body_on_the_same_value() {
     assert_eq!(found.binding.values.get(&2).map(String::as_str), Some("_6"));
     // Negative: the body switches on another value than the discriminant of the bound value.
     let other = BUILD_OLD.replace("switchInt(_7)", "switchInt(_5)");
-    assert!(
+    assert_eq!(
         matches_at(
             &parse_mir(&other),
             &pattern(OK_OLD).unwrap(),
             3,
             &Binding::default(),
             &mut Near::default()
-        )
-        .is_empty()
+        ),
+        [] as [crate::rewrites::Found; 0]
     );
     // Negative: one arm of the body has one more element (the `Err` arm writes a value before
     // its end).
@@ -278,7 +278,10 @@ fn a_branch_of_the_pattern_fits_a_branch_of_the_body_on_the_same_value() {
         "    bb3: {\n        _5 = adt shop::Mode variant shop::Mode::Sure fields {};\n        _8 =",
     );
     let mut near = Near::default();
-    assert!(matches_at(&parse_mir(&more), &pattern(OK_OLD).unwrap(), 3, &Binding::default(), &mut near).is_empty());
+    assert_eq!(
+        matches_at(&parse_mir(&more), &pattern(OK_OLD).unwrap(), 3, &Binding::default(), &mut near),
+        [] as [crate::rewrites::Found; 0]
+    );
     assert!(near.body.starts_with("_5 = adt"), "{near:?}");
     // Each block of the closure has one place in the body: the join of the closure is one join
     // of the body.
@@ -289,7 +292,10 @@ fn a_branch_of_the_pattern_fits_a_branch_of_the_body_on_the_same_value() {
     );
     // Negative: the two arms of the body go to two places.
     let two = one.replace("_0 = const u32 = 2;\n        goto -> bb3;", "_0 = const u32 = 2;\n        goto -> bb4;");
-    assert!(matches_at(&parse_mir(&two), &pattern(JOIN).unwrap(), 0, &Binding::default(), &mut Near::default()).is_empty());
+    assert_eq!(
+        matches_at(&parse_mir(&two), &pattern(JOIN).unwrap(), 0, &Binding::default(), &mut Near::default()),
+        [] as [crate::rewrites::Found; 0]
+    );
 }
 
 // rule+ R101.1-2
@@ -399,20 +405,23 @@ fn a_result_kept_in_its_place_binds_to_the_place() {
         "(((_6 as core::result::Result::Ok).core::result::Result::Ok.0: shop::Table))",
         "(const shop::Table = 0)",
     );
-    assert!(
+    assert_eq!(
         matches_at(
             &parse_mir(&unread),
             &pattern(OK_OLD).unwrap(),
             3,
             &Binding::default(),
             &mut Near::default()
-        )
-        .is_empty()
+        ),
+        [] as [crate::rewrites::Found; 0]
     );
     // Also when the type of the result is known.
     let mut typed = Binding::default();
     typed.types.insert(0, "shop::Table".into());
-    assert!(matches_at(&parse_mir(&unread), &pattern(OK_OLD).unwrap(), 3, &typed, &mut Near::default()).is_empty());
+    assert_eq!(
+        matches_at(&parse_mir(&unread), &pattern(OK_OLD).unwrap(), 3, &typed, &mut Near::default()),
+        [] as [crate::rewrites::Found; 0]
+    );
 }
 
 // rule+ R101.4-1

@@ -54,7 +54,7 @@ thread_local! {
 
 /// The configuration of the encoding on this thread.
 pub(crate) fn current() -> Build {
-    CURRENT.with(|current| current.get())
+    CURRENT.with(std::cell::Cell::get)
 }
 
 /// Runs `f` with the encoding of `build`.

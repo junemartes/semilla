@@ -118,6 +118,7 @@ fn cover_line<'a>(text: &'a str, name: &str) -> &'a str {
 /// A solver that writes one line to a marker file at each start, then runs the solver of the
 /// workspace. With no solver in the workspace it answers only `--version`.
 fn marker_solver(dir: &Path) -> (PathBuf, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
     let marker = dir.join("solver-starts");
     let script = dir.join("z3-marker");
     let real = workspace_root().join(".semilla/tools/z3");
@@ -127,7 +128,6 @@ fn marker_solver(dir: &Path) -> (PathBuf, PathBuf) {
         "echo 'Z3 version 4.13.0 - 64 bit'".to_string()
     };
     std::fs::write(&script, format!("#!/bin/sh\necho start >> '{}'\n{tail}\n", marker.display())).unwrap();
-    use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     (script, marker)
 }

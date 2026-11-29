@@ -218,7 +218,7 @@ impl Stored for ItemKind {
 /// time.
 fn static_kind(kind: String) -> &'static str {
     static KINDS: std::sync::Mutex<BTreeSet<&'static str>> = std::sync::Mutex::new(BTreeSet::new());
-    let mut kinds = KINDS.lock().unwrap_or_else(|error| error.into_inner());
+    let mut kinds = KINDS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(known) = kinds.get(kind.as_str()) {
         return known;
     }
@@ -524,6 +524,7 @@ pub fn encode(workspace: &Workspace) -> Vec<u8> {
 }
 
 /// The workspace of its bytes. `None` if the bytes are not a workspace of this format.
+#[must_use]
 pub fn decode(bytes: &[u8]) -> Option<Workspace> {
     let mut reader = Reader { bytes, at: 0 };
     let reader = &mut reader;

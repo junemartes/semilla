@@ -43,11 +43,13 @@ pub struct Budget {
 
 impl Budget {
     /// A budget of `steps` solver steps with no safety time limit.
+    #[must_use]
     pub fn steps(steps: u64) -> Budget {
         Budget { steps, safety: None }
     }
 
     /// A budget with a safety time limit.
+    #[must_use]
     pub fn with_safety(steps: u64, safety: Option<Instant>) -> Budget {
         Budget { steps, safety }
     }
@@ -87,6 +89,7 @@ pub fn stop() -> Option<&'static str> {
 }
 
 /// True if a cause is the stop of a budget or of the safety time limit.
+#[must_use]
 pub fn is_stop(cause: &str) -> bool {
     cause == BUDGET_CAUSE || cause == SAFETY_CAUSE
 }
@@ -160,7 +163,7 @@ mod tests {
     // rule- R77.2-1
     #[test]
     fn the_safety_time_limit_has_its_own_cause() {
-        let past = Instant::now() - Duration::from_secs(1);
+        let past = Instant::now().checked_sub(Duration::from_secs(1)).unwrap();
         let (cause, _) = with(Some(Budget::with_safety(1_000_000, Some(past))), stop);
         assert_eq!(cause, Some(SAFETY_CAUSE));
         assert!(is_stop(SAFETY_CAUSE) && is_stop(BUDGET_CAUSE) && !is_stop(QUERY_LIMIT_CAUSE));

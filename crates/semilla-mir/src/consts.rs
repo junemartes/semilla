@@ -16,7 +16,7 @@ use rustc_public::ty::{RigidTy, Ty, TyKind};
 
 /// A known value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Val {
+pub(crate) enum Val {
     /// An integer, a `bool`, or a `char`: the bits (zero extended), the width, and the sign.
     Bits { v: u128, w: u32, s: bool },
     /// The result of a checked operation: the wrapped value and the overflow flag.
@@ -26,7 +26,7 @@ pub enum Val {
 }
 
 /// The width and the sign of an integer type, a `bool`, or a `char`.
-pub fn int_of(ty: Ty) -> Option<(u32, bool)> {
+pub(crate) fn int_of(ty: Ty) -> Option<(u32, bool)> {
     match ty.kind() {
         TyKind::RigidTy(RigidTy::Bool) => Some((1, false)),
         TyKind::RigidTy(RigidTy::Char) => Some((32, false)),
@@ -45,7 +45,7 @@ fn signed(v: u128, w: u32) -> i128 {
 }
 
 /// The value of an evaluated constant operand of a scalar type, if the compiler can evaluate it.
-pub fn const_bits(constant: &rustc_public::ty::MirConst, item: Option<rustc_public::DefId>) -> Option<Val> {
+pub(crate) fn const_bits(constant: &rustc_public::ty::MirConst, item: Option<rustc_public::DefId>) -> Option<Val> {
     let (w, s) = int_of(constant.ty())?;
     rustc_middle::ty::tls::with(|tcx| {
         let internal = rustc_public::rustc_internal::internal(tcx, constant);
@@ -71,7 +71,7 @@ pub fn const_bits(constant: &rustc_public::ty::MirConst, item: Option<rustc_publ
 }
 
 /// The known values of the locals of one body.
-pub struct Consts {
+pub(crate) struct Consts {
     pub known: Vec<Option<Val>>,
     pub item: Option<rustc_public::DefId>,
     /// The locals of the body (for the types).
@@ -79,7 +79,7 @@ pub struct Consts {
 }
 
 impl Consts {
-    pub fn new(body: &Body, item: Option<rustc_public::DefId>) -> Consts {
+    pub(crate) fn new(body: &Body, item: Option<rustc_public::DefId>) -> Consts {
         struct Writes(Vec<u32>);
         impl MirVisitor for Writes {
             fn visit_place(&mut self, place: &Place, context: PlaceContext, _location: Location) {
@@ -134,7 +134,7 @@ impl Consts {
     }
 
     /// The value of an operand.
-    pub fn operand(&self, operand: &Operand) -> Option<Val> {
+    pub(crate) fn operand(&self, operand: &Operand) -> Option<Val> {
         match operand {
             Operand::Constant(constant) => const_bits(&constant.const_, self.item),
             Operand::Copy(place) | Operand::Move(place) => self.place(place),
@@ -149,7 +149,7 @@ impl Consts {
             ([ProjectionElem::Field(index, _)], Val::Pair { v, w, s, o }) => match index {
                 0 => Some(Val::Bits { v, w, s }),
                 1 => Some(Val::Bits {
-                    v: o as u128,
+                    v: u128::from(o),
                     w: 1,
                     s: false,
                 }),
@@ -203,7 +203,7 @@ impl Consts {
 
     /// The value key of an operation (design 61, A1): the operation, the type, and each operand
     /// as a value. `None` if an operand is not a known value.
-    pub fn key(&self, op: &str, operands: &[&Operand]) -> Option<String> {
+    pub(crate) fn key(&self, op: &str, operands: &[&Operand]) -> Option<String> {
         let mut parts = vec![op.to_string()];
         let ty = operands.first()?.ty(&self.decls).ok()?;
         let (w, s) = int_of(ty)?;
@@ -220,7 +220,7 @@ impl Consts {
 
     /// The value key of the local that a switch reads: the comparison that the body assigns to
     /// it one time, or the parameter.
-    pub fn switch_key(&self, body: &Body, discr: &Operand) -> Option<String> {
+    pub(crate) fn switch_key(&self, body: &Body, discr: &Operand) -> Option<String> {
         if let Some(Val::Param(index)) = self.operand(discr) {
             return Some(format!("p{index}"));
         }
@@ -279,7 +279,7 @@ fn binary(op: BinOp, a: u128, b: u128, w: u32, wb: u32, s: bool) -> Option<(u128
     if !s && (a > i128::MAX as u128 || b > i128::MAX as u128) {
         return None;
     }
-    let flag = |value: bool| Some((value as u128, 1, false, false));
+    let flag = |value: bool| Some((u128::from(value), 1, false, false));
     match op {
         BinOp::Add => arith(x.checked_add(y), a.wrapping_add(b)),
         BinOp::Sub => arith(x.checked_sub(y), a.wrapping_sub(b)),
@@ -370,7 +370,7 @@ mod tests {
 const MAX_DIGEST_ITEMS: usize = 48;
 
 /// The start of the value of a digest part that the driver cannot compute (R66.10-1).
-pub const NOT_KNOWN: &str = "not known: ";
+pub(crate) const NOT_KNOWN: &str = "not known: ";
 
 /// The value of a digest part that the driver cannot compute (R66.10-1): the cause and a word
 /// that no other call returns (`print::unique`), so the value is never equal to another value,
@@ -401,7 +401,7 @@ pub(crate) fn short_hash(text: &str) -> String {
 /// The text of a digest list for the constant values of a record (design 66, part B): one short
 /// hash of each item and its digest. A list with a part that the driver cannot compute gives a
 /// text with that part (R66.10-1): it is never equal to another text.
-pub fn digest_text(list: &[(String, String)]) -> String {
+pub(crate) fn digest_text(list: &[(String, String)]) -> String {
     // A nested digest (the impl of a trait constant) keeps the part, so it reaches each digest
     // that contains it.
     if let Some(at) = list.iter().find_map(|(_, value)| value.find(NOT_KNOWN).map(|at| &value[at..])) {
@@ -415,7 +415,7 @@ pub fn digest_text(list: &[(String, String)]) -> String {
 /// digest of the entries that are not impls, and one value for each impl (`PATH for TYPE`). The
 /// compare of two records only compares the paths of the two versions, so an impl of one
 /// version only gives no changed value.
-pub fn digest_values(path: &str, list: &[(String, String)]) -> Vec<(String, String)> {
+pub(crate) fn digest_values(path: &str, list: &[(String, String)]) -> Vec<(String, String)> {
     let own: Vec<(String, String)> = list.iter().filter(|(item, _)| !item.starts_with("impl: ")).cloned().collect();
     let mut found = vec![(path.to_string(), digest_text(&own))];
     for (item, value) in list {
@@ -442,7 +442,7 @@ pub fn digest_values(path: &str, list: &[(String, String)]) -> Vec<(String, Stri
 /// (the limit of the digest, the limit of the depth, a local item with no MIR) has a value that
 /// is never equal to another value (R66.10-1). Two equal lists give one value for the same
 /// generic arguments.
-pub fn definition_digest(def: rustc_public::DefId, promoted: Option<u32>) -> Vec<(String, String)> {
+pub(crate) fn definition_digest(def: rustc_public::DefId, promoted: Option<u32>) -> Vec<(String, String)> {
     rustc_middle::ty::tls::with(|tcx| {
         let def = rustc_public::rustc_internal::internal(tcx, def);
         if let Some(found) = DIGESTS.with(|memo| memo.borrow().get(&(def, promoted)).cloned()) {
@@ -484,7 +484,7 @@ fn digest_of(tcx: rustc_middle::ty::TyCtxt<'_>, def: rustc_hir::def_id::DefId, p
                 let key = format!("impl: {name} for {self_ty}");
                 let value = match tcx.impl_item_implementor_ids(implementation).get(&item) {
                     Some(target) => {
-                        let nested = DEPTH.with(|depth| depth.get());
+                        let nested = DEPTH.with(std::cell::Cell::get);
                         if nested >= MAX_DIGEST_DEPTH {
                             not_known("the limit of the depth of the digest")
                         } else {
@@ -510,29 +510,26 @@ fn digest_of(tcx: rustc_middle::ty::TyCtxt<'_>, def: rustc_hir::def_id::DefId, p
             found.push((name, "no body".into()));
             continue;
         }
-        let body: Option<rustc_public::mir::Body> = match index {
-            Some(index) => {
-                if !tcx.is_mir_available(item)
-                    && !matches!(
-                        tcx.def_kind(item),
-                        DefKind::Const | DefKind::AssocConst | DefKind::AnonConst | DefKind::Static { .. }
-                    )
-                {
-                    None
-                } else {
-                    let all = tcx.promoted_mir(item);
-                    all.get(rustc_middle::mir::Promoted::from_u32(index))
-                        .map(rustc_public::rustc_internal::stable)
-                }
+        let body: Option<rustc_public::mir::Body> = if let Some(index) = index {
+            if !tcx.is_mir_available(item)
+                && !matches!(
+                    tcx.def_kind(item),
+                    DefKind::Const | DefKind::AssocConst | DefKind::AnonConst | DefKind::Static { .. }
+                )
+            {
+                None
+            } else {
+                let all = tcx.promoted_mir(item);
+                all.get(rustc_middle::mir::Promoted::from_u32(index))
+                    .map(rustc_public::rustc_internal::stable)
             }
-            None => {
-                if matches!(tcx.def_kind(item), DefKind::Const | DefKind::AssocConst) && tcx.is_trivial_const(item) {
-                    found.push((name, short_hash(&format!("{:?}", tcx.trivial_const(item)))));
-                    continue;
-                }
-                let crate_item = rustc_public::CrateItem(rustc_public::rustc_internal::stable(item));
-                if crate_item.has_body() { crate_item.body() } else { None }
+        } else {
+            if matches!(tcx.def_kind(item), DefKind::Const | DefKind::AssocConst) && tcx.is_trivial_const(item) {
+                found.push((name, short_hash(&format!("{:?}", tcx.trivial_const(item)))));
+                continue;
             }
+            let crate_item = rustc_public::CrateItem(rustc_public::rustc_internal::stable(item));
+            if crate_item.has_body() { crate_item.body() } else { None }
         };
         let Some(body) = body else {
             found.push((name, not_known("an item of the crate with no MIR")));
@@ -554,7 +551,7 @@ fn digest_of(tcx: rustc_middle::ty::TyCtxt<'_>, def: rustc_hir::def_id::DefId, p
                 if let StatementKind::Assign(_, value) = &statement.kind {
                     match value {
                         Rvalue::Use(operand, _) | Rvalue::UnaryOp(_, operand) | Rvalue::Cast(_, operand, _) | Rvalue::Repeat(operand, _) => {
-                            operands.push(operand)
+                            operands.push(operand);
                         }
                         Rvalue::BinaryOp(_, a, b) | Rvalue::CheckedBinaryOp(_, a, b) => {
                             operands.push(a);
@@ -583,7 +580,7 @@ fn digest_of(tcx: rustc_middle::ty::TyCtxt<'_>, def: rustc_hir::def_id::DefId, p
                 }
                 if let rustc_public::ty::ConstantKind::Unevaluated(unevaluated) = constant.const_.kind() {
                     let target = rustc_public::rustc_internal::internal(tcx, rustc_public::CrateDef::def_id(&unevaluated.def));
-                    work.push((target, unevaluated.promoted.map(|promoted| promoted as u32)));
+                    work.push((target, unevaluated.promoted.map(|promoted| promoted)));
                 }
             }
         }
@@ -643,7 +640,7 @@ const MAX_STATIC_ELEMENTS: u64 = 1024;
 /// value has a short hash of the text of its allocation (the bytes and the targets of its
 /// pointers): two equal values have equal texts. A static that the compiler does not evaluate
 /// has the digest of its definition (R66.3-2).
-pub fn static_value(def: &rustc_public::mir::mono::StaticDef) -> String {
+pub(crate) fn static_value(def: &rustc_public::mir::mono::StaticDef) -> String {
     thread_local! {
         /// The value of each static, for the run of the driver: many bodies read one table.
         static VALUES: std::cell::RefCell<std::collections::HashMap<String, String>> = std::cell::RefCell::new(std::collections::HashMap::new());
@@ -679,7 +676,7 @@ fn typed_value(ty: Ty, alloc: &rustc_public::ty::Allocation, offset: usize) -> O
         let v = alloc.read_partial_uint(offset..offset + size).ok()?;
         let text = match ty.kind() {
             TyKind::RigidTy(RigidTy::Bool) => (v != 0).to_string(),
-            TyKind::RigidTy(RigidTy::Char) => char::from_u32(v as u32).map(|c| format!("{c:?}")).unwrap_or_else(|| v.to_string()),
+            TyKind::RigidTy(RigidTy::Char) => char::from_u32(v as u32).map_or_else(|| v.to_string(), |c| format!("{c:?}")),
             _ if s => signed(v & mask(w), w).to_string(),
             _ => (v & mask(w)).to_string(),
         };

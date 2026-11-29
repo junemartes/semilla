@@ -49,6 +49,7 @@ pub const HEAD_CHARS: usize = 80;
 /// The command that shows each text of a fact in full (R71.1-1, R76.1-1): `semilla expand fN
 /// --step S`. A line of a fact names it: the size form, the cut of a long line, and a list of
 /// the fact.
+#[must_use]
 pub fn full_text_command(id: &str, step: usize) -> String {
     format!("semilla expand {id} --step {step}")
 }
@@ -57,12 +58,14 @@ pub fn full_text_command(id: &str, step: usize) -> String {
 /// other line of the step names it: a line of a section of the step, and a count of lines or
 /// items whose full list is in a section of the step (the bodies of the control flow section,
 /// the reached bodies, the calls of a macro).
+#[must_use]
 pub fn step_text_command(step: usize) -> String {
     format!("semilla expand --step {step}")
 }
 
 /// The command that shows the expansion of a macro call at a place in full (R76.1-1):
 /// `semilla expand PLACE --step S`.
+#[must_use]
 pub fn expansion_command(place: &str, step: usize) -> String {
     format!("semilla expand {place} --step {step}")
 }
@@ -103,16 +106,19 @@ fn split_lines(text: &str) -> Vec<&str> {
 }
 
 /// The count of the lines of a text.
+#[must_use]
 pub fn line_count(text: &str) -> usize {
     text.matches(['\n', LINE_MARK]).count() + 1
 }
 
 /// True if a text is over the budget: more characters or more lines.
+#[must_use]
 pub fn over(text: &str) -> bool {
     text.chars().count() > BUDGET_CHARS || line_count(text) > BUDGET_LINES
 }
 
 /// The size of a text: `61.2 kB` for a text of one line, `3000 lines, 61.2 kB` else.
+#[must_use]
 pub fn size(text: &str) -> String {
     let bytes = format!("{:.1} kB", text.len() as f64 / 1000.0);
     let lines = line_count(text);
@@ -120,6 +126,7 @@ pub fn size(text: &str) -> String {
 }
 
 /// The sizes of two texts: `3000 → 3000 lines, 61.2 kB → 61.4 kB`.
+#[must_use]
 pub fn sizes(old: &str, new: &str) -> String {
     let kb = |text: &str| format!("{:.1} kB", text.len() as f64 / 1000.0);
     let (a, b) = (line_count(old), line_count(new));
@@ -133,7 +140,7 @@ pub fn sizes(old: &str, new: &str) -> String {
 /// The words after a text over the budget: the sizes, the count of the changed parts, and the
 /// command.
 fn note(sizes: &str, parts: &str, command: Option<&str>) -> String {
-    let command = command.map(|command| format!("; the full text: {command}")).unwrap_or_default();
+    let command = command.map_or_default(|command| format!("; the full text: {command}"));
     let parts = if parts.is_empty() { String::new() } else { format!("; {parts}") };
     format!("(a large text: {sizes}{parts}{command})")
 }
@@ -185,6 +192,7 @@ pub fn array_elements(value: &str) -> Option<Vec<String>> {
 /// text, up to [`CHANGED_MOST`] bytes; past it, the text names the count of the others. `None`
 /// if a value is not an array, the lengths differ, the arrays have fewer than two elements, or
 /// each element differs: then the elements are not the changed part.
+#[must_use]
 pub fn array_change(old: &str, new: &str) -> Option<String> {
     let (a, b) = (array_elements(old)?, array_elements(new)?);
     if a.len() != b.len() || a.len() < 2 {
@@ -215,6 +223,7 @@ pub fn array_change(old: &str, new: &str) -> Option<String> {
 /// R71.1-1): two arrays of one length show their changed elements (for an array the elements
 /// are the changed part, also under the budget: the form of R68.6-3 before batch 11c); each
 /// other pair shows `OLD → NEW`, or its changed tokens over the budget.
+#[must_use]
 pub fn value_pair(old: &str, new: &str) -> String {
     if let Some(change) = array_change(old, new) {
         return change;
@@ -263,6 +272,7 @@ fn tokens(text: &str) -> Vec<(usize, usize)> {
 }
 
 /// The tokens of a text, as texts (a word, a string literal, or one other character).
+#[must_use]
 pub fn token_texts(text: &str) -> Vec<&str> {
     tokens(text).into_iter().map(|(start, end)| &text[start..end]).collect()
 }
@@ -431,6 +441,7 @@ fn one_row(text: &str) -> String {
 /// `… N equal lines` in place of the other equal lines. Also the count of the changed lines.
 /// Each changed line shows in full; two changed lines of one place over the budget show their
 /// changed tokens with context. A line of context over the budget shows its first characters.
+#[must_use]
 pub fn line_parts(old: &str, new: &str) -> (Vec<String>, usize) {
     let (a, b) = (split_lines(old), split_lines(new));
     let pairs = common(&a, &b);
@@ -481,7 +492,7 @@ pub fn line_parts(old: &str, new: &str) -> (Vec<String>, usize) {
                 (i, j) = (i + 1, j + 1);
             }
             next => {
-                let (x, y) = next.map(|&&(x, y)| (x, y)).unwrap_or((a.len(), b.len()));
+                let (x, y) = next.map_or((a.len(), b.len()), |&&(x, y)| (x, y));
                 flush(&mut rows, &mut hidden);
                 // Two changed lines with one place: the changed tokens of a long line.
                 let (olds, news) = (&a[i..x], &b[j..y]);
@@ -522,6 +533,7 @@ pub enum Form {
 /// under the budget: they show as before. `keep` asks for each changed part also when the
 /// changed part is over the budget (docs, a comment, design 58). Else the rows of a changed
 /// part over the budget stop at the budget, and the note gives the count of the changed lines.
+#[must_use]
 pub fn pair(old: &str, new: &str, command: Option<&str>, keep: bool) -> Option<Form> {
     if !over(old) && !over(new) {
         return None;
@@ -561,6 +573,7 @@ pub fn pair(old: &str, new: &str, command: Option<&str>, keep: bool) -> Option<F
 /// lines with its first line number (a long run shows its changed tokens); else the changed
 /// tokens. Each part is `` `OLD` → `NEW` ``. Each part shows; with `keep` false, the parts stop
 /// past [`CHANGED_MOST`] bytes, and the note gives the count of the parts.
+#[must_use]
 pub fn inline_pair(old: &str, new: &str, command: Option<&str>, keep: bool) -> String {
     let mut parts: Vec<(String, String, Option<usize>)> = Vec::new();
     if line_count(old) > 1 || line_count(new) > 1 {
@@ -580,7 +593,7 @@ pub fn inline_pair(old: &str, new: &str, command: Option<&str>, keep: bool) -> S
     let mut texts: Vec<String> = Vec::new();
     let mut length = 0;
     for (from, to, line) in &parts {
-        let at = line.map(|line| format!(" (line {line})")).unwrap_or_default();
+        let at = line.map_or_default(|line| format!(" (line {line})"));
         let text = format!("`{from}` → `{to}`{at}");
         length += text.len();
         if !keep && length > CHANGED_MOST && !texts.is_empty() {
@@ -604,6 +617,7 @@ pub fn inline_pair(old: &str, new: &str, command: Option<&str>, keep: bool) -> S
 /// that repeats a text of a fact, such as the name of a macro call in a spotlight): its first
 /// lines (or its first characters), the size, and the command. `None` if the text is under the
 /// budget.
+#[must_use]
 pub fn single(text: &str, command: Option<&str>) -> Option<Form> {
     if !over(text) {
         return None;
@@ -614,6 +628,7 @@ pub fn single(text: &str, command: Option<&str>) -> Option<Form> {
 /// The form of a changed text with no other side (an added or a deleted text): `None`, so the
 /// text shows in full, up to [`CHANGED_MOST`] bytes. Over it: the first lines, the size, and the
 /// command (R71.1-1).
+#[must_use]
 pub fn changed_single(text: &str, command: Option<&str>) -> Option<Form> {
     if text.len() <= CHANGED_MOST {
         return None;
@@ -625,7 +640,7 @@ pub fn changed_single(text: &str, command: Option<&str>) -> Option<Form> {
 fn head_form(text: &str, command: Option<&str>, why: &str) -> Option<Form> {
     let lines = split_lines(text);
     if lines.len() > 1 {
-        let rows: Vec<String> = lines.iter().take(HEAD_LINES).map(|line| line.to_string()).collect();
+        let rows: Vec<String> = lines.iter().take(HEAD_LINES).map(std::string::ToString::to_string).collect();
         let words = format!("{why}the first {} lines, {} more lines", rows.len(), lines.len() - rows.len());
         return Some(Form::Block(note(&size(text), &words, command), rows));
     }
@@ -653,7 +668,9 @@ fn spans(line: &str) -> Vec<(usize, usize)> {
 /// its first characters. A line with a change arrow next to a code text that is not a part of a
 /// found pair keeps its texts: Semilla does not cut a text when it cannot find its other side
 /// (the safe side).
+#[must_use]
 pub fn line(line: &str, command: Option<&str>, keep: bool, repeat: bool) -> String {
+    const ARROW: &str = " → ";
     if line.chars().count() <= BUDGET_CHARS {
         return line.to_string();
     }
@@ -662,7 +679,6 @@ pub fn line(line: &str, command: Option<&str>, keep: bool, repeat: bool) -> Stri
     if long.is_empty() {
         return line.to_string();
     }
-    const ARROW: &str = " → ";
     let mut out = String::new();
     let mut at = 0;
     let mut index = 0;

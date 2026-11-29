@@ -189,6 +189,17 @@ fn seq(name: &str, items: &[&str]) -> String {
 }
 
 fn shapes() -> Vec<Shape> {
+    // The intrinsics (`PURE_INTRINSICS` of the effect summary, `intrinsic()` of the check).
+    const I: &str = "intrinsics";
+    // The drop of a `Vec`, a `String`, and a `Box` of the global allocator (`drop_is_free`).
+    const D: &str = "drop_is_free";
+    // The sequence model of `Vec` and of slices (`seq_model`, `scalar_vec`).
+    const S: &str = "sequence model";
+    // The types of the standard library that the model has (`modeled`).
+    const M: &str = "modeled types";
+    // The facts of the configuration check (`is_fixed_int_const`, `FREE_ALIASES`,
+    // `PURE_BUILTIN`, `NOT_CONFIG`): one value in each configuration.
+    const C: &str = "configuration facts";
     let mut out = Vec::new();
     let mut add = |list: &'static str, entry: &'static str, params: &'static str, ret: &'static str, body: &'static str, points: Vec<Point>| {
         out.push(Shape {
@@ -198,12 +209,10 @@ fn shapes() -> Vec<Shape> {
             ret,
             body,
             points,
-        })
+        });
     };
     let ints = |spec: &[(&str, &str)], seed: u64| int_points(spec, seed);
 
-    // The intrinsics (`PURE_INTRINSICS` of the effect summary, `intrinsic()` of the check).
-    const I: &str = "intrinsics";
     add(
         I,
         "wrapping_add",
@@ -379,8 +388,6 @@ fn shapes() -> Vec<Shape> {
         vec![at("x == 0"), at("x == 999"), at("x == 512")],
     );
 
-    // The drop of a `Vec`, a `String`, and a `Box` of the global allocator (`drop_is_free`).
-    const D: &str = "drop_is_free";
     add(
         D,
         "Vec<u32>",
@@ -425,8 +432,6 @@ fn shapes() -> Vec<Shape> {
         vec![at("*b == 3 && x == 4")],
     );
 
-    // The sequence model of `Vec` and of slices (`seq_model`, `scalar_vec`).
-    const S: &str = "sequence model";
     let long: Vec<String> = (0..64).map(|index| (index * 3).to_string()).collect();
     let long: Vec<&str> = long.iter().map(String::as_str).collect();
     add(
@@ -709,8 +714,6 @@ fn shapes() -> Vec<Shape> {
         vec![at(seq("v", &[])), at(seq("v", &["'a'"])), at(seq("v", &["'\\u{10ffff}'"]))],
     );
 
-    // The types of the standard library that the model has (`modeled`).
-    const M: &str = "modeled types";
     add(
         M,
         "Option",
@@ -877,9 +880,6 @@ fn shapes() -> Vec<Shape> {
         vec![at("a == 0"), at("a == u8::MAX")],
     );
 
-    // The facts of the configuration check (`is_fixed_int_const`, `FREE_ALIASES`,
-    // `PURE_BUILTIN`, `NOT_CONFIG`): one value in each configuration.
-    const C: &str = "configuration facts";
     add(
         C,
         "is_fixed_int_const",
@@ -959,8 +959,7 @@ fn classify(line: &str) -> Result<String, Got> {
     let cause = |marker: &str| {
         line.split(marker)
             .nth(1)
-            .map(|rest| rest.chars().take(160).collect::<String>())
-            .unwrap_or_default()
+            .map_or_default(|rest| rest.chars().take(160).collect::<String>())
     };
     if line.contains("no suggested test: ") {
         return Err(Got::NoTest(cause("no suggested test: ")));
@@ -1031,15 +1030,11 @@ fn run_shapes(shapes: &[Shape], env: &[(&str, &str)]) -> Vec<(String, String, Go
                     let passed_old = suggested::passing(dir.path(), "old", &old, &tests);
                     let passed_new = suggested::passing(dir.path(), "new", &new, &tests);
                     let mut mine = Vec::new();
-                    for (index, shape, point) in chunk.iter() {
+                    for (index, shape, point) in *chunk {
                         let name = format!("`#[same(depot::c{index})] fn ");
                         let got = match output.lines().find(|line| line.contains(&name)).map(classify) {
                             Some(Ok(test)) => {
-                                let text = tests
-                                    .iter()
-                                    .find(|found| found.name == test)
-                                    .map(|found| found.text.clone())
-                                    .unwrap_or_default();
+                                let text = tests.iter().find(|found| found.name == test).map_or_default(|found| found.text.clone());
                                 if !passed_old.contains(&test) {
                                     Got::Defect(format!("the test fails on the old code:\n{text}"))
                                 } else if passed_new.contains(&test) {
@@ -1275,8 +1270,7 @@ fn rule_lines() -> &'static BTreeMap<&'static str, (String, String)> {
                     .nth(1)
                     .and_then(|rest| rest.split('`').next())
                     .and_then(|test| tests.iter().find(|found| found.name == test))
-                    .map(|found| found.text.clone())
-                    .unwrap_or_default();
+                    .map_or_default(|found| found.text.clone());
                 (*name, (line, test))
             })
             .collect()

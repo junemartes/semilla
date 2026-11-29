@@ -258,11 +258,11 @@ impl<'a, 'b> Recorder<'a, 'b> {
 
 impl crate::OpaqueInputs for Recorder<'_, '_> {
     fn note(&self, after: bool, name: &str, span: Option<&(String, usize)>, types: &[String]) {
-        self.opaque().note(after, name, span, types)
+        self.opaque().note(after, name, span, types);
     }
 
     fn names(&self, after: bool, name: &str, span: Option<&(String, usize)>, names: &[crate::ExpandedName]) {
-        crate::OpaqueInputs::names(self.opaque(), after, name, span, names)
+        crate::OpaqueInputs::names(self.opaque(), after, name, span, names);
     }
 
     fn callee(&self, after: bool, name: &str, span: Option<&(String, usize)>, types: &[String]) -> bool {
@@ -366,7 +366,7 @@ fn feature_table(manifest: Option<&String>) -> BTreeMap<String, BTreeSet<String>
     let direct: BTreeMap<String, BTreeSet<String>> = table
         .as_ref()
         .and_then(|table| table.get("features")?.as_table())
-        .map(|features| {
+        .map_or_default(|features| {
             features
                 .iter()
                 .map(|(name, list)| {
@@ -381,8 +381,7 @@ fn feature_table(manifest: Option<&String>) -> BTreeMap<String, BTreeSet<String>
                     (name.clone(), plain.map(str::to_string).collect())
                 })
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     let mut all = direct.clone();
     loop {
         let mut grew = false;
@@ -524,7 +523,7 @@ impl Joint<'_> {
         let mut places = [side_places(0, &self.name_before(name))?, side_places(1, name)?];
         let units: [Vec<&Unit>; 2] = [0, 1].map(|side| places[side].iter().flat_map(|place| place.units.iter().map(|(_, unit)| *unit)).collect());
         // One crate: each unit has the same root file.
-        let first = if trees[1] { 1 } else { 0 };
+        let first = usize::from(trees[1]);
         let root = units[first][0].root.clone();
         if root.is_empty() || units.iter().flatten().any(|unit| unit.root != root) {
             return Err(Gap::NoUnit);
@@ -712,7 +711,7 @@ impl Joint<'_> {
         let no_default = off.iter().any(|name| default.contains(*name));
         Some(Selection {
             no_default,
-            features: on.iter().map(|name| name.to_string()).collect(),
+            features: on.iter().map(std::string::ToString::to_string).collect(),
         })
     }
 
@@ -739,12 +738,12 @@ impl Joint<'_> {
         added: &[Selection],
         run: &dyn Fn(&Mode) -> anyhow::Result<Vec<BodyComparison>>,
     ) -> anyhow::Result<(Vec<BodyComparison>, Vec<Selection>)> {
-        if atoms.is_empty() {
-            return Ok((plain, Vec::new()));
-        }
         // The key of a body: its name and its place. Two twins under `cfg` have one name at
         // two places, and each twin has its own result (batch 7b, part 4).
         type Key = (String, Option<(String, usize)>);
+        if atoms.is_empty() {
+            return Ok((plain, Vec::new()));
+        }
         let key = |body: &BodyComparison| -> Key { (body.name.clone(), body.span.clone()) };
         // Two bodies of one run with one key (R61.16-2): the check does not choose one of them.
         // The key has no result (`None`), so no result of the run is equal to it.
@@ -1416,7 +1415,7 @@ mod tests {
         let some = |no_default: bool, features: &[&str]| {
             Some(Selection {
                 no_default,
-                features: features.iter().map(|name| name.to_string()).collect(),
+                features: features.iter().map(std::string::ToString::to_string).collect(),
             })
         };
         let table = "fa = []\nfb = []\nfc = []\n";

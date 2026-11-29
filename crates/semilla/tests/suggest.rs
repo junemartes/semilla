@@ -356,7 +356,6 @@ fn the_text_of_a_test_is_the_same_in_each_view_and_in_each_run() {
 // rule- R75.1-4
 #[test]
 fn a_step_does_not_build_or_run_a_probe() {
-    let (_, dir) = main_output();
     // No folder of a probe in the cache.
     fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
         let Ok(entries) = std::fs::read_dir(dir) else { return };
@@ -372,6 +371,7 @@ fn a_step_does_not_build_or_run_a_probe() {
             }
         }
     }
+    let (_, dir) = main_output();
     let mut found = Vec::new();
     walk(&dir.path().join("cache"), 6, &mut found);
     assert!(found.is_empty(), "{found:?}");

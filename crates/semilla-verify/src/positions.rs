@@ -335,17 +335,16 @@ impl FileDiff {
         for side in [NEW, OLD] {
             let pick = |pair: (usize, usize)| if side == OLD { pair.0 } else { pair.1 };
             let (lines, ends) = (&self.sides[side].lines, &self.sides[side].endings);
-            let is_good =
-                |line: usize| good[side].contains(&(line + 1)) || self.sides[side].tokens_at.get(line).is_some_and(|tokens| tokens.is_empty());
+            let is_good = |line: usize| good[side].contains(&(line + 1)) || self.sides[side].tokens_at.get(line).is_some_and(std::vec::Vec::is_empty);
             let free = |line: usize, pair: usize| lines[line] == lines[pair] && ends[line] == ends[pair] && !is_good(line) && is_good(pair);
             // The equal line after the hunk: the last line of the hunk that can replace it.
             if gap < self.pairs.len() && self.exact(self.pairs[gap]) {
                 let pair = pick(self.pairs[gap]);
                 if let Some(line) = (pick(start)..pick(after)).rev().find(|line| free(*line, pair)) {
                     if side == OLD {
-                        self.pairs[gap].0 = line
+                        self.pairs[gap].0 = line;
                     } else {
-                        self.pairs[gap].1 = line
+                        self.pairs[gap].1 = line;
                     }
                     swap(&mut self.alias[side], pair, line);
                     return true;
@@ -356,9 +355,9 @@ impl FileDiff {
                 let pair = pick(self.pairs[gap - 1]);
                 if let Some(line) = (pick(start)..pick(after)).find(|line| free(*line, pair)) {
                     if side == OLD {
-                        self.pairs[gap - 1].0 = line
+                        self.pairs[gap - 1].0 = line;
                     } else {
-                        self.pairs[gap - 1].1 = line
+                        self.pairs[gap - 1].1 = line;
                     }
                     swap(&mut self.alias[side], pair, line);
                     return true;
@@ -408,8 +407,7 @@ impl FileDiff {
             let (first, count) = (pick(start), counts[side]);
             let (lines, ends) = (&self.sides[side].lines, &self.sides[side].endings);
             let twin = |a: usize, b: usize| lines[a] == lines[b] && ends[a] == ends[b];
-            let is_good =
-                |line: usize| good[side].contains(&(line + 1)) || self.sides[side].tokens_at.get(line).is_some_and(|tokens| tokens.is_empty());
+            let is_good = |line: usize| good[side].contains(&(line + 1)) || self.sides[side].tokens_at.get(line).is_some_and(std::vec::Vec::is_empty);
             // The count of the lines that the block can go up, and that it can go down. The
             // block goes only past a pair of equal lines of the command.
             let mut up = 0;
@@ -603,9 +601,7 @@ fn node_scope(item: &Item, node: &Node, edit: &Edit, side: usize, diffs: &BTreeM
     // The statements that a move passes over, and the region of an extract or an inline.
     match &edit.refactor {
         // R72.1-1 (part d): an arm edit has the lines of the whole arm.
-        Some(Refactor::Moved { jumped: regions })
-        | Some(Refactor::Extract { region: regions, .. })
-        | Some(Refactor::Inline { region: regions, .. }) => {
+        Some(Refactor::Moved { jumped: regions } | Refactor::Extract { region: regions, .. } | Refactor::Inline { region: regions, .. }) => {
             for (from, to) in &regions[side] {
                 if from.0 > 0 {
                     lines.extend(from.0..=to.0);
@@ -689,10 +685,11 @@ fn edit_scopes(edit: &Edit, input: &StepInput, diffs: &BTreeMap<String, FileDiff
                 // in the text of the fact ("body removed from …: `{ … }`"). The position has
                 // each line of the body.
                 let node = if side == OLD { edit.node_before } else { edit.node_after };
-                if edit.kind == EditKind::Signature && node == Some("body") {
-                    if let Some(body) = item.body.as_ref().filter(|body| body.start.0 > 0) {
-                        scope.lines.extend(body.start.0..=body.end.0);
-                    }
+                if edit.kind == EditKind::Signature
+                    && node == Some("body")
+                    && let Some(body) = item.body.as_ref().filter(|body| body.start.0 > 0)
+                {
+                    scope.lines.extend(body.start.0..=body.end.0);
                 }
                 scope
             }),
@@ -884,10 +881,10 @@ fn wider_ranges(
                 item: anchor.item.clone(),
                 path: anchor.path[..depth].to_vec(),
             };
-            if let Some(semilla_syntax::Resolved::Node(_, node)) = semilla_syntax::resolve(workspace, &above) {
-                if node.start.0 > 0 {
-                    out.push((item.file.clone(), (node.start.0, node.end.0)));
-                }
+            if let Some(semilla_syntax::Resolved::Node(_, node)) = semilla_syntax::resolve(workspace, &above)
+                && node.start.0 > 0
+            {
+                out.push((item.file.clone(), (node.start.0, node.end.0)));
             }
         }
         out.push((item.file.clone(), (item.line_start, item.line_end)));
@@ -903,10 +900,10 @@ fn wider_ranges(
         out.extend(around.into_iter().map(|lines| (item.file.clone(), lines)));
         file = Some(item.file.clone());
     }
-    if let Some(file) = file {
-        if let Some(diff) = diffs.get(&file) {
-            out.push((file, (1, diff.sides[side].lines.len())));
-        }
+    if let Some(file) = file
+        && let Some(diff) = diffs.get(&file)
+    {
+        out.push((file, (1, diff.sides[side].lines.len())));
     }
     out.dedup();
     out
@@ -1073,7 +1070,7 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
         }
     }
     let none: [BTreeSet<usize>; 2] = Default::default();
-    for (file, diff) in diffs.iter_mut() {
+    for (file, diff) in &mut diffs {
         if diff.parsed {
             diff.slide(good.get(file.as_str()).unwrap_or(&none), exact.get(file.as_str()).unwrap_or(&none));
         }
@@ -1113,8 +1110,7 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
                     let lines = if wide { &scope.wide } else { &scope.lines };
                     let hit = changed
                         .get(scope.file.as_str())
-                        .map(|sides| lines.intersection(&sides[scope.side]).copied().collect())
-                        .unwrap_or_default();
+                        .map_or_default(|sides| lines.intersection(&sides[scope.side]).copied().collect());
                     (scope, hit)
                 })
                 .collect()
@@ -1180,7 +1176,7 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
                 .values()
                 .filter(|other| other.file == item.file && other.path != item.path && !owners.iter().any(|owner| owner.path == other.path))
                 .collect();
-            let text: Vec<&str> = tree.rust_files.get(&item.file).map(|text| text.lines().collect()).unwrap_or_default();
+            let text: Vec<&str> = tree.rust_files.get(&item.file).map_or_default(|text| text.lines().collect());
             let blank = |line: usize| line >= 1 && text.get(line - 1).is_some_and(|text| text.trim().is_empty());
             let mut taken: BTreeSet<usize> = BTreeSet::new();
             for line in sides[side].iter().copied() {
@@ -1273,10 +1269,10 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
             continue;
         };
         let (old_parts, new_parts): (Vec<&str>, Vec<&str>) = (at.item.split("::").collect(), new.split("::").collect());
-        if let (Some(old_name), Some(new_name)) = (old_parts.last(), new_parts.last()) {
-            if old_name != new_name {
-                words.entry((old_name.to_string(), new_name.to_string())).or_insert(index);
-            }
+        if let (Some(old_name), Some(new_name)) = (old_parts.last(), new_parts.last())
+            && old_name != new_name
+        {
+            words.entry((old_name.to_string(), new_name.to_string())).or_insert(index);
         }
         if old_parts.len() == new_parts.len() {
             for (old_part, new_part) in old_parts.iter().zip(&new_parts).filter(|(old_part, new_part)| old_part != new_part) {
@@ -1347,6 +1343,9 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
         )
         .collect();
     for old_path in module_paths {
+        // A token: 0 and its index in the file of the place, or 1 and its index in the file
+        // of the `mod` line.
+        type Ref = (usize, usize);
         let new_path = renames.items.get(old_path).unwrap_or(old_path);
         let (Some(old_place), Some(new_place)) = (ModulePlace::of(input.before, old_path), ModulePlace::of(input.after, new_path)) else {
             continue;
@@ -1367,18 +1366,15 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
             |side: usize, item: &Item| item.file == places[side].file && range[side].0 <= item.line_start && item.line_end <= range[side].1;
         // The `mod` line of the side with a file, if the other side has a block: its tokens
         // pair with the tokens of the start of the block.
-        let file_side = if old_place.inline != new_place.inline {
-            Some(if old_place.inline { NEW } else { OLD })
-        } else {
+        let file_side = if old_place.inline == new_place.inline {
             None
+        } else {
+            Some(if old_place.inline { NEW } else { OLD })
         };
         let header: Option<(usize, &String, &Side, usize, usize)> = file_side.and_then(|side| {
             let (file, first, last) = places[side].header.as_ref()?;
             Some((side, file, &diffs.get(file)?.sides[side], *first, *last))
         });
-        // A token: 0 and its index in the file of the place, or 1 and its index in the file
-        // of the `mod` line.
-        type Ref = (usize, usize);
         let token = |side: usize, at: Ref| -> &LineToken {
             match (at.0, header) {
                 (1, Some((_, _, source, _, _))) => &source.tokens()[at.1],
@@ -1917,7 +1913,7 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
             let (old, new) = (old_shape.items[entry.0].lines, new_shape.items[entry.1].lines);
             diff.pairs
                 .iter()
-                .any(|(a, b)| old.0 <= a + 1 && a + 1 <= old.1 && new.0 <= b + 1 && b + 1 <= new.1)
+                .any(|(a, b)| old.0 <= a + 1 && *a < old.1 && new.0 <= b + 1 && *b < new.1)
         };
         let mut moves: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
         for (x, first) in common.iter().enumerate() {

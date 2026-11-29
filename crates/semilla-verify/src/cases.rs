@@ -391,7 +391,7 @@ impl Path {
     }
 
     /// The key of the case: each decision in the order of its subject.
-    pub fn key(&self) -> String {
+    pub(crate) fn key(&self) -> String {
         self.decisions
             .iter()
             .map(|(subject, choice)| decision_text(subject, choice))
@@ -513,7 +513,7 @@ fn run(
     path: Path,
     block: usize,
 ) -> Vec<(Path, Exit)> {
-    let name = stack.last().map(String::as_str).unwrap_or("");
+    let name = stack.last().map_or("", String::as_str);
     let mut out = Vec::new();
     let mut todo: Vec<(BTreeMap<usize, String>, Path, usize)> = vec![(env, path, block)];
     while let Some((mut env, mut path, block)) = todo.pop() {
@@ -575,8 +575,7 @@ fn run(
                     let expr = subst(&operand, &env, frame);
                     let list = text
                         .rsplit_once(" -> [")
-                        .map(|(_, list)| list.trim_end_matches(']').to_string())
-                        .unwrap_or_default();
+                        .map_or_default(|(_, list)| list.trim_end_matches(']').to_string());
                     let values: Vec<String> = top_parts(&list)
                         .iter()
                         .filter_map(|arm| arm.rsplit_once(": bb").map(|(value, _)| value.to_string()))
@@ -613,8 +612,7 @@ fn run(
                     let place = text
                         .strip_prefix("drop(")
                         .and_then(|rest| rest.split_once(") -> "))
-                        .map(|(place, _)| place)
-                        .unwrap_or("");
+                        .map_or("", |(place, _)| place);
                     path.drops.push(subst(place, &env, frame));
                     todo.push((env.clone(), path.clone(), target));
                 }
@@ -622,8 +620,7 @@ fn run(
                     let cond = text
                         .strip_prefix("assert(")
                         .and_then(|rest| rest.split_once(") -> "))
-                        .map(|(cond, _)| cond.to_string())
-                        .unwrap_or_default();
+                        .map_or_default(|(cond, _)| cond.to_string());
                     let cond = subst(&cond, &env, frame);
                     let mut fails = path.clone();
                     if fails.decide(
@@ -658,50 +655,47 @@ fn run(
                         .then(|| ctx.callees.texts.get(&key))
                         .flatten()
                         .cloned();
-                    match inline {
-                        Some(callee_text) => {
-                            // The generic parameters of the callee are the arguments of the call.
-                            let names: Vec<String> = generic_names(&callee_text);
-                            let given = generic_args(&callee);
-                            let map: BTreeMap<String, String> = if names.len() == given.len() {
-                                names.into_iter().zip(given).collect()
-                            } else {
-                                BTreeMap::new()
-                            };
-                            let callee_mir = parse_mir(&replace_words(&callee_text, &map));
-                            ctx.frames += 1;
-                            let inner_frame = ctx.frames;
-                            let inner_env: BTreeMap<usize, String> = args.iter().enumerate().map(|(at, arg)| (at + 1, arg.clone())).collect();
-                            let mut inner_stack = stack.to_vec();
-                            inner_stack.push(key.clone());
-                            for (inner_path, exit) in run(ctx, &callee_mir, &inner_stack, depth + 1, inner_frame, inner_env, path.clone(), 0) {
-                                match (exit, target) {
-                                    (Exit::Returned(value), Some(target)) => {
-                                        let mut next_env = env.clone();
-                                        if let Some(destination) = destination {
-                                            next_env.insert(destination, value);
-                                        }
-                                        todo.push((next_env, inner_path, target));
+                    if let Some(callee_text) = inline {
+                        // The generic parameters of the callee are the arguments of the call.
+                        let names: Vec<String> = generic_names(&callee_text);
+                        let given = generic_args(&callee);
+                        let map: BTreeMap<String, String> = if names.len() == given.len() {
+                            names.into_iter().zip(given).collect()
+                        } else {
+                            BTreeMap::new()
+                        };
+                        let callee_mir = parse_mir(&replace_words(&callee_text, &map));
+                        ctx.frames += 1;
+                        let inner_frame = ctx.frames;
+                        let inner_env: BTreeMap<usize, String> = args.iter().enumerate().map(|(at, arg)| (at + 1, arg.clone())).collect();
+                        let mut inner_stack = stack.to_vec();
+                        inner_stack.push(key.clone());
+                        for (inner_path, exit) in run(ctx, &callee_mir, &inner_stack, depth + 1, inner_frame, inner_env, path.clone(), 0) {
+                            match (exit, target) {
+                                (Exit::Returned(value), Some(target)) => {
+                                    let mut next_env = env.clone();
+                                    if let Some(destination) = destination {
+                                        next_env.insert(destination, value);
                                     }
-                                    (Exit::Returned(_), None) => {
-                                        out.push((inner_path, Exit::Ended(End::Panic(format!("{} returns", short(&callee))))))
-                                    }
-                                    (Exit::Ended(end), _) => out.push((inner_path, Exit::Ended(end))),
+                                    todo.push((next_env, inner_path, target));
                                 }
+                                (Exit::Returned(_), None) => {
+                                    out.push((inner_path, Exit::Ended(End::Panic(format!("{} returns", short(&callee))))));
+                                }
+                                (Exit::Ended(end), _) => out.push((inner_path, Exit::Ended(end))),
                             }
                         }
-                        None => {
-                            let call = format!("{}({})", short(&callee), args.join(", "));
-                            match target {
-                                Some(target) => {
-                                    path.effects.push(format!("call `{call}`"));
-                                    if let Some(destination) = destination {
-                                        env.insert(destination, format!("{}({})", callee, args.join(", ")));
-                                    }
-                                    todo.push((env.clone(), path.clone(), target));
+                    } else {
+                        let call = format!("{}({})", short(&callee), args.join(", "));
+                        match target {
+                            Some(target) => {
+                                path.effects.push(format!("call `{call}`"));
+                                if let Some(destination) = destination {
+                                    env.insert(destination, format!("{}({})", callee, args.join(", ")));
                                 }
-                                None => out.push((path.clone(), Exit::Ended(End::Panic(call)))),
+                                todo.push((env.clone(), path.clone(), target));
                             }
+                            None => out.push((path.clone(), Exit::Ended(End::Panic(call)))),
                         }
                     }
                 }
@@ -762,7 +756,7 @@ pub(crate) fn cases(text: &str, names: &[String], callees: &Callees) -> Result<V
         .collect();
     // [R103.7-2] The drops of each path, with the drop of one field in a known variant as the
     // drop of the value.
-    for (path, _) in out.iter_mut() {
+    for (path, _) in &mut out {
         let drops: Vec<String> = path.drops.iter().map(|drop| whole_drop(drop, path, &callees.variants)).collect();
         path.drops = drops;
     }

@@ -20,7 +20,12 @@
 use std::cell::RefCell;
 
 use super::claim::ClaimVerdict;
-use super::*;
+use super::{
+    Answer, Arc, BTreeMap, BTreeSet, CLAIM_RUN, Decls, Exit, Instant, Ir, IrTermKind, IrTy, Loc, PathOut, Paths, Side, Solver, Step, Stop, T,
+    TraceCall, Ty, V, and, bv_lit, call_value, discriminants, fits, flatten, input, lit_bool, method, not, or, outcome_differs, outcome_text,
+    panic_text, pattern, relate_values, relation_run, relations, run_case, run_side, rust_expr, same_type, sym_name, t, terms_of, value_key,
+    value_text, with_free, with_intent_model,
+};
 
 /// One tree for the check of a claim MIR.
 pub struct Version<'a> {
@@ -157,14 +162,7 @@ fn check_in(solver: &Solver, property: &Property, old: &Version, new: &Version) 
             .filter(|(prefix, name)| name.as_ref().is_none_or(|name| !reads.contains(&format!("{prefix}{name}"))))
             .map(|(prefix, name)| format!("`{prefix}{}`", name.as_deref().unwrap_or("ITEM")))
             .collect();
-        if !missing.is_empty() {
-            verdict = ClaimVerdict::Claimed {
-                cause: format!(
-                    "the claim does not call {}: a proof of a claim on an item needs the two versions of the item (the body alone is true by {method})",
-                    missing.join(" and ")
-                ),
-            };
-        } else {
+        if missing.is_empty() {
             for (prefix, name) in versions {
                 let Some(name) = name else { continue };
                 let (found, _) = attempt(inline_all, Some(format!("{prefix}{name}")), &mut queries);
@@ -179,6 +177,13 @@ fn check_in(solver: &Solver, property: &Property, old: &Version, new: &Version) 
                 verdict = ClaimVerdict::Claimed { cause };
                 break;
             }
+        } else {
+            verdict = ClaimVerdict::Claimed {
+                cause: format!(
+                    "the claim does not call {}: a proof of a claim on an item needs the two versions of the item (the body alone is true by {method})",
+                    missing.join(" and ")
+                ),
+            };
         }
     }
     // [R78.4-9] The dependence set of a proof (R77.1-1 in the MIR form): the two versions of the
@@ -476,6 +481,14 @@ fn no_exact_cause(decls: &Decls) -> String {
 /// (the result of an earlier call of the list, or a place that the test made for an earlier
 /// call and that the calls changed since). A call that panics is the last call.
 fn trace_case(out: &PathOut, model: &BTreeMap<String, String>) -> Option<semilla_core::run::RunCase> {
+    // A variable of the test: its place in the claim (for a place or a result), the key of its
+    // value now, and a mark for a value that a call took by value.
+    struct Known {
+        var: String,
+        loc: Option<Loc>,
+        key: String,
+        moved: bool,
+    }
     use semilla_core::run::{ArgMode, Pat, RunArg, RunCall, RunCase, RunExit, RunOut, RunSide};
     let of = |prefix: &str| -> Vec<&TraceCall> { out.trace.iter().filter(|entry| entry.name.starts_with(prefix)).collect() };
     let (side, entries) = if of(BEFORE).is_empty() {
@@ -485,14 +498,6 @@ fn trace_case(out: &PathOut, model: &BTreeMap<String, String>) -> Option<semilla
     };
     if entries.is_empty() {
         return None;
-    }
-    // A variable of the test: its place in the claim (for a place or a result), the key of its
-    // value now, and a mark for a value that a call took by value.
-    struct Known {
-        var: String,
-        loc: Option<Loc>,
-        key: String,
-        moved: bool,
     }
     let mut known: Vec<Known> = Vec::new();
     let mut calls = Vec::new();
@@ -514,32 +519,29 @@ fn trace_case(out: &PathOut, model: &BTreeMap<String, String>) -> Option<semilla
                         .iter()
                         .position(|k| k.loc.as_ref() == Some(loc) && k.key == key && !k.moved)
                         .or_else(|| known.iter().position(|k| k.key == key && !k.moved));
-                    match found {
-                        Some(at) => {
-                            known[at].loc = Some(loc.clone());
-                            args.push(RunArg {
-                                name,
-                                expr: Ok(String::new()),
-                                mode,
-                                var: Some(known[at].var.clone()),
-                            });
-                        }
-                        None => {
-                            let var = format!("place{}_{}", index + 1, position + 1);
-                            known.retain(|k| k.loc.as_ref() != Some(loc));
-                            known.push(Known {
-                                var: var.clone(),
-                                loc: Some(loc.clone()),
-                                key,
-                                moved: false,
-                            });
-                            args.push(RunArg {
-                                name,
-                                expr: rust_expr(target, inner.as_ref(), model),
-                                mode,
-                                var: Some(var),
-                            });
-                        }
+                    if let Some(at) = found {
+                        known[at].loc = Some(loc.clone());
+                        args.push(RunArg {
+                            name,
+                            expr: Ok(String::new()),
+                            mode,
+                            var: Some(known[at].var.clone()),
+                        });
+                    } else {
+                        let var = format!("place{}_{}", index + 1, position + 1);
+                        known.retain(|k| k.loc.as_ref() != Some(loc));
+                        known.push(Known {
+                            var: var.clone(),
+                            loc: Some(loc.clone()),
+                            key,
+                            moved: false,
+                        });
+                        args.push(RunArg {
+                            name,
+                            expr: rust_expr(target, inner.as_ref(), model),
+                            mode,
+                            var: Some(var),
+                        });
                     }
                 }
                 (V::Ptr(_), None) => args.push(RunArg {
@@ -1120,8 +1122,7 @@ fn related_once(
                                         .mut_names
                                         .iter()
                                         .find(|(at, _)| at == slot_b)
-                                        .map(|(_, name)| name.as_str())
-                                        .unwrap_or("*_")
+                                        .map_or("*_", |(_, name)| name.as_str())
                                 ),
                             },
                             inlined,
@@ -1259,12 +1260,10 @@ fn related_once(
                 list.iter()
                     .map(|slot| {
                         (
-                            decls
-                                .mut_names
-                                .iter()
-                                .find(|(at, _)| at == slot)
-                                .map(|(_, name)| name.trim_end_matches("_before").trim_end_matches("_after").to_string())
-                                .unwrap_or_else(|| "*_".into()),
+                            decls.mut_names.iter().find(|(at, _)| at == slot).map_or_else(
+                                || "*_".into(),
+                                |(_, name)| name.trim_end_matches("_before").trim_end_matches("_after").to_string(),
+                            ),
                             types[*slot].clone(),
                         )
                     })

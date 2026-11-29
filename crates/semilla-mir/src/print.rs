@@ -1,6 +1,6 @@
 //! The canonical text of a MIR body.
 //!
-//! The rustc_public printer (`Body::dump`) is not exact enough for a proof: it hides the cast
+//! The `rustc_public` printer (`Body::dump`) is not exact enough for a proof: it hides the cast
 //! kind, it prints short names for structs and enum variants, and it prints only an allocation
 //! number for a constant in memory. Two different bodies can then get the same text. This printer
 //! prints all the parts that have an effect on the behavior:
@@ -18,7 +18,7 @@
 //!   - a constant with a pointer chain deeper than `MAX_ALLOC_DEPTH`;
 //!   - a bound constant (`TyConstKind::Bound`), which does not occur in a body;
 //!   - a statement kind that the N0 rules remove (it does not occur after the rules);
-//!   - a body that the driver cannot read (a panic in rustc_public, see `failed_record`).
+//!   - a body that the driver cannot read (a panic in `rustc_public`, see `failed_record`).
 //!
 //! - Members by name, not by position (batch 5e). The source names a struct field and an enum
 //!   variant by its name; a step can change the map from names to positions (a reorder, or a new
@@ -81,7 +81,7 @@ const MAX_ALLOC_DEPTH: usize = 8;
 
 /// Prints the parts of a body. It also records the local functions that the body refers to.
 #[derive(Default)]
-pub struct Printer {
+pub(crate) struct Printer {
     /// The def paths of the local functions in the printed text.
     pub callees: BTreeSet<String>,
     /// The uses of the build configuration in the printed text (see `config.rs`).
@@ -108,7 +108,7 @@ struct BodyCtx {
 
 /// How a body uses a local that holds the discriminant of an enum.
 #[derive(Clone, Debug)]
-pub enum DiscriminantUse {
+pub(crate) enum DiscriminantUse {
     /// The only uses are `switchInt` operands, and each value of the switches is the
     /// discriminant of a variant. The value of each variant, with the variant path.
     Switch(Vec<(u128, String)>),
@@ -118,7 +118,7 @@ pub enum DiscriminantUse {
 }
 
 /// The path of a variant: `k::Kind::Small` for an enum, the type path for a struct or a union.
-pub fn variant_path(def: AdtDef, variant: VariantIdx) -> String {
+pub(crate) fn variant_path(def: AdtDef, variant: VariantIdx) -> String {
     if def.kind() != AdtKind::Enum {
         return def.name();
     }
@@ -129,7 +129,7 @@ pub fn variant_path(def: AdtDef, variant: VariantIdx) -> String {
 }
 
 /// The name of a field of a value of type `base`.
-pub enum FieldName {
+pub(crate) enum FieldName {
     /// A member of an ADT: `k::Pair.a`, `k::Ev::A.x`, or `k::T.0` (a tuple struct).
     Member(String),
     /// A field that the source names by position: of a tuple, a closure, or a coroutine.
@@ -139,7 +139,7 @@ pub enum FieldName {
 /// Returns the name of field `index` of a value of type `base`. `variant` is the variant of the
 /// downcast before the field, for an enum. The result is a unique word when the field is not
 /// known, so that a body with it is never equal to another body.
-pub fn field_name(base: Ty, variant: Option<VariantIdx>, index: usize) -> FieldName {
+pub(crate) fn field_name(base: Ty, variant: Option<VariantIdx>, index: usize) -> FieldName {
     let TyKind::RigidTy(RigidTy::Adt(def, _)) = base.kind() else {
         return FieldName::Position;
     };
@@ -176,7 +176,7 @@ fn opaque_locals(body: &Body) -> std::collections::HashSet<Local> {
 }
 
 /// The discriminant value of each variant of an enum, with the variant path, sorted by path.
-pub fn discriminant_table(def: AdtDef) -> Vec<(u128, String)> {
+pub(crate) fn discriminant_table(def: AdtDef) -> Vec<(u128, String)> {
     let mut table: Vec<(u128, String)> = def
         .variants_iter()
         .map(|variant| (def.discriminant_for_variant(variant.idx()).val, variant_path(def, variant.idx())))
@@ -186,7 +186,7 @@ pub fn discriminant_table(def: AdtDef) -> Vec<(u128, String)> {
 }
 
 /// The text of a discriminant table: `[k::Kind::Large = 1, k::Kind::Small = 0]`.
-pub fn table_text(table: &[(u128, String)]) -> String {
+pub(crate) fn table_text(table: &[(u128, String)]) -> String {
     let parts: Vec<String> = table.iter().map(|(value, path)| format!("{path} = {value}")).collect();
     format!("[{}]", parts.join(", "))
 }
@@ -202,7 +202,7 @@ fn enum_of(ty: Ty) -> Option<AdtDef> {
 /// Finds the locals of a body that hold the discriminant of an enum: a local with exactly one
 /// assignment, `_n = discriminant(place)`. A local that is a `switchInt` operand only gets the
 /// variant paths of the switch values. Each other local prints the discriminant values.
-pub fn discriminant_uses(body: &Body) -> HashMap<Local, DiscriminantUse> {
+pub(crate) fn discriminant_uses(body: &Body) -> HashMap<Local, DiscriminantUse> {
     struct Mentions(Vec<usize>);
     impl MirVisitor for Mentions {
         fn visit_local(&mut self, local: &Local, _ptx: PlaceContext, _location: Location) {
@@ -238,10 +238,10 @@ pub fn discriminant_uses(body: &Body) -> HashMap<Local, DiscriminantUse> {
                 _ => {}
             }
         }
-        if let TerminatorKind::Call { destination, .. } = &block.terminator.kind {
-            if destination.projection.is_empty() {
-                *assignments.entry(destination.local).or_default() += 1;
-            }
+        if let TerminatorKind::Call { destination, .. } = &block.terminator.kind
+            && destination.projection.is_empty()
+        {
+            *assignments.entry(destination.local).or_default() += 1;
         }
     }
     let mut switches: HashMap<Local, (usize, bool)> = HashMap::new();
@@ -274,7 +274,7 @@ pub fn discriminant_uses(body: &Body) -> HashMap<Local, DiscriminantUse> {
 
 impl Printer {
     /// Returns the canonical text of a body.
-    pub fn body(&mut self, body: &Body) -> String {
+    pub(crate) fn body(&mut self, body: &Body) -> String {
         let ctx = BodyCtx {
             locals: body.locals().iter().map(|decl| decl.ty).collect(),
             discriminants: discriminant_uses(body),
@@ -288,7 +288,7 @@ impl Printer {
 
     /// Prepares the printer for the parts of one body, without a print of the whole body (for
     /// the N4 terms).
-    pub fn for_body(body: &Body) -> Printer {
+    pub(crate) fn for_body(body: &Body) -> Printer {
         Printer {
             ctx: BodyCtx {
                 locals: body.locals().iter().map(|decl| decl.ty).collect(),
@@ -300,7 +300,7 @@ impl Printer {
     }
 
     /// How the body uses a discriminant local, or `None` for another local.
-    pub fn discriminant_use(&self, local: Local) -> Option<&DiscriminantUse> {
+    pub(crate) fn discriminant_use(&self, local: Local) -> Option<&DiscriminantUse> {
         self.ctx.discriminants.get(&local)
     }
 
@@ -369,7 +369,7 @@ impl Printer {
     /// - a call with no span on the result of a call with no span: the source is not known, and
     ///   the text is different from each other text;
     /// - each other call with no span: no source. The text of the value is sufficient.
-    pub fn opaque_mark(&mut self, span: rustc_public::ty::Span, arg: &Operand) -> String {
+    pub(crate) fn opaque_mark(&mut self, span: rustc_public::ty::Span, arg: &Operand) -> String {
         let source = rustc_middle::ty::tls::with(|tcx| {
             let span = rustc_internal::internal(tcx, span);
             if span.is_dummy() {
@@ -575,13 +575,13 @@ impl Printer {
     }
 
     fn asm_operand(&mut self, operand: &InlineAsmOperand) -> String {
-        let input = operand.in_value.as_ref().map(|value| self.operand(value)).unwrap_or_default();
-        let output = operand.out_place.as_ref().map(|place| self.place(place)).unwrap_or_default();
+        let input = operand.in_value.as_ref().map_or_default(|value| self.operand(value));
+        let output = operand.out_place.as_ref().map_or_default(|place| self.place(place));
         format!("in({input}) out({output}) {:?}", operand.raw_rpr)
     }
 
     /// Prints the kind of the message and all its operands.
-    pub fn assert_message(&mut self, msg: &AssertMessage) -> String {
+    pub(crate) fn assert_message(&mut self, msg: &AssertMessage) -> String {
         match msg {
             AssertMessage::BoundsCheck { len, index } => {
                 format!("bounds_check(len: {}, index: {})", self.operand(len), self.operand(index))
@@ -703,7 +703,7 @@ impl Printer {
         (text, numbers)
     }
 
-    pub fn place(&mut self, place: &Place) -> String {
+    pub(crate) fn place(&mut self, place: &Place) -> String {
         let mut text = self.local(place.local);
         // The type of the place so far, and the variant of a downcast just before.
         let mut base = self.ctx.locals.get(place.local).copied();
@@ -754,7 +754,7 @@ impl Printer {
         text
     }
 
-    pub fn operand(&mut self, operand: &Operand) -> String {
+    pub(crate) fn operand(&mut self, operand: &Operand) -> String {
         match operand {
             Operand::Copy(place) => self.place(place),
             Operand::Move(place) => format!("move {}", self.place(place)),
@@ -763,7 +763,7 @@ impl Printer {
         }
     }
 
-    pub fn rvalue(&mut self, rvalue: &Rvalue) -> String {
+    pub(crate) fn rvalue(&mut self, rvalue: &Rvalue) -> String {
         match rvalue {
             Rvalue::AddressOf(kind, place) => format!("&raw {kind:?} {}", self.place(place)),
             Rvalue::Aggregate(kind, operands) => {
@@ -835,7 +835,7 @@ impl Printer {
 
     /// Prints the kind of an aggregate with its full def path and its generic arguments. The
     /// variant of an enum is its path. The field names are in `aggregate_fields`.
-    pub fn aggregate_kind(&mut self, kind: &AggregateKind) -> String {
+    pub(crate) fn aggregate_kind(&mut self, kind: &AggregateKind) -> String {
         match kind {
             AggregateKind::Array(ty) => format!("array {}", self.ty(*ty)),
             AggregateKind::Tuple => "tuple".to_string(),
@@ -875,21 +875,21 @@ impl Printer {
     }
 
     /// Prints a type with full def paths. It records each local function in the type.
-    pub fn ty(&mut self, ty: Ty) -> String {
+    pub(crate) fn ty(&mut self, ty: Ty) -> String {
         self.note_fn_defs(ty);
         ty.to_string()
     }
 
     /// Records the local functions that a type refers to (a function item type).
     fn note_fn_defs(&mut self, ty: Ty) {
-        if let TyKind::RigidTy(RigidTy::FnDef(def, _)) = ty.kind() {
-            if def.krate().is_local {
-                self.callees.insert(def.name());
-            }
+        if let TyKind::RigidTy(RigidTy::FnDef(def, _)) = ty.kind()
+            && def.krate().is_local
+        {
+            self.callees.insert(def.name());
         }
     }
 
-    pub fn generic_args(&mut self, args: &GenericArgs) -> String {
+    pub(crate) fn generic_args(&mut self, args: &GenericArgs) -> String {
         if args.0.is_empty() {
             return String::new();
         }
@@ -909,7 +909,7 @@ impl Printer {
     /// configuration-free (see `config.rs`). The source makes two constants different that have
     /// the same value in the check build. It also stops each rule that reads the value from the
     /// text.
-    pub fn const_operand(&mut self, constant: &rustc_public::mir::ConstOperand) -> String {
+    pub(crate) fn const_operand(&mut self, constant: &rustc_public::mir::ConstOperand) -> String {
         let text = self.mir_const(&constant.const_);
         let source = rustc_middle::ty::tls::with(|tcx| {
             let span = rustc_internal::internal(tcx, constant.span);
@@ -926,7 +926,7 @@ impl Printer {
     }
 
     /// Prints a constant with its type and its full value.
-    pub fn mir_const(&mut self, constant: &MirConst) -> String {
+    pub(crate) fn mir_const(&mut self, constant: &MirConst) -> String {
         let ty = self.ty(constant.ty());
         match constant.kind() {
             // A zero-sized value has no bytes. Its type gives it fully, for example the type of a
@@ -969,10 +969,10 @@ impl Printer {
             if rustc_middle::ty::TypeVisitableExt::has_param(&internal.ty()) {
                 return None;
             }
-            if let rustc_middle::mir::Const::Unevaluated(unevaluated, _) = internal {
-                if !unevaluated.args.is_empty() {
-                    return None;
-                }
+            if let rustc_middle::mir::Const::Unevaluated(unevaluated, _) = internal
+                && !unevaluated.args.is_empty()
+            {
+                return None;
             }
             let typing = rustc_middle::ty::TypingEnv::fully_monomorphized();
             let value = internal.eval(tcx, typing, rustc_span::DUMMY_SP).ok()?;
@@ -991,7 +991,7 @@ impl Printer {
         self.promoted_text(def_id, index)
     }
 
-    pub fn ty_const(&mut self, constant: &TyConst) -> String {
+    pub(crate) fn ty_const(&mut self, constant: &TyConst) -> String {
         match constant.kind() {
             TyConstKind::Param(param) => format!("param {}#{}", param.name, param.index),
             TyConstKind::Bound(..) => unique("bound_const"),
@@ -1098,7 +1098,7 @@ impl Printer {
 
 /// The field paths of the operands of an ADT aggregate, in the order of the operands, or `None`
 /// for an aggregate whose operands have positions only (a tuple, an array, a closure).
-pub fn aggregate_fields(kind: &AggregateKind, count: usize) -> Option<Vec<String>> {
+pub(crate) fn aggregate_fields(kind: &AggregateKind, count: usize) -> Option<Vec<String>> {
     let AggregateKind::Adt(def, variant, _, _, active_field) = kind else {
         return None;
     };
@@ -1121,7 +1121,7 @@ pub fn aggregate_fields(kind: &AggregateKind, count: usize) -> Option<Vec<String
 /// A note for a cast that reads the bytes of a value in another type: a transmute, or a cast of
 /// a pointer to another pointee type. The result depends on the layout of the local ADTs in the
 /// two types, so the note gives their layouts (see `layout_note`). Empty for another cast.
-pub fn cast_note(kind: &CastKind, source: Ty, target: Ty) -> String {
+pub(crate) fn cast_note(kind: &CastKind, source: Ty, target: Ty) -> String {
     if !matches!(kind, CastKind::Transmute | CastKind::PtrToPtr) {
         return String::new();
     }
@@ -1172,10 +1172,10 @@ fn local_adts(ty: Ty, found: &mut Vec<Ty>, seen: &mut BTreeSet<String>) -> bool 
                 }
             }
             for arg in &args.0 {
-                if let GenericArgKind::Type(inner) = arg {
-                    if !local_adts(*inner, found, seen) {
-                        return false;
-                    }
+                if let GenericArgKind::Type(inner) = arg
+                    && !local_adts(*inner, found, seen)
+                {
+                    return false;
                 }
             }
             if def.krate().is_local {
@@ -1279,13 +1279,13 @@ fn unwind_text(unwind: &UnwindAction) -> String {
     }
 }
 
-pub fn cast_kind_text(kind: &CastKind) -> String {
+pub(crate) fn cast_kind_text(kind: &CastKind) -> String {
     format!("{kind:?}")
 }
 
 /// Prints a borrow kind. All mutable kinds (default, two-phase, closure capture) give the same
 /// runtime code, so they get the same text. A fake borrow has no runtime effect.
-pub fn borrow_kind_text(kind: &BorrowKind) -> &'static str {
+pub(crate) fn borrow_kind_text(kind: &BorrowKind) -> &'static str {
     match kind {
         BorrowKind::Shared => "shared",
         BorrowKind::Fake(_) => "fake",
@@ -1295,11 +1295,10 @@ pub fn borrow_kind_text(kind: &BorrowKind) -> &'static str {
 
 /// Returns a word that no other call returns, in this process or in another process. Use it for
 /// a part that the printer cannot see, so that the body is never equal to another body.
-pub fn unique(what: &str) -> String {
+pub(crate) fn unique(what: &str) -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|time| time.as_nanos())
-        .unwrap_or_default();
+        .map_or_default(|time| time.as_nanos());
     format!("unknown_{what}#{}.{}.{nanos}", std::process::id(), UNIQUE.fetch_add(1, Ordering::Relaxed))
 }
 
@@ -1309,6 +1308,6 @@ static UNIQUE: AtomicUsize = AtomicUsize::new(0);
 /// [R93.5-2] The count of the calls of [`unique`] in this process: a memo of the driver keeps
 /// only a result whose work called no [`unique`], so that a later text is the text of a full
 /// run.
-pub fn unique_count() -> usize {
+pub(crate) fn unique_count() -> usize {
     UNIQUE.load(Ordering::Relaxed)
 }

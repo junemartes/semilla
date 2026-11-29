@@ -210,25 +210,28 @@ impl BodyIndex {
 
     /// The uses of the build configuration in the changed bodies of an item (or a MIR name):
     /// the text of each macro call. Empty for a body that is equal on the two sides.
+    #[must_use]
     pub fn config(&self, name: &str) -> Vec<String> {
         self.config.get(name).into_iter().flatten().cloned().collect()
     }
 
     /// The configurations in which a body of an item (or a MIR name) is not equal, if the body
     /// is equal in a different checked configuration.
+    #[must_use]
     pub fn differs_in(&self, name: &str) -> Vec<String> {
         self.differs_in.get(name).into_iter().flatten().cloned().collect()
     }
 
     /// The configurations in which each body of an item (or a MIR name) that is not equal has
     /// a proof. `None`: the item has no body that is not equal.
+    #[must_use]
     pub fn equal_in(&self, name: &str) -> Option<&std::collections::BTreeSet<String>> {
         self.equal_in.get(name)
     }
 
     /// The causes of a removed proof of a body of an item (or a MIR name) (batch 5u).
     pub fn stopped(&self, name: &str) -> &[String] {
-        self.stopped.get(name).map(Vec::as_slice).unwrap_or(&[])
+        self.stopped.get(name).map_or(&[][..], Vec::as_slice)
     }
 
     /// The item paths of the bodies with a cause in `stopped`.
@@ -248,6 +251,7 @@ impl BodyIndex {
     }
 
     /// True if the body of an item (or a MIR name) differs in the step.
+    #[must_use]
     pub fn changed(&self, name: &str) -> bool {
         let item = self.status(name).is_some_and(|status| !matches!(status, BodyStatus::Equal { .. }));
         item || self.statuses.get(name).is_some_and(|status| !matches!(status, BodyStatus::Equal { .. }))
@@ -257,6 +261,7 @@ impl BodyIndex {
     /// body: it has no source item, so its MIR body belongs to the function around it. The
     /// result has the name of each nested function with a changed body, and the item itself
     /// only if a body of its own (the function, a closure) changed.
+    #[must_use]
     pub fn shown_bodies(&self, item: &str) -> Vec<String> {
         let mut own = false;
         let mut nested = std::collections::BTreeSet::new();
@@ -279,10 +284,12 @@ impl BodyIndex {
     }
 
     /// The item path of a MIR name.
+    #[must_use]
     pub fn item_of_name(&self, name: &str) -> Option<String> {
         self.items.get(name).cloned()
     }
 
+    #[must_use]
     pub fn item_of(&self, body: &BodyComparison) -> Option<String> {
         self.places
             .get(&(body.name.clone(), body.span.clone()))
@@ -291,11 +298,13 @@ impl BodyIndex {
     }
 
     /// True if at least one MIR body belongs to the item: a checked configuration compiles it.
+    #[must_use]
     pub fn has_body(&self, item: &str) -> bool {
         self.by_item.contains_key(item)
     }
 
     /// The combined status of all bodies of an item: equal only if all are equal.
+    #[must_use]
     pub fn status(&self, item: &str) -> Option<BodyStatus> {
         let statuses = self.by_item.get(item)?;
         let mut cfg_changed = false;
@@ -415,14 +424,14 @@ pub fn find_item_by(name: &str, span: Option<&(String, usize)>, workspace: &Work
                 .get(name)
                 .and_then(|spans| spans.iter().find(|(at, _)| at.as_ref() == span).map(|(_, item)| item.clone()))
         };
-        if let Some(item) = known(&index.found.lock().unwrap_or_else(|error| error.into_inner())) {
+        if let Some(item) = known(&index.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner)) {
             return item;
         }
         let item = find_indexed(name, span, workspace, &index.by_file);
         index
             .found
             .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .entry(name.to_string())
             .or_default()
             .push((span.cloned(), item.clone()));
@@ -683,6 +692,9 @@ fn replace_word(text: &str, old: &str, new: &str) -> String {
 }
 
 /// Builds the renames of a step from its identity claims.
+///
+/// # Panics
+/// Does not panic: the guard of the `rewrite-item` arm makes sure that the claim has the argument `new`.
 pub fn renames(step: &Step, before: &Workspace) -> Renames {
     let mut renames = Renames::default();
     for claim in &step.claims {
@@ -760,12 +772,12 @@ pub fn renames(step: &Step, before: &Workspace) -> Renames {
 }
 
 /// The new items that a claim declares (they can exist on the "after" side only).
+#[must_use]
 pub fn declared_new_items(claim: &Claim) -> Vec<String> {
     match claim.op.as_str() {
         "extract-function" => claim
             .arg_str("new")
-            .map(|new| vec![full_path(claim.at.as_ref().map(|a| a.item.as_str()).unwrap_or(""), new)])
-            .unwrap_or_default(),
+            .map_or_default(|new| vec![full_path(claim.at.as_ref().map_or("", |a| a.item.as_str()), new)]),
         "add-item" => claim.at.iter().map(|at| at.item.clone()).collect(),
         _ => Vec::new(),
     }
@@ -914,6 +926,7 @@ pub fn body_renames_read(
 
 /// True if `path` is a child of `parent`: a method or a variant (`parent::x`) or a field
 /// (`parent.x`).
+#[must_use]
 pub fn is_child(path: &str, parent: &str) -> bool {
     path.strip_prefix(parent)
         .is_some_and(|rest| rest.starts_with("::") || rest.starts_with('.'))
@@ -921,12 +934,12 @@ pub fn is_child(path: &str, parent: &str) -> bool {
 
 pub(crate) fn last_segment(path: &str) -> &str {
     let last = path.rsplit("::").next().unwrap_or(path);
-    last.rsplit_once('.').map(|(_, field)| field).unwrap_or(last)
+    last.rsplit_once('.').map_or(last, |(_, field)| field)
 }
 
 /// The parent path (the module of an item), or the empty text.
 fn parent(path: &str) -> &str {
-    path.rsplit_once("::").map(|(parent, _)| parent).unwrap_or("")
+    path.rsplit_once("::").map_or("", |(parent, _)| parent)
 }
 
 /// The path without the twin suffix (`demo::impl Foo#1` gives `demo::impl Foo`).
@@ -959,6 +972,7 @@ fn rename_local_from(workspace: &Workspace, claim: &Claim, at: &Anchor) -> Optio
 }
 
 /// True if `name` is a parameter, or a `let` or `for` variable, of the item.
+#[must_use]
 pub fn is_binding(item: &semilla_syntax::Item, name: &str) -> bool {
     let signature = crate::hints::words(&item.signature);
     let parameter = signature.windows(2).any(|pair| pair[0] == name && pair[1] == ":")
@@ -971,6 +985,7 @@ pub fn is_binding(item: &semilla_syntax::Item, name: &str) -> bool {
 }
 
 /// Checks one claim.
+#[must_use]
 pub fn check(context: &Context, claim: &Claim) -> Outcome {
     if let Some(message) = ops::retired(&claim.op) {
         return Outcome::malformed(message);
@@ -1145,7 +1160,7 @@ pub(crate) fn use_line_names(workspace: &Workspace, item: &semilla_syntax::Item)
                 base.push(module.split("::").next().unwrap_or(module));
                 rest = &rest[1..];
             }
-            Some("self") | Some("super") => {
+            Some("self" | "super") => {
                 base = module.split("::").collect();
                 if rest[0] == "self" {
                     rest = &rest[1..];
@@ -1156,7 +1171,7 @@ pub(crate) fn use_line_names(workspace: &Workspace, item: &semilla_syntax::Item)
                 }
             }
             Some(first) if !parsed.leading_colon && workspace.items.contains_key(&format!("{module}::{first}")) => {
-                base = module.split("::").collect()
+                base = module.split("::").collect();
             }
             _ => {}
         }
@@ -1423,18 +1438,17 @@ impl PathSide<'_> {
             }
             Some(base)
         });
-        match resolved {
-            Some(path) => path == self.owner,
+        if let Some(path) = resolved {
+            path == self.owner
+        } else {
             // No clear target (a type parameter, a glob import, a different crate): the text
             // of the qualifier must be the end of the owner path.
-            None => {
-                let plain: Vec<&str> = qualifier
-                    .iter()
-                    .copied()
-                    .skip_while(|segment| matches!(*segment, "crate" | "self" | "super"))
-                    .collect();
-                !plain.is_empty() && owner.ends_with(&plain)
-            }
+            let plain: Vec<&str> = qualifier
+                .iter()
+                .copied()
+                .skip_while(|segment| matches!(*segment, "crate" | "self" | "super"))
+                .collect();
+            !plain.is_empty() && owner.ends_with(&plain)
         }
     }
 }
@@ -1483,8 +1497,13 @@ fn forced_path(before: &str, after: &str, old: &PathSide, new: &PathSide) -> boo
             if b[i + 1..] != a[j + 1..] || b[..sb] != a[..sa] {
                 continue;
             }
-            let segments =
-                |tokens: &[&str]| -> Vec<String> { tokens.iter().filter(|token| **token != "::").map(|token| token.to_string()).collect() };
+            let segments = |tokens: &[&str]| -> Vec<String> {
+                tokens
+                    .iter()
+                    .filter(|token| **token != "::")
+                    .map(std::string::ToString::to_string)
+                    .collect()
+            };
             let (qb, qa) = (segments(&b[sb..i]), segments(&a[sa..j]));
             let (qb, qa): (Vec<&str>, Vec<&str>) = (qb.iter().map(String::as_str).collect(), qa.iter().map(String::as_str).collect());
             if old.names_owner(&qb) && new.names_owner(&qa) {
@@ -1569,6 +1588,9 @@ fn check_rename(context: &Context, claim: &Claim) -> Outcome {
                 }
                 map.forced(old.as_ref().map(|(_, names)| names), new.as_ref().map(|(_, names)| names))
             } else if is_path {
+                fn item(anchor: &Option<Anchor>) -> Option<&str> {
+                    anchor.as_ref().map(|a| a.item.as_str())
+                }
                 let (Some(before), Some(after)) = (edit.text_before.as_deref(), edit.text_after.as_deref()) else {
                     return false;
                 };
@@ -1576,9 +1598,6 @@ fn check_rename(context: &Context, claim: &Claim) -> Outcome {
                     anchor.as_ref().and_then(|a| crate::identity::module_of(&a.item, ws).map(str::to_string))
                 };
                 let free = || crate::sites::path_name_free(context.before, context.after, &at.item, &to);
-                fn item(anchor: &Option<Anchor>) -> Option<&str> {
-                    anchor.as_ref().map(|a| a.item.as_str())
-                }
                 let old_side = PathSide {
                     name: old_name,
                     owner: old_owner,
@@ -1640,7 +1659,7 @@ fn check_rename_local(context: &Context, claim: &Claim) -> Outcome {
             at.item
         ));
     }
-    let before = context.before.items.get(&at.item).map(|item| item.text.clone()).unwrap_or_default();
+    let before = context.before.items.get(&at.item).map_or_default(|item| item.text.clone());
     if context.renames.apply(&at.item, &before) == before {
         return Outcome::new(ClaimStatus::Empty);
     }
@@ -1736,7 +1755,7 @@ fn check_attribute(context: &Context, claim: &Claim, kinds: &[EditKind]) -> Outc
 /// function changes. The body proof shows that the function keeps its behavior.
 fn check_across(context: &Context, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
-    let count = claim.args.get("count").and_then(|v| v.as_u64()).unwrap_or(1) as usize;
+    let count = claim.args.get("count").and_then(serde_json::Value::as_u64).unwrap_or(1) as usize;
     let mut explains = Vec::new();
     if claim.op == "extract-function" {
         let new = full_path(&at.item, claim.arg_str("new").unwrap());
@@ -1763,8 +1782,8 @@ fn check_across(context: &Context, claim: &Claim) -> Outcome {
         return Outcome::new(ClaimStatus::Empty);
     }
     explains.extend(region);
-    let outcome = texts(context, &explains.clone(), Outcome::verified("shape", explains));
-    outcome
+
+    texts(context, &explains.clone(), Outcome::verified("shape", explains))
 }
 
 /// The edits in a statement region: `count` statements from the anchor, in the same block, on
@@ -1881,7 +1900,7 @@ fn check_add_statement(context: &Context, claim: &Claim) -> Outcome {
         }
     }
     if let (Some(cond), Some(node)) = (claim.arg_str("cond"), node) {
-        let actual = node.child("cond").map(|c| c.text.clone()).unwrap_or_default();
+        let actual = node.child("cond").map_or_default(|c| c.text.clone());
         if normalize_expr(cond) != Some(actual.clone()) {
             return Outcome::refuted(format!("the condition is `{actual}`, not `{cond}`"));
         }
@@ -2111,15 +2130,13 @@ fn check_wrap(context: &Context, claim: &Claim, wrap: bool) -> Outcome {
             return Outcome::refuted(format!("the new statement is a `{}`, not `{with}`", node.kind));
         }
     }
-    let inner: Vec<String> = holder_node
-        .map(|node| {
-            node.children
-                .iter()
-                .filter(|c| c.kind == "block")
-                .flat_map(|b| b.children.iter().map(|s| s.text.clone()))
-                .collect()
-        })
-        .unwrap_or_default();
+    let inner: Vec<String> = holder_node.map_or_default(|node| {
+        node.children
+            .iter()
+            .filter(|c| c.kind == "block")
+            .flat_map(|b| b.children.iter().map(|s| s.text.clone()))
+            .collect()
+    });
     let mut explains = vec![holder];
     let mut moved = Vec::new();
     for (index, edit) in context.edits.iter().enumerate() {
@@ -2129,14 +2146,14 @@ fn check_wrap(context: &Context, claim: &Claim, wrap: bool) -> Outcome {
             continue;
         }
         let Some(anchor) = side(edit, true) else { continue };
-        if anchor.path.len() == parent.len() + 1 && block_anchor.contains(&anchor) {
-            if let Some(Segment::Stmt(i)) = anchor.path.last() {
-                if *i >= first {
-                    let text = if wrap { edit.text_before.clone() } else { edit.text_after.clone() };
-                    moved.push(text.unwrap_or_default());
-                    explains.push(index);
-                }
-            }
+        if anchor.path.len() == parent.len() + 1
+            && block_anchor.contains(&anchor)
+            && let Some(Segment::Stmt(i)) = anchor.path.last()
+            && *i >= first
+        {
+            let text = if wrap { edit.text_before.clone() } else { edit.text_after.clone() };
+            moved.push(text.unwrap_or_default());
+            explains.push(index);
         }
     }
     let _ = old_ws;
@@ -2160,7 +2177,7 @@ fn check_neutral_region(context: &Context, claim: &Claim) -> Outcome {
     if semilla_syntax::resolve_node(context.before, at).is_none() {
         return Outcome::malformed(format!("no node at `{at}` before the step"));
     }
-    let count = claim.args.get("count").and_then(|v| v.as_u64()).unwrap_or(1) as usize;
+    let count = claim.args.get("count").and_then(serde_json::Value::as_u64).unwrap_or(1) as usize;
     let explains = region_edits(context, at, count);
     if explains.is_empty() {
         return Outcome::new(ClaimStatus::Empty);
@@ -2183,8 +2200,8 @@ fn check_neutral_region(context: &Context, claim: &Claim) -> Outcome {
             return Outcome::refuted(format!("the region has no new `let {name}`"));
         }
     }
-    let outcome = texts(context, &explains.clone(), Outcome::verified("shape", explains));
-    outcome
+
+    texts(context, &explains.clone(), Outcome::verified("shape", explains))
 }
 
 /// Expression ops that match one edit at the anchor (or one level below it).
@@ -2279,12 +2296,13 @@ fn add_effect(context: &Context, at: &Anchor, outcome: &mut Outcome) {
     let types = local_types(context.before, &condition.item);
     // A plain negation (`C` to `!(C)`) is `negate` by its syntax. The solver is not necessary, so
     // the label does not change with the terms of the condition.
-    let check = match plain_negation(&before, &after) {
-        true => Some(crate::EffectCheck {
+    let check = if plain_negation(&before, &after) {
+        Some(crate::EffectCheck {
             effect: Effect::Negate,
             witness: None,
-        }),
-        false => context.exprs.classify(&before, &after, &types),
+        })
+    } else {
+        context.exprs.classify(&before, &after, &types)
     };
     if let Some(check) = check {
         // The effect is a hint for the reviewer, not a proof (design 8.8.1). Only a definite
@@ -2416,12 +2434,11 @@ pub fn local_types(workspace: &Workspace, item: &str) -> BTreeMap<String, String
     if let Some(body) = &item.body {
         let mut path = Vec::new();
         body.walk(&mut path, &mut |_, node| {
-            if node.kind == "let" {
-                if let Some(pattern) = node.child("pat") {
-                    if let Some((name, ty)) = pattern.text.split_once(" : ") {
-                        types.insert(name.trim_start_matches("mut ").trim().to_string(), ty.replace(' ', ""));
-                    }
-                }
+            if node.kind == "let"
+                && let Some(pattern) = node.child("pat")
+                && let Some((name, ty)) = pattern.text.split_once(" : ")
+            {
+                types.insert(name.trim_start_matches("mut ").trim().to_string(), ty.replace(' ', ""));
             }
         });
     }
@@ -2615,6 +2632,7 @@ fn alternatives(pattern: &str) -> Vec<String> {
 }
 
 /// True if `after` keeps all alternatives of `before`, in order, and adds at least one.
+#[must_use]
 pub fn alternatives_added(before: &str, after: &str) -> bool {
     let (old, new) = (alternatives(before), alternatives(after));
     let mut rest = new.iter();
@@ -2643,7 +2661,7 @@ fn in_item(anchor: Option<&Anchor>, item: &str) -> bool {
 /// True if an edit is the member list of the impl that owns `item` (a new or removed method).
 fn is_owner_members(edit: &Edit, item: &str) -> bool {
     edit.kind == EditKind::Members && item.contains("::") && {
-        let owner = item.rsplit_once("::").map(|(owner, _)| owner).unwrap_or("");
+        let owner = item.rsplit_once("::").map_or("", |(owner, _)| owner);
         let owner = without_twin(owner);
         edit.anchor().is_some_and(|anchor| {
             let impl_path = without_twin(&anchor.item);
@@ -2656,10 +2674,7 @@ fn is_owner_members(edit: &Edit, item: &str) -> bool {
 /// of the item. The reviewer sees the old and the new item side by side.
 fn check_rewrite(context: &Context, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
-    let new = claim
-        .arg_str("new")
-        .map(|new| full_path(&at.item, new))
-        .unwrap_or_else(|| at.item.clone());
+    let new = claim.arg_str("new").map_or_else(|| at.item.clone(), |new| full_path(&at.item, new));
     let Some(old_item) = context.before.items.get(&at.item) else {
         return Outcome::malformed(format!(
             "no item `{}` before the step{}",
@@ -2706,6 +2721,7 @@ fn check_rewrite(context: &Context, claim: &Claim) -> Outcome {
 }
 
 /// An item and the local items that it calls, directly or indirectly (from the syntax calls).
+#[must_use]
 pub fn reach(calls: &BTreeMap<String, BTreeSet<String>>, item: &str) -> BTreeSet<String> {
     let mut seen = BTreeSet::from([item.to_string()]);
     let mut todo = vec![item.to_string()];
@@ -2720,6 +2736,7 @@ pub fn reach(calls: &BTreeMap<String, BTreeSet<String>>, item: &str) -> BTreeSet
 }
 
 /// The explicit panic sites of one item: `unwrap`, `expect`, the panic macros, and indexing.
+#[must_use]
 pub fn item_panic_sites(item: &semilla_syntax::Item) -> Vec<String> {
     let mut sites = Vec::new();
     let Some(body) = &item.body else { return sites };
@@ -2846,20 +2863,6 @@ fn live_call(facts: &BTreeMap<String, crate::ItemFacts>, test: &str, target: &st
 /// `rule` true (a `#[should_panic]` test), a panic is an end too: no call and no assert can
 /// run before the sure call. `cause` gets the first cause that stops a sure call.
 fn sure_call(facts: &BTreeMap<String, crate::ItemFacts>, test: &str, target: &str, rule: Option<bool>, cause: &mut Option<String>) -> bool {
-    type Ends = BTreeMap<String, Vec<String>>;
-    let top = |item: &str, name: &str| {
-        facts
-            .get(item)
-            .is_some_and(|f| !f.sure.iter().any(|(other, _, _)| name.starts_with(&format!("{other}::"))))
-    };
-    let mut ends: BTreeMap<(&str, &str), Vec<&Ends>> = BTreeMap::new();
-    let mut named: BTreeMap<&str, Vec<&Ends>> = BTreeMap::new();
-    for found in facts.values() {
-        for ((name, target, _), map) in found.sure.iter().zip(&found.ends) {
-            ends.entry((target.as_str(), name.as_str())).or_default().push(map);
-            named.entry(name.as_str()).or_default().push(map);
-        }
-    }
     // The first end of the process that the function `name` can get to: the call and the
     // function that has it.
     fn can_end<'a>(named: &BTreeMap<&'a str, Vec<&'a Ends>>, name: &'a str, seen: &mut BTreeSet<&'a str>) -> Option<(String, String)> {
@@ -2873,18 +2876,6 @@ fn sure_call(facts: &BTreeMap<String, crate::ItemFacts>, test: &str, target: &st
         maps.iter()
             .flat_map(|map| map.get("calls").into_iter().flatten())
             .find_map(|callee| can_end(named, callee, seen))
-    }
-    let mut bodies: BTreeMap<(&str, &str), Vec<&[String]>> = BTreeMap::new();
-    let mut items: BTreeMap<&str, &str> = BTreeMap::new();
-    let mut targets: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    for (item, found) in facts {
-        for (name, target, sure) in &found.sure {
-            bodies.entry((target.as_str(), name.as_str())).or_default().push(sure.as_slice());
-            targets.entry(name.as_str()).or_default().insert(target.as_str());
-            if top(item, name) {
-                items.insert(name.as_str(), item.as_str());
-            }
-        }
     }
     struct Walk<'a> {
         bodies: BTreeMap<(&'a str, &'a str), Vec<&'a [String]>>,
@@ -2907,10 +2898,10 @@ fn sure_call(facts: &BTreeMap<String, crate::ItemFacts>, test: &str, target: &st
                     if let Some(end) = entry.strip_prefix("end ") {
                         return Some(format!("the test can end the process before the call: `{end}` in `{}`", at.1));
                     }
-                    if entry != callee {
-                        if let Some((end, function)) = can_end(&self.named, entry, &mut BTreeSet::new()) {
-                            return Some(format!("the test can end the process before the call: `{end}` in `{function}`"));
-                        }
+                    if entry != callee
+                        && let Some((end, function)) = can_end(&self.named, entry, &mut BTreeSet::new())
+                    {
+                        return Some(format!("the test can end the process before the call: `{end}` in `{function}`"));
                     }
                 }
             }
@@ -2966,6 +2957,32 @@ fn sure_call(facts: &BTreeMap<String, crate::ItemFacts>, test: &str, target: &st
             }
             self.open.remove(&at);
             found
+        }
+    }
+    type Ends = BTreeMap<String, Vec<String>>;
+    let top = |item: &str, name: &str| {
+        facts
+            .get(item)
+            .is_some_and(|f| !f.sure.iter().any(|(other, _, _)| name.starts_with(&format!("{other}::"))))
+    };
+    let mut ends: BTreeMap<(&str, &str), Vec<&Ends>> = BTreeMap::new();
+    let mut named: BTreeMap<&str, Vec<&Ends>> = BTreeMap::new();
+    for found in facts.values() {
+        for ((name, target, _), map) in found.sure.iter().zip(&found.ends) {
+            ends.entry((target.as_str(), name.as_str())).or_default().push(map);
+            named.entry(name.as_str()).or_default().push(map);
+        }
+    }
+    let mut bodies: BTreeMap<(&str, &str), Vec<&[String]>> = BTreeMap::new();
+    let mut items: BTreeMap<&str, &str> = BTreeMap::new();
+    let mut targets: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for (item, found) in facts {
+        for (name, target, sure) in &found.sure {
+            bodies.entry((target.as_str(), name.as_str())).or_default().push(sure.as_slice());
+            targets.entry(name.as_str()).or_default().insert(target.as_str());
+            if top(item, name) {
+                items.insert(name.as_str(), item.as_str());
+            }
         }
     }
     let Some(start) = facts.get(test) else { return false };
@@ -3035,9 +3052,10 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
             .map(|item| {
                 let route = match &found {
                     Some((_, scope)) => scope.route(&at.item, context.calls, item),
-                    None => crate::scope::call_route(context.calls, &at.item, item)
-                        .map(|route| route.iter().map(|item| format!("`{item}`")).collect::<Vec<_>>().join(" → "))
-                        .unwrap_or_else(|| format!("`{}` → … → `{item}`", at.item)),
+                    None => crate::scope::call_route(context.calls, &at.item, item).map_or_else(
+                        || format!("`{}` → … → `{item}`", at.item),
+                        |route| route.iter().map(|item| format!("`{item}`")).collect::<Vec<_>>().join(" → "),
+                    ),
                 };
                 format!("; the route to `{item}`: {route}")
             })
@@ -3045,7 +3063,8 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
     };
     // The item of a site text (`ITEM/PATH`, with or without the code marks).
     let site_item = |site: &String| site.trim_matches('`').split('/').next().unwrap_or_default().to_string();
-    let outcome = match claim.op.as_str() {
+
+    match claim.op.as_str() {
         "no-unsafe" => {
             let unsafe_in = |items: &BTreeSet<String>| -> Vec<String> {
                 items
@@ -3055,7 +3074,7 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
                     .map(|item| item.path.clone())
                     .collect()
             };
-            let bad = unsafe_in(found.as_ref().map(|(_, scope)| &scope.items).unwrap_or(&reached));
+            let bad = unsafe_in(found.as_ref().map_or(&reached, |(_, scope)| &scope.items));
             if !bad.is_empty() {
                 return Outcome::refuted(format!("unsafe code in {}", list(&bad)));
             }
@@ -3069,7 +3088,7 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
                 "no `unsafe` in the local code that can run; {}; Semilla does not look for `unsafe` in the code of other crates",
                 scope.text(facts, &[])
             ));
-            return outcome;
+            outcome
         }
         "no-panic" => {
             let sites_in = |items: &BTreeSet<String>| -> Vec<String> {
@@ -3079,11 +3098,10 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
                     .flat_map(item_panic_sites)
                     .collect()
             };
-            let explicit = sites_in(found.as_ref().map(|(_, scope)| &scope.items).unwrap_or(&reached));
+            let explicit = sites_in(found.as_ref().map_or(&reached, |(_, scope)| &scope.items));
             let index_sites: BTreeSet<String> = found
                 .as_ref()
-                .map(|(_, scope)| &scope.items)
-                .unwrap_or(&reached)
+                .map_or(&reached, |(_, scope)| &scope.items)
                 .iter()
                 .filter_map(|path| context.after.items.get(path))
                 .flat_map(item_index_sites)
@@ -3167,7 +3185,7 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
                 "no panic site in the code that can run: no explicit panic, no MIR assert (division, bounds, overflow in the dev build), and no call to another crate"
             };
             outcome.after = Some(format!("{start}; {}", scope.text(facts, &more)));
-            return outcome;
+            outcome
         }
         "tested-by" => {
             fn attr_path(attr: &str) -> String {
@@ -3193,12 +3211,12 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
                     .collect();
                 let local: Vec<&String> = named.iter().copied().filter(|path| path.starts_with(&format!("{krate}::"))).collect();
                 match (local.as_slice(), named.as_slice()) {
-                    ([one], _) | (_, [one]) => one.to_string(),
+                    ([one], _) | (_, [one]) => (*one).clone(),
                     (_, []) => return Outcome::malformed(format!("no test `{test}` in the workspace after the step")),
                     _ => {
                         return Outcome::malformed(format!(
                             "more than one test is named `{test}`: {}. Use the full path",
-                            quoted(&named.iter().map(|path| path.to_string()).collect::<Vec<_>>())
+                            quoted(&named.iter().map(|path| (*path).clone()).collect::<Vec<_>>())
                         ));
                     }
                 }
@@ -3261,7 +3279,7 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
                         "the test `{path}` calls `{}` on each path from its start to its normal return. Semilla does not run the test and does not check what the test asserts.",
                         at.item
                     ));
-                    return outcome;
+                    outcome
                 }
                 LiveCall::Found => {
                     let mut outcome = Outcome::verified("partial", Vec::new());
@@ -3269,7 +3287,7 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
                         "only partly verified: the test `{path}` has a reachable call to `{}`, but not on each path from its start to its normal return (the call is under a condition, in a loop, after an early return, or in a closure that a different function calls). Semilla did not prove that the test runs the call. Semilla does not run the test and does not check what the test asserts.",
                         at.item
                     ));
-                    return outcome;
+                    outcome
                 }
                 LiveCall::NoTest => Outcome::refuted(format!(
                     "the compiler gives no body for the test `{path}` (a condition such as `#[cfg(…)]` can remove it), so Semilla cannot show a reachable call to `{}`",
@@ -3291,7 +3309,7 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
                 let entries: Vec<String> = match claim.args.get("calls") {
                     Some(serde_json::Value::Array(values)) => values
                         .iter()
-                        .map(|value| value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string()))
+                        .map(|value| value.as_str().map_or_else(|| value.to_string(), str::to_string))
                         .collect(),
                     Some(serde_json::Value::String(value)) => value.split(',').map(|part| part.trim().to_string()).collect(),
                     Some(other) => vec![other.to_string()],
@@ -3429,11 +3447,10 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
                 "each call to another crate is below an allowed path; calls to `core` and `alloc` are always allowed"
             };
             outcome.after = Some(format!("{what}; {}", scope.text(facts, &more)));
-            return outcome;
+            outcome
         }
         other => Outcome::malformed(format!("the verifier has no checker for `{other}`")),
-    };
-    outcome
+    }
 }
 
 /// The paths of a printed function name that `calls-only` compares: the type and the trait of

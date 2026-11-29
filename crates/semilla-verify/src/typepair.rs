@@ -67,6 +67,7 @@ fn path_start(text: &str, at: usize) -> bool {
 /// [R103.6-1] A text of the intent crate with each printed path of an item of a tree replaced by
 /// the path of its definition (the pairs of the driver, member `dp`). The longer path goes
 /// first; a path replaces only a whole path or the start of a longer path.
+#[must_use]
 pub fn defined_text(text: &str, pairs: &[(String, String)]) -> String {
     if pairs.is_empty() {
         return text.to_string();
@@ -286,11 +287,10 @@ fn parse_place(text: &str) -> Option<(Place, usize)> {
     let tail = text.get(1 + len..close)?;
     if let Some(variant) = tail.strip_prefix(" as ") {
         inner.projs.push(Proj::Down(variant.to_string()));
-    } else if let Some(field) = tail.strip_prefix('.') {
+    } else {
+        let field = tail.strip_prefix('.')?;
         let colon = field.find(": ")?;
         inner.projs.push(Proj::Field(field[..colon].to_string(), field[colon + 2..].to_string()));
-    } else {
-        return None;
     }
     Some((inner, close + 1))
 }
@@ -396,7 +396,7 @@ fn print_agg(agg: &Agg) -> String {
     } else {
         format!("::<{}>", agg.args.join(", "))
     };
-    let variant = agg.variant.as_ref().map(|variant| format!(" variant {variant}")).unwrap_or_default();
+    let variant = agg.variant.as_ref().map_or_default(|variant| format!(" variant {variant}"));
     let fields: Vec<String> = agg.fields.iter().map(|(name, operand)| format!("{name}: {operand}")).collect();
     format!("adt {}{args}{variant} fields {{{}}}", agg.path, fields.join(", "))
 }
@@ -425,7 +425,8 @@ pub struct Line {
 }
 
 impl Line {
-    /// The text of the line in the entry: `field 1 (`bits::Bits.0`): maps `.0``.
+    /// The text of the line in the entry: ``field 1 (`bits::Bits.0`): maps `.0` ``.
+    #[must_use]
     pub fn text(&self, number: usize) -> String {
         match self.kind.as_str() {
             "maps" if self.detail.is_empty() => format!("field {number} (`{}`): maps `{}`", self.new, self.old),
@@ -668,7 +669,7 @@ fn classify(operand: &str, defs: &BTreeMap<usize, (usize, String)>, depth: usize
         // A value that reads no part of the old value: a call with no input (a default) or an
         // operation of constants.
         let callee = defs
-            .get(&parse_place(operand).map(|(place, _)| place.root).unwrap_or(usize::MAX))
+            .get(&parse_place(operand).map_or(usize::MAX, |(place, _)| place.root))
             .and_then(|(_, def)| {
                 def.find('{')
                     .and_then(|open| closing(def, open).map(|close| strip_facade(&def[open + 1..close])))
@@ -820,7 +821,7 @@ fn read_fields(text: &str, trees: [&Workspace; 2]) -> Result<TypeMap, String> {
             mir.args
         ));
     }
-    let old = strip_facade(mir.locals.get(&1).map(String::as_str).unwrap_or(""));
+    let old = strip_facade(mir.locals.get(&1).map_or("", String::as_str));
     let new = strip_facade(&mir.ret);
     let Some((new_path, new_args)) = type_path(&new) else {
         return Err(format!("the new type `{new}` is not a struct or an enum of the new tree ({RULE_FORM})"));
@@ -1447,7 +1448,7 @@ impl TypeMap {
                     && let Some((agg, len)) = parse_agg(rest)
                 {
                     let mut inner = agg.clone();
-                    for field in inner.fields.iter_mut() {
+                    for field in &mut inner.fields {
                         field.1 = self.back(&field.1)?;
                     }
                     if self.of_new(&format!("{}.", agg.path)) && agg.path == self.new_path {
@@ -1561,7 +1562,7 @@ fn fold(mir: &Mir, refs: bool) -> (Vec<String>, Vec<Vec<usize>>) {
                 || (before.ends_with('(') && !before.ends_with("(*"));
             let operand_after =
                 after.is_empty() || after.starts_with(')') || after.starts_with(',') || after.starts_with('}') || after.starts_with(" -> ");
-            if !operand_before || !operand_after || before.ends_with("&") {
+            if !operand_before || !operand_after || before.ends_with('&') {
                 continue;
             }
             let start = if before.ends_with("move ") {
@@ -1860,7 +1861,7 @@ pub(crate) struct BodyCheck {
 
 impl BodyCheck {
     /// True if the whole body is equal under the map.
-    pub fn all(&self) -> bool {
+    pub(crate) fn all(&self) -> bool {
         self.signature && self.differ[0].is_empty() && self.differ[1].is_empty()
     }
 }
@@ -1919,7 +1920,7 @@ pub(crate) fn check_body(map: &TypeMap, table: &MirTable) -> BodyCheck {
         sides[0].0.iter().map(|text| masked(text)).collect(),
         back.iter()
             .enumerate()
-            .map(|(index, found)| found.as_ref().map(|text| masked(text)).unwrap_or_else(|_| format!("\u{0}{index}")))
+            .map(|(index, found)| found.as_ref().map_or_else(|_| format!("\u{0}{index}"), |text| masked(text)))
             .collect(),
     ];
     let candidates: Vec<(usize, usize)> = if keys[0].len().saturating_mul(keys[1].len()) <= MOST_CELLS {
@@ -2081,6 +2082,7 @@ pub struct Checked {
 
 impl Checked {
     /// The text of the fact of the agent.
+    #[must_use]
     pub fn text(&self) -> String {
         format!("relation `fn {}` (the pair of types, {})", self.function, self.file)
     }
@@ -2101,11 +2103,11 @@ impl Checked {
     }
 
     fn new_path(&self) -> String {
-        type_path(&self.new).map(|(path, _)| path).unwrap_or_default()
+        type_path(&self.new).map_or_default(|(path, _)| path)
     }
 
     fn old_path(&self) -> String {
-        type_path(&self.old).map(|(path, _)| path).unwrap_or_default()
+        type_path(&self.old).map_or_default(|(path, _)| path)
     }
 
     /// The two types for the reader: `OLD` → `NEW`, or `TYPE` (a new shape) for one path.
@@ -2152,13 +2154,13 @@ fn statements(input: &StepInput) -> Vec<(String, String)> {
 pub(crate) fn stated_type_paths(input: &StepInput) -> Vec<(String, String)> {
     let path_of = |text: &str| -> String {
         let text = crate::rewrites::strip_facade(text.trim());
-        type_path(&text).map(|(path, _)| path).unwrap_or_default()
+        type_path(&text).map_or_default(|(path, _)| path)
     };
     let mut out = Vec::new();
     for file in &input.step.agent.intent {
         let (heads, _) = semilla_intent::heads::check(&file.path, &file.text);
         for head in heads.iter().filter(|head| head.conversion) {
-            let param = head.signature.first().map(|(_, ty)| ty.clone()).unwrap_or_default();
+            let param = head.signature.first().map_or_default(|(_, ty)| ty.clone());
             let old = path_of(param.trim_start_matches('&').trim_start().trim_start_matches("mut "));
             // The result type: the text after `->` of the function, up to its body or a `where`.
             let start = file
@@ -2172,12 +2174,11 @@ pub(crate) fn stated_type_paths(input: &StepInput) -> Vec<(String, String)> {
             let result = rest
                 .find(&format!("fn {}", head.function))
                 .and_then(|at| rest[at..].find("->").map(|arrow| at + arrow + 2))
-                .map(|from| {
+                .map_or_default(|from| {
                     let tail = &rest[from..];
                     let end = [tail.find('{'), tail.find(" where")].into_iter().flatten().min().unwrap_or(tail.len());
                     tail[..end].to_string()
-                })
-                .unwrap_or_default();
+                });
             let new = path_of(&result);
             // [R106.3-3] A conversion from the new value to the old value: the result is the old
             // type.
@@ -2246,7 +2247,7 @@ fn check_pair(input: &StepInput, outcome: &StepOutcome, map: &TypeMap, result: &
         result.new = new.clone();
     }
     result.lines = map.lines.clone();
-    let old_path = type_path(&old).map(|(path, _)| path).unwrap_or_default();
+    let old_path = type_path(&old).map_or_default(|(path, _)| path);
     // [R103.3-1] Each table of a body pair: an element follows when it follows in each table
     // that has its place.
     let mut checks: BTreeMap<String, Vec<(BodyCheck, std::sync::Arc<MirTable>)>> = BTreeMap::new();
@@ -2375,10 +2376,10 @@ fn check_pair(input: &StepInput, outcome: &StepOutcome, map: &TypeMap, result: &
         if let Some(mir) = outcome.report.node_mir.get(edit) {
             bodies.extend(mir.bodies.iter().cloned());
         }
-        if let Some(anchor) = outcome.edits[*edit].before.as_ref() {
-            if checks.contains_key(&anchor.item) {
-                bodies.insert(anchor.item.clone());
-            }
+        if let Some(anchor) = outcome.edits[*edit].before.as_ref()
+            && checks.contains_key(&anchor.item)
+        {
+            bodies.insert(anchor.item.clone());
         }
     }
     result.bodies = bodies.into_iter().collect();
@@ -2403,14 +2404,12 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, conversions: &B
                 .intent
                 .iter()
                 .find(|known| known.path == file)
-                .map(|known| known.text.as_str())
-                .unwrap_or("");
+                .map_or("", |known| known.text.as_str());
             let (_, findings) = semilla_intent::heads::check(&file, source);
             let head = findings
                 .iter()
                 .find(|finding| finding.code == "S0115" && finding.message.contains(&format!("`fn {function}`")))
-                .map(|finding| format!("; error[S0115]: {}", finding.message))
-                .unwrap_or_default();
+                .map_or_default(|finding| format!("; error[S0115]: {}", finding.message));
             result.error = Some(format!(
                 "the intent crate gives no compiled conversion for `fn {function}` ({RULE_FORM}){head}"
             ));
@@ -2501,7 +2500,7 @@ fn kinds(outcome: &mut StepOutcome, checked: &[Checked], offset: usize) {
             "form: the table has lines that are not \"maps\""
         };
         let source = if result.derived {
-            format!("{RULE_ALONE}")
+            RULE_ALONE.to_string()
         } else {
             format!("statement {}", number + 1)
         };
@@ -2574,8 +2573,7 @@ fn one_owner_of_kinds(outcome: &mut StepOutcome, result: &mut Checked) {
             .after
             .as_ref()
             .or(outcome.edits[edit].before.as_ref())
-            .map(|anchor| format!("in `{}`", anchor.item))
-            .unwrap_or_default()
+            .map_or_default(|anchor| format!("in `{}`", anchor.item))
     };
     for edit in held {
         result.edits.retain(|known| *known != edit);
@@ -2791,23 +2789,18 @@ fn struct_fields(tree: &Workspace, path: &str) -> Option<(Vec<(String, String)>,
         .signature
         .split_once('<')
         .and_then(|(_, rest)| rest.rsplit_once('>'))
-        .map(|(inner, _)| {
+        .map_or_default(|(inner, _)| {
             inner
                 .split(',')
                 .map(|part| part.split(':').next().unwrap_or("").trim().to_string())
                 .filter(|name| !name.is_empty() && !name.starts_with('\''))
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     let fields = item
         .members
         .iter()
         .map(|name| {
-            let ty = tree
-                .items
-                .get(&format!("{path}.{name}"))
-                .map(|field| field.signature.clone())
-                .unwrap_or_default();
+            let ty = tree.items.get(&format!("{path}.{name}")).map_or_default(|field| field.signature.clone());
             (name.clone(), ty)
         })
         .collect();
@@ -2967,7 +2960,7 @@ fn derive(input: &StepInput, outcome: &mut StepOutcome, stated: &BTreeSet<String
             )
         };
         let mut maps = fitting_maps(&rest_old, &rest_new);
-        for map in maps.iter_mut() {
+        for map in &mut maps {
             if !tuple {
                 map.extend(keep.iter().map(|(name, _)| (name.clone(), name.clone())));
             }
@@ -2978,7 +2971,7 @@ fn derive(input: &StepInput, outcome: &mut StepOutcome, stated: &BTreeSet<String
             1 => {
                 // The holes: each generic parameter of the struct whose argument in the signature
                 // is a bare name (a generic parameter of the body); the old type in their names.
-                let new_args = type_path(&new).map(|(_, args)| args).unwrap_or_default();
+                let new_args = type_path(&new).map_or_default(|(_, args)| args);
                 let rename: BTreeMap<String, String> = new_args
                     .iter()
                     .zip(&generics)
@@ -3038,8 +3031,8 @@ fn derive(input: &StepInput, outcome: &mut StepOutcome, stated: &BTreeSet<String
 
 /// The map of a pair that Semilla derives: each new field maps one old field.
 fn typemap(old: &str, new: &str, new_path: &str, generics: &[String], fields: &[(String, String)], tuple: bool) -> TypeMap {
-    let new_args = type_path(new).map(|(_, args)| args).unwrap_or_default();
-    let old_path = type_path(old).map(|(path, _)| path).unwrap_or_default();
+    let new_args = type_path(new).map_or_default(|(_, args)| args);
+    let old_path = type_path(old).map_or_default(|(path, _)| path);
     let mut map = TypeMap {
         new_path: new_path.to_string(),
         new_args,

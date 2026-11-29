@@ -23,6 +23,7 @@ pub const NAME_LIST: &str = "a name list of the language decided it";
 pub const STD_CRATES: &[&str] = &["core", "alloc", "std", "proc_macro", "test"];
 
 /// True for the name of a crate of the standard library.
+#[must_use]
 pub fn is_std_crate(name: &str) -> bool {
     STD_CRATES.contains(&name)
 }
@@ -104,38 +105,45 @@ pub const STD_MACROS: &[StdMacro] = &[
 ];
 
 /// The macro of the standard prelude with this name.
+#[must_use]
 pub fn std_macro(name: &str) -> Option<&'static StdMacro> {
     STD_MACROS.iter().find(|entry| entry.name == name)
 }
 
 /// True for a macro of the standard prelude.
+#[must_use]
 pub fn is_std_macro(name: &str) -> bool {
     std_macro(name).is_some()
 }
 
 /// True for a macro of the standard prelude whose input is a list of expressions.
+#[must_use]
 pub fn has_expressions(name: &str) -> bool {
     std_macro(name).is_some_and(|entry| entry.expressions)
 }
 
 /// True for a macro of the standard prelude whose code can panic.
+#[must_use]
 pub fn panics(name: &str) -> bool {
     std_macro(name).is_some_and(|entry| entry.panics)
 }
 
 /// True for a macro of the standard prelude that reads a file at build time.
+#[must_use]
 pub fn reads_file(name: &str) -> bool {
     std_macro(name).is_some_and(|entry| entry.reads_file)
 }
 
 /// True for a macro of the standard prelude whose result depends on the path of the file of the
 /// call (design 56.3): a read file (by a relative path) and `file!()`.
+#[must_use]
 pub fn depends_on_file_path(name: &str) -> bool {
     std_macro(name).is_some_and(|entry| entry.reads_file || entry.name == "file")
 }
 
 /// True for a macro of the standard prelude whose expansion has no `cfg` attribute: each macro
 /// of the list but `include!`, which reads code.
+#[must_use]
 pub fn cfg_free_macro(name: &str) -> bool {
     std_macro(name).is_some_and(|entry| !entry.code)
 }
@@ -182,11 +190,13 @@ pub const BUILTIN_ATTRIBUTES: &[BuiltinAttribute] = &[
 ];
 
 /// True for a built-in attribute that cannot change a MIR body or the behavior.
+#[must_use]
 pub fn attribute_no_mir(name: &str) -> bool {
     BUILTIN_ATTRIBUTES.iter().any(|entry| entry.name == name && entry.no_mir)
 }
 
 /// True for a built-in attribute that does not select code by the build configuration.
+#[must_use]
 pub fn attribute_no_cfg(name: &str) -> bool {
     BUILTIN_ATTRIBUTES.iter().any(|entry| entry.name == name && entry.no_cfg)
 }
@@ -197,6 +207,7 @@ pub fn attribute_no_cfg(name: &str) -> bool {
 pub const IMPLICIT_TRAITS: &[&str] = &["Drop", "Deref", "DerefMut"];
 
 /// True for a trait that the compiler calls with no call in the text.
+#[must_use]
 pub fn is_implicit_trait(name: &str) -> bool {
     IMPLICIT_TRAITS.contains(&name)
 }

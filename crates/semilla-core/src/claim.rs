@@ -21,11 +21,13 @@ pub struct Claim {
 
 impl Claim {
     /// Returns a string argument.
+    #[must_use]
     pub fn arg_str(&self, name: &str) -> Option<&str> {
         self.args.get(name).and_then(|value| value.as_str())
     }
 
     /// Returns a list of strings argument (for example `affects`).
+    #[must_use]
     pub fn arg_list(&self, name: &str) -> Vec<String> {
         match self.args.get(name) {
             Some(serde_json::Value::Array(values)) => values.iter().filter_map(|value| value.as_str().map(str::to_string)).collect(),
@@ -118,18 +120,21 @@ pub struct IntentFile {
 }
 
 impl AgentFacts {
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.same.is_empty() && self.change.is_empty() && self.intent.is_empty()
     }
 
     /// [R104.3-4] True if the serde form has no field: no fact and no refusal (a refusal is an
     /// input of the check, so the key of a stored result has it).
+    #[must_use]
     pub fn is_unset(&self) -> bool {
         self.is_empty() && self.refusals.is_empty()
     }
 
     /// The options of a command that gives these facts: `--same 'TEXT'`, `--change 'TEXT'`, and
     /// `--intent 'FILE'`.
+    #[must_use]
     pub fn options(&self) -> Vec<String> {
         let quote = |text: &str| format!("'{}'", text.replace('\'', "'\\''"));
         self.same
@@ -196,6 +201,7 @@ fn targets_text(targets: &[String], one: &str, many: &str) -> String {
 impl BuildCheck {
     /// The result, in the words of each output. Only a tree in which each target builds has
     /// the word `passes`.
+    #[must_use]
     pub fn text(&self) -> &'static str {
         match self {
             BuildCheck::Passes => "passes",
@@ -209,6 +215,7 @@ impl BuildCheck {
     /// What Semilla did not check, in plain words: one sentence for each gap. A result
     /// `passes` has none. `base_failed` names the targets that did not build before the step,
     /// when the caller knows them (the command that records the step).
+    #[must_use]
     pub fn limits(&self, base_failed: &[String]) -> Vec<String> {
         match self {
             BuildCheck::Passes => Vec::new(),
@@ -250,12 +257,14 @@ impl BuildCheck {
 
     /// True for a result that is an open item of a tag after the commit (design 62): the
     /// code after the commit does not build, or the check cannot run.
+    #[must_use]
     pub fn is_open(&self) -> bool {
         matches!(self, BuildCheck::Fails { .. } | BuildCheck::CannotRun { .. })
     }
 
     /// True for a result that a reviewer must see with a mark: Semilla did not see that each
     /// target of the step builds.
+    #[must_use]
     pub fn is_gap(&self) -> bool {
         !matches!(self, BuildCheck::Passes)
     }
@@ -263,6 +272,7 @@ impl BuildCheck {
 
 /// The lines of the build check for a reviewer of a change set (design 53): one line for each
 /// result, with its steps. A step with no stored result (an earlier version) has no line.
+#[must_use]
 pub fn build_check_lines(steps: &[Step]) -> Vec<String> {
     let mut groups: Vec<(&BuildCheck, Vec<usize>)> = Vec::new();
     for step in steps {
@@ -281,7 +291,7 @@ pub fn build_check_lines(steps: &[Step]) -> Vec<String> {
                 format!(
                     "step{} {}",
                     if list.len() == 1 { "" } else { "s" },
-                    list.iter().map(|index| index.to_string()).collect::<Vec<_>>().join(", ")
+                    list.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")
                 )
             };
             let why: String = check
@@ -342,6 +352,7 @@ pub enum Role {
 
 impl Role {
     /// The review order of the roles (design section 11.2).
+    #[must_use]
     pub fn order(self) -> u8 {
         match self {
             Role::Interface => 0,
@@ -441,6 +452,7 @@ pub struct PairRefusal {
 
 impl ChangeSet {
     /// Finds a claim and its step by claim ID.
+    #[must_use]
     pub fn claim(&self, id: &str) -> Option<(&Step, &Claim)> {
         self.steps
             .iter()
@@ -448,6 +460,7 @@ impl ChangeSet {
     }
 
     /// Returns the next free claim ID.
+    #[must_use]
     pub fn next_claim_id(&self) -> String {
         let count: usize = self.steps.iter().map(|step| step.claims.len()).sum();
         let mut number = count + 1;
@@ -506,7 +519,7 @@ mod tests {
         let old: Step = serde_json::from_str(json).unwrap();
         assert_eq!(old.build_check, None);
         assert_eq!(serde_json::to_string(&old).unwrap(), json);
-        assert!(build_check_lines(std::slice::from_ref(&old)).is_empty());
+        assert_eq!(build_check_lines(std::slice::from_ref(&old)), [] as [std::string::String; 0]);
         let step = |index: usize, check: BuildCheck| Step {
             index,
             build_check: Some(check),

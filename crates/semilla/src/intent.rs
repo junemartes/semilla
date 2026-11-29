@@ -116,7 +116,13 @@ impl NormalOracle {
         // of the builds (design 99) and the AST pass ask for the same key, and the second one
         // waits for the first one and reads its memo.
         INTENT_COMPILES.alone(&key, || {
-            if let Some(found) = self.added.lock().unwrap_or_else(|error| error.into_inner()).intent_checks.get(&key) {
+            if let Some(found) = self
+                .added
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .intent_checks
+                .get(&key)
+            {
                 return found.clone();
             }
             let found = Arc::new(
@@ -124,7 +130,7 @@ impl NormalOracle {
             );
             self.added
                 .lock()
-                .unwrap_or_else(|error| error.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .intent_checks
                 .insert(key.clone(), found.clone());
             found
@@ -199,7 +205,7 @@ impl NormalOracle {
                             d.file.as_deref().unwrap_or("the intent crate"),
                             d.line,
                             d.column,
-                            d.code.as_ref().map(|code| format!("[{code}] ")).unwrap_or_default(),
+                            d.code.as_ref().map_or_default(|code| format!("[{code}] ")),
                             d.message
                         ),
                     )
@@ -254,7 +260,7 @@ impl NormalOracle {
         }
         // [R80.1-1] The relations of the intent files: each claim check uses them where the
         // types of the two versions differ.
-        let relations = mir.as_ref().map(|check| relations_of(&check.compiled, &sources)).unwrap_or_default();
+        let relations = mir.as_ref().map_or_default(|check| relations_of(&check.compiled, &sources));
         let mut answers = Vec::new();
         for query in queries {
             let mut results: Vec<(String, One)> = Vec::new();
@@ -349,6 +355,7 @@ impl NormalOracle {
         (change, config): (&Step, &str),
         mir: Option<(&semilla_normal::intent::Compiled, &[semilla_normal::intent::Source])>,
     ) -> One {
+        use semilla_smt::mir::claim::ClaimVerdict;
         let claim = &query.claim;
         // [R80.3-1] A scope of more than one item (`impl TYPE`, `impl TRAIT for TYPE`, a glob
         // `MODULE::*`, `callers(ITEM)`): one check for each item, with one line for each
@@ -406,8 +413,7 @@ impl NormalOracle {
                     record
                         .span
                         .as_ref()
-                        .map(|span| format!("{}:{}-{}", span.file, span.line_start, span.line_end))
-                        .unwrap_or_else(|| name.to_string()),
+                        .map_or_else(|| name.to_string(), |span| format!("{}:{}-{}", span.file, span.line_start, span.line_end)),
                     semilla_intent::plain_name(name),
                 );
                 if seen.insert(key) {
@@ -421,15 +427,13 @@ impl NormalOracle {
             renames
                 .iter()
                 .find(|(_, to)| to == name)
-                .map(|(from, _)| from.clone())
-                .unwrap_or_else(|| name.to_string())
+                .map_or_else(|| name.to_string(), |(from, _)| from.clone())
         };
         let forward = |name: &str| {
             renames
                 .iter()
                 .find(|(from, _)| from == name)
-                .map(|(_, to)| to.clone())
-                .unwrap_or_else(|| name.to_string())
+                .map_or_else(|| name.to_string(), |(_, to)| to.clone())
         };
         // [R67.2-3] The item of the claim must resolve in a version.
         // A text target is the record name of a body (`"<shop::Cart as Clone>::clone"`): the
@@ -534,7 +538,7 @@ impl NormalOracle {
                         .zip(wanted.as_ref())
                         .is_some_and(|(a, b)| crate::intentcrate::same_trait(&a, b))
             });
-            found.map(|key| key.to_string()).unwrap_or(name)
+            found.map(std::string::ToString::to_string).unwrap_or(name)
         };
         let (old_item, new_item) = (record_of(old, old_item), record_of(new, new_item));
         let in_old = old.records.contains_key(old_item.as_str());
@@ -577,6 +581,7 @@ impl NormalOracle {
         let changed = must_inline(old, new, renames, walk);
         // An empty `#[same(ITEM)]`: the equivalence check of the step for the item (R67.4-2).
         if claim.kind == ClaimKind::Same && claim.func.body.is_none() {
+            use semilla_verify::equiv::Verdict;
             let reads: Vec<String> = [hash_of(Version::Before, &old_item), hash_of(Version::After, &new_item)]
                 .into_iter()
                 .flatten()
@@ -638,7 +643,6 @@ impl NormalOracle {
             } else {
                 check()
             };
-            use semilla_verify::equiv::Verdict;
             // [R75.1-3] A difference gets its suggested test (design 75).
             let mut verdict = answer.map(|answer| answer.verdict);
             if let Some(found) = verdict.as_mut() {
@@ -680,9 +684,7 @@ impl NormalOracle {
                         },
                     )
                 }
-                Some(Verdict::NotDecided(cause)) | Some(Verdict::NotChecked(cause)) | Some(Verdict::MirChanges(cause)) => {
-                    (IntentResult::Claimed, cause)
-                }
+                Some(Verdict::NotDecided(cause) | Verdict::NotChecked(cause) | Verdict::MirChanges(cause)) => (IntentResult::Claimed, cause),
                 None => (IntentResult::Claimed, "no check of the item".into()),
             };
             // [R77.1-1] An empty `#[same]` claim is the equivalence check of its item: a proof
@@ -769,8 +771,7 @@ impl NormalOracle {
         };
         let checked = semilla_smt::mir::claim::check_claim(solver, &query.file, claim, &tree_a, &tree_b, &step, options, Some(claim_budget()));
         let reads: Vec<String> = checked.reads.iter().filter_map(|(version, name)| hash_of(*version, name)).collect();
-        let errors: Vec<String> = checked.errors.iter().map(|error| error.to_string()).collect();
-        use semilla_smt::mir::claim::ClaimVerdict;
+        let errors: Vec<String> = checked.errors.iter().map(std::string::ToString::to_string).collect();
         let mut claim_tests = Vec::new();
         let (result, detail) = match checked.verdict {
             ClaimVerdict::Proved { method } => (IntentResult::Proved, format!("by {method}")),
@@ -848,6 +849,7 @@ impl NormalOracle {
         items: &[String],
         (change, config): (&Step, &str),
     ) -> One {
+        use semilla_smt::mir::claim::ClaimVerdict;
         let claim = &query.claim;
         let module = sources
             .iter()
@@ -943,7 +945,6 @@ impl NormalOracle {
                 _ => None,
             })
             .collect();
-        use semilla_smt::mir::claim::ClaimVerdict;
         let mut tests = Vec::new();
         let (result, detail) = match checked.verdict {
             ClaimVerdict::Proved { method } => (IntentResult::Proved, format!("by {method} (the claim MIR of rustc)")),
@@ -1013,6 +1014,7 @@ impl NormalOracle {
         items: Vec<String>,
         (change, config): (&Step, &str),
     ) -> One {
+        use semilla_smt::mir::claim::ClaimVerdict;
         let find = |name: &str| {
             compiled
                 .records
@@ -1044,7 +1046,6 @@ impl NormalOracle {
             &version_b,
             Some(claim_budget()),
         );
-        use semilla_smt::mir::claim::ClaimVerdict;
         let mut tests = Vec::new();
         let (result, detail) = match checked.verdict {
             ClaimVerdict::Proved { method } => (
@@ -1149,15 +1150,13 @@ impl NormalOracle {
             renames
                 .iter()
                 .find(|(from, _)| from == name)
-                .map(|(_, to)| to.clone())
-                .unwrap_or_else(|| name.to_string())
+                .map_or_else(|| name.to_string(), |(_, to)| to.clone())
         };
         let reverse = |name: &str| {
             renames
                 .iter()
                 .find(|(_, to)| to == name)
-                .map(|(from, _)| from.clone())
-                .unwrap_or_else(|| name.to_string())
+                .map_or_else(|| name.to_string(), |(from, _)| from.clone())
         };
         let mut notes = Vec::new();
         let mut unchecked: Vec<String> = Vec::new();
@@ -1168,56 +1167,55 @@ impl NormalOracle {
                 continue;
             };
             let key = format!("{}|{}|{config}|{name}", change.tree_before, change.tree_after);
-            let status = match KEPT.with(|cell| cell.borrow().get(&key).cloned()) {
-                Some(found) => found,
-                None => {
-                    let mut set: BTreeSet<String> = BTreeSet::new();
-                    for (side, is_old) in [(old, true), (new, false)] {
-                        for (body, records) in &side.records {
-                            if records
-                                .iter()
-                                .filter_map(|record| record_form(record))
-                                .any(|form| semilla_smt::mir::makes_or_changes(&form, relation, is_old))
-                            {
-                                set.insert(if is_old { forward(body) } else { body.to_string() });
-                            }
+            let status = if let Some(found) = KEPT.with(|cell| cell.borrow().get(&key).cloned()) {
+                found
+            } else {
+                let mut set: BTreeSet<String> = BTreeSet::new();
+                for (side, is_old) in [(old, true), (new, false)] {
+                    for (body, records) in &side.records {
+                        if records
+                            .iter()
+                            .filter_map(|record| record_form(record))
+                            .any(|form| semilla_smt::mir::makes_or_changes(&form, relation, is_old))
+                        {
+                            set.insert(if is_old { forward(body) } else { body.to_string() });
                         }
                     }
-                    let changed = must_inline(old, new, renames, walk);
-                    let mut status = Kept::default();
-                    for (index, body) in set.iter().enumerate() {
-                        if index >= MAX_KEPT {
-                            status.unchecked.push(format!("`{body}` (past the bound of {MAX_KEPT} bodies)"));
-                            continue;
-                        }
-                        let old_body = reverse(body);
-                        if !old.records.contains_key(old_body.as_str()) || !new.records.contains_key(body.as_str()) {
-                            status.unchecked.push(format!("`{body}` (a body of one version only)"));
-                            continue;
-                        }
-                        let found = self.related_mir(
-                            solver,
-                            compiled,
-                            old,
-                            new,
-                            (&old_body, body),
-                            &changed,
-                            Vec::new(),
-                            Vec::new(),
-                            (change, config),
-                        );
-                        match found.result {
-                            IntentResult::Proved => status.kept += 1,
-                            IntentResult::False if status.broken.is_none() => status.broken = Some((body.clone(), found.detail, found.tests)),
-                            IntentResult::False => status.unchecked.push(format!("`{body}` (false too)")),
-                            _ => status
-                                .unchecked
-                                .push(format!("`{body}` ({})", found.detail.chars().take(120).collect::<String>())),
-                        }
-                    }
-                    KEPT.with(|cell| cell.borrow_mut().insert(key, status.clone()));
-                    status
                 }
+                let changed = must_inline(old, new, renames, walk);
+                let mut status = Kept::default();
+                for (index, body) in set.iter().enumerate() {
+                    if index >= MAX_KEPT {
+                        status.unchecked.push(format!("`{body}` (past the bound of {MAX_KEPT} bodies)"));
+                        continue;
+                    }
+                    let old_body = reverse(body);
+                    if !old.records.contains_key(old_body.as_str()) || !new.records.contains_key(body.as_str()) {
+                        status.unchecked.push(format!("`{body}` (a body of one version only)"));
+                        continue;
+                    }
+                    let found = self.related_mir(
+                        solver,
+                        compiled,
+                        old,
+                        new,
+                        (&old_body, body),
+                        &changed,
+                        Vec::new(),
+                        Vec::new(),
+                        (change, config),
+                    );
+                    match found.result {
+                        IntentResult::Proved => status.kept += 1,
+                        IntentResult::False if status.broken.is_none() => status.broken = Some((body.clone(), found.detail, found.tests)),
+                        IntentResult::False => status.unchecked.push(format!("`{body}` (false too)")),
+                        _ => status
+                            .unchecked
+                            .push(format!("`{body}` ({})", found.detail.chars().take(120).collect::<String>())),
+                    }
+                }
+                KEPT.with(|cell| cell.borrow_mut().insert(key, status.clone()));
+                status
             };
             kept += status.kept;
             unchecked.extend(status.unchecked.iter().map(|body| format!("{body} for `{}`", relation.short())));
@@ -1322,15 +1320,13 @@ fn scope_items(
         renames
             .iter()
             .find(|(from, _)| from == name)
-            .map(|(_, to)| to.clone())
-            .unwrap_or_else(|| name.to_string())
+            .map_or_else(|| name.to_string(), |(_, to)| to.clone())
     };
     let reverse = |name: &str| {
         renames
             .iter()
             .find(|(_, to)| to == name)
-            .map(|(from, _)| from.clone())
-            .unwrap_or_else(|| name.to_string())
+            .map_or_else(|| name.to_string(), |(from, _)| from.clone())
     };
     let mut names: Vec<String> = Vec::new();
     // The name of a member that has a record in its tree: the definition path, else the name
@@ -1375,41 +1371,38 @@ fn scope_items(
             return Err(unresolved(inner));
         }
     } else if let Some(rest) = text.strip_prefix("impl ") {
-        match rest.split_once(" for ") {
-            Some((trait_path, type_path)) => {
-                let Some(trait_link) = link(trait_path) else {
-                    return Err(unresolved(trait_path));
-                };
-                let owners: Option<Vec<String>> = (type_path.trim() != "*").then(|| {
-                    versions(type_path)
-                        .into_iter()
-                        .filter_map(|(_, found)| found.and_then(|link| link.resolved.clone()))
-                        .collect()
-                });
-                if owners.as_ref().is_some_and(Vec::is_empty) {
-                    return Err(unresolved(type_path));
+        if let Some((trait_path, type_path)) = rest.split_once(" for ") {
+            let Some(trait_link) = link(trait_path) else {
+                return Err(unresolved(trait_path));
+            };
+            let owners: Option<Vec<String>> = (type_path.trim() != "*").then(|| {
+                versions(type_path)
+                    .into_iter()
+                    .filter_map(|(_, found)| found.and_then(|link| link.resolved.clone()))
+                    .collect()
+            });
+            if owners.as_ref().is_some_and(Vec::is_empty) {
+                return Err(unresolved(type_path));
+            }
+            for member in &trait_link.members {
+                if owners
+                    .as_ref()
+                    .is_some_and(|owners| !member.owner.as_ref().is_some_and(|owner| owners.contains(owner)))
+                {
+                    continue;
                 }
-                for member in &trait_link.members {
-                    if owners
-                        .as_ref()
-                        .is_some_and(|owners| !member.owner.as_ref().is_some_and(|owner| owners.contains(owner)))
-                    {
-                        continue;
-                    }
-                    for prefix in ["before::", "after::"] {
-                        add(prefix, &member_name(prefix, member));
-                    }
+                for prefix in ["before::", "after::"] {
+                    add(prefix, &member_name(prefix, member));
                 }
             }
-            None => {
-                let found = versions(rest);
-                if found.iter().all(|(_, link)| link.and_then(|link| link.resolved.as_ref()).is_none()) {
-                    return Err(unresolved(rest));
-                }
-                for (prefix, link) in found {
-                    for member in link.map(|link| link.members.as_slice()).unwrap_or_default() {
-                        add(prefix, &member_name(prefix, member));
-                    }
+        } else {
+            let found = versions(rest);
+            if found.iter().all(|(_, link)| link.and_then(|link| link.resolved.as_ref()).is_none()) {
+                return Err(unresolved(rest));
+            }
+            for (prefix, link) in found {
+                for member in link.map_or_default(|link| link.members.as_slice()) {
+                    add(prefix, &member_name(prefix, member));
                 }
             }
         }
@@ -1419,7 +1412,7 @@ fn scope_items(
             return Err(unresolved(module));
         }
         for (prefix, link) in found {
-            for member in link.map(|link| link.members.as_slice()).unwrap_or_default() {
+            for member in link.map_or_default(|link| link.members.as_slice()) {
                 add(prefix, &member_name(prefix, member));
             }
         }
@@ -1543,16 +1536,14 @@ fn join(results: Vec<(String, One)>, skipped: Vec<String>, query: &Query) -> Ans
     let worst = results
         .iter()
         .min_by_key(|(_, one)| rank(one.result))
-        .map(|(_, one)| one.result)
-        .unwrap_or(IntentResult::Claimed);
+        .map_or(IntentResult::Claimed, |(_, one)| one.result);
     let agree = results
         .iter()
         .all(|(_, one)| one.result == results[0].1.result && one.detail == results[0].1.detail);
     let first = results
         .iter()
         .find(|(_, one)| one.result == worst)
-        .map(|(name, one)| (name.clone(), one.detail.clone()))
-        .unwrap_or_default();
+        .map_or_default(|(name, one)| (name.clone(), one.detail.clone()));
     let mut configs = Vec::new();
     if !agree {
         configs = results
@@ -1607,7 +1598,7 @@ fn join(results: Vec<(String, One)>, skipped: Vec<String>, query: &Query) -> Ans
     } else if scope_claim && result != IntentResult::Proved {
         items = Vec::new();
     }
-    let mut scope: Vec<String> = results.first().map(|(_, one)| one.lines.clone()).unwrap_or_default();
+    let mut scope: Vec<String> = results.first().map_or_default(|(_, one)| one.lines.clone());
     for (name, one) in results.iter().skip(1) {
         for line in &one.lines {
             if !scope.contains(line) {
@@ -1692,8 +1683,7 @@ pub(crate) fn compiled_claims(
                     .records
                     .iter()
                     .find(|known| known.name == body)
-                    .map(|known| known.text.as_str())
-                    .unwrap_or("");
+                    .map_or("", |known| known.text.as_str());
                 let mut called_all = text_calls(text);
                 if let Some(form) = forms.get(body.as_str()) {
                     called_all.extend(ir_calls(form));

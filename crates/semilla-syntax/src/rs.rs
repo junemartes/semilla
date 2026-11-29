@@ -23,6 +23,7 @@ pub struct Lines {
 }
 
 impl Lines {
+    #[must_use]
     pub fn new(text: &str) -> Lines {
         let mut starts = vec![0];
         starts.extend(text.match_indices('\n').map(|(at, _)| at + 1));
@@ -33,6 +34,7 @@ impl Lines {
     }
 
     /// The line (from 1) and the column (in characters, from 0) of a byte offset.
+    #[must_use]
     pub fn pos(&self, offset: usize) -> (usize, usize) {
         let offset = offset.min(self.text.len());
         let line = self.starts.partition_point(|start| *start <= offset) - 1;
@@ -41,12 +43,14 @@ impl Lines {
         (line + 1, column)
     }
 
+    #[must_use]
     pub fn text(&self) -> &str {
         &self.text
     }
 }
 
 /// The edition of a package from the value of its `edition` key (2015 if there is none).
+#[must_use]
 pub fn edition(value: Option<&str>) -> Edition {
     value.and_then(|value| value.parse::<Edition>().ok()).unwrap_or(Edition::Edition2015)
 }
@@ -58,6 +62,9 @@ pub fn edition(value: Option<&str>) -> Edition {
 /// One error of the parser is not a stop (design 39.4): a parameter with no name in a trait
 /// method of a 2015 package (`fn f(u8);`). The compiler accepts it in the 2015 edition. The tree
 /// is complete: the parameter has one pattern, which is the type.
+///
+/// # Errors
+/// Returns the first error (see above).
 pub fn parse_file(text: &str, edition: Edition) -> Result<ast::SourceFile, String> {
     let (file, errors) = parse_checked(text, edition);
     let lines = Lines::new(text);
@@ -95,6 +102,7 @@ pub fn parse_file(text: &str, edition: Edition) -> Result<ast::SourceFile, Strin
 /// (design 39.4). `rustc` changes each CRLF to LF before it lexes a file, so a `\` before a
 /// CRLF in a string continues the string, and a CR before LF is not in a doc comment. The
 /// errors come from the parse of the text with LF, with the offsets of the text as written.
+#[must_use]
 pub fn parse_checked(text: &str, edition: Edition) -> (ast::SourceFile, Vec<(usize, String)>) {
     let parse = ast::SourceFile::parse(text, edition);
     let file = parse.tree();
@@ -148,6 +156,7 @@ fn anonymous_parameter(file: &ast::SourceFile, offset: usize) -> bool {
 /// The byte range of a node without its leading spaces and plain comments. The tree puts the
 /// comments before an item into the item; the code of the item starts after them. A doc
 /// comment is code (an attribute).
+#[must_use]
 pub fn code_range(node: &SyntaxNode) -> Range<usize> {
     let range = node.text_range();
     let inside = |token: &SyntaxToken| range.contains_range(token.text_range());
@@ -174,7 +183,7 @@ pub fn compare(node: &impl AstNode) -> String {
 
 /// The compare text of an optional node (empty if there is none).
 pub fn compare_opt(node: Option<&impl AstNode>) -> String {
-    node.map(compare).unwrap_or_default()
+    node.map_or_default(compare)
 }
 
 /// The display text of a node (design 39.2): its source text as written, on one line.
@@ -183,6 +192,7 @@ pub fn display(node: &impl AstNode) -> String {
 }
 
 /// The display text of a syntax node.
+#[must_use]
 pub fn display_syntax(node: &SyntaxNode) -> String {
     let range = code_range(node);
     let start = usize::from(node.text_range().start());
@@ -191,6 +201,7 @@ pub fn display_syntax(node: &SyntaxNode) -> String {
 }
 
 /// The statements of a statement list in order, with the tail expression at the end.
+#[must_use]
 pub fn statements(list: &ast::StmtList) -> Vec<SyntaxNode> {
     let mut out: Vec<SyntaxNode> = list.statements().map(|stmt| stmt.syntax().clone()).collect();
     out.extend(list.tail_expr().map(|expr| expr.syntax().clone()));
@@ -261,6 +272,7 @@ fn parse_fragment<N: AstNode>(text: &str, head: &str, tail: &str, accept: impl F
 }
 
 /// Parses a text that is one item (with its attributes).
+#[must_use]
 pub fn parse_item(text: &str) -> Option<ast::Item> {
     fragment(text, "", "\n", |_: &ast::Item| true)
 }
@@ -269,6 +281,7 @@ pub fn parse_item(text: &str) -> Option<ast::Item> {
 ///
 /// A `let` expression (`let Some(x) = y`, `a && let b = c`) is correct only in a condition: its
 /// text parses as the condition of an `if` (design 39.1).
+#[must_use]
 pub fn parse_expr(text: &str) -> Option<ast::Expr> {
     if text.trim().is_empty() {
         return None;
@@ -285,17 +298,20 @@ pub fn parse_expr(text: &str) -> Option<ast::Expr> {
 }
 
 /// Parses a text that is one type.
+#[must_use]
 pub fn parse_type(text: &str) -> Option<ast::Type> {
     fragment(text, "type _T = ", "\n;", |_: &ast::Type| true)
 }
 
 /// Parses a text that is one pattern (with no `|` at the top).
+#[must_use]
 pub fn parse_pat(text: &str) -> Option<ast::Pat> {
     fragment(text, "fn _f() { let ", "\n; }", |pat: &ast::Pat| !matches!(pat, ast::Pat::OrPat(_)))
 }
 
 /// Parses the signature of a function: `fn name(…) -> T where …` with its qualifiers. The
 /// result is a function item with no body.
+#[must_use]
 pub fn parse_signature(text: &str) -> Option<ast::Fn> {
     let function: ast::Fn = fragment(&format!("{text};"), "trait _T { ", "\n}", |_: &ast::Fn| true)?;
     (function.body().is_none() && function.visibility().is_none() && function.attrs().next().is_none()).then_some(function)
@@ -310,6 +326,7 @@ pub fn parse_generics(text: &str) -> Option<Option<ast::GenericParamList>> {
 }
 
 /// Parses a block (`{ … }`).
+#[must_use]
 pub fn parse_block(text: &str) -> Option<ast::BlockExpr> {
     fragment(text, "fn _f() ", "\n", |block: &ast::BlockExpr| {
         block.syntax().parent().is_some_and(|parent| parent.kind() == SyntaxKind::FN)
@@ -317,11 +334,12 @@ pub fn parse_block(text: &str) -> Option<ast::BlockExpr> {
 }
 
 /// The value of a string literal text (`"a\n"` gives `a` and a new line).
+#[must_use]
 pub fn string_value(text: &str) -> Option<String> {
     let expr = parse_expr(text)?;
     let ast::Expr::Literal(literal) = expr else { return None };
     match literal.kind() {
-        ast::LiteralKind::String(string) => string.value().ok().map(|value| value.into_owned()),
+        ast::LiteralKind::String(string) => string.value().ok().map(std::borrow::Cow::into_owned),
         _ => None,
     }
 }
@@ -346,6 +364,7 @@ pub struct UseItem {
 }
 
 /// Parses the text of a `use` item.
+#[must_use]
 pub fn parse_use(text: &str) -> Option<UseItem> {
     let ast::Item::Use(item) = parse_item(text)? else { return None };
     let tree = item.use_tree()?;
@@ -353,7 +372,7 @@ pub fn parse_use(text: &str) -> Option<UseItem> {
     let first = tree
         .syntax()
         .descendants_with_tokens()
-        .filter_map(|element| element.into_token())
+        .filter_map(ra_ap_syntax::NodeOrToken::into_token)
         .find(|token| !token.kind().is_trivia());
     let leading_colon = first.is_some_and(|token| token.kind() == T![::]);
     Some(UseItem {
@@ -364,6 +383,7 @@ pub fn parse_use(text: &str) -> Option<UseItem> {
 }
 
 /// The `use` tree of a node.
+#[must_use]
 pub fn use_tree(tree: &ast::UseTree) -> Option<UseTree> {
     let leaf = if tree.star_token().is_some() {
         UseTree::Glob
@@ -373,7 +393,7 @@ pub fn use_tree(tree: &ast::UseTree) -> Option<UseTree> {
         let last = tree.path()?.segment()?.name_ref()?.text().to_string();
         match tree.rename() {
             Some(rename) => {
-                let name = rename.name().map(|name| name.text().to_string()).unwrap_or_else(|| "_".to_string());
+                let name = rename.name().map_or_else(|| "_".to_string(), |name| name.text().to_string());
                 return Some(wrap(tree.path().and_then(|path| path.qualifier()), UseTree::Rename(last, name)));
             }
             None => return Some(wrap(tree.path().and_then(|path| path.qualifier()), UseTree::Name(last))),
@@ -390,8 +410,7 @@ fn wrap(path: Option<ast::Path>, mut tree: UseTree) -> UseTree {
         segments.push(
             path.segment()
                 .and_then(|segment| segment.name_ref())
-                .map(|name| name.text().to_string())
-                .unwrap_or_default(),
+                .map_or_default(|name| name.text().to_string()),
         );
         next = path.qualifier();
     }

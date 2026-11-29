@@ -16,7 +16,7 @@ use crate::app::{App, OpenItems};
 
 /// The options of a tag after the commit.
 #[derive(Clone, Debug, Default)]
-pub struct TagOptions {
+pub(crate) struct TagOptions {
     /// Make the note of a commit again (rule R62.7-2).
     pub again: bool,
 }
@@ -47,7 +47,7 @@ impl App {
     /// starts at the tree of the first parent of the commit, or the session is the tagged change
     /// set of the commit. An open step or a replay with no commit given keeps the behavior of
     /// today. Each other commit gets a tag after the commit.
-    pub fn tag_command(&mut self, spec: Option<&str>, options: &TagOptions) -> Result<(String, bool)> {
+    pub(crate) fn tag_command(&mut self, spec: Option<&str>, options: &TagOptions) -> Result<(String, bool)> {
         if let Some((from, to)) = spec.and_then(|spec| spec.split_once("..")) {
             return self.tag_range(from, to, options);
         }
@@ -284,7 +284,7 @@ impl App {
         };
         // Rule R62.7-2: `--again` keeps the facts, the tags, and the reasons of the agent. The
         // check below shows each one that does not hold.
-        let (agent, tags, reasons) = kept.map(|step| (step.agent, step.tags, step.reasons)).unwrap_or_default();
+        let (agent, tags, reasons) = kept.map_or_default(|step| (step.agent, step.tags, step.reasons));
         let step = Step {
             index: 0,
             intent: intent.clone(),
@@ -488,9 +488,7 @@ fn line_counts(facts: &str, open: &[String]) -> String {
 
 /// The result line of a tag after the commit (rule R62.5-4).
 fn result_line(steps: usize, commits: Option<usize>, facts: &str, open: &[String]) -> String {
-    let commits = commits
-        .map(|count| format!("{count} commit{} · ", if count == 1 { "" } else { "s" }))
-        .unwrap_or_default();
+    let commits = commits.map_or_default(|count| format!("{count} commit{} · ", if count == 1 { "" } else { "s" }));
     format!(
         "result: {} · {commits}{steps} step{} · {}",
         semilla_core::report::AFTER_COMMIT,
@@ -567,7 +565,7 @@ impl App {
     /// must belong to a spotlight of the step. A false fact, a tag with no edit, or a reason
     /// that belongs to no fact stores nothing. No build check runs again: the trees of the step
     /// do not change. Returns the text and true if the note is stored.
-    pub fn add_to_commit(
+    pub(crate) fn add_to_commit(
         &mut self,
         rev: &str,
         step: Option<usize>,

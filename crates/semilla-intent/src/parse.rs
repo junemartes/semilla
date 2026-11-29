@@ -36,12 +36,7 @@ impl Conv<'_> {
         let offset = (offset as isize + self.shift).max(0) as usize;
         let line = self.lines.partition_point(|start| *start <= offset).max(1);
         let start = self.lines[line - 1];
-        let column = self
-            .text
-            .get(start..offset.min(self.text.len()))
-            .map(|part| part.chars().count())
-            .unwrap_or(0)
-            + 1;
+        let column = self.text.get(start..offset.min(self.text.len())).map_or(0, |part| part.chars().count()) + 1;
         Place {
             file: self.file.to_string(),
             line,
@@ -59,10 +54,9 @@ impl Conv<'_> {
         // The first token that is not trivia (a comment before an item is a part of its node).
         let first = node
             .descendants_with_tokens()
-            .filter_map(|element| element.into_token())
+            .filter_map(ra_ap_syntax::NodeOrToken::into_token)
             .find(|token| !token.kind().is_trivia())
-            .map(|token| usize::from(token.text_range().start()))
-            .unwrap_or(start);
+            .map_or(start, |token| usize::from(token.text_range().start()));
         self.at(first)
     }
 
@@ -75,6 +69,9 @@ impl Conv<'_> {
 }
 
 /// Parses an intent file. Each error of the Rust parser and of the language is in the list.
+///
+/// # Errors
+/// Returns each error of the Rust parser and of the intent language.
 pub fn parse_file(path: &str, text: &str) -> Result<File, Vec<Error>> {
     let parse = ast::SourceFile::parse(text, Edition::Edition2024);
     let conv = Conv::new(path, text);
@@ -116,6 +113,7 @@ pub fn parse_file(path: &str, text: &str) -> Result<File, Vec<Error>> {
 }
 
 /// True if the Rust parser reads the text with no error.
+#[must_use]
 pub fn rust_parses(text: &str) -> bool {
     ast::SourceFile::parse(text, Edition::Edition2024).errors().is_empty()
 }
@@ -130,7 +128,7 @@ fn rust_message(message: &str) -> String {
 
 /// `intent!("TEXT")`.
 fn intent_text(conv: &Conv, call: &ast::MacroCall) -> Result<Item, Error> {
-    let name = call.path().map(|path| path.syntax().text().to_string()).unwrap_or_default();
+    let name = call.path().map_or_default(|path| path.syntax().text().to_string());
     if name != "intent" {
         return Err(conv.error(
             call.syntax(),
@@ -279,7 +277,7 @@ fn claim_kind(name: &str) -> ClaimKind {
 
 /// One claim attribute: the name, the targets, and the options.
 fn attribute(conv: &Conv, attr: &ast::Attr) -> Result<(String, Vec<Target>, Options, Place), Error> {
-    let name = attr.path().map(|path| path.syntax().text().to_string()).unwrap_or_default();
+    let name = attr.path().map_or_default(|path| path.syntax().text().to_string());
     let place = conv.node_place(attr.syntax());
     if !CLAIMS.iter().any(|(known, _)| *known == name) {
         let names: Vec<String> = CLAIMS.iter().map(|(name, _)| name.to_string()).collect();
@@ -328,20 +326,20 @@ fn attribute(conv: &Conv, attr: &ast::Attr) -> Result<(String, Vec<Target>, Opti
         let arg_place = arg_conv.node_place(arg.syntax());
         match &arg {
             ast::Expr::BinExpr(bin) if matches!(bin.op_kind(), Some(ast::BinaryOp::Assignment { op: None })) => {
-                let key = bin.lhs().map(|lhs| lhs.syntax().text().to_string()).unwrap_or_default();
+                let key = bin.lhs().map_or_default(|lhs| lhs.syntax().text().to_string());
                 let value = bin.rhs();
                 match (key.as_str(), value) {
                     ("cfg", Some(ast::Expr::Literal(literal))) => {
                         options.cfg = Some(string_value(&literal).ok_or_else(|| Error {
                             place: arg_place.clone(),
                             message: "expected a text: `cfg = \"…\"`".into(),
-                        })?)
+                        })?);
                     }
                     ("reason", Some(ast::Expr::Literal(literal))) => {
                         options.reason = Some(string_value(&literal).ok_or_else(|| Error {
                             place: arg_place.clone(),
                             message: "expected a text: `reason = \"…\"`".into(),
-                        })?)
+                        })?);
                     }
                     ("except", Some(ast::Expr::ArrayExpr(list))) => {
                         for item in list.exprs() {
@@ -351,7 +349,7 @@ fn attribute(conv: &Conv, attr: &ast::Attr) -> Result<(String, Vec<Target>, Opti
                                     place: arg_conv.node_place(item.syntax()),
                                     message: format!(
                                         "expected a name in `except = [...]` (for example {}), not `{text}`",
-                                        crate::quoted_list(&EXCEPT.iter().map(|name| name.to_string()).collect::<Vec<_>>())
+                                        crate::quoted_list(&EXCEPT.iter().map(std::string::ToString::to_string).collect::<Vec<_>>())
                                     ),
                                 });
                             }
@@ -379,7 +377,7 @@ fn attribute(conv: &Conv, attr: &ast::Attr) -> Result<(String, Vec<Target>, Opti
                 }
             },
             ast::Expr::Literal(literal) if string_value(literal).is_some() => {
-                targets.push(Target::Text(string_value(literal).unwrap_or_default(), arg_place))
+                targets.push(Target::Text(string_value(literal).unwrap_or_default(), arg_place));
             }
             // A pattern of `rewrite` (`.inner`) or a path with a generic argument: the text.
             _ if name == "rewrite" => targets.push(Target::Text(arg.syntax().text().to_string(), arg_place)),
@@ -407,7 +405,7 @@ fn string_value(literal: &ast::Literal) -> Option<String> {
 /// The function: its name, parameters, return type, and body.
 fn func(conv: &Conv, function: &ast::Fn) -> Result<Func, Vec<Error>> {
     let place = conv.node_place(function.syntax());
-    let name = function.name().map(|name| name.text().to_string()).unwrap_or_default();
+    let name = function.name().map_or_default(|name| name.text().to_string());
     let mut errors = Vec::new();
     let mut params = Vec::new();
     if let Some(list) = function.param_list() {
@@ -415,7 +413,7 @@ fn func(conv: &Conv, function: &ast::Fn) -> Result<Func, Vec<Error>> {
             errors.push(conv.error(param.syntax(), "expected a parameter `NAME: TYPE`; a claim has no `self`"));
         }
         for param in list.params() {
-            let pat = param.pat().map(|pat| pat.syntax().text().to_string()).unwrap_or_default();
+            let pat = param.pat().map_or_default(|pat| pat.syntax().text().to_string());
             let simple = pat.trim_start_matches("mut ").to_string();
             if !simple.chars().all(|c| c.is_alphanumeric() || c == '_') || simple.is_empty() {
                 errors.push(conv.error(param.syntax(), format!("expected a parameter name, not the pattern `{pat}`")));
@@ -440,27 +438,24 @@ fn func(conv: &Conv, function: &ast::Fn) -> Result<Func, Vec<Error>> {
         },
         None => None,
     };
-    let body = match function.body() {
-        Some(block) => {
-            let empty = block
-                .stmt_list()
-                .is_none_or(|list| list.statements().next().is_none() && list.tail_expr().is_none());
-            if empty {
-                None
-            } else {
-                match expr(conv, &ast::Expr::BlockExpr(block)) {
-                    Ok(body) => Some(body),
-                    Err(error) => {
-                        errors.push(error);
-                        None
-                    }
+    let body = if let Some(block) = function.body() {
+        let empty = block
+            .stmt_list()
+            .is_none_or(|list| list.statements().next().is_none() && list.tail_expr().is_none());
+        if empty {
+            None
+        } else {
+            match expr(conv, &ast::Expr::BlockExpr(block)) {
+                Ok(body) => Some(body),
+                Err(error) => {
+                    errors.push(error);
+                    None
                 }
             }
         }
-        None => {
-            errors.push(conv.error(function.syntax(), "expected a body `{ … }`"));
-            None
-        }
+    } else {
+        errors.push(conv.error(function.syntax(), "expected a body `{ … }`"));
+        None
     };
     if errors.is_empty() {
         Ok(Func {
@@ -492,8 +487,7 @@ fn ipath(conv: &Conv, path: &ast::Path) -> Result<IPath, Error> {
         }
         let name = segment
             .name_ref()
-            .map(|name| name.text().to_string())
-            .unwrap_or_else(|| segment.syntax().text().to_string());
+            .map_or_else(|| segment.syntax().text().to_string(), |name| name.text().to_string());
         generics.clear();
         if let Some(list) = segment.generic_arg_list() {
             for arg in list.generic_args() {
@@ -589,7 +583,7 @@ fn expr(conv: &Conv, e: &ast::Expr) -> Result<Expr, Error> {
                 }
             },
             ast::LiteralKind::Bool(value) => Lit::Bool(value),
-            ast::LiteralKind::String(value) => Lit::Str(value.value().map(|value| value.to_string()).unwrap_or_default()),
+            ast::LiteralKind::String(value) => Lit::Str(value.value().map_or_default(|value| value.to_string())),
             ast::LiteralKind::Char(value) => match value.value() {
                 Ok(value) => Lit::Char(value),
                 Err(_) => Lit::Other(text.clone()),
@@ -687,7 +681,7 @@ fn expr(conv: &Conv, e: &ast::Expr) -> Result<Expr, Error> {
                     text,
                 });
             }
-            let name = call.name_ref().map(|name| name.text().to_string()).unwrap_or_default();
+            let name = call.name_ref().map_or_default(|name| name.text().to_string());
             let args = call
                 .arg_list()
                 .into_iter()
@@ -748,10 +742,10 @@ fn expr(conv: &Conv, e: &ast::Expr) -> Result<Expr, Error> {
             }
             let mut stmts = Vec::new();
             let list = block.stmt_list();
-            for stmt in list.iter().flat_map(|list| list.statements()) {
+            for stmt in list.iter().flat_map(ra_ap_syntax::ast::StmtList::statements) {
                 match stmt {
                     ast::Stmt::LetStmt(statement) => {
-                        let name = statement.pat().map(|pat| pat.syntax().text().to_string()).unwrap_or_default();
+                        let name = statement.pat().map_or_default(|pat| pat.syntax().text().to_string());
                         let name = name.trim_start_matches("mut ").to_string();
                         if !name.chars().all(|c| c.is_alphanumeric() || c == '_') || statement.let_else().is_some() {
                             return Ok(Expr {
@@ -773,10 +767,11 @@ fn expr(conv: &Conv, e: &ast::Expr) -> Result<Expr, Error> {
                         };
                         stmts.push(Stmt::Let(name, ty, expr(conv, &init)?));
                     }
-                    ast::Stmt::ExprStmt(statement) => match statement.expr() {
-                        Some(inner) => stmts.push(Stmt::Expr(expr(conv, &inner)?)),
-                        None => {}
-                    },
+                    ast::Stmt::ExprStmt(statement) => {
+                        if let Some(inner) = statement.expr() {
+                            stmts.push(Stmt::Expr(expr(conv, &inner)?))
+                        }
+                    }
                     ast::Stmt::Item(_) => {
                         return Ok(Expr {
                             kind: ExprKind::Other("an item in a block".into()),
@@ -793,7 +788,7 @@ fn expr(conv: &Conv, e: &ast::Expr) -> Result<Expr, Error> {
             ExprKind::Block(stmts, tail)
         }
         ast::Expr::ClosureExpr(closure) => {
-            let count = closure.param_list().map(|list| list.params().count()).unwrap_or(0);
+            let count = closure.param_list().map_or(0, |list| list.params().count());
             if count > 0 {
                 return Ok(Expr {
                     kind: ExprKind::Other("a closure with parameters".into()),
@@ -840,8 +835,8 @@ fn expr(conv: &Conv, e: &ast::Expr) -> Result<Expr, Error> {
                 });
             }
             let mut fields = Vec::new();
-            for field in list.iter().flat_map(|list| list.fields()) {
-                let name = field.field_name().map(|name| name.text().to_string()).unwrap_or_default();
+            for field in list.iter().flat_map(ra_ap_syntax::ast::RecordExprFieldList::fields) {
+                let name = field.field_name().map_or_default(|name| name.text().to_string());
                 let value = match field.expr() {
                     Some(value) => expr(conv, &value)?,
                     None => Expr {
@@ -893,6 +888,9 @@ fn expr(conv: &Conv, e: &ast::Expr) -> Result<Expr, Error> {
 /// by its name (`Cart` → `shop::Cart`), or `None`. A type that a claim cannot name gives the
 /// cause: a generic parameter, `Self`, `impl …`, `dyn …`, or a name that no type of the crate
 /// has. A lifetime has no meaning in a claim, so the template has none.
+///
+/// # Errors
+/// Returns the cause when a type of a signature has no name in a claim, or when a signature does not parse.
 pub fn same_template(path: &str, old_signature: &str, new_signature: &str, type_path: &dyn Fn(&str) -> Option<String>) -> Result<String, String> {
     let names = by_name(path, type_path);
     same_template_named(path, (old_signature, &names), (new_signature, &names))
@@ -929,7 +927,7 @@ pub struct Names<'a> {
 /// The names of the earlier form: a type of the crate by its name, the receiver from the path
 /// of the item, and the call `VERSION::PATH`.
 fn by_name<'a>(path: &'a str, type_path: &'a dyn Fn(&str) -> Option<String>) -> Names<'a> {
-    let owner = path.rsplit_once("::").map(|(owner, _)| owner).unwrap_or(path);
+    let owner = path.rsplit_once("::").map_or(path, |(owner, _)| owner);
     Names {
         path: Box::new(
             move |written: &str, _: usize, _: usize| match type_path(written).filter(|_| !written.contains("::")) {
@@ -959,6 +957,9 @@ pub fn impl_generics(text: &str) -> Vec<String> {
 
 /// [R87.2-1] The template of a `same` claim for two signatures, with the names of each version
 /// (design 87). `path` is the scope path of the item.
+///
+/// # Errors
+/// Returns the cause when a type of a signature has no name in a claim, or when a signature does not parse.
 pub fn same_template_named(
     path: &str,
     (old_signature, old_names): (&str, &Names),
@@ -1033,7 +1034,7 @@ fn read_signature(signature: &str, names: &Names) -> Result<Sig, String> {
             }
         }
         for param in list.params() {
-            let pat = param.pat().map(|pat| pat.syntax().text().to_string()).unwrap_or_default();
+            let pat = param.pat().map_or_default(|pat| pat.syntax().text().to_string());
             let pat = pat.trim_start_matches("mut ").to_string();
             if !pat.chars().all(|c| c.is_alphanumeric() || c == '_') || pat.is_empty() {
                 return Err(format!("the parameter `{pat}` is a pattern (a claim names each parameter)"));
@@ -1157,12 +1158,18 @@ fn same_body(path: &str, old: &Sig, new: &Sig, (old_path, new_path): &(String, S
 /// `before::PATH`). The parameters are the parameters of the signature, with the types of that
 /// version; the agent writes the property in place of `true`. Rustc accepts the template as it
 /// is (each name is a real name of the version).
+///
+/// # Errors
+/// Returns the cause when a type of the signature has no name in a claim, or when the signature does not parse.
 pub fn version_template(kind: &str, path: &str, signature: &str, type_path: &dyn Fn(&str) -> Option<String>) -> Result<String, String> {
     version_template_named(kind, path, signature, &by_name(path, type_path))
 }
 
 /// [R87.2-1] The template of a claim on a function of one version, with the names of the
 /// version (design 87).
+///
+/// # Errors
+/// Returns the cause when a type of the signature has no name in a claim, or when the signature does not parse.
 pub fn version_template_named(kind: &str, path: &str, signature: &str, names: &Names) -> Result<String, String> {
     let version = if kind == "removed" { "before" } else { "after" };
     let sig = read_signature(signature, names)?;
@@ -1200,6 +1207,7 @@ pub fn version_template_named(kind: &str, path: &str, signature: &str, names: &N
 /// `#[removed]` claim on a type of one version. `generics` is the list of the generic
 /// parameters of the type as the source has it (`<T: Clone>`, or empty), and `args` the
 /// arguments (`<T>`). The agent writes the relation in place of `true`.
+#[must_use]
 pub fn type_template(kind: &str, path: &str, generics: &str, args: &str, fields: &[(bool, String)]) -> String {
     let name = path.rsplit("::").next().unwrap_or(path).to_lowercase();
     let reads: String = fields
@@ -1217,6 +1225,7 @@ pub fn type_template(kind: &str, path: &str, generics: &str, args: &str, fields:
 
 /// [R79.5-1] The template of a claim on a constant or a static: `same` relates the two values;
 /// a `new` or a `removed` claim reads the value of its version.
+#[must_use]
 pub fn value_template(kind: &str, path: &str) -> String {
     let name = path.rsplit("::").next().unwrap_or(path).to_lowercase();
     match kind {
@@ -1279,14 +1288,14 @@ fn claim_type(ty: &ast::Type, generics: &[String], type_path: &dyn Fn(&str, usiz
         ast::Type::ArrayType(array) => format!(
             "[{}; {}]",
             claim_type(&array.ty().ok_or_else(|| "an array with no type".to_string())?, generics, type_path)?,
-            array.const_arg().map(|arg| arg.syntax().text().to_string()).unwrap_or_default()
+            array.const_arg().map_or_default(|arg| arg.syntax().text().to_string())
         ),
         ast::Type::ParenType(paren) => claim_type(&paren.ty().ok_or_else(|| "no type".to_string())?, generics, type_path)?,
         ast::Type::PathType(path_type) => {
             let path = path_type.path().ok_or_else(|| "no path".to_string())?;
             let segments: Vec<ast::PathSegment> = path.segments().collect();
             let last = segments.last().ok_or_else(|| "no path".to_string())?;
-            let name = last.name_ref().map(|name| name.text().to_string()).unwrap_or_default();
+            let name = last.name_ref().map_or_default(|name| name.text().to_string());
             if name == "Self"
                 || segments
                     .iter()
@@ -1316,13 +1325,10 @@ fn claim_type(ty: &ast::Type, generics: &[String], type_path: &dyn Fn(&str, usiz
             // path with the version prefix; a primitive type keeps its path.
             let written = segments
                 .iter()
-                .map(|segment| segment.name_ref().map(|name| name.text().to_string()).unwrap_or_default())
+                .map(|segment| segment.name_ref().map_or_default(|name| name.text().to_string()))
                 .collect::<Vec<_>>()
                 .join("::");
-            let range = last
-                .name_ref()
-                .map(|name| name.syntax().text_range())
-                .unwrap_or(path.syntax().text_range());
+            let range = last.name_ref().map_or(path.syntax().text_range(), |name| name.syntax().text_range());
             match type_path(&written, usize::from(range.start()), usize::from(range.end())) {
                 Named::Path(found) => format!("{found}{tail}"),
                 Named::Written => format!("{written}{tail}"),

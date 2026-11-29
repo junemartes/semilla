@@ -187,6 +187,7 @@ pub struct Ownership {
 
 impl Ownership {
     /// True if each element that differs has an owner, and no other part of the text differs.
+    #[must_use]
     pub fn complete(&self, diff: &MirDiff) -> bool {
         self.unowned.is_empty() && self.lost == 0 && !diff.other && (!diff.old.is_empty() || !diff.new.is_empty())
     }
@@ -331,6 +332,7 @@ impl<'a> MirMap<'a> {
     }
 
     /// The map with the symbol links of the step (design 44).
+    #[must_use]
     pub fn with_links(mut self, links: &'a crate::links::Links<'a>) -> MirMap<'a> {
         self.links = Some(links);
         self
@@ -340,18 +342,17 @@ impl<'a> MirMap<'a> {
     /// and for a map error (counted).
     pub fn node(&mut self, side: usize, place: &MirPlace) -> Option<Mapped> {
         let key = (side, place.clone());
-        let found = match self.found.get(&key) {
-            Some(found) => found.clone(),
-            None => {
-                let found = self.find_node(side, place);
-                if let Err(Some(_)) | Ok(_) = &found {
-                    self.found.insert(key, found.clone().map_err(|example| example.unwrap_or_default()));
-                }
-                match found {
-                    Ok(mapped) => Ok(mapped),
-                    Err(None) => return None,
-                    Err(Some(example)) => Err(example),
-                }
+        let found = if let Some(found) = self.found.get(&key) {
+            found.clone()
+        } else {
+            let found = self.find_node(side, place);
+            if let Err(Some(_)) | Ok(_) = &found {
+                self.found.insert(key, found.clone().map_err(std::option::Option::unwrap_or_default));
+            }
+            match found {
+                Ok(mapped) => Ok(mapped),
+                Err(None) => return None,
+                Err(Some(example)) => Err(example),
             }
         };
         match found {
@@ -490,7 +491,7 @@ impl<'a> MirMap<'a> {
             .filter(|place| !place.jump && node.start <= place.start && place.end <= node.end)
             .map(|place| place.edit)
             .collect();
-        found.sort();
+        found.sort_unstable();
         found.dedup();
         found
     }
@@ -745,7 +746,7 @@ impl<'a> MirMap<'a> {
                             edits.extend(found.iter().copied());
                         }
                         crate::MirSource::Element(side, tokens, call) => {
-                            others.extend(by_place.get(&(*side, tokens.as_ref(), call.as_ref())).into_iter().flatten().copied())
+                            others.extend(by_place.get(&(*side, tokens.as_ref(), call.as_ref())).into_iter().flatten().copied());
                         }
                     }
                 }
@@ -896,6 +897,7 @@ fn bare(text: &str) -> &str {
 
 /// The change of the branch structure of the elements of an edit (design 40.4): the text of
 /// the mark, or `None` if the structure is the same.
+#[must_use]
 pub fn branch_mark(elements: &[Vec<MirElement>; 2]) -> Option<String> {
     let count = |list: &[MirElement]| -> (usize, usize, usize) {
         let switches = list.iter().filter(|element| element.targets.is_some()).count();

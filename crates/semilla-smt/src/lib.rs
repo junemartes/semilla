@@ -246,6 +246,9 @@ fn prepare(before: &str, after: &str, env: &TypeEnv, top: Top) -> Result<Result<
 ///
 /// The effect is computed under the assumption that neither side panics. The
 /// field `panic_conditions_differ` tells if the panic conditions are different.
+///
+/// # Errors
+/// Returns an error when a side does not parse, or when the solver fails.
 pub fn classify_condition(solver: &Solver, before: &str, after: &str, env: &TypeEnv) -> Result<EffectResult> {
     let result = classify_one(solver, before, after, env)?;
     if result.effect != Effect::Equivalent || result.panic_conditions_differ {
@@ -358,12 +361,18 @@ fn classify_one(solver: &Solver, before: &str, after: &str, env: &TypeEnv) -> Re
 
 /// Proves that `after` has the same value as `before` for each input, and
 /// that the two sides panic on the same inputs.
+///
+/// # Errors
+/// Returns an error when a side does not parse, or when the solver fails.
 pub fn equivalent(solver: &Solver, before: &str, after: &str, env: &TypeEnv) -> Result<Equivalence> {
     compare(solver, before, after, env, true)
 }
 
 /// Proves that `after` has the same value as `before` for each input on which
 /// neither side panics. The panic conditions can be different.
+///
+/// # Errors
+/// Returns an error when a side does not parse, or when the solver fails.
 pub fn equivalent_no_panic(solver: &Solver, before: &str, after: &str, env: &TypeEnv) -> Result<Equivalence> {
     compare(solver, before, after, env, false)
 }
@@ -371,6 +380,9 @@ pub fn equivalent_no_panic(solver: &Solver, before: &str, after: &str, env: &Typ
 /// Tests a rewrite rule `lhs => rhs` (design B24). The pattern variables are
 /// the free names of the rule, with their types in `env`. The rule is sound
 /// only if the two sides have the same value and the same panic conditions.
+///
+/// # Errors
+/// Returns an error when a side does not parse, or when the solver fails.
 pub fn check_rule(solver: &Solver, lhs: &str, rhs: &str, env: &TypeEnv) -> Result<Equivalence> {
     compare(solver, lhs, rhs, env, true)
 }

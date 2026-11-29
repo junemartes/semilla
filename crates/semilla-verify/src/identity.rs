@@ -54,12 +54,12 @@ pub(crate) fn owner(path: &str) -> &str {
         let _ = field;
         return owner;
     }
-    path.rsplit_once("::").map(|(parent, _)| parent).unwrap_or("")
+    path.rsplit_once("::").map_or("", |(parent, _)| parent)
 }
 
 pub(crate) fn name(path: &str) -> &str {
     let last = path.rsplit("::").next().unwrap_or(path);
-    last.rsplit_once('.').map(|(_, field)| field).unwrap_or(last)
+    last.rsplit_once('.').map_or(last, |(_, field)| field)
 }
 
 pub(crate) fn kind_name(kind: ItemKind) -> &'static str {
@@ -193,7 +193,7 @@ fn without_free_parts(text: &str) -> Vec<String> {
             "#" if tokens.get(at + 1) == Some(&"[") => at = group_end(at + 1, "[", "]"),
             "#" if tokens.get(at + 1) == Some(&"!") && tokens.get(at + 2) == Some(&"[") => at = group_end(at + 2, "[", "]"),
             "pub" if tokens.get(at + 1) == Some(&"(") && matches!(tokens.get(at + 2), Some(&"crate" | &"super" | &"self" | &"in")) => {
-                at = group_end(at + 1, "(", ")")
+                at = group_end(at + 1, "(", ")");
             }
             "pub" => at += 1,
             token => {
@@ -1219,10 +1219,9 @@ fn evidence(input: &StepInput, map: &[Candidate], outcome: &StepOutcome, pair: &
     let lost = |item: &str| -> usize {
         let edits = outcome.edits.iter().filter(|edit| edit.before.as_ref().is_some_and(|at| at.item == item));
         let open = edits.filter(|edit| {
-            !edit
-                .text_after
+            edit.text_after
                 .as_deref()
-                .is_some_and(|text| crate::sites::name_places(text, &[new_name]) > 0)
+                .is_none_or(|text| crate::sites::name_places(text, &[new_name]) == 0)
         });
         open.filter_map(|edit| edit.text_before.as_deref())
             .map(|text| crate::sites::name_places(text, &[old_name, new_name]))
@@ -1607,7 +1606,7 @@ pub fn name_targets(item: &semilla_syntax::Item, workspace: &Workspace) -> BTree
             if let Some(name) = first
                 .as_ref()
                 .filter(|segment| segment.coloncolon_token().is_none())
-                .and_then(|segment| segment.name_ref())
+                .and_then(semilla_syntax::rs::ast::PathSegment::name_ref)
             {
                 used.insert(name.text().to_string());
             }
@@ -1738,17 +1737,13 @@ fn twin_number(path: &str) -> usize {
 /// sorted. A `cfg_attr` does not decide if the item exists, so it is not in the key. A part of
 /// the identity of a twin (R72.1-1, part a).
 fn cfg_key(ws: &Workspace, path: &str) -> Vec<String> {
-    let mut key: Vec<String> = ws
-        .items
-        .get(path)
-        .map(|item| {
-            item.attrs
-                .iter()
-                .filter(|text| crate::facts::attribute_name(text).as_deref() == Some("cfg"))
-                .map(|text| text.split_whitespace().collect::<String>())
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut key: Vec<String> = ws.items.get(path).map_or_default(|item| {
+        item.attrs
+            .iter()
+            .filter(|text| crate::facts::attribute_name(text).as_deref() == Some("cfg"))
+            .map(|text| text.split_whitespace().collect::<String>())
+            .collect()
+    });
     key.sort();
     key
 }
@@ -1793,11 +1788,7 @@ fn twin_identities(ws: &Workspace, paths: &[String]) -> Vec<String> {
         .map(|(at, path)| {
             let header = blocks[at].as_ref().map(|block| match (&records[at], all_records) {
                 (Some(record), true) => record.clone(),
-                _ => ws
-                    .items
-                    .get(block)
-                    .map(|item| without_free_parts(&item.signature).join(" "))
-                    .unwrap_or_default(),
+                _ => ws.items.get(block).map_or_default(|item| without_free_parts(&item.signature).join(" ")),
             });
             let own = ws.items.get(path).is_some_and(|item| item.kind == ItemKind::Impl);
             match header {
@@ -1895,8 +1886,7 @@ pub(crate) fn twin_pairs(before: &Workspace, after: &Workspace) -> (Option<(Work
         let tokens = |ws: &Workspace, path: &str| {
             ws.items
                 .get(path)
-                .map(|item| item.text.split(' ').map(str::to_string).collect::<Vec<_>>())
-                .unwrap_or_default()
+                .map_or_default(|item| item.text.split(' ').map(str::to_string).collect::<Vec<_>>())
         };
         let (old_tokens, new_tokens): (Vec<Vec<String>>, Vec<Vec<String>>) = (
             old_list.iter().map(|(_, path)| tokens(before, path)).collect(),

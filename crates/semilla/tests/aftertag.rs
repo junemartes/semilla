@@ -757,7 +757,7 @@ fn a_range_continues_after_a_tool_error_and_the_commit_gets_a_note_with_the_erro
             stored["after_commit"]["tool_error"].as_str().is_some_and(|error| !error.is_empty()),
             "{stored}"
         );
-        assert!(stored["steps"].as_array().is_none_or(|steps| steps.is_empty()), "{stored}");
+        assert!(stored["steps"].as_array().is_none_or(std::vec::Vec::is_empty), "{stored}");
     }
     // The commits before and after the error get their steps.
     for commit in [&one, &last] {

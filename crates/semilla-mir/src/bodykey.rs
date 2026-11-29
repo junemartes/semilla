@@ -74,7 +74,7 @@ pub(crate) struct Keys {
 }
 
 /// The stable hash of a value.
-fn stable<'tcx, T: StableHash>(tcx: TyCtxt<'tcx>, value: &T) -> Fingerprint {
+fn stable<T: StableHash>(tcx: TyCtxt<'_>, value: &T) -> Fingerprint {
     tcx.with_stable_hashing_context(|mut hcx| {
         let mut hasher = StableHasher::new();
         value.stable_hash(&mut hcx, &mut hasher);
@@ -150,8 +150,8 @@ impl Keys {
             let hi = map.lookup_byte_offset(current.hi());
             let (lo_file, hi_file) = (table_name(&lo.sf), table_name(&hi.sf));
             let (start, end) = (
-                lo.sf.original_relative_byte_pos(current.lo()).0 as i64,
-                hi.sf.original_relative_byte_pos(current.hi()).0 as i64,
+                i64::from(lo.sf.original_relative_byte_pos(current.lo()).0),
+                i64::from(hi.sf.original_relative_byte_pos(current.hi()).0),
             );
             let (first, last) = (line_column(&lo.sf, current.lo()), line_column(&hi.sf, current.hi()));
             out.push_str(&format!(
@@ -183,8 +183,8 @@ impl Keys {
         let lo = tcx.sess.source_map().lookup_byte_offset(span.lo());
         let name = table_name(&lo.sf);
         let (start, end) = (
-            lo.sf.original_relative_byte_pos(span.lo()).0 as i64,
-            lo.sf.original_relative_byte_pos(span.hi()).0 as i64,
+            i64::from(lo.sf.original_relative_byte_pos(span.lo()).0),
+            i64::from(lo.sf.original_relative_byte_pos(span.hi()).0),
         );
         format!(
             "{} {} {}",
@@ -240,13 +240,13 @@ impl Keys {
     /// hash of each part that it reaches. Two items with equal reach have equal hashes; a change
     /// of a reached item changes the hash. One walk in a compile (Tarjan, with no recursion).
     fn reach_hash(&self, tcx: TyCtxt<'_>, def: DefId, generic_places: bool) -> Fingerprint {
-        if let Some(found) = self.reach.borrow().get(&(def, generic_places)) {
-            return *found;
-        }
         struct Frame {
             item: DefId,
             next: Vec<DefId>,
             at: usize,
+        }
+        if let Some(found) = self.reach.borrow().get(&(def, generic_places)) {
+            return *found;
         }
         let mut index: HashMap<DefId, (usize, usize)> = HashMap::new();
         let mut on_stack: HashSet<DefId> = HashSet::new();
@@ -380,9 +380,9 @@ impl Keys {
         let generic_body = tcx.generics_of(def).requires_monomorphization(tcx);
         let reach = self.reach_hash(tcx, def, !generic_body);
         let owner = def.as_local().map(|local| tcx.local_def_id_to_hir_id(local).owner);
-        let hir = match owner {
-            Some(owner) => tcx.hir_owner_nodes(owner).opt_hash?,
-            None => return None,
+        let hir = {
+            let owner = owner?;
+            tcx.hir_owner_nodes(owner).opt_hash?
         };
         let mut hasher = Sha256::new();
         hasher.update(bytes(self.unit));
@@ -405,7 +405,7 @@ pub(crate) fn mir_hash(tcx: TyCtxt<'_>, def: DefId) -> Option<Fingerprint> {
     // default has none, and a query of its body stops the compile).
     tcx.hir_maybe_body_owned_by(def.as_local()?)?;
     // A trivial constant has no MIR: its value is the part of the key.
-    if matches!(tcx.def_kind(def), DefKind::Const { .. } | DefKind::AssocConst { .. }) && tcx.is_trivial_const(def) {
+    if matches!(tcx.def_kind(def), DefKind::Const | DefKind::AssocConst) && tcx.is_trivial_const(def) {
         let mut hasher = StableHasher::new();
         hasher.write(format!("{:?}", tcx.trivial_const(def)).as_bytes());
         return Some(hasher.finish());
@@ -415,7 +415,7 @@ pub(crate) fn mir_hash(tcx: TyCtxt<'_>, def: DefId) -> Option<Fingerprint> {
     // hash of the body.
     let mut hasher = StableHasher::new();
     hasher.write(&bytes(stable(tcx, body)));
-    for promoted in tcx.promoted_mir(def).iter() {
+    for promoted in tcx.promoted_mir(def) {
         hasher.write(&bytes(stable(tcx, promoted)));
     }
     Some(hasher.finish())
@@ -424,13 +424,13 @@ pub(crate) fn mir_hash(tcx: TyCtxt<'_>, def: DefId) -> Option<Fingerprint> {
 /// The MIR of a local item with a body: the MIR of the evaluation of a constant or a static
 /// initializer, the optimized MIR of each other body. Each query asks only for MIR that exists:
 /// a query for a missing body stops the compile.
-fn body_of<'tcx>(tcx: TyCtxt<'tcx>, def: DefId) -> Option<&'tcx rustc_middle::mir::Body<'tcx>> {
+fn body_of(tcx: TyCtxt<'_>, def: DefId) -> Option<&rustc_middle::mir::Body<'_>> {
     use rustc_hir::def::DefKind;
     let local = def.as_local()?;
     tcx.hir_maybe_body_owned_by(local)?;
     match tcx.def_kind(def) {
-        DefKind::Const { .. } | DefKind::AssocConst { .. } if tcx.is_trivial_const(def) => None,
-        DefKind::Const { .. } | DefKind::AssocConst { .. } | DefKind::AnonConst | DefKind::Static { .. } => Some(tcx.mir_for_ctfe(def)),
+        DefKind::Const | DefKind::AssocConst if tcx.is_trivial_const(def) => None,
+        DefKind::Const | DefKind::AssocConst | DefKind::AnonConst | DefKind::Static { .. } => Some(tcx.mir_for_ctfe(def)),
         _ if tcx.is_mir_available(def) => Some(tcx.optimized_mir(def)),
         _ => None,
     }
@@ -480,7 +480,7 @@ fn line_column(file: &rustc_span::SourceFile, pos: rustc_span::BytePos) -> (i64,
 /// the workspace (as in the places of a record), or empty for a file that is not real.
 fn table_name(file: &rustc_span::SourceFile) -> String {
     match &file.name {
-        rustc_span::FileName::Real(name) => name.local_path().map(crate::workspace_path).unwrap_or_default(),
+        rustc_span::FileName::Real(name) => name.local_path().map_or_default(crate::workspace_path),
         _ => String::new(),
     }
 }
@@ -535,8 +535,8 @@ fn anchor_table(tcx: TyCtxt<'_>) -> (Vec<crate::anchors::FileAnchors>, Vec<Vec<(
         let hash = bytes(tcx.def_path_hash(local.to_def_id()).0);
         files[at].anchors.push(crate::anchors::Anchor {
             id: hash.iter().map(|byte| format!("{byte:02x}")).collect(),
-            lo: lo.sf.original_relative_byte_pos(span.lo()).0 as i64,
-            hi: lo.sf.original_relative_byte_pos(span.hi()).0 as i64,
+            lo: i64::from(lo.sf.original_relative_byte_pos(span.lo()).0),
+            hi: i64::from(lo.sf.original_relative_byte_pos(span.hi()).0),
             line_lo: first.line as i64,
             line_hi: last.line as i64,
         });
@@ -627,7 +627,7 @@ fn places_key<'tcx>(keys: &Keys, tcx: TyCtxt<'tcx>, def: DefId, extra: &[DefId],
             }
         }
     };
-    for decl in body.local_decls.iter() {
+    for decl in &body.local_decls {
         add_ty(decl.ty, &mut named);
     }
     for constant in body.required_consts() {
@@ -747,7 +747,7 @@ fn mentions_of(
                     }
                 }
                 rustc_middle::mir::Const::Val(rustc_middle::mir::ConstValue::Scalar(rustc_middle::mir::interpret::Scalar::Ptr(pointer, _)), _) => {
-                    self.alloc(pointer.provenance.alloc_id(), 0)
+                    self.alloc(pointer.provenance.alloc_id(), 0);
                 }
                 rustc_middle::mir::Const::Val(rustc_middle::mir::ConstValue::Indirect { alloc_id, .. }, _) => self.alloc(alloc_id, 0),
                 rustc_middle::mir::Const::Val(rustc_middle::mir::ConstValue::Slice { alloc_id, .. }, _) => self.alloc(alloc_id, 0),
@@ -773,7 +773,7 @@ fn mentions_of(
         walk.visit_const_operand(constant, rustc_middle::mir::Location::START);
     }
     if def.is_local() {
-        for promoted in tcx.promoted_mir(def).iter() {
+        for promoted in tcx.promoted_mir(def) {
             walk.visit_body(promoted);
         }
     }
@@ -803,7 +803,7 @@ fn unit_hash(tcx: TyCtxt<'_>, level: &str) -> (Fingerprint, HashMap<DefId, Vec<D
     // `crate_hash` (a crate of the registry or of the tool chain changes only with the lock
     // file or the tool chain).
     let mut workspace = HashSet::new();
-    for krate in tcx.crates(()).iter() {
+    for krate in tcx.crates(()) {
         match read_interface(tcx, *krate) {
             Some(interface) => {
                 workspace.insert(*krate);
@@ -854,10 +854,8 @@ pub(crate) fn interface_hash(tcx: TyCtxt<'_>) -> Option<String> {
         let mut values: Vec<(Fingerprint, Fingerprint)> = Vec::new();
         for item in tcx.iter_local_def_id() {
             let def = item.to_def_id();
-            let evaluated = matches!(
-                tcx.def_kind(def),
-                DefKind::Const { .. } | DefKind::AssocConst { .. } | DefKind::Static { .. }
-            ) || (matches!(tcx.def_kind(def), DefKind::Fn | DefKind::AssocFn) && tcx.is_const_fn(def));
+            let evaluated = matches!(tcx.def_kind(def), DefKind::Const | DefKind::AssocConst | DefKind::Static { .. })
+                || (matches!(tcx.def_kind(def), DefKind::Fn | DefKind::AssocFn) && tcx.is_const_fn(def));
             if evaluated && let Some(hash) = mir_hash(tcx, def) {
                 values.push((tcx.def_path_hash(def).0, hash));
             }
@@ -945,7 +943,7 @@ fn local_part_now(tcx: TyCtxt<'_>) -> (Fingerprint, HashMap<DefId, Vec<DefId>>) 
             // The value of a constant or a static is a part of the key of each body that names
             // it (`mentions_of`), not of the unit: a test descriptor (a static) has the line of
             // its test.
-            DefKind::Const { .. } | DefKind::AssocConst { .. } | DefKind::Static { .. } => add(stable(tcx, &tcx.type_of(def).skip_binder())),
+            DefKind::Const | DefKind::AssocConst | DefKind::Static { .. } => add(stable(tcx, &tcx.type_of(def).skip_binder())),
             DefKind::Impl { of_trait } => {
                 add(stable(tcx, &tcx.type_of(def).skip_binder()));
                 if of_trait {

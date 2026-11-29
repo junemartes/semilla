@@ -55,7 +55,7 @@ impl Files {
         let tokens = self
             .tokens
             .entry(file.to_string())
-            .or_insert_with(|| file_tokens(workspace.rust_files.get(file).map(|text| text.as_str()).unwrap_or("")));
+            .or_insert_with(|| file_tokens(workspace.rust_files.get(file).map_or("", std::string::String::as_str)));
         let range = match tokens.sorted {
             true => tokens.list.partition_point(|token| token.at < start)..tokens.list.partition_point(|token| token.at < end),
             false => 0..tokens.list.len(),
@@ -72,7 +72,7 @@ impl Files {
             }
             map
         });
-        spans.get(file).map(|list| list.as_slice()).unwrap_or(&[])
+        spans.get(file).map_or(&[][..], Vec::as_slice)
     }
 }
 
@@ -482,7 +482,7 @@ fn general(
         after,
         old_shown,
         new_shown,
-        new.get(head).map(|token| token.at.0).unwrap_or(after.line_start),
+        new.get(head).map_or(after.line_start, |token| token.at.0),
     ))
 }
 
@@ -491,24 +491,6 @@ fn general(
 /// have no white space and no commas. The search can skip an edit (a body edit has no text
 /// here). A mark replaces each text, thus two edits cannot use the same tokens.
 fn explained(old: &str, new: &str, edits: &[Edit]) -> bool {
-    let texts: Vec<(String, String)> = edits
-        .iter()
-        .map(|edit| {
-            let text = |text: &Option<String>| {
-                let text = text.as_deref().unwrap_or("");
-                compact(&if edit.kind == EditKind::Comment {
-                    text.lines().filter(|line| line.starts_with('#')).collect::<Vec<_>>().join("\n")
-                } else {
-                    text.to_string()
-                })
-            };
-            (text(&edit.text_before), text(&edit.text_after))
-        })
-        .filter(|(a, b)| a != b)
-        .collect();
-    if texts.len() > 6 || old.contains(['\u{0}', '\u{1}']) || new.contains(['\u{0}', '\u{1}']) {
-        return false;
-    }
     fn places(text: &str, part: &str) -> Vec<Option<usize>> {
         if part.is_empty() {
             vec![None]
@@ -551,6 +533,24 @@ fn explained(old: &str, new: &str, edits: &[Edit]) -> bool {
             }
         }
         search(old, new, texts, index + 1, budget)
+    }
+    let texts: Vec<(String, String)> = edits
+        .iter()
+        .map(|edit| {
+            let text = |text: &Option<String>| {
+                let text = text.as_deref().unwrap_or("");
+                compact(&if edit.kind == EditKind::Comment {
+                    text.lines().filter(|line| line.starts_with('#')).collect::<Vec<_>>().join("\n")
+                } else {
+                    text.to_string()
+                })
+            };
+            (text(&edit.text_before), text(&edit.text_after))
+        })
+        .filter(|(a, b)| a != b)
+        .collect();
+    if texts.len() > 6 || old.contains(['\u{0}', '\u{1}']) || new.contains(['\u{0}', '\u{1}']) {
+        return false;
     }
     search(old, new, &texts, 0, &mut 4000)
 }

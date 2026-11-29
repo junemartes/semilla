@@ -32,11 +32,11 @@ use serde::Serialize;
 /// The depth of the walk below a call (the callee is depth 1). Decided by Claude (design 64):
 /// the MIR of the standard library is deep (the code of `fmt`), and each level costs a body of
 /// an instance. A callee past the limit gives `w`.
-pub const DEPTH: usize = 4;
+pub(crate) const DEPTH: usize = 4;
 
 /// The effect summary of a call.
 #[derive(Serialize, Clone, Debug, Default, PartialEq, Eq)]
-pub struct IrEff {
+pub(crate) struct IrEff {
     /// The cause of an effect on the world (no cause: no such effect).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub w: Option<String>,
@@ -129,7 +129,7 @@ const PURE_INTRINSICS: &[&str] = &[
 
 /// The summary of a call terminator of `body`: the summary of the callee, and the rule of
 /// interior mutability for the arguments.
-pub fn of_call(body: &Body, func: &Operand, args: &[Operand]) -> IrEff {
+pub(crate) fn of_call(body: &Body, func: &Operand, args: &[Operand]) -> IrEff {
     let mut found = callee(body, func, 1, &mut Vec::new()).0;
     VISITED.with(|visited| visited.borrow_mut().clear());
     for arg in args {
@@ -411,17 +411,17 @@ fn constant_parts(constant: &ConstOperand, found: &mut IrEff) {
         return;
     };
     for (_, provenance) in &alloc.provenance.ptrs {
-        if let rustc_public::mir::alloc::GlobalAlloc::Static(def) = rustc_public::mir::alloc::GlobalAlloc::from(provenance.0) {
-            if !plain_static(&def) {
-                found.join(&IrEff::world(format!("a static that can change (`{}`)", def.name())));
-            }
+        if let rustc_public::mir::alloc::GlobalAlloc::Static(def) = rustc_public::mir::alloc::GlobalAlloc::from(provenance.0)
+            && !plain_static(&def)
+        {
+            found.join(&IrEff::world(format!("a static that can change (`{}`)", def.name())));
         }
     }
 }
 
 /// True for a static that cannot change: not `mut`, not foreign, not a thread local, and of a
 /// type with no interior mutability (`Freeze`). Its value is a constant (R64.2, R68.6-1).
-pub fn plain_static(def: &rustc_public::mir::mono::StaticDef) -> bool {
+pub(crate) fn plain_static(def: &rustc_public::mir::mono::StaticDef) -> bool {
     rustc_middle::ty::tls::with(|tcx| {
         let id = rustc_public::rustc_internal::internal(tcx, def.def_id());
         !tcx.is_mutable_static(id)
@@ -438,7 +438,7 @@ pub fn plain_static(def: &rustc_public::mir::mono::StaticDef) -> bool {
 /// R73.2-1: a static with interior mutability (a `Sync` cell, an atomic): not `mut`, not foreign,
 /// not a thread local, and not `Freeze`. Its initial value is an input of each body that reads it,
 /// and the check reads its value from the world (R64.2).
-pub fn shared_static(def: &rustc_public::mir::mono::StaticDef) -> bool {
+pub(crate) fn shared_static(def: &rustc_public::mir::mono::StaticDef) -> bool {
     rustc_middle::ty::tls::with(|tcx| {
         let id = rustc_public::rustc_internal::internal(tcx, def.def_id());
         !tcx.is_mutable_static(id)
@@ -464,12 +464,11 @@ fn place_parts(body: &Body, place: &Place, found: &mut IrEff) {
             found.join(&IrEff::world("a read or a write through a raw pointer"));
             return;
         }
-        match projection.ty(ty) {
-            Ok(next) => ty = next,
-            Err(_) => {
-                found.join(&IrEff::world("a place with no type"));
-                return;
-            }
+        if let Ok(next) = projection.ty(ty) {
+            ty = next
+        } else {
+            found.join(&IrEff::world("a place with no type"));
+            return;
         }
     }
 }
@@ -504,7 +503,7 @@ fn rvalue_parts(body: &Body, value: &Rvalue, found: &mut IrEff) {
             }
         }
         Rvalue::CopyForDeref(place) | Rvalue::Discriminant(place) | Rvalue::Len(place) | Rvalue::Ref(_, _, place) | Rvalue::Reborrow(_, _, place) => {
-            place_parts(body, place, found)
+            place_parts(body, place, found);
         }
     }
 }
@@ -542,7 +541,7 @@ fn drop_is_free(ty: Ty) -> bool {
 /// True if a type has a shared reference to a type that is not `Freeze` (the answer of the
 /// compiler), also in a field, an element, or a type argument. A type with a parameter gives
 /// true (the check cannot know it).
-pub fn shared_interior(ty: Ty) -> bool {
+pub(crate) fn shared_interior(ty: Ty) -> bool {
     if let Some(found) = INTERIOR.with(|memo| memo.borrow().get(&ty).copied()) {
         return found;
     }
@@ -603,7 +602,7 @@ fn interior_in<'tcx>(tcx: rustc_middle::ty::TyCtxt<'tcx>, ty: rustc_middle::ty::
 // The sequence model (design 64, part C).
 
 /// True for an integer, a `bool`, or a `char`: the elements of the sequence model.
-pub fn is_scalar(ty: Ty) -> bool {
+pub(crate) fn is_scalar(ty: Ty) -> bool {
     matches!(
         ty.kind(),
         TyKind::RigidTy(RigidTy::Int(_) | RigidTy::Uint(_) | RigidTy::Bool | RigidTy::Char)
@@ -611,7 +610,7 @@ pub fn is_scalar(ty: Ty) -> bool {
 }
 
 /// The element type of a `Vec` of scalars with the global allocator.
-pub fn scalar_vec(def: rustc_public::ty::AdtDef, args: &rustc_public::ty::GenericArgs) -> Option<Ty> {
+pub(crate) fn scalar_vec(def: rustc_public::ty::AdtDef, args: &rustc_public::ty::GenericArgs) -> Option<Ty> {
     if !matches!(def.name().as_str(), "std::vec::Vec" | "alloc::vec::Vec") {
         return None;
     }
@@ -626,14 +625,14 @@ pub fn scalar_vec(def: rustc_public::ty::AdtDef, args: &rustc_public::ty::Generi
 }
 
 /// True for `&[T]` or `&mut [T]` with a scalar `T`.
-pub fn scalar_slice_ref(ty: Ty) -> bool {
+pub(crate) fn scalar_slice_ref(ty: Ty) -> bool {
     matches!(ty.kind(), TyKind::RigidTy(RigidTy::Ref(_, inner, _)) if matches!(inner.kind(), TyKind::RigidTy(RigidTy::Slice(item)) if is_scalar(item)))
 }
 
 /// The operation of the sequence model of a call: the callee of the standard library and its
 /// arguments (a `Vec` of scalars with the global allocator, a slice of scalars, an index of the
 /// type `usize`).
-pub fn seq_model(func: &Operand, body: &Body) -> Option<String> {
+pub(crate) fn seq_model(func: &Operand, body: &Body) -> Option<String> {
     let ty = func.ty(body.locals()).ok()?;
     let TyKind::RigidTy(RigidTy::FnDef(def, args)) = ty.kind() else {
         return None;

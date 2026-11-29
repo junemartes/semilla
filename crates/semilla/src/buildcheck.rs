@@ -271,9 +271,7 @@ impl App {
         let rustc = toolchain.root.join("bin/rustc");
         let flags: Vec<String> = match std::env::var("CARGO_ENCODED_RUSTFLAGS") {
             Ok(text) if !text.is_empty() => text.split('\u{1f}').map(str::to_string).collect(),
-            _ => std::env::var("RUSTFLAGS")
-                .map(|text| text.split_whitespace().map(str::to_string).collect())
-                .unwrap_or_default(),
+            _ => std::env::var("RUSTFLAGS").map_or_default(|text| text.split_whitespace().map(str::to_string).collect()),
         };
         let run = |args: &[&str]| -> Option<String> {
             let output = std::process::Command::new(&rustc)

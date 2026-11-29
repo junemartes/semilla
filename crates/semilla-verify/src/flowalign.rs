@@ -39,6 +39,7 @@ pub enum Term {
 
 /// The class of a terminator text. `None`: a terminator that is never a point: a `goto` and a
 /// terminator with no target (an `unreachable`, a `resume`, an `abort`).
+#[must_use]
 pub fn term_class(text: &str) -> Option<Term> {
     let text = text.trim().trim_end_matches(';');
     if text.starts_with("switchInt(") {
@@ -62,6 +63,7 @@ pub fn term_class(text: &str) -> Option<Term> {
 /// The last name of a path: the last segment that is not a list of generic arguments, with no
 /// generic arguments and no mark (`core::slice::<impl [T]>::iter::<u32>` gives `iter`,
 /// `<u32 as std::ops::AddAssign<&u32>>::add_assign` gives `add_assign`).
+#[must_use]
 pub fn last_name(path: &str) -> String {
     let path = path.split(" (").next().unwrap_or(path).trim();
     let mut segments: Vec<&str> = Vec::new();
@@ -94,6 +96,7 @@ pub fn last_name(path: &str) -> String {
 
 /// The last name of the callee of a call element: the path in the braces before the arguments
 /// (`{std::vec::Vec::<u32>::push}(…) -> …` gives `push`). `None`: a call through a local.
+#[must_use]
 pub fn call_name(text: &str) -> Option<String> {
     let end = text.rfind(") -> ")?;
     let bytes = text.as_bytes();
@@ -141,6 +144,7 @@ pub enum Role {
 }
 
 /// The role of each point of a graph.
+#[must_use]
 pub fn roles(graph: &FlowGraph) -> Vec<Role> {
     let fails: BTreeSet<usize> = graph
         .arrows
@@ -189,6 +193,7 @@ pub struct TableSide<'a> {
 impl<'a> TableSide<'a> {
     /// The side of a table. `None`: the text and the ranges do not have the same count of
     /// elements (the table does not fit).
+    #[must_use]
     pub fn new(text: &'a str, ranges: &'a [(Option<MirPlace>, Option<MirPlace>)], same: &'a [bool]) -> Option<TableSide<'a>> {
         let mut texts: Vec<&str> = Vec::new();
         let mut blocks: Vec<usize> = Vec::new();
@@ -236,6 +241,7 @@ pub struct Linked {
 }
 
 /// The place of two ranges by the rule of [`crate::flow::FlowPoint::place`].
+#[must_use]
 pub fn place(ranges: &(Option<MirPlace>, Option<MirPlace>)) -> Option<&MirPlace> {
     match ranges {
         (Some(tokens), Some(call)) if tokens.0 == call.0 && call.1 <= tokens.1 && tokens.2 <= call.2 => Some(tokens),
@@ -249,6 +255,7 @@ fn inside(inner: &MirPlace, outer: &MirPlace) -> bool {
 }
 
 /// [R98.1-1] The terminators and the elements of each point of a graph on one side.
+#[must_use]
 pub fn link(graph: &FlowGraph, side: &TableSide) -> Linked {
     type Key = (Option<MirPlace>, Option<MirPlace>);
     let roles = roles(graph);
@@ -340,6 +347,7 @@ fn check_panic(graph: &FlowGraph, check: usize) -> Option<usize> {
 
 /// [R98.1-1] The point pairs of two graphs through the pairs of the alignment (old element, new
 /// element). The kinds of a pair are equal.
+#[must_use]
 pub fn align(graphs: [&FlowGraph; 2], links: [&Linked; 2], pairs: &[(usize, usize, bool)]) -> Vec<(usize, usize)> {
     let owners: [BTreeMap<usize, usize>; 2] = [0, 1].map(|side| {
         links[side]
@@ -428,6 +436,7 @@ fn derived(graphs: [&FlowGraph; 2], partner: &mut [Vec<Option<usize>>; 2]) {
 /// alignment of an equal text is the identity, so the point of each index pairs with the point
 /// of the same index, when the two graphs have the same kinds in the same order and arrows with
 /// the same ends. `None`: the graphs differ in their structure.
+#[must_use]
 pub fn identity(old: &FlowGraph, new: &FlowGraph) -> Option<Vec<(usize, usize)>> {
     // The labels can change with an equal MIR (a renamed variant): a changed label is an arrow
     // that is not shared (R60.3-3).
@@ -440,6 +449,7 @@ pub fn identity(old: &FlowGraph, new: &FlowGraph) -> Option<Vec<(usize, usize)>>
 
 /// [R98.1-2] The pairs with no alignment (no element table): the two entries only, and the
 /// points that follow them.
+#[must_use]
 pub fn entries_only(old: &FlowGraph, new: &FlowGraph) -> Vec<(usize, usize)> {
     let mut partner: [Vec<Option<usize>>; 2] = [vec![None; old.points.len()], vec![None; new.points.len()]];
     derived([old, new], &mut partner);

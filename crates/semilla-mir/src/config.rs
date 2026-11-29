@@ -81,7 +81,7 @@ const NOT_CONFIG: [&str; 7] = ["include_str", "include_bytes", "include", "line"
 
 /// Where the value of a constant comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Source {
+pub(crate) enum Source {
     /// Configuration-free.
     Free,
     /// A built-in macro that is not on the allow list, or a proc macro. `identity` is the
@@ -100,7 +100,7 @@ pub enum Source {
 
 impl Source {
     /// The line of the body record for a use that gets the "build configuration" spotlight.
-    pub fn config_line(&self) -> Option<String> {
+    pub(crate) fn config_line(&self) -> Option<String> {
         match self {
             Source::Macro { identity, quiet: false } => Some(identity.clone()),
             Source::Static { path, text } => {
@@ -116,7 +116,7 @@ impl Source {
     }
 
     /// The text that the printer adds to the constant.
-    pub fn suffix(&self) -> Option<String> {
+    pub(crate) fn suffix(&self) -> Option<String> {
         match self {
             Source::Free => None,
             Source::Macro { identity, .. } => Some(format!(" @{identity}")),
@@ -130,14 +130,14 @@ impl Source {
 static DEFAULT_MIR: OnceLock<for<'tcx> fn(TyCtxt<'tcx>, LocalDefId) -> &'tcx Steal<Body<'tcx>>> = OnceLock::new();
 
 /// Puts the pass `make_opaque` between the borrow check and the optimizer of rustc.
-pub fn install(config: &mut rustc_interface::interface::Config) {
+pub(crate) fn install(config: &mut rustc_interface::interface::Config) {
     config.override_queries = Some(|_session, providers| {
         let _ = DEFAULT_MIR.set(providers.queries.mir_drops_elaborated_and_const_checked);
         providers.queries.mir_drops_elaborated_and_const_checked = opaque_mir;
     });
 }
 
-fn opaque_mir<'tcx>(tcx: TyCtxt<'tcx>, def: LocalDefId) -> &'tcx Steal<Body<'tcx>> {
+fn opaque_mir(tcx: TyCtxt<'_>, def: LocalDefId) -> &Steal<Body<'_>> {
     let default = DEFAULT_MIR.get().expect("the default provider is stored");
     // R76.2-1: the default provider takes the body of `mir_promoted` and runs the coroutine
     // transform on it. A copy keeps the body of a coroutine before the transform, for its graph.
@@ -182,7 +182,7 @@ thread_local! {
 /// compiler takes from its incremental data does not run the override: then the query
 /// `mir_promoted` still has the body. `None` if the body is gone (a body that the override did
 /// not copy, and whose query result is taken).
-pub fn source_body<'tcx>(tcx: TyCtxt<'tcx>, def: LocalDefId) -> Option<&'tcx Body<'tcx>> {
+pub(crate) fn source_body<'tcx>(tcx: TyCtxt<'tcx>, def: LocalDefId) -> Option<&'tcx Body<'tcx>> {
     if let Some(address) = SOURCES.with(|map| map.borrow().get(&def).copied()) {
         // SAFETY: the address is the address of a body in the arena of the type context
         // (`keep_source`). The arena lives as long as the type context, and the driver has one
@@ -200,12 +200,12 @@ fn keep_source<'tcx>(tcx: TyCtxt<'tcx>, def: LocalDefId) -> Option<&'tcx Body<'t
         return None;
     }
     let copy: &'tcx Body<'tcx> = tcx.arena.alloc(promoted.borrow().clone());
-    SOURCES.with(|map| map.borrow_mut().insert(def, copy as *const Body<'tcx> as usize));
+    SOURCES.with(|map| map.borrow_mut().insert(def, std::ptr::from_ref::<Body<'tcx>>(copy) as usize));
     Some(copy)
 }
 
 /// True for the intrinsic `core::intrinsics::black_box`.
-pub fn is_black_box(tcx: TyCtxt<'_>, def_id: DefId) -> bool {
+pub(crate) fn is_black_box(tcx: TyCtxt<'_>, def_id: DefId) -> bool {
     tcx.intrinsic(def_id).is_some_and(|intrinsic| intrinsic.name.as_str() == "black_box")
 }
 
@@ -271,18 +271,17 @@ fn macro_source(tcx: TyCtxt<'_>, span: Span) -> Option<Source> {
                 let mut no_spotlight = false;
                 let free = match data.macro_def_id {
                     // A built-in derive makes its literals from the names of the item.
-                    Some(def_id) => match builtin_name(tcx, def_id, name) {
-                        Some(builtin) => {
+                    Some(def_id) => {
+                        if let Some(builtin) = builtin_name(tcx, def_id, name) {
                             no_spotlight = NOT_CONFIG.contains(&builtin.as_str());
                             kind != MacroKind::Bang || PURE_BUILTIN.contains(&builtin.as_str())
-                        }
-                        // A proc macro is code that runs in the build: its output is not source
-                        // text. A `macro_rules!` macro only moves source text.
-                        None => {
+                        } else {
+                            // A proc macro is code that runs in the build: its output is not source
+                            // text. A `macro_rules!` macro only moves source text.
                             no_spotlight = true;
                             !is_proc_macro(tcx, def_id)
                         }
-                    },
+                    }
                     None => false,
                 };
                 // R65.3-2: a check of the profile (`cfg!(debug_assertions)`) that a macro of the
@@ -381,13 +380,6 @@ thread_local! {
 /// configuration-free (`NOTED`). It returns the pattern constants that are not
 /// configuration-free: the span and the text.
 fn hir_sources(tcx: TyCtxt<'_>, def: LocalDefId) -> std::rc::Rc<Vec<(Span, String)>> {
-    use rustc_hir::def::Res;
-    use rustc_hir::intravisit::{self, Visitor as HirVisitor};
-    use rustc_hir::{Expr, ExprKind, PatExpr, PatExprKind};
-    if let Some(found) = PATTERNS.with(|patterns| patterns.borrow().get(&def).cloned()) {
-        return found;
-    }
-    let _reader = Reader::set(Some(def));
     struct Sources<'tcx> {
         tcx: TyCtxt<'tcx>,
         typeck: &'tcx ty::TypeckResults<'tcx>,
@@ -399,7 +391,7 @@ fn hir_sources(tcx: TyCtxt<'_>, def: LocalDefId) -> std::rc::Rc<Vec<(Span, Strin
         /// configuration-free.
         fn named(&self, path: &rustc_hir::QPath<'tcx>, hir_id: rustc_hir::HirId) -> Option<Source> {
             match self.typeck.qpath_res(path, hir_id) {
-                Res::Def(DefKind::Const { .. } | DefKind::AssocConst { .. }, def_id) => {
+                Res::Def(DefKind::Const | DefKind::AssocConst, def_id) => {
                     (!def_is_free(self.tcx, def_id, !self.typeck.node_args(hir_id).is_empty())).then(|| Source::Named(def_path(self.tcx, def_id)))
                 }
                 Res::Def(DefKind::Static { .. }, def_id) => (!def_is_free(self.tcx, def_id, false)).then(|| static_source(self.tcx, def_id)),
@@ -409,10 +401,10 @@ fn hir_sources(tcx: TyCtxt<'_>, def: LocalDefId) -> std::rc::Rc<Vec<(Span, Strin
     }
     impl<'tcx> HirVisitor<'tcx> for Sources<'tcx> {
         fn visit_expr(&mut self, expr: &'tcx Expr<'tcx>) {
-            if let ExprKind::Path(path) = &expr.kind {
-                if let Some(source) = self.named(path, expr.hir_id) {
-                    self.paths.push((expr.span, source));
-                }
+            if let ExprKind::Path(path) = &expr.kind
+                && let Some(source) = self.named(path, expr.hir_id)
+            {
+                self.paths.push((expr.span, source));
             }
             intravisit::walk_expr(self, expr);
         }
@@ -422,7 +414,7 @@ fn hir_sources(tcx: TyCtxt<'_>, def: LocalDefId) -> std::rc::Rc<Vec<(Span, Strin
                 && match &expr.kind {
                     PatExprKind::Lit { .. } => true,
                     PatExprKind::Path(path) => match self.typeck.qpath_res(path, expr.hir_id) {
-                        Res::Def(DefKind::Const { .. } | DefKind::AssocConst { .. }, _) => self.named(path, expr.hir_id).is_none(),
+                        Res::Def(DefKind::Const | DefKind::AssocConst, _) => self.named(path, expr.hir_id).is_none(),
                         // A unit struct or a unit variant.
                         Res::Def(DefKind::Ctor(..) | DefKind::Struct | DefKind::Variant, _) | Res::SelfCtor(_) => true,
                         _ => false,
@@ -442,40 +434,47 @@ fn hir_sources(tcx: TyCtxt<'_>, def: LocalDefId) -> std::rc::Rc<Vec<(Span, Strin
             intravisit::walk_pat_expr(self, expr);
         }
     }
+    use rustc_hir::def::Res;
+    use rustc_hir::intravisit::{self, Visitor as HirVisitor};
+    use rustc_hir::{Expr, ExprKind, PatExpr, PatExprKind};
+    if let Some(found) = PATTERNS.with(|patterns| patterns.borrow().get(&def).cloned()) {
+        return found;
+    }
+    let _reader = Reader::set(Some(def));
     let mut patterns = Vec::new();
-    if let Some(body) = tcx.hir_maybe_body_owned_by(def) {
-        if tcx.has_typeck_results(def) {
-            let mut sources = Sources {
-                tcx,
-                typeck: tcx.typeck(def),
-                patterns: Vec::new(),
-                paths: Vec::new(),
-            };
-            sources.visit_body(body);
-            // The `main` function of the test harness names each test descriptor (a static) with
-            // the span of the test function. The record of this `main` does not show its MIR
-            // (see `harness.rs`). A note for this span marks each constant of the descriptor,
-            // and only if the compiler reads the `main` function first (batch 5s).
-            let harness = tcx.sess.is_test_crate()
-                && matches!(
-                    tcx.def_span(def).ctxt().outer_expn_data().kind,
-                    ExpnKind::AstPass(rustc_span::hygiene::AstPass::TestHarness)
-                )
-                && tcx.entry_fn(()).is_some_and(|(entry, _)| entry == def.to_def_id());
-            if harness {
-                sources.paths.clear();
-            }
-            NOTED.with(|noted| {
-                let mut noted = noted.borrow_mut();
-                for (span, source) in sources.paths {
-                    noted.insert(span, source);
-                }
-                for (span, text) in &sources.patterns {
-                    noted.insert(*span, Source::Named(format!("pattern {text}")));
-                }
-            });
-            patterns = sources.patterns;
+    if let Some(body) = tcx.hir_maybe_body_owned_by(def)
+        && tcx.has_typeck_results(def)
+    {
+        let mut sources = Sources {
+            tcx,
+            typeck: tcx.typeck(def),
+            patterns: Vec::new(),
+            paths: Vec::new(),
+        };
+        sources.visit_body(body);
+        // The `main` function of the test harness names each test descriptor (a static) with
+        // the span of the test function. The record of this `main` does not show its MIR
+        // (see `harness.rs`). A note for this span marks each constant of the descriptor,
+        // and only if the compiler reads the `main` function first (batch 5s).
+        let harness = tcx.sess.is_test_crate()
+            && matches!(
+                tcx.def_span(def).ctxt().outer_expn_data().kind,
+                ExpnKind::AstPass(rustc_span::hygiene::AstPass::TestHarness)
+            )
+            && tcx.entry_fn(()).is_some_and(|(entry, _)| entry == def.to_def_id());
+        if harness {
+            sources.paths.clear();
         }
+        NOTED.with(|noted| {
+            let mut noted = noted.borrow_mut();
+            for (span, source) in sources.paths {
+                noted.insert(span, source);
+            }
+            for (span, text) in &sources.patterns {
+                noted.insert(*span, Source::Named(format!("pattern {text}")));
+            }
+        });
+        patterns = sources.patterns;
     }
     let patterns = std::rc::Rc::new(patterns);
     PATTERNS.with(|found| found.borrow_mut().insert(def, patterns.clone()));
@@ -483,7 +482,7 @@ fn hir_sources(tcx: TyCtxt<'_>, def: LocalDefId) -> std::rc::Rc<Vec<(Span, Strin
 }
 
 /// The lines `config pattern: ..` of the body at `span`, for its text.
-pub fn pattern_lines(span: Span) -> Vec<String> {
+pub(crate) fn pattern_lines(span: Span) -> Vec<String> {
     let mut lines: Vec<String> = PATTERNS.with(|patterns| {
         patterns
             .borrow()
@@ -500,7 +499,7 @@ pub fn pattern_lines(span: Span) -> Vec<String> {
 /// Reads the HIR of each body of the local crate (`hir_sources`). The printer needs the
 /// result. Call it before the printer runs: the pass does not run for a body that rustc takes
 /// from its incremental data.
-pub fn note_local_bodies(tcx: TyCtxt<'_>) {
+pub(crate) fn note_local_bodies(tcx: TyCtxt<'_>) {
     for def in tcx.mir_keys(()).iter().copied() {
         hir_sources(tcx, def);
     }
@@ -524,10 +523,7 @@ fn write_free_constants(tcx: TyCtxt<'_>) {
     // The reader is in another crate: a constant below a `cfg` attribute is not in the list.
     let _reader = Reader::set(None);
     for def in tcx.hir_body_owners() {
-        if !matches!(
-            tcx.def_kind(def),
-            DefKind::Const { .. } | DefKind::AssocConst { .. } | DefKind::Static { .. }
-        ) {
+        if !matches!(tcx.def_kind(def), DefKind::Const | DefKind::AssocConst | DefKind::Static { .. }) {
             continue;
         }
         if tcx.generics_of(def).count() == 0 && def_is_free(tcx, def.to_def_id(), false) {
@@ -567,7 +563,7 @@ fn foreign_is_free(tcx: TyCtxt<'_>, def_id: DefId) -> bool {
 
 /// True for a crate that the driver compiles: the local crate or a workspace crate (it has a
 /// list of free constants). The source rule of the verifier reads the source of such a crate.
-pub fn is_workspace_crate(tcx: TyCtxt<'_>, krate: rustc_span::def_id::CrateNum) -> bool {
+pub(crate) fn is_workspace_crate(tcx: TyCtxt<'_>, krate: rustc_span::def_id::CrateNum) -> bool {
     if krate == rustc_span::def_id::LOCAL_CRATE {
         return true;
     }
@@ -579,16 +575,16 @@ pub fn is_workspace_crate(tcx: TyCtxt<'_>, krate: rustc_span::def_id::CrateNum) 
     }
     // The lookup of the list is the test for a workspace crate.
     let _ = foreign_is_free(tcx, krate.as_def_id());
-    FOREIGN_FREE.with(|lists| lists.borrow().get(&krate).is_some_and(|list| list.is_some()))
+    FOREIGN_FREE.with(|lists| lists.borrow().get(&krate).is_some_and(std::option::Option::is_some))
 }
 
 /// Each local constant whose initializer is one literal from a macro that reads the build
 /// configuration: the def path, the macro call, and the span of the item. rustc keeps no MIR
 /// body for such a constant, so the driver makes its record from this list.
-pub fn literal_constants(tcx: TyCtxt<'_>) -> Vec<(String, String, Span)> {
+pub(crate) fn literal_constants(tcx: TyCtxt<'_>) -> Vec<(String, String, Span)> {
     let mut found = Vec::new();
     for def in tcx.hir_body_owners() {
-        if !matches!(tcx.def_kind(def), DefKind::Const { .. } | DefKind::AssocConst { .. }) {
+        if !matches!(tcx.def_kind(def), DefKind::Const | DefKind::AssocConst) {
             continue;
         }
         let Some(body) = tcx.hir_maybe_body_owned_by(def) else { continue };
@@ -600,7 +596,7 @@ pub fn literal_constants(tcx: TyCtxt<'_>) -> Vec<(String, String, Span)> {
 }
 
 /// Where the value of a constant operand comes from.
-pub fn source_of<'tcx>(tcx: TyCtxt<'tcx>, span: Span, constant: &Const<'tcx>) -> Source {
+pub(crate) fn source_of<'tcx>(tcx: TyCtxt<'tcx>, span: Span, constant: &Const<'tcx>) -> Source {
     // A function item and a unit value have no value that a configuration can change.
     if matches!(constant.ty().kind(), ty::FnDef(..)) {
         return Source::Free;
@@ -709,31 +705,31 @@ thread_local! {
 /// of such an alias (`core::ffi::c_long`), and the MIR shows only the target. An alias of the
 /// local crate or of a workspace crate is free here: the source rule of the verifier reads its
 /// text. A workspace crate is a crate with a list of free constants.
-pub fn aliases(tcx: TyCtxt<'_>, def: LocalDefId) -> std::rc::Rc<Vec<String>> {
-    use rustc_hir::def::Res;
-    use rustc_hir::intravisit::{self, Visitor as HirVisitor};
-    if let Some(found) = ALIASES.with(|aliases| aliases.borrow().get(&def).cloned()) {
-        return found;
-    }
+pub(crate) fn aliases(tcx: TyCtxt<'_>, def: LocalDefId) -> std::rc::Rc<Vec<String>> {
     struct Paths<'tcx> {
         tcx: TyCtxt<'tcx>,
         found: std::collections::BTreeSet<String>,
     }
     impl<'tcx> HirVisitor<'tcx> for Paths<'tcx> {
         fn visit_path(&mut self, path: &rustc_hir::Path<'tcx>, _id: rustc_hir::HirId) {
-            if let Res::Def(DefKind::TyAlias, def_id) = path.res {
-                if !def_id.is_local() {
-                    let text = def_path(self.tcx, def_id);
-                    // The lookup of the list is the test for a workspace crate.
-                    let _ = foreign_is_free(self.tcx, def_id);
-                    let workspace = FOREIGN_FREE.with(|lists| lists.borrow().get(&def_id.krate).is_some_and(|list| list.is_some()));
-                    if !workspace && !FREE_ALIASES.contains(&text.as_str()) {
-                        self.found.insert(text);
-                    }
+            if let Res::Def(DefKind::TyAlias, def_id) = path.res
+                && !def_id.is_local()
+            {
+                let text = def_path(self.tcx, def_id);
+                // The lookup of the list is the test for a workspace crate.
+                let _ = foreign_is_free(self.tcx, def_id);
+                let workspace = FOREIGN_FREE.with(|lists| lists.borrow().get(&def_id.krate).is_some_and(std::option::Option::is_some));
+                if !workspace && !FREE_ALIASES.contains(&text.as_str()) {
+                    self.found.insert(text);
                 }
             }
             intravisit::walk_path(self, path);
         }
+    }
+    use rustc_hir::def::Res;
+    use rustc_hir::intravisit::{self, Visitor as HirVisitor};
+    if let Some(found) = ALIASES.with(|aliases| aliases.borrow().get(&def).cloned()) {
+        return found;
     }
     let mut paths = Paths {
         tcx,
@@ -771,8 +767,8 @@ fn def_is_free(tcx: TyCtxt<'_>, def_id: DefId, generic: bool) -> bool {
     }
     FREE.with(|free| free.borrow_mut().insert(key, None));
     let result = match tcx.def_kind(def_id) {
-        DefKind::AssocConst { .. } if is_fixed_int_const(tcx, def_id) => true,
-        DefKind::Const { .. } | DefKind::AssocConst { .. } => match def_id.as_local() {
+        DefKind::AssocConst if is_fixed_int_const(tcx, def_id) => true,
+        DefKind::Const | DefKind::AssocConst => match def_id.as_local() {
             Some(local) => {
                 // The constant is the reader of the constants in its initializer.
                 let _reader = Reader::set(Some(local));
@@ -844,10 +840,10 @@ thread_local! {
 }
 
 /// Sets the body that reads the constants, until the value goes out of scope.
-pub struct Reader(Option<LocalDefId>);
+pub(crate) struct Reader(Option<LocalDefId>);
 
 impl Reader {
-    pub fn set(reader: Option<LocalDefId>) -> Reader {
+    pub(crate) fn set(reader: Option<LocalDefId>) -> Reader {
         Reader(READER.with(|cell| cell.replace(reader)))
     }
 }
@@ -884,7 +880,7 @@ fn has_trace(tcx: TyCtxt<'_>, def: LocalDefId, attr: bool) -> bool {
         }
         hir_id = tcx.parent_hir_id(hir_id);
     };
-    let Some(reader) = READER.with(|cell| cell.get()) else { return true };
+    let Some(reader) = READER.with(std::cell::Cell::get) else { return true };
     let mut hir_id = tcx.local_def_id_to_hir_id(reader);
     loop {
         if hir_id == scope {
@@ -900,7 +896,7 @@ fn has_trace(tcx: TyCtxt<'_>, def: LocalDefId, attr: bool) -> bool {
 /// True if a `#[cfg]` attribute selects the item `def_id` of the local crate (the item or a
 /// parent has the attribute), and the reader is not inside the item with the attribute
 /// (batch 5o). A `#[cfg_attr]` is not a cause here: the verifier reads its content.
-pub fn cfg_selects(tcx: TyCtxt<'_>, def_id: DefId) -> bool {
+pub(crate) fn cfg_selects(tcx: TyCtxt<'_>, def_id: DefId) -> bool {
     def_id.as_local().is_some_and(|local| has_trace(tcx, local, false))
 }
 
@@ -915,7 +911,7 @@ pub fn cfg_selects(tcx: TyCtxt<'_>, def_id: DefId) -> bool {
 /// - `foreign PATH`: a type of a crate outside the workspace.
 ///
 /// The walk includes each closure and each constant block of the item.
-pub fn uses(tcx: TyCtxt<'_>, def: LocalDefId) -> Vec<String> {
+pub(crate) fn uses(tcx: TyCtxt<'_>, def: LocalDefId) -> Vec<String> {
     use rustc_hir::def::Res;
     use rustc_hir::intravisit::{self, Visitor as HirVisitor};
     use rustc_hir::{ExprKind, PatKind};
@@ -931,15 +927,14 @@ pub fn uses(tcx: TyCtxt<'_>, def: LocalDefId) -> Vec<String> {
             }
             // A member of an `impl`: the body uses the self type of the `impl`, also if the
             // text names the type by an alias.
-            if matches!(self.tcx.def_kind(def_id), DefKind::AssocFn | DefKind::AssocConst | DefKind::AssocTy) {
-                if let Some(parent) = self
+            if matches!(self.tcx.def_kind(def_id), DefKind::AssocFn | DefKind::AssocConst | DefKind::AssocTy)
+                && let Some(parent) = self
                     .tcx
                     .opt_parent(def_id)
                     .filter(|parent| matches!(self.tcx.def_kind(*parent), DefKind::Impl { .. }))
-                {
-                    let ty = self.tcx.type_of(parent).instantiate_identity().skip_norm_wip();
-                    self.ty(ty);
-                }
+            {
+                let ty = self.tcx.type_of(parent).instantiate_identity().skip_norm_wip();
+                self.ty(ty);
             }
         }
         fn adt(&mut self, def_id: DefId, touch: bool) {
@@ -957,7 +952,7 @@ pub fn uses(tcx: TyCtxt<'_>, def: LocalDefId) -> Vec<String> {
         }
         fn ty(&mut self, ty: Ty<'tcx>) {
             for arg in ty.walk() {
-                if let Some(ty::Adt(adt, _)) = arg.as_type().map(|ty| ty.kind()) {
+                if let Some(ty::Adt(adt, _)) = arg.as_type().map(rustc_middle::ty::Ty::kind) {
                     self.adt(adt.did(), false);
                 }
             }
@@ -1036,10 +1031,10 @@ pub fn uses(tcx: TyCtxt<'_>, def: LocalDefId) -> Vec<String> {
                     let res = self.typeck.qpath_res(qpath, expr.hir_id);
                     self.res(res);
                     // A base (`..base`) or a default copies fields that the text does not name.
-                    if !matches!(tail, rustc_hir::StructTailExpr::None) {
-                        if let Some(ty) = self.typeck.expr_ty_opt(expr) {
-                            self.touch(ty);
-                        }
+                    if !matches!(tail, rustc_hir::StructTailExpr::None)
+                        && let Some(ty) = self.typeck.expr_ty_opt(expr)
+                    {
+                        self.touch(ty);
                     }
                 }
                 // A field of a struct: the name selects the field in each configuration. A field
@@ -1122,7 +1117,7 @@ pub fn uses(tcx: TyCtxt<'_>, def: LocalDefId) -> Vec<String> {
 /// or the type check of the compiler gives a meaning. The form fields have the meaning of the
 /// token scan of the verifier.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct NameUse {
+pub(crate) struct NameUse {
     pub word: String,
     /// After `.` or `::`: a method call, a field, a segment of a path that is not the first.
     pub member: bool,
@@ -1153,7 +1148,7 @@ pub struct NameUse {
 /// items. No item of the workspace can change its meaning.
 ///
 /// A closure and a constant block have no list of their own: the list of the item has them.
-pub fn names(tcx: TyCtxt<'_>, def: LocalDefId) -> Vec<(NameUse, usize)> {
+pub(crate) fn names(tcx: TyCtxt<'_>, def: LocalDefId) -> Vec<(NameUse, usize)> {
     use rustc_hir::def::Res;
     use rustc_hir::intravisit::{self, Visitor as HirVisitor};
     use rustc_hir::{ExprKind, PatKind, QPath, TyKind};
@@ -1272,12 +1267,12 @@ pub fn names(tcx: TyCtxt<'_>, def: LocalDefId) -> Vec<(NameUse, usize)> {
             self.tcx
         }
         fn visit_nested_body(&mut self, id: rustc_hir::BodyId) {
-            let old = std::mem::replace(&mut self.typeck, Some(self.tcx.typeck_body(id)));
+            let old = self.typeck.replace(self.tcx.typeck_body(id));
             self.visit_body(self.tcx.hir_body(id));
             self.typeck = old;
         }
         fn visit_path(&mut self, path: &rustc_hir::Path<'tcx>, id: rustc_hir::HirId) {
-            let tail = self.tail.take_if(|tail| std::ptr::eq(*tail, path as *const _ as *const ()));
+            let tail = self.tail.take_if(|tail| std::ptr::eq(*tail, std::ptr::from_ref(path).cast::<()>()));
             let count = path.segments.len();
             for (index, segment) in path.segments.iter().enumerate() {
                 if segment.ident.is_path_segment_keyword() {
@@ -1300,8 +1295,8 @@ pub fn names(tcx: TyCtxt<'_>, def: LocalDefId) -> Vec<(NameUse, usize)> {
             if let QPath::TypeRelative(qself, segment) = qpath {
                 let qual = match qself.kind {
                     TyKind::Path(QPath::Resolved(_, path)) => {
-                        self.tail = Some(path as *const _ as *const ());
-                        path.segments.last().map(|last| self.qual_of(last)).unwrap_or_else(|| ">".to_string())
+                        self.tail = Some(std::ptr::from_ref(path).cast::<()>());
+                        path.segments.last().map_or_else(|| ">".to_string(), |last| self.qual_of(last))
                     }
                     TyKind::Path(QPath::TypeRelative(_, inner)) => inner.ident.name.to_string(),
                     _ => ">".to_string(),
@@ -1396,7 +1391,7 @@ pub fn names(tcx: TyCtxt<'_>, def: LocalDefId) -> Vec<(NameUse, usize)> {
 /// True if the item or one of its parents has a `#[cfg]` or a `#[cfg_attr]` attribute (batch
 /// 5l). The compiler selected this item by the build configuration, so no normal form looks
 /// into it from a different body.
-pub fn under_cfg(tcx: TyCtxt<'_>, def_id: DefId) -> bool {
+pub(crate) fn under_cfg(tcx: TyCtxt<'_>, def_id: DefId) -> bool {
     let _reader = Reader::set(None);
     def_id.as_local().is_some_and(|local| has_cfg(tcx, local))
 }
@@ -1483,7 +1478,7 @@ fn is_macro_variant<'tcx>(tcx: TyCtxt<'tcx>, statement: &mir::Statement<'tcx>) -
 /// is in the result, and the write is not an operation that this pass makes opaque.
 fn maybe_const<'tcx>(tcx: TyCtxt<'tcx>, body: &Body<'tcx>) -> Vec<bool> {
     struct Reads<'a>(&'a [bool], bool);
-    impl<'tcx> Visitor<'tcx> for Reads<'_> {
+    impl Visitor<'_> for Reads<'_> {
         fn visit_local(&mut self, local: Local, _context: mir::visit::PlaceContext, _location: Location) {
             if !self.0[local.as_usize()] {
                 self.1 = false;
@@ -1626,13 +1621,13 @@ fn promoted_inner<'tcx>(tcx: TyCtxt<'tcx>, constant: &Const<'tcx>) -> Option<mir
 }
 
 /// The source that the span of an opaque call gives, for the printer.
-pub fn span_source(tcx: TyCtxt<'_>, span: Span) -> Option<Source> {
+pub(crate) fn span_source(tcx: TyCtxt<'_>, span: Span) -> Option<Source> {
     macro_source(tcx, span).or_else(|| NOTED.with(|noted| noted.borrow().get(&span).cloned()))
 }
 
 /// The computation behind an opaque call whose span gives no source (batch 5s, part E).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Origin {
+pub(crate) enum Origin {
     /// A promoted constant: the body that owns it, and its index. Its MIR is the computation.
     Promoted(DefId, u32),
     /// A named constant: its def path.
@@ -1700,7 +1695,7 @@ fn note_origins(tcx: TyCtxt<'_>) {
 }
 
 /// The origins of the opaque calls at a span that gives no source. An empty list: not known.
-pub fn span_origins(span: Span) -> Vec<Origin> {
+pub(crate) fn span_origins(span: Span) -> Vec<Origin> {
     ORIGINS.with(|origins| origins.borrow().get(&span).cloned().unwrap_or_default())
 }
 
@@ -1929,7 +1924,7 @@ struct Operands<'a, 'tcx>(&'a mut dyn FnMut(&Operand<'tcx>));
 
 impl<'tcx> Visitor<'tcx> for Operands<'_, 'tcx> {
     fn visit_operand(&mut self, operand: &Operand<'tcx>, _location: Location) {
-        (self.0)(operand)
+        (self.0)(operand);
     }
 }
 

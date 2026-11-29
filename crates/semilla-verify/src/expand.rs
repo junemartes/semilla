@@ -106,6 +106,7 @@ pub struct ExpansionUnit {
 
 impl ExpansionUnit {
     /// The crate name of the unit.
+    #[must_use]
     pub fn crate_name(&self) -> &str {
         self.target.split('.').next().unwrap_or("")
     }
@@ -122,6 +123,7 @@ impl ExpansionUnit {
     /// the crate name, the kind, and the root file. A test target and a bench target of one
     /// package can have one name and one kind (`tests/load.rs` and `benches/load.rs`, or the
     /// test builds of `src/lib.rs` and `src/main.rs`): only the root file tells them apart.
+    #[must_use]
     pub fn same_target(&self, other: &ExpansionUnit) -> bool {
         self.same_kind(other) && self.root == other.root
     }
@@ -265,6 +267,7 @@ impl Drop for Scratch {
 /// The text of the virtual file of an expansion (R63.2-1): the code in the form that the parser
 /// of a source file takes, inside the modules of the call. An expression or statements are the
 /// body of the function `expansion`; associated items are in their impl or trait.
+#[must_use]
 pub fn virtual_file(expansion: &Expansion) -> String {
     let body = match expansion.form.as_str() {
         "expr" => format!("fn expansion() {{\n{}\n}}\n", expansion.text),
@@ -277,8 +280,7 @@ pub fn virtual_file(expansion: &Expansion) -> String {
             expansion
                 .text
                 .strip_suffix("};")
-                .map(|text| format!("{text}}}"))
-                .unwrap_or_else(|| expansion.text.clone())
+                .map_or_else(|| expansion.text.clone(), |text| format!("{text}}}"))
         ),
         "assoc" => format!("{} {{\n{}\n}}\n", expansion.container, expansion.text),
         "pat" => format!("fn expansion() {{\nlet {} = ();\n}}\n", expansion.text),
@@ -302,6 +304,9 @@ pub fn virtual_file(expansion: &Expansion) -> String {
 /// The facts of the normal compare of two expansions (R63.2-1): each fact text with its
 /// category, in the order of the facts. The text names the function of the virtual file
 /// `expansion`, not a path of the virtual crate.
+///
+/// # Errors
+/// Returns the cause when an expansion does not parse.
 pub fn compare(old: &Expansion, new: &Expansion, crate_name: &str, exprs: &dyn ExprOracle) -> Result<Vec<(String, Category)>, String> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let root = std::env::temp_dir().join(format!(
@@ -544,7 +549,7 @@ fn input_facts(input: &StepInput, outcome: &StepOutcome, site: &Site) -> Vec<usi
             }
         }
     }
-    found.sort();
+    found.sort_unstable();
     found
 }
 
@@ -562,6 +567,7 @@ fn input_lines(ws: &Workspace, expansion: &Expansion, at: Option<&semilla_core::
 /// A small line diff of two texts (R63.5-1): `  ` for an equal line, `- ` for a line of the
 /// old text, `+ ` for a line of the new text. A text of more than 2000 lines gives the two
 /// texts in full.
+#[must_use]
 pub fn line_diff(old: &str, new: &str) -> Vec<String> {
     let a: Vec<&str> = old.lines().collect();
     let b: Vec<&str> = new.lines().collect();
@@ -602,6 +608,7 @@ pub fn line_diff(old: &str, new: &str) -> Vec<String> {
 
 /// The diff of a call for a view: the changed lines with two lines of context, at most
 /// `limit` lines, then a line that points to `semilla expand`.
+#[must_use]
 pub fn cut_diff(diff: &[String], limit: usize, command: &str) -> Vec<String> {
     let near: Vec<bool> = (0..diff.len())
         .map(|index| (index.saturating_sub(2)..(index + 3).min(diff.len())).any(|other| !diff[other].starts_with("  ")))
@@ -648,8 +655,7 @@ fn calls<'a>(list: &'a [Expansion], index: &semilla_syntax::ItemIndex, map: &dyn
             let at = anchor(index, expansion);
             let owner = at
                 .as_ref()
-                .map(|at| map(&at.item))
-                .unwrap_or_else(|| format!("{}:{}", expansion.file, expansion.module));
+                .map_or_else(|| format!("{}:{}", expansion.file, expansion.module), |at| map(&at.item));
             Call {
                 expansion,
                 at,
@@ -734,8 +740,8 @@ fn pair_sites<'a>(
     let index = [semilla_syntax::ItemIndex::new(trees[0]), semilla_syntax::ItemIndex::new(trees[1])];
     for (a, b) in unit_pairs(old_units, new_units) {
         let unit = b.map(|b| &new_units[b]).or(a.map(|a| &old_units[a])).expect("a pair has a unit");
-        let old_calls = a.map(|a| calls(&old_units[a].list, &index[0], map)).unwrap_or_default();
-        let new_calls = b.map(|b| calls(&new_units[b].list, &index[1], &same)).unwrap_or_default();
+        let old_calls = a.map_or_default(|a| calls(&old_units[a].list, &index[0], map));
+        let new_calls = b.map_or_default(|b| calls(&new_units[b].list, &index[1], &same));
         let thing = |call: &Call| {
             let e = call.expansion;
             let identity = if !e.file.is_empty() && unchanged.contains(e.file.as_str()) {
@@ -824,7 +830,7 @@ pub fn links(step: &Step, trees: [&Workspace; 2], bodies: &dyn crate::BodyOracle
     let Some(units) = bodies.expansions(step) else { return Vec::new() };
     let [old_units, new_units] = &*units;
     let map = |path: &str| renames.get(path).cloned().unwrap_or_else(|| path.to_string());
-    let (sites, _) = pair_sites([&old_units, &new_units], trees, &map, false);
+    let (sites, _) = pair_sites([old_units, new_units], trees, &map, false);
     let mut out = Vec::new();
     for site in &sites {
         let (Some(old), Some(new)) = (site.old, site.new) else { continue };
@@ -864,7 +870,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, exprs: &d
     };
     let [old_units, new_units] = &*units;
     let map = |path: &str| outcome.renames.items.get(path).cloned().unwrap_or_else(|| path.to_string());
-    let (sites, equal) = pair_sites([&old_units, &new_units], [input.before, input.after], &map, false);
+    let (sites, equal) = pair_sites([old_units, new_units], [input.before, input.after], &map, false);
     order_spotlights(input, outcome, &sites, &equal);
     let all_configs: BTreeSet<&str> = new_units.iter().chain(old_units).map(|unit| unit.config.as_str()).collect();
     let mut flow = outcome.report.flow.take().unwrap_or_default();
@@ -918,8 +924,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, exprs: &d
         let names = [0, 1].map(|side| {
             site.at[side]
                 .as_ref()
-                .map(|at| at.item.rsplit("::").next().unwrap_or(&at.item).to_string())
-                .unwrap_or_default()
+                .map_or_default(|at| at.item.rsplit("::").next().unwrap_or(&at.item).to_string())
         });
         // R73.2-1: the definitions of the chain as inputs, for a changed call.
         let chain = if site.old.is_some() && site.new.is_some() {
@@ -975,11 +980,10 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, exprs: &d
             (Some(old), None) => ("expansion removed", vec![made_text("made", old)]),
             (None, None) => continue,
         };
-        let side = if site.new.is_some() { 1 } else { 0 };
+        let side = usize::from(site.new.is_some());
         let at = site.at[side]
             .as_ref()
-            .map(|at| at.to_string())
-            .unwrap_or_else(|| format!("{} (no item)", any.module));
+            .map_or_else(|| format!("{} (no item)", any.module), std::string::ToString::to_string);
         // R63.9-3: a call with no place in a file of the workspace says so.
         let place = if any.file.is_empty() {
             NO_PLACE.to_string()
@@ -1090,7 +1094,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, exprs: &d
         // line (R63.9-7). Each other fact of that body has a different cause. R73.3-1: the
         // negative sentence shows only with full data; else the cause is not known.
         if owners.is_empty() {
-            let holder = site.at[1].as_ref().or(site.at[0].as_ref()).map(|at| at.item.clone()).unwrap_or_default();
+            let holder = site.at[1].as_ref().or(site.at[0].as_ref()).map_or_default(|at| at.item.clone());
             owners.extend(
                 outcome
                     .report
@@ -1134,7 +1138,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, exprs: &d
             definition_text(any),
             if cause.is_empty() { String::new() } else { format!("; {cause}") }
         );
-        let shown_text = |e: Option<&Expansion>| e.map(|e| semilla_core::text::without_unique(&e.text)).unwrap_or_default();
+        let shown_text = |e: Option<&Expansion>| e.map_or_default(|e| semilla_core::text::without_unique(&e.text));
         let diff = cut_diff(
             &line_diff(&shown_text(site.old), &shown_text(site.new)),
             DIFF_LIMIT,
@@ -1177,7 +1181,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, exprs: &d
         }
         // The compiled check of the expanded code (R63.3-9): the line of each body that holds
         // the call or that the expansion makes, from the control flow section (60, 61).
-        let holder = site.at[side].as_ref().map(|at| at.item.clone()).unwrap_or_default();
+        let holder = site.at[side].as_ref().map_or_default(|at| at.item.clone());
         // A body of a derive is a method of the impl of its trait (`<shop::Point as
         // std::fmt::Debug>::fmt`); two derives of one type have one place.
         let at_call = |body: &semilla_core::report::FlowBody| {
@@ -1338,8 +1342,7 @@ fn order_spotlights(input: &StepInput, outcome: &mut StepOutcome, sites: &[Site]
         let old_path = renames
             .iter()
             .find(|(_, to)| **to == path)
-            .map(|(from, _)| from.clone())
-            .unwrap_or_else(|| path.clone());
+            .map_or_else(|| path.clone(), |(from, _)| from.clone());
         let (Some(old_item), Some(new_item)) = (input.before.items.get(&old_path), input.after.items.get(&path)) else {
             continue;
         };
@@ -1374,7 +1377,7 @@ fn order_spotlights(input: &StepInput, outcome: &mut StepOutcome, sites: &[Site]
         // The calls at the type: the item of the anchor of the call, the old one with the rename
         // map, is the type or an item inside it.
         let at_type = |site: &Site| {
-            let kind = site.new.or(site.old).map(|e| e.kind.as_str()).unwrap_or("");
+            let kind = site.new.or(site.old).map_or("", |e| e.kind.as_str());
             let inside = |item: &str| item == path || item.starts_with(&format!("{path}::"));
             matches!(kind, "derive" | "attr")
                 && (site.at[1].as_ref().is_some_and(|at| inside(&at.item)) || site.at[0].as_ref().is_some_and(|at| inside(&map(&at.item))))
@@ -1513,6 +1516,12 @@ pub const EXPAND_LIMIT: usize = 200;
 /// expansion before the step and after it and a line diff. The place is `FILE:LINE` (a line
 /// `-N` is in the old tree), an item path, or a macro name with `!` (each call of the macro, also
 /// each call whose expansion uses it).
+///
+/// # Errors
+/// Returns the message when the place is not valid or selects no call.
+///
+/// # Panics
+/// Does not panic: each site has a side.
 pub fn view(place: &str, units: [&[ExpansionUnit]; 2], trees: [&Workspace; 2], full: bool, sides: Sides, again: &str) -> Result<String, String> {
     let same = |path: &str| path.to_string();
     let (changed, equal) = pair_sites(units, trees, &same, true);
@@ -1556,8 +1565,10 @@ pub fn view(place: &str, units: [&[ExpansionUnit]; 2], trees: [&Workspace; 2], f
     let mut out = String::new();
     for site in found {
         let any = site.new.or(site.old).expect("a site has a side");
-        let side = if site.new.is_some() { 1 } else { 0 };
-        let at = site.at[side].as_ref().map(|at| at.to_string()).unwrap_or_else(|| "no item".to_string());
+        let side = usize::from(site.new.is_some());
+        let at = site.at[side]
+            .as_ref()
+            .map_or_else(|| "no item".to_string(), std::string::ToString::to_string);
         let result = match (site.old, site.new) {
             (Some(old), Some(new)) if !not_known(old).is_empty() || !not_known(new).is_empty() => NOT_KNOWN_RESULT,
             (Some(old), Some(new)) if old.text == new.text => "expansion equal",
@@ -1588,7 +1599,7 @@ pub fn view(place: &str, units: [&[ExpansionUnit]; 2], trees: [&Workspace; 2], f
             }
         ));
         // R66.11-1: a part that the driver cannot print shows its cause, with no unique word.
-        let text_of = |expansion: Option<&Expansion>| expansion.map(|e| semilla_core::text::without_unique(&e.text)).unwrap_or_default();
+        let text_of = |expansion: Option<&Expansion>| expansion.map_or_default(|e| semilla_core::text::without_unique(&e.text));
         let lines: Vec<String> = match sides {
             Sides::Before => text_of(site.old).lines().map(|line| format!("  {line}")).collect(),
             Sides::After => text_of(site.new).lines().map(|line| format!("  {line}")).collect(),
@@ -1662,6 +1673,7 @@ pub const CONTEXT: &str = "only the context of the call changes";
 /// definitions of the workspace (no changed `macro_rules!` of the chain) and the input (no
 /// fact with an edit in it). A number or a text that only looks like the line is not
 /// evidence: a record with no mark never gives this text. `None` for each other pair.
+#[must_use]
 pub fn context_only(old: &Expansion, new: &Expansion) -> Option<String> {
     if old.text == new.text || old.call != new.call || old.ids != new.ids {
         return None;
@@ -1743,6 +1755,7 @@ fn moves_with_call(old: &Expansion, new: &Expansion, names: &[String; 2]) -> boo
 /// R63.9-8: the changed part of two texts on one line: the text between the equal start and
 /// the equal end: "changed code `39u32` → `41u32`". A part over the budget shows its changed
 /// tokens (R71.1-1).
+#[must_use]
 pub fn changed_text(old: &str, new: &str) -> String {
     let a: Vec<char> = one_line(old).chars().collect();
     let b: Vec<char> = one_line(new).chars().collect();
@@ -2056,7 +2069,7 @@ mod tests {
         let call = |name: &str, def: &str, ids: &[&str]| Expansion {
             name: name.into(),
             def: def.into(),
-            ids: ids.iter().map(|id| id.to_string()).collect(),
+            ids: ids.iter().map(std::string::ToString::to_string).collect(),
             ..Default::default()
         };
         // `format!` and `alloc::format!`: one definition of the compiler.
@@ -2184,7 +2197,7 @@ mod tests {
             not_known(&at(16, &format!("impl A {{ {} }}", unknown(5)), mark)),
             vec!["the printer of the compiler cannot print an `else` that is not a block".to_string()]
         );
-        assert!(not_known(&at(16, "(1, 16u32)", &unknown(6))).is_empty());
+        assert_eq!(not_known(&at(16, "(1, 16u32)", &unknown(6))), [] as [std::string::String; 0]);
     }
 
     #[test]
@@ -2436,7 +2449,7 @@ mod tests {
         let units = |text: &str, ids: &[&str]| {
             let mut units = dependency_units("depot::m!(1)", text);
             units[0].list[0].def = def.to_string();
-            units[0].list[0].ids = ids.iter().map(|id| id.to_string()).collect();
+            units[0].list[0].ids = ids.iter().map(std::string::ToString::to_string).collect();
             units
         };
         let oracle = Records([units("1 + 100", ids[0]), units("1 + 101", ids[1])]);
@@ -2465,8 +2478,7 @@ mod tests {
             identity_sites(def, ids)
                 .into_iter()
                 .find(|site| site.result == "expansion changed")
-                .map(|site| site.cause)
-                .unwrap_or_default()
+                .map_or_default(|site| site.cause)
         };
         let hash = "m: macro of crate shop (definition 00000000000000ab)";
         assert_eq!(cause("crate shop", [&[hash], &[hash]]), NO_CHANGED_INPUT);
@@ -2490,8 +2502,7 @@ mod tests {
         let changed = sites
             .iter()
             .find(|site| site.result == "expansion changed")
-            .map(|site| site.cause.clone())
-            .unwrap_or_default();
+            .map_or_default(|site| site.cause.clone());
         assert!(
             changed.starts_with("the text of the call changes (") && changed.ends_with("), and no fact has its place"),
             "{changed}"

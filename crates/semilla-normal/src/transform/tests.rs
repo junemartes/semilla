@@ -363,7 +363,7 @@ fn a_place_is_a_local_a_field_or_a_downcast_of_a_place() {
 // rule- R95.3-1
 #[test]
 fn the_generic_arguments_of_a_call_bind_the_parameters_of_the_callee() {
-    let params = |list: &[&str]| list.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+    let params = |list: &[&str]| list.iter().map(std::string::ToString::to_string).collect::<Vec<_>>();
     assert_eq!(
         bind_args("depot::part::<u32>", "depot::part", &params(&["T"])),
         Some(vec!["u32".to_string()])

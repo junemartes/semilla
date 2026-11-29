@@ -62,6 +62,7 @@ pub const BLOCK_LIKE: &[&str] = &[
 ];
 
 impl Node {
+    #[must_use]
     pub fn child(&self, role: &str) -> Option<&Node> {
         self.children.iter().find(|child| child.role == role)
     }
@@ -74,6 +75,7 @@ impl Node {
     /// The own text of a node (design 52.1): its compare text with [`CHILD_MARK`] in place of
     /// each child. `changes` are parts of the text with a new text (the map of a rename), in
     /// order. A change inside a child is not in the own text.
+    #[must_use]
     pub fn own_text(&self, changes: &[(usize, usize, String)]) -> String {
         let mut out = String::with_capacity(self.text.len());
         let mut change = changes.iter().peekable();
@@ -155,6 +157,7 @@ impl Node {
     }
 
     /// True if the position is inside the node.
+    #[must_use]
     pub fn contains_pos(&self, pos: Pos) -> bool {
         self.start <= pos && pos <= self.end
     }
@@ -165,6 +168,7 @@ impl Node {
     }
 
     /// A short label for views: the first line of the text, at most 60 characters.
+    #[must_use]
     pub fn label(&self) -> String {
         short(&self.text, 60)
     }
@@ -183,6 +187,7 @@ impl Node {
 /// The tokens of a source text for a display: `(white space before, text)`. A string literal, a
 /// char literal, and a comment are one token with their exact text. A word (a name, a number, a
 /// keyword) is one token. Each other character is one token.
+#[must_use]
 pub fn display_tokens(text: &str) -> Vec<(bool, String)> {
     let chars: Vec<char> = text.chars().collect();
     let word = |c: char| c.is_alphanumeric() || c == '_';
@@ -251,6 +256,7 @@ pub fn display_tokens(text: &str) -> Vec<(bool, String)> {
 
 /// A source text on one line: each run of white space between two tokens is one space. The
 /// white space in a literal does not change (batch 5k, D6).
+#[must_use]
 pub fn one_line(text: &str) -> String {
     let mut line = String::new();
     for (space, token) in display_tokens(text) {
@@ -268,6 +274,7 @@ pub fn one_line(text: &str) -> String {
 /// shows it in a block. A block text with more than one line in the source keeps its lines:
 /// each line end is the mark, and the spaces after the mark are the indent of the line. A
 /// token with more than one line (a string, a block comment) gives the form with one line.
+#[must_use]
 pub fn full(text: &str) -> String {
     let mark = semilla_core::text::LINE_MARK;
     let line = one_line(text);
@@ -302,6 +309,7 @@ pub fn full(text: &str) -> String {
 
 /// Shortens a label of a view to `max` characters on one line. A fact text does not use this
 /// function (design 54.7): see [`full`].
+#[must_use]
 pub fn short(text: &str, max: usize) -> String {
     let line = one_line(text);
     if line.chars().count() <= max {
@@ -325,6 +333,7 @@ pub struct Builder<'a> {
 }
 
 impl<'a> Builder<'a> {
+    #[must_use]
     pub fn new(lines: &'a Lines, edition: Edition) -> Builder<'a> {
         Builder {
             lines,
@@ -357,6 +366,7 @@ impl<'a> Builder<'a> {
     }
 
     /// The start and the end of the code of a node (without its leading comments).
+    #[must_use]
     pub fn range(&self, node: &SyntaxNode) -> (Pos, Pos) {
         let range = code_range(node);
         (self.pos(range.start), self.pos(range.end))
@@ -415,7 +425,7 @@ impl<'a> Builder<'a> {
         };
         let commas: Vec<usize> = arms
             .iter()
-            .flat_map(|list| list.arms())
+            .flat_map(ra_ap_syntax::ast::MatchArmList::arms)
             .filter_map(|arm| arm.comma_token())
             .map(|comma| comma.text_range().start().into())
             .collect();
@@ -439,11 +449,11 @@ impl<'a> Builder<'a> {
     /// `qualifiers` (`const`, `async`, `unsafe`, `extern`), `generics` (the parameters with their
     /// inline bounds), `where`, one `param[NAME]` for each parameter (`param[self]` for the
     /// receiver; a pattern parameter has its pattern text as the name), and `ret`.
+    #[must_use]
     pub fn signature(&self, function: &ast::Fn) -> Node {
         let at_fn = function
             .fn_token()
-            .map(|token| usize::from(token.text_range().start()))
-            .unwrap_or_else(|| code_range(function.syntax()).start);
+            .map_or_else(|| code_range(function.syntax()).start, |token| usize::from(token.text_range().start()));
         let place = |node: Option<&SyntaxNode>| match node {
             Some(node) => self.range(node),
             None => (self.pos(at_fn), self.pos(at_fn)),
@@ -463,7 +473,7 @@ impl<'a> Builder<'a> {
                 parts: Vec::new(),
             }
         };
-        let word = |token: Option<SyntaxToken>| token.map(|token| token.text().to_string()).unwrap_or_default();
+        let word = |token: Option<SyntaxToken>| token.map_or_default(|token| token.text().to_string());
         let qualifiers = [
             word(function.const_token()),
             word(function.async_token()),
@@ -484,13 +494,13 @@ impl<'a> Builder<'a> {
                 "generics",
                 "generics".into(),
                 compare_opt(generics.as_ref()),
-                generics.as_ref().map(|node| node.syntax()),
+                generics.as_ref().map(ra_ap_syntax::AstNode::syntax),
             ),
             part(
                 "where",
                 "where".into(),
                 compare_opt(where_clause.as_ref()),
-                where_clause.as_ref().map(|node| node.syntax()),
+                where_clause.as_ref().map(ra_ap_syntax::AstNode::syntax),
             ),
         ];
         if let Some(list) = function.param_list() {
@@ -502,7 +512,7 @@ impl<'a> Builder<'a> {
             for param in list.params().filter(|param| param.dotdotdot_token().is_none()) {
                 let name = match param.pat() {
                     Some(ast::Pat::IdentPat(ident)) if ident.pat().is_none() || ident.at_token().is_some() => {
-                        ident.name().map(|name| name.text().to_string()).unwrap_or_default()
+                        ident.name().map_or_default(|name| name.text().to_string())
                     }
                     Some(other) => compare(&other).replace(' ', ""),
                     None => String::new(),
@@ -517,7 +527,7 @@ impl<'a> Builder<'a> {
             "ret",
             "ret".into(),
             compare_opt(ret.as_ref()),
-            ret.as_ref().map(|node| node.syntax()),
+            ret.as_ref().map(ra_ap_syntax::AstNode::syntax),
         ));
         let tokens = signature_tokens(function);
         let (start, end) = match (tokens.first(), tokens.last()) {
@@ -659,7 +669,7 @@ impl<'a> Builder<'a> {
                 .map(|(index, arg)| self.expr_node(format!("{prefix}[{index}]"), &arg))
                 .collect()
         };
-        let token_text = |token: Option<SyntaxToken>| token.map(|token| token.text().to_string()).unwrap_or_default();
+        let token_text = |token: Option<SyntaxToken>| token.map_or_default(|token| token.text().to_string());
         match expr {
             Expr::ParenExpr(inner) => match inner.expr() {
                 Some(value) => {
@@ -708,12 +718,12 @@ impl<'a> Builder<'a> {
                 children.extend(list("args", &mut call.arg_list().into_iter().flat_map(|args| args.args())));
                 with_attr(
                     self.node("method_call", role, syntax, children),
-                    call.name_ref().map(|name| name.text().to_string()).unwrap_or_default(),
+                    call.name_ref().map_or_default(|name| name.text().to_string()),
                 )
             }
             Expr::FieldExpr(field) => with_attr(
                 self.node("field", role, syntax, self.opt_expr("base", field.expr()).into_iter().collect()),
-                field.name_ref().map(|name| name.text().to_string()).unwrap_or_default(),
+                field.name_ref().map_or_default(|name| name.text().to_string()),
             ),
             Expr::IndexExpr(index) => self.node(
                 "index",
@@ -730,7 +740,7 @@ impl<'a> Builder<'a> {
                     .into_iter()
                     .flat_map(|fields| fields.fields())
                     .filter_map(|field| {
-                        let name = field.field_name().map(|name| name.text().to_string()).unwrap_or_default();
+                        let name = field.field_name().map_or_default(|name| name.text().to_string());
                         field.expr().map(|value| self.expr_node(format!("fields[{name}]"), &value))
                     })
                     .collect();
@@ -909,7 +919,7 @@ fn is_block_like_expr(expr: &ast::Expr) -> bool {
         Expr::IfExpr(_) | Expr::MatchExpr(_) | Expr::ForExpr(_) | Expr::WhileExpr(_) | Expr::LoopExpr(_) => true,
         Expr::BlockExpr(block) => matches!(
             block.modifier(),
-            None | Some(ast::BlockModifier::Label(_)) | Some(ast::BlockModifier::Unsafe(_))
+            None | Some(ast::BlockModifier::Label(_) | ast::BlockModifier::Unsafe(_))
         ),
         _ => false,
     }
@@ -969,6 +979,7 @@ pub(crate) fn signature_tokens(function: &ast::Fn) -> Vec<Flat> {
 }
 
 /// The node of an expression text (for a claim pattern). The places are in the text.
+#[must_use]
 pub fn expr_text_node(role: &str, text: &str) -> Option<Node> {
     let expr = crate::rs::parse_expr(text)?;
     // The text is at an offset in the wrapper of the parse.

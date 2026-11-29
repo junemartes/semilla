@@ -9,6 +9,7 @@ use crate::Options;
 
 /// The suggested role of a claim, from the rule table. A fact gets its role from its category
 /// (`Category::role`, design 35).
+#[must_use]
 pub fn suggested_role(set: &ChangeSet, claim_id: &str, _result: Option<&ClaimResult>, test_items: &BTreeSet<String>) -> Role {
     let Some((_, claim)) = set.claim(claim_id) else { return Role::Core };
     let info = ops::op(&claim.op);
@@ -18,7 +19,7 @@ pub fn suggested_role(set: &ChangeSet, claim_id: &str, _result: Option<&ClaimRes
     if info.is_some_and(|info| info.level == OpLevel::File) {
         return Role::Config;
     }
-    let role = info.map(|info| info.role).unwrap_or(Role::Core);
+    let role = info.map_or(Role::Core, |info| info.role);
     // In an api group, a new public item is the interface, and an expression change is a call site.
     let in_api = set
         .steps
@@ -50,6 +51,7 @@ fn role_title(role: Role) -> &'static str {
 pub use semilla_core::report::{derived_kind, merge_kinds};
 
 /// Suggests the subgroups of a group, by role.
+#[must_use]
 pub fn suggest(set: &ChangeSet, group_id: &str, steps: &[StepReport], test_items: &BTreeSet<String>) -> Vec<Subgroup> {
     let Some(group) = set.groups.iter().find(|group| group.id == group_id) else {
         return Vec::new();
@@ -132,9 +134,9 @@ pub fn check(set: &ChangeSet, steps: &[StepReport], report: &mut Report, options
                 GroupKind::Refactor | GroupKind::Rename | GroupKind::Move => None,
                 // A call site update can be any expression op; statement ops add new control flow.
                 GroupKind::Api => (!info.is_some_and(|i| matches!(i.level, OpLevel::Item | OpLevel::Expression) || i.role == Role::Propagation))
-                    .then(|| "an api group can contain only claims of item-level ops and of expression-level ops"),
+                    .then_some("an api group can contain only claims of item-level ops and of expression-level ops"),
                 GroupKind::Deps => (!info.is_some_and(|i| i.level == OpLevel::File || i.role == Role::Propagation))
-                    .then(|| "a deps group can contain only call site claims (the manifest changes are facts)"),
+                    .then_some("a deps group can contain only call site claims (the manifest changes are facts)"),
                 GroupKind::Tests => None, // Checked below with the test items.
                 GroupKind::Fix | GroupKind::Feature | GroupKind::Behavior | GroupKind::Change => None,
             };
@@ -171,11 +173,11 @@ pub fn check(set: &ChangeSet, steps: &[StepReport], report: &mut Report, options
             }
             let problem = match subgroup.role {
                 Role::Mechanical => None,
-                Role::Docs => (found.op != "edit-doc").then(|| "a Docs subgroup can contain only `edit-doc` claims"),
+                Role::Docs => (found.op != "edit-doc").then_some("a Docs subgroup can contain only `edit-doc` claims"),
                 Role::Propagation => (!info.is_some_and(|i| i.role == Role::Propagation || i.level == OpLevel::Expression))
-                    .then(|| "a Propagation subgroup can contain only call site claims: expression claims and rewrites"),
-                Role::Interface => (!info.is_some_and(|i| i.level == OpLevel::Item)).then(|| "an Interface subgroup can contain only item claims"),
-                Role::Config => (!info.is_some_and(|i| i.level == OpLevel::File)).then(|| "a Config subgroup can contain only file claims"),
+                    .then_some("a Propagation subgroup can contain only call site claims: expression claims and rewrites"),
+                Role::Interface => (!info.is_some_and(|i| i.level == OpLevel::Item)).then_some("an Interface subgroup can contain only item claims"),
+                Role::Config => (!info.is_some_and(|i| i.level == OpLevel::File)).then_some("a Config subgroup can contain only file claims"),
                 Role::Tests | Role::Core | Role::Custom => None,
             };
             if let Some(problem) = problem {
@@ -206,6 +208,7 @@ pub fn check(set: &ChangeSet, steps: &[StepReport], report: &mut Report, options
 }
 
 /// The open or folded state of a subgroup: its contents decide, not its label.
+#[must_use]
 pub fn is_open(subgroup: &Subgroup, steps: &[StepReport]) -> bool {
     // No result folds a subgroup (design 35): a subgroup with a claim is open.
     let _ = steps;
@@ -231,6 +234,9 @@ pub fn check_test_groups(set: &ChangeSet, test_items: &BTreeSet<String>, report:
 
 /// Keeps the agent's subgroups of a group, and puts each claim that no subgroup has into the
 /// subgroup of its suggested role. The engine marks these claims as new (design 6.3, rule 5).
+///
+/// # Panics
+/// Does not panic: the subgroup list is not empty after the push.
 pub fn place_new_claims(set: &mut ChangeSet, group_id: &str, test_items: &BTreeSet<String>) {
     if !set.subgroups.iter().any(|s| s.group == group_id) {
         return;
@@ -248,27 +254,26 @@ pub fn place_new_claims(set: &mut ChangeSet, group_id: &str, test_items: &BTreeS
     for id in loose {
         let role = suggested_role(set, &id, None, test_items);
         let position = set.subgroups.iter().position(|s| s.group == group_id && s.role == role);
-        let subgroup = match position {
-            Some(position) => &mut set.subgroups[position],
-            None => {
-                set.subgroups.push(Subgroup {
-                    id: format!(
-                        "{group_id}:{}",
-                        serde_json::to_value(role)
-                            .ok()
-                            .and_then(|v| v.as_str().map(str::to_string))
-                            .unwrap_or_default()
-                    ),
-                    group: group_id.to_string(),
-                    role,
-                    title: role_title(role).to_string(),
-                    why: String::new(),
-                    claims: Vec::new(),
-                    edited: false,
-                    new_claims: Vec::new(),
-                });
-                set.subgroups.last_mut().unwrap()
-            }
+        let subgroup = if let Some(position) = position {
+            &mut set.subgroups[position]
+        } else {
+            set.subgroups.push(Subgroup {
+                id: format!(
+                    "{group_id}:{}",
+                    serde_json::to_value(role)
+                        .ok()
+                        .and_then(|v| v.as_str().map(str::to_string))
+                        .unwrap_or_default()
+                ),
+                group: group_id.to_string(),
+                role,
+                title: role_title(role).to_string(),
+                why: String::new(),
+                claims: Vec::new(),
+                edited: false,
+                new_claims: Vec::new(),
+            });
+            set.subgroups.last_mut().unwrap()
         };
         subgroup.claims.push(id.clone());
         subgroup.new_claims.push(id);

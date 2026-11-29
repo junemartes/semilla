@@ -22,7 +22,7 @@ use crate::git::{Hunk, apply_hunks};
 
 /// A replay in progress.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Replay {
+pub(crate) struct Replay {
     /// The tree that the steps must reach.
     pub target: String,
     /// The working tree at `replay begin`. `replay end` and `replay abort` restore it.
@@ -35,7 +35,7 @@ const MAX_LINES: usize = 8;
 
 impl App {
     /// Starts a replay of the working tree changes, or of a commit.
-    pub fn replay_begin(&mut self, commit: Option<&str>) -> Result<String> {
+    pub(crate) fn replay_begin(&mut self, commit: Option<&str>) -> Result<String> {
         let session = self.load_session()?;
         if session.replay.is_some() {
             bail!("a replay is already in progress; `semilla replay status` shows it");
@@ -96,7 +96,7 @@ impl App {
     }
 
     /// A short line with the remaining work of a replay, or `None` outside a replay.
-    pub fn replay_remaining(&self, session: &Session) -> Result<Option<String>> {
+    pub(crate) fn replay_remaining(&self, session: &Session) -> Result<Option<String>> {
         let Some(replay) = &session.replay else { return Ok(None) };
         let current = self.repo.write_tree()?;
         if current == replay.target {
@@ -110,7 +110,7 @@ impl App {
     }
 
     /// The remaining hunks, and the semantic changes between the working tree and the target.
-    pub fn replay_status(&mut self) -> Result<String> {
+    pub(crate) fn replay_status(&mut self) -> Result<String> {
         let session = self.load_session()?;
         let replay = Self::replay_of(&session)?.clone();
         let current = self.repo.write_tree()?;
@@ -126,7 +126,7 @@ impl App {
         for hunk in hunks.iter().take(MAX_HUNKS) {
             if hunk.file != file {
                 file = &hunk.file;
-                put_line(&mut text, &format!("{file}"));
+                put_line(&mut text, file);
             }
             let (lo, hi) = hunk.new_range();
             let place = if hunk.new_count == 0 {
@@ -157,8 +157,7 @@ impl App {
                 let anchor = edit
                     .before
                     .as_ref()
-                    .map(|a| a.to_string())
-                    .unwrap_or_else(|| "new code: anchor it after you take it".into());
+                    .map_or_else(|| "new code: anchor it after you take it".into(), std::string::ToString::to_string);
                 put_line(
                     &mut text,
                     &format!(
@@ -175,7 +174,7 @@ impl App {
 
     /// Copies a part of the target into the working tree: a file (`FILE`), the hunks at target
     /// lines (`FILE:LINE` or `FILE:START-END`), or the hunks of an item (`crate::module::item`).
-    pub fn replay_take(&mut self, spec: &str) -> Result<String> {
+    pub(crate) fn replay_take(&mut self, spec: &str) -> Result<String> {
         let session = self.load_session()?;
         let replay = Self::replay_of(&session)?.clone();
         if session.open.is_none() {
@@ -252,7 +251,7 @@ impl App {
 
     /// Ends the replay. The working tree must be the target (a difference in formatting only is
     /// allowed), and no step may be open.
-    pub fn replay_end(&mut self) -> Result<String> {
+    pub(crate) fn replay_end(&mut self) -> Result<String> {
         let mut session = self.load_session()?;
         let replay = Self::replay_of(&session)?.clone();
         if session.open.is_some() {
@@ -291,7 +290,7 @@ impl App {
     }
 
     /// Stops a replay, removes its steps, and restores the working tree of `replay begin`.
-    pub fn replay_abort(&mut self) -> Result<String> {
+    pub(crate) fn replay_abort(&mut self) -> Result<String> {
         let session = self.load_session()?;
         let replay = Self::replay_of(&session)?.clone();
         let current = self.repo.write_tree()?;

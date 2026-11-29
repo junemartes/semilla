@@ -36,11 +36,13 @@ pub enum Key {
 
 impl Key {
     /// True for a pair that no identity and no equal content made.
+    #[must_use]
     pub fn weak(&self) -> bool {
         matches!(self, Key::Similarity(_) | Key::Order)
     }
 
     /// The words of the key for a line of the output: "a pair by similarity (0.83)".
+    #[must_use]
     pub fn words(&self) -> String {
         match self {
             Key::Identity => "a pair by its identity".into(),
@@ -86,12 +88,14 @@ pub struct Ladder<'a> {
 pub const MOST_ASSIGNED: usize = 400;
 
 /// The pairs of the old and the new things (R72.1-1). Each thing is in one pair at most.
+#[must_use]
 pub fn pair(old: &[Thing], new: &[Thing], ladder: &Ladder) -> Vec<Pair> {
     pair_with(old, new, ladder, &[])
 }
 
 /// [`pair`] with the pairs that a kind already made by its own identity or content rule (they
 /// count as the stronger pairs of the margin rule).
+#[must_use]
 pub fn pair_with(old: &[Thing], new: &[Thing], ladder: &Ladder, fixed: &[Pair]) -> Vec<Pair> {
     let mut out: Vec<Pair> = fixed.to_vec();
     let mut taken = [vec![false; old.len()], vec![false; new.len()]];
@@ -270,6 +274,13 @@ fn similarity_pairs(olds: &[usize], news: &[usize], ladder: &Ladder, strong: &[P
 /// The result has only candidate pairs. The best sum of a graph is the best sum of each of its
 /// connected parts, so each part of the graph of the candidates gets its own assignment.
 fn assign(olds: &[usize], news: &[usize], score: &dyn Fn(usize, usize) -> Option<f64>) -> Vec<(usize, usize)> {
+    fn root(parent: &mut [usize], mut at: usize) -> usize {
+        while parent[at] != at {
+            parent[at] = parent[parent[at]];
+            at = parent[at];
+        }
+        at
+    }
     let (n, m) = (olds.len(), news.len());
     // A score is exact to 1e-6; the order term is at most 1e-9 · 400 · 2.
     let round = |value: f64| (value * 1e6).round() / 1e6;
@@ -284,13 +295,6 @@ fn assign(olds: &[usize], news: &[usize], score: &dyn Fn(usize, usize) -> Option
     }
     // The connected parts: a union of the rows (0..n) and the columns (n..n + m).
     let mut parent: Vec<usize> = (0..n + m).collect();
-    fn root(parent: &mut [usize], mut at: usize) -> usize {
-        while parent[at] != at {
-            parent[at] = parent[parent[at]];
-            at = parent[at];
-        }
-        at
-    }
     for &(i, j, _) in &edges {
         let (x, y) = (root(&mut parent, i), root(&mut parent, n + j));
         if x != y {
@@ -355,7 +359,7 @@ fn assign(olds: &[usize], news: &[usize], score: &dyn Fn(usize, usize) -> Option
             }
         }
     }
-    out.sort();
+    out.sort_unstable();
     out
 }
 
@@ -580,7 +584,7 @@ mod tests {
         // Two groups never pair.
         let old = things("k", &[(None, Some("a"))]);
         let new = things("j", &[(None, Some("a"))]);
-        assert!(pair(&old, &new, &ladder).is_empty());
+        assert_eq!(pair(&old, &new, &ladder), [] as [crate::matcher::Pair; 0]);
     }
 
     // rule+ R72.1-1
@@ -653,7 +657,7 @@ mod tests {
         let news = [0, 1];
         let score = |a: usize, b: usize| (scores[a][b] > 0.0).then_some(scores[a][b]);
         let mut found = assign(&olds, &news, &score);
-        found.sort();
+        found.sort_unstable();
         assert_eq!(found, vec![(0, 1), (1, 0)]);
     }
 

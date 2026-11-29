@@ -166,35 +166,32 @@ impl<'a> Scan<'a> {
                         };
                         let foreign =
                             |first: &str| !(LOCAL.contains(&first) || semilla_core::names::is_std_crate(first) || scan.crates.contains(first));
-                        match crate::opaque::use_imports(&item.text) {
-                            // A name that the line can bring: the last segment, the name after
-                            // `as`, each name of a group. A segment in the middle of a path
-                            // brings no name (`use chrono::format::Fixed::*;` brings no macro
-                            // with the name `format` by that segment).
-                            Some(imports) => {
-                                for import in imports.iter().filter(|import| foreign(&import.first)) {
-                                    match &import.leaf {
-                                        None => {
-                                            scan.foreign.insert(item.file.clone());
-                                        }
-                                        Some(name) if semilla_core::names::cfg_free_macro(name) => {
-                                            scan.shadowed.extend(scopes.iter().map(|scope| (scope.clone(), name.clone())))
-                                        }
-                                        Some(_) => {}
+                        // A name that the line can bring: the last segment, the name after
+                        // `as`, each name of a group. A segment in the middle of a path
+                        // brings no name (`use chrono::format::Fixed::*;` brings no macro
+                        // with the name `format` by that segment).
+                        if let Some(imports) = crate::opaque::use_imports(&item.text) {
+                            for import in imports.iter().filter(|import| foreign(&import.first)) {
+                                match &import.leaf {
+                                    None => {
+                                        scan.foreign.insert(item.file.clone());
                                     }
+                                    Some(name) if semilla_core::names::cfg_free_macro(name) => {
+                                        scan.shadowed.extend(scopes.iter().map(|scope| (scope.clone(), name.clone())));
+                                    }
+                                    Some(_) => {}
                                 }
                             }
+                        } else {
                             // A text that Semilla cannot read: each word is a name, for each
                             // crate.
-                            None => {
-                                let idents = item.text.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|t| !t.is_empty());
-                                scan.shadowed.extend(
-                                    idents
-                                        .filter(|t| semilla_core::names::cfg_free_macro(t))
-                                        .map(|t| (EACH.to_string(), t.to_string())),
-                                );
-                                scan.foreign.insert(item.file.clone());
-                            }
+                            let idents = item.text.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|t| !t.is_empty());
+                            scan.shadowed.extend(
+                                idents
+                                    .filter(|t| semilla_core::names::cfg_free_macro(t))
+                                    .map(|t| (EACH.to_string(), t.to_string())),
+                            );
+                            scan.foreign.insert(item.file.clone());
                         }
                     }
                     _ => {}
@@ -420,7 +417,7 @@ fn ends(trees: &[TokenTree], at: usize) -> bool {
 
 /// The tokens of a text. Empty if Semilla cannot read the text.
 fn tokens_of(text: &str) -> Vec<TokenTree> {
-    text.parse::<TokenStream>().map(|stream| stream.into_iter().collect()).unwrap_or_default()
+    text.parse::<TokenStream>().map_or_default(|stream| stream.into_iter().collect())
 }
 
 /// Each identifier of the tokens, at each depth.
@@ -441,7 +438,7 @@ fn idents(trees: &[TokenTree], out: &mut BTreeSet<String>) {
 /// condition above the changed code is in the part, and a use in a different statement is
 /// not. The last value is true if the part starts at the start of the item.
 fn changed(old: Vec<TokenTree>, new: Vec<TokenTree>) -> (Vec<TokenTree>, Vec<TokenTree>, bool) {
-    let text = |trees: &[TokenTree]| trees.iter().map(|tree| tree.to_string()).collect::<Vec<_>>();
+    let text = |trees: &[TokenTree]| trees.iter().map(std::string::ToString::to_string).collect::<Vec<_>>();
     let (old_text, new_text) = (text(&old), text(&new));
     let most = old.len().min(new.len());
     let prefix = (0..most).take_while(|at| old_text[*at] == new_text[*at]).count();
@@ -453,32 +450,29 @@ fn changed(old: Vec<TokenTree>, new: Vec<TokenTree>) -> (Vec<TokenTree>, Vec<Tok
     }
     // The start of the statement with the first changed token, and the end of the statement
     // with the last one. The tokens before `prefix` are the same on the two sides.
-    let start = (0..prefix).rev().find(|at| ends(&new, *at)).map(|at| at + 1).unwrap_or(0);
+    let start = (0..prefix).rev().find(|at| ends(&new, *at)).map_or(0, |at| at + 1);
     let (old_end, new_end) = (old.len() - suffix, new.len() - suffix);
     // No tail if the changed tokens of each side stop at the end of a statement.
     let whole = |side: &[TokenTree], end: usize| end == prefix || ends(side, end - 1);
     let tail = if whole(&old, old_end) && whole(&new, new_end) {
         0
     } else {
-        (new_end..new.len())
-            .find(|at| ends(&new, *at))
-            .map(|at| at + 1 - new_end)
-            .unwrap_or(suffix)
+        (new_end..new.len()).find(|at| ends(&new, *at)).map_or(suffix, |at| at + 1 - new_end)
     };
-    if let (1, 1, Some(TokenTree::Group(a)), Some(TokenTree::Group(b))) = (old_end - prefix, new_end - prefix, old.get(prefix), new.get(prefix)) {
-        if a.delimiter() == b.delimiter() {
-            let (inner_old, inner_new, _) = changed(a.stream().into_iter().collect(), b.stream().into_iter().collect());
-            let wrap = |side: &[TokenTree], inner: Vec<TokenTree>, end: usize| {
-                let mut out: Vec<TokenTree> = side[start..prefix].to_vec();
-                out.push(TokenTree::Group(semilla_syntax::tt::Group::new(
-                    a.delimiter(),
-                    inner.into_iter().collect(),
-                )));
-                out.extend(side[end..end + tail].iter().cloned());
-                out
-            };
-            return (wrap(&old, inner_old, old_end), wrap(&new, inner_new, new_end), start == 0);
-        }
+    if let (1, 1, Some(TokenTree::Group(a)), Some(TokenTree::Group(b))) = (old_end - prefix, new_end - prefix, old.get(prefix), new.get(prefix))
+        && a.delimiter() == b.delimiter()
+    {
+        let (inner_old, inner_new, _) = changed(a.stream().into_iter().collect(), b.stream().into_iter().collect());
+        let wrap = |side: &[TokenTree], inner: Vec<TokenTree>, end: usize| {
+            let mut out: Vec<TokenTree> = side[start..prefix].to_vec();
+            out.push(TokenTree::Group(semilla_syntax::tt::Group::new(
+                a.delimiter(),
+                inner.into_iter().collect(),
+            )));
+            out.extend(side[end..end + tail].iter().cloned());
+            out
+        };
+        return (wrap(&old, inner_old, old_end), wrap(&new, inner_new, new_end), start == 0);
     }
     (old[start..old_end + tail].to_vec(), new[start..new_end + tail].to_vec(), start == 0)
 }
@@ -531,7 +525,7 @@ fn without_free_parts(stream: TokenStream) -> String {
             index += 1;
         }
     }
-    kept.extend(tokens[index..].iter().map(|token| token.to_string()));
+    kept.extend(tokens[index..].iter().map(std::string::ToString::to_string));
     kept.join(" ")
 }
 
@@ -625,7 +619,7 @@ fn without_item_docs(stream: TokenStream) -> String {
         }
         index += 2;
     }
-    kept.extend(tokens[index..].iter().map(|token| token.to_string()));
+    kept.extend(tokens[index..].iter().map(std::string::ToString::to_string));
     kept.join(" ")
 }
 

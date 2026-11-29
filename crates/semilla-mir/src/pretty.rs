@@ -10,8 +10,8 @@
 //!
 //! The forms that the printer of the tool chain `nightly-2026-10-25` refuses (design 66.11):
 //!
-//! - an `if` whose `else` is not a block with no label and not an `if` (`print_else`: "print_if
-//!   saw if with weird alternative");
+//! - an `if` whose `else` is not a block with no label and not an `if` (`print_else`: `print_if
+//!   saw if with weird alternative`);
 //! - a missing pattern (`PatKind::Missing`) inside a tree, except the pattern of a parameter of
 //!   a function (`print_pat`: `unreachable!`); the printer prints no pattern for such a
 //!   parameter (`fn(u8)`), and a missing pattern alone (a node of an expansion) has the empty
@@ -122,7 +122,7 @@ impl<'a> Visitor<'a> for Check {
     /// `fn(_)`) has a missing pattern: the printer prints only its type.
     fn visit_param(&mut self, param: &'a rustc_ast::Param) -> Self::Result {
         if matches!(param.pat.kind, PatKind::Missing) {
-            for attr in param.attrs.iter() {
+            for attr in &param.attrs {
                 self.visit_attribute(attr)?;
             }
             return self.visit_ty(&param.ty);

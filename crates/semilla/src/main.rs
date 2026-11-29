@@ -596,6 +596,7 @@ pub struct TimeTotal {
 }
 
 impl TimeTotal {
+    #[must_use]
     pub const fn new() -> Self {
         Self {
             nanos: std::sync::atomic::AtomicU64::new(0),
@@ -617,6 +618,12 @@ impl TimeTotal {
         if std::env::var_os("SEMILLA_TIMING").is_some() && count > 0 {
             eprintln!("[timing] total of {phase} ({count} times): {:.2} s", nanos as f64 / 1e9);
         }
+    }
+}
+
+impl Default for TimeTotal {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -702,6 +709,8 @@ const OLD_OPTION_LINE: &str =
 /// [R83.1-1] The error line of a removed option or variable of the mode (design 83), or `None`.
 /// Each step builds the two trees and has their MIR, and each step runs the build check.
 fn removed_option(command: &Command) -> Option<String> {
+    const MIR: &str = "Semilla has one mode, and each step builds the two trees and has their MIR";
+    const CHECK: &str = "each step runs the build check, and a step that does not build is not stored";
     let set = |name: &str| std::env::var(name).is_ok_and(|value| !value.is_empty() && value != "0");
     let (compiled, no_check) = match command {
         Command::Step { compiled, no_check, .. } | Command::Tag { compiled, no_check, .. } => (*compiled, *no_check),
@@ -714,8 +723,6 @@ fn removed_option(command: &Command) -> Option<String> {
         _ => (false, false),
     };
     let line = |what: &str, why: &str| Some(format!("{what} is gone (design 83): {why}. Remove it."));
-    const MIR: &str = "Semilla has one mode, and each step builds the two trees and has their MIR";
-    const CHECK: &str = "each step runs the build check, and a step that does not build is not stored";
     if compiled {
         line("the option `--compiled`", MIR)
     } else if no_check {
@@ -883,6 +890,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             fast,
             ..
         } => {
+            // [R96.9-1] The output first, then the store write of the result of the change set.
+            use std::io::Write as _;
             let intent = intent.context("give the intent: `semilla step \"<intent>\"`")?;
             let intent_files = app.read_intent_files(&intent_files)?;
             let request = onestep::StepRequest {
@@ -900,8 +909,6 @@ fn run(cli: Cli) -> Result<ExitCode> {
             };
             let (text, stored) = app.step_once(&request)?;
             print!("{text}");
-            // [R96.9-1] The output first, then the store write of the result of the change set.
-            use std::io::Write as _;
             let _ = std::io::stdout().flush();
             app.finish_deferred()?;
             // Design 37.22: the build code cache keeps the entries of the stored steps and the
@@ -1144,7 +1151,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             return Ok(if result.report.accepted { ExitCode::SUCCESS } else { ExitCode::from(1) });
         }
         Command::SuggestClaims => {
-            println!("suggest-claims is retired: Semilla derives a fact for each change (design 24). Run `semilla step \"<intent>\"`.")
+            println!("suggest-claims is retired: Semilla derives a fact for each change (design 24). Run `semilla step \"<intent>\"`.");
         }
         Command::Group { id, kind, title, why, steps } => {
             let kind: GroupKind =
@@ -1152,8 +1159,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             app.group_set(&id, kind, &title, &why, steps)?;
             println!("group {id} saved");
         }
-        Command::Subgroups { group, set } => match set {
-            Some(file) => {
+        Command::Subgroups { group, set } => {
+            if let Some(file) = set {
                 let layout: Vec<Subgroup> = serde_json::from_str(&std::fs::read_to_string(file)?)?;
                 let errors = app.subgroups_set(&group, layout)?;
                 if errors.is_empty() {
@@ -1162,8 +1169,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     println!("rejected:\n{}", errors.join("\n"));
                     return Ok(ExitCode::from(1));
                 }
-            }
-            None => {
+            } else {
                 let saved = app.subgroups_saved(&group)?;
                 if saved.is_empty() {
                     std::println!(
@@ -1174,7 +1180,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     std::println!("the saved layout:\n{}", serde_json::to_string_pretty(&saved)?);
                 }
             }
-        },
+        }
         Command::Index => println!("{}", app.index()?),
         Command::Intent { action: IntentAction::Doc } => {
             print!("{}", semilla_intent::methods::documentation());
@@ -1279,7 +1285,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 "  level: {}   kind: {}   category: {}   role: {}",
                 format!("{:?}", op.level).to_lowercase(),
                 format!("{:?}", op.kind).to_lowercase(),
-                op.category.map(|category| category.name()).unwrap_or("none"),
+                op.category.map_or("none", semilla_core::Category::name),
                 serde_json::to_value(op.role).unwrap().as_str().unwrap()
             );
             println!(

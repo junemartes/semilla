@@ -194,9 +194,12 @@ fn run_driver(driver: &Path, lib: &Path, file: &Path, level: &str) -> Vec<BodyRe
         .env("LD_LIBRARY_PATH", lib)
         .output()
         .expect("the driver starts");
-    if !output.status.success() {
-        panic!("the driver failed on {}:\n{}", file.display(), String::from_utf8_lossy(&output.stderr));
-    }
+    assert!(
+        output.status.success(),
+        "the driver failed on {}:\n{}",
+        file.display(),
+        String::from_utf8_lossy(&output.stderr)
+    );
     let text = String::from_utf8(output.stdout).expect("the driver output is UTF-8");
     semilla_normal::parse_records(&text).expect("the driver output is a list of records")
 }

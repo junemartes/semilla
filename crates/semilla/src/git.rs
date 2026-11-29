@@ -24,19 +24,19 @@ use crate::store::Store;
 
 /// The hash of the empty tree in a repository with SHA-1 and with SHA-256 (design 62). A git
 /// tree is its content, so a tree with no entry has exactly one of these hashes.
-pub const EMPTY_TREES: [&str; 2] = [
+pub(crate) const EMPTY_TREES: [&str; 2] = [
     "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
     "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321",
 ];
 
 /// True for the empty tree (the tree before a root commit).
-pub fn is_empty_tree(tree: &str) -> bool {
+pub(crate) fn is_empty_tree(tree: &str) -> bool {
     EMPTY_TREES.contains(&tree)
 }
 
 /// The configuration that each git command of Semilla gets with `-c`. It stops each hook and
 /// each program that the configuration of the repository can name.
-pub const SAFE_CONFIG: &[&str] = &[
+pub(crate) const SAFE_CONFIG: &[&str] = &[
     // No hook runs (`reference-transaction`, `post-index-change`, `pre-auto-gc`, and each other).
     "core.hooksPath=/dev/null",
     // No file system monitor program runs when git reads the working tree.
@@ -71,7 +71,7 @@ pub const SAFE_CONFIG: &[&str] = &[
 /// The environment of each git command. Replace refs, the shallow file, and the graft file do
 /// not change an object or hide a parent. Git gets no missing object from a remote, asks no
 /// question, and takes no optional lock.
-pub const SAFE_ENV: &[(&str, &str)] = &[
+pub(crate) const SAFE_ENV: &[(&str, &str)] = &[
     ("GIT_NO_REPLACE_OBJECTS", "1"),
     ("GIT_SHALLOW_FILE", ""),
     ("GIT_GRAFT_FILE", "/dev/null"),
@@ -111,7 +111,7 @@ fn git_command() -> Command {
 
 /// A git repository with a working tree.
 #[derive(Clone, Debug)]
-pub struct Repo {
+pub(crate) struct Repo {
     pub root: PathBuf,
     /// The cache folder of this repository. It is outside the repository folder (I5).
     pub store: Arc<Store>,
@@ -119,7 +119,7 @@ pub struct Repo {
 
 impl Repo {
     /// Finds the repository that contains `dir`.
-    pub fn discover(dir: &Path) -> Result<Repo> {
+    pub(crate) fn discover(dir: &Path) -> Result<Repo> {
         let output = git_command()
             .arg("-C")
             .arg(dir)
@@ -136,12 +136,12 @@ impl Repo {
 
     /// The `.semilla` folder of the repository. It holds only the session of the agent: claims,
     /// never a datum of a result (I5).
-    pub fn state_dir(&self) -> PathBuf {
+    pub(crate) fn state_dir(&self) -> PathBuf {
         self.root.join(".semilla")
     }
 
     /// The cache folder of this repository, outside the repository folder.
-    pub fn cache_dir(&self) -> PathBuf {
+    pub(crate) fn cache_dir(&self) -> PathBuf {
         self.store.dir.clone()
     }
 
@@ -149,12 +149,12 @@ impl Repo {
     /// `.cargo/config` of the parent folders of the build, so a build inside the repository reads
     /// the cargo configuration of the working tree. Then a new `.cargo/config` in a step changes
     /// the builds of both trees, and the change is not visible (C5).
-    pub fn build_base(&self) -> PathBuf {
+    pub(crate) fn build_base(&self) -> PathBuf {
         self.store.dir.join("build")
     }
 
     /// Runs git and returns its standard output.
-    pub fn git(&self, args: &[&str]) -> Result<String> {
+    pub(crate) fn git(&self, args: &[&str]) -> Result<String> {
         self.git_env(args, &[])
     }
 
@@ -178,7 +178,7 @@ impl Repo {
     /// (with the clean filters of the repository), so the tree of a step is the tree that the
     /// commit gets. This command is for the agent (`step`). Each check reads the tree as raw
     /// blobs, so a filter cannot hide a change from a result.
-    pub fn write_tree(&self) -> Result<String> {
+    pub(crate) fn write_tree(&self) -> Result<String> {
         let _span = semilla_core::tasks::span("the tree of the working files");
         let index = self.private_path("index");
         let _ = std::fs::remove_file(&index);
@@ -193,7 +193,7 @@ impl Repo {
     }
 
     /// The tree of a commit. `COMMIT^` is the first parent from the raw commit object.
-    pub fn commit_tree(&self, commit: &str) -> Result<String> {
+    pub(crate) fn commit_tree(&self, commit: &str) -> Result<String> {
         if let Some(child) = commit.strip_suffix('^') {
             let parent = self.parent(child)?.with_context(|| format!("commit {child} has no parent"))?;
             return self.git(&["rev-parse", "--verify", &format!("{parent}^{{tree}}")]);
@@ -203,7 +203,7 @@ impl Repo {
 
     /// The first parent of a commit, from the raw commit object. A shallow file or a graft in the
     /// repository folder cannot hide the parent.
-    pub fn parent(&self, commit: &str) -> Result<Option<String>> {
+    pub(crate) fn parent(&self, commit: &str) -> Result<Option<String>> {
         let hash = self.git(&["rev-parse", "--verify", &format!("{commit}^{{commit}}")])?;
         let text = self.git(&["cat-file", "commit", &hash])?;
         Ok(text
@@ -215,7 +215,7 @@ impl Repo {
 
     /// Each parent of a commit, in order, from the raw commit object (design 62). The first
     /// one is the first parent. A root commit has none.
-    pub fn parents(&self, commit: &str) -> Result<Vec<String>> {
+    pub(crate) fn parents(&self, commit: &str) -> Result<Vec<String>> {
         let hash = self.git(&["rev-parse", "--verify", &format!("{commit}^{{commit}}")])?;
         let text = self.git(&["cat-file", "commit", &hash])?;
         Ok(text
@@ -229,12 +229,12 @@ impl Repo {
     /// The hash of the empty tree. Git knows this tree also when the object store does not
     /// have it, so the call writes nothing. A tree with no entry is the empty tree: its hash is
     /// one of [`EMPTY_TREES`].
-    pub fn empty_tree(&self) -> Result<String> {
+    pub(crate) fn empty_tree(&self) -> Result<String> {
         self.git(&["hash-object", "-t", "tree", "/dev/null"])
     }
 
     /// The first line of the message of a commit.
-    pub fn subject(&self, commit: &str) -> Result<String> {
+    pub(crate) fn subject(&self, commit: &str) -> Result<String> {
         self.git(&["log", "-1", "--no-show-signature", "--format=%s", commit])
     }
 
@@ -249,7 +249,7 @@ impl Repo {
     /// a private folder first, then a rename puts it in place. The rename is atomic, so a cache
     /// folder that exists is complete, also when other processes write the same tree at the same
     /// time.
-    pub fn materialize(&self, tree: &str) -> Result<PathBuf> {
+    pub(crate) fn materialize(&self, tree: &str) -> Result<PathBuf> {
         let base = self.store.dir.join("snapshots");
         let dir = base.join(tree);
         if dir.exists() {
@@ -357,7 +357,7 @@ impl Repo {
     /// A build can write its build folder (a build script, a proc macro). So Semilla does not
     /// trust the folder: a file that the tree does not have is removed, and a file whose state
     /// (size, change time, kind) is not the state that Semilla recorded is written again.
-    pub fn checkout_build(&self, dir: &Path, tree: &str) -> Result<()> {
+    pub(crate) fn checkout_build(&self, dir: &Path, tree: &str) -> Result<()> {
         let entries = self.tree_entries(tree)?;
         let record = dir.with_extension("files");
         let known: BTreeMap<String, String> = std::fs::read_to_string(&record)
@@ -392,7 +392,7 @@ impl Repo {
     /// be `from`. A private index keeps the user's index unchanged. Git writes only the files that
     /// differ, and removes the files that `to` does not have. Ignored files stay. This command is
     /// for the agent (the replay): it writes the working tree as `git checkout` writes it.
-    pub fn switch_worktree(&self, from: &str, to: &str) -> Result<()> {
+    pub(crate) fn switch_worktree(&self, from: &str, to: &str) -> Result<()> {
         if from == to {
             return Ok(());
         }
@@ -408,7 +408,7 @@ impl Repo {
 
     /// The line hunks between two trees (`git diff -U0`), for all files or for one file. No
     /// external diff program and no text conversion program runs.
-    pub fn hunks(&self, from: &str, to: &str, file: Option<&str>) -> Result<Vec<Hunk>> {
+    pub(crate) fn hunks(&self, from: &str, to: &str, file: Option<&str>) -> Result<Vec<Hunk>> {
         let mut args = vec!["diff", "-U0", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", from, to];
         if let Some(file) = file {
             args.extend(["--", file]);
@@ -418,7 +418,7 @@ impl Repo {
 
     /// A new tree: `base` with some files replaced (`Some`) or removed (`None`). The working tree
     /// and the user's index do not change.
-    pub fn tree_with(&self, base: &str, files: &BTreeMap<String, Option<String>>) -> Result<String> {
+    pub(crate) fn tree_with(&self, base: &str, files: &BTreeMap<String, Option<String>>) -> Result<String> {
         let index = self.private_path("index");
         let blob = self.private_path("blob");
         let env = [("GIT_INDEX_FILE", index.as_path())];
@@ -449,7 +449,7 @@ impl Repo {
     /// The agent can write a tree object by hand. So a path that can leave the folder of the tree
     /// (`..`, an absolute path, `.git`), a path that occurs two times, and a path below an entry
     /// that is not a folder are errors.
-    pub fn tree_entries(&self, tree: &str) -> Result<BTreeMap<String, FileEntry>> {
+    pub(crate) fn tree_entries(&self, tree: &str) -> Result<BTreeMap<String, FileEntry>> {
         let text = self.git(&["ls-tree", "-r", "-l", "-z", "--full-tree", tree])?;
         let mut entries = BTreeMap::new();
         for record in text.split('\0').filter(|record| !record.is_empty()) {
@@ -493,7 +493,7 @@ impl Repo {
     }
 
     /// The files that differ between two trees.
-    pub fn changed_files(&self, from: &str, to: &str) -> Result<Vec<String>> {
+    pub(crate) fn changed_files(&self, from: &str, to: &str) -> Result<Vec<String>> {
         Ok(self
             .git(&["diff-tree", "-r", "--name-only", "--no-renames", from, to])?
             .lines()
@@ -502,7 +502,7 @@ impl Repo {
     }
 
     /// Stores a note on a commit, under `refs/notes/semilla`.
-    pub fn write_note(&self, commit: &str, text: &str) -> Result<()> {
+    pub(crate) fn write_note(&self, commit: &str, text: &str) -> Result<()> {
         let file = self.private_path("note");
         std::fs::write(&file, text)?;
         let result = self.git(&["notes", "--ref=semilla", "add", "-f", "-F", &file.to_string_lossy(), commit]);
@@ -511,12 +511,12 @@ impl Repo {
     }
 
     /// Reads the note of a commit.
-    pub fn read_note(&self, commit: &str) -> Result<String> {
+    pub(crate) fn read_note(&self, commit: &str) -> Result<String> {
         self.git(&["notes", "--ref=semilla", "show", commit])
     }
 
     /// Keeps a tree reachable with a ref, so that `git gc` does not remove it.
-    pub fn keep_tree(&self, reference: &str, tree: &str, message: &str) -> Result<()> {
+    pub(crate) fn keep_tree(&self, reference: &str, tree: &str, message: &str) -> Result<()> {
         let commit = self.git(&["commit-tree", "--no-gpg-sign", tree, "-m", message])?;
         self.git(&["update-ref", reference, &commit])?;
         Ok(())
@@ -630,7 +630,7 @@ fn remove_unknown(root: &Path, dir: &Path, entries: &BTreeMap<String, FileEntry>
 /// One hunk of a line diff. The old lines are in the "from" tree, the new lines in the "to" tree.
 /// A count of 0 means an insert (old) or a delete (new) after the start line.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Hunk {
+pub(crate) struct Hunk {
     pub file: String,
     pub old_start: usize,
     pub old_count: usize,
@@ -642,18 +642,18 @@ pub struct Hunk {
 
 impl Hunk {
     /// The lines of the hunk in the new file. A delete has the line before it.
-    pub fn new_range(&self) -> (usize, usize) {
+    pub(crate) fn new_range(&self) -> (usize, usize) {
         (self.new_start, self.new_start + self.new_count.max(1) - 1)
     }
 
     /// The lines of the hunk in the old file. An insert has the line before it.
-    pub fn old_range(&self) -> (usize, usize) {
+    pub(crate) fn old_range(&self) -> (usize, usize) {
         (self.old_start, self.old_start + self.old_count.max(1) - 1)
     }
 }
 
 /// Parses the output of `git diff -U0`.
-pub fn parse_hunks(text: &str) -> Vec<Hunk> {
+pub(crate) fn parse_hunks(text: &str) -> Vec<Hunk> {
     let mut hunks: Vec<Hunk> = Vec::new();
     let (mut old_file, mut file) = (String::new(), String::new());
     for line in text.lines() {
@@ -695,7 +695,7 @@ pub fn parse_hunks(text: &str) -> Vec<Hunk> {
 
 /// Applies a subset of the hunks of one file. The hunks come from one diff of `old` to `new`, so
 /// their old line numbers all refer to `old`.
-pub fn apply_hunks(old: &str, new: &str, hunks: &[&Hunk]) -> String {
+pub(crate) fn apply_hunks(old: &str, new: &str, hunks: &[&Hunk]) -> String {
     let old_lines: Vec<&str> = old.split_inclusive('\n').collect();
     let new_lines: Vec<&str> = new.split_inclusive('\n').collect();
     let mut sorted: Vec<&&Hunk> = hunks.iter().collect();

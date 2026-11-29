@@ -232,7 +232,7 @@ impl NameIndex {
             list.dedup();
         }
         for list in index.unsafe_blocks.values_mut() {
-            list.sort();
+            list.sort_unstable();
             list.dedup();
         }
         for list in index.cfgs.values_mut() {
@@ -250,6 +250,7 @@ impl NameIndex {
     /// True if the compiler built code at the range: a definition that is not a module has a
     /// place that contains it. Code under a `cfg` that the configuration turns off, a macro
     /// definition, and a file that no unit compiles are not built.
+    #[must_use]
     pub fn built(&self, file: &str, start: usize, end: usize) -> bool {
         self.defs_in(file).any(|def| {
             def.kind != "module" && def.kind != "macro" && !def.kind.ends_with("macro") && def.span.is_some_and(|(s, e)| s <= start && end <= e)
@@ -259,6 +260,7 @@ impl NameIndex {
     /// The definition of an item of the syntax tree: the definition with the name whose name
     /// is in the range (the outermost one). An impl has no name: the outermost impl whose
     /// place starts in the range.
+    #[must_use]
     pub fn def_of(&self, file: &str, start: usize, end: usize, name: &str, impl_item: bool) -> Option<&Def> {
         self.defs_in(file)
             .filter(|def| {
@@ -268,7 +270,7 @@ impl NameIndex {
                     def.name == name && def.ident.is_some_and(|(s, e)| start <= s && e <= end)
                 }
             })
-            .max_by_key(|def| def.span.map(|(s, e)| e - s).unwrap_or(0))
+            .max_by_key(|def| def.span.map_or(0, |(s, e)| e - s))
     }
 
     /// What the compiler resolves each name of the range to.
@@ -283,6 +285,7 @@ impl NameIndex {
 
     /// True if an `unsafe` block that the author wrote meets the range, or if the range has
     /// the name of an `unsafe fn`, an `unsafe impl`, or an `unsafe trait` (R70.2-1 (a)).
+    #[must_use]
     pub fn unsafe_in(&self, file: &str, start: usize, end: usize) -> bool {
         let meets = |(s, e): (usize, usize)| s < end.max(start + 1) && start < e;
         self.unsafe_blocks.get(file).into_iter().flatten().any(|block| meets(*block))
@@ -305,6 +308,7 @@ impl NameIndex {
     }
 
     /// True if a false `cfg` removes an item with this name in this configuration.
+    #[must_use]
     pub fn removes(&self, name: &str) -> bool {
         self.removed.contains(name)
     }
@@ -312,6 +316,7 @@ impl NameIndex {
 
 /// The byte offset of a line (from 1) and a column (a count of characters from 0) in a text.
 /// `None` for a place outside the text.
+#[must_use]
 pub fn offset(text: &str, line: usize, column: usize) -> Option<usize> {
     let mut start = 0;
     for _ in 1..line {

@@ -293,7 +293,7 @@ fn entry(id: &str, kind: EntryKind, nodes: Vec<usize>, affected: &[&str]) -> Fac
         kind: Some(kind),
         nodes,
         positions,
-        affected: affected.iter().map(|name| name.to_string()).collect(),
+        affected: affected.iter().map(std::string::ToString::to_string).collect(),
         ..Default::default()
     }
 }
@@ -476,7 +476,7 @@ fn a_change_of_a_body_with_no_edit_goes_to_the_section_of_the_compiled_code_with
     let (mut edited, _) = mapped(vec![change("+ branch `a`", vec![(1, at(10, 15))], false)], None);
     apply(&mut edited);
     let flow = edited.report.flow.unwrap();
-    assert!(flow.no_entry.is_empty());
+    assert_eq!(flow.no_entry, [] as [semilla_core::report::NoEntryGraph; 0]);
     assert_eq!(flow.cover.map(|cover| (cover.entries, cover.no_edit)), Some((1, 0)));
 }
 

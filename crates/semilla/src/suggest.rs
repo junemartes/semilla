@@ -30,9 +30,8 @@ impl NormalOracle {
             let flags = checked
                 .iter()
                 .find(|known| known.name() == *config)
-                .map(|known| known.cargo_args().join(" "))
-                .unwrap_or_default();
-            let package = self.package_of(before, &checked, case.calls.first().map(|call| call.target.as_str()).unwrap_or_default());
+                .map_or_default(|known| known.cargo_args().join(" "));
+            let package = self.package_of(before, &checked, case.calls.first().map_or_default(|call| call.target.as_str()));
             let place = TestPlace {
                 flags: &flags,
                 package: &package,
@@ -52,12 +51,11 @@ impl NormalOracle {
         let flags = checked
             .iter()
             .find(|known| known.name() == config)
-            .map(|known| known.cargo_args().join(" "))
-            .unwrap_or_default();
+            .map_or_default(|known| known.cargo_args().join(" "));
         let package = self.package_of(
             &step.tree_before,
             &checked,
-            case.calls.first().map(|call| call.target.as_str()).unwrap_or_default(),
+            case.calls.first().map_or_default(|call| call.target.as_str()),
         );
         let place = TestPlace {
             flags: &flags,

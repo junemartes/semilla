@@ -68,7 +68,7 @@ fn record_of(ws: &Workspace) -> semilla_core::namerec::NameIndex {
             };
             for full in paths {
                 let Some((_, last)) = full.rsplit_once("::") else { continue };
-                if let Some((name_start, _, _)) = found.iter().filter(|(s, _, word)| *s >= start && *s < end && word == last).last() {
+                if let Some((name_start, _, _)) = found.iter().rfind(|(s, _, word)| *s >= start && *s < end && word == last) {
                     let def = *by_name.entry(last.to_string()).or_insert_with(|| {
                         defs.push(serde_json::json!({"p": full, "n": last, "k": "struct"}));
                         defs.len() - 1
@@ -143,8 +143,8 @@ fn compiled(links: &[(&str, Option<&str>)], functions: &[(&str, &[&str], &[&str]
     for (name, old, new) in functions {
         let calls = ClaimCalls {
             calls: [
-                old.iter().map(|text| text.to_string()).collect(),
-                new.iter().map(|text| text.to_string()).collect(),
+                old.iter().map(std::string::ToString::to_string).collect(),
+                new.iter().map(std::string::ToString::to_string).collect(),
             ],
             fields: Default::default(),
         };
@@ -277,7 +277,7 @@ fn a_file_edit_is_not_a_node_of_the_ast_diff() {
         run.outcome.edits
     );
     assert_eq!(run.map().nodes, 0);
-    assert!(run.map().entries.is_empty());
+    assert_eq!(run.map().entries, [] as [semilla_core::AstEntry; 0]);
 }
 
 // rule+ R79.2-1
@@ -764,7 +764,7 @@ fn a_node_that_is_not_mapped_gives_its_texts_and_a_template() {
     let run = run79(&files(&lib(OLD)), &files(&lib(NEW)), None, None, false);
     let entry = run.entry("added", "demo::f/S1");
     assert_eq!(entry.after, "let b = a + 0;");
-    assert!(entry.before.is_empty());
+    assert_eq!(entry.before, "");
     assert_eq!(
         entry.template,
         "#[same(demo::f)] fn f(x: u32) -> bool { after::demo::f(x) == before::demo::f(x) }"

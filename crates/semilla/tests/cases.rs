@@ -124,6 +124,7 @@ fn base64(text: &str) -> Result<Vec<u8>, String> {
 
 impl Case {
     fn parse(id: &str, file: &Path, text: &str) -> Result<Case, String> {
+        const EXPECTED: &str = "=== expected\n";
         let mut case = Case {
             id: id.to_string(),
             file: file.to_path_buf(),
@@ -141,9 +142,8 @@ impl Case {
             head: String::new(),
             expected: None,
         };
-        const EXPECTED: &str = "=== expected\n";
         let (head, expected) = match text.find(&format!("\n{EXPECTED}")) {
-            Some(at) => (&text[..at + 1], Some(text[at + 1 + EXPECTED.len()..].to_string())),
+            Some(at) => (&text[..=at], Some(text[at + 1 + EXPECTED.len()..].to_string())),
             None => (text, None),
         };
         if !head.is_empty() && !head.ends_with('\n') {
@@ -235,7 +235,7 @@ mod pattern {
         Repeat(Box<Node>, usize, Option<usize>),
     }
 
-    pub struct Pattern {
+    pub(crate) struct Pattern {
         nodes: Vec<Vec<Node>>,
         fold: bool,
         lines: bool,
@@ -390,7 +390,7 @@ mod pattern {
     }
 
     impl Pattern {
-        pub fn new(text: &str) -> Result<Pattern, String> {
+        pub(crate) fn new(text: &str) -> Result<Pattern, String> {
             let mut pattern = Pattern {
                 nodes: Vec::new(),
                 fold: false,
@@ -422,7 +422,7 @@ mod pattern {
         }
 
         /// True if the pattern matches at a position of the text (a search, not a full match).
-        pub fn finds(&self, text: &str) -> bool {
+        pub(crate) fn finds(&self, text: &str) -> bool {
             let chars: Vec<char> = text.chars().collect();
             (0..=chars.len()).any(|start| self.alternatives(&self.nodes, &chars, start, &mut |_| true))
         }
@@ -687,7 +687,7 @@ fn equivalence_problems(output: &str, different: &[String]) -> Vec<String> {
             }
             for line in lines {
                 let own = line.trim_start_matches("equivalence: ").split("; the body:").next().unwrap_or_default();
-                if own.starts_with("equivalent") || own.split("; ").any(|part| part.starts_with("`") && part.contains(": equivalent")) {
+                if own.starts_with("equivalent") || own.split("; ").any(|part| part.starts_with('`') && part.contains(": equivalent")) {
                     problems.push(format!("the case marks the fact different, and it gets `{line}`: {}", fact.head));
                 }
             }
@@ -962,8 +962,7 @@ fn comment_problems(output: &str, old: &BTreeMap<String, Vec<u8>>, new: &BTreeMa
             }
             let parts: Vec<(usize, usize, String)> = new
                 .get(file)
-                .map(|bytes| tree_comments(&String::from_utf8_lossy(bytes)))
-                .unwrap_or_default()
+                .map_or_default(|bytes| tree_comments(&String::from_utf8_lossy(bytes)))
                 .into_iter()
                 .filter(|(start, end, _)| first <= *start && *end <= last)
                 .collect();
@@ -1803,12 +1802,12 @@ fn flow_problems(text: &str) -> Vec<String> {
         for part in summary.split(", ") {
             let number = |text: &str| text.split(' ').next().and_then(|word| word.parse::<usize>().ok());
             if word == "graph added" || word == "graph removed" {
-                let offset = if word == "graph added" { 0 } else { 1 };
+                let offset = usize::from(word != "graph added");
                 if let Some(value) = number(part) {
                     if part.contains("point") {
-                        want[offset] = value
+                        want[offset] = value;
                     } else if part.contains("arrow") {
-                        want[3 + offset] = value
+                        want[3 + offset] = value;
                     }
                 }
                 continue;
@@ -1996,21 +1995,20 @@ fn index_records(folder: &Path) -> Result<Vec<semilla_normal::BodyRecord>, Strin
     for file in files {
         let bytes = std::fs::read(&file).map_err(|error| error.to_string())?;
         let handle = std::sync::Arc::new(std::fs::File::open(&file).map_err(|error| error.to_string())?);
-        match semilla_normal::index::build(&bytes, Some(&handle)) {
-            Some((index, _)) => out.extend(semilla_normal::index::records(&index, Some(&handle)).ok_or("an index does not decode")?),
-            None => {
-                let text = String::from_utf8_lossy(&bytes);
-                let unit = semilla_normal::unit_settings(&text);
-                out.extend(
-                    semilla_normal::parse_records(&text)
-                        .map_err(|error| error.to_string())?
-                        .into_iter()
-                        .map(|mut record| {
-                            record.unit.clone_from(&unit);
-                            record
-                        }),
-                );
-            }
+        if let Some((index, _)) = semilla_normal::index::build(&bytes, Some(&handle)) {
+            out.extend(semilla_normal::index::records(&index, Some(&handle)).ok_or("an index does not decode")?)
+        } else {
+            let text = String::from_utf8_lossy(&bytes);
+            let unit = semilla_normal::unit_settings(&text);
+            out.extend(
+                semilla_normal::parse_records(&text)
+                    .map_err(|error| error.to_string())?
+                    .into_iter()
+                    .map(|mut record| {
+                        record.unit.clone_from(&unit);
+                        record
+                    }),
+            );
         }
     }
     Ok(out)
@@ -2307,9 +2305,10 @@ fn record_files(copy: &Path) -> BTreeMap<String, String> {
                 } else {
                     format!(
                         "unknown_{}",
-                        part.split_once('#')
-                            .map(|(word, rest)| format!("{word}#{}", rest.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.')))
-                            .unwrap_or_else(|| part.to_string())
+                        part.split_once('#').map_or_else(
+                            || part.to_string(),
+                            |(word, rest)| format!("{word}#{}", rest.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.'))
+                        )
                     )
                 }
             })
@@ -2378,7 +2377,7 @@ impl Work {
             .env_remove("SEMILLA_NO_CHECK")
             .env_remove("SEMILLA_OWN_LINE_DIFF");
         command.env("SEMILLA_CACHE_DIR", folder.join("cache"));
-        if TIMED.with(|timed| timed.get()) {
+        if TIMED.with(std::cell::Cell::get) {
             command.env("SEMILLA_TIMING", "1");
         } else {
             command.env_remove("SEMILLA_TIMING");
@@ -2793,6 +2792,9 @@ fn check(case: &Case) -> Result<Outcome, String> {
     // no note. A tag never replaces a fact.
     let files: BTreeSet<&str> = changed.iter().map(|(file, _, _)| file.as_str()).collect();
     if !files.is_empty() && files.iter().all(|file| !file.contains([',', '='])) && step.code != 2 {
+        // A new line of the output with a tag is a line of the tag view (design 55.3), or the
+        // command. Only a fact with no position is not in the tag: the tag has each hunk.
+        const NO_POSITION: &str = "facts with no position (a tag selects changed lines; these facts have none): ";
         let folder = work.copy("c")?;
         let mut options = case.options.clone();
         // The form `--tag=…`: the name of a file can start with `-`.
@@ -2846,9 +2848,6 @@ fn check(case: &Case) -> Result<Outcome, String> {
         for problem in comment_problems(&tagged_output, &case.old, &case.new) {
             work.fail("comments", format!("with a tag: {problem}"));
         }
-        // A new line of the output with a tag is a line of the tag view (design 55.3), or the
-        // command. Only a fact with no position is not in the tag: the tag has each hunk.
-        const NO_POSITION: &str = "facts with no position (a tag selects changed lines; these facts have none): ";
         let no_position = tagged_output.lines().any(|line| line.trim().starts_with(NO_POSITION));
         let known: BTreeSet<&str> = output.lines().map(str::trim).collect();
         for line in tagged_output.lines().map(str::trim).filter(|line| !known.contains(line)) {
@@ -2965,10 +2964,10 @@ fn check(case: &Case) -> Result<Outcome, String> {
         for line in flagged.difference(&changed) {
             work.fail("cover", format!("the flagged line {} is not a changed line", line_text(line)));
         }
-        if let Some(line) = output.lines().map(str::trim).find(|line| line.starts_with("hunks: `git diff ")) {
-            if !line.ends_with(" <TREE> <TREE>`") {
-                work.fail("cover", format!("the hunk line does not end with the two trees: {line}"));
-            }
+        if let Some(line) = output.lines().map(str::trim).find(|line| line.starts_with("hunks: `git diff "))
+            && !line.ends_with(" <TREE> <TREE>`")
+        {
+            work.fail("cover", format!("the hunk line does not end with the two trees: {line}"));
         }
     }
     // The positions are a part of the expected text. Only a stored step shows them.
@@ -3187,7 +3186,7 @@ fn each_case_gives_its_expected_text_and_keeps_the_properties() {
         .collect();
     let next = AtomicUsize::new(0);
     let results: Mutex<Vec<(usize, Result<Outcome, String>)>> = Mutex::new(Vec::new());
-    let threads = std::thread::available_parallelism().map_or(4, |count| count.get());
+    let threads = std::thread::available_parallelism().map_or(4, std::num::NonZero::get);
     std::thread::scope(|scope| {
         for _ in 0..threads {
             // The matcher of the patterns calls itself once for each character that a `.*`

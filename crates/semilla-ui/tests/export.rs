@@ -112,7 +112,7 @@ fn both_formats_show_all_parts() {
 
     // The uncovered changes, with their hints.
     let uncovered: Vec<_> = data.report.steps.iter().flat_map(|step| step.uncovered.iter()).collect();
-    assert!(!uncovered.is_empty());
+    assert_ne!(uncovered, [] as [&semilla_core::Uncovered; 0]);
     for item in &uncovered {
         assert!(
             html.contains(&html_text(&item.description)),
@@ -128,7 +128,7 @@ fn both_formats_show_all_parts() {
     assert!(markdown.contains("## Uncovered changes"));
 
     // The flow views: in HTML for Mermaid with the inlined library, in Markdown as Mermaid blocks.
-    assert!(!data.flows.is_empty());
+    assert_ne!(data.flows, [] as [semilla_core::view::FlowGraph; 0]);
     for flow in &data.flows {
         assert!(
             html.contains(&format!("data-flow=\"{}\"", flow.function)),
@@ -1032,7 +1032,7 @@ fn data_with_comments() -> (semilla_ui::UiData, usize, String) {
             facts: vec!["f9".into()],
         },
     ];
-    for item in step.facts.iter_mut() {
+    for item in &mut step.facts {
         // Each fact of the item has the comments in the record. A reader shows them one time.
         item.comments = comments.clone();
     }

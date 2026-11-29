@@ -430,6 +430,9 @@ fn parse_change(text: &str) -> Result<(Vec<String>, String), String> {
 
 /// Checks the form of each agent fact before a step runs. The error is the message for the
 /// agent.
+///
+/// # Errors
+/// Returns the message for the agent when a fact has a form error.
 pub fn check_form(facts: &semilla_core::AgentFacts) -> Result<(), String> {
     for text in &facts.same {
         parse_same(text)?;
@@ -601,15 +604,13 @@ fn names(node: &Node, out: &mut BTreeSet<String>) {
 /// places must have the same text at each place.
 fn bind<'a>(pattern: &Node, node: &'a Node, values: &mut BTreeMap<String, &'a Node>) -> bool {
     if let Some(name) = variable(pattern) {
-        return match values.get(name) {
-            // [R77.3-6] Two values of one variable are the same expression by the syntax tree: the
-            // parentheses of an expression are not a part of its form.
-            Some(value) => same_form(value, node),
-            None => {
-                values.insert(name.to_string(), node);
-                true
-            }
-        };
+        // [R77.3-6] Two values of one variable are the same expression by the syntax tree: the
+        // parentheses of an expression are not a part of its form.
+        if let Some(value) = values.get(name) {
+            return same_form(value, node);
+        }
+        values.insert(name.to_string(), node);
+        return true;
     }
     if pattern.kind != node.kind || pattern.attr != node.attr || pattern.children.len() != node.children.len() {
         return false;
@@ -671,11 +672,6 @@ fn needs_parens(kind: &str, parent: Option<&str>) -> bool {
 /// variable in place of each part of the old node that the new node has too. `None` if the
 /// texts give no pattern that covers the edit.
 fn generalize(old: &Node, new: &Node, old_file: &str, new_file: &str) -> Option<(String, String)> {
-    let source = |file: &'_ str, node: &Node| file.get(node.span.0..node.span.1).map(str::to_string);
-    let (old_source, new_source) = (source(old_file, old)?, source(new_file, new)?);
-    // The parts of the new node, by text.
-    let mut new_parts: Vec<&Node> = Vec::new();
-    new.walk(&mut Vec::new(), &mut |_, node| new_parts.push(node));
     // The parts of the old node that become variables: the outermost first. A literal stays.
     fn pick<'a>(node: &'a Node, root: bool, new_parts: &[&Node], out: &mut Vec<&'a Node>) {
         if !root && node.kind != "lit" && node.span.1 > node.span.0 && new_parts.iter().any(|part| part.text == node.text && part.kind == node.kind) {
@@ -684,20 +680,6 @@ fn generalize(old: &Node, new: &Node, old_file: &str, new_file: &str) -> Option<
         }
         node.children.iter().for_each(|child| pick(child, false, new_parts, out));
     }
-    let mut picked: Vec<&Node> = Vec::new();
-    pick(old, true, &new_parts, &mut picked);
-    let mut texts: Vec<&str> = Vec::new();
-    for node in &picked {
-        if !texts.contains(&node.text.as_str()) {
-            texts.push(&node.text);
-        }
-    }
-    let name = |text: &str| {
-        texts
-            .iter()
-            .position(|t| *t == text)
-            .map(|index| format!("${}", (b'a' + (index % 26) as u8) as char))
-    };
     // The text of a side, with the name of the variable in place of each picked part.
     // [R77.3-6] A variable in the place of a receiver or an operand gets parentheses when its
     // value is an expression of a lower rank (a binary operation, a cast): the text of the
@@ -712,7 +694,7 @@ fn generalize(old: &Node, new: &Node, old_file: &str, new_file: &str) -> Option<
         parent: Option<&str>,
     ) {
         if let Some(name) = name(&node.text).filter(|_| !root && node.span.1 > node.span.0) {
-            let text = if needs_parens(&node.kind, parent) { format!("({name})") } else { name };
+            let text = if needs_parens(node.kind, parent) { format!("({name})") } else { name };
             out.push((node.span.0.saturating_sub(start), node.span.1.saturating_sub(start), text));
             return;
         }
@@ -720,6 +702,25 @@ fn generalize(old: &Node, new: &Node, old_file: &str, new_file: &str) -> Option<
             .iter()
             .for_each(|child| replace(child, false, source, start, name, out, Some(&*node.kind)));
     }
+    let source = |file: &'_ str, node: &Node| file.get(node.span.0..node.span.1).map(str::to_string);
+    let (old_source, new_source) = (source(old_file, old)?, source(new_file, new)?);
+    // The parts of the new node, by text.
+    let mut new_parts: Vec<&Node> = Vec::new();
+    new.walk(&mut Vec::new(), &mut |_, node| new_parts.push(node));
+    let mut picked: Vec<&Node> = Vec::new();
+    pick(old, true, &new_parts, &mut picked);
+    let mut texts: Vec<&str> = Vec::new();
+    for node in &picked {
+        if !texts.contains(&node.text.as_str()) {
+            texts.push(&node.text);
+        }
+    }
+    let name = |text: &str| {
+        texts
+            .iter()
+            .position(|t| *t == text)
+            .map(|index| format!("${}", (b'a' + (index % 26) as u8) as char))
+    };
     let side = |node: &Node, text: &str| -> Option<String> {
         let mut changes = Vec::new();
         replace(node, true, text, node.span.0, &name, &mut changes, None);
@@ -832,7 +833,7 @@ fn candidate_lines(query: &str, trees: &[&Index]) -> Vec<String> {
         }
     }
     for (mac, call, name, count) in makers.iter().take(3) {
-        let module = call.rsplit_once("::").map(|(module, _)| module).unwrap_or(call);
+        let module = call.rsplit_once("::").map_or(*call, |(module, _)| module);
         lines.push(match count {
             1 => format!("an item that a macro call makes has no path in the syntax tree. The input of the macro call `{call}` has `{name}`: give the macro call `{call}` or its module `{module}`"),
             _ => format!("an item that a macro call makes has no path in the syntax tree. The input of {count} calls of the macro `{mac}` has `{name}`: give one macro call (the first is `{call}`) or its module `{module}`"),
@@ -929,7 +930,7 @@ impl<'a> Check<'a> {
             (_, [file]) => files.get_key_value(file)?,
             (count, _) => {
                 let role = files.values().next()?.role();
-                let list: Vec<String> = files.keys().map(|file| file.to_string()).collect();
+                let list: Vec<String> = files.keys().map(std::string::ToString::to_string).collect();
                 return Some(Err(vec![
                     format!(
                         "`{query}` starts with the name of {role}. Semilla does not parse the {count} files of this target, and the step changes {} of them: give the path of the file",
@@ -949,6 +950,11 @@ impl<'a> Check<'a> {
 
     /// Resolves the loose path of a `change` item. The error has the lines for the agent.
     fn resolve(&self, query: &str) -> Result<Target, Vec<String>> {
+        fn add(found: &mut Vec<(Option<String>, Option<String>)>, pair: (Option<String>, Option<String>)) {
+            if !found.contains(&pair) {
+                found.push(pair);
+            }
+        }
         let name = plain(query);
         let file = name.strip_prefix("./").unwrap_or(&name);
         // A loose file path: the last parts of one file path of the two trees.
@@ -971,19 +977,13 @@ impl<'a> Check<'a> {
             .iter()
             .find(|path| path.as_str() == file)
             .or(files.iter().next())
-            .map(|path| path.as_str())
-            .unwrap_or(file);
+            .map_or(file, |path| path.as_str());
         if self.before.files.contains_key(file) || self.after.files.contains_key(file) {
             return Ok(self.file_target(file));
         }
         // Each item of the two trees. An item with a rename or a move is one item with two paths.
         let new_of = |old: &str| self.renames.items.get(old).cloned();
         let mut found: Vec<(Option<String>, Option<String>)> = Vec::new();
-        fn add(found: &mut Vec<(Option<String>, Option<String>)>, pair: (Option<String>, Option<String>)) {
-            if !found.contains(&pair) {
-                found.push(pair);
-            }
-        }
         // The exact path in one of the two trees, else each item that agrees part by part
         // (design 54.10).
         let exact = |ws: &Workspace| ws.items.get(&name).is_some_and(|item| item.kind != ItemKind::Use);
@@ -1142,7 +1142,7 @@ impl<'a> Check<'a> {
     /// alone, or it is a stated pair that passes the check of the rename rule (design 54.11).
     fn identity(&self, option: usize, category: Category, old: &str, new: &str, result: &mut AgentFact) -> Vec<usize> {
         let word = if category == Category::Rename { "rename" } else { "move" };
-        let parent = |path: &str| path.rsplit_once("::").map(|(module, _)| module.to_string()).unwrap_or_default();
+        let parent = |path: &str| path.rsplit_once("::").map_or_default(|(module, _)| module.to_string());
         // The items that the two paths name, part by part (design 54.10).
         let (olds, news) = (self.old_paths().find(old), self.new_paths().find(new));
         let old_is = |path: &str| olds.contains(&path) || loose(path, old);
@@ -1201,10 +1201,10 @@ impl<'a> Check<'a> {
             }
             if seen.is_empty() {
                 let side = |tree: &Index, query: &str, word: &str| {
-                    if !tree.find(query).is_empty() {
-                        format!("the {word} tree has `{query}`")
-                    } else {
+                    if tree.find(query).is_empty() {
                         format!("the {word} tree has no item `{query}`")
+                    } else {
+                        format!("the {word} tree has `{query}`")
                     }
                 };
                 result.notes.push(format!(
@@ -1405,8 +1405,7 @@ impl<'a> Check<'a> {
                     .units
                     .iter()
                     .find(|unit| unit.edit == Some(index))
-                    .map(|unit| format!(" ({})", self.facts[unit.fact].id))
-                    .unwrap_or_default();
+                    .map_or_default(|unit| format!(" ({})", self.facts[unit.fact].id));
                 result.notes.push(format!("nearest edit at `{new_at}`{fact}: {cause}"));
                 result.notes.push(format!(
                     "    - {}",
@@ -1437,7 +1436,7 @@ impl<'a> Check<'a> {
             for item in self.before.items.values() {
                 if let Some(body) = &item.body {
                     body.walk(&mut Vec::new(), &mut |_, node| {
-                        count += usize::from(bind(&pattern.from, node, &mut BTreeMap::new()))
+                        count += usize::from(bind(&pattern.from, node, &mut BTreeMap::new()));
                     });
                 }
             }
@@ -1515,7 +1514,7 @@ impl<'a> Check<'a> {
                     .old
                     .iter()
                     .filter_map(|old| self.renames.sites.as_ref().and_then(|sites| sites.get(old)))
-                    .map(|sites| sites.len())
+                    .map(std::collections::BTreeMap::len)
                     .sum();
                 if facts.is_empty() && sites == 0 {
                     result.notes.push(format!("Semilla sees no edit in `{}`", target.name));
@@ -1654,6 +1653,17 @@ fn bench_file(file: &str) -> bool {
 /// Checks the facts of the agent of a step, sets the origin of each fact, and makes the gap
 /// list (design 54). The pass is the last pass of a step check.
 pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
+    // The gap list: each unit of existing code that can change the behavior, that is not in a
+    // test or a bench, and that no fact of the agent covers.
+    struct Line {
+        pattern: Option<(String, String)>,
+        text: String,
+        /// The full old form and the full new form of the edit (the token text). Two edits
+        /// with one fact text and different forms are not equal edits.
+        form: (Option<String>, Option<String>),
+        same_text: bool,
+        units: Vec<usize>,
+    }
     let StepOutcome {
         report,
         edits,
@@ -1678,7 +1688,7 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
             .after
             .as_ref()
             .or(edit.before.as_ref())
-            .map(|at| at.to_string())
+            .map(std::string::ToString::to_string)
             .or_else(|| edit.file.clone())
             .unwrap_or_default();
         units.push(Unit {
@@ -1696,7 +1706,7 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
         let place = fact
             .at
             .as_ref()
-            .map(|at| at.to_string())
+            .map(std::string::ToString::to_string)
             .or_else(|| fact.file.clone())
             .unwrap_or_else(|| fact.part.clone());
         units.push(Unit {
@@ -1770,7 +1780,7 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
         // The key of the item set: the resolved names, so two forms of one path are one item.
         let key: BTreeSet<String> = items
             .iter()
-            .map(|item| check.resolve(item).map(|target| target.name).unwrap_or_else(|_| plain(item)))
+            .map(|item| check.resolve(item).map_or_else(|_| plain(item), |target| target.name))
             .collect();
         if let Some(index) = item_sets.iter().position(|set| *set == key) {
             let fact = &mut results[first_change + index].0;
@@ -1834,17 +1844,6 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
         }
     }
 
-    // The gap list: each unit of existing code that can change the behavior, that is not in a
-    // test or a bench, and that no fact of the agent covers.
-    struct Line {
-        pattern: Option<(String, String)>,
-        text: String,
-        /// The full old form and the full new form of the edit (the token text). Two edits
-        /// with one fact text and different forms are not equal edits.
-        form: (Option<String>, Option<String>),
-        same_text: bool,
-        units: Vec<usize>,
-    }
     let mut lines: Vec<Line> = Vec::new();
     for (index, unit) in check.units.iter().enumerate() {
         let fact = &facts[unit.fact];
@@ -1874,8 +1873,7 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
         });
         let form = unit
             .edit
-            .map(|edit| (check.edits[edit].text_before.clone(), check.edits[edit].text_after.clone()))
-            .unwrap_or_default();
+            .map_or_default(|edit| (check.edits[edit].text_before.clone(), check.edits[edit].text_after.clone()));
         let key = |line: &Line| match (&line.pattern, &pattern) {
             (Some(a), Some(b)) => a == b,
             (None, None) => line.text == text && line.form == form,
@@ -1916,16 +1914,13 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
             .pattern
             .as_ref()
             .map(|(from, to)| format!("--same {}", quote(&format!("rewrite {from} => {to}"))));
-        match line.pattern.filter(|_| line.units.len() > 1) {
+        if let Some((from, to)) = line.pattern.filter(|_| line.units.len() > 1) {
             // One pattern covers each place of the group: the option that explains the most.
-            Some((from, to)) => {
-                gap.text = if line.same_text { line.text } else { format!("`{from}` => `{to}`") };
-                gap.option = format!("--same {}", quote(&format!("rewrite {from} => {to}")));
-            }
-            None => {
-                gap.text = line.text;
-                gap.option = format!("--change {}", quote(&format!("{}=TEXT", gap.items.join(","))));
-            }
+            gap.text = if line.same_text { line.text } else { format!("`{from}` => `{to}`") };
+            gap.option = format!("--same {}", quote(&format!("rewrite {from} => {to}")));
+        } else {
+            gap.text = line.text;
+            gap.option = format!("--change {}", quote(&format!("{}=TEXT", gap.items.join(","))));
         }
         // The gap line is one line: the fact below it shows the lines of a long text.
         gap.text = semilla_core::text::flat_text(&gap.text);
@@ -1964,7 +1959,7 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
             own.peek().is_some() && own.all(|unit| check.test_unit(unit))
         })
         .collect();
-    let status: Vec<String> = status.iter().map(|text| text.to_string()).collect();
+    let status: Vec<String> = status.iter().map(std::string::ToString::to_string).collect();
     drop(check);
     report.facts = facts;
     for (index, fact) in report.facts.iter_mut().enumerate() {
@@ -2150,7 +2145,10 @@ mod tests {
             pairs("renamed `a::b` → `a::c`, with 2 `use` line(s)"),
             vec![("a::b".to_string(), "a::c".to_string())]
         );
-        assert!(pairs("removed `a::b` (a function)").is_empty());
+        assert_eq!(
+            pairs("removed `a::b` (a function)"),
+            [] as [(std::string::String, std::string::String); 0]
+        );
     }
 
     #[test]

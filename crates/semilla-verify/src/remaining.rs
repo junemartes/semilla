@@ -94,7 +94,7 @@ fn edit_positions(outcome: &mut StepOutcome) {
             .filter_map(|edit| outcome.fact_of.get(*edit).copied().flatten())
             .filter(|fact| *fact < count)
             .collect();
-        now.sort();
+        now.sort_unstable();
         now.dedup();
         for fact in now {
             extra[fact].extend(rest.iter().cloned());
@@ -133,7 +133,7 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
             (lines.iter().all(|line| line.group == Group::Sentence && line.by == first.by)).then(|| (id.to_string(), first.by.clone()))
         })
         .collect();
-    for fact in outcome.report.facts.iter_mut() {
+    for fact in &mut outcome.report.facts {
         if let (Some(state), Some(sentence)) = (fact.state.as_mut(), sentence_of.get(&fact.id))
             && state.state == State::Remaining
         {
@@ -286,7 +286,7 @@ fn swaps(report: &StepReport) -> BTreeMap<usize, String> {
                 side(gone, true) && side(come, false)
             });
             if same_hunk {
-                let words = |fact: &Fact| graph(fact).map(|graph| graph.summary.clone()).unwrap_or_default();
+                let words = |fact: &Fact| graph(fact).map_or_default(|graph| graph.summary.clone());
                 out.entry(a).or_insert_with(|| {
                     format!(
                         "a new shape of the control flow: points go away here ({}) and other points come in at the same place ({}: {})",
@@ -671,8 +671,7 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
                 .agent_facts
                 .iter()
                 .find(|agent| !agent.holds && agent.kind != "change" && names(agent))
-                .map(|agent| agent.id.clone())
-                .unwrap_or_default();
+                .map_or_default(|agent| agent.id.clone());
         }
         if state.state == State::Remaining {
             state.nearest = nearest(fact, &outcome.report);
@@ -989,8 +988,7 @@ fn hunks(trees: [&Workspace; 2], report: &StepReport, explained: &Explained) -> 
         tree.rust_files
             .get(file)
             .or_else(|| tree.other_files.get(file))
-            .map(|text| text.lines().map(str::to_string).collect())
-            .unwrap_or_default()
+            .map_or_default(|text| text.lines().map(str::to_string).collect())
     };
     let states: BTreeMap<&str, &Fact> = report.facts.iter().map(|fact| (fact.id.as_str(), fact)).collect();
     let mut out = Vec::new();
@@ -1032,7 +1030,7 @@ fn hunks(trees: [&Workspace; 2], report: &StepReport, explained: &Explained) -> 
         };
         let shown: Vec<Walk> = walk
             .into_iter()
-            .filter(|step| !matches!(step, Walk::Old(line) if !sides[0].get(line).is_some_and(|found| found.group == Group::Remaining)))
+            .filter(|step| !matches!(step, Walk::Old(line) if sides[0].get(line).is_none_or(|found| found.group != Group::Remaining)))
             .collect();
         let marks: Vec<bool> = shown.iter().map(&remaining).collect();
         let mut at = 0;
@@ -1078,24 +1076,24 @@ fn hunks(trees: [&Workspace; 2], report: &StepReport, explained: &Explained) -> 
                         new_start.get_or_insert(*b);
                         old_count += 1;
                         new_count += 1;
-                        lines.push(format!(" {}", new.get(b - 1).map(String::as_str).unwrap_or("")));
+                        lines.push(format!(" {}", new.get(b - 1).map_or("", String::as_str)));
                     }
                     Walk::Old(a) => {
                         old_start.get_or_insert(*a);
                         old_count += 1;
-                        lines.push(format!("-{}", old.get(a - 1).map(String::as_str).unwrap_or("")));
+                        lines.push(format!("-{}", old.get(a - 1).map_or("", String::as_str)));
                     }
                     Walk::New(b) if is_remaining => {
                         new_start.get_or_insert(*b);
                         new_count += 1;
-                        lines.push(format!("+{}", new.get(b - 1).map(String::as_str).unwrap_or("")));
+                        lines.push(format!("+{}", new.get(b - 1).map_or("", String::as_str)));
                     }
                     Walk::New(b) => {
                         // An explained added line is context: the explained edit is in place.
                         new_start.get_or_insert(*b);
                         new_count += 1;
                         old_count += 1;
-                        lines.push(format!(" {}", new.get(b - 1).map(String::as_str).unwrap_or("")));
+                        lines.push(format!(" {}", new.get(b - 1).map_or("", String::as_str)));
                     }
                 }
                 if is_remaining {
@@ -1125,8 +1123,7 @@ fn hunks(trees: [&Workspace; 2], report: &StepReport, explained: &Explained) -> 
             );
             let item = first_line
                 .and_then(|(old_side, line)| innermost(trees[usize::from(!old_side)], file, line))
-                .map(|item| item.path.clone())
-                .unwrap_or_default();
+                .map_or_default(|item| item.path.clone());
             let mut causes: Vec<String> = Vec::new();
             let mut hints: Vec<String> = Vec::new();
             let mut nearest = String::new();

@@ -8,7 +8,7 @@ use semilla_core::{Category, Claim, ClaimResult, Group, Role, Step, Subgroup, op
 use crate::{SourcePair, UiData, review};
 
 /// The ID of a group for steps that no group contains.
-pub const UNGROUPED: &str = "ungrouped";
+pub(crate) const UNGROUPED: &str = "ungrouped";
 
 /// A subgroup with its ID. The ID is `Subgroup.id` when it is not empty. Else it is
 /// `<group>:<n>`, where `n` is the position of the subgroup in the group, in the order of the
@@ -44,6 +44,7 @@ pub struct Ctx {
 }
 
 impl Ctx {
+    #[must_use]
     pub fn new(data: UiData) -> Ctx {
         let mut results = HashMap::new();
         for step in &data.report.steps {
@@ -209,19 +210,23 @@ impl Ctx {
             .flat_map(|step| step.claims.iter().map(move |claim| (step, claim)))
     }
 
+    #[must_use]
     pub fn claim(&self, id: &str) -> Option<&Claim> {
         self.data.changeset.claim(id).map(|(_, claim)| claim)
     }
 
+    #[must_use]
     pub fn group(&self, id: &str) -> Option<&Group> {
         self.groups.iter().find(|group| group.id == id)
     }
 
+    #[must_use]
     pub fn subgroup(&self, id: &str) -> Option<&SubgroupRef> {
         self.subgroups.iter().find(|subgroup| subgroup.id == id)
     }
 
     /// The claim IDs of a group, in step order.
+    #[must_use]
     pub fn group_claims(&self, group: &str) -> Vec<String> {
         self.all_claims()
             .filter(|(step, _)| self.step_group.get(&step.index).map(String::as_str) == Some(group))
@@ -237,6 +242,7 @@ impl Ctx {
     /// The category of a claim (design 35). The verifier result has priority. A verified claim
     /// with no category in its result gets the category of the rule table. Other claims have
     /// no category.
+    #[must_use]
     pub fn claim_category(&self, claim: &Claim) -> Option<Category> {
         let result = self.results.get(&claim.id)?;
         result.category.or_else(|| {
@@ -249,14 +255,17 @@ impl Ctx {
     }
 
     /// True if the claim is verified.
+    #[must_use]
     pub fn is_verified(&self, claim: &Claim) -> bool {
         self.results.get(&claim.id).is_some_and(|result| result.status.is_verified())
     }
 
+    #[must_use]
     pub fn graph_node(&self, id: &str) -> Option<&GraphNode> {
         self.graph_index.get(id).map(|index| &self.data.graph.nodes[*index])
     }
 
+    #[must_use]
     pub fn tree_node(&self, id: &str) -> Option<&TreeNode> {
         let path = self.tree_index.get(id)?;
         let mut node = &self.data.tree;
@@ -267,6 +276,7 @@ impl Ctx {
     }
 
     /// The parent of a tree node.
+    #[must_use]
     pub fn tree_parent(&self, id: &str) -> Option<&TreeNode> {
         let path = self.tree_index.get(id)?;
         let (_, parent) = path.split_last()?;
@@ -278,6 +288,7 @@ impl Ctx {
     }
 
     /// The source pair of a node: the exact anchor text, then the item of the anchor.
+    #[must_use]
     pub fn source(&self, id: &str) -> Option<(&str, &SourcePair)> {
         if let Some((key, pair)) = self.data.sources.get_key_value(id) {
             return Some((key.as_str(), pair));
@@ -288,6 +299,7 @@ impl Ctx {
 
     /// The flow view that shows a node: the frame of the function, then a frame that contains
     /// the anchor, then a frame with a node at the anchor.
+    #[must_use]
     pub fn flow_for(&self, id: &str) -> Option<&FlowGraph> {
         let flows = &self.data.flows;
         flows
@@ -310,6 +322,7 @@ impl Ctx {
     }
 
     /// The function that has a flow view for this node, if one exists.
+    #[must_use]
     pub fn flow_function(&self, id: &str) -> Option<String> {
         self.flow_for(id).map(|flow| flow.function.clone())
     }
@@ -317,6 +330,7 @@ impl Ctx {
     /// The file of an item: the file of its graph node, or of the nearest ancestor with a file.
     /// An item that is not in the graph (for example the old name of a rename) uses the nearest
     /// prefix of its path that is in the graph.
+    #[must_use]
     pub fn item_file(&self, item: &str) -> Option<String> {
         let mut path = item_of(item);
         loop {
@@ -332,6 +346,7 @@ impl Ctx {
     }
 
     /// The breadcrumb of graph node IDs, from the crate to the node.
+    #[must_use]
     pub fn graph_ancestors(&self, id: &str) -> Vec<String> {
         let mut chain = Vec::new();
         let mut current = self.graph_node(id);
@@ -357,18 +372,18 @@ fn index_tree(node: &TreeNode, path: &mut Vec<usize>, out: &mut HashMap<String, 
 }
 
 /// The item part of an anchor text: the text before the first `/`.
-pub fn item_of(id: &str) -> &str {
+pub(crate) fn item_of(id: &str) -> &str {
     id.split('/').next().unwrap_or(id)
 }
 
 /// The last segment of an item path, for example `total` for `cart::Cart::total`.
-pub fn last_segment(id: &str) -> &str {
+pub(crate) fn last_segment(id: &str) -> &str {
     item_of(id).rsplit("::").next().unwrap_or(id)
 }
 
 /// True if the node `id` contains the anchor text `anchor`: the same node, a node inside the
 /// item, or an item inside the module or crate.
-pub fn contains(id: &str, anchor: &str) -> bool {
+pub(crate) fn contains(id: &str, anchor: &str) -> bool {
     anchor == id
         || anchor
             .strip_prefix(id)
@@ -376,7 +391,7 @@ pub fn contains(id: &str, anchor: &str) -> bool {
 }
 
 /// The display label of a role.
-pub fn role_label(role: Role) -> &'static str {
+pub(crate) fn role_label(role: Role) -> &'static str {
     match role {
         Role::Interface => "Interface",
         Role::Core => "Core logic",
@@ -391,6 +406,6 @@ pub fn role_label(role: Role) -> &'static str {
 
 /// The label of the category of a claim in a badge (design 35). A claim with no category
 /// shows "unknown".
-pub fn category_label(category: Option<Category>) -> &'static str {
+pub(crate) fn category_label(category: Option<Category>) -> &'static str {
     category.map_or("unknown", Category::name)
 }

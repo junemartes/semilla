@@ -25,7 +25,7 @@ use rustc_span::def_id::DefId;
 
 /// The facts of one body.
 #[derive(Default)]
-pub struct Reach {
+pub(crate) struct Reach {
     /// The types and the traits whose trait impls can run: the def path and the crate. A type of
     /// the standard library is in the list only for a call to another crate.
     pub types: BTreeSet<(String, String)>,
@@ -52,7 +52,7 @@ pub struct Reach {
 /// For a crate that the code gets with an `extern crate` item (`#![no_std]` with `extern crate
 /// std;`), the compiler prints the path of the item first: `data_encoding::std::fs::metadata`.
 /// This function puts the name of the crate in the place of the path of the item.
-pub fn extern_crate_path(tcx: TyCtxt<'_>, path: String) -> String {
+pub(crate) fn extern_crate_path(tcx: TyCtxt<'_>, path: String) -> String {
     use rustc_crate_store::ExternCrateSource;
     for krate in tcx.crates(()) {
         let Some(ExternCrateSource::Extern(item)) = tcx.extern_crate(*krate).map(|found| found.src) else {
@@ -71,19 +71,19 @@ pub fn extern_crate_path(tcx: TyCtxt<'_>, path: String) -> String {
 
 /// The def path of an item in the crate that defines it (no re-export path), with the crate
 /// name first.
-pub fn real_path(tcx: TyCtxt<'_>, def_id: DefId) -> String {
+pub(crate) fn real_path(tcx: TyCtxt<'_>, def_id: DefId) -> String {
     ty::print::with_no_visible_paths!(ty::print::with_resolve_crate_name!(ty::print::with_no_trimmed_paths!(
         tcx.def_path_str(def_id)
     )))
 }
 
 /// The name of the crate that defines an item.
-pub fn crate_name(tcx: TyCtxt<'_>, def_id: DefId) -> String {
+pub(crate) fn crate_name(tcx: TyCtxt<'_>, def_id: DefId) -> String {
     tcx.crate_name(def_id.krate).to_string()
 }
 
 /// True for a crate of the standard library.
-pub fn is_std(name: &str) -> bool {
+pub(crate) fn is_std(name: &str) -> bool {
     crate::stdlib::is_std_name(name)
 }
 
@@ -130,7 +130,7 @@ fn note_types<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>, site: Site, reach: &mut Rea
             }
             ty::FnPtr(..) => gap(reach, "a call to another crate with a function pointer in its generic arguments"),
             ty::Param(_) | ty::Alias(..) | ty::Placeholder(_) | ty::Bound(..) | ty::Infer(_) => {
-                gap(reach, "a call to another crate with a type parameter in its generic arguments")
+                gap(reach, "a call to another crate with a type parameter in its generic arguments");
             }
             ty::FnDef(def_id, _) => {
                 if def_id.is_local() {
@@ -203,7 +203,7 @@ fn note_drops<'tcx>(tcx: TyCtxt<'tcx>, typing: ty::TypingEnv<'tcx>, ty: Ty<'tcx>
             }
         }
         ty::Tuple(items) => {
-            for item in items.iter() {
+            for item in *items {
                 note_drops(tcx, typing, item, reach, seen);
             }
         }
@@ -255,10 +255,10 @@ fn note_inputs<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>, out: &mut BTreeSet<(String
             }
         }
         ty::Ref(_, inner, _) | ty::RawPtr(inner, _) | ty::Array(inner, _) | ty::Slice(inner) | ty::Pat(inner, _) => {
-            note_inputs(tcx, *inner, out, seen)
+            note_inputs(tcx, *inner, out, seen);
         }
         ty::Tuple(items) => {
-            for item in items.iter() {
+            for item in *items {
                 note_inputs(tcx, item, out, seen);
             }
         }
@@ -311,7 +311,7 @@ fn note_layout<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>, field: bool, out: &mut BTr
         }
         ty::Array(inner, _) | ty::Slice(inner) | ty::Pat(inner, _) => note_layout(tcx, *inner, field, out, seen),
         ty::Tuple(items) => {
-            for item in items.iter() {
+            for item in *items {
                 note_layout(tcx, item, field, out, seen);
             }
         }
@@ -336,26 +336,6 @@ fn note_layout<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>, field: bool, out: &mut BTr
 /// rule `trait_of_assoc` (R65.3-9). A callee that the walk does not know is not whole (the safe
 /// side: a `touch` use).
 fn keeps_whole(tcx: TyCtxt<'_>, def: DefId, depth: usize) -> bool {
-    use rustc_middle::mir::visit::Visitor;
-    use rustc_middle::ty::TypeVisitableExt;
-    thread_local! {
-        static WHOLE: std::cell::RefCell<std::collections::HashMap<DefId, bool>> = std::cell::RefCell::new(std::collections::HashMap::new());
-    }
-    if let Some(found) = WHOLE.with(|memo| memo.borrow().get(&def).copied()) {
-        return found;
-    }
-    // A callee of the local crate keeps the old answer (a `touch` use): its MIR is a body of the
-    // workspace with its own record, and the driver does not ask the compiler to optimize it.
-    if depth > 3
-        || def.is_local()
-        || tcx.intrinsic(def).is_some()
-        || !matches!(tcx.def_kind(def), rustc_hir::def::DefKind::Fn | rustc_hir::def::DefKind::AssocFn)
-        || !tcx.is_mir_available(def)
-    {
-        return false;
-    }
-    // A cycle gives the safe answer.
-    WHOLE.with(|memo| memo.borrow_mut().insert(def, false));
     struct Walk<'tcx> {
         tcx: TyCtxt<'tcx>,
         depth: usize,
@@ -394,6 +374,26 @@ fn keeps_whole(tcx: TyCtxt<'_>, def: DefId, depth: usize) -> bool {
             self.super_terminator(terminator, location);
         }
     }
+    use rustc_middle::mir::visit::Visitor;
+    use rustc_middle::ty::TypeVisitableExt;
+    thread_local! {
+        static WHOLE: std::cell::RefCell<std::collections::HashMap<DefId, bool>> = std::cell::RefCell::new(std::collections::HashMap::new());
+    }
+    if let Some(found) = WHOLE.with(|memo| memo.borrow().get(&def).copied()) {
+        return found;
+    }
+    // A callee of the local crate keeps the old answer (a `touch` use): its MIR is a body of the
+    // workspace with its own record, and the driver does not ask the compiler to optimize it.
+    if depth > 3
+        || def.is_local()
+        || tcx.intrinsic(def).is_some()
+        || !matches!(tcx.def_kind(def), rustc_hir::def::DefKind::Fn | rustc_hir::def::DefKind::AssocFn)
+        || !tcx.is_mir_available(def)
+    {
+        return false;
+    }
+    // A cycle gives the safe answer.
+    WHOLE.with(|memo| memo.borrow_mut().insert(def, false));
     let body = tcx.optimized_mir(def);
     let mut walk = Walk { tcx, depth, whole: true };
     walk.visit_body(body);
@@ -410,7 +410,7 @@ fn keeps_whole(tcx: TyCtxt<'_>, def: DefId, depth: usize) -> bool {
 /// Batch 5o: an entry `touch PATH` for a type in the generic arguments of a callee that does
 /// not keep its values whole (R69.2-1: the callee can be an intrinsic that reads the layout). An entry
 /// `cfg PATH` for a type of the local crate that a `#[cfg]` attribute selects.
-pub fn adts(body: &Body) -> Vec<String> {
+pub(crate) fn adts(body: &Body) -> Vec<String> {
     ty::tls::with(|tcx| {
         struct Consts<'a, 'tcx> {
             tcx: TyCtxt<'tcx>,
@@ -483,16 +483,8 @@ pub fn adts(body: &Body) -> Vec<String> {
 }
 
 /// The facts of a body. `owner` is the item of the body.
-pub fn body_reach(owner: rustc_public::DefId, body: &Body) -> Reach {
+pub(crate) fn body_reach(owner: rustc_public::DefId, body: &Body) -> Reach {
     ty::tls::with(|tcx| {
-        let owner = rustc_internal::internal(tcx, owner);
-        let typing = ty::TypingEnv::post_analysis(tcx, owner);
-        let mut reach = Reach::default();
-        let mut seen = HashSet::new();
-        let mut seen_real = HashSet::new();
-        let mut real_drops: BTreeSet<String> = BTreeSet::new();
-        let locals = body.locals();
-
         // A function or a closure as a value: in the type of a local or of a constant.
         struct Values<'a, 'tcx> {
             tcx: TyCtxt<'tcx>,
@@ -511,6 +503,14 @@ pub fn body_reach(owner: rustc_public::DefId, body: &Body) -> Reach {
                 }
             }
         }
+        let owner = rustc_internal::internal(tcx, owner);
+        let typing = ty::TypingEnv::post_analysis(tcx, owner);
+        let mut reach = Reach::default();
+        let mut seen = HashSet::new();
+        let mut seen_real = HashSet::new();
+        let mut real_drops: BTreeSet<String> = BTreeSet::new();
+        let locals = body.locals();
+
         // The parameters of a function. The parameters of a closure come from its function or
         // from the code that calls the closure.
         if !tcx.is_closure_like(owner) {
@@ -587,10 +587,8 @@ pub fn body_reach(owner: rustc_public::DefId, body: &Body) -> Reach {
                         }
                     }
                 }
-                TerminatorKind::InlineAsm { .. } => {
-                    if !reach.gaps.iter().any(|g| g == "inline assembly") {
-                        reach.gaps.push("inline assembly".to_string());
-                    }
+                TerminatorKind::InlineAsm { .. } if !reach.gaps.iter().any(|g| g == "inline assembly") => {
+                    reach.gaps.push("inline assembly".to_string());
                 }
                 _ => {}
             }
@@ -603,7 +601,7 @@ pub fn body_reach(owner: rustc_public::DefId, body: &Body) -> Reach {
 /// For a method of a trait impl: the types of the impl header and its trait (full def paths, no
 /// item of the standard library). For a provided method of a trait: the trait. The second
 /// value is the type of a `Drop` impl, for its `drop` method.
-pub fn impl_header(owner: rustc_public::DefId) -> (Vec<String>, Option<String>) {
+pub(crate) fn impl_header(owner: rustc_public::DefId) -> (Vec<String>, Option<String>) {
     ty::tls::with(|tcx| {
         let def_id = rustc_internal::internal(tcx, owner);
         let Some(assoc) = tcx.opt_associated_item(def_id) else {
@@ -638,10 +636,10 @@ pub fn impl_header(owner: rustc_public::DefId) -> (Vec<String>, Option<String>) 
                         }
                     }
                 }
-                if tcx.lang_items().drop_trait() == Some(trait_ref.def_id) {
-                    if let ty::Adt(def, _) = trait_ref.self_ty().kind() {
-                        drop_of = Some(real_path(tcx, def.did()));
-                    }
+                if tcx.lang_items().drop_trait() == Some(trait_ref.def_id)
+                    && let ty::Adt(def, _) = trait_ref.self_ty().kind()
+                {
+                    drop_of = Some(real_path(tcx, def.did()));
                 }
             }
             ty::AssocContainer::InherentImpl => {}
@@ -651,12 +649,12 @@ pub fn impl_header(owner: rustc_public::DefId) -> (Vec<String>, Option<String>) 
 }
 
 /// The crate and the def path of a function of another crate.
-pub fn origin(def_id: DefId) -> (String, String) {
+pub(crate) fn origin(def_id: DefId) -> (String, String) {
     ty::tls::with(|tcx| (crate_name(tcx, def_id), real_path(tcx, def_id)))
 }
 
 /// The printed path of a function of another crate, as the call list prints it.
-pub fn printed_path(def_id: DefId) -> String {
+pub(crate) fn printed_path(def_id: DefId) -> String {
     ty::tls::with(|tcx| extern_crate_path(tcx, tcx.def_path_str(def_id)))
 }
 
@@ -679,10 +677,10 @@ fn flow(body: &Body) -> (Vec<bool>, Vec<Vec<usize>>) {
     struct Writes(Vec<u32>);
     impl MirVisitor for Writes {
         fn visit_place(&mut self, place: &Place, context: PlaceContext, _location: Location) {
-            if context.is_mutating() {
-                if let Some(count) = self.0.get_mut(place.local) {
-                    *count += 1;
-                }
+            if context.is_mutating()
+                && let Some(count) = self.0.get_mut(place.local)
+            {
+                *count += 1;
             }
         }
     }
@@ -733,12 +731,12 @@ fn flow(body: &Body) -> (Vec<bool>, Vec<Vec<usize>>) {
                 let ty = left.ty(locals).ok()?;
                 let (a, b) = (operand(known, left)?, operand(known, right)?);
                 match op {
-                    BinOp::Eq if plain(ty) => Some((a == b) as u128),
-                    BinOp::Ne if plain(ty) => Some((a != b) as u128),
-                    BinOp::Lt => Some(order(ty, a, b)?.is_lt() as u128),
-                    BinOp::Le => Some(order(ty, a, b)?.is_le() as u128),
-                    BinOp::Gt => Some(order(ty, a, b)?.is_gt() as u128),
-                    BinOp::Ge => Some(order(ty, a, b)?.is_ge() as u128),
+                    BinOp::Eq if plain(ty) => Some(u128::from(a == b)),
+                    BinOp::Ne if plain(ty) => Some(u128::from(a != b)),
+                    BinOp::Lt => Some(u128::from(order(ty, a, b)?.is_lt())),
+                    BinOp::Le => Some(u128::from(order(ty, a, b)?.is_le())),
+                    BinOp::Gt => Some(u128::from(order(ty, a, b)?.is_gt())),
+                    BinOp::Ge => Some(u128::from(order(ty, a, b)?.is_ge())),
                     BinOp::BitAnd if plain(ty) => Some(a & b),
                     BinOp::BitOr if plain(ty) => Some(a | b),
                     BinOp::BitXor if plain(ty) => Some(a ^ b),
@@ -779,21 +777,19 @@ fn flow(body: &Body) -> (Vec<bool>, Vec<Vec<usize>>) {
         live[index] = true;
         let terminator = &body.blocks[index].terminator;
         match &terminator.kind {
-            TerminatorKind::SwitchInt { discr, targets } => match operand(&known, discr) {
-                Some(value) => {
+            TerminatorKind::SwitchInt { discr, targets } => {
+                if let Some(value) = operand(&known, discr) {
                     let target = targets
                         .branches()
                         .find(|(guard, _)| *guard == value)
-                        .map(|(_, target)| target)
-                        .unwrap_or(targets.otherwise());
+                        .map_or(targets.otherwise(), |(_, target)| target);
                     next[index].push(target);
                     todo.push(target);
-                }
-                None => {
+                } else {
                     next[index] = terminator.successors();
                     todo.extend(terminator.successors());
                 }
-            },
+            }
             kind => {
                 next[index] = match kind {
                     TerminatorKind::Goto { target } | TerminatorKind::Drop { target, .. } | TerminatorKind::Assert { target, .. } => vec![*target],
@@ -827,7 +823,7 @@ fn flow(body: &Body) -> (Vec<bool>, Vec<Vec<usize>>) {
 ///   before the sure callee `NAME`.
 /// - `first`: the sure callees with no call, no assert, and no drop before them. In a
 ///   `#[should_panic]` test, only such a call runs in each run.
-pub fn sure_callees(
+pub(crate) fn sure_callees(
     owner: rustc_public::DefId,
     body: &Body,
     bodies: &std::collections::HashMap<rustc_public::DefId, &Body>,
@@ -912,7 +908,7 @@ thread_local! {
 }
 
 /// The facts of [`EndFacts`] for the crate. One driver process compiles one crate.
-fn end_facts<'tcx>(tcx: TyCtxt<'tcx>, bodies: &std::collections::HashMap<rustc_public::DefId, &Body>) -> std::rc::Rc<EndFacts> {
+fn end_facts(tcx: TyCtxt<'_>, bodies: &std::collections::HashMap<rustc_public::DefId, &Body>) -> std::rc::Rc<EndFacts> {
     if let Some(found) = END_FACTS.with(|cell| cell.borrow().clone()) {
         return found;
     }
@@ -982,7 +978,7 @@ fn panic_code(tcx: TyCtxt<'_>, def: DefId) -> bool {
 /// The enders of the live blocks of a body, with the block index. The types of the constants
 /// of a block give the functions that the block calls or gives to a different function, and
 /// the closures.
-fn enders<'tcx>(tcx: TyCtxt<'tcx>, owner: DefId, body: &Body) -> Vec<(usize, Ender)> {
+fn enders(tcx: TyCtxt<'_>, owner: DefId, body: &Body) -> Vec<(usize, Ender)> {
     use rustc_public::CrateDef;
     use rustc_public::mir::AggregateKind;
 
@@ -1028,10 +1024,10 @@ fn enders<'tcx>(tcx: TyCtxt<'tcx>, owner: DefId, body: &Body) -> Vec<(usize, End
                             let args = args.skip_binder();
                             let resolved =
                                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ty::Instance::try_resolve(tcx, typing, *def_id, args)));
-                            if let Ok(Ok(Some(instance))) = resolved {
-                                if let ty::InstanceKind::Item(item) = instance.def {
-                                    target = item;
-                                }
+                            if let Ok(Ok(Some(instance))) = resolved
+                                && let ty::InstanceKind::Item(item) = instance.def
+                            {
+                                target = item;
                             }
                         }
                         defs.push(target);
@@ -1045,8 +1041,7 @@ fn enders<'tcx>(tcx: TyCtxt<'tcx>, owner: DefId, body: &Body) -> Vec<(usize, End
         if let TerminatorKind::Call { func, target: None, .. } = &block.terminator.kind {
             let direct = func
                 .ty(body.locals())
-                .ok()
-                .is_some_and(|ty| matches!(rustc_internal::internal(tcx, ty).kind(), ty::FnDef(..)));
+                .is_ok_and(|ty| matches!(rustc_internal::internal(tcx, ty).kind(), ty::FnDef(..)));
             if !direct {
                 found.push((index, Ender::End("a call with no return through a function pointer".to_string())));
             }
@@ -1066,16 +1061,16 @@ fn enders<'tcx>(tcx: TyCtxt<'tcx>, owner: DefId, body: &Body) -> Vec<(usize, End
             let library = is_std(&crate_name(tcx, def));
             let ender = if tcx.is_foreign_item(def) {
                 // A foreign function can do each thing (`exit` of the C library).
-                (!library).then(|| Ender::End(name))
+                (!library).then_some(Ender::End(name))
             } else if local {
                 Some(Ender::Local(def, name))
             } else if name.ends_with("CommandExt>::exec") || name.ends_with("CommandExt::exec") {
                 // `exec` puts a different program in the process.
                 Some(Ender::End(name))
             } else if tcx.fn_sig(def).skip_binder().output().skip_binder().is_never() {
-                (!(library && panic_code(tcx, def))).then(|| Ender::End(name))
+                (!(library && panic_code(tcx, def))).then_some(Ender::End(name))
             } else {
-                (!library).then(|| Ender::Extern(name))
+                (!library).then_some(Ender::Extern(name))
             };
             found.extend(ender.map(|ender| (index, ender)));
         }
@@ -1083,17 +1078,17 @@ fn enders<'tcx>(tcx: TyCtxt<'tcx>, owner: DefId, body: &Body) -> Vec<(usize, End
     found
 }
 
-fn sure_walk<'tcx>(
-    tcx: TyCtxt<'tcx>,
+fn sure_walk(
+    tcx: TyCtxt<'_>,
     owner: DefId,
     body: &Body,
     bodies: &std::collections::HashMap<rustc_public::DefId, &Body>,
     open: &mut HashSet<DefId>,
     mut opens: Option<&mut Vec<(String, Vec<bool>, Vec<DefId>)>>,
 ) -> BTreeSet<String> {
+    use rustc_public::mir::Operand;
     // The closures that give a callee name through a direct call.
     let mut through: std::collections::BTreeMap<String, Vec<DefId>> = std::collections::BTreeMap::new();
-    use rustc_public::mir::Operand;
 
     let typing = ty::TypingEnv::post_analysis(tcx, owner);
     let (live, next) = flow(body);
@@ -1117,10 +1112,10 @@ fn sure_walk<'tcx>(
         if matches!(tcx.def_kind(*def_id), rustc_hir::def::DefKind::Fn | rustc_hir::def::DefKind::AssocFn) {
             let args = args.skip_binder();
             let resolved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ty::Instance::try_resolve(tcx, typing, *def_id, args)));
-            if let Ok(Ok(Some(instance))) = resolved {
-                if let ty::InstanceKind::Item(item) = instance.def {
-                    target = item;
-                }
+            if let Ok(Ok(Some(instance))) = resolved
+                && let ty::InstanceKind::Item(item) = instance.def
+            {
+                target = item;
             }
         }
         let names: Vec<String> = if tcx.is_closure_like(target) {
@@ -1201,7 +1196,11 @@ fn sure_walk<'tcx>(
 /// impl when the types are known. The walk goes into each local closure and coroutine that a
 /// call of a live block names in its types, and into the coroutine of an `async fn`. `bodies`
 /// gives the body of a local item.
-pub fn live_callees(owner: rustc_public::DefId, body: &Body, bodies: &std::collections::HashMap<rustc_public::DefId, &Body>) -> Option<Vec<String>> {
+pub(crate) fn live_callees(
+    owner: rustc_public::DefId,
+    body: &Body,
+    bodies: &std::collections::HashMap<rustc_public::DefId, &Body>,
+) -> Option<Vec<String>> {
     ty::tls::with(|tcx| {
         let owner = rustc_internal::internal(tcx, owner);
         // The body that makes a closure has the calls of the closure.
@@ -1215,8 +1214,8 @@ pub fn live_callees(owner: rustc_public::DefId, body: &Body, bodies: &std::colle
     })
 }
 
-fn live_walk<'tcx>(
-    tcx: TyCtxt<'tcx>,
+fn live_walk(
+    tcx: TyCtxt<'_>,
     owner: DefId,
     body: &Body,
     bodies: &std::collections::HashMap<rustc_public::DefId, &Body>,
@@ -1274,10 +1273,10 @@ fn live_walk<'tcx>(
                         let args = args.skip_binder();
                         let resolved =
                             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ty::Instance::try_resolve(tcx, typing, *def_id, args)));
-                        if let Ok(Ok(Some(instance))) = resolved {
-                            if let ty::InstanceKind::Item(item) = instance.def {
-                                target = item;
-                            }
+                        if let Ok(Ok(Some(instance))) = resolved
+                            && let ty::InstanceKind::Item(item) = instance.def
+                        {
+                            target = item;
                         }
                     }
                     if tcx.is_closure_like(target) {

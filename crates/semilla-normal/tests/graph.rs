@@ -58,7 +58,7 @@ fn graph_text(graph: &semilla_normal::graph::RecordGraph) -> String {
     parts.join("; ")
 }
 
-const SOURCE: &str = r##"pub enum Shape { Dot, Line(u32), Box { w: u32, h: u32 } }
+const SOURCE: &str = r#"pub enum Shape { Dot, Line(u32), Box { w: u32, h: u32 } }
 
 pub fn price(q: u32) -> u32 { q * 3 }
 
@@ -176,37 +176,37 @@ pub fn f_unreachable(x: u32) -> u32 { if x > 1 { unreachable!() } x }
 pub fn f_expect(o: Option<u32>) -> u32 { o.expect("none") }
 pub fn f_format(x: u32) -> String { format!("{x}") }
 pub fn f_sum(v: &[u32]) -> u32 { v.iter().map(|x| x ^ 1).sum() }
-"##;
+"#;
 
 /// The expected graph of each body.
 const EXPECTED: &[(&str, &str)] = &[
     (
         "probe::f_if",
-        r#"0 entry: →1; 1 branch `x > 3`: false→2, true→3; 2 return; 3 call `probe::price`: return→2"#,
+        r"0 entry: →1; 1 branch `x > 3`: false→2, true→3; 2 return; 3 call `probe::price`: return→2",
     ),
     (
         "probe::f_match",
-        r#"0 entry: →1; 1 branch `s`: probe::Shape::Dot→2, probe::Shape::Line→2, probe::Shape::Box→3; 2 return; 3 call `<&u32 as std::ops::Add>::add`: return→2"#,
+        r"0 entry: →1; 1 branch `s`: probe::Shape::Dot→2, probe::Shape::Line→2, probe::Shape::Box→3; 2 return; 3 call `<&u32 as std::ops::Add>::add`: return→2",
     ),
     (
         "probe::f_while",
-        r#"0 entry: →1; 1 loop `while`: →2; 2 branch `n > 0`: false→3, true→4; 3 return; 4 check `overflow: s += n`: ok→5, fail→6; 5 check `overflow: n -= 1`: ok→1, fail→7; 6 panic `overflow`; 7 panic `overflow`"#,
+        r"0 entry: →1; 1 loop `while`: →2; 2 branch `n > 0`: false→3, true→4; 3 return; 4 check `overflow: s += n`: ok→5, fail→6; 5 check `overflow: n -= 1`: ok→1, fail→7; 6 panic `overflow`; 7 panic `overflow`",
     ),
     (
         "probe::f_loop",
-        r#"0 entry: →1; 1 loop `loop`: →2; 2 call `core::slice::<impl [u32]>::len`: return→3; 3 branch `i >= v.len()`: false→4, true→5; 4 check `bounds: v[i]`: ok→6, fail→7; 5 return; 6 branch `v[i] == 7`: false→8, true→9; 7 panic `bounds`; 8 check `bounds: v[i]`: ok→10, fail→11; 9 check `overflow: i += 1`: ok→1, fail→12; 10 check `overflow: s += v[i]`: ok→13, fail→14; 11 panic `bounds`; 12 panic `overflow`; 13 check `overflow: i += 1`: ok→1, fail→15; 14 panic `overflow`; 15 panic `overflow`"#,
+        r"0 entry: →1; 1 loop `loop`: →2; 2 call `core::slice::<impl [u32]>::len`: return→3; 3 branch `i >= v.len()`: false→4, true→5; 4 check `bounds: v[i]`: ok→6, fail→7; 5 return; 6 branch `v[i] == 7`: false→8, true→9; 7 panic `bounds`; 8 check `bounds: v[i]`: ok→10, fail→11; 9 check `overflow: i += 1`: ok→1, fail→12; 10 check `overflow: s += v[i]`: ok→13, fail→14; 11 panic `bounds`; 12 panic `overflow`; 13 check `overflow: i += 1`: ok→1, fail→15; 14 panic `overflow`; 15 panic `overflow`",
     ),
     (
         "probe::f_try",
-        r#"0 entry: →1; 1 try `a?` {<std::option::Option<u32> as std::ops::FromResidual<std::option::Option<!>>>::from_residual, <std::option::Option<u32> as std::ops::Try>::branch}: continue→2, exit→3; 2 try `b?` {<std::option::Option<u32> as std::ops::FromResidual<std::option::Option<!>>>::from_residual, <std::option::Option<u32> as std::ops::Try>::branch}: continue→4, exit→3; 3 return; 4 check `overflow: x + y`: ok→3, fail→5; 5 panic `overflow`"#,
+        r"0 entry: →1; 1 try `a?` {<std::option::Option<u32> as std::ops::FromResidual<std::option::Option<!>>>::from_residual, <std::option::Option<u32> as std::ops::Try>::branch}: continue→2, exit→3; 2 try `b?` {<std::option::Option<u32> as std::ops::FromResidual<std::option::Option<!>>>::from_residual, <std::option::Option<u32> as std::ops::Try>::branch}: continue→4, exit→3; 3 return; 4 check `overflow: x + y`: ok→3, fail→5; 5 panic `overflow`",
     ),
     (
         "probe::f_for",
-        r#"0 entry: →1; 1 call `core::slice::<impl [u32]>::iter`: return→2; 2 for `v.iter()` {<std::slice::Iter<'_, u32> as std::iter::IntoIterator>::into_iter, <std::slice::Iter<'_, u32> as std::iter::Iterator>::next}: done→3, next→4; 3 return; 4 call `probe::price`: return→5; 5 check `overflow: s += price(*x)`: ok→2, fail→6; 6 panic `overflow`"#,
+        r"0 entry: →1; 1 call `core::slice::<impl [u32]>::iter`: return→2; 2 for `v.iter()` {<std::slice::Iter<'_, u32> as std::iter::IntoIterator>::into_iter, <std::slice::Iter<'_, u32> as std::iter::Iterator>::next}: done→3, next→4; 3 return; 4 call `probe::price`: return→5; 5 check `overflow: s += price(*x)`: ok→2, fail→6; 6 panic `overflow`",
     ),
     (
         "probe::f_return",
-        r#"0 entry: →1; 1 branch `q == 0`: false→2, true→3; 2 call `probe::price`: return→4; 3 call `std::string::String::new`: return→4; 4 return"#,
+        r"0 entry: →1; 1 branch `q == 0`: false→2, true→3; 2 call `probe::price`: return→4; 3 call `std::string::String::new`: return→4; 4 return",
     ),
     (
         "probe::f_panic",
@@ -218,62 +218,62 @@ const EXPECTED: &[(&str, &str)] = &[
     ),
     (
         "probe::f_overflow",
-        r#"0 entry: →1; 1 check `overflow: a + b`: ok→2, fail→3; 2 return; 3 panic `overflow`"#,
+        r"0 entry: →1; 1 check `overflow: a + b`: ok→2, fail→3; 2 return; 3 panic `overflow`",
     ),
-    ("probe::f_closure", r#"0 entry: →1; 1 call `add` [closure]: return→2; 2 return"#),
-    ("probe::f_dyn", r#"0 entry: →1; 1 call `s.speak` [dyn]: return→2; 2 return"#),
-    ("probe::f_ptr", r#"0 entry: →1; 1 call `f` [pointer]: return→2; 2 return"#),
+    ("probe::f_closure", r"0 entry: →1; 1 call `add` [closure]: return→2; 2 return"),
+    ("probe::f_dyn", r"0 entry: →1; 1 call `s.speak` [dyn]: return→2; 2 return"),
+    ("probe::f_ptr", r"0 entry: →1; 1 call `f` [pointer]: return→2; 2 return"),
     (
         "probe::f_iflet",
-        r#"0 entry: →1; 1 branch `let Some(x) = o`: std::option::Option::Some→2, std::option::Option::None→3; 2 return; 3 call `probe::price`: return→2"#,
+        r"0 entry: →1; 1 branch `let Some(x) = o`: std::option::Option::Some→2, std::option::Option::None→3; 2 return; 3 call `probe::price`: return→2",
     ),
     (
         "probe::f_letelse",
-        r#"0 entry: →1; 1 branch `let Some(x) = o`: std::option::Option::Some→2, std::option::Option::None→3; 2 return; 3 call `probe::price`: return→2"#,
+        r"0 entry: →1; 1 branch `let Some(x) = o`: std::option::Option::Some→2, std::option::Option::None→3; 2 return; 3 call `probe::price`: return→2",
     ),
     (
         "probe::f_label",
-        r#"0 entry: →1; 1 for `0..n` {<std::ops::Range<u32> as std::iter::IntoIterator>::into_iter, std::iter::range::<impl std::iter::Iterator for std::ops::Range<u32>>::next}: done→2, next→3; 2 return; 3 for `0..n` {<std::ops::Range<u32> as std::iter::IntoIterator>::into_iter, std::iter::range::<impl std::iter::Iterator for std::ops::Range<u32>>::next}: done→1, next→4; 4 branch `i == j`: false→5, true→1; 5 branch `j > 5`: false→3, true→2"#,
+        r"0 entry: →1; 1 for `0..n` {<std::ops::Range<u32> as std::iter::IntoIterator>::into_iter, std::iter::range::<impl std::iter::Iterator for std::ops::Range<u32>>::next}: done→2, next→3; 2 return; 3 for `0..n` {<std::ops::Range<u32> as std::iter::IntoIterator>::into_iter, std::iter::range::<impl std::iter::Iterator for std::ops::Range<u32>>::next}: done→1, next→4; 4 branch `i == j`: false→5, true→1; 5 branch `j > 5`: false→3, true→2",
     ),
     (
         "probe::f_guard",
-        r#"0 entry: →1; 1 branch `x`: -1→2, otherwise→3; 2 return; 3 branch `v > 10`: false→2, true→4; 4 call `probe::price`: return→2"#,
+        r"0 entry: →1; 1 branch `x`: -1→2, otherwise→3; 2 return; 3 branch `v > 10`: false→2, true→4; 4 call `probe::price`: return→2",
     ),
-    ("probe::f_inf", r#"0 entry: →1; 1 loop `loop`: →1"#),
-    ("probe::f_async", r#"0 entry: →1; 1 return"#),
+    ("probe::f_inf", r"0 entry: →1; 1 loop `loop`: →1"),
+    ("probe::f_async", r"0 entry: →1; 1 return"),
     (
         "probe::f_assert_eq",
-        r#"0 entry: →1; 1 branch `assert_eq!(a, b)`: false→2, true→3; 2 panic `assert_eq!(a, b)` {core::panicking::assert_failed::<u32, u32>}; 3 return"#,
+        r"0 entry: →1; 1 branch `assert_eq!(a, b)`: false→2, true→3; 2 panic `assert_eq!(a, b)` {core::panicking::assert_failed::<u32, u32>}; 3 return",
     ),
     (
         "probe::f_impl",
-        r#"0 entry: →1; 1 call `<probe::Food as probe::Tax>::rate`: return→2; 2 call `<probe::Food as probe::Tax>::base (trait default)`: return→3; 3 return"#,
+        r"0 entry: →1; 1 call `<probe::Food as probe::Tax>::rate`: return→2; 2 call `<probe::Food as probe::Tax>::base (trait default)`: return→3; 3 return",
     ),
-    ("probe::f_tgen", r#"0 entry: →1; 1 call `<T as probe::Tax>::rate`: return→2; 2 return"#),
+    ("probe::f_tgen", r"0 entry: →1; 1 call `<T as probe::Tax>::rate`: return→2; 2 return"),
     (
         "probe::f_parse",
-        r#"0 entry: →1; 1 call `core::str::<impl str>::parse::<u64>`: return→2; 2 call `std::result::Result::<u64, std::num::ParseIntError>::ok`: return→3; 3 return"#,
+        r"0 entry: →1; 1 call `core::str::<impl str>::parse::<u64>`: return→2; 2 call `std::result::Result::<u64, std::num::ParseIntError>::ok`: return→3; 3 return",
     ),
     (
         "probe::f_count",
-        r#"0 entry: →1; 1 for `Count(n)` {<probe::Count as std::iter::IntoIterator>::into_iter, <probe::Count as std::iter::Iterator>::next}: done→2, next→2; 2 return"#,
+        r"0 entry: →1; 1 for `Count(n)` {<probe::Count as std::iter::IntoIterator>::into_iter, <probe::Count as std::iter::Iterator>::next}: done→2, next→2; 2 return",
     ),
-    ("probe::f_todo", r#"0 entry: →1; 1 panic `todo!()` {core::panicking::todo_default_msg}"#),
+    ("probe::f_todo", r"0 entry: →1; 1 panic `todo!()` {core::panicking::todo_default_msg}"),
     (
         "probe::f_unreachable",
-        r#"0 entry: →1; 1 branch `x > 1`: false→2, true→3; 2 return; 3 panic `unreachable!()` {core::panicking::unreachable_default_msg}"#,
+        r"0 entry: →1; 1 branch `x > 1`: false→2, true→3; 2 return; 3 panic `unreachable!()` {core::panicking::unreachable_default_msg}",
     ),
     (
         "probe::f_expect",
-        r#"0 entry: →1; 1 call `std::option::Option::<u32>::expect`: return→2; 2 return"#,
+        r"0 entry: →1; 1 call `std::option::Option::<u32>::expect`: return→2; 2 return",
     ),
     (
         "probe::f_format",
-        r#"0 entry: →1; 1 construct `{x}` {core::fmt::rt::Argument::<'_>::new_display::<u32>, std::fmt::Arguments::<'_>::new::<2, 1>}: return→2; 2 call `std::fmt::format`: return→3; 3 call `std::hint::must_use::<std::string::String>`: return→4; 4 return"#,
+        r"0 entry: →1; 1 construct `{x}` {core::fmt::rt::Argument::<'_>::new_display::<u32>, std::fmt::Arguments::<'_>::new::<2, 1>}: return→2; 2 call `std::fmt::format`: return→3; 3 call `std::hint::must_use::<std::string::String>`: return→4; 4 return",
     ),
     (
         "probe::f_sum",
-        r#"0 entry: →1; 1 call `core::slice::<impl [u32]>::iter`: return→2; 2 call `<std::slice::Iter<'_, u32> as std::iter::Iterator>::map::<u32, probe::f_sum::{closure#0}> (trait default)`: return→3; 3 call `<std::iter::Map<std::slice::Iter<'_, u32>, probe::f_sum::{closure#0}> as std::iter::Iterator>::sum::<u32> (trait default)`: return→4; 4 return"#,
+        r"0 entry: →1; 1 call `core::slice::<impl [u32]>::iter`: return→2; 2 call `<std::slice::Iter<'_, u32> as std::iter::Iterator>::map::<u32, probe::f_sum::{closure#0}> (trait default)`: return→3; 3 call `<std::iter::Map<std::slice::Iter<'_, u32>, probe::f_sum::{closure#0}> as std::iter::Iterator>::sum::<u32> (trait default)`: return→4; 4 return",
     ),
 ];
 
@@ -395,7 +395,7 @@ fn each_construct_gives_its_points_and_its_arrows_and_two_runs_give_the_same_gra
         texts.push(graph_lines(&out));
     }
     // R60.2-6: two runs give the same graph text.
-    assert!(!texts[0].is_empty());
+    assert_ne!(texts[0], [] as [(std::string::String, std::string::String); 0]);
     assert_eq!(texts[0], texts[1]);
     // R76.2-1: a build that takes the unchanged coroutine body from its incremental data does
     // not run the query override; the driver copies the body of `mir_promoted` at the read, so

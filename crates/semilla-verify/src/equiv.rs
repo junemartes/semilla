@@ -184,6 +184,7 @@ impl Reached {
     }
 
     /// True if the body is equivalent in each configuration: the walk stops at it.
+    #[must_use]
     pub fn equivalent(&self) -> bool {
         !self.results.is_empty() && self.results.iter().all(|(_, verdict)| matches!(verdict, Verdict::Equivalent(_)))
     }
@@ -296,6 +297,7 @@ fn for_input(input: &str) -> String {
 
 /// The text of the results of the configurations of one body: one result if each
 /// configuration agrees, else each result with its configurations (the worst first).
+#[must_use]
 pub fn joined(results: &[(String, Verdict)], step: bool, alone: bool) -> String {
     let mut groups: Vec<(Verdict, Vec<String>)> = Vec::new();
     for (config, verdict) in results {
@@ -609,7 +611,7 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, ou
                 )
             };
             // The body-local result (design 61.10, defect 1): only here.
-            let local = answer.local.as_ref().map(|local| format!("; body-local: {local}")).unwrap_or_default();
+            let local = answer.local.as_ref().map_or_default(|local| format!("; body-local: {local}"));
             body.details.push(format!(
                 "equivalence (in {config}): {text}{local}; {inlined}; {} solver quer{}; {} ms",
                 answer.queries,
@@ -629,7 +631,7 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, ou
                     // are for a result of the solver, and no solver runs here.
                     None => format!(
                         "no result alone (the body has {edits} edits{})",
-                        variant_cause.get(&(index, *fact)).map(|cause| format!("; {cause}")).unwrap_or_default()
+                        variant_cause.get(&(index, *fact)).map_or_default(|cause| format!("; {cause}"))
                     ),
                 };
                 format!("{alone}; the body: {}", joined(&plain, false, false))
@@ -680,11 +682,7 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, ou
             .filter(|(rank, _, _)| *rank == best)
             .map(|(_, name, _)| format!("`{name}`"))
             .collect();
-        let word = nested
-            .iter()
-            .find(|(rank, _, _)| *rank == best)
-            .map(|(_, _, word)| *word)
-            .unwrap_or_default();
+        let word = nested.iter().find(|(rank, _, _)| *rank == best).map_or_default(|(_, _, word)| *word);
         flow.bodies[check.index]
             .line
             .push_str(&format!("; with its nested bodies: {word} in {}", names.join(", ")));
@@ -712,8 +710,7 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, ou
     if bodies + alone > 0 {
         let seconds = oracle
             .equivalence_budget(input.step)
-            .map(|parts| format!(" at its budget ({parts})"))
-            .unwrap_or_default();
+            .map_or_default(|parts| format!(" at its budget ({parts})"));
         let mut parts = Vec::new();
         if bodies > 0 {
             parts.push(format!("{bodies} bod{} not checked", if bodies == 1 { "y" } else { "ies" }));
@@ -783,9 +780,10 @@ fn reach_lines(
             .or_else(|| before.items.get(&path).map(|item| (item, false)))
     };
     let place_of = |name: &str| {
-        item_of(name)
-            .map(|(item, new)| format!("{}:{}{}", item.file, if new { "" } else { "-" }, item.line_start))
-            .unwrap_or_else(|| "no place".to_string())
+        item_of(name).map_or_else(
+            || "no place".to_string(),
+            |(item, new)| format!("{}:{}{}", item.file, if new { "" } else { "-" }, item.line_start),
+        )
     };
     let public = |name: &str| item_of(name).is_some_and(|(item, _)| item.vis == "pub" && matches!(item.kind, semilla_syntax::ItemKind::Fn));
     let place = |cause: &str| cause_text(cause, before, after);
@@ -878,7 +876,7 @@ fn groups(outcome: &crate::StepOutcome, check: &BodyCheck, facts: &[usize]) -> V
         }
         let parent = (!plain || parents.len() != 1)
             .then_some(())
-            .map_or_else(|| parents.into_iter().next(), |_| None);
+            .map_or_else(|| parents.into_iter().next(), |()| None);
         match parent.and_then(|parent| {
             by_parent
                 .get(&parent)

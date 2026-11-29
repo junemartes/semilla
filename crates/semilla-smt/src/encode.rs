@@ -185,17 +185,18 @@ impl Infer {
     fn node(&mut self, node: &mut Node, env: &TypeEnv) -> Result<usize, Unsupported> {
         let tv = match &mut node.kind {
             NodeKind::Bool(_) => self.fresh(Some(Known::Bool)),
-            NodeKind::Int { suffix, .. } => match suffix {
-                Some(RustType::Int { bits, signed }) => self.fresh(Some(Known::Bv {
-                    bits: *bits,
-                    signed: *signed,
-                })),
-                _ => {
+            NodeKind::Int { suffix, .. } => {
+                if let Some(RustType::Int { bits, signed }) = suffix {
+                    self.fresh(Some(Known::Bv {
+                        bits: *bits,
+                        signed: *signed,
+                    }))
+                } else {
                     let tv = self.fresh(None);
                     self.slots[tv].intlike = true;
                     tv
                 }
-            },
+            }
             NodeKind::Char(_) => self.fresh(Some(Known::Char)),
             NodeKind::Float => self.fresh(Some(Known::Float)),
             NodeKind::Leaf(leaf) => self.leaf(leaf, env)?,
@@ -532,7 +533,7 @@ impl Encoder {
         match &node.kind {
             NodeKind::Bool(value) => Ok(value.to_string()),
             NodeKind::Int { mag, neg, .. } => self.int_literal(node, *mag, *neg),
-            NodeKind::Char(code) => Ok(bv(*code as u128, 32)),
+            NodeKind::Char(code) => Ok(bv(u128::from(*code), 32)),
             NodeKind::Float => Err(Skip::Float),
             NodeKind::Leaf(leaf) => self.leaf(node, leaf, guard, out),
             NodeKind::Unary(op, inner) => {
@@ -739,55 +740,52 @@ impl Encoder {
                 signed,
                 is_char: false,
             } => {
-                let amount = match literal {
-                    Some(k) => {
-                        if k >= bits as u128 {
-                            return Err(Skip::Unsupported(format!("a shift by {k} on a {bits}-bit value")));
-                        }
-                        // Rust checks the type of the literal. Do not encode it.
-                        bv(k, bits)
+                let amount = if let Some(k) = literal {
+                    if k >= u128::from(bits) {
+                        return Err(Skip::Unsupported(format!("a shift by {k} on a {bits}-bit value")));
                     }
-                    None => {
-                        let r = self.node(rhs, guard, out)?;
-                        let (ok, amount) = match self.sort(rhs)? {
-                            Sort::Bv {
-                                bits: m,
-                                signed: rs,
-                                is_char: false,
-                            } => {
-                                let n = bits as u128;
-                                let ok = if rs {
-                                    let max = (1u128 << (m - 1)) - 1;
-                                    if n <= max {
-                                        format!("(and (bvsge {r} {}) (bvslt {r} {}))", bv(0, m), bv(n, m))
-                                    } else {
-                                        format!("(bvsge {r} {})", bv(0, m))
-                                    }
-                                } else if m >= 128 || n < (1u128 << m) {
-                                    format!("(bvult {r} {})", bv(n, m))
+                    // Rust checks the type of the literal. Do not encode it.
+                    bv(k, bits)
+                } else {
+                    let r = self.node(rhs, guard, out)?;
+                    let (ok, amount) = match self.sort(rhs)? {
+                        Sort::Bv {
+                            bits: m,
+                            signed: rs,
+                            is_char: false,
+                        } => {
+                            let n = u128::from(bits);
+                            let ok = if rs {
+                                let max = (1u128 << (m - 1)) - 1;
+                                if n <= max {
+                                    format!("(and (bvsge {r} {}) (bvslt {r} {}))", bv(0, m), bv(n, m))
                                 } else {
-                                    "true".to_string()
-                                };
-                                let amount = if m < bits {
-                                    format!("((_ zero_extend {}) {r})", bits - m)
-                                } else if m > bits {
-                                    format!("((_ extract {} 0) {r})", bits - 1)
-                                } else {
-                                    r
-                                };
-                                (ok, amount)
-                            }
-                            Sort::Int { .. } => (format!("(and (>= {r} 0) (< {r} {bits}))"), format!("((_ int2bv {bits}) {r})")),
-                            other => {
-                                return Err(Skip::Unsupported(format!("a shift amount of the type {other:?}")));
-                            }
-                        };
-                        if self.overflow(out, guard, ok) {
-                            amount
-                        } else {
-                            // With no overflow checks, the shift uses the low bits of the amount.
-                            format!("(bvand {amount} {})", bv(bits as u128 - 1, bits))
+                                    format!("(bvsge {r} {})", bv(0, m))
+                                }
+                            } else if m >= 128 || n < (1u128 << m) {
+                                format!("(bvult {r} {})", bv(n, m))
+                            } else {
+                                "true".to_string()
+                            };
+                            let amount = if m < bits {
+                                format!("((_ zero_extend {}) {r})", bits - m)
+                            } else if m > bits {
+                                format!("((_ extract {} 0) {r})", bits - 1)
+                            } else {
+                                r
+                            };
+                            (ok, amount)
                         }
+                        Sort::Int { .. } => (format!("(and (>= {r} 0) (< {r} {bits}))"), format!("((_ int2bv {bits}) {r})")),
+                        other => {
+                            return Err(Skip::Unsupported(format!("a shift amount of the type {other:?}")));
+                        }
+                    };
+                    if self.overflow(out, guard, ok) {
+                        amount
+                    } else {
+                        // With no overflow checks, the shift uses the low bits of the amount.
+                        format!("(bvand {amount} {})", bv(u128::from(bits) - 1, bits))
                     }
                 };
                 let smt_op = match (op, signed) {

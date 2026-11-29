@@ -362,7 +362,10 @@ fn one_field_map_that_fits_is_a_pair_that_semilla_derives() {
     let maps = fitting_maps(&fields(&[("0", "u32"), ("1", "usize")]), &fields(&[("0", "u32"), ("1", "usize")]));
     assert_eq!(maps.len(), 1, "{maps:?}");
     // The negative case: the types do not fit.
-    assert!(fitting_maps(&fields(&[("0", "u32"), ("1", "usize")]), &fields(&[("0", "u64"), ("1", "usize")])).is_empty());
+    assert_eq!(
+        fitting_maps(&fields(&[("0", "u32"), ("1", "usize")]), &fields(&[("0", "u64"), ("1", "usize")])),
+        [] as [std::vec::Vec<(std::string::String, std::string::String)>; 0]
+    );
 }
 
 // rule+ R103.5-2

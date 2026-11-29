@@ -25,7 +25,7 @@ use crate::app::App;
 
 /// One job of the queue.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Job {
+pub(crate) struct Job {
     /// `session` for the work in progress, or a commit hash.
     pub key: String,
     /// The hash of the change set at the time of the job.
@@ -42,7 +42,7 @@ pub struct Job {
 
 /// A stored report, with the hash of the change set that it checks.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct StoredReport {
+pub(crate) struct StoredReport {
     pub key: String,
     /// The tree of the commit of `key` (empty for the session). A report is valid only for this
     /// commit and this tree, so a copied report note is not valid for another commit.
@@ -61,7 +61,7 @@ pub struct StoredReport {
 /// Stored review data (design 37.21): the data of `semilla review` for one change set. The
 /// data has no notice: each command computes the notices.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct StoredReview {
+pub(crate) struct StoredReview {
     pub key: String,
     /// The tree of the commit of `key` (empty for the session), as in [`StoredReport`].
     #[serde(default)]
@@ -85,9 +85,7 @@ fn review_data_file(app: &App, key: &str) -> PathBuf {
 
 /// The hash of the decisions of the reviewer (empty for no file).
 fn review_hash(app: &App) -> String {
-    std::fs::read(app.review_file())
-        .map(|bytes| format!("{:016x}", crate::store::stable_hash(&bytes)))
-        .unwrap_or_default()
+    std::fs::read(app.review_file()).map_or_default(|bytes| format!("{:016x}", crate::store::stable_hash(&bytes)))
 }
 
 /// The tree that a result of a key belongs to: empty for the session.
@@ -100,7 +98,7 @@ fn key_tree(app: &App, key: &str) -> String {
 }
 
 /// Stores the review data of a change set. A result of the syntax phase is not stored.
-pub fn store_review(app: &App, key: &str, hash: &str, data: &semilla_ui::UiData) -> Result<()> {
+pub(crate) fn store_review(app: &App, key: &str, hash: &str, data: &semilla_ui::UiData) -> Result<()> {
     if data.report.phase != "full" {
         return Ok(());
     }
@@ -124,7 +122,7 @@ pub fn store_review(app: &App, key: &str, hash: &str, data: &semilla_ui::UiData)
 
 /// The stored review data of a key for a change set hash, if each input is the same: the
 /// change set, the commit tree, the tools, the mode, the phase, and the reviewer decisions.
-pub fn stored_review(app: &App, key: &str, hash: &str) -> Option<semilla_ui::UiData> {
+pub(crate) fn stored_review(app: &App, key: &str, hash: &str) -> Option<semilla_ui::UiData> {
     if app.no_bodies {
         return None;
     }
@@ -140,7 +138,7 @@ pub fn stored_review(app: &App, key: &str, hash: &str) -> Option<semilla_ui::UiD
 }
 
 /// The hash of a change set (its JSON form).
-pub fn changeset_hash(set: &ChangeSet) -> String {
+pub(crate) fn changeset_hash(set: &ChangeSet) -> String {
     let mut hasher = DefaultHasher::new();
     // [R85.3-2] The hash has the lists of the check: a check with the list of an option is a
     // check of a different change set.
@@ -168,7 +166,7 @@ fn is_marked(report: &Report) -> bool {
 }
 
 /// Adds a job. A newer job for the same key replaces the old one.
-pub fn enqueue(app: &App, job: &Job) -> Result<()> {
+pub(crate) fn enqueue(app: &App, job: &Job) -> Result<()> {
     let dir = queue_dir(app);
     std::fs::create_dir_all(&dir)?;
     for entry in std::fs::read_dir(&dir)? {
@@ -192,7 +190,7 @@ pub fn enqueue(app: &App, job: &Job) -> Result<()> {
 
 /// Removes each queued job of a key (each mode). `tag` calls it: the session jobs are done, and
 /// their result is stored under the tagged commit.
-pub fn remove_jobs(app: &App, key: &str) {
+pub(crate) fn remove_jobs(app: &App, key: &str) {
     for (path, job) in jobs(app) {
         if job.key == key {
             let _ = std::fs::remove_file(path);
@@ -201,7 +199,7 @@ pub fn remove_jobs(app: &App, key: &str) {
 }
 
 /// The jobs in the queue, oldest first.
-pub fn jobs(app: &App) -> Vec<(PathBuf, Job)> {
+pub(crate) fn jobs(app: &App) -> Vec<(PathBuf, Job)> {
     let Ok(entries) = std::fs::read_dir(queue_dir(app)) else {
         return Vec::new();
     };
@@ -219,12 +217,12 @@ pub fn jobs(app: &App) -> Vec<(PathBuf, Job)> {
 
 /// Starts a worker in the background, unless `SEMILLA_NO_WORKER` is set. A second worker stops at
 /// once when one already runs.
-pub fn spawn_worker(app: &App) -> Result<()> {
+pub(crate) fn spawn_worker(app: &App) -> Result<()> {
+    use std::os::unix::process::CommandExt;
     // A process with no cache that stays (`--fresh`) runs each check itself.
     if std::env::var_os("SEMILLA_NO_WORKER").is_some() || app.repo.store.is_temporary() {
         return Ok(());
     }
-    use std::os::unix::process::CommandExt;
     let log = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -245,7 +243,7 @@ pub fn spawn_worker(app: &App) -> Result<()> {
 /// Runs all jobs, then returns. Returns false if another worker already runs. With `log`, each
 /// job writes one line to the standard error (the worker log). A run inside `status` writes no
 /// log line to the normal output (C8).
-pub fn run_worker(app: &mut App, log: bool) -> Result<bool> {
+pub(crate) fn run_worker(app: &mut App, log: bool) -> Result<bool> {
     let lock = std::fs::File::create(app.repo.cache_dir().join("worker.lock"))?;
     if lock.try_lock().is_err() {
         return Ok(false);
@@ -295,7 +293,9 @@ pub fn run_worker(app: &mut App, log: bool) -> Result<bool> {
                 Err(error) => {
                     // The error stays in the log file, so that `status` can show the last error.
                     // A background worker writes its standard error to that file.
-                    if !log {
+                    if log {
+                        eprintln!("[worker] {} failed: {error:#}", job.key);
+                    } else {
                         let _ = std::fs::OpenOptions::new()
                             .create(true)
                             .append(true)
@@ -303,8 +303,6 @@ pub fn run_worker(app: &mut App, log: bool) -> Result<bool> {
                             .and_then(|mut file| {
                                 std::io::Write::write_all(&mut file, format!("[worker] {} failed: {error:#}\n", job.key).as_bytes())
                             });
-                    } else {
-                        eprintln!("[worker] {} failed: {error:#}", job.key);
                     }
                 }
             }
@@ -364,7 +362,7 @@ fn store_content(app: &App, stored: &StoredReport) {
 /// The full result that this machine did compute for a commit and a change set hash, in a
 /// folder of any path: `Some(true)` for an accepted result. The mode rule is the rule of
 /// [`candidates`]. The commit hash gives the tree, so the record needs no tree check.
-pub fn content_result(app: &App, commit: &str, hash: &str) -> Option<bool> {
+pub(crate) fn content_result(app: &App, commit: &str, hash: &str) -> Option<bool> {
     let allowed = app.mode.runs_build_code();
     let files = if allowed { vec![true, false] } else { vec![false] };
     let head = content_head(commit, hash, &app.tools_key());
@@ -385,7 +383,7 @@ pub fn content_result(app: &App, commit: &str, hash: &str) -> Option<bool> {
 }
 
 /// The stored report of a key, if one exists.
-pub fn stored(app: &App, key: &str) -> Option<StoredReport> {
+pub(crate) fn stored(app: &App, key: &str) -> Option<StoredReport> {
     candidates(app, key).into_iter().next()
 }
 
@@ -419,13 +417,13 @@ fn candidates(app: &App, key: &str) -> Vec<StoredReport> {
 }
 
 /// The stored result of a key for a change set hash, in the mode of the command.
-pub fn stored_for(app: &App, key: &str, hash: &str) -> Option<StoredReport> {
+pub(crate) fn stored_for(app: &App, key: &str, hash: &str) -> Option<StoredReport> {
     candidates(app, key).into_iter().find(|stored| stored.hash == hash)
 }
 
 /// The state of the background check of a key.
 #[derive(Debug, PartialEq, Eq)]
-pub enum State {
+pub(crate) enum State {
     /// The stored report checks this change set.
     Ready,
     /// A job for this change set waits or runs.
@@ -436,7 +434,7 @@ pub enum State {
     Missing,
 }
 
-pub fn state(app: &App, key: &str, hash: &str) -> State {
+pub(crate) fn state(app: &App, key: &str, hash: &str) -> State {
     state_of(
         || jobs(app).iter().any(|(_, job)| job.key == key && job.mode == app.mode),
         || stored_for(app, key, hash).is_some(),
@@ -461,7 +459,7 @@ fn state_of(queued: impl FnOnce() -> bool, ready: impl FnOnce() -> bool, older: 
 
 /// Waits until a key is ready, at most `timeout`. Runs the worker in this process when no worker
 /// runs.
-pub fn wait(app: &mut App, key: &str, hash: &str, timeout: std::time::Duration) -> Result<State> {
+pub(crate) fn wait(app: &mut App, key: &str, hash: &str, timeout: std::time::Duration) -> Result<State> {
     let started = std::time::Instant::now();
     loop {
         let current = state(app, key, hash);
@@ -494,7 +492,7 @@ mod tests {
                 clock.set(clock.get() + 1);
                 done
             };
-            state_of(|| !done(), &done, || older)
+            state_of(|| !done(), done, || older)
         };
         assert_eq!(run(0, true), State::Ready);
         assert_eq!(run(1, true), State::Ready, "the worker completes after the first read");

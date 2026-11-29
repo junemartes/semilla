@@ -334,6 +334,7 @@ impl Records {
     }
 
     /// True if the two values are one list in memory (no copy).
+    #[must_use]
     pub fn same_list(&self, other: &Records) -> bool {
         std::sync::Arc::ptr_eq(&self.0, &other.0)
     }
@@ -566,6 +567,7 @@ struct ExpansionLine {
 /// Reads the expansion of each macro call from the unit record of each `*.jsonl` file of an N0
 /// folder (batch 10c). The unit record is the first line, so the read stops there. `None`: a
 /// file has no expansion list (a record of an earlier driver), so the expansions are not known.
+#[must_use]
 pub fn read_expansions(dir: &Path) -> Option<Vec<UnitExpansions>> {
     use std::io::BufRead as _;
     let entries = std::fs::read_dir(dir).ok()?;
@@ -604,6 +606,7 @@ pub const UNIT_LINE: &str = "{\"unit\":";
 /// of cargo, which changes with the driver, so two targets with one crate name and one kind (two
 /// packages with a test target `integration`) had an order that changed with the driver. The
 /// file name only breaks a tie.
+#[must_use]
 pub fn unit_order(files: Vec<std::path::PathBuf>) -> Vec<std::path::PathBuf> {
     use std::io::BufRead as _;
     #[derive(Deserialize)]
@@ -643,6 +646,9 @@ pub fn unit_order(files: Vec<std::path::PathBuf>) -> Vec<std::path::PathBuf> {
 }
 
 /// Parses the JSON lines of the driver. The line of the unit record is not a body record.
+///
+/// # Errors
+/// Returns an error when a line is not a body record.
 pub fn parse_records(text: &str) -> Result<Vec<BodyRecord>> {
     text.lines()
         .filter(|line| !line.trim().is_empty() && !line.starts_with(UNIT_LINE))
@@ -652,6 +658,9 @@ pub fn parse_records(text: &str) -> Result<Vec<BodyRecord>> {
 }
 
 /// Reads all `*.jsonl` files in a folder (in the order of their units, `unit_order`).
+///
+/// # Errors
+/// Returns an error when the folder or a file cannot be read, or when a line is not a body record.
 pub fn read_records(dir: &Path) -> Result<Vec<BodyRecord>> {
     let files = unit_order(
         std::fs::read_dir(dir)
@@ -662,17 +671,16 @@ pub fn read_records(dir: &Path) -> Result<Vec<BodyRecord>> {
     );
     let mut records = Vec::new();
     for file in files {
-        let mut found = match read_lazy(&file) {
-            Some(found) => found,
-            None => {
-                let text = std::fs::read_to_string(&file).with_context(|| format!("cannot read {}", file.display()))?;
-                let unit = unit_settings(&text);
-                let mut found = parse_records(&text).with_context(|| format!("in {}", file.display()))?;
-                for record in found.iter_mut() {
-                    record.unit.clone_from(&unit);
-                }
-                found
+        let mut found = if let Some(found) = read_lazy(&file) {
+            found
+        } else {
+            let text = std::fs::read_to_string(&file).with_context(|| format!("cannot read {}", file.display()))?;
+            let unit = unit_settings(&text);
+            let mut found = parse_records(&text).with_context(|| format!("in {}", file.display()))?;
+            for record in &mut found {
+                record.unit.clone_from(&unit);
             }
+            found
         };
         records.append(&mut found);
     }
@@ -762,7 +770,7 @@ fn read_lazy(file: &Path) -> Option<Vec<BodyRecord>> {
     }
     // The settings of the first unit line, as `unit_settings` reads them.
     let unit = unit.unwrap_or_default();
-    for record in records.iter_mut() {
+    for record in &mut records {
         record.unit.clone_from(&unit);
     }
     Some(records)
@@ -770,6 +778,7 @@ fn read_lazy(file: &Path) -> Option<Vec<BodyRecord>> {
 
 /// The build settings of the unit record of a record file with no feature (see
 /// [`BodyRecord::unit`]). Empty if the file has no unit record.
+#[must_use]
 pub fn unit_settings(text: &str) -> String {
     let Some(line) = text.lines().find(|line| line.starts_with(UNIT_LINE)) else {
         return String::new();
@@ -788,6 +797,7 @@ pub fn unit_settings(text: &str) -> String {
 
 /// Reads the unit record of each `*.jsonl` file in a folder (in name order). `None`: a file has
 /// no unit record, so the units of the folder are not known.
+#[must_use]
 pub fn read_units(dir: &Path) -> Option<Vec<UnitRecord>> {
     let mut files: Vec<_> = std::fs::read_dir(dir)
         .ok()?
@@ -845,6 +855,7 @@ pub fn body_hashes(records: &[BodyRecord]) -> BTreeMap<String, String> {
 ///
 /// The work is lazy: a level is only computed for the bodies that are not equal at a lower
 /// level, and the content hashes of a level are only computed when a body needs them.
+#[must_use]
 pub fn compare(before: &Levels, after: &Levels, renames: &BTreeMap<String, String>, added: &[String]) -> Vec<BodyComparison> {
     compare_with(before, after, renames, added, &Marks::default(), &Marks::default())
 }
@@ -1261,10 +1272,12 @@ fn lifetime_names(before: &Levels, after: &Levels, marks: &Marks) -> Option<(Lev
     let (old_keys, new_keys) = (keys(&old), keys(&new));
     let mut pairs = BTreeMap::new();
     for (key, list) in &old_keys {
-        if let ([from], Some([to])) = (list.as_slice(), new_keys.get(key).map(Vec::as_slice)) {
-            if from != to && !new.contains(from) && !old.contains(to) {
-                pairs.insert(from.clone(), to.clone());
-            }
+        if let ([from], Some([to])) = (list.as_slice(), new_keys.get(key).map(Vec::as_slice))
+            && from != to
+            && !new.contains(from)
+            && !old.contains(to)
+        {
+            pairs.insert(from.clone(), to.clone());
         }
     }
     if pairs.is_empty() {
@@ -1437,14 +1450,14 @@ fn param_names(before: &Levels, after: &Levels, usable: &[(String, String)], mar
         } else {
             record.text = other(&record.text);
         }
-        for callee in record.callees.iter_mut() {
+        for callee in &mut record.callees {
             *callee = other(callee);
         }
     }
     let rename = |names: &BTreeSet<String>| {
         names
             .iter()
-            .map(|name| change(name).map(|map| replace_words(name, map)).unwrap_or_else(|| name.clone()))
+            .map(|name| change(name).map_or_else(|| name.clone(), |map| replace_words(name, map)))
             .collect()
     };
     Some((
@@ -1600,6 +1613,7 @@ fn erase_lifetimes(path: &str) -> String {
 /// Returns rename hints: pairs of a "before" body and an "after" body with the same N1 content
 /// hash, where the "before" name is missing after and the "after" name is missing before. Use
 /// these only as hints; a claim must still declare the rename.
+#[must_use]
 pub fn suggest_renames(before: &Levels, after: &Levels) -> Vec<(String, String)> {
     let level = ["n0", "n2", "n3"]
         .into_iter()
@@ -1702,6 +1716,7 @@ fn without_test_positions<'a>(text: &'a str, name: &str) -> std::borrow::Cow<'a,
 /// Replaces the string of a `TestName` line with the def path of the test, when the string is
 /// the path of the test in its crate (`tests::t` for `k::tests::t`). Else the line stays.
 fn test_name_as_path(line: &str, name: &str) -> String {
+    const OPEN: &str = " fields {";
     let decoded = line.split("memory [").nth(1).and_then(|rest| rest.split(']').next()).and_then(|hex| {
         let bytes: Option<Vec<u8>> = (0..hex.len())
             .step_by(2)
@@ -1709,7 +1724,6 @@ fn test_name_as_path(line: &str, name: &str) -> String {
             .collect();
         String::from_utf8(bytes?).ok()
     });
-    const OPEN: &str = " fields {";
     let (Some(decoded), Some(open), Some(close)) = (decoded, line.find(OPEN), line.rfind('}')) else {
         return line.to_string();
     };
@@ -1729,7 +1743,7 @@ fn mask_positions(line: &str) -> String {
         let key = format!("test::TestDesc.{field}: const usize = ");
         let Some(found) = out.find(&key) else { continue };
         let value = found + key.len();
-        let digits = out[value..].chars().take_while(|c| c.is_ascii_digit()).count();
+        let digits = out[value..].chars().take_while(char::is_ascii_digit).count();
         if digits > 0 {
             out.replace_range(value..value + digits, "_");
         }
@@ -1774,7 +1788,7 @@ fn sort_aggregates(text: &str) -> String {
         // A nested aggregate (in a promoted constant) gets its own sort.
         let inner = sort_aggregates(&rest[..end]);
         let mut parts = split_top(&inner);
-        parts.sort();
+        parts.sort_unstable();
         out.push_str(&parts.join(", "));
         rest = &rest[end..];
     }
@@ -1848,7 +1862,7 @@ fn sort_list(text: &str, marker: &str, open: &str, wanted: impl Fn(&[&str]) -> b
             if last.is_some() {
                 parts.pop();
             }
-            parts.sort();
+            parts.sort_unstable();
             parts.extend(last);
         }
         out.push_str(&parts.join(", "));
@@ -2240,10 +2254,8 @@ fn element_diff(before: &impl Groups, after: &impl Groups, name: &str) -> Option
             a.values().copied().zip(b.values().copied()).collect()
         } else if old.elements.len() == 1 && new.elements.len() == 1 {
             old.elements.keys().zip(new.elements.keys()).collect()
-        } else if let Some(pairs) = fewest_pairs(old, new) {
-            pairs
         } else {
-            return None;
+            fewest_pairs(old, new)?
         }
     };
     // A target with one text: the text and the ranges of its first record.
@@ -2345,13 +2357,13 @@ fn fewest_order(costs: &[Vec<Option<usize>>]) -> Option<Vec<usize>> {
 /// build settings of their units, else only if the texts of each side are equal; else the name
 /// gives one pair that is not compared.
 fn graph_pairs(old: Option<&Group>, new: Option<&Group>, names: [&str; 2]) -> Vec<graph::GraphPair> {
+    fn texts<'g>(group: Option<&'g Group>, target: Option<&String>, none: &'g BTreeSet<String>) -> &'g BTreeSet<String> {
+        target.and_then(|target| group?.texts.get(target)).unwrap_or(none)
+    }
     let first =
         |group: Option<&Group>, target: &String| -> Option<std::sync::Arc<graph::RecordGraph>> { group?.graphs.get(target)?.first()?.clone() };
     let empty = BTreeMap::new();
     let (a, b) = (old.map_or(&empty, |group| &group.graphs), new.map_or(&empty, |group| &group.graphs));
-    fn texts<'g>(group: Option<&'g Group>, target: Option<&String>, none: &'g BTreeSet<String>) -> &'g BTreeSet<String> {
-        target.and_then(|target| group?.texts.get(target)).unwrap_or(none)
-    }
     let none = BTreeSet::new();
     // `None` in a pair of targets: a pair that is not compared.
     let mut pairs: Vec<Option<(Option<&String>, Option<&String>)>> = Vec::new();
@@ -2469,9 +2481,6 @@ fn graph_pairs(old: Option<&Group>, new: Option<&Group>, names: [&str; 2]) -> Ve
 /// [R88.3-1] The values can be the texts or their digests: the result is the same, because a
 /// digest names one text.
 fn same_bodies<T: Ord>(before: &BTreeMap<String, BTreeSet<T>>, after: &BTreeMap<String, BTreeSet<T>>) -> bool {
-    if before.keys().eq(after.keys()) {
-        return before == after;
-    }
     // A change of the package version or of a dependency changes the hash in each target name
     // (design 37.12). The targets then pair by their name without the hash: for each such name,
     // the two sides have the same number of targets with the same texts.
@@ -2483,9 +2492,6 @@ fn same_bodies<T: Ord>(before: &BTreeMap<String, BTreeSet<T>>, after: &BTreeMap<
         stems.values_mut().for_each(|texts| texts.sort());
         stems
     }
-    if by_stem(before) == by_stem(after) {
-        return true;
-    }
     fn single<T: Ord>(texts: &BTreeMap<String, BTreeSet<T>>) -> Option<&T> {
         let all: BTreeSet<&T> = texts.values().flatten().collect();
         match all.into_iter().collect::<Vec<_>>()[..] {
@@ -2493,11 +2499,18 @@ fn same_bodies<T: Ord>(before: &BTreeMap<String, BTreeSet<T>>, after: &BTreeMap<
             _ => None,
         }
     }
+    if before.keys().eq(after.keys()) {
+        return before == after;
+    }
+    if by_stem(before) == by_stem(after) {
+        return true;
+    }
     matches!((single(before), single(after)), (Some(b), Some(a)) if b == a)
 }
 
 /// The name of a target without its hash: `depot.test` for `depot.test.480693c09eb877f6`. A name
 /// with no hash at its end stays as it is.
+#[must_use]
 pub fn target_stem(target: &str) -> &str {
     match target.rsplit_once('.') {
         Some((stem, hash)) if hash.len() == 16 && hash.chars().all(|c| c.is_ascii_hexdigit()) => stem,
@@ -2554,11 +2567,13 @@ fn body_names_of(side: &Side, path: &str) -> Vec<String> {
 /// at each of its calls in the other members; each other member is a root. A root of the two
 /// sides gets one check (`transform::map_root`). The renames of the step apply to the old side,
 /// as in the compare.
+#[must_use]
 pub fn code_map(before: &Levels, after: &Levels, renames: &BTreeMap<String, String>, set: &MapSet) -> CodeMap {
     code_maps(before, after, renames, std::slice::from_ref(set)).pop().unwrap_or_default()
 }
 
 /// [`code_map`] for each set: the two sides and the index of the calls are made one time.
+#[must_use]
 pub fn code_maps(before: &Levels, after: &Levels, renames: &BTreeMap<String, String>, sets: &[MapSet]) -> Vec<CodeMap> {
     let mut rename_pairs = usable_renames(before, renames);
     let generic = generic_renames(before, after, &rename_pairs, renames);

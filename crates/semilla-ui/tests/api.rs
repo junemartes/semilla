@@ -59,8 +59,7 @@ async fn call(app: &Router, method: &str, uri: &str) -> Reply {
     let content_type = response
         .headers()
         .get(header::CONTENT_TYPE)
-        .map(|value| value.to_str().unwrap().to_string())
-        .unwrap_or_default();
+        .map_or_default(|value| value.to_str().unwrap().to_string());
     let body = response.into_body().collect().await.unwrap().to_bytes().to_vec();
     Reply { status, content_type, body }
 }
@@ -439,7 +438,10 @@ async fn search_fuzzy_and_text() {
     assert!(found.contains(&format!("{TOTAL}/S2/body/S0/cond")));
     let total_hit = result["results"].as_array().unwrap().iter().find(|hit| hit["id"] == TOTAL).unwrap();
     assert!(total_hit["matched"].as_array().unwrap().iter().any(|m| m == "source after"));
-    assert!(search(&app, "").await["results"].as_array().unwrap().is_empty());
+    assert_eq!(
+        search(&app, "").await["results"].as_array().unwrap().as_slice(),
+        [] as [serde_json::Value; 0]
+    );
 }
 
 #[tokio::test]
@@ -510,7 +512,7 @@ async fn search_graph_terms() {
     assert_eq!(hit_ids(&search(&app, "callers:Cart::total kind:err").await), ["shop_cli::run"]);
 
     let paths = search(&app, "path:main -> Cart::total").await;
-    assert!(paths["results"].as_array().unwrap().is_empty());
+    assert_eq!(paths["results"].as_array().unwrap().as_slice(), [] as [serde_json::Value; 0]);
     assert!(
         paths["paths"]
             .as_array()
@@ -534,7 +536,7 @@ async fn search_errors() {
         let result = search(&app, query).await;
         assert!(!result["query"]["errors"].as_array().unwrap().is_empty(), "no error for {query}");
     }
-    assert!(hit_ids(&search(&app, "callers:no_such_fn").await).is_empty());
+    assert_eq!(hit_ids(&search(&app, "callers:no_such_fn").await), [] as [std::string::String; 0]);
 }
 
 // ------------------------------------------------------------------ review state
@@ -803,7 +805,10 @@ async fn empty_data_works() {
     assert_eq!(cs["groups"], serde_json::json!([]));
     assert_eq!(cs["api_level"], "none");
     assert_eq!(cs["panic_delta"], 0);
-    assert!(search(&app, "total").await["results"].as_array().unwrap().is_empty());
+    assert_eq!(
+        search(&app, "total").await["results"].as_array().unwrap().as_slice(),
+        [] as [serde_json::Value; 0]
+    );
     assert_eq!(get(&app, "/api/graph").await["nodes"], serde_json::json!([]));
 }
 

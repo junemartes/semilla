@@ -124,6 +124,7 @@ pub const STD_NO_IO: &[&str] = &[
 
 /// True when `path` starts with `prefix` at a segment border: `std::fs` matches `std::fs::read`
 /// and `std::fs`, and it does not match `std::fsx::read`.
+#[must_use]
 pub fn has_prefix(path: &str, prefix: &str) -> bool {
     path.strip_prefix(prefix)
         .is_some_and(|rest| rest.is_empty() || !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
@@ -131,6 +132,7 @@ pub fn has_prefix(path: &str, prefix: &str) -> bool {
 
 /// The path tokens of a printed function name: `<std::fs::File as std::io::Read>::read` gives
 /// `std::fs::File`, `std::io::Read`, and `read`.
+#[must_use]
 pub fn path_tokens(text: &str) -> Vec<&str> {
     text.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':'))
         .map(|token| token.trim_matches(':'))
@@ -156,6 +158,7 @@ pub enum Io {
 /// - `std`: each `std::…` path in the def path must be in [`STD_NO_IO`]. Else the function
 ///   counts as I/O.
 /// - Each other crate: not examined.
+#[must_use]
 pub fn io_class(krate: &str, def: &str) -> Io {
     match krate {
         "core" | "alloc" => Io::No,
@@ -174,6 +177,7 @@ pub fn io_class(krate: &str, def: &str) -> Io {
 /// The crate and the def path of an external call. An old record has no origin: the printed
 /// path decides. That is safe: a printed `core::…` or `alloc::…` path is never a function of
 /// `std`, and the rule of `std` is the strict one.
+#[must_use]
 pub fn origin(printed: &str, origins: &BTreeMap<String, (String, String)>) -> (String, String) {
     if let Some(found) = origins.get(printed) {
         return found.clone();
@@ -276,11 +280,17 @@ pub fn scope(root: &str, reached: &BTreeSet<String>, facts: &BTreeMap<String, It
             }
             for (path, krate) in &found.const_types {
                 match (path.as_str(), is_std(krate)) {
-                    ("dyn", _) if krate.is_empty() => drop(gaps.insert(format!("a static or a constant in `{current}` holds a trait object"))),
-                    ("fn", _) if krate.is_empty() => drop(gaps.insert(format!("a static or a constant in `{current}` holds a function pointer"))),
-                    (_, true) if !is_plain(path) => drop(gaps.insert(format!(
-                        "a static or a constant in `{current}` holds a value of `{path}`, and it can hold code that Semilla does not see"
-                    ))),
+                    ("dyn", _) if krate.is_empty() => {
+                        gaps.insert(format!("a static or a constant in `{current}` holds a trait object"));
+                    }
+                    ("fn", _) if krate.is_empty() => {
+                        gaps.insert(format!("a static or a constant in `{current}` holds a function pointer"));
+                    }
+                    (_, true) if !is_plain(path) => {
+                        gaps.insert(format!(
+                            "a static or a constant in `{current}` holds a value of `{path}`, and it can hold code that Semilla does not see"
+                        ));
+                    }
                     _ => {}
                 }
             }
@@ -334,14 +344,18 @@ pub fn scope(root: &str, reached: &BTreeSet<String>, facts: &BTreeMap<String, It
         for (path, krate) in &found.param_types {
             match (path.as_str(), is_std(krate)) {
                 ("dyn", _) if krate.is_empty() => {
-                    drop(gaps.insert(format!("a parameter of `{root}` is or holds a trait object: the caller gives its code")))
+                    gaps.insert(format!("a parameter of `{root}` is or holds a trait object: the caller gives its code"));
                 }
-                ("fn", _) if krate.is_empty() => drop(gaps.insert(format!(
-                    "a parameter of `{root}` is or holds a function pointer: the caller gives its code"
-                ))),
-                (_, true) if !is_plain(path) => drop(gaps.insert(format!(
-                    "a parameter of `{root}` holds a value of `{path}`, and it can hold code that Semilla does not see"
-                ))),
+                ("fn", _) if krate.is_empty() => {
+                    gaps.insert(format!(
+                        "a parameter of `{root}` is or holds a function pointer: the caller gives its code"
+                    ));
+                }
+                (_, true) if !is_plain(path) => {
+                    gaps.insert(format!(
+                        "a parameter of `{root}` holds a value of `{path}`, and it can hold code that Semilla does not see"
+                    ));
+                }
                 _ => {}
             }
         }
@@ -375,6 +389,7 @@ pub fn scope(root: &str, reached: &BTreeSet<String>, facts: &BTreeMap<String, It
 
 /// The items of the syntax calls from `root` to `target`, with the two ends (batch 7b, part 6).
 /// `None` if the syntax calls have no route.
+#[must_use]
 pub fn call_route(calls: &BTreeMap<String, BTreeSet<String>>, root: &str, target: &str) -> Option<Vec<String>> {
     let mut before: BTreeMap<String, String> = BTreeMap::new();
     let mut todo = std::collections::VecDeque::from([root.to_string()]);
@@ -400,6 +415,7 @@ pub fn call_route(calls: &BTreeMap<String, BTreeSet<String>>, root: &str, target
 impl Scope {
     /// The route from the root of a claim to an item of the scope (batch 7b, part 6): each
     /// item on the route, and the text of each link that is not a direct call.
+    #[must_use]
     pub fn route(&self, root: &str, calls: &BTreeMap<String, BTreeSet<String>>, item: &str) -> String {
         let mut parts = vec![format!("`{item}`")];
         let mut current = item.to_string();
@@ -426,6 +442,7 @@ impl Scope {
     }
 
     /// The text "in `item` (why the item is in the scope)".
+    #[must_use]
     pub fn place(&self, item: &str) -> String {
         match self.why.get(item) {
             Some(why) => format!("in `{item}` ({why})"),
@@ -434,12 +451,14 @@ impl Scope {
     }
 
     /// The number of local bodies that Semilla examined.
+    #[must_use]
     pub fn examined(&self, facts: &BTreeMap<String, ItemFacts>) -> usize {
         self.items.iter().filter(|item| facts.contains_key(*item)).count()
     }
 
     /// The text "examined: N local bodies (M through trait impls, K drop bodies); not examined: …".
     /// `more` has the gaps of the one property (for example the calls to other crates).
+    #[must_use]
     pub fn text(&self, facts: &BTreeMap<String, ItemFacts>, more: &[String]) -> String {
         let gaps: Vec<&String> = self.gaps.iter().chain(more).collect();
         let mut text = format!(
@@ -449,7 +468,7 @@ impl Scope {
             self.drop_bodies.len()
         );
         if !gaps.is_empty() {
-            let shown: Vec<String> = gaps.iter().take(6).map(|gap| gap.to_string()).collect();
+            let shown: Vec<String> = gaps.iter().take(6).map(|gap| (*gap).clone()).collect();
             let rest = if gaps.len() > 6 {
                 format!("; and {} more", gaps.len() - 6)
             } else {

@@ -34,7 +34,7 @@ pub(crate) struct Name {
 
 impl Name {
     fn last(&self) -> &str {
-        self.segments.last().map(String::as_str).unwrap_or("")
+        self.segments.last().map_or("", String::as_str)
     }
 
     fn text(&self) -> String {
@@ -232,10 +232,10 @@ fn header(text: &str) -> Option<(Name, Option<Name>)> {
     let mut from = 0;
     while let Some(at) = text[from..].find("impl").map(|at| at + from) {
         let before = text[..at].chars().last();
-        if before.is_none_or(|c| !word(c)) {
-            if let Some(rest) = impl_rest(&text[at..]) {
-                return Some(after_impl(rest));
-            }
+        if before.is_none_or(|c| !word(c))
+            && let Some(rest) = impl_rest(&text[at..])
+        {
+            return Some(after_impl(rest));
         }
         from = at + 4;
     }
@@ -425,10 +425,11 @@ impl<'a> Index<'a> {
                     if head_ty.arguments.is_some() && head_ty.last() == ty.last() {
                         (ty.arguments, changed) = (head_ty.arguments, true);
                     }
-                    if let (Some(head_tr), Some(tr)) = (head_tr, tr.as_mut()) {
-                        if head_tr.arguments.is_some() && head_tr.last() == tr.last() {
-                            (tr.arguments, changed) = (head_tr.arguments, true);
-                        }
+                    if let (Some(head_tr), Some(tr)) = (head_tr, tr.as_mut())
+                        && head_tr.arguments.is_some()
+                        && head_tr.last() == tr.last()
+                    {
+                        (tr.arguments, changed) = (head_tr.arguments, true);
                     }
                     if changed {
                         // The label: the path of Semilla, with the arguments in the part.
@@ -436,10 +437,10 @@ impl<'a> Index<'a> {
                             Some(tr) => format!("<{} as {}>", ty.text(), tr.text()),
                             None => ty.text(),
                         };
-                        let twin = twin.as_ref().map(|number| format!("#{number}")).unwrap_or_default();
+                        let twin = twin.as_ref().map_or_default(|number| format!("#{number}"));
                         let segments = split_path(&item.path);
                         if segments.len() == count {
-                            let mut out: Vec<String> = segments.iter().map(|segment| segment.to_string()).collect();
+                            let mut out: Vec<String> = segments.iter().map(std::string::ToString::to_string).collect();
                             out[at] = format!("{}{part}{twin}", if *block { "impl " } else { "" });
                             label = out.join("::");
                         }
@@ -466,8 +467,7 @@ impl<'a> Index<'a> {
         self.entries
             .iter()
             .find(|entry| entry.item.path == path)
-            .map(|entry| entry.label.clone())
-            .unwrap_or_else(|| path.to_string())
+            .map_or_else(|| path.to_string(), |entry| entry.label.clone())
     }
 
     /// The parts of the path of an item with no twin mark (`#0`, `#1`), and with the generic
@@ -516,15 +516,14 @@ impl<'a> Index<'a> {
             let asked: Vec<String> = query.start.iter().chain(&query.segments).cloned().collect();
             (!query.start.is_empty()).then(|| self.lookup(block, &asked, false)).flatten()
         };
-        Some(match self.lookup(block, &query.segments, true).or_else(local) {
-            Some(wanted) => wanted == found,
+        Some(if let Some(wanted) = self.lookup(block, &query.segments, true).or_else(local) {
+            wanted == found
+        } else {
             // The query does not start at a crate root. It agrees if it is the end of the
             // path of the item, or the end of the text of the header.
-            None => {
-                let full: Vec<String> = found.split("::").map(str::to_string).collect();
-                ends_agree(&query.segments, &full) && query.segments.len() <= full.len()
-                    || ends_agree(&query.segments, &item.segments) && query.segments.len() <= item.segments.len()
-            }
+            let full: Vec<String> = found.split("::").map(str::to_string).collect();
+            ends_agree(&query.segments, &full) && query.segments.len() <= full.len()
+                || ends_agree(&query.segments, &item.segments) && query.segments.len() <= item.segments.len()
         })
     }
 
@@ -713,8 +712,7 @@ impl<'a> Index<'a> {
         self.entries
             .iter()
             .find(|entry| entry.item.path == path)
-            .map(|entry| self.score(&parts, entry))
-            .unwrap_or(0)
+            .map_or(0, |entry| self.score(&parts, entry))
     }
 
     fn ordered(&self, parts: &[Part], mut found: Vec<&Entry<'a>>) -> Vec<&'a str> {

@@ -18,7 +18,7 @@ pub(crate) const META: &str = "__semilla_meta_";
 pub(crate) fn parse_pattern(text: &str) -> Option<Node> {
     let mut source = String::new();
     let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
+    for c in chars.by_ref() {
         if c == '$' {
             source.push_str(META);
         } else {
@@ -33,12 +33,11 @@ pub(crate) fn parse_pattern(text: &str) -> Option<Node> {
 fn matches(pattern: &Node, node: &Node, bindings: &mut BTreeMap<String, String>) -> bool {
     if pattern.kind == "path" && pattern.text.starts_with(META) && !pattern.text.contains(' ') {
         let name = pattern.text.trim_start_matches(META).to_string();
-        return match bindings.get(&name) {
-            Some(bound) => bound == &node.text,
-            None => {
-                bindings.insert(name, node.text.clone());
-                true
-            }
+        return if let Some(bound) = bindings.get(&name) {
+            bound == &node.text
+        } else {
+            bindings.insert(name, node.text.clone());
+            true
         };
     }
     if pattern.kind != node.kind || pattern.attr != node.attr || pattern.children.len() != node.children.len() {
@@ -70,7 +69,7 @@ fn instantiate(to: &str, bindings: &BTreeMap<String, String>) -> Option<String> 
 /// Removes the parentheses that `instantiate` adds around single tokens, so the text compares.
 fn strip_parens(text: &str) -> String {
     let node = semilla_syntax::tree::expr_text_node("x", text);
-    node.map(|n| canonical(&n)).unwrap_or_else(|| text.to_string())
+    node.map_or_else(|| text.to_string(), |n| canonical(&n))
 }
 
 /// A text form without parentheses: the kinds, attributes, and leaf texts.
@@ -218,7 +217,7 @@ pub fn check(context: &Context, claim: &Claim) -> Outcome {
         }
     }
     if let Some(listed) = &listed {
-        let mut done: Vec<String> = rewritten.iter().map(|a| a.to_string()).collect();
+        let mut done: Vec<String> = rewritten.iter().map(std::string::ToString::to_string).collect();
         let mut wanted = listed.clone();
         done.sort();
         wanted.sort();

@@ -46,15 +46,15 @@ use rustc_span::Span;
 use rustc_span::def_id::{DefId, LocalDefId};
 
 /// A symbol of the value of a constant or a static: rustc evaluates it at compile time.
-pub const EVALUATED: u8 = 1;
+pub(crate) const EVALUATED: u8 = 1;
 /// A symbol of the body of a `const fn`: it counts only when a constant evaluates the function.
-pub const BODY: u8 = 2;
+pub(crate) const BODY: u8 = 2;
 /// The self type of an `impl`: an added or a removed `impl` changes the methods of the type.
-pub const SELF_TYPE: u8 = 4;
+pub(crate) const SELF_TYPE: u8 = 4;
 /// A target of a `use` item.
-pub const USE_TARGET: u8 = 8;
+pub(crate) const USE_TARGET: u8 = 8;
 /// The name that a `use` item imports: a symbol with no place.
-pub const USE_NAME: u8 = 16;
+pub(crate) const USE_NAME: u8 = 16;
 
 /// The most cleanup blocks that the walk of one unwind edge reads.
 const MAX_CLEANUP: usize = 64;
@@ -64,30 +64,29 @@ const MAX_DROP_TYPES: usize = 256;
 /// One symbol: the def path, the file (an index into the file list of the record), and the
 /// start and the end of the definition.
 #[derive(serde::Serialize, Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Symbol(pub String, pub i64, pub i64, pub i64);
+pub(crate) struct Symbol(pub String, pub i64, pub i64, pub i64);
 
 /// The symbol table of a record, with the IDs.
 #[derive(Default)]
-pub struct Table {
+pub(crate) struct Table {
     pub symbols: Vec<Symbol>,
     index: HashMap<DefId, Option<u32>>,
 }
 
 impl Table {
     /// The index of a symbol with a name and no place (the name of a `use` item).
-    pub fn name(&mut self, name: &str) -> u32 {
+    pub(crate) fn name(&mut self, name: &str) -> u32 {
         let symbol = Symbol(name.to_string(), -1, 0, 0);
-        match self.symbols.iter().position(|known| *known == symbol) {
-            Some(index) => index as u32,
-            None => {
-                self.symbols.push(symbol);
-                (self.symbols.len() - 1) as u32
-            }
+        if let Some(index) = self.symbols.iter().position(|known| *known == symbol) {
+            index as u32
+        } else {
+            self.symbols.push(symbol);
+            (self.symbols.len() - 1) as u32
         }
     }
 
     /// The index of the symbol of a definition, or `None` for a definition outside the workspace.
-    pub fn add(&mut self, tcx: TyCtxt<'_>, def_id: DefId, files: &mut Vec<String>) -> Option<u32> {
+    pub(crate) fn add(&mut self, tcx: TyCtxt<'_>, def_id: DefId, files: &mut Vec<String>) -> Option<u32> {
         if let Some(found) = self.index.get(&def_id) {
             return *found;
         }
@@ -133,7 +132,7 @@ fn place(tcx: TyCtxt<'_>, def_id: DefId, files: &mut Vec<String>) -> Option<(i64
 
 /// The symbols of each element of a canonical body, in the order of `spans.rs`: the symbol
 /// table and, for each element with a symbol, its index list.
-pub fn elements(body: &Body, item: rustc_public::DefId, files: &mut Vec<String>) -> (Vec<Symbol>, Vec<Vec<u32>>, Option<u32>, bool) {
+pub(crate) fn elements(body: &Body, item: rustc_public::DefId, files: &mut Vec<String>) -> (Vec<Symbol>, Vec<Vec<u32>>, Option<u32>, bool) {
     rustc_middle::ty::tls::with(|tcx| {
         let item = rustc_public::rustc_internal::internal(tcx, item);
         let total = body.blocks.iter().map(|block| block.statements.len() + 1).sum();
@@ -177,17 +176,19 @@ pub fn elements(body: &Body, item: rustc_public::DefId, files: &mut Vec<String>)
                 continue;
             };
             for (place, def_id) in &paths {
-                if place.0 == file && start <= place.1 && place.2 <= end {
-                    if let Some(found) = table.add(tcx, *def_id, files) {
-                        per[index].insert(found);
-                    }
+                if place.0 == file
+                    && start <= place.1
+                    && place.2 <= end
+                    && let Some(found) = table.add(tcx, *def_id, files)
+                {
+                    per[index].insert(found);
                 }
             }
         }
         // A body that rustc evaluates at compile time: a constant, a static, a constant block.
         let evaluated = matches!(
             tcx.def_kind(tcx.typeck_root_def_id(item)),
-            DefKind::Const { .. } | DefKind::Static { .. } | DefKind::AssocConst { .. } | DefKind::AnonConst
+            DefKind::Const | DefKind::Static { .. } | DefKind::AssocConst | DefKind::AnonConst
         ) || matches!(tcx.def_kind(item), DefKind::AnonConst);
         (
             table.symbols,
@@ -253,7 +254,7 @@ impl Elements<'_, '_> {
                     }
                 }
                 ty::Dynamic(predicates, ..) => {
-                    for predicate in predicates.iter() {
+                    for predicate in *predicates {
                         if let ty::ExistentialPredicate::Trait(trait_ref) = predicate.skip_binder() {
                             self.note(trait_ref.def_id);
                         }
@@ -357,7 +358,7 @@ impl Elements<'_, '_> {
 fn projection_impls<'tcx>(tcx: TyCtxt<'tcx>, def_id: DefId, args: ty::GenericArgsRef<'tcx>) -> Vec<DefId> {
     let signature = tcx.fn_sig(def_id).instantiate(tcx, args).skip_norm_wip();
     let mut impls = Vec::new();
-    for ty in signature.skip_binder().inputs_and_output.iter() {
+    for ty in signature.skip_binder().inputs_and_output {
         for arg in ty.walk() {
             let Some(ty) = arg.as_type() else { continue };
             let ty::Alias(_, alias) = ty.kind() else { continue };
@@ -484,10 +485,10 @@ impl MirVisitor for Elements<'_, '_> {
                 for (_, provenance) in &alloc.provenance.ptrs {
                     match rustc_public::mir::alloc::GlobalAlloc::from(provenance.0) {
                         rustc_public::mir::alloc::GlobalAlloc::Static(def) => {
-                            self.note(rustc_public::rustc_internal::internal(self.tcx, def.def_id()))
+                            self.note(rustc_public::rustc_internal::internal(self.tcx, def.def_id()));
                         }
                         rustc_public::mir::alloc::GlobalAlloc::Function(instance) => {
-                            self.note(rustc_public::rustc_internal::internal(self.tcx, instance.def.def_id()))
+                            self.note(rustc_public::rustc_internal::internal(self.tcx, instance.def.def_id()));
                         }
                         _ => {}
                     }
@@ -676,10 +677,10 @@ impl<'tcx> HirVisitor<'tcx> for Paths<'tcx> {
                     && let Some(index) = typeck.opt_field_index(expr.hir_id)
                 {
                     let variant = def.non_enum_variant();
-                    if def.is_struct() || def.is_union() {
-                        if let Some(field) = variant.fields.get(index) {
-                            self.found.push((ident.span, field.did));
-                        }
+                    if (def.is_struct() || def.is_union())
+                        && let Some(field) = variant.fields.get(index)
+                    {
+                        self.found.push((ident.span, field.did));
                     }
                 }
             }
@@ -694,8 +695,8 @@ fn is_symbol_kind(kind: DefKind) -> bool {
     matches!(
         kind,
         DefKind::TyAlias
-            | DefKind::Const { .. }
-            | DefKind::AssocConst { .. }
+            | DefKind::Const
+            | DefKind::AssocConst
             | DefKind::Static { .. }
             | DefKind::Fn
             | DefKind::AssocFn
@@ -713,7 +714,7 @@ fn is_symbol_kind(kind: DefKind) -> bool {
 
 /// The definitions of the local crate and the symbols that each one names (design 44, part 1.2).
 #[derive(serde::Serialize, Default)]
-pub struct Defs {
+pub(crate) struct Defs {
     /// The files of the places.
     pub f: Vec<String>,
     /// The symbol table.
@@ -723,18 +724,18 @@ pub struct Defs {
 }
 
 /// The definitions of the local crate (design 44, part 1.2).
-pub fn defs(tcx: TyCtxt<'_>) -> Defs {
+pub(crate) fn defs(tcx: TyCtxt<'_>) -> Defs {
     let mut out = Defs::default();
     let mut table = Table::default();
     for local in tcx.hir_crate_items(()).definitions() {
         let kind = tcx.def_kind(local);
         let wanted = matches!(
             kind,
-            DefKind::Const { .. }
+            DefKind::Const
                 | DefKind::Static { .. }
                 | DefKind::Fn
                 | DefKind::AssocFn
-                | DefKind::AssocConst { .. }
+                | DefKind::AssocConst
                 | DefKind::Struct
                 | DefKind::Enum
                 | DefKind::Union
@@ -772,7 +773,7 @@ pub fn defs(tcx: TyCtxt<'_>) -> Defs {
         }
         // The value of a constant or a static: rustc evaluates it, with each `const fn` that
         // it calls. The body of a `const fn` counts only through such a value.
-        let constant = matches!(kind, DefKind::Const { .. } | DefKind::Static { .. } | DefKind::AssocConst { .. });
+        let constant = matches!(kind, DefKind::Const | DefKind::Static { .. } | DefKind::AssocConst);
         let const_fn = matches!(kind, DefKind::Fn | DefKind::AssocFn) && tcx.is_const_fn(local.to_def_id());
         if (constant || const_fn)
             && let Some(body) = tcx.hir_maybe_body_owned_by(local)

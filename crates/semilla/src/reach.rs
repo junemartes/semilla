@@ -27,19 +27,19 @@ use semilla_verify::equiv::Verdict;
 use super::{EquivSide, NormalOracle};
 
 /// The depth limit of the walk: a caller further from the start set gets no check.
-pub const MAX_DEPTH: usize = 4;
+pub(crate) const MAX_DEPTH: usize = 4;
 /// The most checked bodies of one configuration.
-pub const MAX_BODIES: usize = 64;
+pub(crate) const MAX_BODIES: usize = 64;
 /// [R77.2-2] The budget of the walk of one step in solver steps (each configuration, in their
 /// order). The checks of one round run in parallel; the costs of the rounds before decide if a
 /// round starts, so the result does not depend on the threads.
-pub const WALK_STEPS: u64 = 60_000_000;
+pub(crate) const WALK_STEPS: u64 = 60_000_000;
 /// The most bodies of the reverse closure (a guard for a very large workspace).
 const MAX_CLOSURE: usize = 20_000;
 
 /// The walk of one configuration.
 #[derive(Clone, Debug, Default)]
-pub struct ConfigReach {
+pub(crate) struct ConfigReach {
     /// The names that each check must inline: the start set and each body of the reverse
     /// closure that the walk did not prove equivalent. Both the old and the new names.
     pub must_inline: Arc<BTreeSet<String>>,
@@ -139,7 +139,7 @@ impl Sources {
         if !self.names.contains(name) {
             return vec![name.to_string()];
         }
-        let list = side.records.get(raw).map(Vec::as_slice).unwrap_or_default();
+        let list = side.records.get(raw).map_or_default(Vec::as_slice);
         let own: BTreeSet<String> = list
             .iter()
             .filter(|record| record.target == target)
@@ -313,11 +313,11 @@ fn start_nodes(
 ) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for name in start {
+        type Content = BTreeSet<(String, Vec<(String, String)>)>;
         if !sources.names.contains(name) {
             out.insert(name.clone());
             continue;
         }
-        type Content = BTreeSet<(String, Vec<(String, String)>)>;
         let by_file = |list: Option<&Vec<&semilla_normal::BodyRecord>>, map: &dyn Fn(&str) -> String| -> BTreeMap<String, Content> {
             let mut files: BTreeMap<String, Content> = BTreeMap::new();
             for record in list.into_iter().flatten() {
@@ -392,8 +392,8 @@ pub(super) fn closure_config(old: &EquivSide, new: &EquivSide, renames: &[(Strin
             }
         }
     } else {
-        names.extend(old.records.keys().map(|name| name.to_string()));
-        names.extend(new.records.keys().map(|name| name.to_string()));
+        names.extend(old.records.keys().map(std::string::ToString::to_string));
+        names.extend(new.records.keys().map(std::string::ToString::to_string));
     }
     ConfigReach {
         must_inline: Arc::new(names),
@@ -551,7 +551,7 @@ impl NormalOracle {
                     open.insert(name.clone());
                 }
                 let mut chain = vec![name.clone()];
-                while let Some(next) = parent.get(chain.last().map(String::as_str).unwrap_or_default()) {
+                while let Some(next) = parent.get(chain.last().map_or_default(String::as_str)) {
                     chain.push(next.clone());
                 }
                 let chain: Vec<String> = chain.iter().map(|node| name_of(node).to_string()).collect();
@@ -623,8 +623,7 @@ impl NormalOracle {
         let next = std::sync::atomic::AtomicUsize::new(0);
         let results: std::sync::Mutex<Vec<(usize, (Verdict, u64))>> = std::sync::Mutex::new(Vec::new());
         let threads = std::thread::available_parallelism()
-            .map(|count| count.get())
-            .unwrap_or(4)
+            .map_or(4, std::num::NonZero::get)
             .clamp(1, 8)
             .min(jobs.len().max(1));
         std::thread::scope(|scope| {
@@ -636,12 +635,15 @@ impl NormalOracle {
                         let before = semilla_smt::budget::used();
                         let verdict = self.reach_one(solver, old, new, renames, must, name, sources, budget);
                         let cost = semilla_smt::budget::used() - before;
-                        results.lock().unwrap_or_else(|error| error.into_inner()).push((at, (verdict, cost)));
+                        results
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .push((at, (verdict, cost)));
                     }
                 });
             }
         });
-        let mut results = results.into_inner().unwrap_or_else(|error| error.into_inner());
+        let mut results = results.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
         results.sort_by_key(|(at, _)| *at);
         results.into_iter().map(|(_, verdict)| verdict).collect()
     }

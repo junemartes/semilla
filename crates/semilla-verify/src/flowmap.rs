@@ -101,7 +101,26 @@ fn units(element: &Element) -> usize {
 /// [R98.2-2] The short form of the graph changes of an entry: the counts by kind in the order
 /// added, removed, changed, then the arrows; a single point has its text; a kind whose changes
 /// are each implicit has the mark.
+#[must_use]
 pub fn summary(parts: &[(Part, bool)]) -> String {
+    fn plural(label: &str, count: usize) -> String {
+        if count == 1 {
+            return label.to_string();
+        }
+        // [R100.4-1] `call moved in` gives `calls moved in`.
+        if let Some((head, rest)) = label.split_once(" moved ") {
+            return format!("{} moved {rest}", plural(head, count));
+        }
+        match label {
+            "branch" => "branches".into(),
+            "entry" => "entries".into(),
+            label if label.starts_with("changed ") => match label {
+                "changed condition" | "changed call target" | "changed panic call" | "changed check" | "changed loop" => format!("{label}s"),
+                other => format!("{other}s"),
+            },
+            other => format!("{other}s"),
+        }
+    }
     // The kinds of each group in the order of their first change.
     let mut order: Vec<(u8, String)> = Vec::new();
     let mut groups: BTreeMap<(u8, String), (usize, usize, Vec<String>)> = BTreeMap::new();
@@ -125,24 +144,6 @@ pub fn summary(parts: &[(Part, bool)]) -> String {
             (key, value)
         })
         .collect();
-    fn plural(label: &str, count: usize) -> String {
-        if count == 1 {
-            return label.to_string();
-        }
-        // [R100.4-1] `call moved in` gives `calls moved in`.
-        if let Some((head, rest)) = label.split_once(" moved ") {
-            return format!("{} moved {rest}", plural(head, count));
-        }
-        match label {
-            "branch" => "branches".into(),
-            "entry" => "entries".into(),
-            label if label.starts_with("changed ") => match label {
-                "changed condition" | "changed call target" | "changed panic call" | "changed check" | "changed loop" => format!("{label}s"),
-                other => format!("{other}s"),
-            },
-            other => format!("{other}s"),
-        }
-    }
     let mut out = Vec::new();
     for ((group, label), (count, implicit, texts)) in groups {
         let sign = match group {
@@ -455,8 +456,7 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
                 let counts = body
                     .line
                     .split_once(": ")
-                    .map(|(_, rest)| rest.split("; ").next().unwrap_or(rest).to_string())
-                    .unwrap_or_default();
+                    .map_or_default(|(_, rest)| rest.split("; ").next().unwrap_or(rest).to_string());
                 found.push(format!("{sign} graph of `{}`: {counts} ({full_step})", body.name));
             }
         }
@@ -585,7 +585,7 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
             continue;
         }
         let Some((head, tail)) = shown.line.split_once(": ") else { continue };
-        let tail = tail.split_once("; ").map(|(_, tail)| format!("; {tail}")).unwrap_or_default();
+        let tail = tail.split_once("; ").map_or_default(|(_, tail)| format!("; {tail}"));
         let explained = format!(
             "explained by {} ({count} graph change{})",
             by.join(", "),
@@ -617,6 +617,7 @@ fn head_whole(line: &str) -> bool {
 }
 
 /// [R98.5-1] The lines of the full text: each graph change with its entry (design 98).
+#[must_use]
 pub fn lines(flow: &semilla_core::report::FlowReport) -> Vec<String> {
     let Some(cover) = &flow.cover else { return Vec::new() };
     let mut out = vec![format!("    each control-flow change (of {}):", cover.total)];

@@ -378,7 +378,7 @@ fn expect(category: &'static str, compare: &'static str, has: &[&str]) -> Expect
     Expect {
         category,
         compare,
-        has: has.iter().map(|text| text.to_string()).collect(),
+        has: has.iter().map(std::string::ToString::to_string).collect(),
     }
 }
 
@@ -1270,7 +1270,7 @@ fn the_generator_gives_the_same_tree_for_the_same_seed() {
             && count("a type gets a generic parameter") == 1
     );
     // A different seed gives a different tree: the seed is in use.
-    assert!(Numbers::of(0, 0).next() != Numbers(SEED ^ 1).next());
+    assert_ne!(Numbers::of(0, 0).next(), Numbers(SEED ^ 1).next());
     // A developer can look at the trees: `SEMILLA_LARGE_DUMP=<folder>` writes them.
     if let Ok(folder) = std::env::var("SEMILLA_LARGE_DUMP") {
         write_tree(&Path::new(&folder).join("base"), &base);

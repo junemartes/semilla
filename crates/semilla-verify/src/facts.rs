@@ -29,6 +29,9 @@ pub struct Derived {
 type Key = (String, String);
 
 /// Derives the facts from the edits that no claim explains.
+///
+/// # Panics
+/// Does not panic: each key of a site is in the part map before the site.
 pub fn derive(
     step: &Step,
     edits: &[Edit],
@@ -87,7 +90,7 @@ pub fn derive(
                     .get(&owner)
                     .filter(|parent| parent.kind == ItemKind::Variant)
                     .map(|parent| owner_of(&parent.path));
-                if same_change(&owner) && variant_owner.is_none() || variant_owner.as_deref().is_some_and(|root| same_change(root)) {
+                if same_change(&owner) && variant_owner.is_none() || variant_owner.as_deref().is_some_and(same_change) {
                     continue;
                 }
                 // A tuple field of a new or removed variant belongs to the variant fact.
@@ -201,9 +204,7 @@ pub fn derive(
                     }
                 };
                 // A change of the public API is a fact to read (batch 5x, round 2).
-                let api = crate::visibility_api_change(edit, before, after)
-                    .map(|text| format!(" ({text})"))
-                    .unwrap_or_default();
+                let api = crate::visibility_api_change(edit, before, after).map_or_default(|text| format!(" ({text})"));
                 if !api.is_empty() {
                     api_keys.insert((anchor.item.clone(), "visibility".to_string()));
                 }
@@ -270,7 +271,7 @@ pub fn derive(
                     }
                 }
                 None => signature_part(edit).map(|part| {
-                    let key = match tuple_owner(&anchor.item, item.map(|i| i.kind).unwrap_or(ItemKind::Other)) {
+                    let key = match tuple_owner(&anchor.item, item.map_or(ItemKind::Other, |i| i.kind)) {
                         Some(tuple) => (tuple, "tuple fields".to_string()),
                         None => (anchor.item.clone(), part.to_string()),
                     };
@@ -438,15 +439,15 @@ pub fn derive(
         let (_, declaration_note) = crate::declaration_api_change(&key.1, &api_item, before, after);
         // An associated constant or type, a trait impl, and a `derive` list (design 36.2).
         let declaration_note = match () {
-            _ if impl_member(first).is_some() || assoc_label(first).is_some() => {
+            () if impl_member(first).is_some() || assoc_label(first).is_some() => {
                 let name = key.0.rsplit("::").next().unwrap_or("");
                 crate::assoc_api_note(&anchor.item, name, before, after)
             }
-            _ if key.1.starts_with("trait impl") => crate::impl_api_note(&anchor.item, before, after),
-            _ if key.1 == "attribute" && edit_indexes.iter().any(|&i| derive_changed(&edits[i])) => {
+            () if key.1.starts_with("trait impl") => crate::impl_api_note(&anchor.item, before, after),
+            () if key.1 == "attribute" && edit_indexes.iter().any(|&i| derive_changed(&edits[i])) => {
                 crate::derive_api_note(&anchor.item, before, after)
             }
-            _ => declaration_note,
+            () => declaration_note,
         };
         // A changed `must_use` or `deprecated` attribute changes the warnings of a different
         // crate that uses the item. The MIR of the workspace does not show this (batch 6a, A1).
@@ -713,19 +714,20 @@ fn uses(key: &Key, item: &str, after: &Workspace, before: &Workspace, callees: O
         return true;
     }
     // The body of an associated constant: `m::<impl m::Op>::DEFAULT` for `m::Op::DEFAULT`.
-    if !after.items.contains_key(entity) && !before.items.contains_key(entity) {
-        if let Some((owner, member)) = entity.rsplit_once("::") {
-            let ty = owner
-                .rsplit("::")
-                .next()
-                .unwrap_or(owner)
-                .trim_start_matches('<')
-                .split(['<', ' '])
-                .next()
-                .unwrap_or("");
-            if !ty.is_empty() && item.contains('<') && item.ends_with(&format!(">::{member}")) && crate::hints::words(item).contains(&ty) {
-                return true;
-            }
+    if !after.items.contains_key(entity)
+        && !before.items.contains_key(entity)
+        && let Some((owner, member)) = entity.rsplit_once("::")
+    {
+        let ty = owner
+            .rsplit("::")
+            .next()
+            .unwrap_or(owner)
+            .trim_start_matches('<')
+            .split(['<', ' '])
+            .next()
+            .unwrap_or("");
+        if !ty.is_empty() && item.contains('<') && item.ends_with(&format!(">::{member}")) && crate::hints::words(item).contains(&ty) {
+            return true;
         }
     }
     let function = after
@@ -787,8 +789,7 @@ fn uses(key: &Key, item: &str, after: &Workspace, before: &Workspace, callees: O
         .items
         .get(item)
         .or_else(|| before.items.get(item))
-        .map(|it| it.text.clone())
-        .unwrap_or_default();
+        .map_or_default(|it| it.text.clone());
     crate::hints::words(&text).contains(&name)
 }
 
@@ -870,7 +871,7 @@ fn call_site(
             continue;
         };
         let params: Vec<&String> = sig.children.iter().filter(|c| c.kind == "param").map(|c| &c.role).collect();
-        let role = anchor.path.last().map(|s| s.to_string()).unwrap_or_default();
+        let role = anchor.path.last().map_or_default(std::string::ToString::to_string);
         let Some(mut position) = params.iter().position(|p| **p == role) else {
             continue;
         };
@@ -928,7 +929,7 @@ fn literal_site(old: &str, new: &str, keys: &[Key], after: &Workspace, before: &
         }
         let added = key.1 == "member added";
         let (longer, shorter) = if added { (&new_fields, &old_fields) } else { (&old_fields, &new_fields) };
-        let member = |f: &ast::RecordExprField| f.field_name().map(|name| name.text().to_string()).unwrap_or_default();
+        let member = |f: &ast::RecordExprField| f.field_name().map_or_default(|name| name.text().to_string());
         let Some(position) = longer.iter().position(|f| member(f) == field) else {
             continue;
         };
@@ -959,6 +960,10 @@ fn literal_site(old: &str, new: &str, keys: &[Key], after: &Workspace, before: &
 /// A struct pattern site of a field fact (F2): the pattern gets the field or `..` (a new field),
 /// or drops the field (a removed field).
 fn pattern_site(old: &str, new: &str, keys: &[Key]) -> Option<(Key, String)> {
+    struct Fields {
+        list: Vec<ast::RecordPatField>,
+        rest: Option<ast::RestPat>,
+    }
     let parse = |text: &str| semilla_syntax::rs::parse_pat(text);
     let (Some(ast::Pat::RecordPat(old)), Some(ast::Pat::RecordPat(new))) = (parse(old), parse(new)) else {
         return None;
@@ -968,10 +973,6 @@ fn pattern_site(old: &str, new: &str, keys: &[Key]) -> Option<(Key, String)> {
         return None;
     }
     let path_name = last_name(&old_path)?;
-    struct Fields {
-        list: Vec<ast::RecordPatField>,
-        rest: Option<ast::RestPat>,
-    }
     let read = |pat: &ast::RecordPat| {
         pat.record_pat_field_list().map(|list| Fields {
             list: list.fields().collect(),
@@ -979,7 +980,7 @@ fn pattern_site(old: &str, new: &str, keys: &[Key]) -> Option<(Key, String)> {
         })
     };
     let (old, new) = (read(&old)?, read(&new)?);
-    let member = |f: &ast::RecordPatField| f.field_name().map(|name| name.to_string()).unwrap_or_default();
+    let member = |f: &ast::RecordPatField| f.field_name().map_or_default(|name| name.to_string());
     let fields = |pat: &Fields| pat.list.iter().map(tokens).collect::<Vec<_>>();
     let names = |pat: &Fields| pat.list.iter().map(member).collect::<Vec<_>>();
     for key in keys.iter().filter(|(_, part)| part == "member added" || part == "member removed") {
@@ -1011,7 +1012,7 @@ fn pattern_site(old: &str, new: &str, keys: &[Key]) -> Option<(Key, String)> {
 }
 
 fn short(text: &Option<String>) -> String {
-    text.as_deref().map(semilla_syntax::tree::full).unwrap_or_default()
+    text.as_deref().map_or_default(semilla_syntax::tree::full)
 }
 
 /// The owner of a member: `shop::Account` for `shop::Account.balance`, `shop::Event` for
@@ -1019,7 +1020,7 @@ fn short(text: &Option<String>) -> String {
 fn owner_of(path: &str) -> String {
     match path.rsplit_once('.') {
         Some((owner, field)) if !field.contains("::") => owner.to_string(),
-        _ => path.rsplit_once("::").map(|(owner, _)| owner.to_string()).unwrap_or_default(),
+        _ => path.rsplit_once("::").map_or_default(|(owner, _)| owner.to_string()),
     }
 }
 
@@ -1197,6 +1198,7 @@ pub(crate) fn bounds_form(edit: &Edit, before: &Workspace, after: &Workspace) ->
 
 /// The part of a signature edit that is a fact, or `None` for a change that needs a claim (a
 /// const or static value, a `macro_rules!` body, a changed field kind of a struct or a variant).
+#[must_use]
 pub fn signature_part(edit: &Edit) -> Option<&'static str> {
     if edit.kind != EditKind::Signature {
         return None;
@@ -1297,7 +1299,7 @@ pub(crate) fn long_value_description(item: &str, old: &str, new: &str) -> Option
     let place = match (array_elements(old), array_elements(new)) {
         (Some(a), Some(b)) if a.len() == b.len() => {
             let changed: Vec<usize> = (0..a.len()).filter(|index| a[*index] != b[*index]).collect();
-            let indexes: Vec<String> = changed.iter().map(|index| index.to_string()).collect();
+            let indexes: Vec<String> = changed.iter().map(std::string::ToString::to_string).collect();
             let pairs: Vec<String> = changed.iter().map(|index| format!("`{}` → `{}`", a[*index], b[*index])).collect();
             match changed.len() {
                 0 => String::new(),
@@ -1330,6 +1332,7 @@ use semilla_core::budget::array_elements;
 
 /// True if an edit without a claim is (a part of) a fact. The hints and the claim suggestions skip
 /// these edits.
+#[must_use]
 pub fn is_fact_edit(edit: &Edit) -> bool {
     let kind = edit.attr_after.as_deref().or(edit.attr_before.as_deref()).unwrap_or("");
     match edit.kind {
@@ -1482,11 +1485,11 @@ fn attribute_texts(text: &str) -> Vec<String> {
             '[' => depth += 1,
             ']' => {
                 depth -= 1;
-                if depth == 0 {
-                    if let Some(from) = start.take() {
-                        let text: String = chars[from..=index.min(chars.len() - 1)].iter().collect();
-                        out.push(semilla_syntax::tree::one_line(&text));
-                    }
+                if depth == 0
+                    && let Some(from) = start.take()
+                {
+                    let text: String = chars[from..=index.min(chars.len() - 1)].iter().collect();
+                    out.push(semilla_syntax::tree::one_line(&text));
                 }
             }
             _ => {}
@@ -1548,7 +1551,12 @@ fn attribute_meta(text: &str) -> Option<Meta> {
 
 /// The text of some tokens with no white space.
 fn compact_tokens(trees: &[TokenTree]) -> String {
-    trees.iter().map(|tree| tree.to_string()).collect::<String>().split_whitespace().collect()
+    trees
+        .iter()
+        .map(std::string::ToString::to_string)
+        .collect::<String>()
+        .split_whitespace()
+        .collect()
 }
 
 /// Adds the entries of each derive list of an attribute (design 55.1): the list of a `derive`
@@ -1713,13 +1721,14 @@ pub(crate) fn attribute_change(edit: &Edit) -> AttributeChange {
                 if !removed.is_empty() {
                     short.push(format!("derive removed: {}", names(&removed)));
                 }
-                match short.is_empty() {
-                    true => entries.push(format!("changed {}", crate::edits::sides_text(&old_shown[index], &new_shown[other]))),
-                    false => entries.push(format!(
+                if short.is_empty() {
+                    entries.push(format!("changed {}", crate::edits::sides_text(&old_shown[index], &new_shown[other])))
+                } else {
+                    entries.push(format!(
                         "{} (in `{}`)",
                         short.join("; "),
                         semilla_syntax::tree::one_line(&old_shown[index])
-                    )),
+                    ));
                 }
             }
             None => removed.push(format!("removed `{}`", semilla_syntax::tree::one_line(&old_shown[index]))),
@@ -1905,10 +1914,10 @@ fn split_attributes(text: &str) -> Vec<String> {
             depth += 1;
         } else if c == ']' {
             depth -= 1;
-            if depth == 0 {
-                if let Some(from) = start.take() {
-                    out.push(chars[from..=index].iter().collect());
-                }
+            if depth == 0
+                && let Some(from) = start.take()
+            {
+                out.push(chars[from..=index].iter().collect());
             }
         }
         index += 1;
@@ -1926,30 +1935,31 @@ fn split_attributes(text: &str) -> Vec<String> {
 ///   each parameter of the impl in the arguments of the type.
 /// - A text that does not parse: the words that the two sides have are in another order (the
 ///   conservative answer).
+#[must_use]
 pub fn generic_order_changed(edit: &Edit) -> bool {
+    use ast::{HasGenericParams, HasName};
+    // The common entries of two lists are in another order.
+    fn reordered<T: PartialEq + Clone>(old: &[T], new: &[T]) -> bool {
+        let common = |list: &[T], other: &[T]| -> Vec<T> { list.iter().filter(|name| other.contains(name)).cloned().collect() };
+        common(old, new) != common(new, old)
+    }
     if edit.kind != EditKind::Signature {
         return false;
     }
     let (Some(old), Some(new)) = (edit.text_before.as_deref(), edit.text_after.as_deref()) else {
         return false;
     };
-    use ast::{HasGenericParams, HasName};
     let names = |generics: Option<ast::GenericParamList>| -> Vec<String> {
         generics
             .iter()
-            .flat_map(|list| list.generic_params())
+            .flat_map(semilla_syntax::rs::ast::GenericParamList::generic_params)
             .map(|param| match param {
-                ast::GenericParam::LifetimeParam(lifetime) => lifetime.lifetime().map(|lifetime| lifetime.text().to_string()).unwrap_or_default(),
-                ast::GenericParam::TypeParam(ty) => ty.name().map(|name| name.text().to_string()).unwrap_or_default(),
-                ast::GenericParam::ConstParam(constant) => constant.name().map(|name| name.text().to_string()).unwrap_or_default(),
+                ast::GenericParam::LifetimeParam(lifetime) => lifetime.lifetime().map_or_default(|lifetime| lifetime.text().to_string()),
+                ast::GenericParam::TypeParam(ty) => ty.name().map_or_default(|name| name.text().to_string()),
+                ast::GenericParam::ConstParam(constant) => constant.name().map_or_default(|name| name.text().to_string()),
             })
             .collect()
     };
-    // The common entries of two lists are in another order.
-    fn reordered<T: PartialEq + Clone>(old: &[T], new: &[T]) -> bool {
-        let common = |list: &[T], other: &[T]| -> Vec<T> { list.iter().filter(|name| other.contains(name)).cloned().collect() };
-        common(old, new) != common(new, old)
-    }
     let by_words = || reordered(&crate::hints::words(old), &crate::hints::words(new));
     match edit.node_after.or(edit.node_before) {
         Some("generics") => match (semilla_syntax::rs::parse_generics(old), semilla_syntax::rs::parse_generics(new)) {
@@ -2023,10 +2033,11 @@ pub fn positional_sites(entity: &str, after: &Workspace, callees: Option<&BTreeM
     for import in after.items.values().filter(|other| other.kind == ItemKind::Use) {
         let words = crate::hints::words(&import.text);
         for (index, word) in words.iter().enumerate() {
-            if *word == name && words.get(index + 1) == Some(&"as") {
-                if let Some(alias) = words.get(index + 2).filter(|alias| !names.iter().any(|known| known == *alias)) {
-                    names.push(alias.to_string());
-                }
+            if *word == name
+                && words.get(index + 1) == Some(&"as")
+                && let Some(alias) = words.get(index + 2).filter(|alias| !names.iter().any(|known| known == *alias))
+            {
+                names.push(alias.to_string());
             }
         }
     }
@@ -2069,6 +2080,7 @@ pub fn positional_sites(entity: &str, after: &Workspace, callees: Option<&BTreeM
 /// more attributes are allowed on a new item: `#[test]` and exactly `#[cfg(test)]`. They only
 /// add test code. Each other attribute needs a reason, also an attribute that Semilla does not
 /// know (invariant I3).
+#[must_use]
 pub fn new_item_attributes(item: &semilla_syntax::Item) -> Vec<String> {
     new_attributes(&item.attrs)
 }
@@ -2094,6 +2106,7 @@ pub(crate) fn new_attributes(attrs: &[String]) -> Vec<String> {
 }
 
 /// The names of the attributes that an attribute edit adds, removes, or changes.
+#[must_use]
 pub fn changed_attributes(edit: &Edit) -> Vec<String> {
     let lines = |text: &Option<String>| -> Vec<String> { split_attributes(text.as_deref().unwrap_or("")) };
     let (old, new) = (lines(&edit.text_before), lines(&edit.text_after));
@@ -2114,6 +2127,7 @@ pub fn changed_attributes(edit: &Edit) -> Vec<String> {
 
 /// True if an attribute edit cannot change a MIR body: each changed attribute is a doc, a lint
 /// level, or a compiler hint.
+#[must_use]
 pub fn harmless_attribute_edit(edit: &Edit) -> bool {
     edit.kind == EditKind::Attrs
         && changed_attributes(edit)
@@ -2278,14 +2292,14 @@ pub(crate) fn marks(text: &str) -> Vec<Mark> {
 fn marks_of(text: &str, cut: bool) -> Vec<Mark> {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let at = |index: usize| chars.get(index).map(|(_, c)| *c);
-    let offset = |index: usize| chars.get(index).map(|(offset, _)| *offset).unwrap_or(text.len());
+    let offset = |index: usize| chars.get(index).map_or(text.len(), |(offset, _)| *offset);
     let mut found = Vec::new();
     let mut literal = |from: usize, to: usize| {
         found.push(Mark {
             range: offset(from)..offset(to),
             text: text[offset(from)..offset(to)].to_string(),
             literal: true,
-        })
+        });
     };
     // The index after the end of a string that starts after the quote mark at `from - 1`.
     let string_end = |from: usize| {
@@ -2339,7 +2353,7 @@ fn marks_of(text: &str, cut: bool) -> Vec<Mark> {
             if matches!(word, "r" | "br" | "cr") && at(end + hashes) == Some('"') {
                 let close: String = std::iter::once('"').chain(std::iter::repeat_n('#', hashes)).collect();
                 let from = offset(end + hashes + 1);
-                let to = text[from..].find(&close).map(|found| from + found + close.len()).unwrap_or(text.len());
+                let to = text[from..].find(&close).map_or(text.len(), |found| from + found + close.len());
                 let stop = chars.partition_point(|(offset, _)| *offset < to);
                 literal(index, stop);
                 index = stop;
@@ -2465,8 +2479,7 @@ pub(crate) fn new_literals(old: &str, new: &str) -> Vec<NewLiteral> {
             .iter()
             .map(|other| extra(other, &literal))
             .max_by(|a, b| a.0.cmp(&b.0).then(a.1.len().cmp(&b.1.len())))
-            .map(|(_, chars)| chars)
-            .unwrap_or_default();
+            .map_or_default(|(_, chars)| chars);
         let mut unique = Vec::new();
         for c in chars {
             if !unique.contains(&c) {
@@ -2505,10 +2518,10 @@ pub(crate) fn file_spotlight<'a>(items: impl Iterator<Item = &'a String>, body_i
             if call.ends_with(crate::srcconfig::UNSEEN) || call.starts_with(crate::joint::GAP) {
                 continue;
             }
-            if let Some(file) = include_text(&call, item) {
-                if !files.contains(&file) {
-                    files.push(file);
-                }
+            if let Some(file) = include_text(&call, item)
+                && !files.contains(&file)
+            {
+                files.push(file);
             }
         }
     }
@@ -2716,21 +2729,20 @@ fn spotlight(
             return Some(why);
         }
     }
-    if part == "trait impl added" {
-        if let Some((ty, trait_name)) = replaced_derive(&anchor.item, before, after) {
-            return Some(format!(
-                "a hand-written impl of `{trait_name}` replaces the derive on `{ty}`: the behavior can differ"
-            ));
-        }
+    if part == "trait impl added"
+        && let Some((ty, trait_name)) = replaced_derive(&anchor.item, before, after)
+    {
+        return Some(format!(
+            "a hand-written impl of `{trait_name}` replaces the derive on `{ty}`: the behavior can differ"
+        ));
     }
     // The compiler calls these traits with no call in the text (probe 7 of batch 5a: a new `Drop`
     // runs at each scope end of the type, and the MIR of the callers does not change).
     if part.starts_with("trait impl") {
-        let inner = anchor.item.split_once("::impl ").map(|(_, inner)| inner).unwrap_or("");
-        let trait_name = inner
-            .split_once(" as ")
-            .map(|(_, t)| t.trim_end_matches('>').rsplit("::").next().unwrap_or("").split('<').next().unwrap_or(""))
-            .unwrap_or("");
+        let inner = anchor.item.split_once("::impl ").map_or("", |(_, inner)| inner);
+        let trait_name = inner.split_once(" as ").map_or("", |(_, t)| {
+            t.trim_end_matches('>').rsplit("::").next().unwrap_or("").split('<').next().unwrap_or("")
+        });
         if semilla_core::names::is_implicit_trait(trait_name) {
             return Some(format!(
                 "an implicit call: the compiler calls `{trait_name}` with no call in the text, so the MIR of the callers does not show the change ({} (the traits that the compiler calls with no call); the compiled mode: the MIR of the drop glue and of each method call)",

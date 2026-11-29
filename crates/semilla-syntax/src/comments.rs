@@ -121,6 +121,7 @@ fn doc_part(node: &SyntaxNode) -> Option<bool> {
 /// True for the kind of an item of the lossless tree: a function, a type, a trait, an `impl`,
 /// a module, a constant, a `use` line, a macro definition, or a macro call at the place of an
 /// item. A field and a variant are parts of their item.
+#[must_use]
 pub fn is_item(node: &SyntaxNode) -> bool {
     if node.kind() == SyntaxKind::MACRO_CALL {
         return !node
@@ -205,6 +206,7 @@ fn ends_line(token: &SyntaxToken) -> bool {
 impl FileComments {
     /// The units of a file. A file with a syntax error gives the units of the tree that the
     /// parser makes.
+    #[must_use]
     pub fn new(text: &str, edition: Edition) -> FileComments {
         let (file, _) = rs::parse_checked(text, edition);
         let root = file.syntax().clone();
@@ -263,7 +265,7 @@ impl FileComments {
         let mut block: Option<Unit> = None;
         for token in root
             .descendants_with_tokens()
-            .filter_map(|element| element.into_token())
+            .filter_map(ra_ap_syntax::NodeOrToken::into_token)
             .filter(|token| token.kind() == SyntaxKind::COMMENT)
         {
             let offset = usize::from(token.text_range().start());
@@ -290,7 +292,7 @@ impl FileComments {
             }
             // The comment starts its line. It continues the block if the block ends on the
             // line directly before it.
-            let between = token.prev_token().map(|space| space.text().matches('\n').count()).unwrap_or(0);
+            let between = token.prev_token().map_or(0, |space| space.text().matches('\n').count());
             match &mut block {
                 Some(unit) if unit.lines.1 + 1 == lines.0 && between == 1 && unit.kind == UnitKind::Block => {
                     unit.text.push('\n');
@@ -340,6 +342,7 @@ impl FileComments {
     }
 
     /// The position of a byte offset: the line (from 1) and the column in characters (from 0).
+    #[must_use]
     pub fn pos(&self, offset: usize) -> Pos {
         let line = self.line(offset);
         let start = self.starts[line - 1];
@@ -355,6 +358,7 @@ impl FileComments {
     }
 
     /// The smallest element (a node or a token) that has the range from `start` to `end`.
+    #[must_use]
     pub fn element(&self, start: Pos, end: Pos) -> Option<SyntaxElement> {
         let (start, end) = (self.offset(start)?, self.offset(end)?);
         if start >= end || end > self.text.len() {
@@ -398,6 +402,7 @@ impl FileComments {
     }
 
     /// The units that are attached to one element (design 58.1), in source order.
+    #[must_use]
     pub fn attached(&self, element: &SyntaxElement) -> Vec<(Attach, usize)> {
         let mut out: Vec<(Attach, usize)> = Vec::new();
         let Some(first) = first_token(element) else { return out };
@@ -468,10 +473,10 @@ impl FileComments {
                     .saturating_sub(1)
                     .max(usize::from(token.text_range().start())),
             );
-            if let Some(unit) = self.line_ends.get(&line) {
-                if self.units[*unit].offset > usize::from(token.text_range().start()) {
-                    add(&mut out, Attach::LineEnd, *unit);
-                }
+            if let Some(unit) = self.line_ends.get(&line)
+                && self.units[*unit].offset > usize::from(token.text_range().start())
+            {
+                add(&mut out, Attach::LineEnd, *unit);
             }
         }
         out.sort_by_key(|(_, unit)| self.units[*unit].offset);
@@ -479,6 +484,7 @@ impl FileComments {
     }
 
     /// The inner docs of the file (the docs of the module of the file).
+    #[must_use]
     pub fn inner_docs(&self) -> Option<usize> {
         self.docs.get(&(usize::from(self.root.text_range().start()), true)).copied()
     }
@@ -523,13 +529,14 @@ impl FileComments {
 
     /// Each unit of an item, in source order: the units in the item, the block above it, and
     /// the comment at the end of its last line. `offset` is the offset of the item step.
+    #[must_use]
     pub fn item_units(&self, item: &Step) -> Vec<usize> {
         let Some(token) = self.root.token_at_offset(TextSize::new(item.offset as u32)).right_biased() else {
             return Vec::new();
         };
         let Some(node) = token
             .parent_ancestors()
-            .filter(|node| is_item(node))
+            .filter(is_item)
             .find(|node| first_token(&NodeOrToken::Node(node.clone())).as_ref() == Some(&token))
         else {
             return Vec::new();
@@ -544,7 +551,7 @@ impl FileComments {
             .map(|(index, _)| index)
             .collect();
         out.extend(item.units.iter().map(|(_, unit)| *unit));
-        out.sort();
+        out.sort_unstable();
         out.dedup();
         out
     }
@@ -678,6 +685,6 @@ mod tests {
         assert_eq!(found, ["/** One.\n    Two. */\n#[doc = \"Three.\"]", "/* a\n   b */"]);
         // A text in a string that looks like a comment is no comment.
         let file = FileComments::new("fn f() -> &'static str {\n    \"// no comment\"\n}\n", Edition::Edition2021);
-        assert!(file.units.is_empty());
+        assert_eq!(file.units, [] as [crate::comments::Unit; 0]);
     }
 }

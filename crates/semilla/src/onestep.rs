@@ -15,11 +15,11 @@ use crate::app::{App, OpenStep, Session};
 
 /// The claims that stay (design 24.2, rule 5, and design 35.3). Each other op is retired as a
 /// claim.
-pub const CLAIMS: &[&str] = &["no-panic", "no-unsafe", "no-io", "calls-only", "tested-by"];
+pub(crate) const CLAIMS: &[&str] = &["no-panic", "no-unsafe", "no-io", "calls-only", "tested-by"];
 
 /// The claims that only a stored record can have (design 54.3): a session or a plan from
 /// before the facts of the agent. They keep their check. A new step cannot give them.
-pub const STORED_CLAIMS: &[&str] = &["rewrite-pattern"];
+pub(crate) const STORED_CLAIMS: &[&str] = &["rewrite-pattern"];
 
 /// The message for an op that is retired as a claim, or `None`.
 /// [R102.7-3] The last line of `semilla step` and `semilla fact` (design 102): `remaining diff: H
@@ -38,7 +38,7 @@ pub(crate) fn remaining_end(step: &semilla_core::StepReport) -> Option<String> {
     })
 }
 
-pub fn retired_claim(op: &str) -> Option<String> {
+pub(crate) fn retired_claim(op: &str) -> Option<String> {
     // Design 35.3: Semilla derives each rename and each move. A claim cannot add to the fact.
     if matches!(op, "rename" | "move-item") {
         return Some(format!(
@@ -63,7 +63,7 @@ pub fn retired_claim(op: &str) -> Option<String> {
 
 /// The input of one `step` command.
 #[derive(Clone, Debug, Default)]
-pub struct StepRequest {
+pub(crate) struct StepRequest {
     pub intent: String,
     pub group: Option<String>,
     /// Each claim as `OP ANCHOR key=value …`.
@@ -172,7 +172,7 @@ pub(crate) fn missing_reasons(report: &semilla_core::report::StepReport) -> Vec<
             }
             continue;
         }
-        let place = fact.at.as_ref().map(|a| a.to_string()).unwrap_or_else(|| fact.part.clone());
+        let place = fact.at.as_ref().map_or_else(|| fact.part.clone(), std::string::ToString::to_string);
         // Part B of batch 5j: the body below shows the fact with "it needs a reason" and
         // the exact anchor. The top summary does not repeat the reason line of the fact.
         // Batch 5y, B3: two facts of one item have one key. The command gives it one time.
@@ -189,7 +189,7 @@ pub(crate) fn missing_reasons(report: &semilla_core::report::StepReport) -> Vec<
 
 impl StepRequest {
     /// The command line that runs this request again, with extra reasons.
-    pub fn command(&self, extra: &[String]) -> String {
+    pub(crate) fn command(&self, extra: &[String]) -> String {
         let quote = |text: &str| format!("'{}'", text.replace('\'', "'\\''"));
         let mut parts = vec!["semilla step".to_string(), quote(&self.intent)];
         if let Some(group) = &self.group {
@@ -304,12 +304,14 @@ fn split_words_with(text: &str, angles: bool) -> Option<Vec<String>> {
         }
         // The target of a path (design 56.1): ` (test "list")` after a name is a part of the
         // word, with its quotes.
-        if c == ' ' && !quoted && !current.is_empty() {
-            if let Some(end) = semilla_syntax::load::target_end(&text[at..]) {
-                current.push_str(&text[at..at + end]);
-                skip = at + end;
-                continue;
-            }
+        if c == ' '
+            && !quoted
+            && !current.is_empty()
+            && let Some(end) = semilla_syntax::load::target_end(&text[at..])
+        {
+            current.push_str(&text[at..at + end]);
+            skip = at + end;
+            continue;
         }
         match c {
             '[' | '{' if !quoted => {
@@ -395,7 +397,7 @@ impl App {
     }
 
     /// Runs one `step` command. Returns the text and true if the step is stored.
-    pub fn step_once(&mut self, request: &StepRequest) -> Result<(String, bool)> {
+    pub(crate) fn step_once(&mut self, request: &StepRequest) -> Result<(String, bool)> {
         // [R99.3-1] The tree of the working files of this command is for this command only: a
         // next command (a tool call of the MCP server) writes its own tree.
         let result = self.step_once_with(request);
@@ -510,7 +512,7 @@ impl App {
             claim_texts.push((format!("c{}", highest + offset + 1), text.clone()));
             claims.push(Claim {
                 id: format!("c{}", highest + offset + 1),
-                op: op.to_string(),
+                op: op.clone(),
                 at,
                 args,
             });
@@ -563,7 +565,10 @@ impl App {
         let mut full = !request.fast || property.is_some();
         let index = session.changeset.steps.len();
         let claim_count = claims.len();
-        let claim_anchors: Vec<String> = claims.iter().filter_map(|claim| claim.at.as_ref().map(|at| at.to_string())).collect();
+        let claim_anchors: Vec<String> = claims
+            .iter()
+            .filter_map(|claim| claim.at.as_ref().map(std::string::ToString::to_string))
+            .collect();
         session.open = Some(OpenStep {
             intent: request.intent.clone(),
             tree_before: before.clone(),
@@ -602,29 +607,29 @@ impl App {
             result = self.check(Some(index), false);
         }
         // The key of each `--reason` text with two `=` or more (design 37.6).
-        if !other_splits.is_empty() {
-            if let Ok(found) = &result {
-                let report = found.report.steps.first().cloned().unwrap_or_default();
-                let (chosen, again) = reason_splits(&report, &claim_anchors, &reason_keys, &other_splits);
-                let mut reasons = BTreeMap::new();
-                for (index, (_, key, reason)) in reason_keys.iter_mut().enumerate() {
-                    if let Some(split) = chosen.get(&index) {
-                        (*key, *reason) = (split.key.clone(), split.reason.clone());
-                    }
-                    reasons.insert(key.clone(), reason.clone());
+        if !other_splits.is_empty()
+            && let Ok(found) = &result
+        {
+            let report = found.report.steps.first().cloned().unwrap_or_default();
+            let (chosen, again) = reason_splits(&report, &claim_anchors, &reason_keys, &other_splits);
+            let mut reasons = BTreeMap::new();
+            for (index, (_, key, reason)) in reason_keys.iter_mut().enumerate() {
+                if let Some(split) = chosen.get(&index) {
+                    (*key, *reason) = (split.key.clone(), split.reason.clone());
                 }
-                // The stored step has only the key of each text.
-                let mut session = self.load_session()?;
-                if let Some(open) = session.open.as_mut() {
-                    open.reasons = reasons;
-                }
-                self.save_session(&session)?;
-                if again {
-                    // A key that is not the key of its text gave a reason to a fact: the result
-                    // is not the result of the final keys. The check runs again.
-                    self.no_bodies = no_bodies || !full;
-                    result = self.check(Some(index), false);
-                }
+                reasons.insert(key.clone(), reason.clone());
+            }
+            // The stored step has only the key of each text.
+            let mut session = self.load_session()?;
+            if let Some(open) = session.open.as_mut() {
+                open.reasons = reasons;
+            }
+            self.save_session(&session)?;
+            if again {
+                // A key that is not the key of its text gave a reason to a fact: the result
+                // is not the result of the final keys. The check runs again.
+                self.no_bodies = no_bodies || !full;
+                result = self.check(Some(index), false);
             }
         }
         self.no_bodies = no_bodies;
@@ -686,7 +691,7 @@ impl App {
                     Some(rest) => format!(
                         "  {} {}",
                         semilla_core::report::GAP_OPTIONS,
-                        rest.split_once(' ').map(|(_, options)| options).unwrap_or_default()
+                        rest.split_once(' ').map_or_default(|(_, options)| options)
                     ),
                     None => line.to_string(),
                 })
@@ -715,14 +720,14 @@ impl App {
             .collect();
         // The unused keys that are a module path or a crate name.
         let mut wide_keys: BTreeMap<String, &str> = BTreeMap::new();
-        if !unused.is_empty() {
-            if let Ok(after_ws) = self.workspace(&tree) {
-                for (_, key, _) in &unused {
-                    if after_ws.crates.iter().any(|found| found.name == *key) {
-                        wide_keys.insert(key.clone(), "crate");
-                    } else if after_ws.items.get(key).is_some_and(|item| item.kind == semilla_syntax::ItemKind::Mod) {
-                        wide_keys.insert(key.clone(), "module");
-                    }
+        if !unused.is_empty()
+            && let Ok(after_ws) = self.workspace(&tree)
+        {
+            for (_, key, _) in &unused {
+                if after_ws.crates.iter().any(|found| found.name == *key) {
+                    wide_keys.insert(key.clone(), "crate");
+                } else if after_ws.items.get(key).is_some_and(|item| item.kind == semilla_syntax::ItemKind::Mod) {
+                    wide_keys.insert(key.clone(), "module");
                 }
             }
         }
@@ -733,7 +738,12 @@ impl App {
                 .facts
                 .iter()
                 .filter(|fact| fact.spotlight_why.is_some() && fact.affected.contains(key))
-                .map(|fact| format!("`{}`", fact.at.as_ref().map(|at| at.to_string()).unwrap_or_else(|| fact.part.clone())))
+                .map(|fact| {
+                    format!(
+                        "`{}`",
+                        fact.at.as_ref().map_or_else(|| fact.part.clone(), std::string::ToString::to_string)
+                    )
+                })
                 .collect();
             // Batch 5y, B3: a key that is the file of a fact, or the text of a fact. A message
             // prints these texts, so the message gives the keys that the next call accepts.
@@ -784,8 +794,7 @@ impl App {
         // 25.2). A change set with no step: its base commit is HEAD.
         let base_line = if index == 0 {
             self.base_notice(&semilla_core::ChangeSet::default(), None)
-                .map(|notice| format!("{notice}\n"))
-                .unwrap_or_default()
+                .map_or_default(|notice| format!("{notice}\n"))
         } else {
             String::new()
         };
@@ -831,7 +840,7 @@ impl App {
                 .report
                 .configs
                 .iter()
-                .flat_map(|note| note.added_line())
+                .filter_map(semilla_core::report::ConfigNote::added_line)
                 .map(|line| format!("  {line}")),
         );
         // R76.1-1: a cut line names the command of the full text of the step.
@@ -914,14 +923,14 @@ impl App {
             let mut widened: Vec<(String, Vec<String>)> = Vec::new();
             for claim in report.claims.iter().filter(|c| !c.status.is_verified()) {
                 let written = claim_texts.iter().find(|(id, _)| *id == claim.claim).map(|(_, text)| text.clone());
-                let label = written.as_ref().map(|w| format!(" (`{w}`)")).unwrap_or_default();
+                let label = written.as_ref().map_or_default(|w| format!(" (`{w}`)"));
                 put_line(
                     &mut text,
                     &format!(
                         "  ✗ claim {}{label} is {}{}",
                         claim.claim,
                         claim.status.text(),
-                        claim.hint.as_ref().map(|h| format!("; {h}")).unwrap_or_default()
+                        claim.hint.as_ref().map_or_default(|h| format!("; {h}"))
                     ),
                 );
                 match written {
@@ -949,7 +958,7 @@ impl App {
                     .any(|option| request.same.contains(option) || request.change.contains(option))
             };
             let intent_only = !request.intent_files.is_empty()
-                && (report.intent_claims.iter().any(|claim| claim.blocks()) || false_facts.iter().any(from_file))
+                && (report.intent_claims.iter().any(semilla_core::IntentClaim::blocks) || false_facts.iter().any(from_file))
                 && false_facts.iter().all(from_file);
             for fact in &false_facts {
                 put_line(
@@ -1015,7 +1024,7 @@ impl App {
                 // [R102.9-3] An error of the intent file only (D9): the last line names the file and
                 // the command to run again with it.
                 let files: Vec<String> = request.intent_files.iter().map(|file| format!("`{}`", file.path)).collect();
-                let first = request.intent_files.first().map(|file| file.path.clone()).unwrap_or_default();
+                let first = request.intent_files.first().map_or_default(|file| file.path.clone());
                 let command = corrected.command(&missing);
                 put_line(
                     &mut text,
@@ -1155,7 +1164,7 @@ impl App {
         // background worker starts. Only a step that stores no result queues the check. A change
         // set with a step of `--fast` keeps the background check (the earlier rule): the state of
         // that step comes from the background result (D7).
-        let fast_steps = self.load_session().map(|session| !session.fast_steps.is_empty()).unwrap_or(true);
+        let fast_steps = self.load_session().map_or(true, |session| !session.fast_steps.is_empty());
         // [R96.9-1] The store write of the result comes after the output (design 96): the caller
         // runs `finish_deferred` after it prints the text. The text does not read the result.
         if full && !self.no_bodies && (stored_set.steps.len() == 1 || !fast_steps) {
@@ -1267,7 +1276,7 @@ impl App {
     /// the step do not change, so the stored result of the build check stays, and no build
     /// check runs. Only the check of the facts runs again. A false fact stores nothing.
     /// Returns the text, and true if the facts are stored.
-    pub fn add_facts(
+    pub(crate) fn add_facts(
         &mut self,
         step: Option<usize>,
         same: &[String],
@@ -1444,7 +1453,7 @@ impl App {
             return Ok((text, false));
         }
         // Design 67: a false claim or an error of an intent file stores nothing.
-        if report.intent_claims.iter().any(|claim| claim.blocks()) {
+        if report.intent_claims.iter().any(semilla_core::IntentClaim::blocks) {
             self.save_session(&previous)?;
             put_line(
                 &mut text,
@@ -1538,7 +1547,7 @@ impl App {
         Ok((text, true))
     }
 
-    pub fn undo(&mut self) -> Result<String> {
+    pub(crate) fn undo(&mut self) -> Result<String> {
         let mut session = self.load_session()?;
         if session.open.is_some() {
             bail!("a step of the old protocol is open; remove it with `semilla old-step drop`");

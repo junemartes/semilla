@@ -15,6 +15,7 @@ pub type Mark = (Option<Category>, Option<Compare>);
 /// The most symbols of the "through:" line of a fact (design 44).
 const THROUGH_LIMIT: usize = 3;
 
+#[must_use]
 pub fn merge_marks(old: Mark, new: Mark) -> Mark {
     let category = match (old.0, new.0) {
         (Some(a), Some(b)) => Some(if b.weight() > a.weight() { b } else { a }),
@@ -91,6 +92,7 @@ impl Names<'_> {
 
 /// The renames of all steps as one set from the base tree to the head tree. The map gives the
 /// step numbers of each renamed base item.
+#[must_use]
 pub fn composed_renames(outcomes: &[StepOutcome]) -> (Renames, BTreeMap<String, Vec<usize>>) {
     let names = Names(outcomes.iter().map(|outcome| &outcome.renames.items).collect());
     let mut renames = Renames::default();
@@ -247,10 +249,10 @@ fn final_edits_with(outcomes: &[StepOutcome], base: &Workspace, head: &Workspace
         let mut mark: Mark = (None, None);
         for &index in &makers {
             shown[index] = true;
-            if let Some(owner) = &steps[index].owner {
-                if !owners.contains(owner) {
-                    owners.push(owner.clone());
-                }
+            if let Some(owner) = &steps[index].owner
+                && !owners.contains(owner)
+            {
+                owners.push(owner.clone());
             }
             mark = merge_marks(mark, steps[index].mark);
         }
@@ -340,8 +342,7 @@ pub fn change_tree_with(outcomes: &[StepOutcome], after: &Workspace, before: &Wo
                 .parse()
                 .ok()
                 .and_then(|a| semilla_syntax::resolve_node(ws, &a))
-                .map(|n| format!("{}: {}", segment, short(&n.text)))
-                .unwrap_or_else(|| segment.to_string());
+                .map_or_else(|| segment.to_string(), |n| format!("{}: {}", segment, short(&n.text)));
             path.push((format!("{node_path}{suffix}"), label));
         }
         path
@@ -429,20 +430,17 @@ pub fn change_tree_with(outcomes: &[StepOutcome], after: &Workspace, before: &Wo
             continue;
         };
         let mut path = anchor_path(anchor, if edit.after.is_some() { after } else { before }, after, before, "");
-        if let Some(old) = renames.items.iter().find(|(_, new)| *new == &anchor.item).map(|(old, _)| old.clone()) {
-            if let Some(last) = path.iter_mut().find(|(id, _)| id == &anchor.item) {
-                last.1 = format!("{} → {}", old.rsplit("::").next().unwrap_or(&old), last.1);
-            }
+        if let Some(old) = renames.items.iter().find(|(_, new)| *new == &anchor.item).map(|(old, _)| old.clone())
+            && let Some(last) = path.iter_mut().find(|(id, _)| id == &anchor.item)
+        {
+            last.1 = format!("{} → {}", old.rsplit("::").next().unwrap_or(&old), last.1);
         }
         insert(&mut root, &path, status, mark, &owners, &numbers, diff);
     }
     // Renames give no edit (the diff applies them first), so they get their own nodes.
     let no_steps = Vec::new();
     for (old, new) in &renames.items {
-        if renames
-            .items
-            .contains_key(&old.rsplit_once("::").map(|(p, _)| p.to_string()).unwrap_or_default())
-        {
+        if renames.items.contains_key(&old.rsplit_once("::").map_or_default(|(p, _)| p.to_string())) {
             continue; // A method of a renamed type: the type node shows the rename.
         }
         let mut path = item_path(new, after, before);
@@ -480,27 +478,24 @@ pub fn change_tree_with(outcomes: &[StepOutcome], after: &Workspace, before: &Wo
         let (outcome, edit) = (&outcomes[position], &outcomes[position].edits[index]);
         let (step_before, step_after) = steps.get(position).copied().unwrap_or((before, after));
         let suffix = format!("@{}", outcome.report.step);
-        let path = match edit.anchor() {
-            Some(anchor) => {
-                let mut path = anchor_path(
-                    anchor,
-                    if edit.after.is_some() { step_after } else { step_before },
-                    step_after,
-                    step_before,
-                    &suffix,
-                );
-                if anchor.path.is_empty() {
-                    path.push((
-                        format!("{}{suffix}", anchor.item),
-                        format!("{} (step {})", format!("{:?}", edit.kind).to_lowercase(), outcome.report.step),
-                    ));
-                }
-                path
+        let path = if let Some(anchor) = edit.anchor() {
+            let mut path = anchor_path(
+                anchor,
+                if edit.after.is_some() { step_after } else { step_before },
+                step_after,
+                step_before,
+                &suffix,
+            );
+            if anchor.path.is_empty() {
+                path.push((
+                    format!("{}{suffix}", anchor.item),
+                    format!("{} (step {})", format!("{:?}", edit.kind).to_lowercase(), outcome.report.step),
+                ));
             }
-            None => {
-                let file = edit.file.clone().unwrap_or_default();
-                vec![("files".into(), "files".into()), (format!("{file}{suffix}"), file)]
-            }
+            path
+        } else {
+            let file = edit.file.clone().unwrap_or_default();
+            vec![("files".into(), "files".into()), (format!("{file}{suffix}"), file)]
         };
         insert(&mut root, &path, Status::Uncovered, (None, None), &[], &[outcome.report.step], None);
     }
@@ -531,7 +526,7 @@ fn clear_steps(node: &mut TreeNode) {
 }
 
 fn outcome_claim_id(outcome: &StepOutcome, index: usize) -> String {
-    outcome.report.claims.get(index).map(|c| c.claim.clone()).unwrap_or_default()
+    outcome.report.claims.get(index).map_or_default(|c| c.claim.clone())
 }
 
 fn item_label(path: &str, after: &Workspace, before: &Workspace) -> String {
@@ -550,12 +545,11 @@ fn short(text: &str) -> String {
 fn insert(root: &mut TreeNode, path: &[(String, String)], status: Status, mark: Mark, claims: &[String], steps: &[usize], diff: Option<String>) {
     let mut node = root;
     for (depth, (id, label)) in path.iter().enumerate() {
-        let position = match node.children.iter().position(|child| &child.id == id) {
-            Some(position) => position,
-            None => {
-                node.children.push(new_node(id, label));
-                node.children.len() - 1
-            }
+        let position = if let Some(position) = node.children.iter().position(|child| &child.id == id) {
+            position
+        } else {
+            node.children.push(new_node(id, label));
+            node.children.len() - 1
         };
         node = &mut node.children[position];
         if depth + 1 == path.len() {
@@ -630,6 +624,7 @@ pub fn flows(outcomes: &[StepOutcome], after: &Workspace) -> Vec<FlowGraph> {
 
 /// The inputs of the flow views: for each changed function, the status of each changed path and
 /// the number of removed statements.
+#[must_use]
 pub fn flow_inputs(outcomes: &[StepOutcome]) -> BTreeMap<String, (BTreeMap<String, Status>, usize)> {
     let mut per_item: BTreeMap<String, (BTreeMap<String, Status>, usize)> = BTreeMap::new();
     for outcome in outcomes {
@@ -645,7 +640,7 @@ pub fn flow_inputs(outcomes: &[StepOutcome]) -> BTreeMap<String, (BTreeMap<Strin
             if anchor.path.is_empty() {
                 continue;
             }
-            let path: Vec<String> = anchor.path.iter().map(|s| s.to_string()).collect();
+            let path: Vec<String> = anchor.path.iter().map(std::string::ToString::to_string).collect();
             per_item
                 .entry(anchor.item.clone())
                 .or_default()
@@ -658,6 +653,7 @@ pub fn flow_inputs(outcomes: &[StepOutcome]) -> BTreeMap<String, (BTreeMap<Strin
 
 /// The inputs of the flow views from the final edits: the paths are paths of the head tree, so a
 /// new statement of an early step keeps its `added` status (brief 5f, D3).
+#[must_use]
 pub fn final_flow_inputs(finals: &[FinalEdit]) -> BTreeMap<String, (BTreeMap<String, Status>, usize)> {
     let mut per_item: BTreeMap<String, (BTreeMap<String, Status>, usize)> = BTreeMap::new();
     for f in finals {
@@ -672,7 +668,7 @@ pub fn final_flow_inputs(finals: &[FinalEdit]) -> BTreeMap<String, (BTreeMap<Str
         if anchor.path.is_empty() {
             continue;
         }
-        let path: Vec<String> = anchor.path.iter().map(|s| s.to_string()).collect();
+        let path: Vec<String> = anchor.path.iter().map(std::string::ToString::to_string).collect();
         per_item
             .entry(anchor.item.clone())
             .or_default()
@@ -719,7 +715,11 @@ fn sources_of(edits: &[&Edit], before: &Workspace, after: &Workspace) -> BTreeMa
     let mut map = BTreeMap::new();
     {
         for edit in edits {
-            let key = edit.anchor().map(|a| a.to_string()).or_else(|| edit.file.clone()).unwrap_or_default();
+            let key = edit
+                .anchor()
+                .map(std::string::ToString::to_string)
+                .or_else(|| edit.file.clone())
+                .unwrap_or_default();
             // An item-level change (docs, signature, members): the whole item on both sides, so that
             // both sides have the same form.
             if let Some(anchor) = edit.anchor().filter(|a| a.path.is_empty()) {
@@ -760,12 +760,14 @@ fn fact_id(outcome: &StepOutcome, index: usize) -> Option<String> {
 }
 
 /// A text report of the steps, for the CLI and the agent tools (design section 8.15).
+#[must_use]
 pub fn text_report(steps: &[StepReport]) -> String {
     text_report_lists(steps, false, true, false)
 }
 
 /// The short cause of a claim that is not verified, for a claim list below the full text: the
 /// start of the reason, to the first `:`, `;`, `.`, or `(` that is not in a code span.
+#[must_use]
 pub fn short_cause(status: &ClaimStatus) -> String {
     let (word, reason) = match status {
         ClaimStatus::Verified { proof } => return format!("verified ({proof})"),
@@ -797,7 +799,7 @@ pub fn short_cause(status: &ClaimStatus) -> String {
     if cause.chars().count() > 80 {
         // A long first clause: cut it at a word border.
         let cut: String = cause.chars().take(80).collect();
-        cause = format!("{} …", cut.rsplit_once(' ').map(|(start, _)| start).unwrap_or(&cut));
+        cause = format!("{} …", cut.rsplit_once(' ').map_or(cut.as_str(), |(start, _)| start));
     }
     if cause.is_empty() {
         word.to_string()
@@ -811,6 +813,7 @@ pub use semilla_core::report::{EQUAL_SITES, LIST_LIMIT};
 /// A list of bodies for the text output (batch 5x, part E). A list of more than [`LIST_LIMIT`]
 /// bodies shows the count and the scope, and `command`, which shows the names (R76.1-1). `names`
 /// shows each name (a full text).
+#[must_use]
 pub fn body_list(items: &[String], names: bool, command: &str) -> String {
     if names || items.len() <= LIST_LIMIT {
         return items.join(", ");
@@ -869,7 +872,7 @@ fn id_list(ids: &[&str]) -> String {
         if end - index >= 2 {
             parts.push(format!("{} to {}", ids[index], ids[end]));
         } else {
-            parts.extend(ids[index..=end].iter().map(|id| id.to_string()));
+            parts.extend(ids[index..=end].iter().map(std::string::ToString::to_string));
         }
         index = end + 1;
     }
@@ -1208,8 +1211,7 @@ fn fact_lines(fact: &semilla_core::report::Fact, shared: &Shared, names: bool) -
         let ids = shared
             .diffs
             .get(&(fact.file.as_deref().unwrap_or(""), content))
-            .map(Vec::as_slice)
-            .unwrap_or(&[]);
+            .map_or(&[][..], Vec::as_slice);
         if ids.last().is_none_or(|last| *last == fact.id) {
             if ids.len() > 1 {
                 put(
@@ -1312,6 +1314,7 @@ pub const LINE_MAX: usize = 500;
 /// proof); items in the middle of the longest list with no result; characters in the middle of
 /// the longest text with no result. A cut that hides no part of a result stays as it was, so the
 /// lines with no result (the lines of phase 1 and of the syntax-only check) keep their text.
+#[must_use]
 pub fn fit_line(line: &str, command: &str) -> String {
     const HEAD: usize = 300;
     const TAIL: usize = 100;
@@ -1430,7 +1433,7 @@ pub fn fit_line(line: &str, command: &str) -> String {
             kept.push((from, to));
             search = to;
         }
-        kept.sort();
+        kept.sort_unstable();
         let mut gaps: Vec<(usize, usize)> = Vec::new();
         let mut from = 0;
         for (a, b) in kept {
@@ -1510,10 +1513,31 @@ fn result_ranges(line: &str) -> Vec<(usize, usize)> {
 /// - The order of the facts follows [`rank`]. A fact keeps its number.
 /// - Facts with the same text, the same category, the same compare result, and the same lines
 ///   below are one line with the count, the numbers, and the places.
-/// Returns the build code section (it comes before the claims) and the other facts. Each
-/// other entry has the place of its lines (design 54.5) and the lines: the index of the fact
-/// of the agent that the fact is below, or the group of a fact that Semilla filled in.
+///   Returns the build code section (it comes before the claims) and the other facts. Each
+///   other entry has the place of its lines (design 54.5) and the lines: the index of the fact
+///   of the agent that the fact is below, or the group of a fact that Semilla filled in.
 fn fact_list(step: &StepReport, names: bool, noted: &mut bool, full: bool) -> (String, Vec<Block>) {
+    struct Line<'a> {
+        ids: Vec<&'a str>,
+        places: Vec<String>,
+        rank: u8,
+        head: String,
+        lines: Vec<String>,
+        /// The full texts (design 38.1): facts with a different content stay apart.
+        content: Option<&'a str>,
+        /// The fact of the agent that the facts are below. Facts below two facts stay apart.
+        agent: Option<usize>,
+        place: Result<usize, usize>,
+        /// The first tag of the facts (design 55.3). Facts of different tags stay apart.
+        tag: TagGroup,
+        /// The positions of the facts (design 55.2).
+        positions: Vec<semilla_core::Position>,
+        /// The head and the lines with the full-text command of the fact as a mark, for the
+        /// compare of two facts (`command_key`).
+        keys: Vec<String>,
+        /// Each line before its cut (R76.1-1), for the lines shown one time (R71.1-2).
+        raws: Vec<String>,
+    }
     use text::put_line as put;
     let facts = &step.facts;
     let mut first = String::new();
@@ -1571,27 +1595,6 @@ fn fact_list(step: &StepReport, names: bool, noted: &mut bool, full: bool) -> (S
             );
         }
     }
-    struct Line<'a> {
-        ids: Vec<&'a str>,
-        places: Vec<String>,
-        rank: u8,
-        head: String,
-        lines: Vec<String>,
-        /// The full texts (design 38.1): facts with a different content stay apart.
-        content: Option<&'a str>,
-        /// The fact of the agent that the facts are below. Facts below two facts stay apart.
-        agent: Option<usize>,
-        place: Result<usize, usize>,
-        /// The first tag of the facts (design 55.3). Facts of different tags stay apart.
-        tag: TagGroup,
-        /// The positions of the facts (design 55.2).
-        positions: Vec<semilla_core::Position>,
-        /// The head and the lines with the full-text command of the fact as a mark, for the
-        /// compare of two facts (`command_key`).
-        keys: Vec<String>,
-        /// Each line before its cut (R76.1-1), for the lines shown one time (R71.1-2).
-        raws: Vec<String>,
-    }
     let mut shown: Vec<Line> = Vec::new();
     for (index, fact) in order.iter().enumerate() {
         let fact = *fact;
@@ -1625,7 +1628,7 @@ fn fact_list(step: &StepReport, names: bool, noted: &mut bool, full: bool) -> (S
         let place = fact
             .at
             .as_ref()
-            .map(|at| at.to_string())
+            .map(std::string::ToString::to_string)
             .or_else(|| fact.file.clone())
             .unwrap_or_else(|| fact.part.clone());
         let agent = place_of(fact).ok();
@@ -1790,7 +1793,7 @@ fn fact_list(step: &StepReport, names: bool, noted: &mut bool, full: bool) -> (S
             );
         }
         if line.rank != 0 {
-            let item = facts.iter().find(|fact| fact.id == line.ids[0]).map(entry_item).unwrap_or_default();
+            let item = facts.iter().find(|fact| fact.id == line.ids[0]).map_or_default(entry_item);
             rest.push(Block {
                 place: line.place,
                 tag: line.tag,
@@ -1894,14 +1897,15 @@ pub fn agent_lines(step: &StepReport, limit: Option<usize>, below: &dyn Fn(usize
     // gap list.
     let mut gap = step.gap_lines(limit).into_iter();
     lines.extend(gap.next());
-    if step.intent_claims.is_empty() && limit.is_some() {
-        if let Some(map) = &step.ast {
-            lines.extend(
-                crate::astmap::lines(map, limit, step.step)
-                    .into_iter()
-                    .map(|line| line.replacen("    ", "  ", 1)),
-            );
-        }
+    if step.intent_claims.is_empty()
+        && limit.is_some()
+        && let Some(map) = &step.ast
+    {
+        lines.extend(
+            crate::astmap::lines(map, limit, step.step)
+                .into_iter()
+                .map(|line| line.replacen("    ", "  ", 1)),
+        );
     }
     lines.extend(gap);
     if let Some(command) = step.gap_command(limit) {
@@ -1913,6 +1917,7 @@ pub fn agent_lines(step: &StepReport, limit: Option<usize>, below: &dyn Fn(usize
 /// [R92.5-1] The line "not stated" of each entry of a step, with the number of the entry: for an
 /// output with no list of the entries (`semilla fact`, a tag after the commit), so that no value
 /// of the gap list is lost (design 92).
+#[must_use]
 pub fn not_stated_lines(step: &StepReport) -> Vec<String> {
     // [R102.7-1] A step with the states of design 102: the remaining diff in place of the lines
     // "not stated".
@@ -1933,12 +1938,14 @@ pub fn not_stated_lines(step: &StepReport) -> Vec<String> {
 pub const REMAINING_LIMIT: usize = 40;
 
 /// [R102.7-1] The command that prints the full remaining diff of a stored step.
+#[must_use]
 pub fn remaining_command(step: usize) -> String {
     format!("semilla remaining --step {step}")
 }
 
 /// The text report. With `short_failures`, a claim that is not verified shows only its status
 /// and a short cause: the caller prints the full text and the hint before the report.
+#[must_use]
 pub fn text_report_with(steps: &[StepReport], short_failures: bool) -> String {
     text_report_lists(steps, short_failures, false, false)
 }
@@ -1946,6 +1953,7 @@ pub fn text_report_with(steps: &[StepReport], short_failures: bool) -> String {
 /// The full text of one fact of a step (R71.1-1, the command `semilla expand fN`): the fact
 /// line, each line below it, and its comments, with each text in full (no budget). `None` if
 /// the step has no fact with the number.
+#[must_use]
 pub fn fact_full_text(step: &StepReport, id: &str) -> Option<String> {
     let fact = step.facts.iter().find(|fact| fact.id == id)?;
     let mut one = step.clone();
@@ -1963,6 +1971,7 @@ pub fn fact_full_text(step: &StepReport, id: &str) -> Option<String> {
 
 /// The full text of one step (R76.1-1, the command `semilla expand --step S`): each line of the
 /// step with no cut, each list in full, and each text in full (no budget).
+#[must_use]
 pub fn step_full_text(step: &StepReport) -> String {
     text_report_lists(std::slice::from_ref(step), false, true, true)
 }
@@ -1996,9 +2005,9 @@ fn text_report_lists(steps: &[StepReport], short_failures: bool, names: bool, fu
                 continue;
             }
             let detail = claim.status.text();
-            let class = claim.category.map(|c| format!(" [{}]", c.name())).unwrap_or_default();
-            let effect = claim.effect.map(|e| format!(" effect hint: {e:?}").to_lowercase()).unwrap_or_default();
-            let witness = claim.witness.as_ref().map(|w| format!(" (example: {w})")).unwrap_or_default();
+            let class = claim.category.map_or_default(|c| format!(" [{}]", c.name()));
+            let effect = claim.effect.map_or_default(|e| format!(" effect hint: {e:?}").to_lowercase());
+            let witness = claim.witness.as_ref().map_or_default(|w| format!(" (example: {w})"));
             put(
                 &mut out,
                 &format!("  {mark} {} {detail}{}{class}{effect}{witness}", claim.claim, claim.mark()),
@@ -2063,7 +2072,7 @@ fn text_report_lists(steps: &[StepReport], short_failures: bool, names: bool, fu
         };
         // [R98.4-1] The graph changes of a body with no entry are lines of the section "compiled
         // code that changes with no edit" (design 98).
-        let no_entry: &[semilla_core::report::NoEntryGraph] = step.flow.as_ref().map(|flow| flow.no_entry.as_slice()).unwrap_or(&[]);
+        let no_entry: &[semilla_core::report::NoEntryGraph] = step.flow.as_ref().map_or(&[][..], |flow| flow.no_entry.as_slice());
         for (group, name) in groups.iter().enumerate().filter(|_| !tagged) {
             let blocks: Vec<&Block> = facts.iter().filter(|block| block.place == Err(group)).collect();
             let alone = sectioned && *name == semilla_core::report::NO_EDIT_SECTION && !no_entry.is_empty();
@@ -2145,7 +2154,7 @@ fn text_report_lists(steps: &[StepReport], short_failures: bool, names: bool, fu
             let at = uncovered
                 .at
                 .as_ref()
-                .map(|a| a.to_string())
+                .map(std::string::ToString::to_string)
                 .or_else(|| uncovered.file.clone())
                 .unwrap_or_default();
             put(&mut out, &format!("  ✗ uncovered  {at}"));

@@ -55,6 +55,7 @@ pub struct Place {
 impl Place {
     /// The key of the place in the site table of an item. Two places of one item with the same
     /// key name the same thing.
+    #[must_use]
     pub fn key(&self) -> String {
         let name = &self.name;
         if self.opaque {
@@ -288,6 +289,9 @@ enum Wait {
 }
 
 /// The places of the words of `text` for which `wanted` is true.
+///
+/// # Panics
+/// Does not panic: the guard of the `=` token makes sure that the wait list is not empty.
 pub fn places(text: &str, wanted: &dyn Fn(&str) -> bool) -> Vec<Place> {
     let tokens: Vec<Token> = lex(text).into_iter().filter(|token| token.kind != Kind::Comment).collect();
     if !tokens.iter().any(|token| token.kind == Kind::Word && wanted(token.text)) {
@@ -340,23 +344,25 @@ pub fn places(text: &str, wanted: &dyn Fn(&str) -> bool) -> Vec<Place> {
                     let call = punct(before, "!").then(|| word(index.checked_sub(2))).flatten();
                     let rules = punct(index.checked_sub(2), "!") && word(index.checked_sub(3)) == Some("macro_rules");
                     let opaque = inherited || rules || call.is_some_and(|name| !semilla_core::names::has_expressions(name));
-                    if token.text == "{" && !opaque && call.is_none() {
-                        if let Some((_, prefixes)) = use_line.as_mut() {
-                            // A group of a `use` line: the names of the group follow its prefix.
-                            let outer = prefixes.last().cloned().unwrap_or_default();
-                            let inner = qualifier(index).unwrap_or_default();
-                            prefixes.push(if outer.is_empty() || inner.is_empty() {
-                                format!("{outer}{inner}")
-                            } else {
-                                format!("{outer}::{inner}")
-                            });
-                            stack.push(Frame {
-                                literal: false,
-                                owner: None,
-                                opaque,
-                            });
-                            continue;
-                        }
+                    if token.text == "{"
+                        && !opaque
+                        && call.is_none()
+                        && let Some((_, prefixes)) = use_line.as_mut()
+                    {
+                        // A group of a `use` line: the names of the group follow its prefix.
+                        let outer = prefixes.last().cloned().unwrap_or_default();
+                        let inner = qualifier(index).unwrap_or_default();
+                        prefixes.push(if outer.is_empty() || inner.is_empty() {
+                            format!("{outer}{inner}")
+                        } else {
+                            format!("{outer}::{inner}")
+                        });
+                        stack.push(Frame {
+                            literal: false,
+                            owner: None,
+                            opaque,
+                        });
+                        continue;
                     }
                     let mut literal = false;
                     if token.text == "{" && call.is_none() {
@@ -412,7 +418,7 @@ pub fn places(text: &str, wanted: &dyn Fn(&str) -> bool) -> Vec<Place> {
                     "fn" | "impl" | "trait" | "struct" | "enum" | "mod" | "union"
                         if !opaque && word(Some(index + 1)).is_some() || token.text == "impl" =>
                     {
-                        waits.push((depth, Wait::Header))
+                        waits.push((depth, Wait::Header));
                     }
                     "use" if !opaque && use_line.is_none() => use_line = Some((depth, vec![String::new()])),
                     _ => {}
@@ -495,6 +501,7 @@ pub struct BlockUse {
 
 /// The `use` lines in the blocks of a text. A line in the input of a macro that the syntax
 /// phase cannot read is not in the list.
+#[must_use]
 pub fn block_uses(text: &str) -> Vec<BlockUse> {
     let mut out: Vec<BlockUse> = Vec::new();
     if !text.contains("use") {
@@ -538,7 +545,7 @@ pub fn block_uses(text: &str) -> Vec<BlockUse> {
                     out.push(BlockUse {
                         open,
                         close: usize::MAX,
-                        text: text[start..token.start + 1].to_string(),
+                        text: text[start..=token.start].to_string(),
                     });
                     line = None;
                 }

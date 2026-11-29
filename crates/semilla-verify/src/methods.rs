@@ -82,13 +82,13 @@ fn fact_texts(call: &Call, file: &semilla_intent::File) -> Vec<String> {
         if let Some(text) = crate::intent::same_text(claim) {
             out.push(text);
         } else if claim.kind == semilla_intent::ClaimKind::Change {
-            let names: Vec<String> = claim.targets.iter().map(|target| target.name()).collect();
+            let names: Vec<String> = claim.targets.iter().map(semilla_intent::Target::name).collect();
             out.push(format!("{}={}", names.join(","), claim.options.reason.clone().unwrap_or_default()));
         }
     }
     // Two targets of one `change` statement are one fact (R90.4-1).
     if out.len() > 1 && out.iter().all(|text| text.contains('=')) {
-        let reason = out[0].split_once('=').map(|(_, reason)| reason.to_string()).unwrap_or_default();
+        let reason = out[0].split_once('=').map_or_default(|(_, reason)| reason.to_string());
         let names: Vec<String> = out
             .iter()
             .filter_map(|text| text.split_once('=').map(|(names, _)| names.to_string()))
@@ -215,7 +215,7 @@ fn case_class(label: &str, text: &str) -> Option<Result<(), String>> {
         return Some(Ok(()));
     }
     // The parts of the line: `(the result: A → B; the effects: C → D; the drops: E → F)`.
-    let inner = text.split_once(" (").map(|(_, rest)| rest.trim_end_matches(')')).unwrap_or(text);
+    let inner = text.split_once(" (").map_or(text, |(_, rest)| rest.trim_end_matches(')'));
     let mut sure = false;
     let mut calls: Option<(Vec<String>, Vec<String>)> = None;
     let mut drops: Option<String> = None;
@@ -308,7 +308,7 @@ fn cases_of(report: &StepReport, id: &str) -> (Vec<String>, Option<String>, Opti
             match case_class(label, rest) {
                 Some(Ok(())) if first_other.is_none() => first_other = Some(format!("{}: {line}", fact.id)),
                 Some(Err(cause)) if undecided.is_none() => {
-                    undecided = Some(format!("{cause} ({}: {})", fact.id, line.split(" (").next().unwrap_or(line)))
+                    undecided = Some(format!("{cause} ({}: {})", fact.id, line.split(" (").next().unwrap_or(line)));
                 }
                 _ => {}
             }
@@ -361,8 +361,8 @@ fn other_edit(report: &StepReport, call: &Call) -> Option<String> {
             format!(
                 "{} ({} at `{}`)",
                 fact.id,
-                fact.kind.map(|kind| kind.name()).unwrap_or("an edit"),
-                fact.at.as_ref().map(|at| at.to_string()).unwrap_or_default()
+                fact.kind.map_or("an edit", semilla_core::EntryKind::name),
+                fact.at.as_ref().map_or_default(std::string::ToString::to_string)
             )
         })
 }
@@ -388,7 +388,7 @@ fn pair_state(check: &str) -> Option<String> {
     }
     if let Some(count) = head.strip_prefix("a pair with ").and_then(|tail| tail.strip_suffix(" other entries")) {
         let list = rest.split("; ").next().unwrap_or("");
-        let code = rest.split_once("; ").map(|(_, code)| format!("; {code}")).unwrap_or_default();
+        let code = rest.split_once("; ").map_or_default(|(_, code)| format!("; {code}"));
         return Some(format!("different: {count} other entries: {list}{code}"));
     }
     Some(format!("not decided: {head} ({rest})"))
@@ -471,12 +471,12 @@ fn statements_of(file: &semilla_core::IntentFile) -> Vec<(Call, String)> {
                     .iter_mut()
                     .find(|(known, _)| !known.function.is_empty() && known.function == claim.func.name && known.kind == claim.attribute)
                 {
-                    known.items.extend(claim.targets.iter().map(|target| target.text()));
+                    known.items.extend(claim.targets.iter().map(semilla_intent::Target::text));
                     *label = format!("#[{}({})] fn {}", claim.attribute, known.items.join(", "), claim.func.name);
                     continue;
                 }
                 let mut call = blank(&claim.attribute, &claim.func.name, claim.place.line);
-                call.items = claim.targets.iter().map(|target| target.text()).collect();
+                call.items = claim.targets.iter().map(semilla_intent::Target::text).collect();
                 let label = if call.items.is_empty() {
                     format!("#[{}] fn {}", claim.attribute, claim.func.name)
                 } else {
@@ -513,10 +513,7 @@ fn table_judgment(report: &StepReport, id: &str) -> (String, String) {
                 .flat_map(|fact| fact.cases.iter())
                 .find_map(|line| line.strip_prefix("no case table: "))
                 .map(str::to_string);
-            format!(
-                "not decided: no case table{}",
-                cause.map(|cause| format!(" ({cause})")).unwrap_or_default()
-            )
+            format!("not decided: no case table{}", cause.map_or_default(|cause| format!(" ({cause})")))
         }
         (false, Some(case), _) => format!("different: {case}"),
         (false, None, Some(cause)) => format!("not decided: {cause}"),
@@ -571,7 +568,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, outcome: 
             });
             if call.kind == "intent" {
                 entry.result = "shown".into();
-                entry.id = claim.map(|at| report.intent_claims[at].id.clone()).unwrap_or_default();
+                entry.id = claim.map_or_default(|at| report.intent_claims[at].id.clone());
                 entry.check = "the intent of the step: Semilla does not check it".into();
                 found.push(entry);
                 continue;
@@ -741,7 +738,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, outcome: 
                         }
                         _ => {
                             // [R105.3-8] An added or a removed item: on its side only.
-                            let item = call.items.first().map(|item| plain(item)).unwrap_or_default();
+                            let item = call.items.first().map_or_default(|item| plain(item));
                             let (old, new) = (input.before.items.contains_key(&item), input.after.items.contains_key(&item));
                             let wrong = match call.kind.as_str() {
                                 "new" if !new || old => Some(format!(

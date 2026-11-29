@@ -166,7 +166,7 @@ fn the_properties_of_the_map_find_a_node_in_two_entries_and_an_entry_with_no_che
         fact("f1", Some(EntryKind::SameCode), vec![1], "demo::f"),
         fact("f2", Some(EntryKind::Replace), vec![2], "demo::g"),
     ];
-    assert!(diffmap::problems(&map(2, &["f1", "f2"]), &facts).is_empty());
+    assert_eq!(diffmap::problems(&map(2, &["f1", "f2"]), &facts), [] as [std::string::String; 0]);
     let twice = vec![
         fact("f1", Some(EntryKind::SameCode), vec![1, 2], "demo::f"),
         fact("f2", Some(EntryKind::Replace), vec![2], "demo::g"),

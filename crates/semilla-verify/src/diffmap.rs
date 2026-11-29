@@ -110,7 +110,7 @@ fn is_type_change(edit: &Edit, trees: [&Workspace; 2]) -> bool {
     // type): a part of the signature that changes.
     let in_signature = [&edit.before, &edit.after]
         .iter()
-        .flat_map(|anchor| anchor.as_ref())
+        .filter_map(|anchor| anchor.as_ref())
         .any(|anchor| anchor.path.first().is_some_and(|segment| segment.to_string() == "sig"));
     if in_signature && matches!(edit.kind, EditKind::Inserted | EditKind::Deleted) && !kinds.iter().flatten().any(|kind| *kind == ItemKind::Macro) {
         return true;
@@ -248,7 +248,7 @@ pub(crate) fn nodes(outcome: &StepOutcome, trees: [&Workspace; 2], map: &mut Ast
         );
         entry.entry = match (fact, outcome.owners.get(*index).copied().flatten()) {
             (Some(fact), _) => fact.id.clone(),
-            (None, Some(claim)) => outcome.report.claims.get(claim).map(|claim| claim.claim.clone()).unwrap_or_default(),
+            (None, Some(claim)) => outcome.report.claims.get(claim).map_or_default(|claim| claim.claim.clone()),
             (None, None) => String::new(),
         };
         set_state(entry, &found, &mut open, place);
@@ -422,12 +422,6 @@ const SPLIT: &str = "split by kind (R92.7-1)";
 /// the AST pass, after the projection and before the facts of the agent, the gap list, and
 /// the tags: they read the facts of the result.
 pub(crate) fn shape(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &mut AstMap, indices: &[usize]) {
-    let kinds = node_kinds(outcome, trees, map, indices);
-    let count = outcome.report.facts.len();
-    let place_of: BTreeMap<usize, usize> = indices.iter().enumerate().map(|(place, index)| (*index, place)).collect();
-    let fact_at = |fact_of: &[Option<usize>], index: usize| fact_of.get(index).copied().flatten().filter(|fact| *fact < count);
-    // [R92.6-1] The groups of the facts of one change (the lowest fact of a group is its root).
-    let mut parent: Vec<usize> = (0..count).collect();
     fn root(parent: &mut [usize], mut at: usize) -> usize {
         while parent[at] != at {
             parent[at] = parent[parent[at]];
@@ -435,6 +429,12 @@ pub(crate) fn shape(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &mut
         }
         at
     }
+    let kinds = node_kinds(outcome, trees, map, indices);
+    let count = outcome.report.facts.len();
+    let place_of: BTreeMap<usize, usize> = indices.iter().enumerate().map(|(place, index)| (*index, place)).collect();
+    let fact_at = |fact_of: &[Option<usize>], index: usize| fact_of.get(index).copied().flatten().filter(|fact| *fact < count);
+    // [R92.6-1] The groups of the facts of one change (the lowest fact of a group is its root).
+    let mut parent: Vec<usize> = (0..count).collect();
     // [R94.1-1] The node of a callee and the nodes of its call make one entry (design 94).
     for (a, b) in outcome.transforms.joins.clone() {
         let (Some(x), Some(y)) = (fact_at(&outcome.fact_of, a), fact_at(&outcome.fact_of, b)) else {
@@ -482,7 +482,7 @@ pub(crate) fn shape(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &mut
                 next += 1;
             }
         }
-        for slot in outcome.fact_of.iter_mut() {
+        for slot in &mut outcome.fact_of {
             if let Some(fact) = slot.filter(|fact| *fact < count) {
                 *slot = new_index[roots[fact]];
             }
@@ -885,22 +885,21 @@ pub(crate) fn split_off(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: 
         if inside.is_empty() || outside.is_empty() {
             continue;
         }
-        let at = match target {
-            Some(at) => at,
-            None => {
-                let nodes: Vec<(&AstEntry, &Edit)> = inside
-                    .iter()
-                    .filter_map(|index| Some((map.entries.get(*place_of.get(index)?)?, &outcome.edits[*index])))
-                    .collect();
-                if nodes.is_empty() {
-                    continue;
-                }
-                let mut part = split_fact(&outcome.report.facts[fact], &nodes, next_id, trees);
-                part.check = String::new();
-                next_id += 1;
-                outcome.report.facts.push(part);
-                outcome.report.facts.len() - 1
+        let at = if let Some(at) = target {
+            at
+        } else {
+            let nodes: Vec<(&AstEntry, &Edit)> = inside
+                .iter()
+                .filter_map(|index| Some((map.entries.get(*place_of.get(index)?)?, &outcome.edits[*index])))
+                .collect();
+            if nodes.is_empty() {
+                continue;
             }
+            let mut part = split_fact(&outcome.report.facts[fact], &nodes, next_id, trees);
+            part.check = String::new();
+            next_id += 1;
+            outcome.report.facts.push(part);
+            outcome.report.facts.len() - 1
         };
         target = Some(at);
         for index in inside {
@@ -974,7 +973,7 @@ pub(crate) fn entries(outcome: &mut StepOutcome, trees: [&Workspace; 2]) {
         };
         held[fact].push((place + 1, found, entry));
     }
-    for nodes in held.iter_mut() {
+    for nodes in &mut held {
         one_change(nodes.iter_mut().map(|(_, found, _)| found));
     }
     // The file edits of each fact (a file is not a node of a tree).
@@ -1124,6 +1123,7 @@ fn no_node_kind(fact: &Fact, file: Option<EditKind>) -> (EntryKind, bool, String
 /// [R90.7-1] The problems of the properties of the map of a step: complete (each changed node
 /// is in exactly one entry) and checked (each entry has a check). An empty list: the map
 /// keeps the properties.
+#[must_use]
 pub fn problems(map: &AstMap, facts: &[Fact]) -> Vec<String> {
     let mut problems = Vec::new();
     let mut seen: BTreeSet<usize> = BTreeSet::new();

@@ -32,6 +32,7 @@ use semilla_core::{Anchor, Segment};
 
 /// Splits an item path at `::`, but not inside `<…>`: `a::<T as fmt::Display>::fmt` gives
 /// `a`, `<T as fmt::Display>`, `fmt`.
+#[must_use]
 pub fn split_path(path: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let (mut depth, mut start) = (0i32, 0);
@@ -56,6 +57,7 @@ pub fn split_path(path: &str) -> Vec<&str> {
 }
 
 /// The role name of an anchor segment.
+#[must_use]
 pub fn segment_role(segment: &Segment) -> String {
     segment.to_string()
 }
@@ -125,7 +127,7 @@ impl<'a> ItemIndex<'a> {
         if let Some(known) = self.memo.borrow().get(&key) {
             return known.clone();
         }
-        let items = self.by_file.get(file).map(Vec::as_slice).unwrap_or_default();
+        let items = self.by_file.get(file).map_or_default(Vec::as_slice);
         let found = anchor_in(items.iter().copied(), file, line, column);
         self.memo.borrow_mut().insert(key, found.clone());
         found
@@ -148,18 +150,17 @@ fn anchor_in<'i>(items: impl Iterator<Item = &'i Item> + Clone, file: &str, line
     if !(body.start.0 <= line && line <= body.end.0) {
         return Some(anchor);
     }
-    let roles = match column {
-        Some(column) => column_path(body, (line, column)),
-        None => {
-            let covers = |n: &Node| n.start.0 <= line && line <= n.end.0;
-            match body.children.iter().find(|s| s.stmt && covers(s)) {
-                Some(statement) => {
-                    let mut roles = vec![statement.role.clone()];
-                    roles.extend(line_path(statement, line));
-                    roles
-                }
-                None => Vec::new(),
+    let roles = if let Some(column) = column {
+        column_path(body, (line, column))
+    } else {
+        let covers = |n: &Node| n.start.0 <= line && line <= n.end.0;
+        match body.children.iter().find(|s| s.stmt && covers(s)) {
+            Some(statement) => {
+                let mut roles = vec![statement.role.clone()];
+                roles.extend(line_path(statement, line));
+                roles
             }
+            None => Vec::new(),
         }
     };
     for role in roles {
@@ -325,7 +326,7 @@ mod tests {
         let edits = diff(&old, &new, &Renames::default());
         let summary: Vec<String> = edits
             .iter()
-            .map(|e| format!("{:?} {}", e.kind, e.anchor().map(|a| a.to_string()).unwrap_or_default()))
+            .map(|e| format!("{:?} {}", e.kind, e.anchor().map_or_default(std::string::ToString::to_string)))
             .collect();
         assert_eq!(
             summary,
@@ -379,7 +380,7 @@ mod tests {
         let (_d3, new) = workspace(&[("Cargo.toml", MANIFEST), ("src/lib.rs", &changed)]);
         let edits = diff(&old, &new, &renames);
         assert_eq!(edits.len(), 1, "{edits:#?}");
-        assert_eq!(edits[0].anchor().map(|anchor| anchor.to_string()).as_deref(), Some("demo::f/tail"));
+        assert_eq!(edits[0].anchor().map(std::string::ToString::to_string).as_deref(), Some("demo::f/tail"));
     }
 
     #[test]
@@ -442,7 +443,7 @@ mod tests {
                 format!(
                     "{:?} {}",
                     e.kind,
-                    e.anchor().map(|a| a.to_string()).or(e.file.clone()).unwrap_or_default()
+                    e.anchor().map(std::string::ToString::to_string).or(e.file.clone()).unwrap_or_default()
                 )
             })
             .collect()

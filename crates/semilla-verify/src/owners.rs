@@ -431,12 +431,12 @@ pub fn assign(input: &Input, report: &mut StepReport) {
             .iter()
             .find(|(_, _, new)| name == *new || name.strip_prefix(new.as_str()).is_some_and(|rest| rest.starts_with("::")))
             .map(|(claim, _, _)| *claim);
-        if target.is_some() || input.rename_targets.contains(&name) || input.identity_derived.contains(&body.name) {
-            if let Some(claim) = target.or(input.identity_claim) {
-                record(report, Owner::Claim(claim), &name);
-                owned.insert(name, Owner::Claim(claim));
-                continue;
-            }
+        if (target.is_some() || input.rename_targets.contains(&name) || input.identity_derived.contains(&body.name))
+            && let Some(claim) = target.or(input.identity_claim)
+        {
+            record(report, Owner::Claim(claim), &name);
+            owned.insert(name, Owner::Claim(claim));
+            continue;
         }
         // F5: a fact whose entity the body uses (computed in `facts::derive`). Since design 44,
         // only for a body with no symbol data: else the links decide.
@@ -481,16 +481,15 @@ pub fn assign(input: &Input, report: &mut StepReport) {
                     // A manifest key that owns a changed body is a build input (brief 5h, B3):
                     // it has the same spotlight as each other build input, and it needs a reason
                     // (`package.description` that `env!` reads, as `package.version`).
-                    if let Owner::Fact(index) = owner {
-                        if report
+                    if let Owner::Fact(index) = owner
+                        && report
                             .facts
                             .get(index)
                             .is_some_and(|fact| fact.file.as_deref().is_some_and(crate::files::is_manifest))
-                        {
-                            let entry = caused.entry(index).or_default();
-                            entry.0 += 1;
-                            entry.2.insert(index);
-                        }
+                    {
+                        let entry = caused.entry(index).or_default();
+                        entry.0 += 1;
+                        entry.2.insert(index);
                     }
                     record(report, owner, &name);
                     owned.insert(name, owner);
@@ -890,13 +889,11 @@ fn remote_form(edit: &Edit) -> bool {
     let role = edit
         .anchor()
         .and_then(|anchor| anchor.path.last())
-        .map(|segment| segment.to_string())
-        .unwrap_or_default();
+        .map_or_default(std::string::ToString::to_string);
     let first = edit
         .anchor()
         .and_then(|anchor| anchor.path.first())
-        .map(|segment| segment.to_string())
-        .unwrap_or_default();
+        .map_or_default(std::string::ToString::to_string);
     kinds
         .iter()
         .flatten()
@@ -920,7 +917,7 @@ fn binding_form(edit: &Edit) -> bool {
         .into_iter()
         .flatten()
         .flat_map(|anchor| anchor.path.iter())
-        .map(|segment| segment.to_string())
+        .map(std::string::ToString::to_string)
         .collect();
     if roles.iter().any(|role| role == "pat") {
         return true;
@@ -1001,7 +998,7 @@ fn body_fact(input: &Input, report: &mut StepReport, name: &str, nodes: &BTreeSe
     };
     let lines = |side: usize| -> Vec<String> {
         let mut lines: Vec<usize> = kept.iter().filter(|(found, _)| *found == side).map(|(_, node)| node.start.0).collect();
-        lines.sort();
+        lines.sort_unstable();
         lines.dedup();
         lines.iter().map(usize::to_string).collect()
     };
@@ -1130,7 +1127,7 @@ fn macro_cause(input: &Input, report: &StepReport, body: &BodyComparison, name: 
     let has_ident = |text: &str| text.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|word| word == ident);
     let is_call = |item: &&semilla_syntax::Item| {
         let last = item.path.rsplit("::").next().unwrap_or("");
-        let module = item.path.rsplit_once("::").map(|(owner, _)| owner).unwrap_or("");
+        let module = item.path.rsplit_once("::").map_or("", |(owner, _)| owner);
         item.kind == semilla_syntax::ItemKind::Macro
             && !is_macro_definition(item)
             && last.split('!').next() == Some(macro_name)
@@ -1446,12 +1443,12 @@ fn evidence(
 
     // 0. The compiler reads the body from a changed file that the loader does not parse (a file
     //    that `include!` reads): the file fact owns it.
-    if let Some((file, _)) = &body.span {
-        if let Some(index) = report.facts.iter().position(|fact| {
+    if let Some((file, _)) = &body.span
+        && let Some(index) = report.facts.iter().position(|fact| {
             fact.file.as_deref() == Some(file.as_str()) && fact.at.is_none() && !crate::files::is_mode_fact(input.before, input.after, fact)
-        }) {
-            return Some(Owner::Fact(index));
-        }
+        })
+    {
+        return Some(Owner::Fact(index));
     }
 
     // 1. A named const or static whose MIR changed: its value is inside this body. Since design
@@ -1759,7 +1756,7 @@ fn build_inputs(input: &Input, report: &StepReport) -> Vec<(usize, Option<BTreeS
         }
         let name = file.rsplit('/').next().unwrap_or(file);
         if crate::files::is_manifest(file) {
-            let key = fact.part.split_once(':').map(|(_, key)| key).unwrap_or("");
+            let key = fact.part.split_once(':').map_or("", |(_, key)| key);
             let read = crate::files::package_key_reader(input.before, input.after, key).is_some();
             if fact.description.ends_with(": format only") || !(crate::files::is_build_key(&fact.part) || read) {
                 continue;
@@ -1770,10 +1767,10 @@ fn build_inputs(input: &Input, report: &StepReport) -> Vec<(usize, Option<BTreeS
             }
         } else if let Some(krate) = crate::files::build_script_of(input.after, file).or_else(|| crate::files::build_script_of(input.before, file)) {
             out.push((index, Some(dependents(krate))));
-        } else if !file.ends_with(".rs") {
-            if let Some((reader, _)) = build_reader(input.before, input.after, file) {
-                out.push((index, package(&reader).map(dependents)));
-            }
+        } else if !file.ends_with(".rs")
+            && let Some((reader, _)) = build_reader(input.before, input.after, file)
+        {
+            out.push((index, package(&reader).map(dependents)));
         }
     }
     out
@@ -1790,6 +1787,7 @@ fn owner_of_edit(input: &Input, index: usize) -> Owner {
 
 /// The files that an item includes, relative to the workspace root. The path of the macro is
 /// relative to the folder of the file that contains the call.
+#[must_use]
 pub fn included_files(text: &str, file: &str) -> Vec<String> {
     let mut found = Vec::new();
     for name in ["include_str", "include_bytes", "include"] {
@@ -1804,7 +1802,7 @@ pub fn included_files(text: &str, file: &str) -> Vec<String> {
             let Some(rest) = rest.strip_prefix('"') else { continue };
             let Some(end) = rest.find('"') else { continue };
             let relative = &rest[..end];
-            let dir = file.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("");
+            let dir = file.rsplit_once('/').map_or("", |(dir, _)| dir);
             found.push(normalize(&if dir.is_empty() {
                 relative.to_string()
             } else {
@@ -1870,7 +1868,7 @@ pub fn code_readers(before: &Workspace, after: &Workspace, file: &str) -> Option
             let Some(relative) = rest.strip_prefix('"').and_then(|rest| rest.split('"').next()) else {
                 return false;
             };
-            let dir = path.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("");
+            let dir = path.rsplit_once('/').map_or("", |(dir, _)| dir);
             normalize(&if dir.is_empty() {
                 relative.to_string()
             } else {
@@ -1909,6 +1907,7 @@ fn normalize(path: &str) -> String {
 /// The final assertion (invariant I1): each changed body has an owner in the report. An owner is
 /// a fact or a claim that lists the body in its `affected` list, an uncovered entry, or a
 /// rejected claim. Returns the bodies with no owner.
+#[must_use]
 pub fn check(input: &Input, report: &StepReport) -> Vec<String> {
     let mut missing = Vec::new();
     for body in changed(input.bodies) {

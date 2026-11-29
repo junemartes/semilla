@@ -116,12 +116,12 @@ fn verdict(old: &[semilla_normal::BodyRecord], new: &[semilla_normal::BodyRecord
 }
 
 /// A dependency with the same text in the two versions.
-const DEPOT: &str = r##"
+const DEPOT: &str = r"
 pub fn far(x: u32) -> u32 { x.wrapping_mul(7) }
-"##;
+";
 
 /// The helpers: the same text in the two versions.
-const HELPERS: &str = r##"
+const HELPERS: &str = r"
 pub struct Grid<T>(pub T);
 impl<T> Grid<T> {
     /// A constant of a generic impl with no change.
@@ -143,9 +143,9 @@ pub trait Depth { const D: u32; }
 impl Depth for u8 { const D: u32 = 3; }
 /// A loop: the check does not inline it.
 pub fn spin(x: u32) -> u32 { let mut s = x; let mut i = 0; while i < 3 { s = s.rotate_left(1); i += 1; } s }
-"##;
+";
 
-const OLD: &str = r##"
+const OLD: &str = r"
 impl<T> Grid<T> {
     /// A constant whose definition changes.
     pub const ROWS: usize = 2 * core::mem::size_of::<T>();
@@ -169,9 +169,9 @@ pub fn large_std(c: char, y: &mut u32) -> Option<u32> { *y = spin(*y); c.to_digi
 pub unsafe fn helper_stop_diff(p: *mut u32, n: usize, a: u32, b: u32) -> (*mut u32, u32) { (unsafe { p.add(n) }, a ^ b) }
 pub unsafe fn helper_stop_same(p: *mut u32, n: usize, a: u32, b: u32) -> (*mut u32, u32) { (unsafe { p.add(n) }, a ^ b) }
 pub unsafe fn helper_stop_arg(p: *mut u32, n: usize, a: u32, b: u32) -> (*mut u32, u32) { (unsafe { p.add(n) }, a ^ b) }
-"##;
+";
 
-const NEW: &str = r##"
+const NEW: &str = r"
 impl<T> Grid<T> {
     /// A constant whose definition changes.
     pub const ROWS: usize = 3 * core::mem::size_of::<T>();
@@ -196,7 +196,7 @@ pub fn large_std(c: char, y: &mut u32) -> Option<u32> { *y = spin(*y); c.to_digi
 pub unsafe fn helper_stop_diff(p: *mut u32, n: usize, a: u32, b: u32) -> (*mut u32, u32) { (unsafe { p.add(n) }, a | b) }
 pub unsafe fn helper_stop_same(p: *mut u32, n: usize, a: u32, b: u32) -> (*mut u32, u32) { (unsafe { p.add(n) }, b ^ a) }
 pub unsafe fn helper_stop_arg(p: *mut u32, n: usize, a: u32, b: u32) -> (*mut u32, u32) { (unsafe { p.add(n | 1) }, a ^ b) }
-"##;
+";
 
 /// The helpers of the parts of a digest that the driver cannot compute (R66.10-1), the same text
 /// in the two versions: a chain of functions longer than the limit of the digest and a shorter
@@ -239,21 +239,21 @@ fn limit_helpers() -> String {
     text
 }
 
-const LIMIT_OLD: &str = r##"
+const LIMIT_OLD: &str = r"
 pub fn digest_far<T>(x: usize) -> usize { x.wrapping_add(Big::<T>::FAR) }
 pub fn digest_near<T>(x: usize) -> usize { x.wrapping_add(Big::<T>::NEAR) }
 pub fn depth_far<T: L0>(x: u32) -> u32 { x ^ T::X }
 pub fn depth_near<T: M0>(x: u32) -> u32 { x ^ T::X }
 pub fn inline_const<T>(x: usize) -> usize { x.wrapping_add(const { core::mem::size_of::<T>() + 1 }) }
-"##;
+";
 
-const LIMIT_NEW: &str = r##"
+const LIMIT_NEW: &str = r"
 pub fn digest_far<T>(x: usize) -> usize { Big::<T>::FAR.wrapping_add(x) }
 pub fn digest_near<T>(x: usize) -> usize { Big::<T>::NEAR.wrapping_add(x) }
 pub fn depth_far<T: L0>(x: u32) -> u32 { T::X ^ x }
 pub fn depth_near<T: M0>(x: u32) -> u32 { T::X ^ x }
 pub fn inline_const<T>(x: usize) -> usize { const { core::mem::size_of::<T>() + 1 }.wrapping_add(x) }
-"##;
+";
 
 fn kind(verdict: &Verdict) -> &'static str {
     match verdict {

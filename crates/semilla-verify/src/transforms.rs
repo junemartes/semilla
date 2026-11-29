@@ -136,6 +136,7 @@ fn word(inline: bool) -> &'static str {
 
 /// [R94.6-1] The statements of the agent: `--same 'extract BODY CALLEE'` and `--same 'inline
 /// BODY CALLEE'` (the short forms of `#[extract]` and `#[inline]`): `(inline, body, callee)`.
+#[must_use]
 pub fn statements(input: &StepInput) -> Vec<(bool, String, String)> {
     input
         .step
@@ -214,7 +215,7 @@ pub(crate) fn plan(input: &StepInput, outcome: &StepOutcome) -> Plan {
         // [R94.5-1] The rules that only the syntax tree knows.
         let mut candidates: Vec<MirTransform> = diff.transforms.clone();
         for found in candidates.iter_mut().filter(|found| found.refused.is_none()) {
-            let side = if found.inline { 0 } else { 1 };
+            let side = usize::from(!found.inline);
             let cause = if track_caller(trees[side], &found.callee) {
                 Some(format!(
                     "the callee `{}` has `#[track_caller]`: the caller location is a value that the call gives and the code in place does not",
@@ -319,7 +320,7 @@ pub(crate) fn plan(input: &StepInput, outcome: &StepOutcome) -> Plan {
         // [R94.5-1] A candidate of an added or a removed callee that the check cannot put in at
         // its call: the note gives the cause.
         for found in candidates.iter().filter(|found| found.refused.is_some()) {
-            let side = if found.inline { 0 } else { 1 };
+            let side = usize::from(!found.inline);
             let one_side = !trees[1 - side].items.contains_key(&found.callee) && trees[side].items.contains_key(&found.callee);
             if one_side && !anchors.iter().any(|(_, name, _)| *name == body.name) {
                 let note = format!(
@@ -335,7 +336,7 @@ pub(crate) fn plan(input: &StepInput, outcome: &StepOutcome) -> Plan {
             }
         }
     }
-    for (anchor, _) in anchors.iter().map(|anchor| (anchor, ())) {
+    for (anchor, ()) in anchors.iter().map(|anchor| (anchor, ())) {
         let known = out
             .applied
             .iter()
@@ -374,6 +375,7 @@ fn differ_text(trees: [&Workspace; 2], found: &MirTransform) -> String {
 
 /// [R94.6-1] [R94.1-3] The template of the statement of a candidate. [R104.5-1] A side with a
 /// list `A,B` has the list form `[before::A, before::B]`.
+#[must_use]
 pub fn template(inline: bool, body: &str, callee: &str) -> String {
     let short = |path: &str| path.split(',').next().unwrap_or(path).rsplit("::").next().unwrap_or(path).to_string();
     if inline {
@@ -397,6 +399,7 @@ pub fn template(inline: bool, body: &str, callee: &str) -> String {
 
 /// [R104.5-1] The text of one side of a statement of a map of code: `before::A`, or the list
 /// `[before::A, before::B]` for the short form `A,B`.
+#[must_use]
 pub fn list_text(version: &str, paths: &str) -> String {
     let list: Vec<String> = paths
         .split(',')
@@ -420,7 +423,7 @@ fn apply(
     found: &MirTransform,
     out: &mut Plan,
 ) {
-    let side = if found.inline { 0 } else { 1 };
+    let side = usize::from(!found.inline);
     let other = 1 - side;
     let Some(call) = &found.call else { return };
     let in_body = |edit: &usize| outcome.report.node_mir.get(edit).is_some_and(|mir| mir.bodies.contains(&body.name));
@@ -451,8 +454,7 @@ fn apply(
     explained[side].insert(call.clone());
     // [R94.1-2] The code that the check does not explain: the elements of the callee that
     // differ, and the elements of the nodes of the call that differ.
-    let owned =
-        |edit: &usize, at: usize| -> BTreeSet<MirPlace> { outcome.report.node_mir.get(edit).map(|mir| mir.places[at].clone()).unwrap_or_default() };
+    let owned = |edit: &usize, at: usize| -> BTreeSet<MirPlace> { outcome.report.node_mir.get(edit).map_or_default(|mir| mir.places[at].clone()) };
     // Each element that differs after the check is code left of the transformation (an element
     // of the callee, or an element that no other node of the body owns), or the edit of an
     // other node of the body that owns it (that node keeps its kind and its entry). So no
@@ -637,7 +639,7 @@ fn body_of<'o>(outcome: &'o StepOutcome, name: &str) -> Option<&'o BodyCompariso
 
 /// The block path of a statement anchor: the path without its last segment.
 fn block_of(anchor: &semilla_core::Anchor) -> Option<(String, Vec<String>)> {
-    let path: Vec<String> = anchor.path.iter().map(|segment| segment.to_string()).collect();
+    let path: Vec<String> = anchor.path.iter().map(std::string::ToString::to_string).collect();
     let (_, parent) = path.split_last()?;
     Some((anchor.item.clone(), parent.to_vec()))
 }
@@ -663,6 +665,7 @@ fn dependence_text(tree: &Workspace, dependent: &[(Option<MirPlace>, Option<MirP
 /// conservative rule): two different literals, or two paths of variants with different last
 /// segments, for each pair of their alternatives (`|`). A binding, a wildcard, a range, and
 /// each other form can match each value.
+#[must_use]
 pub fn disjoint(a: &str, b: &str) -> bool {
     fn alternatives(text: &str) -> Vec<String> {
         let mut parts = Vec::new();
@@ -790,7 +793,7 @@ fn variables_and_orders(input: &StepInput, outcome: &StepOutcome, nodes: &[usize
             order,
         };
         match &edit.refactor {
-            Some(semilla_syntax::Refactor::Extract { .. }) | Some(semilla_syntax::Refactor::Inline { .. }) => {
+            Some(semilla_syntax::Refactor::Extract { .. } | semilla_syntax::Refactor::Inline { .. }) => {
                 let inline = matches!(edit.refactor, Some(semilla_syntax::Refactor::Inline { .. }));
                 let kind = kind_of(inline);
                 // A node of the variable that owns no element that differs, in a body whose
@@ -856,7 +859,7 @@ fn variables_and_orders(input: &StepInput, outcome: &StepOutcome, nodes: &[usize
                 };
                 out.nodes.insert(index, found);
             }
-            Some(semilla_syntax::Refactor::Moved { .. }) | Some(semilla_syntax::Refactor::Arm { .. }) => {
+            Some(semilla_syntax::Refactor::Moved { .. } | semilla_syntax::Refactor::Arm { .. }) => {
                 let (Some(old), Some(new)) = (edit.before.as_ref(), edit.after.as_ref()) else {
                     continue;
                 };
@@ -939,15 +942,10 @@ fn one_variable(outcome: &StepOutcome, out: &mut Plan) {
     for (index, found) in &out.nodes {
         let Some(edit) = outcome.edits.get(*index) else { continue };
         let var = match &edit.refactor {
-            Some(semilla_syntax::Refactor::Extract { var, .. }) | Some(semilla_syntax::Refactor::Inline { var, .. }) => var.clone(),
+            Some(semilla_syntax::Refactor::Extract { var, .. } | semilla_syntax::Refactor::Inline { var, .. }) => var.clone(),
             _ => continue,
         };
-        let item = edit
-            .after
-            .as_ref()
-            .or(edit.before.as_ref())
-            .map(|anchor| anchor.item.clone())
-            .unwrap_or_default();
+        let item = edit.after.as_ref().or(edit.before.as_ref()).map_or_default(|anchor| anchor.item.clone());
         let _ = found;
         groups.entry((item, var)).or_default().push(*index);
     }
@@ -1060,6 +1058,7 @@ fn members(input: &StepInput, outcome: &StepOutcome, edit: &Edit) -> Option<Node
 /// [R94.4-3] The changed bodies of a step with no edit at their place that a new order of the
 /// members of `ty` changes: a trait impl of the type (a derived `Debug`, `PartialOrd`, `Ord`,
 /// `Hash`), or a body whose changed elements name the type.
+#[must_use]
 pub fn changed_by<'o>(outcome: &'o StepOutcome, ty: &str) -> Vec<&'o BodyComparison> {
     let impl_of = format!("<{ty} as ");
     outcome
@@ -1081,6 +1080,7 @@ pub fn changed_by<'o>(outcome: &'o StepOutcome, ty: &str) -> Vec<&'o BodyCompari
 }
 
 /// [R94.4-3] The types of the step whose members get a new order (a reorder entry).
+#[must_use]
 pub fn reordered_types(outcome: &StepOutcome) -> Vec<(String, String)> {
     outcome
         .transforms
@@ -1099,8 +1099,7 @@ pub fn reordered_types(outcome: &StepOutcome) -> Vec<(String, String)> {
                             .copied()
                             .flatten()
                             .and_then(|fact| outcome.report.facts.get(fact))
-                            .map(|fact| fact.id.clone())
-                            .unwrap_or_default(),
+                            .map_or_default(|fact| fact.id.clone()),
                     )
                 })
             })?

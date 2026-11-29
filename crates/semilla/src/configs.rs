@@ -11,25 +11,25 @@
 use semilla_normal::cargo::{Configuration, Features};
 
 /// The entry of the full list of design 8.12.
-pub const FULL: &str = "full";
+pub(crate) const FULL: &str = "full";
 
 /// [R85.3-2] The list of the options of a reviewer command (design 85): it replaces the list of
 /// each step for the checks of this process. `None`: each step has its own list.
 static OVERRIDE: std::sync::Mutex<Option<Vec<String>>> = std::sync::Mutex::new(None);
 
 /// Sets the list of the options of a reviewer command for this process.
-pub fn set_override(list: Option<Vec<String>>) {
-    *OVERRIDE.lock().unwrap_or_else(|error| error.into_inner()) = list;
+pub(crate) fn set_override(list: Option<Vec<String>>) {
+    *OVERRIDE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = list;
 }
 
 /// The list of the options of a reviewer command, if one exists.
-pub fn override_list() -> Option<Vec<String>> {
-    OVERRIDE.lock().unwrap_or_else(|error| error.into_inner()).clone()
+pub(crate) fn override_list() -> Option<Vec<String>> {
+    OVERRIDE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
 }
 
 /// [R85.3-2] A change set with the list of the options of a reviewer command in each step (a
 /// copy). With no such list, the change set as it is.
-pub fn listed(set: &semilla_core::ChangeSet) -> semilla_core::ChangeSet {
+pub(crate) fn listed(set: &semilla_core::ChangeSet) -> semilla_core::ChangeSet {
     let mut copy = set.clone();
     if let Some(list) = override_list() {
         for step in &mut copy.steps {
@@ -41,14 +41,14 @@ pub fn listed(set: &semilla_core::ChangeSet) -> semilla_core::ChangeSet {
 
 /// [R85.3-2] True if the list of the options of a reviewer command is not the list of each
 /// step of a change set: the output then says so.
-pub fn overrides(set: &semilla_core::ChangeSet) -> Option<Vec<String>> {
+pub(crate) fn overrides(set: &semilla_core::ChangeSet) -> Option<Vec<String>> {
     let list = override_list()?;
     set.steps.iter().any(|step| step.configurations.as_ref() != Some(&list)).then_some(list)
 }
 
 /// The options of one command for the list of the build configurations.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Options {
+pub(crate) struct Options {
     pub release: bool,
     pub features: Vec<String>,
     pub all_features: bool,
@@ -57,7 +57,7 @@ pub struct Options {
 }
 
 /// [R85.2-2] The error of a wrong list. The line gives the names that exist.
-pub fn form_error(text: &str) -> anyhow::Error {
+pub(crate) fn form_error(text: &str) -> anyhow::Error {
     anyhow::anyhow!(
         "{text}. The names have the form `dev`, `release`, `dev, no default features`, `dev, all features`, `dev, features a,b`, `release, no default features, features a` (as each output prints them), or `full` (the full list)"
     )
@@ -65,7 +65,7 @@ pub fn form_error(text: &str) -> anyhow::Error {
 
 impl Options {
     /// True if the command has no option of the list.
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         *self == Options::default()
     }
 
@@ -73,7 +73,7 @@ impl Options {
     /// configuration in the order of the full list. `None`: no option. The words of cargo give
     /// one configuration, as for `cargo build`. A wrong name or a pair of words that Semilla
     /// cannot give to cargo is an error.
-    pub fn list(&self) -> anyhow::Result<Option<Vec<String>>> {
+    pub(crate) fn list(&self) -> anyhow::Result<Option<Vec<String>>> {
         if self.is_empty() {
             return Ok(None);
         }
@@ -141,7 +141,7 @@ fn is_feature_name(name: &str) -> bool {
 /// `dev, features a,b` (also `a+b`), `release, no default features, features a`. The end
 /// " (libraries and binaries only)" of a smaller build is not a part of the name: Semilla
 /// selects the smaller build itself. `None`: the text is not such a name.
-pub fn parse_name(name: &str) -> Option<Configuration> {
+pub(crate) fn parse_name(name: &str) -> Option<Configuration> {
     let name = name.trim();
     let name = name.strip_suffix(Configuration::NARROW).unwrap_or(name).trim();
     let (release, rest) = if let Some(rest) = name.strip_prefix("release") {
@@ -167,7 +167,8 @@ pub fn parse_name(name: &str) -> Option<Configuration> {
             }
             all = true;
             rest = tail;
-        } else if let Some(tail) = rest.strip_prefix("features ") {
+        } else {
+            let tail = rest.strip_prefix("features ")?;
             // The list is the last part of a name.
             let mut features: Vec<String> = tail
                 .split(['+', ','])
@@ -182,8 +183,6 @@ pub fn parse_name(name: &str) -> Option<Configuration> {
             features.dedup();
             listed = Some(features);
             rest = "";
-        } else {
-            return None;
         }
     }
     let features = match (all, no_default, listed) {
@@ -199,7 +198,7 @@ pub fn parse_name(name: &str) -> Option<Configuration> {
 
 /// [R85.4-2] The options of the command line that check a configuration, in the words of cargo:
 /// `--release`, `--features a,b`, `--no-default-features`, `--all-features`.
-pub fn option_of(config: &Configuration) -> String {
+pub(crate) fn option_of(config: &Configuration) -> String {
     let words = config.cargo_args();
     let mut out: Vec<String> = Vec::new();
     let mut index = 0;
@@ -220,7 +219,7 @@ pub fn option_of(config: &Configuration) -> String {
 }
 
 /// The text of a command line word in single quotes, if it needs them.
-pub fn quote(text: &str) -> String {
+pub(crate) fn quote(text: &str) -> String {
     if !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric() || "-_.,+/:=".contains(c)) {
         text.to_string()
     } else {
@@ -230,14 +229,14 @@ pub fn quote(text: &str) -> String {
 
 /// [R85.2-1] The options of a command line that give a list (for a suggested command): one
 /// `--configuration NAME` for each entry. An empty list gives no option.
-pub fn command_options(list: &[String]) -> Vec<String> {
+pub(crate) fn command_options(list: &[String]) -> Vec<String> {
     list.iter().map(|entry| format!("--configuration {}", quote(entry))).collect()
 }
 
 /// [R85.2-3] The setting `configurations` of a manifest text: the list of
 /// `[workspace.metadata.semilla]`, else of `[package.metadata.semilla]`. `None`: the manifest has
 /// no such setting. A value that is not a list of texts is an error.
-pub fn setting(manifest: &str) -> anyhow::Result<Option<Vec<String>>> {
+pub(crate) fn setting(manifest: &str) -> anyhow::Result<Option<Vec<String>>> {
     let Ok(table) = manifest.parse::<toml::Table>() else { return Ok(None) };
     let found = ["workspace", "package"]
         .iter()
@@ -269,7 +268,7 @@ pub fn setting(manifest: &str) -> anyhow::Result<Option<Vec<String>>> {
 /// `stored`: the list of the step. `setting`: the setting of the manifests of the trees of the
 /// step. A stored step with no list (an earlier version) has the full list. An empty list has
 /// the setting, else `dev`.
-pub fn resolve(stored: Option<&[String]>, setting: Option<Vec<String>>) -> anyhow::Result<Option<Vec<Configuration>>> {
+pub(crate) fn resolve(stored: Option<&[String]>, setting: Option<Vec<String>>) -> anyhow::Result<Option<Vec<Configuration>>> {
     let Some(stored) = stored else { return Ok(None) };
     let entries: Vec<String> = if stored.is_empty() {
         setting.unwrap_or_else(|| vec![Configuration::DEV.name()])

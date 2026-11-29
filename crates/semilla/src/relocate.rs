@@ -95,8 +95,7 @@ fn files(object: &serde_json::Map<String, Value>) -> Vec<String> {
     object
         .get("f")
         .and_then(Value::as_array)
-        .map(|list| list.iter().map(|file| file.as_str().unwrap_or_default().to_string()).collect())
-        .unwrap_or_default()
+        .map_or_default(|list| list.iter().map(|file| file.as_str().unwrap_or_default().to_string()).collect())
 }
 
 /// The range `[file, start, end]` at `at` of a list (the file is an index into `files`; `-1`:

@@ -83,8 +83,7 @@ fn keys_of(
                         .split('.')
                         .next()
                         .filter(|first| *first == "user")
-                        .map(|_| "user.lib")
-                        .unwrap_or("keys.lib"),
+                        .map_or("keys.lib", |_| "user.lib"),
                 )
             }) && path.extension().is_some_and(|extension| extension == "jsonl")
         })
@@ -101,14 +100,11 @@ fn keys_of(
     let mut pointers = 0;
     for (line, key) in lines[1..lines.len() - 1].iter().zip(list) {
         let key = key.as_str().map(str::to_string);
-        match line.get("name").and_then(|name| name.as_str()) {
-            Some(name) => {
-                found.insert(name.to_string(), key);
-            }
-            None => {
-                pointers += 1;
-                found.insert(format!("pointer {}", key.clone().unwrap_or_default()), key);
-            }
+        if let Some(name) = line.get("name").and_then(|name| name.as_str()) {
+            found.insert(name.to_string(), key);
+        } else {
+            pointers += 1;
+            found.insert(format!("pointer {}", key.clone().unwrap_or_default()), key);
         }
     }
     (found, pointers)

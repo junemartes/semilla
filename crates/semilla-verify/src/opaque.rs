@@ -356,10 +356,10 @@ pub(crate) fn attr_kind(content: TokenStream) -> Option<Attr> {
                 if first == "derive" {
                     // The last segment of each path.
                     for (at, tree) in list.iter().enumerate() {
-                        if let TokenTree::Ident(ident) = tree {
-                            if !colons(&list, at + 1) {
-                                derives.push(ident_text(ident));
-                            }
+                        if let TokenTree::Ident(ident) = tree
+                            && !colons(&list, at + 1)
+                        {
+                            derives.push(ident_text(ident));
                         }
                     }
                     continue;
@@ -401,10 +401,10 @@ fn plain_attrs(item: &Item) -> bool {
         }) else {
             return false;
         };
-        let first = group.stream().into_iter().next().map(|tree| tree.to_string()).unwrap_or_default();
+        let first = group.stream().into_iter().next().map_or_default(|tree| tree.to_string());
         match attr_kind(group.stream()) {
             Some(Attr::Free) => true,
-            Some(Attr::Select) | Some(Attr::Covered) => first == "cfg",
+            Some(Attr::Select | Attr::Covered) => first == "cfg",
             Some(Attr::Derive(_)) => false,
             None => first == "doc" || cfg_attr_free(&first),
         }
@@ -413,16 +413,13 @@ fn plain_attrs(item: &Item) -> bool {
 
 /// The kind of an attribute text (`#[…]` or `#![…]`).
 fn attr_of(attr: &str) -> Option<Attr> {
-    let stream = match attr.parse::<TokenStream>() {
-        Ok(stream) => stream,
+    let Ok(stream) = attr.parse::<TokenStream>() else {
         // Text that Semilla cannot read: the 5l rule.
-        Err(_) => {
-            let text = compact(attr).replace(' ', "");
-            return ["#[cfg(", "#[cfg_attr(", "#![cfg(", "#![cfg_attr("]
-                .iter()
-                .any(|start| text.starts_with(start))
-                .then_some(Attr::Select);
-        }
+        let text = compact(attr).replace(' ', "");
+        return ["#[cfg(", "#[cfg_attr(", "#![cfg(", "#![cfg_attr("]
+            .iter()
+            .any(|start| text.starts_with(start))
+            .then_some(Attr::Select);
     };
     let group = stream.into_iter().find_map(|tree| match tree {
         TokenTree::Group(group) if group.delimiter() == Delimiter::Bracket => Some(group),
@@ -458,12 +455,12 @@ pub(crate) fn inner_keeps_items(attr: &str) -> bool {
             parts += 1;
             continue;
         }
-        if first_of_part && parts >= 1 {
-            if let TokenTree::Ident(ident) = &tree {
-                if ["cfg", "cfg_attr"].contains(&ident.to_string().as_str()) {
-                    return false;
-                }
-            }
+        if first_of_part
+            && parts >= 1
+            && let TokenTree::Ident(ident) = &tree
+            && ["cfg", "cfg_attr"].contains(&ident.to_string().as_str())
+        {
+            return false;
         }
         first_of_part = false;
     }
@@ -526,17 +523,17 @@ fn tokens(text: &str, macros: &BTreeSet<String>) -> Vec<Tok> {
                     let attr = group.delimiter() == Delimiter::Bracket
                         && (is_punct(before(1), '#') || (is_punct(before(1), '!') && is_punct(before(2), '#')));
                     if attr {
-                        let first = group.stream().into_iter().next().map(|tree| tree.to_string()).unwrap_or_default();
+                        let first = group.stream().into_iter().next().map_or_default(|tree| tree.to_string());
                         if first == "doc"
                             || matches!(attr_kind(group.stream()), Some(Attr::Free))
                             || (first == "cfg" && attr_kind(group.stream()).is_some())
                         {
                             continue;
                         }
-                        if let Some(Attr::Derive(names)) = attr_kind(group.stream()) {
-                            if names.iter().all(|name| derive_known(name)) {
-                                continue;
-                            }
+                        if let Some(Attr::Derive(names)) = attr_kind(group.stream())
+                            && names.iter().all(|name| derive_known(name))
+                        {
+                            continue;
                         }
                     }
                     // The braces of a `use` tree: `a::{b, c}`.
@@ -711,7 +708,7 @@ fn header(item: &Item) -> String {
     while is_punct(trees.get(at), '#') && matches!(trees.get(at + 1), Some(TokenTree::Group(group)) if group.delimiter() == Delimiter::Bracket) {
         at += 2;
     }
-    trees[at..].iter().map(|tree| tree.to_string()).collect::<Vec<_>>().join(" ")
+    trees[at..].iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(" ")
 }
 
 /// The parts of an `impl` item.
@@ -753,17 +750,12 @@ fn plain_type_path(ty: &ast::Type) -> Option<Vec<ast::PathSegment>> {
 
 /// The name of a path segment, without `r#`.
 fn segment_name(segment: &ast::PathSegment) -> String {
-    segment
-        .name_ref()
-        .map(|name| name.text().trim_start_matches("r#").to_string())
-        .unwrap_or_default()
+    segment.name_ref().map_or_default(|name| name.text().trim_start_matches("r#").to_string())
 }
 
 /// The name of a node with a name, without `r#`.
 fn own_name(node: &impl HasName) -> String {
-    node.name()
-        .map(|name| name.text().trim_start_matches("r#").to_string())
-        .unwrap_or_default()
+    node.name().map_or_default(|name| name.text().trim_start_matches("r#").to_string())
 }
 
 fn impl_parts(item: &Item) -> ImplParts {
@@ -786,8 +778,7 @@ fn impl_parts(item: &Item) -> ImplParts {
         ast::Type::PathType(path) => path
             .path()
             .and_then(|path| path.segment())
-            .map(|segment| segment_name(&segment))
-            .unwrap_or_else(|| "?".to_string()),
+            .map_or_else(|| "?".to_string(), |segment| segment_name(&segment)),
         _ => "?".to_string(),
     });
     let params = value
@@ -1009,7 +1000,7 @@ fn selects_any<'t>(attrs: impl IntoIterator<Item = &'t String>, derive_ok: bool,
     attrs.into_iter().any(|attr| match attr_of(attr) {
         Some(Attr::Select) => true,
         Some(Attr::Derive(names)) => !derive_ok || names.iter().any(|name| !derive_known(name) || hidden(name)),
-        Some(Attr::Free) | Some(Attr::Covered) | None => false,
+        Some(Attr::Free | Attr::Covered) | None => false,
     })
 }
 
@@ -1073,36 +1064,6 @@ impl Shadow {
     }
 
     pub(crate) fn of(before: &Workspace, after: &Workspace) -> Shadow {
-        let all = || [before, after].into_iter().flat_map(|ws| ws.items.values());
-        let module_of = |item: &Item| {
-            let path = plain_path(&item.path);
-            let parts = segments(&path);
-            parts[..parts.len() - 1].join("::")
-        };
-        // The paths of the items and the modules of the workspace.
-        let mut paths: BTreeSet<String> = BTreeSet::new();
-        let mut crates: BTreeSet<String> = BTreeSet::new();
-        // The imports of each module.
-        let mut imports: BTreeMap<String, Vec<Import>> = BTreeMap::new();
-        let mut shadow = Shadow::default();
-        for item in all() {
-            let path = plain_path(&item.path);
-            let parts = segments(&path);
-            crates.insert(parts[0].to_string());
-            match item.kind {
-                ItemKind::Use => match use_imports(&item.text) {
-                    Some(found) => imports.entry(module_of(item)).or_default().extend(found),
-                    // A text that Semilla cannot read: the safe side.
-                    None => drop(shadow.crates.insert(parts[0].to_string())),
-                },
-                ItemKind::Other => {}
-                _ => {
-                    for count in 1..=parts.len() {
-                        paths.insert(parts[..count].join("::"));
-                    }
-                }
-            }
-        }
         // A first segment is foreign if it can be the name of a crate that is not in the
         // trusted list. An item of the same module, a crate of the workspace, and a name
         // that a `use` of the same module gives from a path that is not foreign are not.
@@ -1113,19 +1074,6 @@ impl Shadow {
         fn gives(import: &Import, name: &str) -> bool {
             import.leaf.as_deref() == Some(name) && import.first != name
         }
-        let masked: BTreeSet<&str> = TRUSTED_CRATES
-            .iter()
-            .copied()
-            .filter(|name| paths.iter().any(|path| last_name(path) == *name) || imports.values().flatten().any(|import| gives(import, name)))
-            .collect();
-        let crates: BTreeSet<String> = crates.into_iter().collect();
-        let trusted: BTreeSet<String> = TRUSTED_CRATES
-            .iter()
-            .copied()
-            .filter(|name| !masked.contains(name))
-            .map(str::to_string)
-            .chain(crates.iter().cloned())
-            .collect();
         fn foreign(
             module: &str,
             first: &str,
@@ -1203,6 +1151,49 @@ impl Shadow {
                 )
             }
         }
+        let all = || [before, after].into_iter().flat_map(|ws| ws.items.values());
+        let module_of = |item: &Item| {
+            let path = plain_path(&item.path);
+            let parts = segments(&path);
+            parts[..parts.len() - 1].join("::")
+        };
+        // The paths of the items and the modules of the workspace.
+        let mut paths: BTreeSet<String> = BTreeSet::new();
+        let mut crates: BTreeSet<String> = BTreeSet::new();
+        // The imports of each module.
+        let mut imports: BTreeMap<String, Vec<Import>> = BTreeMap::new();
+        let mut shadow = Shadow::default();
+        for item in all() {
+            let path = plain_path(&item.path);
+            let parts = segments(&path);
+            crates.insert(parts[0].to_string());
+            match item.kind {
+                ItemKind::Use => match use_imports(&item.text) {
+                    Some(found) => imports.entry(module_of(item)).or_default().extend(found),
+                    // A text that Semilla cannot read: the safe side.
+                    None => drop(shadow.crates.insert(parts[0].to_string())),
+                },
+                ItemKind::Other => {}
+                _ => {
+                    for count in 1..=parts.len() {
+                        paths.insert(parts[..count].join("::"));
+                    }
+                }
+            }
+        }
+        let masked: BTreeSet<&str> = TRUSTED_CRATES
+            .iter()
+            .copied()
+            .filter(|name| paths.iter().any(|path| last_name(path) == *name) || imports.values().flatten().any(|import| gives(import, name)))
+            .collect();
+        let crates: BTreeSet<String> = crates.into_iter().collect();
+        let trusted: BTreeSet<String> = TRUSTED_CRATES
+            .iter()
+            .copied()
+            .filter(|name| !masked.contains(name))
+            .map(str::to_string)
+            .chain(crates.iter().cloned())
+            .collect();
         let scopes_of = Scopes {
             paths: &paths,
             crates: &crates,
@@ -1255,7 +1246,7 @@ impl Shadow {
             // `extern crate x as serde;` gives a trusted name to a different crate.
             let rename = value
                 .rename()
-                .map(|rename| rename.name().map(|name| name.text().to_string()).unwrap_or_else(|| "_".into()));
+                .map(|rename| rename.name().map_or_else(|| "_".into(), |name| name.text().to_string()));
             let renamed = rename.is_some_and(|rename| rename != name && TRUSTED_CRATES.contains(&rename.as_str()));
             if renamed || (macro_use && !TRUSTED_CRATES.contains(&name.as_str()) && !crates.contains(&name)) {
                 shadow.crates.insert(own);
@@ -1306,7 +1297,7 @@ impl Shadow {
 /// cover it. `None`: Semilla cannot read the text.
 fn trait_bounds(text: &str) -> Option<Vec<String>> {
     fn add(bounds: Option<ast::TypeBoundList>, out: &mut Vec<String>) -> Option<()> {
-        for bound in bounds.iter().flat_map(|list| list.bounds()) {
+        for bound in bounds.iter().flat_map(semilla_syntax::rs::ast::TypeBoundList::bounds) {
             match (bound.ty(), bound.lifetime()) {
                 (Some(ty), None) if bound.use_bound_generic_args().is_none() => {
                     let ast::Type::PathType(path) = ty else { return None };
@@ -1322,12 +1313,12 @@ fn trait_bounds(text: &str) -> Option<Vec<String>> {
         Some(())
     }
     fn generics(params: Option<ast::GenericParamList>, clause: Option<ast::WhereClause>, out: &mut Vec<String>) -> Option<()> {
-        for param in params.iter().flat_map(|list| list.generic_params()) {
+        for param in params.iter().flat_map(semilla_syntax::rs::ast::GenericParamList::generic_params) {
             if let ast::GenericParam::TypeParam(param) = param {
                 add(param.type_bound_list(), out)?;
             }
         }
-        for predicate in clause.iter().flat_map(|clause| clause.predicates()) {
+        for predicate in clause.iter().flat_map(semilla_syntax::rs::ast::WhereClause::predicates) {
             match (predicate.ty(), predicate.lifetime()) {
                 (Some(_), None) => add(predicate.type_bound_list(), out)?,
                 (None, Some(_)) => {}
@@ -1583,13 +1574,12 @@ fn use_leaves(text: &str) -> (Vec<String>, bool) {
         out.extend(last);
     }
     let (mut out, mut glob) = (Vec::new(), false);
-    match text.parse::<TokenStream>() {
-        Ok(stream) => walk(stream, None, &mut out, &mut glob),
+    if let Ok(stream) = text.parse::<TokenStream>() {
+        walk(stream, None, &mut out, &mut glob);
+    } else {
         // Text that Semilla cannot read: each word is a name.
-        Err(_) => {
-            out.extend(idents(text).map(str::to_string));
-            glob = true;
-        }
+        out.extend(idents(text).map(str::to_string));
+        glob = true;
     }
     out.retain(|name| !["crate", "super", "self"].contains(&name.as_str()));
     (out, glob)
@@ -1601,7 +1591,7 @@ fn use_sources(text: &str) -> Vec<String> {
         let mut last: Option<String> = None;
         for tree in stream {
             match tree {
-                TokenTree::Ident(ident) if ident.to_string() == "as" => out.extend(last.take()),
+                TokenTree::Ident(ident) if ident == "as" => out.extend(last.take()),
                 TokenTree::Ident(ident) => last = Some(ident.to_string().trim_start_matches("r#").to_string()),
                 TokenTree::Group(group) => {
                     last = None;
@@ -1642,6 +1632,17 @@ fn made_names(text: &str) -> Vec<String> {
 /// The module of an item: the path without the last segment.
 /// True if a `const` parameter of the item has a default that is not a literal.
 fn const_default(item: &Item) -> bool {
+    fn literal(expr: &ast::Expr) -> bool {
+        match expr {
+            ast::Expr::Literal(_) => true,
+            ast::Expr::PrefixExpr(unary) => unary.op_kind() == Some(ast::UnaryOp::Neg) && unary.expr().is_some_and(|inner| literal(&inner)),
+            ast::Expr::BlockExpr(block) if block.modifier().is_none() => match block.stmt_list() {
+                Some(list) => list.statements().next().is_none() && list.tail_expr().is_some_and(|inner| literal(&inner)),
+                None => false,
+            },
+            _ => false,
+        }
+    }
     let kinds = [ItemKind::Struct, ItemKind::Enum, ItemKind::Trait, ItemKind::Type];
     if !kinds.contains(&item.kind) && item.kind != ItemKind::Other {
         return false;
@@ -1656,23 +1657,15 @@ fn const_default(item: &Item) -> bool {
         // No syntax tree: the default is not known.
         None => return kinds.contains(&item.kind) && item.text.contains("const"),
     };
-    fn literal(expr: &ast::Expr) -> bool {
-        match expr {
-            ast::Expr::Literal(_) => true,
-            ast::Expr::PrefixExpr(unary) => unary.op_kind() == Some(ast::UnaryOp::Neg) && unary.expr().is_some_and(|inner| literal(&inner)),
-            ast::Expr::BlockExpr(block) if block.modifier().is_none() => match block.stmt_list() {
-                Some(list) => list.statements().next().is_none() && list.tail_expr().is_some_and(|inner| literal(&inner)),
-                None => false,
-            },
+    generics
+        .iter()
+        .flat_map(semilla_syntax::rs::ast::GenericParamList::generic_params)
+        .any(|param| match param {
+            ast::GenericParam::ConstParam(param) => param
+                .default_val()
+                .is_some_and(|default| !default.expr().is_some_and(|expr| literal(&expr))),
             _ => false,
-        }
-    }
-    generics.iter().flat_map(|list| list.generic_params()).any(|param| match param {
-        ast::GenericParam::ConstParam(param) => param
-            .default_val()
-            .is_some_and(|default| !default.expr().is_some_and(|expr| literal(&expr))),
-        _ => false,
-    })
+        })
 }
 
 fn module_of(item: &Item) -> String {
@@ -1885,7 +1878,7 @@ impl Facts {
     }
 }
 
-impl<'a> Opaque<'a> {
+impl Opaque<'_> {
     /// The tokens of a text of an item (the text or the signature).
     fn toks(&self, text: &str) -> Rc<Vec<Tok>> {
         let key = (text.as_ptr() as usize, text.len());
@@ -1928,7 +1921,7 @@ impl<'a> Opaque<'a> {
             for name in calls {
                 if self.macro_words.contains_key(name) {
                     queue.push(name.clone());
-                } else if !semilla_core::names::cfg_free_macro(&name) && name != "macro_rules" {
+                } else if !semilla_core::names::cfg_free_macro(name) && name != "macro_rules" {
                     wild.insert(name.clone());
                 }
             }
@@ -2050,10 +2043,10 @@ impl<'a> Opaque<'a> {
         if tok.def {
             return false;
         }
-        if let Some(root) = &cause.root {
-            if item.path == *root || item.path.starts_with(&format!("{root}::")) {
-                return false;
-            }
+        if let Some(root) = &cause.root
+            && (item.path == *root || item.path.starts_with(&format!("{root}::")))
+        {
+            return false;
         }
         let place = || match &cause.place {
             Place::Any => true,
@@ -2265,7 +2258,7 @@ impl<'a> Opaque<'a> {
             return true;
         }
         paths.any(|path| {
-            let module = path.rsplit_once("::").map(|(module, _)| module).unwrap_or("");
+            let module = path.rsplit_once("::").map_or("", |(module, _)| module);
             !self.modules.contains(module)
                 || self.hit(
                     item,
@@ -2330,7 +2323,7 @@ impl<'a> Opaque<'a> {
             .flat_map(|item| item.attrs.iter())
             .filter_map(|attr| derive_macro(attr))
             .collect();
-        let key = |item: &Item| item as *const Item as usize;
+        let key = |item: &Item| std::ptr::from_ref::<Item>(item) as usize;
 
         // The modules, the types, the traits, and the macros.
         for item in all() {
@@ -2628,7 +2621,7 @@ impl<'a> Opaque<'a> {
                     let selecting = |attrs: &[String]| {
                         attrs
                             .iter()
-                            .find(|attr| matches!(attr_of(attr), Some(Attr::Select) | Some(Attr::Derive(_))))
+                            .find(|attr| matches!(attr_of(attr), Some(Attr::Select | Attr::Derive(_))))
                             .map(|attr| format!("`{}`", compact(attr).replace('`', "").chars().take(80).collect::<String>()))
                     };
                     let condition = selecting(&item.attrs)
@@ -2649,8 +2642,7 @@ impl<'a> Opaque<'a> {
                         // value or a path of the type.
                         let scope = head
                             .as_ref()
-                            .map(|head| (Place::Type(head.name().to_string()), Form::Member))
-                            .unwrap_or((Place::Any, Form::Any));
+                            .map_or((Place::Any, Form::Any), |head| (Place::Type(head.name().to_string()), Form::Member));
                         for (kind, member) in own {
                             opaque.add(&member, text, exempt.clone(), scope.clone());
                             if kind == "type" {
@@ -2687,7 +2679,7 @@ impl<'a> Opaque<'a> {
                         names.insert(member);
                     }
                     match trait_names(of_trait) {
-                        Some(list) => names.extend(list.iter().map(|name| name.to_string())),
+                        Some(list) => names.extend(list.iter().map(std::string::ToString::to_string)),
                         None => coarse |= local.is_empty(),
                     }
                     if sibling {
@@ -2824,10 +2816,12 @@ impl<'a> Opaque<'a> {
                 let attr = item
                     .attrs
                     .iter()
-                    .find(|attr| matches!(attr_of(attr), Some(Attr::Select) | Some(Attr::Derive(_))))
+                    .find(|attr| matches!(attr_of(attr), Some(Attr::Select | Attr::Derive(_))))
                     .or_else(|| item.attrs.iter().find(|attr| matches!(attr_of(attr), Some(Attr::Free))))
-                    .map(|attr| format!("`{}`", compact(attr).replace('`', "").chars().take(80).collect::<String>()))
-                    .unwrap_or_else(|| if by_cfg_attr { "`cfg_attr`".to_string() } else { "`cfg`".to_string() });
+                    .map_or_else(
+                        || if by_cfg_attr { "`cfg_attr`".to_string() } else { "`cfg`".to_string() },
+                        |attr| format!("`{}`", compact(attr).replace('`', "").chars().take(80).collect::<String>()),
+                    );
                 let attr = attr.as_str();
                 match item.kind {
                     ItemKind::Field | ItemKind::Variant => {
@@ -2837,34 +2831,30 @@ impl<'a> Opaque<'a> {
                         let owner = item
                             .path
                             .rsplit_once(if item.kind == ItemKind::Field { "." } else { "::" })
-                            .map(|(owner, _)| owner)
-                            .unwrap_or("");
+                            .map_or("", |(owner, _)| owner);
                         let is_type = |found: &&Item| matches!(found.kind, ItemKind::Struct | ItemKind::Enum);
                         let found = ws
                             .items
                             .get(owner)
                             .filter(is_type)
                             .or_else(|| owner.rsplit_once("::").and_then(|(parent, _)| ws.items.get(parent)).filter(is_type));
-                        match found {
-                            // The name selects the field or the variant only with a value of
-                            // the type. The loop below decides between the hold set and the
-                            // opaque types.
-                            Some(found) => {
-                                opaque.add(
-                                    &name,
-                                    &format!("a {what} under {attr}"),
-                                    exempt.clone(),
-                                    (Place::Type(short(found)), Form::Any),
-                                );
-                                owners.insert(plain_path(&found.path));
-                            }
-                            None => {
-                                opaque.add(&name, &format!("a {what} under {attr}"), exempt.clone(), (Place::Any, Form::Any));
-                                for part in segments(owner).iter().rev().take(2) {
-                                    let part = plain(part).to_string();
-                                    opaque.opaque_name(&part);
-                                    opaque.add(&part, &format!("a {what} under {attr}"), None, (Place::Any, Form::Any));
-                                }
+                        // The name selects the field or the variant only with a value of
+                        // the type. The loop below decides between the hold set and the
+                        // opaque types.
+                        if let Some(found) = found {
+                            opaque.add(
+                                &name,
+                                &format!("a {what} under {attr}"),
+                                exempt.clone(),
+                                (Place::Type(short(found)), Form::Any),
+                            );
+                            owners.insert(plain_path(&found.path));
+                        } else {
+                            opaque.add(&name, &format!("a {what} under {attr}"), exempt.clone(), (Place::Any, Form::Any));
+                            for part in segments(owner).iter().rev().take(2) {
+                                let part = plain(part).to_string();
+                                opaque.opaque_name(&part);
+                                opaque.add(&part, &format!("a {what} under {attr}"), None, (Place::Any, Form::Any));
                             }
                         }
                     }
@@ -2881,10 +2871,10 @@ impl<'a> Opaque<'a> {
                             if sources.contains(&leaf) {
                                 let local: Vec<String> = all()
                                     .filter(|other| other.kind == ItemKind::Trait && short(other) == leaf)
-                                    .flat_map(|other| members(other))
+                                    .flat_map(members)
                                     .map(|(_, member)| member)
                                     .collect();
-                                let known = trait_names(&leaf).into_iter().flatten().map(|member| member.to_string());
+                                let known = trait_names(&leaf).into_iter().flatten().map(std::string::ToString::to_string);
                                 for member in local.into_iter().chain(known) {
                                     opaque.add(
                                         &member,
@@ -2908,10 +2898,10 @@ impl<'a> Opaque<'a> {
                             // A trait gives its methods to each body of the module.
                             let local: Vec<String> = all()
                                 .filter(|other| other.kind == ItemKind::Trait && short(other) == leaf)
-                                .flat_map(|other| members(other))
+                                .flat_map(members)
                                 .map(|(_, member)| member)
                                 .collect();
-                            let known = trait_names(&leaf).into_iter().flatten().map(|member| member.to_string());
+                            let known = trait_names(&leaf).into_iter().flatten().map(std::string::ToString::to_string);
                             for member in local.into_iter().chain(known) {
                                 opaque.add(
                                     &member,
@@ -3000,7 +2990,7 @@ impl<'a> Opaque<'a> {
             }
         }
         // "2 definitions under `cfg`" for a name with more than one root.
-        for (item, text, _) in candidates.iter_mut() {
+        for (item, text, _) in &mut candidates {
             if let Some(count) = counts.get(&short(item)).filter(|count| **count > 1) {
                 *text = format!("{count} definitions, one {text}");
             }
@@ -3052,7 +3042,7 @@ impl<'a> Opaque<'a> {
     }
 }
 
-impl<'a> Opaque<'a> {
+impl Opaque<'_> {
     /// Adds the names that get their meaning from a hard name: an import of it, an item with
     /// an alias of it in the signature, a type with a field of an opaque type. The loop
     /// stops when no name is new.
@@ -3075,7 +3065,7 @@ impl<'a> Opaque<'a> {
                     .map(|(name, is_type, text)| (name, is_type, self.widen(&tokens(&text, &self.macros), &text)))
                     .collect();
                 if !found.is_empty() {
-                    values.insert(item as *const Item as usize, found);
+                    values.insert(std::ptr::from_ref::<Item>(item) as usize, found);
                 }
             }
         }
@@ -3091,7 +3081,7 @@ impl<'a> Opaque<'a> {
                 // The value of an associated constant or an associated type (batch 5p): a
                 // hard name in the value makes the member hard. A body that reads the member
                 // has no token of the value.
-                if let Some(found) = values.get(&(item as *const Item as usize)) {
+                if let Some(found) = values.get(&(std::ptr::from_ref::<Item>(item) as usize)) {
                     let scope = if item.kind == ItemKind::Trait {
                         (Place::Any, Form::Member)
                     } else {
@@ -3324,11 +3314,8 @@ impl<'a> Opaque<'a> {
             return true;
         }
         let parts = segments(&item.path);
-        let owner = parts.len().checked_sub(2).map(|at| plain(parts[at])).unwrap_or("");
-        let owner = owner
-            .strip_prefix('<')
-            .map(|rest| rest.split(" as ").next().unwrap_or(rest))
-            .unwrap_or(owner);
+        let owner = parts.len().checked_sub(2).map_or("", |at| plain(parts[at]));
+        let owner = owner.strip_prefix('<').map_or(owner, |rest| rest.split(" as ").next().unwrap_or(rest));
         let owner = last_name(owner);
         let full = format!("{module}::{owner}");
         item.kind == ItemKind::Fn && (self.types.contains(&full) || (!self.defined.contains(&full) && self.type_names.contains(owner)))
@@ -3375,8 +3362,7 @@ impl<'a> Opaque<'a> {
                 .hard
                 .get(last_name(name))
                 .and_then(|causes| causes.first())
-                .map(|cause| cause.text.clone())
-                .unwrap_or_else(|| "an item under `cfg`".to_string()),
+                .map_or_else(|| "an item under `cfg`".to_string(), |cause| cause.text.clone()),
             "std" => "a trait `impl` under `cfg` for this type".to_string(),
             _ => self.part_cause(name),
         };
@@ -3401,10 +3387,10 @@ impl<'a> Opaque<'a> {
         let condition = |attrs: &[String]| attrs.iter().find(|attr| compact(attr).starts_with("#[cfg")).map(|attr| shown(attr));
         for side in [1, 0] {
             let items = || self.sides[side].items.values();
-            let under = items().filter(|item| {
+            let mut under = items().filter(|item| {
                 item.kind == ItemKind::Impl && self.roots[side].contains_key(&item.path) && impl_parts(item).head.as_deref() == Some(short)
             });
-            if let Some(found) = under.filter_map(|item| condition(&item.attrs)).next() {
+            if let Some(found) = under.find_map(|item| condition(&item.attrs)) {
                 return format!("a type with an `impl` under {found}");
             }
             let own = items().filter(|item| matches!(item.kind, ItemKind::Struct | ItemKind::Enum) && plain_path(&item.path) == name);
@@ -3622,7 +3608,7 @@ impl<'a> Opaque<'a> {
                 continue;
             }
             let new_names = self.hard_names(1, new);
-            let old_names = old.map(|old| self.hard_names(0, old)).unwrap_or_default();
+            let old_names = old.map_or_default(|old| self.hard_names(0, old));
             let layout = layouts[1].contains(&path) || old.is_some_and(|old| layouts[0].contains(&old.path));
             let stop = layout || self.blocked(1, new) || old.is_some_and(|old| self.blocked(0, old));
             if stop && matches!(body.status, BodyStatus::Equal { .. }) {
@@ -3713,7 +3699,7 @@ impl<'a> Opaque<'a> {
                 if uses.iter().any(|text| text.starts_with(&format!("`{name}` ("))) {
                     continue;
                 }
-                let more = *new_count > old_names.expanded.get(name).map(|(count, _)| *count).unwrap_or(0);
+                let more = *new_count > old_names.expanded.get(name).map_or(0, |(count, _)| *count);
                 let in_change = macros.iter().any(|mac| match mac {
                     Some(mac) => changed_macros.as_ref().is_none_or(|changed| mac == "?" || changed.contains(mac)),
                     None => changed_words.contains(name.as_str()),
@@ -3724,7 +3710,7 @@ impl<'a> Opaque<'a> {
             }
             let named = |name: &str| new_names.text.contains_key(name) || new_names.expanded.contains_key(name);
             for (name, text) in &self.soft {
-                if !named(name) && count(new, name) > old.map(|old| count(old, name)).unwrap_or(0) && short(new) != *name {
+                if !named(name) && count(new, name) > old.map_or(0, |old| count(old, name)) && short(new) != *name {
                     uses.push(text.clone());
                 }
             }
@@ -3738,10 +3724,7 @@ impl<'a> Opaque<'a> {
                     && !self.covered[1].contains(item)
                     && !uses.iter().any(|text| text.starts_with(&format!("`{name}` (")))
                 {
-                    uses.push(format!(
-                        "`{name}` ({})",
-                        self.node_text.get(item).map(String::as_str).unwrap_or("under `cfg`")
-                    ));
+                    uses.push(format!("`{name}` ({})", self.node_text.get(item).map_or("under `cfg`", String::as_str)));
                 }
             }
             // A new use of an opaque type, by the compiler.
@@ -3785,11 +3768,11 @@ pub(crate) fn first_list<T: Clone + PartialEq>(seen: &mut HashMap<String, Vec<Ve
 
 impl crate::OpaqueInputs for Opaque<'_> {
     fn note(&self, after: bool, name: &str, span: Option<&(String, usize)>, types: &[String]) {
-        Opaque::note(self, after, name, span, types)
+        Opaque::note(self, after, name, span, types);
     }
 
     fn names(&self, after: bool, name: &str, span: Option<&(String, usize)>, names: &[crate::ExpandedName]) {
-        Opaque::names(self, after, name, span, names)
+        Opaque::names(self, after, name, span, names);
     }
 
     fn callee(&self, after: bool, name: &str, span: Option<&(String, usize)>, types: &[String]) -> bool {

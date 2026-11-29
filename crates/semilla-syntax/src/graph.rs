@@ -92,24 +92,21 @@ pub fn workspace_graph(workspace: &Workspace, statuses: &BTreeMap<String, Status
         collect_calls(body, false, &mut calls);
         for call in calls {
             let target = resolve_call(&call, item, &functions);
-            match target {
-                Some(target) => {
-                    edges.insert((item.path.clone(), target));
+            if let Some(target) = target {
+                edges.insert((item.path.clone(), target));
+            } else {
+                let id = format!("ext::{}", call.name);
+                let badges = externals.entry(id.clone()).or_default();
+                if call.tried {
+                    badges.insert("err".to_string());
                 }
-                None => {
-                    let id = format!("ext::{}", call.name);
-                    let badges = externals.entry(id.clone()).or_default();
-                    if call.tried {
-                        badges.insert("err".to_string());
-                    }
-                    if call.mut_arg {
-                        badges.insert("mut".to_string());
-                    }
-                    if call.awaited {
-                        badges.insert("async".to_string());
-                    }
-                    edges.insert((item.path.clone(), id));
+                if call.mut_arg {
+                    badges.insert("mut".to_string());
                 }
+                if call.awaited {
+                    badges.insert("async".to_string());
+                }
+                edges.insert((item.path.clone(), id));
             }
         }
     }

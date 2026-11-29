@@ -21,6 +21,7 @@ pub enum Status {
 
 impl Status {
     /// The marker in the change tree (design section 11.4).
+    #[must_use]
     pub fn marker(self) -> &'static str {
         match self {
             Status::Same => "≡",
@@ -70,6 +71,7 @@ pub struct TreeNode {
 
 impl TreeNode {
     /// Prints the tree as text, as in design section 11.4.
+    #[must_use]
     pub fn render(&self) -> String {
         let mut out = String::new();
         self.render_into(&mut out, "", true, true);
@@ -107,7 +109,7 @@ impl TreeNode {
             out.push_str(&format!("   ({})", crate::text::inline(summary)));
         }
         if !self.steps.is_empty() {
-            let numbers: Vec<String> = self.steps.iter().map(|step| step.to_string()).collect();
+            let numbers: Vec<String> = self.steps.iter().map(std::string::ToString::to_string).collect();
             out.push_str(&format!("   step{} {}", if numbers.len() == 1 { "" } else { "s" }, numbers.join(", ")));
         }
         out.push('\n');
@@ -170,6 +172,10 @@ pub struct FlowGraph {
 
 impl FlowGraph {
     /// Converts the graph to Mermaid text.
+    ///
+    /// # Panics
+    /// Panics if a status does not serialize to a text. Each status is a unit variant, so this does not occur.
+    #[must_use]
     pub fn to_mermaid(&self) -> String {
         let mut out = String::from("flowchart TD\n");
         for node in &self.nodes {

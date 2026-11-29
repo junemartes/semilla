@@ -80,6 +80,7 @@ pub struct CountRow {
 }
 
 impl FactCounts {
+    #[must_use]
     pub fn of(report: &semilla_core::Report) -> FactCounts {
         let counts = report.fact_counts();
         let marked = report.marked_count();
@@ -188,6 +189,7 @@ pub struct FactView {
 }
 
 impl FactView {
+    #[must_use]
     pub fn new(step: usize, fact: &semilla_core::Fact) -> FactView {
         FactView {
             step,
@@ -204,6 +206,7 @@ impl FactView {
 
     /// The fact views of one step: the build code changes come first (design 28.3). Each
     /// comment of a changed item is with its first fact in the order of the text output.
+    #[must_use]
     pub fn of_step(step: &semilla_core::StepReport) -> Vec<FactView> {
         let comments = step.comment_list();
         step.facts
@@ -238,6 +241,7 @@ pub struct PairView {
 }
 
 /// The pair warnings of a report, with the decisions of the review file.
+#[must_use]
 pub fn pair_views(report: &semilla_core::Report, review: &ReviewFile) -> Vec<PairView> {
     report
         .pairs
@@ -401,6 +405,7 @@ pub fn changeset(ctx: &Ctx, review: &ReviewFile) -> ChangeSetSummary {
 }
 
 /// The summary of one group, with the steps of the report.
+#[must_use]
 pub fn group_detail(ctx: &Ctx, review: &ReviewFile, id: &str) -> Option<Value> {
     let group = ctx.group(id)?;
     let summary = ordered_groups(ctx, review).into_iter().find(|summary| summary.id == id)?;
@@ -415,10 +420,10 @@ pub fn group_detail(ctx: &Ctx, review: &ReviewFile, id: &str) -> Option<Value> {
                 "intent": step.map(|step| step.intent.clone()).or_else(|| report.map(|report| report.intent.clone())),
                 // Design 28, I6: the step whose build code change the checks of this step used.
                 "build_code": ctx.data.report.build_code.as_ref().and_then(|note| note.mark_of(*index)),
-                "accepted": report.map(|report| report.accepted()),
-                "claims": step.map(|step| step.claims.iter().map(|claim| claim.id.clone()).collect::<Vec<_>>()).unwrap_or_default(),
-                "uncovered": report.map(|report| report.uncovered.clone()).unwrap_or_default(),
-                "errors": report.map(|report| report.errors.clone()).unwrap_or_default(),
+                "accepted": report.map(semilla_core::StepReport::accepted),
+                "claims": step.map_or_default(|step| step.claims.iter().map(|claim| claim.id.clone()).collect::<Vec<_>>()),
+                "uncovered": report.map_or_default(|report| report.uncovered.clone()),
+                "errors": report.map_or_default(|report| report.errors.clone()),
             })
         })
         .collect();
@@ -430,7 +435,7 @@ pub fn group_detail(ctx: &Ctx, review: &ReviewFile, id: &str) -> Option<Value> {
 /// The view of one claim.
 pub fn claim_view(ctx: &Ctx, review: &ReviewFile, claim: &Claim) -> ClaimView {
     let result = ctx.results.get(&claim.id).cloned();
-    let at = claim.at.as_ref().map(|at| at.to_string());
+    let at = claim.at.as_ref().map(std::string::ToString::to_string);
     let subgroup = ctx.claim_subgroup.get(&claim.id).and_then(|id| ctx.subgroup(id));
     ClaimView {
         new_in_subgroup: subgroup.is_some_and(|subgroup| subgroup.subgroup.new_claims.contains(&claim.id)),
@@ -446,7 +451,7 @@ pub fn claim_view(ctx: &Ctx, review: &ReviewFile, claim: &Claim) -> ClaimView {
         op_role: ops::op(&claim.op).map(|info| info.role),
         property: is_property(&claim.op),
         status: status_name(result.as_ref()),
-        mark: result.as_ref().map(ClaimResult::mark).unwrap_or_default(),
+        mark: result.as_ref().map_or_default(ClaimResult::mark),
         review: review.state(&claim.id, ctx.claim_hashes.get(&claim.id).map(String::as_str)),
         flow: at.as_deref().and_then(|at| ctx.flow_function(at)),
         at,
@@ -455,6 +460,7 @@ pub fn claim_view(ctx: &Ctx, review: &ReviewFile, claim: &Claim) -> ClaimView {
 }
 
 /// True for a property op: the claim states a fact about the code, and changes no code.
+#[must_use]
 pub fn is_property(op: &str) -> bool {
     ops::op(op).is_some_and(|info| info.kind == ops::OpKind::Property)
 }
@@ -496,7 +502,7 @@ fn add_status(counts: &mut Counts, view: &ClaimView) {
     }
     match view.status {
         "verified" if matches!(view.result.as_ref().map(|result| &result.status), Some(ClaimStatus::Verified { proof }) if proof == "partial") => {
-            counts.partial += 1
+            counts.partial += 1;
         }
         "verified" => counts.verified += 1,
         "refuted" => counts.refuted += 1,
@@ -534,8 +540,9 @@ fn add_counts(total: &mut Counts, part: &Counts) {
 }
 
 /// A short text from the op and the arguments.
+#[must_use]
 pub fn claim_summary(claim: &Claim) -> String {
-    let at = claim.at.as_ref().map(|at| at.to_string()).unwrap_or_default();
+    let at = claim.at.as_ref().map_or_default(std::string::ToString::to_string);
     let arg = |name: &str| claim.arg_str(name).map(str::to_string);
     match claim.op.as_str() {
         "rename" | "rename-local" => format!("{} → {}", last_segment(&at), arg("to").unwrap_or_default()),
@@ -561,6 +568,7 @@ pub fn claim_summary(claim: &Claim) -> String {
 
 /// The fold rule (design 35.7). The second value is the reason. A subgroup with a claim is
 /// open: no result folds a claim. Only a subgroup with no claim is folded.
+#[must_use]
 pub fn fold_state(ctx: &Ctx, claims: &[&Claim]) -> (bool, String) {
     if claims.is_empty() {
         return (true, "no claims".to_string());
@@ -702,6 +710,7 @@ fn claim_locations(ctx: &Ctx, claim: &Claim) -> Vec<String> {
 
 /// The nearest module or crate of an item in the graph. Without a graph node, the item path
 /// without its type and function segments.
+#[must_use]
 pub fn module_of(ctx: &Ctx, item: &str) -> String {
     let ancestors = ctx.graph_ancestors(item);
     if let Some(module) = ancestors.iter().rev().skip(1).find(|id| {
@@ -729,7 +738,7 @@ pub fn ordered_groups(ctx: &Ctx, review: &ReviewFile) -> Vec<GroupSummary> {
     let mut summaries: Vec<GroupSummary> = ctx.groups.iter().map(|group| group_summary(ctx, review, group)).collect();
     let deps = group_dependencies(ctx);
     for summary in &mut summaries {
-        summary.depends_on = deps.get(&summary.id).map(|set| set.iter().cloned().collect()).unwrap_or_default();
+        summary.depends_on = deps.get(&summary.id).map_or_default(|set| set.iter().cloned().collect());
     }
     // Priority: a group that changes build code first (design 28.3), then the highest risk,
     // then the order of the change set. A group comes only after all the groups that it
@@ -1020,7 +1029,7 @@ fn api_level(ctx: &Ctx) -> &'static str {
         }
         match claim.op.as_str() {
             "change-signature" | "remove-item" | "rename" | "move-item" | "add-struct-field" | "add-enum-variant" | "change-visibility" => {
-                level = level.max(3)
+                level = level.max(3);
             }
             "add-item" | "add-trait-impl" => level = level.max(2),
             _ => {}
@@ -1103,6 +1112,14 @@ fn group_dependencies(ctx: &Ctx) -> HashMap<String, BTreeSet<String>> {
 /// fact links its entity, its affected bodies, and its sites). The parts come from the claims only:
 /// the facts of one intent are not a reason for a split.
 fn split_hint(ctx: &Ctx, group: &Group, claims: &[&Claim]) -> Option<String> {
+    fn find(parent: &mut [usize], index: usize) -> usize {
+        let mut root = index;
+        while parent[root] != root {
+            root = parent[root];
+        }
+        parent[index] = root;
+        root
+    }
     let mut items: Vec<String> = Vec::new();
     for claim in claims {
         if let Some(at) = &claim.at
@@ -1132,14 +1149,6 @@ fn split_hint(ctx: &Ctx, group: &Group, claims: &[&Claim]) -> Option<String> {
         return None;
     }
     let mut parent: Vec<usize> = (0..items.len()).collect();
-    fn find(parent: &mut [usize], index: usize) -> usize {
-        let mut root = index;
-        while parent[root] != root {
-            root = parent[root];
-        }
-        parent[index] = root;
-        root
-    }
     let texts: Vec<String> = items
         .iter()
         .map(|item| {

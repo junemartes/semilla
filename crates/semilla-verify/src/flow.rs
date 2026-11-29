@@ -46,6 +46,7 @@ pub struct FlowPoint {
 impl FlowPoint {
     /// The place of the point in the tree (design 40.3): the tokens if they are inside the
     /// macro call (a macro input), else the range of the call.
+    #[must_use]
     pub fn place(&self) -> Option<&MirPlace> {
         match (&self.tokens, &self.call) {
             (Some(tokens), Some(call)) if tokens.0 == call.0 && call.1 <= tokens.1 && tokens.2 <= call.2 => Some(tokens),
@@ -55,18 +56,20 @@ impl FlowPoint {
     }
 
     /// The name of the point in a line: the kind, the text, and the mark.
+    #[must_use]
     pub fn label(&self) -> String {
         self.label_with(&self.text)
     }
 
     /// The name of the point in a fact line: the text of a callee in its short form
     /// ([`short_path`]).
+    #[must_use]
     pub fn short_label(&self) -> String {
         self.label_with(&self.short_text())
     }
 
     fn label_with(&self, text: &str) -> String {
-        let mark = self.mark.as_ref().map(|mark| format!(" [{mark}]")).unwrap_or_default();
+        let mark = self.mark.as_ref().map_or_default(|mark| format!(" [{mark}]"));
         if text.is_empty() {
             format!("{}{mark}", self.kind)
         } else {
@@ -81,6 +84,7 @@ impl FlowPoint {
     }
 
     /// The text for a fact line: the short form of a callee, else the text.
+    #[must_use]
     pub fn short_text(&self) -> String {
         if self.callee() { short_path(&self.text) } else { self.text.clone() }
     }
@@ -88,6 +92,7 @@ impl FlowPoint {
     /// True if two points have the same text, the same mark, and the same callees.
     /// True if two points have the same text, mark, and callees. Two texts with equal value
     /// keys (design 61, A1: the same operation on the same values) are the same text.
+    #[must_use]
     pub fn same_text(&self, other: &FlowPoint) -> bool {
         (self.text == other.text || (self.value.is_some() && self.value == other.value)) && self.mark == other.mark && self.calls == other.calls
     }
@@ -99,6 +104,7 @@ impl FlowPoint {
 /// `<Food as Tax>::rate`, `std::vec::Vec::<u32>::push` → `Vec::<u32>::push`,
 /// `shop::total::{closure#0}` → `{closure#0}`. A fact line shows the short forms of a changed
 /// text only if they differ (see `elements`): else it shows the full texts.
+#[must_use]
 pub fn short_path(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let name_char = |c: char| c.is_alphanumeric() || c == '_';
@@ -237,6 +243,7 @@ pub struct GraphDiff {
 }
 
 impl GraphDiff {
+    #[must_use]
     pub fn result(&self) -> FlowResult {
         if !self.added.is_empty() || !self.removed.is_empty() || !self.added_arrows.is_empty() || !self.removed_arrows.is_empty() {
             FlowResult::Changes
@@ -256,6 +263,7 @@ pub const CANNOT_COMPARE: &str = "reads a constant that the check cannot compare
 /// [R98.6-2] A pair with a different text, mark, or callees is a changed point, also when its
 /// MIR elements are equal (a renamed local in a condition, a changed value of an operand that
 /// an element with no point computes): the check of a transformation explains it (R98.6-1).
+#[must_use]
 pub fn diff_pairs(old: &FlowGraph, new: &FlowGraph, pairs: &[(usize, usize)]) -> GraphDiff {
     let mut partner: [Vec<Option<usize>>; 2] = [vec![None; old.points.len()], vec![None; new.points.len()]];
     for (a, b) in pairs {
@@ -327,8 +335,8 @@ fn moved_points(
         .filter(|pair| !changed.contains(pair))
         .filter(|(a, b)| {
             let (x, y) = (
-                links[0].terms.get(*a).map(Vec::as_slice).unwrap_or(&[]),
-                links[1].terms.get(*b).map(Vec::as_slice).unwrap_or(&[]),
+                links[0].terms.get(*a).map_or(&[][..], Vec::as_slice),
+                links[1].terms.get(*b).map_or(&[][..], Vec::as_slice),
             );
             x.iter().any(|at| y.iter().any(|bt| moved.contains(&(*at, *bt))))
         })
@@ -378,6 +386,7 @@ fn kinds(kind: &str, count: usize) -> String {
 
 /// The summary of a diff for the step section: `+1 branch, +2 arrows, −1 arrow`, or for the
 /// same structure `1 changed condition`.
+#[must_use]
 pub fn summary(old: &FlowGraph, new: &FlowGraph, diff: &GraphDiff) -> String {
     let mut parts = Vec::new();
     let by_kind = |graph: &FlowGraph, list: &[usize]| -> BTreeMap<String, usize> {
@@ -485,7 +494,7 @@ fn named(lines: &mut Lines, side: usize, graph: &FlowGraph, point: usize, short:
     )
 }
 
-/// The target of an arrow in a line: `return`, `call `shop::price``.
+/// The target of an arrow in a line: `return`, ``call `shop::price` ``.
 fn target(graph: &FlowGraph, point: usize, short: bool) -> String {
     if short {
         graph.points[point].short_label()
@@ -494,7 +503,7 @@ fn target(graph: &FlowGraph, point: usize, short: bool) -> String {
     }
 }
 
-/// One arrow in a line: `true → return`, `→ call `f`` for an arrow with no label.
+/// One arrow in a line: `true → return`, ``→ call `f` `` for an arrow with no label.
 fn arrow_text(graph: &FlowGraph, label: &str, to: usize, short: bool) -> String {
     if label.is_empty() {
         format!("→ {}", target(graph, to, short))
@@ -580,7 +589,7 @@ pub(crate) struct Links {
 
 impl Links {
     fn of(&self, side: usize, point: usize) -> &[MirPlace] {
-        self.places[side].get(point).map(Vec::as_slice).unwrap_or(&[])
+        self.places[side].get(point).map_or(&[][..], Vec::as_slice)
     }
 }
 
@@ -732,7 +741,7 @@ fn elements(old: &FlowGraph, new: &FlowGraph, diff: &GraphDiff, lines: &mut Line
         // has: in a fact line only if the texts are equal, in `status --verbose` always.
         let places = format!("({}, {})", lines.text(0, x), lines.text(1, y));
         let changed = |short: bool| -> String {
-            let mark = |point: &FlowPoint| point.mark.as_ref().map(|mark| format!(" [{mark}]")).unwrap_or_default();
+            let mark = |point: &FlowPoint| point.mark.as_ref().map_or_default(|mark| format!(" [{mark}]"));
             let (from, to) = if short && x.short_text() != y.short_text() {
                 (x.short_text(), y.short_text())
             } else {
@@ -769,10 +778,10 @@ fn elements(old: &FlowGraph, new: &FlowGraph, diff: &GraphDiff, lines: &mut Line
         anchor.points.extend(other.points);
         anchor.macro_tokens.extend(other.macro_tokens);
         anchor.implicit &= other.implicit;
-        let words = if x.short_text() != y.short_text() {
-            format!("`{}` → `{}`", x.short_text(), y.short_text())
-        } else {
+        let words = if x.short_text() == y.short_text() {
             format!("`{}`", y.short_text())
+        } else {
+            format!("`{}` → `{}`", x.short_text(), y.short_text())
         };
         let parts = vec![Part {
             group: 2,
@@ -1075,7 +1084,7 @@ fn move_key(point: &FlowPoint) -> String {
 fn chart(old: &FlowGraph, new: &FlowGraph, diff: &GraphDiff, lines: &mut Lines) -> Option<semilla_core::report::FlowChart> {
     use semilla_core::report::{FlowChart, FlowChartEdge, FlowChartNode};
     let partner: BTreeMap<usize, usize> = diff.pairs.iter().copied().collect();
-    let old_id = |point: usize| partner.get(&point).map(|new| format!("n{new}")).unwrap_or_else(|| format!("o{point}"));
+    let old_id = |point: usize| partner.get(&point).map_or_else(|| format!("o{point}"), |new| format!("n{new}"));
     let mut part: BTreeSet<String> = BTreeSet::new();
     part.extend(diff.added.iter().map(|point| format!("n{point}")));
     part.extend(diff.removed.iter().map(|point| format!("o{point}")));
@@ -1108,7 +1117,7 @@ fn chart(old: &FlowGraph, new: &FlowGraph, diff: &GraphDiff, lines: &mut Lines) 
     let changed: BTreeMap<usize, usize> = diff.changed.iter().map(|(a, b)| (*b, *a)).collect();
     let mut nodes = Vec::new();
     for id in &all {
-        let (side, index) = (if id.starts_with('n') { 1 } else { 0 }, id[1..].parse::<usize>().ok()?);
+        let (side, index) = (usize::from(id.starts_with('n')), id[1..].parse::<usize>().ok()?);
         let graph = if side == 1 { new } else { old };
         let point = &graph.points[index];
         let (label, mark) = if side == 0 {
@@ -1197,6 +1206,7 @@ fn whole_chart(graph: &FlowGraph, side: usize, lines: &mut Lines) -> Option<semi
 /// True if two graphs have the same points (kind, text, mark, callees) in the same order and
 /// the same arrows (R60.3-7). A coroutine graph with the mark (no MIR before the coroutine
 /// transform, R76.2-1) has no points, so it never has the same shape.
+#[must_use]
 pub fn same_shape(old: &FlowGraph, new: &FlowGraph) -> bool {
     !old.coroutine
         && !new.coroutine
@@ -1289,10 +1299,11 @@ fn works(
         let name = &bodies[at].name;
         let mut end = name.len();
         while let Some(cut) = name[..end].rfind("::") {
-            if let Some(&other) = by_name.get(&name[..cut]) {
-                if items[other].is_some() && items[other] == items[at] {
-                    return Some(other);
-                }
+            if let Some(&other) = by_name.get(&name[..cut])
+                && items[other].is_some()
+                && items[other] == items[at]
+            {
+                return Some(other);
             }
             end = cut;
         }
@@ -1322,8 +1333,7 @@ fn works(
     let body_place = |body: &crate::BodyComparison| {
         body.span
             .as_ref()
-            .map(|(file, line)| format!("{file}:{line}"))
-            .unwrap_or_else(|| "no place".to_string())
+            .map_or_else(|| "no place".to_string(), |(file, line)| format!("{file}:{line}"))
     };
     let mut out: Vec<Work> = Vec::new();
     for (at, body) in bodies.iter().enumerate() {
@@ -1354,12 +1364,11 @@ fn works(
         let item = items[top].clone();
         let old_item = item
             .as_ref()
-            .map(|item| reverse.get(item).map(|old| (*old).clone()).unwrap_or_else(|| item.clone()));
+            .map(|item| reverse.get(item).map_or_else(|| item.clone(), |old| (*old).clone()));
         let pairs = old_item
             .as_ref()
             .and_then(|old| outcome.node_pairs.get(old))
-            .map(Vec::as_slice)
-            .unwrap_or(&empty);
+            .map_or(&empty[..], Vec::as_slice);
         let edit = match (&item, &old_item) {
             (Some(item), Some(old)) => edit_in_body(&outcome.edits, item, old, sides),
             _ => true,
@@ -1394,7 +1403,7 @@ fn works(
                 });
             }
         }
-        for list in lists.iter_mut() {
+        for list in &mut lists {
             list.sort_by(|a, b| a.place.cmp(&b.place).then(a.body.cmp(&b.body)));
         }
         // R72.1-1 (part f): the nested bodies pair by the one matcher. The identity: a body with
@@ -1553,10 +1562,10 @@ fn works(
                 Some(_) => crate::BodyStatus::Different { cfg_changed: false },
                 None => crate::BodyStatus::AfterOnly,
             };
-            if let Some(old) = old {
-                if old.body != found.body {
-                    names.insert(bodies[old.body].name.clone(), name.clone());
-                }
+            if let Some(old) = old
+                && old.body != found.body
+            {
+                names.insert(bodies[old.body].name.clone(), name.clone());
             }
             // [R98.1-1] The table of the MIR compare pairs the bodies by the name: a pair of two
             // names has no table.
@@ -1599,12 +1608,12 @@ fn works(
         }
     }
     if !names.is_empty() {
-        for work in out.iter_mut() {
-            for pair in work.graphs.iter_mut() {
+        for work in &mut out {
+            for pair in &mut work.graphs {
                 if let FlowSide::Graph(graph) = &mut pair.old {
-                    for point in graph.points.iter_mut() {
+                    for point in &mut graph.points {
                         point.text = nested_names(&point.text, &names);
-                        for text in point.calls.iter_mut() {
+                        for text in &mut point.calls {
                             *text = nested_names(text, &names);
                         }
                     }
@@ -1613,8 +1622,8 @@ fn works(
         }
     }
     // The same shape after the new names (R60.3-7).
-    for work in out.iter_mut() {
-        for pair in work.graphs.iter_mut() {
+    for work in &mut out {
+        for pair in &mut work.graphs {
             pair.same = matches!((&pair.old, &pair.new), (FlowSide::Graph(old), FlowSide::Graph(new)) if same_shape(old, new));
         }
     }
@@ -1752,7 +1761,7 @@ fn apply_graphs(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, outcom
         let item = body.item.clone();
         let old_item = item
             .as_ref()
-            .map(|item| reverse.get(item).map(|old| (*old).clone()).unwrap_or_else(|| item.clone()));
+            .map(|item| reverse.get(item).map_or_else(|| item.clone(), |old| (*old).clone()));
         let edit = match (&item, &old_item) {
             (Some(item), Some(old)) => edit_in_body(&outcome.edits, item, old, [before, after]),
             _ => false,
@@ -1811,7 +1820,7 @@ fn apply_graphs(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, outcom
                         }
                     }
                     (FlowSide::NoBody, FlowSide::Graph(graph)) | (FlowSide::Graph(graph), FlowSide::NoBody) => {
-                        let side = if matches!(pair.old, FlowSide::NoBody) { 1 } else { 0 };
+                        let side = usize::from(matches!(pair.old, FlowSide::NoBody));
                         let word = if side == 1 { "graph added" } else { "graph removed" };
                         if graph.coroutine {
                             Outcome {
@@ -2274,8 +2283,7 @@ fn unit_moves(results: &mut [BodyResult]) {
                     let text = text
                         .strip_prefix("+ ")
                         .or_else(|| text.strip_prefix("− "))
-                        .map(|rest| format!("moved {rest}"))
-                        .unwrap_or_else(|| text.to_string());
+                        .map_or_else(|| text.to_string(), |rest| format!("moved {rest}"));
                     match text.split_once("): ") {
                         Some((head, arrows)) => format!("{head}){mark}: {arrows}"),
                         None => format!("{text}{mark}"),
@@ -2408,7 +2416,10 @@ mod tests {
         );
         // The negative case: a shared arrow and a pair with an equal text have no line.
         let found = diff(&old, &old.clone(), &same(3));
-        assert!(elements(&old, &old.clone(), &found, &mut lines, &Links::default()).is_empty());
+        assert_eq!(
+            elements(&old, &old.clone(), &found, &mut lines, &Links::default()),
+            [] as [crate::flow::Element; 0]
+        );
     }
 
     // rule+ R60.4-7

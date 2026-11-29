@@ -115,7 +115,7 @@ impl Via {
 /// The index of a type parameter of an `impl` that the match of the receiver does not bind.
 const MARK: u32 = 0xFFF0_0000;
 
-pub struct Finder<'tcx> {
+pub(crate) struct Finder<'tcx> {
     pub tcx: TyCtxt<'tcx>,
     pub typeck: &'tcx ty::TypeckResults<'tcx>,
 }
@@ -201,12 +201,11 @@ impl<'tcx> Finder<'tcx> {
         {
             let index = if marked { param.index - MARK } else { param.index };
             let slot = map.get_mut(index as usize)?;
-            return match slot {
-                Some(old) => Some(*old == GenericArg::from(real)),
-                None => {
-                    *slot = Some(real.into());
-                    Some(true)
-                }
+            return if let Some(old) = slot {
+                Some(*old == GenericArg::from(real))
+            } else {
+                *slot = Some(real.into());
+                Some(true)
             };
         }
         if matches!(
@@ -221,17 +220,17 @@ impl<'tcx> Finder<'tcx> {
         match (pattern.kind(), real.kind()) {
             (ty::Alias(..) | ty::Infer(..) | ty::Error(..) | ty::Bound(..) | ty::Placeholder(..), _) => None,
             (ty::Ref(_, a, ma), ty::Ref(_, b, mb)) => {
-                if ma != mb {
-                    Some(false)
-                } else {
+                if ma == mb {
                     self.bind_with(*a, *b, map, marked)
+                } else {
+                    Some(false)
                 }
             }
             (ty::RawPtr(a, ma), ty::RawPtr(b, mb)) => {
-                if ma != mb {
-                    Some(false)
-                } else {
+                if ma == mb {
                     self.bind_with(*a, *b, map, marked)
+                } else {
+                    Some(false)
                 }
             }
             (ty::Slice(a), ty::Slice(b)) => self.bind_with(*a, *b, map, marked),
@@ -283,12 +282,11 @@ impl<'tcx> Finder<'tcx> {
     fn bind_const(&self, pattern: ty::Const<'tcx>, real: ty::Const<'tcx>, map: &mut Vec<Option<GenericArg<'tcx>>>) -> Option<bool> {
         if let ty::ConstKind::Param(param) = pattern.kind() {
             let slot = map.get_mut(param.index as usize)?;
-            return match slot {
-                Some(old) => (*old == GenericArg::from(real)).then_some(true),
-                None => {
-                    *slot = Some(real.into());
-                    Some(true)
-                }
+            return if let Some(old) = slot {
+                (*old == GenericArg::from(real)).then_some(true)
+            } else {
+                *slot = Some(real.into());
+                Some(true)
             };
         }
         (pattern == real).then_some(true)
@@ -375,7 +373,7 @@ impl<'tcx> Finder<'tcx> {
     /// the selection of the compiler can use, with the bounds of that `impl`. An `impl` of
     /// the workspace is an entry `closed:TRAIT:HEAD`: a different configuration can remove
     /// it, and then a candidate with a lower rank gets the call.
-    pub fn uses(&self, hir_id: rustc_hir::HirId, what: &str, item: DefId) -> Option<String> {
+    pub(crate) fn uses(&self, hir_id: rustc_hir::HirId, what: &str, item: DefId) -> Option<String> {
         let tcx = self.tcx;
         let parent = tcx.opt_parent(item)?;
         let args = self.typeck.node_args_opt(hir_id)?;
@@ -522,7 +520,7 @@ impl<'tcx> Finder<'tcx> {
 
     fn has_mark(&self, arg: GenericArg<'tcx>) -> bool {
         arg.walk()
-            .any(|part| matches!(part.as_type().map(|ty| ty.kind()), Some(ty::Param(param)) if param.index >= MARK))
+            .any(|part| matches!(part.as_type().map(rustc_middle::ty::Ty::kind), Some(ty::Param(param)) if param.index >= MARK))
     }
 
     /// Gives a binding to each parameter of the `impl` that a bound of the form
@@ -531,7 +529,7 @@ impl<'tcx> Finder<'tcx> {
         let tcx = self.tcx;
         let env = ty::TypingEnv::post_analysis(tcx, self.typeck.hir_owner.def_id);
         for _ in 0..3 {
-            if map.iter().all(|slot| slot.is_some()) {
+            if map.iter().all(std::option::Option::is_some) {
                 return;
             }
             let Some(args) = self.marked_args(imp, map) else { return };
@@ -631,7 +629,7 @@ impl<'tcx> Finder<'tcx> {
     /// An unstable winner (batch 5q). The crate has the feature now. A build with no such
     /// feature puts the winner after each stable candidate, so a stable candidate with a
     /// lower rank can get the call. A `cfg_attr` at the crate root can select the feature.
-    pub fn feature(&self, what: &str, winner: DefId) -> Option<String> {
+    pub(crate) fn feature(&self, what: &str, winner: DefId) -> Option<String> {
         let tcx = self.tcx;
         // An unstable item in the code of a macro of the standard library needs no feature of
         // the crate: each configuration permits it.
@@ -691,7 +689,7 @@ impl<'tcx> Finder<'tcx> {
             }
         }
         kinds.extend(need.closed.iter().map(|(name, head)| format!("closed:{name}:{head}")));
-        let now = now.map(|def_id| self.path(def_id)).unwrap_or_else(|| "an unknown item".to_string());
+        let now = now.map_or_else(|| "an unknown item".to_string(), |def_id| self.path(def_id));
         let rival = need.rival.unwrap_or_else(|| "a different item".to_string());
         let why = match need.why {
             Some(why) => format!("{why} holds"),
@@ -703,7 +701,7 @@ impl<'tcx> Finder<'tcx> {
     }
 
     /// The rival of the method call `expr` with the receiver `receiver`.
-    pub fn method(&self, expr: &rustc_hir::Expr<'tcx>, name: Symbol, receiver: &rustc_hir::Expr<'tcx>) -> Option<String> {
+    pub(crate) fn method(&self, expr: &rustc_hir::Expr<'tcx>, name: Symbol, receiver: &rustc_hir::Expr<'tcx>) -> Option<String> {
         let tcx = self.tcx;
         let mut need = Need::default();
         let Some(winner) = self.typeck.type_dependent_def_id(expr.hir_id) else {
@@ -778,10 +776,10 @@ impl<'tcx> Finder<'tcx> {
         // The position of the winner. A selection at a step with a `&` type has the
         // adjustments "deref, then borrow": the position is the step before, with no borrow.
         let winner_at = match (borrow, unsize) {
-            (Some(mutable), true) => 3 * steps.len() + 1 + mutable as usize,
+            (Some(mutable), true) => 3 * steps.len() + 1 + usize::from(mutable),
             (Some(mutable), false) => match derefs.checked_sub(1).map(|before| steps[before].kind()) {
                 Some(ty::Ref(_, _, old)) if old.is_mut() == mutable => 3 * (derefs - 1),
-                _ => 3 * derefs + 1 + mutable as usize,
+                _ => 3 * derefs + 1 + usize::from(mutable),
             },
             (None, _) => 3 * derefs,
         };
@@ -854,7 +852,10 @@ impl<'tcx> Finder<'tcx> {
                         continue;
                     }
                     let mut map = vec![None; tcx.generics_of(item.def_id).count()];
-                    match (self.bind(form, position, &mut map), map[0].and_then(|arg| arg.as_type())) {
+                    match (
+                        self.bind(form, position, &mut map),
+                        map[0].and_then(rustc_middle::ty::GenericArg::as_type),
+                    ) {
                         (Some(false), _) => continue,
                         // The compiler puts an unstable candidate that holds after each stable
                         // one. A build with the feature gives it its rank. An unstable candidate
@@ -875,7 +876,7 @@ impl<'tcx> Finder<'tcx> {
     }
 
     /// The rival of the path `Type::name` with the meaning `winner` (a function or a constant).
-    pub fn path_item(&self, hir_id: rustc_hir::HirId, name: Symbol, winner: DefId) -> Option<String> {
+    pub(crate) fn path_item(&self, hir_id: rustc_hir::HirId, name: Symbol, winner: DefId) -> Option<String> {
         let tcx = self.tcx;
         let Some(parent) = tcx.opt_parent(winner) else { return None };
         // An inherent item has the highest rank. An item of a different kind is not a result

@@ -11,7 +11,7 @@ use rustc_span::def_id::LocalDefId;
 
 /// One item of the expanded code.
 #[derive(Clone, serde::Serialize)]
-pub struct MadeItem {
+pub(crate) struct MadeItem {
     /// The file of the place, relative to the workspace root.
     pub file: String,
     /// The line (from 1) and the column (from 0, in characters) of the place: the start of the
@@ -37,7 +37,7 @@ pub struct MadeItem {
 
 /// The place of a span: the start of the outermost macro call of its expansion, in a real file
 /// of the local crate. `None` for code that the compiler adds with no source place.
-pub fn place(tcx: TyCtxt<'_>, span: rustc_span::Span) -> Option<(String, usize, usize)> {
+pub(crate) fn place(tcx: TyCtxt<'_>, span: rustc_span::Span) -> Option<(String, usize, usize)> {
     let site = span.source_callsite();
     if site.is_dummy() {
         return None;
@@ -55,7 +55,7 @@ pub fn place(tcx: TyCtxt<'_>, span: rustc_span::Span) -> Option<(String, usize, 
 
 /// Reads the items after the macro expansion. Call it before the compiler lowers the syntax
 /// tree. The `public` value is not known at this time: [`finish`] sets it.
-pub fn collect(tcx: TyCtxt<'_>) -> Vec<(Option<LocalDefId>, MadeItem)> {
+pub(crate) fn collect(tcx: TyCtxt<'_>) -> Vec<(Option<LocalDefId>, MadeItem)> {
     let (resolver, krate) = tcx.resolver_for_lowering();
     let (resolver, krate) = (resolver.borrow(), krate.borrow());
     let mut out = Vec::new();
@@ -134,7 +134,7 @@ fn walk(
             ItemKind::Trait(value) if !item.span.from_expansion() => Some((value.ident.to_string(), &value.items)),
             _ => None,
         };
-        for (owner, list) in assoc.into_iter() {
+        if let Some((owner, list)) = assoc {
             for inner in list.iter().filter(|inner| inner.span.from_expansion()) {
                 let Some((file, line, col)) = place(tcx, inner.span) else { continue };
                 let text = crate::pretty::assoc_item(inner).unwrap_or_else(|cause| crate::pretty::not_known(&cause));
@@ -162,7 +162,7 @@ fn walk(
 }
 
 /// Sets the `public` value of each item, after the analysis.
-pub fn finish(tcx: TyCtxt<'_>, items: Vec<(Option<LocalDefId>, MadeItem)>) -> Vec<MadeItem> {
+pub(crate) fn finish(tcx: TyCtxt<'_>, items: Vec<(Option<LocalDefId>, MadeItem)>) -> Vec<MadeItem> {
     let visibilities = tcx.effective_visibilities(());
     items
         .into_iter()

@@ -40,7 +40,7 @@ use rustc_span::{ExpnKind, Span};
 
 /// The graph of one body.
 #[derive(serde::Serialize, Default)]
-pub struct Graph {
+pub(crate) struct Graph {
     /// The points, in the order of a walk from the entry.
     pub p: Vec<Point>,
     /// The arrows: the index of the first point, the index of the second point, the label.
@@ -58,7 +58,7 @@ pub struct Graph {
 
 /// One point of the graph.
 #[derive(serde::Serialize, Clone, Debug, PartialEq)]
-pub struct Point {
+pub(crate) struct Point {
     /// The kind: `entry`, `branch`, `call`, `return`, `panic`, `check`, `loop`, or the name of a
     /// construct (`try`, `for`, `await`, …).
     pub k: String,
@@ -90,7 +90,7 @@ pub struct Point {
 
 /// The counts of the parts that are not in the graph (design 60, A4).
 #[derive(serde::Serialize, Default)]
-pub struct Counts {
+pub(crate) struct Counts {
     /// The unwind arrows of the points and the drops that the walk reaches.
     #[serde(skip_serializing_if = "is_zero")]
     pub unwind: usize,
@@ -150,7 +150,7 @@ const RESUME: &str = "resume";
 /// point `await`, and a suspension that is in no construct is a point `yield` with the arrow
 /// `resume`. Only with no such MIR, the record has the entry and the mark `co` (the MIR of the
 /// driver is the state machine after the transform).
-pub fn build(body: &Body, item: Option<rustc_public::DefId>) -> Graph {
+pub(crate) fn build(body: &Body, item: Option<rustc_public::DefId>) -> Graph {
     rustc_middle::ty::tls::with(|tcx| {
         let local = item.and_then(|item| rustc_public::rustc_internal::internal(tcx, item).as_local());
         match local.filter(|local| tcx.coroutine_kind(local.to_def_id()).is_some()) {
@@ -252,7 +252,7 @@ fn build_with(
 ) -> Graph {
     let mut graph = Graph::default();
     let local = item.and_then(|item| rustc_public::rustc_internal::internal(tcx, item).as_local());
-    let hir = local.map(|local| arm_roles(tcx, local)).unwrap_or_default();
+    let hir = local.map_or_default(|local| arm_roles(tcx, local));
     let typing = local.map(|local| rustc_middle::ty::TypingEnv::post_analysis(tcx, local.to_def_id()));
     let roles = &hir.roles;
     let discriminants = discriminant_tables(body);
@@ -384,43 +384,40 @@ fn build_with(
             continue;
         }
         let Raw::Point(point, _) = &raws[index] else { continue };
-        match groups[index] {
-            Some((expn, call_site, kind)) => {
-                let id = *group_point.entry(expn).or_insert_with(|| {
-                    // R76.2-2: a construct with parts in more than one expansion (an `.await`:
-                    // the expression and the keyword) has the place and the text of the call
-                    // site that holds each part. A construct of one expansion keeps the text of
-                    // its head (R60.2-2).
-                    let (call_site, head) = match parts.get(&expn).filter(|(members, _)| members.len() > 1) {
-                        Some((_, site)) => (*site, *site),
-                        None => (call_site, head_span(tcx, &body.blocks, &groups, expn)),
-                    };
-                    let (tokens, call) = place(tcx, call_site, &mut graph.f);
-                    let text = point_text(tcx, call_site, &head);
-                    points.push(Point {
-                        k: construct_name(kind).to_string(),
-                        t: text,
-                        m: None,
-                        r: tokens.map(array),
-                        c: call.map(array),
-                        x: Vec::new(),
-                        v: None,
-                        s: Some(call_site),
-                    });
-                    group_of_point.insert(points.len() - 1, (expn, false));
-                    points.len() - 1
+        if let Some((expn, call_site, kind)) = groups[index] {
+            let id = *group_point.entry(expn).or_insert_with(|| {
+                // R76.2-2: a construct with parts in more than one expansion (an `.await`:
+                // the expression and the keyword) has the place and the text of the call
+                // site that holds each part. A construct of one expansion keeps the text of
+                // its head (R60.2-2).
+                let (call_site, head) = match parts.get(&expn).filter(|(members, _)| members.len() > 1) {
+                    Some((_, site)) => (*site, *site),
+                    None => (call_site, head_span(tcx, &body.blocks, &groups, expn)),
+                };
+                let (tokens, call) = place(tcx, call_site, &mut graph.f);
+                let text = point_text(tcx, call_site, &head);
+                points.push(Point {
+                    k: construct_name(kind).to_string(),
+                    t: text,
+                    m: None,
+                    r: tokens.map(array),
+                    c: call.map(array),
+                    x: Vec::new(),
+                    v: None,
+                    s: Some(call_site),
                 });
-                // A call of the construct (`IntoIterator::into_iter`, `Iterator::next`,
-                // `Try::branch`) is a part of the point: a changed callee changes the point.
-                if matches!(point.k.as_str(), "call" | "panic") {
-                    add_callee(&mut points[id].x, point);
-                }
-                point_of[index] = Some(id);
+                group_of_point.insert(points.len() - 1, (expn, false));
+                points.len() - 1
+            });
+            // A call of the construct (`IntoIterator::into_iter`, `Iterator::next`,
+            // `Try::branch`) is a part of the point: a changed callee changes the point.
+            if matches!(point.k.as_str(), "call" | "panic") {
+                add_callee(&mut points[id].x, point);
             }
-            None => {
-                points.push(point.clone());
-                point_of[index] = Some(points.len() - 1);
-            }
+            point_of[index] = Some(id);
+        } else {
+            points.push(point.clone());
+            point_of[index] = Some(points.len() - 1);
         }
     }
     // The loop heads. A head inside a construct makes the construct a loop head; each other head
@@ -437,11 +434,10 @@ fn build_with(
             continue;
         }
         let span = back_edge_span(tcx, body, index, &state, &successors);
-        let (tokens, call) = span.map(|span| place(tcx, span, &mut graph.f)).unwrap_or((None, None));
+        let (tokens, call) = span.map_or((None, None), |span| place(tcx, span, &mut graph.f));
         let text = span
             .and_then(|span| tcx.sess.source_map().span_to_snippet(span).ok())
-            .map(|text| loop_keyword(&text))
-            .unwrap_or_default();
+            .map_or_default(|text| loop_keyword(&text));
         points.push(Point {
             k: "loop".into(),
             t: text,
@@ -654,9 +650,10 @@ fn build_with(
                         });
                         push(&mut arrows, *point, fail, label);
                     }
-                    Target::Block(next) => match resolve(*next, Some(*point)) {
-                        Some(to) => push(&mut arrows, *point, to, label),
-                        None => {
+                    Target::Block(next) => {
+                        if let Some(to) = resolve(*next, Some(*point)) {
+                            push(&mut arrows, *point, to, label)
+                        } else {
                             // A block of the same construct, or a dead end.
                             let mut inner = *next;
                             let mut seen = 0;
@@ -678,7 +675,7 @@ fn build_with(
                                 }
                             }
                         }
-                    },
+                    }
                 }
             }
         }
@@ -808,37 +805,34 @@ fn merge_macro_exits(
     let mut new_index: Vec<usize> = vec![0; points.len()];
     let mut kept: Vec<Point> = Vec::with_capacity(points.len());
     for (index, point) in points.iter().enumerate() {
-        match groups[index].filter(|_| exit[index]) {
-            Some((expn, call)) => {
-                let id = *merged.entry(expn).or_insert_with(|| {
-                    let range = crate::spans::range(tcx, call, files).map(array);
-                    kept.push(Point {
-                        k: "panic".into(),
-                        t: snippet(tcx, call),
-                        m: None,
-                        r: range,
-                        c: range,
-                        x: Vec::new(),
-                        v: None,
-                        s: Some(call),
-                    });
-                    kept.len() - 1
+        if let Some((expn, call)) = groups[index].filter(|_| exit[index]) {
+            let id = *merged.entry(expn).or_insert_with(|| {
+                let range = crate::spans::range(tcx, call, files).map(array);
+                kept.push(Point {
+                    k: "panic".into(),
+                    t: snippet(tcx, call),
+                    m: None,
+                    r: range,
+                    c: range,
+                    x: Vec::new(),
+                    v: None,
+                    s: Some(call),
                 });
-                if matches!(point.k.as_str(), "call" | "panic") {
-                    add_callee(&mut kept[id].x, point);
-                } else {
-                    for text in &point.x {
-                        if let Err(at) = kept[id].x.binary_search(text) {
-                            kept[id].x.insert(at, text.clone());
-                        }
+                kept.len() - 1
+            });
+            if matches!(point.k.as_str(), "call" | "panic") {
+                add_callee(&mut kept[id].x, point);
+            } else {
+                for text in &point.x {
+                    if let Err(at) = kept[id].x.binary_search(text) {
+                        kept[id].x.insert(at, text.clone());
                     }
                 }
-                new_index[index] = id;
             }
-            None => {
-                kept.push(point.clone());
-                new_index[index] = kept.len() - 1;
-            }
+            new_index[index] = id;
+        } else {
+            kept.push(point.clone());
+            new_index[index] = kept.len() - 1;
         }
     }
     let mut moved: Vec<(u32, u32, String)> = Vec::with_capacity(arrows.len());
@@ -920,8 +914,7 @@ fn raw_block<'tcx>(
                     targets
                         .branches()
                         .find(|(value, _)| *value == v)
-                        .map(|(_, target)| target)
-                        .unwrap_or(targets.otherwise()),
+                        .map_or(targets.otherwise(), |(_, target)| target),
                 );
             }
             let text = lets.get(&span).cloned().unwrap_or_else(|| condition_text(tcx, span));
@@ -992,8 +985,7 @@ fn drop_text(tcx: rustc_middle::ty::TyCtxt<'_>, body: &Body, place: &rustc_publi
     // the text keeps the kind only, so a line that moves does not change the text.
     let ty = place
         .ty(body.locals())
-        .map(|ty| format!("{}", rustc_public::rustc_internal::internal(tcx, ty)))
-        .unwrap_or_default();
+        .map_or_default(|ty| format!("{}", rustc_public::rustc_internal::internal(tcx, ty)));
     let ty = no_spans(&ty);
     let name = body.var_debug_info.iter().find_map(|info| match &info.value {
         rustc_public::mir::VarDebugInfoContents::Place(found)
@@ -1169,7 +1161,7 @@ fn point_text(tcx: rustc_middle::ty::TyCtxt<'_>, span: Span, head: &Span) -> Str
     let mut files = Vec::new();
     let (_, call) = macro_call(span);
     let call = call
-        .map(|call| call.source_callsite())
+        .map(rustc_span::Span::source_callsite)
         .filter(|call| crate::spans::range(tcx, *call, &mut files).is_some());
     let in_workspace = crate::spans::range(tcx, *head, &mut files).is_some();
     match call {
@@ -1330,8 +1322,7 @@ fn switch_labels(body: &Body, discr: &Operand, values: Vec<u128>, discriminants:
             table
                 .iter()
                 .find(|(known, _)| *known == value)
-                .map(|(_, path)| path.clone())
-                .unwrap_or_else(|| value.to_string())
+                .map_or_else(|| value.to_string(), |(_, path)| path.clone())
         };
         let rest: Vec<&String> = table.iter().filter(|(known, _)| !values.contains(known)).map(|(_, path)| path).collect();
         let otherwise = if rest.len() == 1 { rest[0].clone() } else { "otherwise".to_string() };
@@ -1368,15 +1359,11 @@ fn switch_labels(body: &Body, discr: &Operand, values: Vec<u128>, discriminants:
         Some(TyKind::RigidTy(RigidTy::Char)) => (
             values
                 .iter()
-                .map(|value| {
-                    char::from_u32(*value as u32)
-                        .map(|c| format!("{c:?}"))
-                        .unwrap_or_else(|| value.to_string())
-                })
+                .map(|value| char::from_u32(*value as u32).map_or_else(|| value.to_string(), |c| format!("{c:?}")))
                 .collect(),
             "otherwise".into(),
         ),
-        _ => (values.iter().map(|value| value.to_string()).collect(), "otherwise".into()),
+        _ => (values.iter().map(std::string::ToString::to_string).collect(), "otherwise".into()),
     }
 }
 
@@ -1471,7 +1458,7 @@ fn arm_roles(tcx: rustc_middle::ty::TyCtxt<'_>, local: rustc_span::def_id::Local
             }
         }
     }
-    impl<'tcx> Arms<'tcx> {
+    impl Arms<'_> {
         fn variant(&self, pat: &rustc_hir::Pat<'_>) -> Option<String> {
             use rustc_hir::def::{DefKind, Res};
             let qpath = match &pat.kind {
@@ -1512,7 +1499,7 @@ fn arm_roles(tcx: rustc_middle::ty::TyCtxt<'_>, local: rustc_span::def_id::Local
                         self.parts.entry(part).or_insert(expn);
                     }
                 }
-                for arm in arms.iter() {
+                for arm in *arms {
                     let role = match &arm.body.kind {
                         rustc_hir::ExprKind::Ret(_) => "exit",
                         rustc_hir::ExprKind::Break(..) => "done",

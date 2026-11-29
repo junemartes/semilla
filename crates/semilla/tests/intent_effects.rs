@@ -48,7 +48,7 @@ fn write(repo: &Path, path: &str, text: &str) {
 /// A document with a new cached count: `new`, `count`, `clear`, and `fill` keep the relation of
 /// the intent file, and `push` forgets the count (its MIR stays equal to the old MIR). `Log`
 /// does not change.
-const OLD: &str = r#"pub struct Doc { lines: Vec<u8> }
+const OLD: &str = r"pub struct Doc { lines: Vec<u8> }
 impl Doc {
     pub fn new() -> Doc { Doc { lines: Vec::new() } }
     pub fn count(&self) -> usize { self.lines.len() }
@@ -60,9 +60,9 @@ pub struct Log { v: Vec<u8> }
 impl Log {
     pub fn put(&mut self, x: u8) { self.v.push(x) }
 }
-"#;
+";
 
-const NEW: &str = r#"pub struct Doc { lines: Vec<u8>, n: usize }
+const NEW: &str = r"pub struct Doc { lines: Vec<u8>, n: usize }
 impl Doc {
     pub fn new() -> Doc { Doc { lines: Vec::new(), n: 0 } }
     pub fn count(&self) -> usize { self.n }
@@ -74,7 +74,7 @@ pub struct Log { v: Vec<u8> }
 impl Log {
     pub fn put(&mut self, x: u8) { self.v.push(x) }
 }
-"#;
+";
 
 /// A repository with the old version committed and the new version in the working tree.
 fn setup() -> (common::TestDir, PathBuf) {
@@ -264,30 +264,30 @@ fn the_help_template_of_an_item_with_mut_gives_a_place_of_each_version() {
 
 /// A document with a cached count whose methods keep the relation; the new version adds `extra`,
 /// a method that writes the document (a body of the new version only).
-const KEPT_OLD: &str = r#"pub struct Doc { lines: Vec<u8> }
+const KEPT_OLD: &str = r"pub struct Doc { lines: Vec<u8> }
 impl Doc {
     pub fn new() -> Doc { Doc { lines: Vec::new() } }
     pub fn count(&self) -> usize { self.lines.len() }
     pub fn add(&mut self, x: u8) { self.lines.push(x) }
 }
-"#;
+";
 
-const KEPT_NEW: &str = r#"pub struct Doc { lines: Vec<u8>, n: usize }
+const KEPT_NEW: &str = r"pub struct Doc { lines: Vec<u8>, n: usize }
 impl Doc {
     pub fn new() -> Doc { Doc { lines: Vec::new(), n: 0 } }
     pub fn count(&self) -> usize { self.n }
     pub fn add(&mut self, x: u8) { self.lines.push(x); self.n += 1 }
 }
-"#;
+";
 
-const KEPT_INTENT: &str = r#"#[relation(before::shop::Doc, after::shop::Doc)]
+const KEPT_INTENT: &str = r"#[relation(before::shop::Doc, after::shop::Doc)]
 fn doc(b: &before::shop::Doc, a: &after::shop::Doc) -> bool {
     a.lines == b.lines && a.n == b.lines.len()
 }
 
 #[same(shop::Doc::new, shop::Doc::count)]
 fn doc_methods() {}
-"#;
+";
 
 // rule+ R82.1-5
 // rule- R82.1-5

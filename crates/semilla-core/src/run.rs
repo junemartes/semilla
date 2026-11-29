@@ -25,6 +25,7 @@ pub enum RunSide {
 }
 
 impl RunSide {
+    #[must_use]
     pub fn word(self) -> &'static str {
         match self {
             RunSide::Before => "before",
@@ -96,6 +97,7 @@ impl Pat {
 
     /// True if a value that matches `other` never matches `self`: the two patterns fix one part
     /// with two values (a literal, a variant, a length).
+    #[must_use]
     pub fn excludes(&self, other: &Pat) -> bool {
         match (self, other) {
             (Pat::Any, _) | (_, Pat::Any) => false,
@@ -229,6 +231,7 @@ pub enum TestNote {
 impl TestNote {
     /// The text after the outcomes of a difference: "suggested test `NAME`", or "no suggested
     /// test: CAUSE". Empty for `None`.
+    #[must_use]
     pub fn text(&self) -> String {
         match self {
             TestNote::None => String::new(),
@@ -252,6 +255,7 @@ pub struct TestPlace<'a> {
 
 /// [R75.1-2] The cause why a test of the old outcome does not fail on the new outcome, or
 /// `None`: the exits differ, or a part that the model fixes on the two sides differs.
+#[must_use]
 pub fn blind_cause(before: &RunOut, after: &RunOut) -> Option<String> {
     let fails = match (&before.exit, &after.exit) {
         (RunExit::Returns(a), RunExit::Returns(b)) => a.excludes(b) || before.muts.iter().zip(&after.muts).any(|(a, b)| a.excludes(b)),
@@ -275,6 +279,9 @@ pub fn blind_cause(before: &RunOut, after: &RunOut) -> Option<String> {
 /// [R75.1-1] The suggested test of an equivalence result "different": the call of the old
 /// version with the input, and the assertion of its outcome. `Err`: the cause why no test can
 /// show the result.
+///
+/// # Errors
+/// Returns the cause when no test can show the result.
 pub fn suggest(case: &RunCase, place: &TestPlace<'_>) -> Result<SuggestedTest, String> {
     if let Some(cause) = &case.blind {
         return Err(format!("{cause}: a test cannot see it"));
@@ -304,6 +311,9 @@ pub fn suggest(case: &RunCase, place: &TestPlace<'_>) -> Result<SuggestedTest, S
 /// [R75.1-3] The suggested test of a false claim: one test for each call of the old version on
 /// the failed path (it asserts the outcome of the model), or, for a claim with no call of the
 /// old version, one test for each call of the new version (the counterexample).
+///
+/// # Errors
+/// Returns the cause when no test can show the false claim.
 pub fn suggest_claim(case: &RunCase, place: &TestPlace<'_>) -> Result<SuggestedTest, String> {
     if case.sequence {
         return suggest_sequence(case, place);
@@ -332,6 +342,9 @@ pub fn suggest_claim(case: &RunCase, place: &TestPlace<'_>) -> Result<SuggestedT
 /// (a result or a place that a later call takes is a variable of the test), and asserts the
 /// outcome of the model after each call: each result and each value behind a `&mut` argument
 /// that the model fixes. A call that panics ends the test (`#[should_panic]`).
+///
+/// # Errors
+/// Returns the cause when no test can show the false claim.
 pub fn suggest_sequence(case: &RunCase, place: &TestPlace<'_>) -> Result<SuggestedTest, String> {
     if let Some(cause) = &case.blind {
         return Err(format!("{cause}: a test cannot see it"));

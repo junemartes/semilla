@@ -24,6 +24,7 @@ use crate::mapper::{BodyMap, at};
 use crate::tree::{Node, Pos};
 
 /// True for a doc line (`///`, `//!`, or a `#[doc]` attribute). A plain `//` comment is not one.
+#[must_use]
 pub fn is_doc_line(line: &str) -> bool {
     line.starts_with("///") || line.starts_with("//!") || (crate::doc::code_part(line).0.len() == 1 && line.starts_with('#'))
 }
@@ -257,11 +258,13 @@ impl Edit {
     }
 
     /// The anchor of the edit on the "after" side, else on the "before" side.
+    #[must_use]
     pub fn anchor(&self) -> Option<&Anchor> {
         self.after.as_ref().or(self.before.as_ref())
     }
 
     /// The item path on the "after" side, else on the "before" side.
+    #[must_use]
     pub fn item(&self) -> Option<&str> {
         self.anchor().map(|anchor| anchor.item.as_str())
     }
@@ -306,6 +309,7 @@ pub struct SiteCount {
 
 impl Renames {
     /// Applies the renames to a token text, for an item on the "before" side.
+    #[must_use]
     pub fn apply(&self, item: &str, text: &str) -> String {
         if self.sites.is_none() {
             return self.apply_words(item, text);
@@ -326,12 +330,14 @@ impl Renames {
     }
 
     /// True if the map has a site table. Then a text is equal only after the map.
+    #[must_use]
     pub fn exact(&self) -> bool {
         self.sites.is_some()
     }
 
     /// The parts of `text` that the map changes: (start, end, new text). A renamed local
     /// changes at a bare name only. Each other name changes only at a site of the table.
+    #[must_use]
     pub fn spans(&self, item: &str, text: &str) -> Vec<(usize, usize, String)> {
         use crate::sites::PlaceKind;
         let Some(sites) = &self.sites else { return Vec::new() };
@@ -447,7 +453,7 @@ impl Renames {
         let mut pending: Vec<(usize, bool)> = Vec::new();
         let mut out: Vec<String> = Vec::with_capacity(words.len());
         for (index, word) in words.iter().enumerate() {
-            let prev = index.checked_sub(1).map(|i| words[i]).unwrap_or("");
+            let prev = index.checked_sub(1).map_or("", |i| words[i]);
             let next = words.get(index + 1).copied().unwrap_or("");
             match *word {
                 "if" | "while" | "match" => pending.push((stack.len(), false)),
@@ -548,7 +554,7 @@ pub fn diff_maps(before: &Workspace, after: &Workspace, renames: &Renames) -> (V
                 && after.items.get(*new).is_some_and(|item| item.kind == ItemKind::Mod)
         })
     };
-    let renamed_modules: BTreeSet<&String> = before_uses.keys().filter_map(|module| module_pair(module)).collect();
+    let renamed_modules: BTreeSet<&String> = before_uses.keys().filter_map(&module_pair).collect();
     let modules: BTreeSet<&String> = before_uses
         .keys()
         .chain(after_uses.keys().filter(|module| !renamed_modules.contains(module)))
@@ -646,14 +652,12 @@ pub fn diff_maps(before: &Workspace, after: &Workspace, renames: &Renames) -> (V
         let is_doc = |attr: &String| attr.starts_with("//!") || crate::doc::code_part(attr).0.len() == 1 && attr.starts_with('#');
         for docs in [true, false] {
             let texts = |entry: Option<&(String, Vec<String>)>| {
-                entry
-                    .map(|(_, attrs)| attrs.iter().filter(|attr| is_doc(attr) == docs).cloned().collect::<Vec<_>>().join("\n"))
-                    .unwrap_or_default()
+                entry.map_or_default(|(_, attrs)| attrs.iter().filter(|attr| is_doc(attr) == docs).cloned().collect::<Vec<_>>().join("\n"))
             };
             if texts(old) == texts(new) {
                 continue;
             }
-            let file = new.or(old).map(|(file, _)| file.as_str()).unwrap_or("");
+            let file = new.or(old).map_or("", |(file, _)| file.as_str());
             let mut edit = Edit::file_edit(if docs { EditKind::Docs } else { EditKind::Attrs }, file);
             edit.view = View::Syntax;
             edit.before = Some(Anchor::item(module.as_str()));
@@ -748,10 +752,8 @@ fn file_edits(before: &Workspace, after: &Workspace) -> Vec<Edit> {
             EditKind::FileAdded => notes.extend(what(new, &new_text).map(|w| format!("new {w}"))),
             EditKind::FileRemoved => notes.extend(what(old, &old_text).map(|w| format!("removed {w}"))),
             _ => {
-                if content_changed {
-                    if let Some(w) = what(old, &old_text).or(what(new, &new_text)) {
-                        notes.push(format!("{w} changed"));
-                    }
+                if content_changed && let Some(w) = what(old, &old_text).or(what(new, &new_text)) {
+                    notes.push(format!("{w} changed"));
                 }
                 if let (true, Some(a), Some(b)) = (mode_changed, old, new) {
                     notes.push(format!("mode {} → {}", a.mode, b.mode));
@@ -776,7 +778,7 @@ pub fn in_trait(workspace: &Workspace, path: &str) -> bool {
 fn uses_by_module(workspace: &Workspace) -> BTreeMap<String, Vec<&Item>> {
     let mut map: BTreeMap<String, Vec<&Item>> = BTreeMap::new();
     for item in workspace.items.values().filter(|item| item.kind == ItemKind::Use) {
-        let module = item.path.rsplit_once("::").map(|(module, _)| module.to_string()).unwrap_or_default();
+        let module = item.path.rsplit_once("::").map_or_default(|(module, _)| module.to_string());
         map.entry(module).or_default().push(item);
     }
     map
@@ -806,6 +808,7 @@ fn item_edit(kind: EditKind, before: Option<&Item>, after: Option<&Item>) -> Edi
 }
 
 /// The name of an item kind, as in the JSON form.
+#[must_use]
 pub fn kind_name(kind: ItemKind) -> &'static str {
     match kind {
         ItemKind::Fn => "fn",
@@ -1076,7 +1079,7 @@ fn signature_parts(before: &Item, after: &Item, old: &Node, new: &Node, renames:
         source_after: new_node.map(|n| part_source(after, n)),
         block_like: false,
         file: Some(after.file.clone()),
-        line: new_node.or(old_node).map(|n| n.start.0).unwrap_or(after.line_start),
+        line: new_node.or(old_node).map_or(after.line_start, |n| n.start.0),
         note: None,
         refactor: None,
     };
@@ -1084,7 +1087,7 @@ fn signature_parts(before: &Item, after: &Item, old: &Node, new: &Node, renames:
     for role in ["qualifiers", "generics", "where"] {
         let (a, b) = (old.child(role), new.child(role));
         if a.map(|n| apply(&n.text)) != b.map(|n| n.text.clone()) {
-            edits.push(edit(role, a.or(b).map(|n| n.kind).unwrap_or("part"), a, b));
+            edits.push(edit(role, a.or(b).map_or("part", |n| n.kind), a, b));
         }
     }
     // The parameters by name. A renamed parameter (`rename-local`) has its new name.
@@ -1129,9 +1132,7 @@ fn part_source(item: &Item, node: &Node) -> String {
     if node.kind == "qualifiers" || node.text.is_empty() {
         return node.text.clone();
     }
-    node_source(item, node)
-        .map(|text| crate::tree::one_line(&text))
-        .unwrap_or_else(|| node.text.clone())
+    node_source(item, node).map_or_else(|| node.text.clone(), |text| crate::tree::one_line(&text))
 }
 
 struct Context<'a> {
@@ -1533,7 +1534,7 @@ impl Context<'_> {
                 .find_map(|at| partners[at])
                 .and_then(|at| other_places.get(at).map(|place| place.1))
                 .or(other_scrutinee.map(|node| node.end));
-            end.filter(|end| end.0 > 0).map(|end| vec![(end, end)]).unwrap_or_default()
+            end.filter(|end| end.0 > 0).map_or_default(|end| vec![(end, end)])
         };
         for (i, arm) in old.iter().enumerate().filter(|(i, _)| partner[*i].is_none()) {
             let region = [vec![old_places[i]], point(i, &partner, &new_places, new_scrutinee)];
@@ -1617,7 +1618,7 @@ impl Context<'_> {
         };
         let text = |arm: &Vec<(&str, &Node)>| -> String {
             let part = |name: &str| arm.iter().find(|(part, _)| *part == name).map(|(_, node)| node.text.clone());
-            let guard = part("guard").map(|guard| format!(" if {guard}")).unwrap_or_default();
+            let guard = part("guard").map_or_default(|guard| format!(" if {guard}"));
             format!("{}{guard} => {}", part("pat").unwrap_or_default(), part("body").unwrap_or_default())
         };
         let (old_head, new_head) = (old.and_then(head), new.and_then(head));
@@ -1654,14 +1655,14 @@ impl Context<'_> {
     /// Compares two children of a node: two blocks by their statements, else two nodes.
     fn child(&mut self, old_child: &Node, new_child: &Node, bp: &[String], ap: &[String]) {
         if old_child.kind == "block" && new_child.kind == "block" {
-            if !self.same(old_child, new_child) {
+            if self.same(old_child, new_child) {
+                self.pair(old_child, new_child, true);
+                self.mark_visited(old_child, new_child);
+            } else {
                 if self.own_changed(old_child, new_child, false) {
                     self.own_edit(old_child, new_child, bp, ap);
                 }
                 self.block(old_child, new_child, bp, ap);
-            } else {
-                self.pair(old_child, new_child, true);
-                self.mark_visited(old_child, new_child);
             }
         } else {
             self.node(old_child, new_child, bp, ap);
@@ -1720,7 +1721,7 @@ impl Context<'_> {
     }
 
     fn edit(&mut self, kind: EditKind, before: Option<(&Node, &[String])>, after: Option<(&Node, &[String])>) {
-        let line = after.or(before).map(|(node, _)| node.start.0).unwrap_or(0);
+        let line = after.or(before).map_or(0, |(node, _)| node.start.0);
         // The statements inside an inserted, a deleted, or a replaced node show in its text.
         if self.map.is_some() && matches!(kind, EditKind::Inserted | EditKind::Deleted | EditKind::Replaced) {
             for (side, found) in [before, after].into_iter().enumerate() {
@@ -2237,7 +2238,7 @@ impl Context<'_> {
                 let mut found = false;
                 for child in &node.children {
                     child.walk(&mut Vec::new(), &mut |_, inner| {
-                        found |= (if rename { old_text(inner) } else { inner.text.clone() }) == text
+                        found |= (if rename { old_text(inner) } else { inner.text.clone() }) == text;
                     });
                 }
                 found
@@ -2325,7 +2326,7 @@ pub(crate) fn same_kind(a: &Node, b: &Node) -> bool {
 /// The share of tokens that two texts have in common (0 to 1).
 fn similarity<'a>(a: &'a str, b: &'a str) -> f64 {
     // Only identifiers and literals count. Punctuation is common to most statements.
-    let words = |text: &'a str| -> BTreeSet<&'a str> { text.split(' ').filter(|t| t.chars().any(|c| c.is_alphanumeric())).collect() };
+    let words = |text: &'a str| -> BTreeSet<&'a str> { text.split(' ').filter(|t| t.chars().any(char::is_alphanumeric)).collect() };
     let (left, right) = (words(a), words(b));
     let union = left.union(&right).count();
     if union == 0 {

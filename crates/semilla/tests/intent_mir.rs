@@ -257,7 +257,7 @@ impl Pair {
             .map(|head| {
                 let name = format!("{}::claims::{}", semilla_normal::intent::CLAIMS_CRATE, head.function);
                 let ir = find(&compiled.records, &name).unwrap_or_else(|| panic!("no record {name}"));
-                let item = head.scope.first().map(|scope| scope.to_string());
+                let item = head.scope.first().cloned();
                 let property = Property {
                     ir,
                     own: &own,
@@ -457,7 +457,7 @@ fn pair(name: &str) -> Pair {
     Pair::build(name, (OLD_SHOP, OLD_USER), (&new_shop(), OLD_USER))
 }
 
-const PRIVATE: &str = r#"use semilla_intent::prelude::*;
+const PRIVATE: &str = r"use semilla_intent::prelude::*;
 
 // A field read through a reference parameter, before any other use of the type: the type check
 // decodes the type from the metadata first (the order of R78.2-1).
@@ -489,7 +489,7 @@ fn reads_private(x: u32) -> bool {
         && before::shop::sibling() == after::shop::api::sibling()
         && before::shop::globbed::hidden() == 2
 }
-"#;
+";
 
 // rule+ R78.1-1 R78.1-2 R78.1-3 R78.2-1 R78.2-2 R78.4-1
 // rule- R78.1-1
@@ -559,7 +559,7 @@ fn without_the_open_folders_each_private_item_is_an_error() {
     assert!(codes.contains("E0603") && codes.contains("E0616") && codes.contains("E0624"), "{codes:?}");
 }
 
-const CLAIMS_TEXT: &str = r#"use semilla_intent::prelude::*;
+const CLAIMS_TEXT: &str = r"use semilla_intent::prelude::*;
 
 #[change(shop::half)]
 fn half_rounds_down(x: i32) -> bool {
@@ -610,7 +610,7 @@ fn ratio_float(x: f64) -> bool {
 fn add_panics(a: u32) -> bool {
     panics(|| before::shop::add(a, u32::MAX)) || a == 0
 }
-"#;
+";
 
 // rule+ R78.4-2 R78.4-3 R78.4-4 R78.4-5
 // rule- R78.4-2 R78.4-3 R78.4-4 R78.4-5
@@ -901,7 +901,7 @@ fn the_second_build_gives_the_old_members_a_new_identity_and_shares_an_unchanged
     assert!(format!("{error:#}").contains("no copy of the second build"), "{error:#}");
 }
 
-const ROUND_TWO: &str = r#"use semilla_intent::prelude::*;
+const ROUND_TWO: &str = r"use semilla_intent::prelude::*;
 
 #[same(shop::abs)]
 fn abs(x: i32) -> bool {
@@ -914,7 +914,7 @@ fn bag() -> bool {
     let a = after::shop::Bag::new();
     a.items.len() == b.items.len() && a.count == 0 && after::shop::Bag::size(&a) == before::shop::Bag::size(&b)
 }
-"#;
+";
 
 // rule+ R78.4-7
 // rule- R78.4-7
@@ -1056,7 +1056,7 @@ fn the_claim_mir_keeps_each_proof_and_each_false_claim_of_the_model_of_10r1() {
 
 /// A type with a new private field (a cached length), and a field whose type changes from a type
 /// of the crate to a plain integer (the trial of draft 3).
-const REL_OLD: &str = r#"
+const REL_OLD: &str = r"
 pub struct Cart { items: Vec<u32> }
 impl Cart {
     pub fn new() -> Cart { Cart { items: Vec::new() } }
@@ -1073,9 +1073,9 @@ impl Level {
     pub fn make(x: u8) -> Level { Level { v: Tier(x) } }
 }
 pub fn level_of(x: u8) -> Option<Level> { if x > 9 { None } else { Some(Level::make(x)) } }
-"#;
+";
 
-const REL_NEW: &str = r#"
+const REL_NEW: &str = r"
 pub struct Cart { items: Vec<u32>, len: usize }
 impl Cart {
     pub fn new() -> Cart { Cart { items: Vec::new(), len: 0 } }
@@ -1090,9 +1090,9 @@ impl Level {
     pub fn make(x: u8) -> Level { Level { v: x as i8 } }
 }
 pub fn level_of(x: u8) -> Option<Level> { if x >= 10 { None } else { Some(Level::make(x)) } }
-"#;
+";
 
-const RELATIONS: &str = r#"use semilla_intent::prelude::*;
+const RELATIONS: &str = r"use semilla_intent::prelude::*;
 
 #[relation(before::shop::Cart, after::shop::Cart)]
 fn cart(b: &before::shop::Cart, a: &after::shop::Cart) -> bool {
@@ -1103,9 +1103,9 @@ fn cart(b: &before::shop::Cart, a: &after::shop::Cart) -> bool {
 fn level(b: &before::shop::Level, a: &after::shop::Level) -> bool {
     b.v.0 == a.v as u8
 }
-"#;
+";
 
-const REL_CLAIMS: &str = r#"
+const REL_CLAIMS: &str = r"
 #[same(shop::Cart::len)]
 fn len_prop(b: before::shop::Cart, a: after::shop::Cart) -> bool {
     before::shop::Cart::len(&b) == after::shop::Cart::len(&a)
@@ -1125,7 +1125,7 @@ fn level_of_same(x: u8) -> bool {
 fn make_same(x: u8) -> bool {
     same(&before::shop::Level::make(x), &after::shop::Level::make(x))
 }
-"#;
+";
 
 fn rel_pair(name: &str) -> Pair {
     Pair::build(name, (REL_OLD, ""), (REL_NEW, ""))
@@ -1270,7 +1270,7 @@ fn a_relation_is_a_hint_and_never_makes_a_proof_by_itself() {
 
 /// A list of bytes with a new cached length; `count` returns the length, and `bad` of the new
 /// version is one too large.
-const VIEW_OLD: &str = r#"
+const VIEW_OLD: &str = r"
 pub struct Doc { lines: Vec<u8> }
 impl Doc {
     pub fn count(&self) -> usize { self.lines.len() }
@@ -1280,9 +1280,9 @@ pub struct Tag { v: u8 }
 impl Tag {
     pub fn get(&self) -> u8 { self.v }
 }
-"#;
+";
 
-const VIEW_NEW: &str = r#"
+const VIEW_NEW: &str = r"
 pub struct Doc { lines: Vec<u8>, n: usize }
 impl Doc {
     pub fn count(&self) -> usize { self.n }
@@ -1292,7 +1292,7 @@ pub struct Tag { v: i8 }
 impl Tag {
     pub fn get(&self) -> u8 { self.v as u8 }
 }
-"#;
+";
 
 const VIEW: &str = "use semilla_intent::prelude::*;\n#[relation(before::shop::Doc, after::shop::Doc)]\nfn view(b: &before::shop::Doc, a: &after::shop::Doc) -> bool {\n    a.lines == b.lines && a.n == b.lines.len()\n}\n";
 
@@ -1372,11 +1372,10 @@ fn verdict_of(results: &[(String, ClaimVerdict)], name: &str) -> ClaimVerdict {
     results
         .iter()
         .find(|(function, _)| function == name)
-        .map(|(_, verdict)| verdict.clone())
-        .unwrap_or_else(|| panic!("no claim {name}"))
+        .map_or_else(|| panic!("no claim {name}"), |(_, verdict)| verdict.clone())
 }
 
-const PLACES: &str = r#"use semilla_intent::prelude::*;
+const PLACES: &str = r"use semilla_intent::prelude::*;
 
 #[same(shop::Counter::bump)]
 fn bump_twice(x: u32, y: u32) -> bool {
@@ -1467,7 +1466,7 @@ fn set_params(b: &mut before::shop::Counter, a: &mut after::shop::Counter, x: u3
         same(&*b, &*a)
     }
 }
-"#;
+";
 
 // rule+ R82.1-1 R82.1-2
 // rule- R82.1-1 R82.1-2
@@ -1506,7 +1505,7 @@ fn a_local_value_and_a_mut_parameter_are_places_that_each_call_writes_in_order()
     );
 }
 
-const EFFECTS: &str = r#"use semilla_intent::prelude::*;
+const EFFECTS: &str = r"use semilla_intent::prelude::*;
 
 #[same(shop::Counter::bump)]
 fn bump_effects(x: u32) -> bool {
@@ -1574,7 +1573,7 @@ fn set_outcome(x: u32) -> bool {
     let mut a = after::shop::Counter::new();
     same_outcome(|| before::shop::Counter::set(&mut b, x), || after::shop::Counter::set(&mut a, x))
 }
-"#;
+";
 
 // rule+ R82.2-1 R82.2-2
 // rule- R82.2-1 R82.2-2
@@ -1608,7 +1607,7 @@ fn effects_and_same_effects_compare_the_writes_of_the_calls_in_their_order() {
     assert!(matches!(verdict_of(&results, "take_outcome"), ClaimVerdict::False { .. }), "{results:?}");
 }
 
-const WRITERS: &str = r#"use semilla_intent::prelude::*;
+const WRITERS: &str = r"use semilla_intent::prelude::*;
 
 #[same(shop::emit_bytes)]
 fn emit_vec(x: u8) -> bool {
@@ -1627,7 +1626,7 @@ fn emit_string(x: u32) -> bool {
     after::shop::emit_text(&mut t, x);
     s == t
 }
-"#;
+";
 
 // rule+ R82.2-3
 // rule- R82.2-3
@@ -1708,7 +1707,7 @@ fn a_false_claim_with_mut_gives_a_test_that_makes_the_calls_in_order() {
 /// The shape of a soundness finding of 13c (the coordinator, 2026-11-26): a new private field
 /// caches the length; `count` reads it and `add` keeps it, but `push` forgets it (its MIR stays
 /// equal to the old MIR).
-const DOC_OLD: &str = r#"
+const DOC_OLD: &str = r"
 pub struct Doc { lines: Vec<u8> }
 impl Doc {
     pub fn new() -> Doc { Doc { lines: Vec::new() } }
@@ -1716,9 +1715,9 @@ impl Doc {
     pub fn push(&mut self, x: u8) { self.lines.push(x) }
     pub fn add(&mut self, x: u8) { self.lines.push(x) }
 }
-"#;
+";
 
-const DOC_NEW: &str = r#"
+const DOC_NEW: &str = r"
 pub struct Doc { lines: Vec<u8>, n: usize }
 impl Doc {
     pub fn new() -> Doc { Doc { lines: Vec::new(), n: 0 } }
@@ -1726,7 +1725,7 @@ impl Doc {
     pub fn push(&mut self, x: u8) { self.lines.push(x) }
     pub fn add(&mut self, x: u8) { self.lines.push(x); self.n += 1 }
 }
-"#;
+";
 
 const DOC_RELATION: &str = "use semilla_intent::prelude::*;\n#[relation(before::shop::Doc, after::shop::Doc)]\nfn doc(b: &before::shop::Doc, a: &after::shop::Doc) -> bool {\n    a.lines == b.lines && a.n == b.lines.len()\n}\n";
 

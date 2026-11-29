@@ -194,11 +194,9 @@ pub(crate) fn strip_facade(text: &str) -> String {
     let mut at = 0;
     while at < text.len() {
         let start = at == 0 || !(ident_char(bytes[at - 1]) || bytes[at - 1] == b':');
-        if start {
-            if let Some(word) = ["before::", "after::"].iter().find(|word| text[at..].starts_with(**word)) {
-                at += word.len();
-                continue;
-            }
+        if start && let Some(word) = ["before::", "after::"].iter().find(|word| text[at..].starts_with(**word)) {
+            at += word.len();
+            continue;
         }
         let c = text[at..].chars().next().unwrap_or(' ');
         out.push(c);
@@ -437,7 +435,7 @@ pub(crate) struct Pattern {
 
 impl Pattern {
     /// The count of the parameters.
-    pub fn arity(&self) -> usize {
+    pub(crate) fn arity(&self) -> usize {
         self.params.len()
     }
 }
@@ -919,8 +917,8 @@ fn unify(segs: &[Seg], text: &str, binding: &Binding) -> Option<Binding> {
                     done
                 });
             }
-            Seg::Hole(Hole::Value(number)) => match out.values.get(number) {
-                Some(known) => {
+            Seg::Hole(Hole::Value(number)) => {
+                if let Some(known) = out.values.get(number) {
                     if !text[at..].starts_with(known.as_str()) {
                         return None;
                     }
@@ -929,8 +927,7 @@ fn unify(segs: &[Seg], text: &str, binding: &Binding) -> Option<Binding> {
                         return None;
                     }
                     at = end;
-                }
-                None => {
+                } else {
                     let next = match segs.get(k + 1) {
                         Some(Seg::Lit(literal)) => Some(literal.as_str()),
                         None => None,
@@ -940,7 +937,7 @@ fn unify(segs: &[Seg], text: &str, binding: &Binding) -> Option<Binding> {
                     out.values.insert(*number, text[at..end].to_string());
                     at = end;
                 }
-            },
+            }
         }
     }
     (at == text.len()).then_some(out)
@@ -1005,7 +1002,7 @@ fn matches_at(body: &Mir, pattern: &Pattern, start: usize, binding: &Binding, ne
         if run.fits >= near.fits {
             *near = Near {
                 fits: run.fits,
-                body: body.elements.get(at).map(|(text, _)| text.clone()).unwrap_or_default(),
+                body: body.elements.get(at).map_or_default(|(text, _)| text.clone()),
                 closure: step.text.clone(),
             };
         }
@@ -1169,7 +1166,7 @@ fn matches_at(body: &Mir, pattern: &Pattern, start: usize, binding: &Binding, ne
         }
     }
     for found in &mut out {
-        found.elements.sort();
+        found.elements.sort_unstable();
         found.elements.dedup();
     }
     out.sort_by(|a, b| {
@@ -1511,11 +1508,13 @@ fn one_owner(checked: &mut [Checked]) {
 
 impl Checked {
     /// The text of the fact of the agent.
+    #[must_use]
     pub fn text(&self) -> String {
         format!("rewrite `fn {}` (the closure form, {})", self.function, self.file)
     }
 
     /// The key of the fact of the agent: the statement in its file.
+    #[must_use]
     pub fn option(&self) -> String {
         format!("#[rewrite] fn {} ({})", self.function, self.file)
     }
@@ -1753,7 +1752,7 @@ fn statements(input: &StepInput) -> Vec<(String, String, Option<(String, String)
                 .scope
                 .first()
                 .map(|scope| (scope.trim().to_string(), semilla_intent::heads::record_text(scope)));
-            let names = head.closures.first().map(|(names, _)| names.clone()).unwrap_or_default();
+            let names = head.closures.first().map_or_default(|(names, _)| names.clone());
             out.push((file.path.clone(), head.function.clone(), scope, names));
         }
     }
@@ -1822,8 +1821,8 @@ pub(crate) fn plan(
         // [R101.5-1] [R101.6-1] The case table of the pair: from the two closures, with the small
         // callees put in (R101.4-1). It changes no site.
         result.cases = match (
-            crate::cases::cases(&texts[0], &names, &callees),
-            crate::cases::cases(&texts[1], &names, &callees),
+            crate::cases::cases(&texts[0], &names, callees),
+            crate::cases::cases(&texts[1], &names, callees),
         ) {
             (Ok(old), Ok(new)) => {
                 let lines = crate::cases::table(&old, &new);
@@ -2064,16 +2063,12 @@ pub(crate) fn plan(
             .iter()
             .map(|site| format!("`{}` ({}:{})", site.body, site.file, site.line))
             .collect();
-        let binding: Vec<String> = result
-            .sites
-            .first()
-            .map(|site| {
-                site.binding
-                    .iter()
-                    .map(|(name, value)| format!("the parameter `{name}` binds to {value}"))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let binding: Vec<String> = result.sites.first().map_or_default(|site| {
+            site.binding
+                .iter()
+                .map(|(name, value)| format!("the parameter `{name}` binds to {value}"))
+                .collect()
+        });
         let binding = if binding.is_empty() {
             String::new()
         } else {
@@ -2114,7 +2109,8 @@ pub(crate) fn plan(
             }
         }
         result.edits = edits.into_iter().map(|(edit, _)| edit).collect();
-        for kept in [&result.kept] {
+        {
+            let kept = &result.kept;
             if !kept.is_empty() {
                 let note = format!(
                     "`#[rewrite] fn {}`: {} place(s) in the scope keep the old form with no edit ({RULE_KEPT}): {}",
@@ -2258,7 +2254,7 @@ fn regions(table: &MirTable) -> Vec<[Vec<usize>; 2]> {
         .filter(|(_, _, same)| *same)
         .map(|(a, b, _)| (rank[0][a], rank[1][b]))
         .collect();
-    anchors.sort();
+    anchors.sort_unstable();
     let mut out = Vec::new();
     let mut last = [0usize, 0usize];
     let mut first = true;
@@ -2273,8 +2269,8 @@ fn regions(table: &MirTable) -> Vec<[Vec<usize>; 2]> {
         let region = [part(0, from[0], a), part(1, from[1], b)];
         if !region[0].is_empty() && !region[1].is_empty() {
             let mut sorted = region;
-            sorted[0].sort();
-            sorted[1].sort();
+            sorted[0].sort_unstable();
+            sorted[1].sort_unstable();
             out.push(sorted);
         }
         last = [a, b];
@@ -2340,7 +2336,7 @@ pub(crate) fn groups(input: &StepInput, outcome: &mut StepOutcome) {
         let mut seen: Vec<Vec<usize>> = Vec::new();
         sites.retain(|(_, _, _, edits)| {
             let mut key = edits.clone();
-            key.sort();
+            key.sort_unstable();
             let new = !seen.contains(&key);
             seen.push(key);
             new
@@ -2584,16 +2580,15 @@ pub(crate) fn closure_template(
                     old.and_then(|old| map.get(&old).copied())
                 }
             });
-            let ty = match local.and_then(|local| mirs[side].local_type(local)) {
-                Some(ty) => intent_type(ty, side, &crates[side])?,
-                None => {
-                    // A parameter of one side only: the type of the other side, in this version.
-                    let other = if side == 0 { new } else { old };
-                    let ty = other
-                        .and_then(|local| mirs[1 - side].local_type(local))
-                        .ok_or("a parameter with no type")?;
-                    intent_type(ty, side, &crates[side])?
-                }
+            let ty = if let Some(ty) = local.and_then(|local| mirs[side].local_type(local)) {
+                intent_type(ty, side, &crates[side])?
+            } else {
+                // A parameter of one side only: the type of the other side, in this version.
+                let other = if side == 0 { new } else { old };
+                let ty = other
+                    .and_then(|local| mirs[1 - side].local_type(local))
+                    .ok_or("a parameter with no type")?;
+                intent_type(ty, side, &crates[side])?
             };
             lists[side].push(format!("{name}: {ty}"));
         }
@@ -2657,7 +2652,7 @@ pub(crate) fn open_templates(input: &StepInput, outcome: &mut StepOutcome) {
         if entry.kind != Some(EntryKind::NotMapped) || entry.syntax_only {
             continue;
         }
-        let item = outcome.edits[*edit].anchor().map(|anchor| anchor.item.clone()).unwrap_or_default();
+        let item = outcome.edits[*edit].anchor().map_or_default(|anchor| anchor.item.clone());
         let Some((body, shared)) = tables(outcome).into_iter().find(|(body, _)| body.name == item) else {
             continue;
         };

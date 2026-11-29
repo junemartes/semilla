@@ -83,17 +83,17 @@ pub(crate) const READ_PHASE: &str = "read the records of a cache folder";
 
 impl FileStore {
     fn memory(&self) -> std::sync::MutexGuard<'_, Memory> {
-        self.memory.lock().unwrap_or_else(|error| error.into_inner())
+        self.memory.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The value of a folder in memory, or a new read that goes into memory. With no key (the
     /// folder is not complete), each call reads again.
     fn cached<T: Clone>(&self, folder: &Path, map: fn(&mut Memory) -> &mut BTreeMap<FolderKey, T>, read: impl FnOnce() -> T) -> T {
         let key = self.key(folder);
-        if let Some(key) = &key {
-            if let Some(known) = map(&mut self.memory()).get(key) {
-                return known.clone();
-            }
+        if let Some(key) = &key
+            && let Some(known) = map(&mut self.memory()).get(key)
+        {
+            return known.clone();
         }
         let value = read();
         if let Some(key) = key {
@@ -902,7 +902,7 @@ fn store_fresh(db: &Arc<Db>, table: semilla_normal::anchors::Table, fresh: Vec<(
         let _span = semilla_core::tasks::span("the write of the new body records");
         work(&db);
     });
-    BODY_WRITES.lock().unwrap_or_else(|error| error.into_inner()).push(write);
+    BODY_WRITES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(write);
 }
 
 /// [R99.8-1] The writes of new body records that run in their own threads.
@@ -911,7 +911,7 @@ static BODY_WRITES: Mutex<Vec<std::thread::JoinHandle<()>>> = Mutex::new(Vec::ne
 /// [R99.8-1] Waits for each write of new body records: the file of the known keys of a build
 /// then has each record of the builds before it, and the end of a command has each write.
 pub(crate) fn join_body_writes() {
-    let writes = std::mem::take(&mut *BODY_WRITES.lock().unwrap_or_else(|error| error.into_inner()));
+    let writes = std::mem::take(&mut *BODY_WRITES.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
     for write in writes {
         let _ = write.join();
     }
@@ -966,7 +966,7 @@ pub(crate) fn unit_task(db: &Arc<Db>, file: &Path, keys: &Path) -> Result<()> {
     }
     UNIT_DONE
         .lock()
-        .unwrap_or_else(|error| error.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .insert(file.to_path_buf(), (state, index));
     semilla_core::timing::add(UNIT_PHASE, started);
     semilla_core::timing::count(UNIT_PHASE, "units done during the build", 1);
@@ -975,7 +975,7 @@ pub(crate) fn unit_task(db: &Arc<Db>, file: &Path, keys: &Path) -> Result<()> {
 
 /// [R96.2-1] True if a unit task resolved the file and the file did not change after the task.
 pub(crate) fn resolved_by_task(file: &Path) -> bool {
-    let done = UNIT_DONE.lock().unwrap_or_else(|error| error.into_inner());
+    let done = UNIT_DONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     done.get(file).is_some_and(|(state, _)| plain_state(file).as_ref() == Some(state))
 }
 
@@ -984,7 +984,7 @@ pub(crate) fn resolved_by_task(file: &Path) -> bool {
 pub(crate) fn forget_unit_tasks(folder: &Path) {
     UNIT_DONE
         .lock()
-        .unwrap_or_else(|error| error.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .retain(|file, _| !file.starts_with(folder));
 }
 
@@ -992,21 +992,21 @@ pub(crate) fn forget_unit_tasks(folder: &Path) {
 /// the index of `from`, and `from` did not change after the task, the index is the index of
 /// the copy (the copy has the same bytes).
 pub(crate) fn index_for_copy(from: &Path, to: &Path) {
-    let found = UNIT_DONE.lock().unwrap_or_else(|error| error.into_inner()).remove(from);
+    let found = UNIT_DONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(from);
     let Some((state, index)) = found else { return };
     if plain_state(from) != Some(state) {
         return;
     }
     COPY_INDEX
         .lock()
-        .unwrap_or_else(|error| error.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .insert(to.to_path_buf(), (state[0], index));
 }
 
 /// [R96.2-1] The index of a unit task for a file of a cache folder, if the file has the size of
 /// the bytes of the task. `None`: no such index (the caller makes the index).
 fn take_copy_index(file: &Path, size: u64) -> Option<Option<semilla_normal::index::UnitIndex>> {
-    let (known, index) = COPY_INDEX.lock().unwrap_or_else(|error| error.into_inner()).remove(file)?;
+    let (known, index) = COPY_INDEX.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(file)?;
     (known == size).then_some(index)
 }
 
@@ -1094,7 +1094,7 @@ static DATABASES: Mutex<Vec<(PathBuf, Option<Arc<Db>>)>> = Mutex::new(Vec::new()
 /// Opens the database of the cache folder of a repository, one time in a process. A database
 /// that does not open gives one note, and the store works with the files only.
 pub(crate) fn open_database(cache: &Path) -> Option<Arc<Db>> {
-    let mut all = DATABASES.lock().unwrap_or_else(|error| error.into_inner());
+    let mut all = DATABASES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some((_, db)) = all.iter().find(|(dir, _)| dir == cache) {
         return db.clone();
     }
@@ -1124,7 +1124,7 @@ pub(crate) fn open_database(cache: &Path) -> Option<Arc<Db>> {
 /// The database of the cache folder that has the path (the longest cache folder that is a
 /// start of the path), or `None`.
 pub(crate) fn database_for(path: &Path) -> Option<Arc<Db>> {
-    let all = DATABASES.lock().unwrap_or_else(|error| error.into_inner());
+    let all = DATABASES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     all.iter()
         .filter(|(dir, _)| path.starts_with(dir))
         .max_by_key(|(dir, _)| dir.as_os_str().len())
@@ -1193,7 +1193,7 @@ fn index_folder(db: &Arc<Db>, folder: &Path, key: &FolderKey) {
             ));
             INDEXED
                 .lock()
-                .unwrap_or_else(|error| error.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .insert(file.clone(), (state, Arc::new(index)));
         }
     }
@@ -1209,7 +1209,7 @@ fn index_folder(db: &Arc<Db>, folder: &Path, key: &FolderKey) {
         let _span = semilla_core::tasks::span("the write of the index of a record folder");
         let _ = db.put(puts);
     });
-    WRITES.lock().unwrap_or_else(|error| error.into_inner()).push(write);
+    WRITES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(write);
 }
 
 /// [R96.9-2] True if the writes of the index run in their own threads: the command turns it on
@@ -1232,7 +1232,7 @@ static WRITES: Mutex<Vec<std::thread::JoinHandle<()>>> = Mutex::new(Vec::new());
 /// command calls it.
 pub(crate) fn join_writes() {
     join_body_writes();
-    let writes = std::mem::take(&mut *WRITES.lock().unwrap_or_else(|error| error.into_inner()));
+    let writes = std::mem::take(&mut *WRITES.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
     for write in writes {
         let _ = write.join();
     }
@@ -1307,19 +1307,19 @@ fn read_unit(db: &Db, file: &Path, key: Option<&FolderKey>) -> Result<UnitRead> 
     // the same state. The read takes it (the memory of the store keeps the records of the
     // folder), so the index is not in memory for the rest of the command.
     let made = state.and_then(|state| {
-        let mut indexed = INDEXED.lock().unwrap_or_else(|error| error.into_inner());
+        let mut indexed = INDEXED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (known, _) = indexed.get(file)?;
         (*known == state).then(|| indexed.remove(file)).flatten().map(|(_, index)| index)
     });
-    if let Some(index) = made {
-        if let Some(records) = semilla_normal::index::records(&index, Some(&handle()?)) {
-            return Ok(UnitRead {
-                records,
-                put: None,
-                from_index: true,
-                full: false,
-            });
-        }
+    if let Some(index) = made
+        && let Some(records) = semilla_normal::index::records(&index, Some(&handle()?))
+    {
+        return Ok(UnitRead {
+            records,
+            put: None,
+            from_index: true,
+            full: false,
+        });
     }
     let stored = state.and_then(|state| {
         db.get(Kind::Index, &index_key(db, file), semilla_normal::index::FORMAT, |payload| {
@@ -1331,15 +1331,15 @@ fn read_unit(db: &Db, file: &Path, key: Option<&FolderKey>) -> Result<UnitRead> 
             (known == state).then(|| semilla_normal::index::decode(rest)).flatten()
         })
     });
-    if let Some(index) = stored {
-        if let Some(records) = semilla_normal::index::records(&index, Some(&handle()?)) {
-            return Ok(UnitRead {
-                records,
-                put: None,
-                from_index: true,
-                full: false,
-            });
-        }
+    if let Some(index) = stored
+        && let Some(records) = semilla_normal::index::records(&index, Some(&handle()?))
+    {
+        return Ok(UnitRead {
+            records,
+            put: None,
+            from_index: true,
+            full: false,
+        });
     }
     let bytes = std::fs::read(file).with_context(|| format!("cannot read {}", file.display()))?;
     if let Some((index, records)) = semilla_normal::index::build(&bytes, Some(&handle()?)) {
@@ -1361,7 +1361,7 @@ fn read_unit(db: &Db, file: &Path, key: Option<&FolderKey>) -> Result<UnitRead> 
     let text = String::from_utf8(bytes).with_context(|| format!("cannot read {}", file.display()))?;
     let unit = semilla_normal::unit_settings(&text);
     let mut records = semilla_normal::parse_records(&text).with_context(|| format!("in {}", file.display()))?;
-    for record in records.iter_mut() {
+    for record in &mut records {
         record.unit.clone_from(&unit);
     }
     Ok(UnitRead {
@@ -1637,10 +1637,10 @@ mod tests {
         for round in 0..40 {
             db.put(entries(&format!("{me} {round}"), 5)).unwrap();
             for at in 0..5 {
-                if let Some(found) = read(&db, &format!("{other} {round} {at}")) {
-                    if found != format!("{other} {round} payload {at}").repeat(50).into_bytes() {
-                        std::process::exit(4);
-                    }
+                if let Some(found) = read(&db, &format!("{other} {round} {at}"))
+                    && found != format!("{other} {round} payload {at}").repeat(50).into_bytes()
+                {
+                    std::process::exit(4);
                 }
             }
         }
@@ -2034,7 +2034,7 @@ mod tests {
         let db = open_database(dir.path()).unwrap();
         let identity = crate::store::binary_identity();
         let gone = format!("opaque 00 {identity} old:new 0");
-        let other = format!("opaque 00 other-binary a:b 0");
+        let other = "opaque 00 other-binary a:b 0".to_string();
         db.put(vec![
             (Kind::Opaque, gone.clone(), OPAQUE_FORMAT, b"x".to_vec()),
             (Kind::Opaque, other.clone(), OPAQUE_FORMAT, b"x".to_vec()),
@@ -2188,7 +2188,7 @@ mod tests {
     // rule+ R89.7-1
     #[test]
     fn a_read_of_the_database_keeps_no_pages_of_the_value() {
-        let _one = PAGES.lock().unwrap_or_else(|error| error.into_inner());
+        let _one = PAGES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let dir = tempfile::tempdir().unwrap();
         let (db, sum) = large_entry(dir.path());
         let before = file_pages();
@@ -2208,7 +2208,7 @@ mod tests {
     // rule- R89.7-1
     #[test]
     fn a_read_with_no_release_keeps_the_pages_of_the_value() {
-        let _one = PAGES.lock().unwrap_or_else(|error| error.into_inner());
+        let _one = PAGES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let dir = tempfile::tempdir().unwrap();
         let (db, sum) = large_entry(dir.path());
         let before = file_pages();

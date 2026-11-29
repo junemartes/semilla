@@ -149,6 +149,7 @@ fn key(stream: TokenStream) -> String {
 }
 
 /// The text of a condition for a message: `feature = "x"`, `all(unix, test)`.
+#[must_use]
 pub fn show(key: &str) -> String {
     let mut out = String::new();
     let mut quoted = false;
@@ -383,15 +384,16 @@ impl Cover {
         let trees: Vec<TokenTree> = condition.clone().into_iter().collect();
         let key = key(condition);
         let covered = match file {
-            Some(file) => match self.places.get(&(file.to_string(), key.clone())) {
-                Some(covered) => *covered,
-                // A place that the text scan did not find: each tree with the file must cover it.
-                None => {
+            Some(file) => {
+                if let Some(covered) = self.places.get(&(file.to_string(), key.clone())) {
+                    *covered
+                } else {
+                    // A place that the text scan did not find: each tree with the file must cover it.
                     let pred = parse(&trees);
                     let with: Vec<&Side> = self.sides.iter().filter(|side| side.files.contains(file)).collect();
                     !with.is_empty() && with.iter().all(|side| covered_at(&pred, file, side))
                 }
-            },
+            }
             None => self.covered.contains(&key),
         };
         if !covered || *mode == Mode::Plain {
@@ -446,6 +448,7 @@ pub(crate) fn own_conditions(attr: &str) -> Vec<Pred> {
 /// such configuration gets "not on this target" if its value depends on the target, else "no
 /// option of Semilla switches it". `keys`: the key texts of `Cover::not_covered`. The result
 /// is by the text of [`show`].
+#[must_use]
 pub fn other_state_options(keys: &BTreeSet<String>, truths: &[Vec<ConfigTruth>; 2], others: &[crate::OtherConfig]) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     if others.is_empty() {
@@ -477,16 +480,15 @@ pub fn other_state_options(keys: &BTreeSet<String>, truths: &[Vec<ConfigTruth>; 
             .filter(|other| first.contains(&other.option))
             .find(gives)
             .or_else(|| others.iter().find(gives));
-        let text = match found {
-            Some(other) => format!("`{}`", other.option),
-            None => {
-                let mut names = BTreeSet::new();
-                atoms(&pred, &mut names);
-                if names.iter().any(|atom| crate::uncompiled::target_atom(atom)) {
-                    "not on this target".to_string()
-                } else {
-                    "no option of Semilla switches it".to_string()
-                }
+        let text = if let Some(other) = found {
+            format!("`{}`", other.option)
+        } else {
+            let mut names = BTreeSet::new();
+            atoms(&pred, &mut names);
+            if names.iter().any(|atom| crate::uncompiled::target_atom(atom)) {
+                "not on this target".to_string()
+            } else {
+                "no option of Semilla switches it".to_string()
             }
         };
         out.insert(show(key), text);
@@ -676,9 +678,9 @@ mod tests {
         Unit {
             target: target.to_string(),
             package: "crates/a".to_string(),
-            cfg: cfg.iter().map(|f| f.to_string()).collect(),
-            files: files.iter().map(|f| f.to_string()).collect(),
-            root: files.first().map(|f| f.to_string()).unwrap_or_default(),
+            cfg: cfg.iter().map(std::string::ToString::to_string).collect(),
+            files: files.iter().map(std::string::ToString::to_string).collect(),
+            root: files.first().map_or_default(std::string::ToString::to_string),
         }
     }
 
@@ -796,7 +798,7 @@ mod tests {
             let without = Mode::Without("debug_assertions".to_string());
             assert!(!with_mode(&without, || covered(condition())) && with_mode(&without, || covered_call("cfg!(test)")));
             assert!(!with_mode(&without, || covered("all(test, debug_assertions)".parse().unwrap())));
-            let set = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<BTreeSet<String>>();
+            let set = |names: &[&str]| names.iter().map(std::string::ToString::to_string).collect::<BTreeSet<String>>();
             let at_lib = |mode: &Mode, text: &str| {
                 with_mode(mode, || {
                     let _at = at(LIB);
