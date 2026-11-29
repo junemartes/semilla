@@ -68,6 +68,26 @@ fn trait_method(record: &semilla_normal::BodyRecord) -> Option<String> {
     Some(format!("{}::{method}", record.impl_of[1]))
 }
 
+/// The rename map of a step from the old names to the new names. An empty map keeps each name.
+#[derive(Clone, Copy)]
+struct Rename<'a> {
+    renames: &'a [(String, String)],
+}
+
+impl Rename<'_> {
+    /// The map that keeps each name.
+    const IDENTITY: Rename<'static> = Rename { renames: &[] };
+
+    /// The new name of an old name or of a text with old names.
+    fn apply(self, text: &str) -> String {
+        if self.renames.is_empty() {
+            text.to_string()
+        } else {
+            semilla_normal::paths::rename(text, self.renames)
+        }
+    }
+}
+
 /// The names with records in two files or more in one tree (two targets with one crate name,
 /// R61.14-1): each file is a source body, and a node of the walk (R61.16-1). A node of such a
 /// name is the name, the mark `SOURCE`, and the file; a node of each other name is the name.
@@ -83,7 +103,7 @@ const SOURCE: char = '\u{1}';
 
 impl Sources {
     /// The names of the new namespace with records in two files in one side.
-    fn new(sides: [&EquivSide; 2], rename: &dyn Fn(&str) -> String) -> Sources {
+    fn new(sides: [&EquivSide; 2], rename: Rename<'_>) -> Sources {
         let mut names = BTreeSet::new();
         let mut files: BTreeMap<(String, String), String> = BTreeMap::new();
         for (index, side) in sides.iter().enumerate() {
@@ -95,7 +115,7 @@ impl Sources {
                     }
                 }
                 if targets.values().collect::<BTreeSet<_>>().len() > 1 {
-                    names.insert(if index == 0 { rename(name) } else { name.to_string() });
+                    names.insert(if index == 0 { rename.apply(name) } else { name.to_string() });
                     for (target, file) in targets {
                         files.insert((name.to_string(), target.to_string()), file.to_string());
                     }
@@ -105,7 +125,7 @@ impl Sources {
         // A name with two files in one side only: the files of the targets of the other side.
         for (index, side) in sides.iter().enumerate() {
             for (name, list) in &side.records {
-                if !names.contains(&if index == 0 { rename(name) } else { name.to_string() }) {
+                if !names.contains(&if index == 0 { rename.apply(name) } else { name.to_string() }) {
                     continue;
                 }
                 for record in list {
@@ -190,14 +210,14 @@ impl Graph {
     /// The graph of the source bodies (R61.16-1): a name of `sources` is one node for each file.
     /// A call in a record goes to the body of the callee in the target of the record, else to
     /// each source body of the callee.
-    fn new(sides: [&EquivSide; 2], rename: &dyn Fn(&str) -> String, sources: &Sources) -> Graph {
+    fn new(sides: [&EquivSide; 2], rename: Rename<'_>, sources: &Sources) -> Graph {
         let mut graph = Graph {
             callers: BTreeMap::new(),
             callees: BTreeMap::new(),
             trait_of: BTreeMap::new(),
         };
         for (index, side) in sides.iter().enumerate() {
-            let map = |name: &str| if index == 0 { rename(name) } else { name.to_string() };
+            let map = |name: &str| if index == 0 { rename.apply(name) } else { name.to_string() };
             for (name, list) in &side.records {
                 for record in list {
                     let caller = sources.node(&map(name), record);
@@ -271,8 +291,11 @@ impl Graph {
 /// (an edit, a changed graph, a changed instance, a changed closure, a changed constant value
 /// in the text of a body), each body with a different constant value (`cv`), and each impl
 /// method of a type that a `dyn` candidate set adds or removes. The new names.
-fn start_set(old: &EquivSide, new: &EquivSide, renames: &[(String, String)], rename: &dyn Fn(&str) -> String) -> BTreeSet<String> {
-    let mut start: BTreeSet<String> = super::changed_names(old, new, renames).into_iter().map(|name| rename(&name)).collect();
+fn start_set(old: &EquivSide, new: &EquivSide, renames: &[(String, String)], rename: Rename<'_>) -> BTreeSet<String> {
+    let mut start: BTreeSet<String> = super::changed_names(old, new, renames)
+        .into_iter()
+        .map(|name| rename.apply(&name))
+        .collect();
     for (name, list) in &new.records {
         let old_list = old.records.get(rename_back(name, renames).as_str());
         let values = |list: &Vec<&semilla_normal::BodyRecord>| list.iter().map(|record| record.cv.clone()).collect::<BTreeSet<_>>();
@@ -283,20 +306,19 @@ fn start_set(old: &EquivSide, new: &EquivSide, renames: &[(String, String)], ren
         }
     }
     // The candidates of a call through `dyn Trait` (R61.3-3).
-    let casts = |side: &EquivSide, map: &dyn Fn(&str) -> String| -> BTreeSet<(String, String)> {
+    let casts = |side: &EquivSide, map: Rename<'_>| -> BTreeSet<(String, String)> {
         side.records
             .values()
             .flatten()
-            .flat_map(|record| record.dyn_casts.iter().map(|(t, ty)| (map(t), map(ty))))
+            .flat_map(|record| record.dyn_casts.iter().map(|(t, ty)| (map.apply(t), map.apply(ty))))
             .collect()
     };
-    let identity = |text: &str| text.to_string();
-    let (before, after) = (casts(old, rename), casts(new, &identity));
+    let (before, after) = (casts(old, rename), casts(new, Rename::IDENTITY));
     for (trait_path, ty) in before.symmetric_difference(&after) {
         for list in new.records.values().chain(old.records.values()) {
             for record in list {
-                if record.impl_of.len() == 2 && rename(&record.impl_of[1]) == *trait_path && rename(&record.impl_of[0]) == *ty {
-                    start.insert(rename(&record.name));
+                if record.impl_of.len() == 2 && rename.apply(&record.impl_of[1]) == *trait_path && rename.apply(&record.impl_of[0]) == *ty {
+                    start.insert(rename.apply(&record.name));
                 }
             }
         }
@@ -311,7 +333,7 @@ fn start_nodes(
     old: &EquivSide,
     new: &EquivSide,
     renames: &[(String, String)],
-    rename: &dyn Fn(&str) -> String,
+    rename: Rename<'_>,
     sources: &Sources,
 ) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
@@ -321,20 +343,19 @@ fn start_nodes(
             out.insert(name.clone());
             continue;
         }
-        let by_file = |list: Option<&Vec<&semilla_normal::BodyRecord>>, map: &dyn Fn(&str) -> String| -> BTreeMap<String, Content> {
+        let by_file = |list: Option<&Vec<&semilla_normal::BodyRecord>>, map: Rename<'_>| -> BTreeMap<String, Content> {
             let mut files: BTreeMap<String, Content> = BTreeMap::new();
             for record in list.into_iter().flatten() {
                 files
                     .entry(sources.file(record))
                     .or_default()
-                    .insert((map(&record.text), record.cv.clone()));
+                    .insert((map.apply(&record.text), record.cv.clone()));
             }
             files
         };
-        let identity = |text: &str| text.to_string();
         let (before, after) = (
             by_file(old.records.get(rename_back(name, renames).as_str()), rename),
-            by_file(new.records.get(name.as_str()), &identity),
+            by_file(new.records.get(name.as_str()), Rename::IDENTITY),
         );
         let files: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
         let changed: Vec<&String> = files.iter().copied().filter(|file| before.get(*file) != after.get(*file)).collect();
@@ -360,16 +381,10 @@ fn rename_back(name: &str, renames: &[(String, String)]) -> String {
 /// no proof by an equal MIR text. A closure past [`MAX_CLOSURE`] bodies names each body of the
 /// two trees (the safe side).
 pub(super) fn closure_config(old: &EquivSide, new: &EquivSide, renames: &[(String, String)]) -> ConfigReach {
-    let rename = |text: &str| {
-        if renames.is_empty() {
-            text.to_string()
-        } else {
-            semilla_normal::paths::rename(text, renames)
-        }
-    };
-    let sources = Sources::new([old, new], &rename);
-    let start = start_nodes(&start_set(old, new, renames, &rename), old, new, renames, &rename, &sources);
-    let graph = Graph::new([old, new], &rename, &sources);
+    let rename = Rename { renames };
+    let sources = Sources::new([old, new], rename);
+    let start = start_nodes(&start_set(old, new, renames, rename), old, new, renames, rename, &sources);
+    let graph = Graph::new([old, new], rename, &sources);
     let mut seen: BTreeSet<String> = start.clone();
     let mut queue: std::collections::VecDeque<String> = start.into_iter().collect();
     let mut complete = true;
@@ -425,16 +440,10 @@ impl NormalOracle {
         limits: ReachLimits<'_>,
     ) -> ConfigReach {
         let ReachLimits { spent, limit, safety } = limits;
-        let rename = |text: &str| {
-            if renames.is_empty() {
-                text.to_string()
-            } else {
-                semilla_normal::paths::rename(text, renames)
-            }
-        };
-        let sources = Sources::new([old, new], &rename);
-        let start = start_nodes(&start_set(old, new, renames, &rename), old, new, renames, &rename, &sources);
-        let graph = Graph::new([old, new], &rename, &sources);
+        let rename = Rename { renames };
+        let sources = Sources::new([old, new], rename);
+        let start = start_nodes(&start_set(old, new, renames, rename), old, new, renames, rename, &sources);
+        let graph = Graph::new([old, new], rename, &sources);
         // The full reverse closure, with the depth and the first parent of each body.
         let (depth, parent) = walk::reverse_closure(&start, &graph);
         let closure: Vec<String> = depth.keys().filter(|name| !start.contains(*name)).cloned().collect();
@@ -455,16 +464,16 @@ impl NormalOracle {
             // The checks of one round run in parallel; each sees the set of the round before.
             let snapshot: Arc<BTreeSet<String>> = Arc::new(walk::names_of(&walk.must, renames));
             let jobs = walk.jobs(&ready, &graph, &depth, (*spent, limit, safety));
-            let results = Self::reach_checks(
+            let round = Round {
                 solver,
                 old,
                 new,
                 renames,
-                &snapshot,
-                &jobs,
-                &sources,
-                crate::oracle::body_budget(limit, safety),
-            );
+                must: &snapshot,
+                sources: &sources,
+                budget: crate::oracle::body_budget(limit, safety),
+            };
+            let results = round.checks(&jobs);
             *spent = spent.saturating_add(results.iter().map(|(_, cost)| *cost).sum());
             if std::env::var_os("SEMILLA_TIMING").is_some() {
                 eprintln!("[timing] a round of the walk: {} checks, {} solver steps in all", results.len(), spent);
@@ -478,26 +487,31 @@ impl NormalOracle {
         out.must_inline = Arc::new(walk::names_of(&walk.must, renames));
         out
     }
+}
 
+/// The inputs of the checks of one round of the walk: the two sides, the set to inline, and the
+/// budget of each check.
+#[derive(Clone, Copy)]
+struct Round<'a> {
+    solver: &'a semilla_smt::Solver,
+    old: &'a EquivSide<'a>,
+    new: &'a EquivSide<'a>,
+    renames: &'a [(String, String)],
+    must: &'a Arc<BTreeSet<String>>,
+    sources: &'a Sources,
+    budget: semilla_smt::budget::Budget,
+}
+
+impl Round<'_> {
     /// The checks of one round of the walk, in up to 8 threads: each caller with each body of
     /// `must` inlined, and no proof by an equal MIR text.
-    #[allow(clippy::too_many_arguments)]
-    fn reach_checks(
-        solver: &semilla_smt::Solver,
-        old: &EquivSide,
-        new: &EquivSide,
-        renames: &[(String, String)],
-        must: &Arc<BTreeSet<String>>,
-        jobs: &[(String, Vec<String>)],
-        sources: &Sources,
-        budget: semilla_smt::budget::Budget,
-    ) -> Vec<(Verdict, u64)> {
+    fn checks(&self, jobs: &[(String, Vec<String>)]) -> Vec<(Verdict, u64)> {
         let next = std::sync::atomic::AtomicUsize::new(0);
         let results: std::sync::Mutex<Vec<(usize, (Verdict, u64))>> = std::sync::Mutex::new(Vec::new());
         let threads = std::thread::available_parallelism()
             .map_or(4, std::num::NonZero::get)
             .clamp(1, 8)
-            .min(jobs.len().max(1));
+            .min(jobs.len());
         std::thread::scope(|scope| {
             for _ in 0..threads {
                 scope.spawn(|| {
@@ -505,7 +519,7 @@ impl NormalOracle {
                         let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let Some((name, _)) = jobs.get(at) else { break };
                         let before = semilla_smt::budget::used();
-                        let verdict = Self::reach_one(solver, old, new, renames, must, name, sources, budget);
+                        let verdict = self.one(name);
                         let cost = semilla_smt::budget::used() - before;
                         results
                             .lock()
@@ -523,17 +537,16 @@ impl NormalOracle {
     /// The check of one reached caller. A name with more than one source body (two packages
     /// with a target of one kind and one name, R61.14-1) has a check for each: the name is
     /// equivalent only if each one is, and a difference of one is the result.
-    #[allow(clippy::too_many_arguments)]
-    fn reach_one(
-        solver: &semilla_smt::Solver,
-        old: &EquivSide,
-        new: &EquivSide,
-        renames: &[(String, String)],
-        must: &Arc<BTreeSet<String>>,
-        node: &str,
-        sources: &Sources,
-        budget: semilla_smt::budget::Budget,
-    ) -> Verdict {
+    fn one(&self, node: &str) -> Verdict {
+        let Round {
+            solver,
+            old,
+            new,
+            renames,
+            must,
+            sources,
+            budget,
+        } = *self;
         // A node of a source body (R61.16-1): only the records of its file.
         let name = name_of(node);
         let bodies: Vec<&semilla_normal::BodyRecord> = new
@@ -548,7 +561,19 @@ impl NormalOracle {
         for b in bodies {
             let verdict = match old.find(&rename_back(name, renames), &b.target, &b.unit) {
                 None => Verdict::NotDecided("the old tree has no record of the body".into()),
-                Some(a) => Self::check_pair(solver, a, b, old, new, renames, true, must, false, Some(budget)).verdict,
+                Some(a) => {
+                    let pair = super::PairCheck {
+                        solver,
+                        old,
+                        new,
+                        renames,
+                        with_renames: true,
+                        changed: must,
+                        equal_proof: false,
+                        budget: Some(budget),
+                    };
+                    pair.check(a, b).verdict
+                }
             };
             let rank = |verdict: &Verdict| match verdict {
                 Verdict::Different { .. } => 2,

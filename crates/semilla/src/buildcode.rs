@@ -247,7 +247,7 @@ fn is_manifest_or_lock(path: &str) -> bool {
 /// A failed read of the dependency graph is not a decision about build code (batch 5n, A6): the
 /// cause can be a package that is not in the cargo cache. The result is then a [`GraphFailure`],
 /// and the caller must not store it.
-pub(crate) fn changed_build_code(base: &Side, tree: &Side, full: &mut dyn FnMut(&Path) -> Result<HostInfo>) -> Result<Vec<Part>, GraphFailure> {
+pub(crate) fn changed_build_code(base: &Side, tree: &Side, full: &mut impl FnMut(&Path) -> Result<HostInfo>) -> Result<Vec<Part>, GraphFailure> {
     let mut scan = BuildScan::new(base, tree);
     if scan.changed.is_empty() {
         return Ok(Vec::new());

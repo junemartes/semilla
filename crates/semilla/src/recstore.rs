@@ -204,7 +204,7 @@ impl RecordStore for FileStore {
         // files: no entry stays with no folder.
         if let Some(db) = database_for(folder) {
             let prefix = folder_prefix(&db, folder);
-            let _ = db.remove_where(Kind::Index, &|key| key.starts_with(&prefix));
+            let _ = db.remove_where(Kind::Index, |key| key.starts_with(&prefix));
         }
         let mut memory = self.memory();
         memory.records.retain(|(path, _), _| path != folder);
@@ -435,7 +435,7 @@ impl Db {
     /// [R89.4-1, R89.4-2] Removes each entry of a kind whose key text `remove` accepts, in one write
     /// transaction (a stop in the middle leaves each entry). The result is the count of the
     /// removed entries.
-    pub(crate) fn remove_where(&self, kind: Kind, remove: &dyn Fn(&str) -> bool) -> Result<usize> {
+    pub(crate) fn remove_where(&self, kind: Kind, remove: impl Fn(&str) -> bool) -> Result<usize> {
         let started = std::time::Instant::now();
         let result = (|| -> Result<usize> {
             let txn = self.env.begin_rw_txn()?;
@@ -450,7 +450,7 @@ impl Db {
                     }
                     // A value of another form has no key text: it stays.
                     let Some(((_, text), _)) = split_value(&value) else { continue };
-                    if std::str::from_utf8(text).is_ok_and(remove) {
+                    if std::str::from_utf8(text).is_ok_and(&remove) {
                         gone.push(key.to_vec());
                     }
                 }
@@ -503,15 +503,15 @@ pub(crate) fn clean_database(cache: &Path, live: &Live) -> Result<usize> {
     join_body_writes();
     let Some(db) = database_for(cache) else { return Ok(0) };
     let root = db.cache.clone();
-    let mut count = db.remove_where(Kind::Index, &|key| key.strip_prefix("index ").is_none_or(|rel| !root.join(rel).is_file()))?;
+    let mut count = db.remove_where(Kind::Index, |key| key.strip_prefix("index ").is_none_or(|rel| !root.join(rel).is_file()))?;
     let identity = crate::store::binary_identity();
-    count += db.remove_where(Kind::Syntax, &|key| !key.ends_with(&format!(" {identity}")))?;
-    count += db.remove_where(Kind::Opaque, &|key| !keeps(key, &identity, live))?;
-    count += db.remove_where(Kind::Item, &|key| !keeps(key, &identity, live))?;
+    count += db.remove_where(Kind::Syntax, |key| !key.ends_with(&format!(" {identity}")))?;
+    count += db.remove_where(Kind::Opaque, |key| !keeps(key, &identity, live))?;
+    count += db.remove_where(Kind::Item, |key| !keeps(key, &identity, live))?;
     // [R93.4-1] The stored step results of a pair of trees that no stored step has, and each
     // body record that no records folder of a tree of a stored step uses.
-    count += db.remove_where(Kind::Step, &|key| !keeps(key, &identity, live))?;
-    count += db.remove_where(Kind::Body, &|key| {
+    count += db.remove_where(Kind::Step, |key| !keeps(key, &identity, live))?;
+    count += db.remove_where(Kind::Body, |key| {
         !key.strip_prefix(BODY_PHASE)
             .and_then(|rest| rest.strip_prefix(' '))
             .is_some_and(|body| live.bodies.contains(body))
@@ -640,7 +640,7 @@ pub(crate) struct PhaseDb {
 impl PhaseDb {
     /// The store of the database of a cache folder for the check of a step with these trees, or
     /// `None` (no database).
-    pub(crate) fn of(cache: &Path, before: &str, after: &str) -> Option<Arc<dyn semilla_verify::PhaseStore>> {
+    pub(crate) fn of(cache: &Path, before: &str, after: &str) -> Option<Arc<PhaseDb>> {
         let db = database_for(cache)?;
         Some(Arc::new(PhaseDb {
             db,
@@ -1191,11 +1191,11 @@ fn read_indexed(db: &Arc<Db>, folder: &Path, key: Option<&FolderKey>) -> Result<
     // [R88.2-1] The files decode in parallel; the records join in the order of the files, so
     // the result does not depend on the threads. [R99.5-1] Each file is a job of the pool of the
     // tasks (long-lived threads, the CPU share of R96.5-1).
-    let jobs: Vec<Box<dyn FnOnce() -> Result<UnitRead> + Send>> = files
+    let jobs: Vec<_> = files
         .iter()
         .map(|file| {
             let (db, file, key) = (db.clone(), file.clone(), key.cloned());
-            Box::new(move || read_unit(&db, &file, key.as_ref())) as Box<dyn FnOnce() -> Result<UnitRead> + Send>
+            move || read_unit(&db, &file, key.as_ref())
         })
         .collect();
     let results: Vec<(usize, Result<UnitRead>)> = semilla_core::tasks::run_all(jobs)
@@ -1889,7 +1889,7 @@ mod tests {
             return;
         }
         let db = open_database(Path::new(&dir)).unwrap();
-        let _ = db.remove_where(Kind::Index, &|_| true);
+        let _ = db.remove_where(Kind::Index, |_| true);
         std::process::exit(3);
     }
 
@@ -1905,7 +1905,7 @@ mod tests {
                 .map(|at| (Kind::Index, format!("index shared/x/{at}.jsonl"), "test-format-1", b"p".to_vec()))
                 .collect();
             db.put(&puts).unwrap();
-            assert_eq!(db.remove_where(Kind::Index, &|key| key.starts_with("index shared/y/")).unwrap(), 0);
+            assert_eq!(db.remove_where(Kind::Index, |key| key.starts_with("index shared/y/")).unwrap(), 0);
         }
         let status = child("recstore::tests::child_stop_in_the_middle_of_a_remove", "stop-after-0", dir.path())
             .wait()
@@ -2291,7 +2291,7 @@ mod tests {
         let (folder, file, key) = complete_folder(dir.path());
         index_folder(&db, &folder, &key);
         // With no entry in the database, the read takes the index from memory.
-        db.remove_where(Kind::Index, &|_| true).unwrap();
+        db.remove_where(Kind::Index, |_| true).unwrap();
         let read = read_unit(&db, &file, Some(&key)).unwrap();
         assert!(read.from_index && read.put.is_none(), "the read made a new index");
         assert_eq!(
