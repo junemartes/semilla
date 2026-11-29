@@ -1,5 +1,6 @@
 # The test suite and the style check of the workspace, for each pull request and for each push
-# to main.
+# to main. The suite runs in five jobs at the same time: `test` (each test without the case
+# set) and four `cases` jobs.
 #
 # A pull request run tests the merge of the branch with main. So it is the test of the tree
 # that the merge gives, also when main changed after the branch started.
@@ -23,10 +24,11 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
+  # Each test of the workspace, without the case set (the jobs `cases` run it).
   test:
     # Ubuntu 24.04 has glibc 2.39, which the pinned Z3 release needs.
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -52,11 +54,9 @@ jobs:
         run: scripts/fetch-z3.sh
 
       # The end-to-end tests make commits and git notes in temporary repositories. Git refuses
-      # the two when it has no author identity.
-      # Git also gets no background maintenance: after a commit, a new git starts a maintenance
-      # process that makes a lock file in `.git` for a short time. A test that copies the
-      # repository at that moment fails with "No such file or directory".
-      - name: Set a git identity, and stop the background maintenance of git
+      # the two when it has no author identity. Git also gets no background maintenance: its
+      # lock file can go away while a test copies a repository.
+      - name: Set a git identity
         run: |
           git config --global user.name "semilla CI"
           git config --global user.email "ci@semilla.invalid"
@@ -68,7 +68,58 @@ jobs:
 
       # SEMILLA_MIR_DRIVER is not set: the tests use the driver that the build made.
       - name: Test
-        run: cargo test --workspace --no-fail-fast --locked
+        run: cargo test --workspace --no-fail-fast --locked -- --skip each_case_gives_its_expected_text_and_keeps_the_properties
+
+  # The case set, in four jobs that run at the same time. scripts/case-shard.sh puts each group
+  # of the cases in exactly one job.
+  cases:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the system packages
+        run: sudo apt-get update && sudo apt-get install --yes libclang-dev
+
+      - name: Install the pinned tool chain
+        run: rustup toolchain install
+
+      - name: Restore the cargo cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+
+      - name: Install Z3
+        run: scripts/fetch-z3.sh
+
+      - name: Set a git identity
+        run: |
+          git config --global user.name "semilla CI"
+          git config --global user.email "ci@semilla.invalid"
+          git config --global maintenance.auto false
+          git config --global gc.auto 0
+
+      # The case set runs the binaries of the workspace.
+      - name: Build
+        run: cargo build --workspace --locked
+
+      - name: Select the groups of this job
+        run: |
+          groups="$(scripts/case-shard.sh ${{ matrix.shard }} 4)"
+          echo "groups: ${groups}"
+          echo "SEMILLA_CASES=${groups}" >> "${GITHUB_ENV}"
+
+      - name: Run the cases
+        run: cargo test --locked -p semilla --test cases each_case_gives_its_expected_text_and_keeps_the_properties
 
   # The mechanical checks of docs/STYLE.md: clippy pedantic, unreachable_pub, rustfmt, and the
   # forbidden patterns.
