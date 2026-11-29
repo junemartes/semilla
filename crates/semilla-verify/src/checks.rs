@@ -53,7 +53,18 @@ pub struct Outcome {
 
 impl Outcome {
     fn new(status: ClaimStatus) -> Outcome {
-        Outcome { status, explains: Vec::new(), category: None, effect: None, witness: None, hint: None, before: None, after: None, self_evident: false, complete_calls: Vec::new() }
+        Outcome {
+            status,
+            explains: Vec::new(),
+            category: None,
+            effect: None,
+            witness: None,
+            hint: None,
+            before: None,
+            after: None,
+            self_evident: false,
+            complete_calls: Vec::new(),
+        }
     }
 
     fn malformed(reason: impl Into<String>) -> Outcome {
@@ -102,9 +113,22 @@ impl BodyIndex {
         // [R89.3-1] The line starts of each file, one time for each file of each tree: the place
         // of each body is a search in the table, not a scan of the text before it.
         let mut lines = [LineTables::default(), LineTables::default()];
-        let mut index = BodyIndex { by_item: BTreeMap::new(), items: BTreeMap::new(), places: BTreeMap::new(), statuses: BTreeMap::new(), config: BTreeMap::new(), differs_in: BTreeMap::new(), equal_in: BTreeMap::new(), stopped: BTreeMap::new(), available: !bodies.is_empty() };
+        let mut index = BodyIndex {
+            by_item: BTreeMap::new(),
+            items: BTreeMap::new(),
+            places: BTreeMap::new(),
+            statuses: BTreeMap::new(),
+            config: BTreeMap::new(),
+            differs_in: BTreeMap::new(),
+            equal_in: BTreeMap::new(),
+            stopped: BTreeMap::new(),
+            available: !bodies.is_empty(),
+        };
         for body in bodies {
-            let twin_differs = index.statuses.get(&body.name).is_some_and(|status| !matches!(status, BodyStatus::Equal { .. }));
+            let twin_differs = index
+                .statuses
+                .get(&body.name)
+                .is_some_and(|status| !matches!(status, BodyStatus::Equal { .. }));
             if !(twin_differs && matches!(body.status, BodyStatus::Equal { .. })) {
                 index.statuses.insert(body.name.clone(), body.status.clone());
             }
@@ -114,7 +138,11 @@ impl BodyIndex {
             // tree can be a line of a different function in the old tree.
             let other = |workspace: &Workspace| find_item_by(&body.name, None, workspace);
             let [lines_after, lines_before] = &mut lines;
-            let item = if body.status == BodyStatus::BeforeOnly { find_item(body, before, lines_before).or_else(|| other(after)) } else { find_item(body, after, lines_after).or_else(|| other(before)) };
+            let item = if body.status == BodyStatus::BeforeOnly {
+                find_item(body, before, lines_before).or_else(|| other(after))
+            } else {
+                find_item(body, after, lines_after).or_else(|| other(before))
+            };
             // The rules of the build configuration change no status (design 35). A body with a
             // cause in `stopped` is a body with a text edit: its uses go to the notes.
             let stopped = !body.stopped.is_empty();
@@ -122,8 +150,19 @@ impl BodyIndex {
             // R70.2-1 (c): the uses of the note come from the name record of the tree of the
             // body. A use that resolves to a definition that the configuration builds gives no
             // note. The status of the body does not change (the stop of a proof stays).
-            let trees = if body.status == BodyStatus::BeforeOnly { [before, after] } else { [after, before] };
-            let filter = |list: &[String]| -> Vec<String> { list.iter().filter_map(|entry| match &item { Some(item) => crate::records::cfg_use(trees, item, entry), None => Some(entry.clone()) }).collect() };
+            let trees = if body.status == BodyStatus::BeforeOnly {
+                [before, after]
+            } else {
+                [after, before]
+            };
+            let filter = |list: &[String]| -> Vec<String> {
+                list.iter()
+                    .filter_map(|entry| match &item {
+                        Some(item) => crate::records::cfg_use(trees, item, entry),
+                        None => Some(entry.clone()),
+                    })
+                    .collect()
+            };
             let config = filter(&body.config);
             let stopped_uses = filter(&body.stopped);
             if uses_config {
@@ -148,7 +187,11 @@ impl BodyIndex {
                 }
             }
             if !body.differs_in.is_empty() {
-                index.differs_in.entry(body.name.clone()).or_default().extend(body.differs_in.iter().cloned());
+                index
+                    .differs_in
+                    .entry(body.name.clone())
+                    .or_default()
+                    .extend(body.differs_in.iter().cloned());
                 if let Some(item) = &item {
                     index.differs_in.entry(item.clone()).or_default().extend(body.differs_in.iter().cloned());
                 }
@@ -241,7 +284,10 @@ impl BodyIndex {
     }
 
     pub fn item_of(&self, body: &BodyComparison) -> Option<String> {
-        self.places.get(&(body.name.clone(), body.span.clone())).or_else(|| self.items.get(&body.name)).cloned()
+        self.places
+            .get(&(body.name.clone(), body.span.clone()))
+            .or_else(|| self.items.get(&body.name))
+            .cloned()
     }
 
     /// True if at least one MIR body belongs to the item: a checked configuration compiles it.
@@ -271,7 +317,11 @@ impl BodyIndex {
                 BodyStatus::BeforeOnly | BodyStatus::AfterOnly => different = true,
             }
         }
-        Some(if different { BodyStatus::Different { cfg_changed } } else { BodyStatus::Equal { level, proof } })
+        Some(if different {
+            BodyStatus::Different { cfg_changed }
+        } else {
+            BodyStatus::Equal { level, proof }
+        })
     }
 }
 
@@ -305,7 +355,10 @@ impl LineTables {
     /// boundary of the text.
     pub(crate) fn place(&mut self, file: &str, text: &str, offset: usize) -> Option<(usize, usize)> {
         text.get(..offset)?;
-        let starts = self.0.entry(file.to_string()).or_insert_with(|| std::iter::once(0).chain(text.match_indices('\n').map(|(at, _)| at + 1)).collect());
+        let starts = self
+            .0
+            .entry(file.to_string())
+            .or_insert_with(|| std::iter::once(0).chain(text.match_indices('\n').map(|(at, _)| at + 1)).collect());
         // The count of the line starts at or before the offset is the line.
         let line = starts.partition_point(|start| *start <= offset);
         let start = starts[line - 1];
@@ -317,13 +370,33 @@ impl LineTables {
 fn find_item_in(file: &str, range: (usize, usize), workspace: &Workspace, lines: &mut LineTables) -> Option<String> {
     let text = workspace.rust_files.get(file)?;
     let (start, end) = (lines.place(file, text, range.0)?, lines.place(file, text, range.1)?);
-    let inside = |item: &&semilla_syntax::Item| item.kind == semilla_syntax::ItemKind::Fn && item.file == file && (item.line_start, item.col_start) <= start && end <= (item.line_end, item.col_end);
+    let inside = |item: &&semilla_syntax::Item| {
+        item.kind == semilla_syntax::ItemKind::Fn
+            && item.file == file
+            && (item.line_start, item.col_start) <= start
+            && end <= (item.line_end, item.col_end)
+    };
     let found: Vec<&semilla_syntax::Item> = match workspace.body_items() {
-        Some(index) => index.by_file.get(file).into_iter().flatten().filter_map(|body| workspace.items.get(&body.path)).filter(inside).collect(),
+        Some(index) => index
+            .by_file
+            .get(file)
+            .into_iter()
+            .flatten()
+            .filter_map(|body| workspace.items.get(&body.path))
+            .filter(inside)
+            .collect(),
         None => workspace.items.values().filter(inside).collect(),
     };
     // The smallest item: the last start, then the first end, then the first path.
-    found.into_iter().max_by(|a, b| (a.line_start, a.col_start).cmp(&(b.line_start, b.col_start)).then((b.line_end, b.col_end).cmp(&(a.line_end, a.col_end))).then(b.path.cmp(&a.path))).map(|item| item.path.clone())
+    found
+        .into_iter()
+        .max_by(|a, b| {
+            (a.line_start, a.col_start)
+                .cmp(&(b.line_start, b.col_start))
+                .then((b.line_end, b.col_end).cmp(&(a.line_end, a.col_end)))
+                .then(b.path.cmp(&a.path))
+        })
+        .map(|item| item.path.clone())
 }
 
 /// Finds the syntax item of a MIR body name and span.
@@ -337,12 +410,22 @@ pub fn find_item_by(name: &str, span: Option<&(String, usize)>, workspace: &Work
     // span. The answer is the answer of the full search: the smallest item at the line, and of
     // two equal items the first path.
     if let Some(index) = workspace.body_items() {
-        let known = |found: &semilla_syntax::load::FoundItems| found.get(name).and_then(|spans| spans.iter().find(|(at, _)| at.as_ref() == span).map(|(_, item)| item.clone()));
+        let known = |found: &semilla_syntax::load::FoundItems| {
+            found
+                .get(name)
+                .and_then(|spans| spans.iter().find(|(at, _)| at.as_ref() == span).map(|(_, item)| item.clone()))
+        };
         if let Some(item) = known(&index.found.lock().unwrap_or_else(|error| error.into_inner())) {
             return item;
         }
         let item = find_indexed(name, span, workspace, &index.by_file);
-        index.found.lock().unwrap_or_else(|error| error.into_inner()).entry(name.to_string()).or_default().push((span.cloned(), item.clone()));
+        index
+            .found
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .entry(name.to_string())
+            .or_default()
+            .push((span.cloned(), item.clone()));
         return item;
     }
     find_scan(name, span, workspace)
@@ -352,13 +435,29 @@ pub fn find_item_by(name: &str, span: Option<&(String, usize)>, workspace: &Work
 /// give the same answer.
 pub(crate) fn find_scan(name: &str, span: Option<&(String, usize)>, workspace: &Workspace) -> Option<String> {
     // The file of the span itself wins over a file that only ends with it (R61.14-2).
-    let exact = span.is_some_and(|(file, _)| workspace.items.values().any(|item| item.file == *file && matches!(item.kind, semilla_syntax::ItemKind::Fn | semilla_syntax::ItemKind::Const | semilla_syntax::ItemKind::Static)));
-    let same_file = |file: &str, item_file: &str| if exact { item_file == file } else { file.ends_with(item_file) || item_file.ends_with(file) };
+    let exact = span.is_some_and(|(file, _)| {
+        workspace.items.values().any(|item| {
+            item.file == *file
+                && matches!(
+                    item.kind,
+                    semilla_syntax::ItemKind::Fn | semilla_syntax::ItemKind::Const | semilla_syntax::ItemKind::Static
+                )
+        })
+    });
+    let same_file = |file: &str, item_file: &str| {
+        if exact {
+            item_file == file
+        } else {
+            file.ends_with(item_file) || item_file.ends_with(file)
+        }
+    };
     if let Some((file, line)) = span {
         let found = workspace
             .items
             .values()
-            .filter(|item| item.kind == semilla_syntax::ItemKind::Fn && same_file(file, &item.file) && item.line_start <= *line && *line <= item.line_end)
+            .filter(|item| {
+                item.kind == semilla_syntax::ItemKind::Fn && same_file(file, &item.file) && item.line_start <= *line && *line <= item.line_end
+            })
             .min_by_key(|item| item.line_end - item.line_start);
         if let Some(item) = found {
             return Some(item.path.clone());
@@ -385,18 +484,33 @@ pub(crate) fn find_scan(name: &str, span: Option<&(String, usize)>, workspace: &
 }
 
 /// [`find_item_by`] with the index of the workspace ([`Workspace::body_items`]).
-pub(crate) fn find_indexed(name: &str, span: Option<&(String, usize)>, workspace: &Workspace, index: &BTreeMap<String, Vec<semilla_syntax::BodyItem>>) -> Option<String> {
+pub(crate) fn find_indexed(
+    name: &str,
+    span: Option<&(String, usize)>,
+    workspace: &Workspace,
+    index: &BTreeMap<String, Vec<semilla_syntax::BodyItem>>,
+) -> Option<String> {
     use semilla_syntax::{BodyItem, ItemKind};
     // The items at the line of the span, in each file that the file of the span can be.
     // The file of the span itself wins: `lexer-core/tests/lib.rs` also ends with the file
     // `tests/lib.rs` of a different package (R61.14-2).
     fn at_line<'a>(index: &'a BTreeMap<String, Vec<BodyItem>>, file: &'a str, line: usize) -> impl Iterator<Item = &'a BodyItem> {
         let exact = index.contains_key(file);
-        let files = index.iter().filter(move |(item_file, _)| if exact { item_file.as_str() == file } else { file.ends_with(item_file.as_str()) || item_file.ends_with(file) });
-        files.flat_map(|(_, items)| items).filter(move |item| item.line_start <= line && line <= item.line_end)
+        let files = index.iter().filter(move |(item_file, _)| {
+            if exact {
+                item_file.as_str() == file
+            } else {
+                file.ends_with(item_file.as_str()) || item_file.ends_with(file)
+            }
+        });
+        files
+            .flat_map(|(_, items)| items)
+            .filter(move |item| item.line_start <= line && line <= item.line_end)
     }
     if let Some((file, line)) = span
-        && let Some(item) = at_line(index, file, *line).filter(|item| item.kind == ItemKind::Fn).min_by_key(|item| (item.line_end - item.line_start, &item.path))
+        && let Some(item) = at_line(index, file, *line)
+            .filter(|item| item.kind == ItemKind::Fn)
+            .min_by_key(|item| (item.line_end - item.line_start, &item.path))
     {
         return Some(item.path.clone());
     }
@@ -406,8 +520,11 @@ pub(crate) fn find_indexed(name: &str, span: Option<&(String, usize)>, workspace
     }
     let (file, line) = span?;
     let short = name.rsplit("::").next()?;
-    let found = at_line(index, file, *line).filter(|item| matches!(item.kind, ItemKind::Const | ItemKind::Static) && item.path.rsplit("::").next() == Some(short));
-    found.min_by_key(|item| (item.line_end - item.line_start, &item.path)).map(|item| item.path.clone())
+    let found = at_line(index, file, *line)
+        .filter(|item| matches!(item.kind, ItemKind::Const | ItemKind::Static) && item.path.rsplit("::").next() == Some(short));
+    found
+        .min_by_key(|item| (item.line_end - item.line_start, &item.path))
+        .map(|item| item.path.clone())
 }
 
 /// Adds the `impl` blocks of each moved type to the rename map (batch 5x, part B): a block of
@@ -418,10 +535,15 @@ pub(crate) fn find_indexed(name: &str, span: Option<&(String, usize)>, workspace
 pub fn moved_impls(step: &Step, before: &Workspace, after: &Workspace, renames: &mut Renames) {
     use semilla_syntax::ItemKind;
     for claim in step.claims.iter().filter(|claim| claim.op == "move-item") {
-        let Some((at, to)) = claim.at.as_ref().zip(claim.arg_str("to")) else { continue };
+        let Some((at, to)) = claim.at.as_ref().zip(claim.arg_str("to")) else {
+            continue;
+        };
         let new_path = full_path(&at.item, to);
         let (old_module, new_module, name) = (parent(&at.item), parent(&new_path), last_segment(&at.item));
-        let is_type = before.items.get(&at.item).is_some_and(|item| matches!(item.kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Type));
+        let is_type = before
+            .items
+            .get(&at.item)
+            .is_some_and(|item| matches!(item.kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Type));
         if !is_type || old_module == new_module || name != last_segment(&new_path) {
             continue;
         }
@@ -433,18 +555,32 @@ pub fn moved_impls(step: &Step, before: &Workspace, after: &Workspace, renames: 
             .filter_map(|item| {
                 let tail = item.path.strip_prefix(&start)?;
                 // The owner of the block: `Name`, or `<Name as Trait>`. A twin has a suffix `#N`.
-                let owner = tail.rsplit_once('#').filter(|(_, number)| !number.is_empty() && number.chars().all(|c| c.is_ascii_digit())).map_or(tail, |(owner, _)| owner);
-                let own = owner == name || owner.strip_prefix('<').and_then(|rest| rest.strip_prefix(name)).is_some_and(|rest| rest.starts_with(" as "));
+                let owner = tail
+                    .rsplit_once('#')
+                    .filter(|(_, number)| !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()))
+                    .map_or(tail, |(owner, _)| owner);
+                let own = owner == name
+                    || owner
+                        .strip_prefix('<')
+                        .and_then(|rest| rest.strip_prefix(name))
+                        .is_some_and(|rest| rest.starts_with(" as "));
                 let moved = format!("{new_module}::impl {tail}");
-                (own && !after.items.contains_key(&item.path) && after.items.get(&moved).is_some_and(|found| found.kind == ItemKind::Impl)).then(|| (owner.to_string(), tail.to_string()))
+                (own && !after.items.contains_key(&item.path) && after.items.get(&moved).is_some_and(|found| found.kind == ItemKind::Impl))
+                    .then(|| (owner.to_string(), tail.to_string()))
             })
             .collect();
         for (owner, tail) in blocks {
-            renames.items.entry(format!("{start}{tail}")).or_insert_with(|| format!("{new_module}::impl {tail}"));
+            renames
+                .items
+                .entry(format!("{start}{tail}"))
+                .or_insert_with(|| format!("{new_module}::impl {tail}"));
             if owner.starts_with('<') {
                 let methods = format!("{old_module}::{owner}::");
                 for path in before.items.keys().filter(|path| path.starts_with(&methods)) {
-                    renames.items.entry(path.clone()).or_insert_with(|| format!("{new_module}::{}", &path[old_module.len() + 2..]));
+                    renames
+                        .items
+                        .entry(path.clone())
+                        .or_insert_with(|| format!("{new_module}::{}", &path[old_module.len() + 2..]));
                 }
             }
         }
@@ -458,20 +594,35 @@ pub fn moved_impls(step: &Step, before: &Workspace, after: &Workspace, renames: 
 /// stays an edit. If two blocks or more fit, the function makes no pair and gives a note.
 pub fn renamed_impls(step: &Step, before: &Workspace, after: &Workspace, renames: &mut Renames) -> Vec<String> {
     use semilla_syntax::ItemKind;
-    let twin = |tail: &str| -> Option<usize> { tail.rsplit_once('#').filter(|(_, number)| !number.is_empty() && number.chars().all(|c| c.is_ascii_digit())).map(|(owner, _)| owner.len()) };
+    let twin = |tail: &str| -> Option<usize> {
+        tail.rsplit_once('#')
+            .filter(|(_, number)| !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()))
+            .map(|(owner, _)| owner.len())
+    };
     let mut notes = Vec::new();
     for claim in step.claims.iter().filter(|claim| matches!(claim.op.as_str(), "rename" | "move-item")) {
-        let Some((at, to)) = claim.at.as_ref().zip(claim.arg_str("to")) else { continue };
+        let Some((at, to)) = claim.at.as_ref().zip(claim.arg_str("to")) else {
+            continue;
+        };
         let new_path = full_path(&at.item, to);
         let (old_name, new_name) = (last_segment(&at.item), last_segment(&new_path));
-        let is_type = before.items.get(&at.item).is_some_and(|item| matches!(item.kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Type | ItemKind::Trait));
+        let is_type = before
+            .items
+            .get(&at.item)
+            .is_some_and(|item| matches!(item.kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Type | ItemKind::Trait));
         if !is_type || old_name == new_name {
             continue;
         }
         let (old_module, new_module) = (parent(&at.item), parent(&new_path));
-        let blocks: Vec<&semilla_syntax::Item> = before.items.values().filter(|item| item.kind == ItemKind::Impl && !renames.items.contains_key(&item.path) && !after.items.contains_key(&item.path)).collect();
+        let blocks: Vec<&semilla_syntax::Item> = before
+            .items
+            .values()
+            .filter(|item| item.kind == ItemKind::Impl && !renames.items.contains_key(&item.path) && !after.items.contains_key(&item.path))
+            .collect();
         for item in blocks {
-            let Some((module, tail)) = item.path.rsplit_once("::impl ") else { continue };
+            let Some((module, tail)) = item.path.rsplit_once("::impl ") else {
+                continue;
+            };
             let owner = &tail[..twin(tail).unwrap_or(tail.len())];
             let renamed = replace_word(owner, old_name, new_name);
             if renamed == owner {
@@ -482,14 +633,20 @@ pub fn renamed_impls(step: &Step, before: &Workspace, after: &Workspace, renames
             let fits: Vec<&String> = after
                 .items
                 .iter()
-                .filter(|(path, found)| found.kind == ItemKind::Impl && !before.items.contains_key(*path) && path.strip_prefix(&target).is_some_and(|rest| rest.is_empty() || twin(rest) == Some(0)))
+                .filter(|(path, found)| {
+                    found.kind == ItemKind::Impl
+                        && !before.items.contains_key(*path)
+                        && path.strip_prefix(&target).is_some_and(|rest| rest.is_empty() || twin(rest) == Some(0))
+                })
                 .map(|(path, _)| path)
                 .collect();
             if fits.is_empty() {
                 continue;
             }
             if fits.len() > 1 || twin(tail).is_some() {
-                let note = format!("Semilla does not pair the impl blocks `impl {owner}` and `impl {renamed}` of the renamed `{old_name}`: two blocks or more fit. Each block shows as removed or added.");
+                let note = format!(
+                    "Semilla does not pair the impl blocks `impl {owner}` and `impl {renamed}` of the renamed `{old_name}`: two blocks or more fit. Each block shows as removed or added."
+                );
                 if !notes.contains(&note) {
                     notes.push(note);
                 }
@@ -498,7 +655,10 @@ pub fn renamed_impls(step: &Step, before: &Workspace, after: &Workspace, renames
             renames.items.insert(item.path.clone(), target.clone());
             let members = format!("{module}::{owner}::");
             for path in before.items.keys().filter(|path| path.starts_with(&members)) {
-                renames.items.entry(path.clone()).or_insert_with(|| format!("{target_module}::{renamed}::{}", &path[members.len()..]));
+                renames
+                    .items
+                    .entry(path.clone())
+                    .or_insert_with(|| format!("{target_module}::{renamed}::{}", &path[members.len()..]));
             }
         }
     }
@@ -535,7 +695,11 @@ pub fn renames(step: &Step, before: &Workspace) -> Renames {
                 let new_name = last_segment(&new_path);
                 renames.items.insert(at.item.clone(), new_path.clone());
                 // A field: the uses follow at the field positions only (not a local variable).
-                if before.items.get(&at.item).is_some_and(|item| item.kind == semilla_syntax::ItemKind::Field) {
+                if before
+                    .items
+                    .get(&at.item)
+                    .is_some_and(|item| item.kind == semilla_syntax::ItemKind::Field)
+                {
                     if old_name != new_name {
                         renames.fields.push((old_name.to_string(), new_name.to_string()));
                     }
@@ -545,10 +709,15 @@ pub fn renames(step: &Step, before: &Workspace) -> Renames {
                 // the impl methods are `<Type as crate::Trait>::method`, so the map also has the
                 // key `crate::Trait>::method` for the body compare.
                 let owner = parent(&at.item);
-                if claim.op == "rename" && before.items.get(owner).is_some_and(|item| item.kind == semilla_syntax::ItemKind::Trait) && owner == parent(&new_path) {
+                if claim.op == "rename"
+                    && before.items.get(owner).is_some_and(|item| item.kind == semilla_syntax::ItemKind::Trait)
+                    && owner == parent(&new_path)
+                {
                     let trait_name = last_segment(owner);
                     for path in before.items.keys().filter(|path| impl_method_of(path, trait_name, old_name)) {
-                        renames.items.insert(path.clone(), format!("{}{new_name}", &path[..path.len() - old_name.len()]));
+                        renames
+                            .items
+                            .insert(path.clone(), format!("{}{new_name}", &path[..path.len() - old_name.len()]));
                     }
                     renames.items.insert(format!("{owner}>::{old_name}"), format!("{owner}>::{new_name}"));
                 }
@@ -574,7 +743,12 @@ pub fn renames(step: &Step, before: &Workspace) -> Renames {
             "rename-local" => {
                 let Some(to) = claim.arg_str("to") else { continue };
                 // Design 52.2: the map of a local needs a sure binding.
-                let sure = |old: &String| before.items.get(&at.item).is_some_and(|item| crate::sites::sure_binding(before, item, old));
+                let sure = |old: &String| {
+                    before
+                        .items
+                        .get(&at.item)
+                        .is_some_and(|item| crate::sites::sure_binding(before, item, old))
+                };
                 if let Some(old) = rename_local_from(before, claim, at).filter(sure) {
                     renames.idents.push((Some(at.item.clone()), old, to.to_string()));
                 }
@@ -588,7 +762,10 @@ pub fn renames(step: &Step, before: &Workspace) -> Renames {
 /// The new items that a claim declares (they can exist on the "after" side only).
 pub fn declared_new_items(claim: &Claim) -> Vec<String> {
     match claim.op.as_str() {
-        "extract-function" => claim.arg_str("new").map(|new| vec![full_path(claim.at.as_ref().map(|a| a.item.as_str()).unwrap_or(""), new)]).unwrap_or_default(),
+        "extract-function" => claim
+            .arg_str("new")
+            .map(|new| vec![full_path(claim.at.as_ref().map(|a| a.item.as_str()).unwrap_or(""), new)])
+            .unwrap_or_default(),
         "add-item" => claim.at.iter().map(|at| at.item.clone()).collect(),
         _ => Vec::new(),
     }
@@ -597,8 +774,12 @@ pub fn declared_new_items(claim: &Claim) -> Vec<String> {
 /// True if `path` is the method `method` of an impl of a trait with the last name `trait_name`:
 /// `module::<Type as path::Trait>::method`.
 fn impl_method_of(path: &str, trait_name: &str, method: &str) -> bool {
-    let Some(owner) = path.strip_suffix(method).and_then(|rest| rest.strip_suffix(">::")) else { return false };
-    owner.rsplit_once(" as ").is_some_and(|(_, tr)| last_segment(tr.split('<').next().unwrap_or(tr)) == trait_name)
+    let Some(owner) = path.strip_suffix(method).and_then(|rest| rest.strip_suffix(">::")) else {
+        return false;
+    };
+    owner
+        .rsplit_once(" as ")
+        .is_some_and(|(_, tr)| last_segment(tr.split('<').next().unwrap_or(tr)) == trait_name)
 }
 
 /// `to` can be a full path, or a new last segment for the same parent. For a field
@@ -624,7 +805,11 @@ fn declares(text: &str, word: &str) -> bool {
         let before = text[..at].trim_end();
         let whole = before.len() < at && !text[at + word.len()..].chars().next().is_some_and(name);
         let keyword = before.rsplit(|c: char| !name(c)).next().unwrap_or("");
-        whole && matches!(keyword, "fn" | "struct" | "enum" | "union" | "const" | "static" | "type" | "mod" | "trait")
+        whole
+            && matches!(
+                keyword,
+                "fn" | "struct" | "enum" | "union" | "const" | "static" | "type" | "mod" | "trait"
+            )
     })
 }
 
@@ -659,39 +844,52 @@ pub fn body_renames(renames: &BTreeMap<String, String>, before: &Workspace, afte
 /// item in a file that no checked unit reads gives no compiled body: it does not take the
 /// name of a twin (`sys#1::f` in `sys/windows.rs` does not take `sys::f` from `sys#0::f`).
 /// `None`: the files are not known, so each item can give a body.
-pub fn body_renames_read(renames: &BTreeMap<String, String>, before: &Workspace, after: &Workspace, read: [Option<&BTreeSet<String>>; 2]) -> BTreeMap<String, String> {
+pub fn body_renames_read(
+    renames: &BTreeMap<String, String>,
+    before: &Workspace,
+    after: &Workspace,
+    read: [Option<&BTreeSet<String>>; 2],
+) -> BTreeMap<String, String> {
     // The name of a compiled body has the crate name of its target, not the target form of
     // the item path (design 56.1).
-    let compiled_names = |map: BTreeMap<String, String>| -> BTreeMap<String, String> { map.into_iter().map(|(old, new)| (semilla_syntax::load::compiled_path(&old), semilla_syntax::load::compiled_path(&new))).collect() };
+    let compiled_names = |map: BTreeMap<String, String>| -> BTreeMap<String, String> {
+        map.into_iter()
+            .map(|(old, new)| (semilla_syntax::load::compiled_path(&old), semilla_syntax::load::compiled_path(&new)))
+            .collect()
+    };
     if !renames.iter().any(|(old, new)| old.contains('#') || new.contains('#')) {
         return compiled_names(renames.clone());
     }
     // True if only the item `path` of the tree can give a body with the name `plain`.
     let unique = |workspace: &Workspace, path: &str, plain: &str| -> bool {
         let read = if std::ptr::eq(workspace, before) { read[0] } else { read[1] };
-        workspace.items.iter().filter(|(other, _)| other.as_str() != path && !is_child(other, path) && !is_child(path, other)).filter(|(_, item)| read.is_none_or(|files| files.contains(&item.file)))
+        workspace
+            .items
+            .iter()
+            .filter(|(other, _)| other.as_str() != path && !is_child(other, path) && !is_child(path, other))
+            .filter(|(_, item)| read.is_none_or(|files| files.contains(&item.file)))
             // A module gives no body: its items have their own entries.
             .filter(|(_, item)| item.kind != semilla_syntax::ItemKind::Mod)
             .all(|(other, item)| {
-            if !other.contains('#') {
-                // An item with no number: a different path, and its name is its path.
-                return other != plain && !is_child(other, plain);
-            }
-            let name = no_twin_numbers(other);
-            if name == plain || is_child(&name, plain) {
-                return false;
-            }
-            // A twin with the name of a parent (the function `encode` for the module `encode`):
-            // an item in its body has a name below it, and the loader does not list such an
-            // item. The text of the twin must not declare the next name.
-            match plain.strip_prefix(name.as_str()).and_then(|rest| rest.strip_prefix("::")) {
-                Some(rest) => {
-                    let next = rest.split("::").next().unwrap_or(rest);
-                    !declares(&item.source, next)
+                if !other.contains('#') {
+                    // An item with no number: a different path, and its name is its path.
+                    return other != plain && !is_child(other, plain);
                 }
-                None => true,
-            }
-        })
+                let name = no_twin_numbers(other);
+                if name == plain || is_child(&name, plain) {
+                    return false;
+                }
+                // A twin with the name of a parent (the function `encode` for the module `encode`):
+                // an item in its body has a name below it, and the loader does not list such an
+                // item. The text of the twin must not declare the next name.
+                match plain.strip_prefix(name.as_str()).and_then(|rest| rest.strip_prefix("::")) {
+                    Some(rest) => {
+                        let next = rest.split("::").next().unwrap_or(rest);
+                        !declares(&item.source, next)
+                    }
+                    None => true,
+                }
+            })
     };
     let mut out: BTreeMap<String, String> = BTreeMap::new();
     let mut taken: BTreeMap<String, usize> = BTreeMap::new();
@@ -717,7 +915,8 @@ pub fn body_renames_read(renames: &BTreeMap<String, String>, before: &Workspace,
 /// True if `path` is a child of `parent`: a method or a variant (`parent::x`) or a field
 /// (`parent.x`).
 pub fn is_child(path: &str, parent: &str) -> bool {
-    path.strip_prefix(parent).is_some_and(|rest| rest.starts_with("::") || rest.starts_with('.'))
+    path.strip_prefix(parent)
+        .is_some_and(|rest| rest.starts_with("::") || rest.starts_with('.'))
 }
 
 pub(crate) fn last_segment(path: &str) -> &str {
@@ -742,7 +941,11 @@ fn without_twin(path: &str) -> &str {
 fn local_name(workspace: &Workspace, at: &Anchor) -> Option<String> {
     let node = semilla_syntax::resolve_node(workspace, at)?;
     let pattern = if node.kind == "let" { node.child("pat")? } else { node };
-    pattern.text.split(' ').find(|token| *token != "mut" && *token != "ref" && token.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')).map(str::to_string)
+    pattern
+        .text
+        .split(' ')
+        .find(|token| *token != "mut" && *token != "ref" && token.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_'))
+        .map(str::to_string)
 }
 
 /// The old name of a `rename-local` claim: the variable of the `let` at the anchor, or `from`
@@ -758,9 +961,12 @@ fn rename_local_from(workspace: &Workspace, claim: &Claim, at: &Anchor) -> Optio
 /// True if `name` is a parameter, or a `let` or `for` variable, of the item.
 pub fn is_binding(item: &semilla_syntax::Item, name: &str) -> bool {
     let signature = crate::hints::words(&item.signature);
-    let parameter = signature.windows(2).any(|pair| pair[0] == name && pair[1] == ":") || signature.windows(3).any(|t| t[0] == "mut" && t[1] == name && t[2] == ":");
+    let parameter = signature.windows(2).any(|pair| pair[0] == name && pair[1] == ":")
+        || signature.windows(3).any(|t| t[0] == "mut" && t[1] == name && t[2] == ":");
     let tokens = crate::hints::words(&item.text);
-    let local = tokens.windows(3).any(|t| (t[0] == "let" || t[0] == "for") && (t[1] == name || (t[1] == "mut" && t[2] == name)));
+    let local = tokens
+        .windows(3)
+        .any(|t| (t[0] == "let" || t[0] == "for") && (t[1] == name || (t[1] == "mut" && t[2] == name)));
     parameter || local
 }
 
@@ -780,7 +986,11 @@ pub fn check(context: &Context, claim: &Claim) -> Outcome {
     }
     // Each argument has a check. An argument that the op does not declare is an error.
     let optional = ops::optional_args(&claim.op);
-    if let Some(unknown) = claim.args.keys().find(|key| !info.args.contains(&key.as_str()) && !optional.contains(&key.as_str())) {
+    if let Some(unknown) = claim
+        .args
+        .keys()
+        .find(|key| !info.args.contains(&key.as_str()) && !optional.contains(&key.as_str()))
+    {
         return Outcome::malformed(format!("`{}` has no argument `{unknown}`", claim.op));
     }
     // `rewrite-pattern` without an anchor applies to the whole workspace.
@@ -812,14 +1022,25 @@ pub fn check(context: &Context, claim: &Claim) -> Outcome {
         "wrap-statements" => check_wrap(context, claim, true),
         "unwrap-statements" => check_wrap(context, claim, false),
         "rename-local" => check_rename_local(context, claim),
-        "extract-variable" | "inline-variable" | "change-mutability" | "change-type-annotation" | "invert-if" | "swap-branches" | "if-to-match" | "match-to-if" | "guard-clause" | "reorder-statements" | "question-mark" => check_neutral_region(context, claim),
+        "extract-variable"
+        | "inline-variable"
+        | "change-mutability"
+        | "change-type-annotation"
+        | "invert-if"
+        | "swap-branches"
+        | "if-to-match"
+        | "match-to-if"
+        | "guard-clause"
+        | "reorder-statements"
+        | "question-mark" => check_neutral_region(context, claim),
         "change-literal" => check_expression(context, claim, |b, a| b.node_before == Some("lit") && a.node_after == Some("lit")),
         "change-path" => check_expression(context, claim, |b, a| b.node_before == Some("path") && a.node_after == Some("path")),
         "change-operator" => check_operator(context, claim),
         "change-condition" => check_condition(context, claim),
         "negate" => check_expression(context, claim, |edit, _| {
             let (old, new) = (edit.text_before.as_deref().unwrap_or(""), edit.text_after.as_deref().unwrap_or(""));
-            new.starts_with('!') && strip_paren(new.trim_start_matches('!').trim()) == strip_paren(old) || old.starts_with('!') && strip_paren(old.trim_start_matches('!').trim()) == strip_paren(new)
+            new.starts_with('!') && strip_paren(new.trim_start_matches('!').trim()) == strip_paren(old)
+                || old.starts_with('!') && strip_paren(old.trim_start_matches('!').trim()) == strip_paren(new)
         }),
         "swap-operands" => check_swap(context, claim),
         "wrap-expression" | "chain-method" | "add-clone" => check_wrap_expression(context, claim, true),
@@ -828,8 +1049,14 @@ pub fn check(context: &Context, claim: &Claim) -> Outcome {
         "rewrite-pattern" => crate::pattern::check(context, claim),
         "replace-expression" | "replace-pattern" | "replace-type" => check_free(context, claim),
         "replace-macro-input" => check_macro_input(context, claim),
-        "add-alternative" => check_expression(context, claim, |edit, _| edit.node_before == Some("pattern") && alternatives_added(edit.text_before.as_deref().unwrap_or(""), edit.text_after.as_deref().unwrap_or(""))),
-        "remove-alternative" => check_expression(context, claim, |edit, _| edit.node_before == Some("pattern") && alternatives_added(edit.text_after.as_deref().unwrap_or(""), edit.text_before.as_deref().unwrap_or(""))),
+        "add-alternative" => check_expression(context, claim, |edit, _| {
+            edit.node_before == Some("pattern")
+                && alternatives_added(edit.text_before.as_deref().unwrap_or(""), edit.text_after.as_deref().unwrap_or(""))
+        }),
+        "remove-alternative" => check_expression(context, claim, |edit, _| {
+            edit.node_before == Some("pattern")
+                && alternatives_added(edit.text_after.as_deref().unwrap_or(""), edit.text_before.as_deref().unwrap_or(""))
+        }),
         other => Outcome::malformed(format!("the verifier has no checker for `{other}`")),
     };
 
@@ -857,7 +1084,11 @@ fn edits_inside(context: &Context, region: &Anchor, use_after: bool) -> Vec<usiz
         .iter()
         .enumerate()
         .filter(|(_, edit)| {
-            let anchor = if use_after { edit.after.as_ref().or(edit.before.as_ref()) } else { edit.before.as_ref().or(edit.after.as_ref()) };
+            let anchor = if use_after {
+                edit.after.as_ref().or(edit.before.as_ref())
+            } else {
+                edit.before.as_ref().or(edit.after.as_ref())
+            };
             anchor.is_some_and(|anchor| region.contains(anchor))
         })
         .map(|(index, _)| index)
@@ -872,10 +1103,18 @@ fn edits_inside(context: &Context, region: &Anchor, use_after: bool) -> Vec<usiz
 /// - With `renames`, a path of an old item (or a path in it) becomes the path of the new item.
 pub(crate) fn module_imports(workspace: &Workspace, module: &str, renames: Option<&Renames>) -> Option<BTreeSet<(String, String, bool)>> {
     let mut out = BTreeSet::new();
-    for item in workspace.items.values().filter(|item| item.kind == semilla_syntax::ItemKind::Use && parent(&item.path) == module && item.vis.is_empty() && item.attrs.is_empty()) {
+    for item in workspace
+        .items
+        .values()
+        .filter(|item| item.kind == semilla_syntax::ItemKind::Use && parent(&item.path) == module && item.vis.is_empty() && item.attrs.is_empty())
+    {
         for (name, mut target, glob) in use_line_names(workspace, item)? {
             if let Some(renames) = renames {
-                let moved = renames.items.iter().filter(|(old, new)| old != new).find(|(old, _)| target == **old || target.strip_prefix(old.as_str()).is_some_and(|tail| tail.starts_with("::")));
+                let moved = renames
+                    .items
+                    .iter()
+                    .filter(|(old, new)| old != new)
+                    .find(|(old, _)| target == **old || target.strip_prefix(old.as_str()).is_some_and(|tail| tail.starts_with("::")));
                 if let Some((old, new)) = moved {
                     target = format!("{new}{}", &target[old.len()..]);
                 }
@@ -916,11 +1155,17 @@ pub(crate) fn use_line_names(workspace: &Workspace, item: &semilla_syntax::Item)
                     rest = &rest[1..];
                 }
             }
-            Some(first) if !parsed.leading_colon && workspace.items.contains_key(&format!("{module}::{first}")) => base = module.split("::").collect(),
+            Some(first) if !parsed.leading_colon && workspace.items.contains_key(&format!("{module}::{first}")) => {
+                base = module.split("::").collect()
+            }
             _ => {}
         }
         let target = base.iter().copied().chain(rest.iter().map(String::as_str)).collect::<Vec<_>>().join("::");
-        let name = if glob { "*".to_string() } else { alias.unwrap_or_else(|| segments.last().cloned().unwrap_or_default()) };
+        let name = if glob {
+            "*".to_string()
+        } else {
+            alias.unwrap_or_else(|| segments.last().cloned().unwrap_or_default())
+        };
         out.push((name, target, glob));
     }
     Some(out)
@@ -935,7 +1180,11 @@ fn owner_path(path: &str) -> &str {
 /// The target of a `use` name after the item map of the step (old path → new path).
 fn mapped_target(target: String, renames: Option<&Renames>) -> String {
     let Some(renames) = renames else { return target };
-    let moved = renames.items.iter().filter(|(old, new)| old != new).find(|(old, _)| target == **old || target.strip_prefix(old.as_str()).is_some_and(|tail| tail.starts_with("::")));
+    let moved = renames
+        .items
+        .iter()
+        .filter(|(old, new)| old != new)
+        .find(|(old, _)| target == **old || target.strip_prefix(old.as_str()).is_some_and(|tail| tail.starts_with("::")));
     match moved {
         Some((old, new)) => format!("{new}{}", &target[old.len()..]),
         None => target,
@@ -949,7 +1198,10 @@ fn scope_target(workspace: &Workspace, module: &str, name: &str, renames: Option
     if workspace.items.contains_key(&local) {
         return Some(mapped_target(local, renames));
     }
-    module_imports(workspace, module, renames)?.into_iter().find(|(import, _, glob)| !glob && import == name).map(|(_, target, _)| target)
+    module_imports(workspace, module, renames)?
+        .into_iter()
+        .find(|(import, _, glob)| !glob && import == name)
+        .map(|(_, target, _)| target)
 }
 
 /// Design 50: the private `use` lines of a module follow the name map of the step. This is true
@@ -968,9 +1220,18 @@ fn scope_target(workspace: &Workspace, module: &str, name: &str, renames: Option
 /// A line that does not parse gives `None`.
 fn imports_follow_map(context: &Context, module: &str) -> Option<ImportMap> {
     // The module can have a new path after the step (a rename of the module).
-    let before_module = context.renames.items.iter().find(|(_, new)| new.as_str() == module).map_or(module, |(old, _)| old.as_str());
-    let (old, new) = (module_imports(context.before, before_module, Some(context.renames))?, module_imports(context.after, module, None)?);
-    let uses = |workspace: &Workspace, item: &str, name: &str| workspace.items.get(item).is_some_and(|item| path_tokens(&item.source).contains(&name));
+    let before_module = context
+        .renames
+        .items
+        .iter()
+        .find(|(_, new)| new.as_str() == module)
+        .map_or(module, |(old, _)| old.as_str());
+    let (old, new) = (
+        module_imports(context.before, before_module, Some(context.renames))?,
+        module_imports(context.after, module, None)?,
+    );
+    let uses =
+        |workspace: &Workspace, item: &str, name: &str| workspace.items.get(item).is_some_and(|item| path_tokens(&item.source).contains(&name));
     // The items that the map moves to a different module (an item, or an `impl` block that
     // moves with its type), with the old module and the new module.
     let moves: Vec<(&String, &String, &str, &str)> = context
@@ -978,26 +1239,86 @@ fn imports_follow_map(context: &Context, module: &str) -> Option<ImportMap> {
         .items
         .iter()
         .filter_map(|(from, to)| {
-            let (old_module, new_module) = (crate::identity::module_of(from, context.before)?, crate::identity::module_of(to, context.after)?);
+            let (old_module, new_module) = (
+                crate::identity::module_of(from, context.before)?,
+                crate::identity::module_of(to, context.after)?,
+            );
             (old_module != new_module).then_some((from, to, old_module, new_module))
         })
         .collect();
-    let with_item_in = |name: &str, target: &String| moves.iter().any(|(_, to, old_module, new_module)| *new_module == module && *old_module != before_module && uses(context.after, to, name) && scope_target(context.before, old_module, name, Some(context.renames)).as_ref() == Some(target));
-    let with_item_out = |name: &str, target: &String| moves.iter().any(|(from, _, old_module, new_module)| *old_module == before_module && *new_module != module && uses(context.before, from, name) && scope_target(context.after, new_module, name, None).as_ref() == Some(target));
-    let gone = |(name, target, glob): &(String, String, bool)| !glob && ((*target == format!("{module}::{name}") && context.after.items.contains_key(target)) || with_item_out(name, target));
-    let come = |(name, target, glob): &(String, String, bool)| !glob && (context.renames.items.get(&format!("{before_module}::{name}")) == Some(target) || with_item_in(name, target));
+    let with_item_in = |name: &str, target: &String| {
+        moves.iter().any(|(_, to, old_module, new_module)| {
+            *new_module == module
+                && *old_module != before_module
+                && uses(context.after, to, name)
+                && scope_target(context.before, old_module, name, Some(context.renames)).as_ref() == Some(target)
+        })
+    };
+    let with_item_out = |name: &str, target: &String| {
+        moves.iter().any(|(from, _, old_module, new_module)| {
+            *old_module == before_module
+                && *new_module != module
+                && uses(context.before, from, name)
+                && scope_target(context.after, new_module, name, None).as_ref() == Some(target)
+        })
+    };
+    let gone = |(name, target, glob): &(String, String, bool)| {
+        !glob && ((*target == format!("{module}::{name}") && context.after.items.contains_key(target)) || with_item_out(name, target))
+    };
+    let come = |(name, target, glob): &(String, String, bool)| {
+        !glob && (context.renames.items.get(&format!("{before_module}::{name}")) == Some(target) || with_item_in(name, target))
+    };
     let raw = module_imports(context.before, before_module, None)?;
-    let (gone, come): (ImportNames, ImportNames) = (old.difference(&new).filter(|entry| gone(entry)).cloned().collect(), new.difference(&old).filter(|entry| come(entry)).cloned().collect());
+    let (gone, come): (ImportNames, ImportNames) = (
+        old.difference(&new).filter(|entry| gone(entry)).cloned().collect(),
+        new.difference(&old).filter(|entry| come(entry)).cloned().collect(),
+    );
     // The names of the lines that the map touches. The map touches an old line if it changes a
     // target of the line, or if it explains a name that is gone. It touches a new line if the
     // line has a target that the map gives, or a new name that the map explains.
     let lines = |workspace: &Workspace, module: &str, renames: Option<&Renames>| -> Vec<ImportNames> {
-        let items = workspace.items.values().filter(|item| item.kind == semilla_syntax::ItemKind::Use && parent(&item.path) == module && item.vis.is_empty() && item.attrs.is_empty());
-        items.filter_map(|item| Some(use_line_names(workspace, item)?.into_iter().map(|(name, target, glob)| (name, mapped_target(target, renames), glob)).collect())).collect()
+        let items = workspace.items.values().filter(|item| {
+            item.kind == semilla_syntax::ItemKind::Use && parent(&item.path) == module && item.vis.is_empty() && item.attrs.is_empty()
+        });
+        items
+            .filter_map(|item| {
+                Some(
+                    use_line_names(workspace, item)?
+                        .into_iter()
+                        .map(|(name, target, glob)| (name, mapped_target(target, renames), glob))
+                        .collect(),
+                )
+            })
+            .collect()
     };
-    let mut map = ImportMap { old_names: old.iter().filter(|entry| new.contains(*entry) || gone.contains(*entry)).cloned().collect(), new_names: new.iter().filter(|entry| old.contains(*entry) || come.contains(*entry)).cloned().collect(), raw, old, gone, come, old_touched: ImportNames::new(), new_touched: ImportNames::new() };
-    let old_touched: ImportNames = lines(context.before, before_module, Some(context.renames)).into_iter().filter(|line| map.touches_old(line)).flatten().collect();
-    let new_touched: ImportNames = lines(context.after, module, None).into_iter().filter(|line| map.touches_new(line)).flatten().collect();
+    let mut map = ImportMap {
+        old_names: old
+            .iter()
+            .filter(|entry| new.contains(*entry) || gone.contains(*entry))
+            .cloned()
+            .collect(),
+        new_names: new
+            .iter()
+            .filter(|entry| old.contains(*entry) || come.contains(*entry))
+            .cloned()
+            .collect(),
+        raw,
+        old,
+        gone,
+        come,
+        old_touched: ImportNames::new(),
+        new_touched: ImportNames::new(),
+    };
+    let old_touched: ImportNames = lines(context.before, before_module, Some(context.renames))
+        .into_iter()
+        .filter(|line| map.touches_old(line))
+        .flatten()
+        .collect();
+    let new_touched: ImportNames = lines(context.after, module, None)
+        .into_iter()
+        .filter(|line| map.touches_new(line))
+        .flatten()
+        .collect();
     (map.old_touched, map.new_touched) = (old_touched, new_touched);
     Some(map)
 }
@@ -1025,7 +1346,8 @@ impl ImportMap {
     }
 
     fn touches_new(&self, line: &ImportNames) -> bool {
-        line.iter().any(|entry| self.come.contains(entry) || (self.old.contains(entry) && !self.raw.contains(entry)))
+        line.iter()
+            .any(|entry| self.come.contains(entry) || (self.old.contains(entry) && !self.raw.contains(entry)))
     }
 
     /// The edit of a `use` line is a forced edit of the map: each name of its old line (after
@@ -1034,7 +1356,8 @@ impl ImportMap {
     /// a line that the map touches, or goes to one (a line that splits or joins).
     fn forced(&self, old: Option<&ImportNames>, new: Option<&ImportNames>) -> bool {
         let follows = old.is_none_or(|line| line.is_subset(&self.old_names)) && new.is_none_or(|line| line.is_subset(&self.new_names));
-        let cause = old.is_some_and(|line| self.touches_old(line) || !line.is_disjoint(&self.new_touched)) || new.is_some_and(|line| self.touches_new(line) || !line.is_disjoint(&self.old_touched));
+        let cause = old.is_some_and(|line| self.touches_old(line) || !line.is_disjoint(&self.new_touched))
+            || new.is_some_and(|line| self.touches_new(line) || !line.is_disjoint(&self.old_touched));
         follows && cause
     }
 }
@@ -1063,7 +1386,10 @@ impl PathSide<'_> {
     /// names the item only if the name is free (rule R2).
     fn names_owner(&self, qualifier: &[&str]) -> bool {
         if qualifier.is_empty() {
-            return match self.item.and_then(|item| crate::sites::bare_name(self.workspace, item, self.name, self.target)) {
+            return match self
+                .item
+                .and_then(|item| crate::sites::bare_name(self.workspace, item, self.name, self.target))
+            {
                 Some(found) => found,
                 None => (self.free)(),
             };
@@ -1080,11 +1406,19 @@ impl PathSide<'_> {
                 "self" => module.to_string(),
                 "super" => parent(module).to_string(),
                 "Self" => return None,
-                name if self.workspace.crates.iter().any(|krate| krate.name == name) && !self.workspace.items.contains_key(&format!("{module}::{name}")) => name.to_string(),
+                name if self.workspace.crates.iter().any(|krate| krate.name == name)
+                    && !self.workspace.items.contains_key(&format!("{module}::{name}")) =>
+                {
+                    name.to_string()
+                }
                 name => crate::identity::target_in(module, name, self.workspace, 8)?,
             };
             while let Some((segment, tail)) = rest.split_first() {
-                base = if *segment == "super" { parent(&base).to_string() } else { format!("{base}::{segment}") };
+                base = if *segment == "super" {
+                    parent(&base).to_string()
+                } else {
+                    format!("{base}::{segment}")
+                };
                 rest = tail;
             }
             Some(base)
@@ -1094,7 +1428,11 @@ impl PathSide<'_> {
             // No clear target (a type parameter, a glob import, a different crate): the text
             // of the qualifier must be the end of the owner path.
             None => {
-                let plain: Vec<&str> = qualifier.iter().copied().skip_while(|segment| matches!(*segment, "crate" | "self" | "super")).collect();
+                let plain: Vec<&str> = qualifier
+                    .iter()
+                    .copied()
+                    .skip_while(|segment| matches!(*segment, "crate" | "self" | "super"))
+                    .collect();
                 !plain.is_empty() && owner.ends_with(&plain)
             }
         }
@@ -1145,7 +1483,8 @@ fn forced_path(before: &str, after: &str, old: &PathSide, new: &PathSide) -> boo
             if b[i + 1..] != a[j + 1..] || b[..sb] != a[..sa] {
                 continue;
             }
-            let segments = |tokens: &[&str]| -> Vec<String> { tokens.iter().filter(|token| **token != "::").map(|token| token.to_string()).collect() };
+            let segments =
+                |tokens: &[&str]| -> Vec<String> { tokens.iter().filter(|token| **token != "::").map(|token| token.to_string()).collect() };
             let (qb, qa) = (segments(&b[sb..i]), segments(&a[sa..j]));
             let (qb, qa): (Vec<&str>, Vec<&str>) = (qb.iter().map(String::as_str).collect(), qa.iter().map(String::as_str).collect());
             if old.names_owner(&qb) && new.names_owner(&qa) {
@@ -1184,44 +1523,80 @@ fn check_rename(context: &Context, claim: &Claim) -> Outcome {
             let is_use = edit.attr_before.as_deref() == Some("use") || edit.attr_after.as_deref() == Some("use");
             let is_path = edit.kind == EditKind::Replaced && edit.node_before == Some("path") && edit.node_after == Some("path");
             if is_use {
-                let private = |anchor: &Option<Anchor>, ws: &Workspace| anchor.as_ref().is_none_or(|a| ws.items.get(&a.item).is_some_and(|item| item.vis.is_empty()));
+                let private = |anchor: &Option<Anchor>, ws: &Workspace| {
+                    anchor
+                        .as_ref()
+                        .is_none_or(|a| ws.items.get(&a.item).is_some_and(|item| item.vis.is_empty()))
+                };
                 if !private(&edit.before, context.before) || !private(&edit.after, context.after) {
                     return false;
                 }
                 // One line: the names of the old line, after the map, are the names of the new line.
                 let line = |anchor: &Option<Anchor>, ws: &Workspace, renames: Option<&Renames>| {
                     let item = anchor.as_ref().and_then(|a| ws.items.get(&a.item))?;
-                    let names: BTreeSet<(String, String, bool)> = use_line_names(ws, item)?.into_iter().map(|(name, target, glob)| (name, mapped_target(target, renames), glob)).collect();
+                    let names: BTreeSet<(String, String, bool)> = use_line_names(ws, item)?
+                        .into_iter()
+                        .map(|(name, target, glob)| (name, mapped_target(target, renames), glob))
+                        .collect();
                     Some((item.attrs.clone(), names))
                 };
-                let (old, new) = (line(&edit.before, context.before, Some(context.renames)), line(&edit.after, context.after, None));
+                let (old, new) = (
+                    line(&edit.before, context.before, Some(context.renames)),
+                    line(&edit.after, context.after, None),
+                );
                 // The map must change a target of the old line. Else the edit is not an effect
                 // of the map (for example a new order of the names), and it keeps its fact.
                 if old.is_some() && old == new && old != line(&edit.before, context.before, None) {
                     return true;
                 }
-                let plain = |anchor: &Option<Anchor>, ws: &Workspace| anchor.as_ref().is_none_or(|a| ws.items.get(&a.item).is_some_and(|item| item.attrs.is_empty()));
+                let plain = |anchor: &Option<Anchor>, ws: &Workspace| {
+                    anchor
+                        .as_ref()
+                        .is_none_or(|a| ws.items.get(&a.item).is_some_and(|item| item.attrs.is_empty()))
+                };
                 let Some(module) = edit.item().map(parent) else { return false };
                 if !plain(&edit.before, context.before) || !plain(&edit.after, context.after) {
                     return false;
                 }
                 // The module: each name of the old line and each name of the new line follows
                 // the map. Each other line keeps its own fact.
-                let Some(map) = import_modules.entry(module).or_insert_with(|| imports_follow_map(context, module)) else { return false };
+                let Some(map) = import_modules.entry(module).or_insert_with(|| imports_follow_map(context, module)) else {
+                    return false;
+                };
                 // A side of the edit with a line that does not parse is not a forced edit.
                 if old.is_none() != edit.before.is_none() || new.is_none() != edit.after.is_none() {
                     return false;
                 }
                 map.forced(old.as_ref().map(|(_, names)| names), new.as_ref().map(|(_, names)| names))
             } else if is_path {
-                let (Some(before), Some(after)) = (edit.text_before.as_deref(), edit.text_after.as_deref()) else { return false };
-                let module = |anchor: &Option<Anchor>, ws: &Workspace| anchor.as_ref().and_then(|a| crate::identity::module_of(&a.item, ws).map(str::to_string));
+                let (Some(before), Some(after)) = (edit.text_before.as_deref(), edit.text_after.as_deref()) else {
+                    return false;
+                };
+                let module = |anchor: &Option<Anchor>, ws: &Workspace| {
+                    anchor.as_ref().and_then(|a| crate::identity::module_of(&a.item, ws).map(str::to_string))
+                };
                 let free = || crate::sites::path_name_free(context.before, context.after, &at.item, &to);
                 fn item(anchor: &Option<Anchor>) -> Option<&str> {
                     anchor.as_ref().map(|a| a.item.as_str())
                 }
-                let old_side = PathSide { name: old_name, owner: old_owner, module: module(&edit.before, context.before), workspace: context.before, target: &at.item, item: item(&edit.before), free: &free };
-                let new_side = PathSide { name: new_name, owner: new_owner, module: module(&edit.after, context.after), workspace: context.after, target: &to, item: item(&edit.after), free: &free };
+                let old_side = PathSide {
+                    name: old_name,
+                    owner: old_owner,
+                    module: module(&edit.before, context.before),
+                    workspace: context.before,
+                    target: &at.item,
+                    item: item(&edit.before),
+                    free: &free,
+                };
+                let new_side = PathSide {
+                    name: new_name,
+                    owner: new_owner,
+                    module: module(&edit.after, context.after),
+                    workspace: context.after,
+                    target: &to,
+                    item: item(&edit.after),
+                    free: &free,
+                };
                 forced_path(before, after, &old_side, &new_side)
             } else {
                 false
@@ -1249,9 +1624,21 @@ fn check_rename_local(context: &Context, claim: &Claim) -> Outcome {
     let to = claim.arg_str("to").unwrap();
     // Design 52.2: a rename of a local needs a sure binding on the two sides.
     let new_item = context.renames.items.get(&at.item).unwrap_or(&at.item);
-    let sure = |workspace: &Workspace, item: &str, name: &str| workspace.items.get(item).is_none_or(|item| crate::sites::sure_binding(workspace, item, name));
-    if let Some(name) = [(context.before, &at.item, old.as_str()), (context.after, new_item, to)].into_iter().find(|(workspace, item, name)| !sure(workspace, item, name)).map(|found| found.2) {
-        return Outcome::malformed(format!("`{name}` is not a sure binding in `{}`: the name can be a use of a constant, a static, a variant, or a struct", at.item));
+    let sure = |workspace: &Workspace, item: &str, name: &str| {
+        workspace
+            .items
+            .get(item)
+            .is_none_or(|item| crate::sites::sure_binding(workspace, item, name))
+    };
+    if let Some(name) = [(context.before, &at.item, old.as_str()), (context.after, new_item, to)]
+        .into_iter()
+        .find(|(workspace, item, name)| !sure(workspace, item, name))
+        .map(|found| found.2)
+    {
+        return Outcome::malformed(format!(
+            "`{name}` is not a sure binding in `{}`: the name can be a use of a constant, a static, a variant, or a struct",
+            at.item
+        ));
     }
     let before = context.before.items.get(&at.item).map(|item| item.text.clone()).unwrap_or_default();
     if context.renames.apply(&at.item, &before) == before {
@@ -1274,7 +1661,9 @@ fn check_item_edit(context: &Context, claim: &Claim, kind: EditKind, added: bool
             let item = if added { edit.after.as_ref() } else { edit.before.as_ref() };
             let own = edit.kind == kind && item.is_some_and(|item| item.item == at.item || is_child(&item.item, &at.item));
             // A new or removed trait method changes the member list of its trait.
-            let trait_members = edit.kind == EditKind::Members && edit.attr_before.as_deref() == Some("trait") && edit.anchor().is_some_and(|anchor| anchor.item == parent(&at.item));
+            let trait_members = edit.kind == EditKind::Members
+                && edit.attr_before.as_deref() == Some("trait")
+                && edit.anchor().is_some_and(|anchor| anchor.item == parent(&at.item));
             // A new method changes the member list of its impl.
             own || trait_members || is_owner_members(edit, &at.item)
         })
@@ -1300,16 +1689,27 @@ fn check_signature(context: &Context, claim: &Claim) -> Outcome {
         .edits
         .iter()
         .enumerate()
-        .filter(|(_, edit)| edit.kind == EditKind::Signature && edit.anchor().is_some_and(|anchor| anchor.item == at.item) && crate::facts::signature_part(edit).is_none())
+        .filter(|(_, edit)| {
+            edit.kind == EditKind::Signature
+                && edit.anchor().is_some_and(|anchor| anchor.item == at.item)
+                && crate::facts::signature_part(edit).is_none()
+        })
         .map(|(index, _)| index)
         .collect();
     if explains.is_empty() {
         return Outcome::new(ClaimStatus::Empty);
     }
     // A doc test is code (brief 5h, B1): `edit-doc` explains a change of the doc text only.
-    if explains.iter().any(|&index| crate::facts::doc_test_change(&context.edits[index]).is_some()) {
-        let mut outcome = Outcome::refuted(format!("the doc change of `{}` adds, changes, or removes a code block: `cargo test` runs it as a doc test, so it is code", at.item));
-        outcome.hint = Some("Remove the claim `edit-doc`. Semilla shows the change as the fact \"doc test of … added\" (or \"changed\", \"removed\").".into());
+    if explains
+        .iter()
+        .any(|&index| crate::facts::doc_test_change(&context.edits[index]).is_some())
+    {
+        let mut outcome = Outcome::refuted(format!(
+            "the doc change of `{}` adds, changes, or removes a code block: `cargo test` runs it as a doc test, so it is code",
+            at.item
+        ));
+        outcome.hint =
+            Some("Remove the claim `edit-doc`. Semilla shows the change as the fact \"doc test of … added\" (or \"changed\", \"removed\").".into());
         return outcome;
     }
     let outcome = Outcome::verified("shape", explains.clone());
@@ -1340,13 +1740,22 @@ fn check_across(context: &Context, claim: &Claim) -> Outcome {
     let mut explains = Vec::new();
     if claim.op == "extract-function" {
         let new = full_path(&at.item, claim.arg_str("new").unwrap());
-        match context.edits.iter().position(|edit| edit.kind == EditKind::ItemAdded && edit.after.as_ref().is_some_and(|a| a.item == new)) {
+        match context
+            .edits
+            .iter()
+            .position(|edit| edit.kind == EditKind::ItemAdded && edit.after.as_ref().is_some_and(|a| a.item == new))
+        {
             Some(index) => explains.push(index),
             None => return Outcome::malformed(format!("the new function `{new}` does not exist after the step")),
         }
     } else if let Some(callee) = claim.arg_str("removes") {
         let callee = full_path(&at.item, callee);
-        explains.extend(context.edits.iter().position(|edit| edit.kind == EditKind::ItemRemoved && edit.before.as_ref().is_some_and(|a| a.item == callee)));
+        explains.extend(
+            context
+                .edits
+                .iter()
+                .position(|edit| edit.kind == EditKind::ItemRemoved && edit.before.as_ref().is_some_and(|a| a.item == callee)),
+        );
     }
     let region = region_edits_with(context, at, count, false);
     if region.is_empty() {
@@ -1400,7 +1809,13 @@ fn tail_position(workspace: &Workspace, at: &Anchor) -> Option<(Vec<Segment>, us
         return None;
     }
     let parent = at.path[..at.path.len() - 1].to_vec();
-    let block = semilla_syntax::resolve_node(workspace, &Anchor { item: at.item.clone(), path: parent.clone() })?;
+    let block = semilla_syntax::resolve_node(
+        workspace,
+        &Anchor {
+            item: at.item.clone(),
+            path: parent.clone(),
+        },
+    )?;
     let statements = block.children.iter().filter(|child| child.role.starts_with('S')).count();
     Some((parent, statements))
 }
@@ -1431,7 +1846,11 @@ fn add_kinds(op: &str) -> &'static [&'static str] {
 /// `add-*` statement ops: one inserted statement at the anchor (an "after" anchor).
 fn check_add_statement(context: &Context, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
-    let Some(index) = context.edits.iter().position(|edit| edit.kind == EditKind::Inserted && edit.after.as_ref() == Some(at)) else {
+    let Some(index) = context
+        .edits
+        .iter()
+        .position(|edit| edit.kind == EditKind::Inserted && edit.after.as_ref() == Some(at))
+    else {
         return match semilla_syntax::resolve_node(context.after, at) {
             Some(_) => Outcome::new(ClaimStatus::Empty),
             None => Outcome::malformed(format!("no statement at `{at}` after the step (`add-*` anchors use the new numbering)")),
@@ -1453,7 +1872,9 @@ fn check_add_statement(context: &Context, claim: &Claim) -> Outcome {
     if claim.op == "add-early-exit" {
         let early = node.is_some_and(|node| {
             node.child("else").is_none()
-                && node.child("then").is_some_and(|then| then.children.len() == 1 && matches!(then.children[0].kind, "return" | "break" | "continue"))
+                && node
+                    .child("then")
+                    .is_some_and(|then| then.children.len() == 1 && matches!(then.children[0].kind, "return" | "break" | "continue"))
         });
         if !early {
             return Outcome::refuted("the new `if` is not an early exit (`if cond { return/break/continue }` without else)");
@@ -1486,7 +1907,10 @@ fn check_remove_if(context: &Context, claim: &Claim) -> Outcome {
         let Some(kept) = node.child(keep).filter(|branch| branch.kind == "block" && branch.children.len() == 1) else {
             return Outcome::refuted(format!("the `if` has no `{keep}` block with one expression"));
         };
-        let after_anchor = Anchor { item: context.renames.items.get(&at.item).cloned().unwrap_or_else(|| at.item.clone()), path: at.path.clone() };
+        let after_anchor = Anchor {
+            item: context.renames.items.get(&at.item).cloned().unwrap_or_else(|| at.item.clone()),
+            path: at.path.clone(),
+        };
         let actual = semilla_syntax::resolve_node(context.after, &after_anchor).map(|n| n.text.clone());
         if actual != Some(context.renames.apply(&at.item, &kept.children[0].text)) {
             return Outcome::refuted(format!("the expression after the step is not the `{keep}` branch"));
@@ -1503,9 +1927,21 @@ fn check_remove_if(context: &Context, claim: &Claim) -> Outcome {
     let Some(branch) = node.child(keep).filter(|branch| branch.kind == "block") else {
         return Outcome::refuted(format!("the `if` has no plain `{keep}` block"));
     };
-    let block_anchor = Anchor { item: at.item.clone(), path: parent.clone() };
+    let block_anchor = Anchor {
+        item: at.item.clone(),
+        path: parent.clone(),
+    };
     let after_item = context.renames.items.get(&at.item).cloned().unwrap_or_else(|| at.item.clone());
-    let (Some(old_block), Some(new_block)) = (semilla_syntax::resolve_node(context.before, &block_anchor), semilla_syntax::resolve_node(context.after, &Anchor { item: after_item, path: parent })) else {
+    let (Some(old_block), Some(new_block)) = (
+        semilla_syntax::resolve_node(context.before, &block_anchor),
+        semilla_syntax::resolve_node(
+            context.after,
+            &Anchor {
+                item: after_item,
+                path: parent,
+            },
+        ),
+    ) else {
         return Outcome::malformed(format!("no block around `{at}`"));
     };
     let apply = |text: &str| context.renames.apply(&at.item, text);
@@ -1519,7 +1955,9 @@ fn check_remove_if(context: &Context, claim: &Claim) -> Outcome {
     }
     let actual: Vec<String> = new_block.children.iter().map(|c| c.text.clone()).collect();
     if expected != actual {
-        return Outcome::refuted(format!("the block after the step is not the block with the `{keep}` branch in place of the `if`"));
+        return Outcome::refuted(format!(
+            "the block after the step is not the block with the `{keep}` branch in place of the `if`"
+        ));
     }
     let explains = edits_inside(context, &block_anchor, false);
     if explains.is_empty() {
@@ -1539,7 +1977,10 @@ fn check_compound(context: &Context, claim: &Claim) -> Outcome {
     if explains.is_empty() {
         return Outcome::new(ClaimStatus::Empty);
     }
-    let after = context.edits[explains[0]].after.as_ref().and_then(|a| semilla_syntax::resolve_node(context.after, a.parent().as_ref().filter(|_| a.path.len() > at.path.len()).unwrap_or(a)));
+    let after = context.edits[explains[0]]
+        .after
+        .as_ref()
+        .and_then(|a| semilla_syntax::resolve_node(context.after, a.parent().as_ref().filter(|_| a.path.len() > at.path.len()).unwrap_or(a)));
     let ok = match claim.op.as_str() {
         "add-else" | "add-else-if" => before.kind == "if" && before.child("else").is_none(),
         "remove-else" => before.kind == "if" && before.child("else").is_some(),
@@ -1553,10 +1994,18 @@ fn check_compound(context: &Context, claim: &Claim) -> Outcome {
     }
     // The arm ops are exact: the arm lists differ by one new arm, one removed arm, or the order.
     if matches!(claim.op.as_str(), "add-arm" | "remove-arm" | "move-arm") {
-        let after_anchor = Anchor { item: context.renames.items.get(&at.item).cloned().unwrap_or_else(|| at.item.clone()), path: at.path.clone() };
+        let after_anchor = Anchor {
+            item: context.renames.items.get(&at.item).cloned().unwrap_or_else(|| at.item.clone()),
+            path: at.path.clone(),
+        };
         let arms = |text: &str| -> Option<Vec<String>> {
             match semilla_syntax::rs::parse_expr(text)? {
-                semilla_syntax::rs::ast::Expr::MatchExpr(m) => Some(m.match_arm_list()?.arms().map(|arm| semilla_syntax::rs::compare(&arm).trim_end_matches(" ,").to_string()).collect()),
+                semilla_syntax::rs::ast::Expr::MatchExpr(m) => Some(
+                    m.match_arm_list()?
+                        .arms()
+                        .map(|arm| semilla_syntax::rs::compare(&arm).trim_end_matches(" ,").to_string())
+                        .collect(),
+                ),
                 _ => None,
             }
         };
@@ -1565,11 +2014,14 @@ fn check_compound(context: &Context, claim: &Claim) -> Outcome {
         let (Some(old), Some(new)) = (old, new) else {
             return Outcome::refuted(format!("no `match` at `{at}` on both sides"));
         };
-        let one_more = |short: &[String], long: &[String]| long.len() == short.len() + 1 && (0..long.len()).any(|skip| {
-            let mut rest = long.to_vec();
-            rest.remove(skip);
-            rest == short
-        });
+        let one_more = |short: &[String], long: &[String]| {
+            long.len() == short.len() + 1
+                && (0..long.len()).any(|skip| {
+                    let mut rest = long.to_vec();
+                    rest.remove(skip);
+                    rest == short
+                })
+        };
         let exact = match claim.op.as_str() {
             "add-arm" => one_more(&old, &new),
             "remove-arm" => one_more(&new, &old),
@@ -1581,7 +2033,10 @@ fn check_compound(context: &Context, claim: &Claim) -> Outcome {
             }
         };
         if !exact {
-            return Outcome::refuted(format!("the arms of the `match` changed in another way than `{}`: claim the other changes on their own", claim.op));
+            return Outcome::refuted(format!(
+                "the arms of the `match` changed in another way than `{}`: claim the other changes on their own",
+                claim.op
+            ));
         }
     }
     let _ = after;
@@ -1590,7 +2045,11 @@ fn check_compound(context: &Context, claim: &Claim) -> Outcome {
 
 fn check_statement_edit(context: &Context, claim: &Claim, kind: EditKind) -> Outcome {
     let at = claim.at.as_ref().unwrap();
-    match context.edits.iter().position(|edit| edit.kind == kind && edit.before.as_ref() == Some(at)) {
+    match context
+        .edits
+        .iter()
+        .position(|edit| edit.kind == kind && edit.before.as_ref() == Some(at))
+    {
         Some(index) => texts(context, &[index], Outcome::verified("shape", vec![index])),
         None if semilla_syntax::resolve_node(context.before, at).is_none() => Outcome::malformed(format!("no statement at `{at}` before the step")),
         None => Outcome::new(ClaimStatus::Empty),
@@ -1603,7 +2062,11 @@ fn check_move_statement(context: &Context, claim: &Claim) -> Outcome {
     let Some(to) = to else {
         return Outcome::malformed("`to` is not an anchor");
     };
-    match context.edits.iter().position(|edit| edit.kind == EditKind::Moved && edit.before.as_ref() == Some(at) && edit.after.as_ref() == Some(&to)) {
+    match context
+        .edits
+        .iter()
+        .position(|edit| edit.kind == EditKind::Moved && edit.before.as_ref() == Some(at) && edit.after.as_ref() == Some(&to))
+    {
         Some(index) => texts(context, &[index], Outcome::verified("shape", vec![index])),
         None => Outcome::new(ClaimStatus::Empty),
     }
@@ -1616,9 +2079,20 @@ fn check_wrap(context: &Context, claim: &Claim, wrap: bool) -> Outcome {
     let Some((parent, first)) = split_statement(at) else {
         return Outcome::malformed("the anchor is not a statement");
     };
-    let block_anchor = Anchor { item: at.item.clone(), path: parent.clone() };
-    let (removed_kind, added_kind) = if wrap { (EditKind::Deleted, EditKind::Inserted) } else { (EditKind::Inserted, EditKind::Deleted) };
-    let (old_ws, new_ws) = if wrap { (context.before, context.after) } else { (context.after, context.before) };
+    let block_anchor = Anchor {
+        item: at.item.clone(),
+        path: parent.clone(),
+    };
+    let (removed_kind, added_kind) = if wrap {
+        (EditKind::Deleted, EditKind::Inserted)
+    } else {
+        (EditKind::Inserted, EditKind::Deleted)
+    };
+    let (old_ws, new_ws) = if wrap {
+        (context.before, context.after)
+    } else {
+        (context.after, context.before)
+    };
     let side = |edit: &Edit, removed: bool| if removed == wrap { edit.before.clone() } else { edit.after.clone() };
     // The compound statement that holds the statements.
     let Some(holder) = context.edits.iter().position(|edit| {
@@ -1638,7 +2112,13 @@ fn check_wrap(context: &Context, claim: &Claim, wrap: bool) -> Outcome {
         }
     }
     let inner: Vec<String> = holder_node
-        .map(|node| node.children.iter().filter(|c| c.kind == "block").flat_map(|b| b.children.iter().map(|s| s.text.clone())).collect())
+        .map(|node| {
+            node.children
+                .iter()
+                .filter(|c| c.kind == "block")
+                .flat_map(|b| b.children.iter().map(|s| s.text.clone()))
+                .collect()
+        })
         .unwrap_or_default();
     let mut explains = vec![holder];
     let mut moved = Vec::new();
@@ -1660,7 +2140,10 @@ fn check_wrap(context: &Context, claim: &Claim, wrap: bool) -> Outcome {
         }
     }
     let _ = old_ws;
-    let count = claim.args.get("count").and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())));
+    let count = claim
+        .args
+        .get("count")
+        .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())));
     if count.is_some_and(|count| count as usize != moved.len()) {
         return Outcome::refuted(format!("`count` is {}, but {} statements moved", count.unwrap_or(0), moved.len()));
     }
@@ -1690,10 +2173,11 @@ fn check_neutral_region(context: &Context, claim: &Claim) -> Outcome {
         let name = claim.arg_str("name").unwrap_or("");
         let named = explains.iter().any(|&i| {
             let edit = &context.edits[i];
-            edit.node_after == Some("let") && edit.text_after.as_deref().is_some_and(|text| {
-                let words: Vec<&str> = text.split(' ').collect();
-                words.first() == Some(&"let") && (words.get(1) == Some(&name) || (words.get(1) == Some(&"mut") && words.get(2) == Some(&name)))
-            })
+            edit.node_after == Some("let")
+                && edit.text_after.as_deref().is_some_and(|text| {
+                    let words: Vec<&str> = text.split(' ').collect();
+                    words.first() == Some(&"let") && (words.get(1) == Some(&name) || (words.get(1) == Some(&"mut") && words.get(2) == Some(&name)))
+                })
         });
         if !named {
             return Outcome::refuted(format!("the region has no new `let {name}`"));
@@ -1706,7 +2190,15 @@ fn check_neutral_region(context: &Context, claim: &Claim) -> Outcome {
 /// Expression ops that match one edit at the anchor (or one level below it).
 fn check_expression(context: &Context, claim: &Claim, shape: impl Fn(&Edit, &Edit) -> bool) -> Outcome {
     let at = claim.at.as_ref().unwrap();
-    let explains: Vec<usize> = edits_inside(context, at, false).into_iter().filter(|&i| context.edits[i].before.as_ref().is_some_and(|before| at.depth_to(before).is_some_and(|d| d <= 1))).collect();
+    let explains: Vec<usize> = edits_inside(context, at, false)
+        .into_iter()
+        .filter(|&i| {
+            context.edits[i]
+                .before
+                .as_ref()
+                .is_some_and(|before| at.depth_to(before).is_some_and(|d| d <= 1))
+        })
+        .collect();
     let all_inside = edits_inside(context, at, false);
     if all_inside.is_empty() {
         return match semilla_syntax::resolve_node(context.before, at) {
@@ -1715,7 +2207,10 @@ fn check_expression(context: &Context, claim: &Claim, shape: impl Fn(&Edit, &Edi
         };
     }
     if explains.len() != all_inside.len() {
-        return Outcome::refuted(format!("`{}` explains one change at the anchor, but the anchor has deeper changes", claim.op));
+        return Outcome::refuted(format!(
+            "`{}` explains one change at the anchor, but the anchor has deeper changes",
+            claim.op
+        ));
     }
     if !explains.iter().all(|&i| shape(&context.edits[i], &context.edits[i])) {
         return Outcome::refuted(format!("the change at `{at}` does not have the shape of `{}`", claim.op));
@@ -1724,7 +2219,9 @@ fn check_expression(context: &Context, claim: &Claim, shape: impl Fn(&Edit, &Edi
 }
 
 fn check_operator(context: &Context, claim: &Claim) -> Outcome {
-    let mut outcome = check_expression(context, claim, |edit, _| edit.kind == EditKind::Modified && edit.attr_before != edit.attr_after && matches!(edit.node_before, Some("binary" | "unary")));
+    let mut outcome = check_expression(context, claim, |edit, _| {
+        edit.kind == EditKind::Modified && edit.attr_before != edit.attr_after && matches!(edit.node_before, Some("binary" | "unary"))
+    });
     if outcome.status.is_verified() {
         add_effect(context, claim.at.as_ref().unwrap(), &mut outcome);
     }
@@ -1733,7 +2230,10 @@ fn check_operator(context: &Context, claim: &Claim) -> Outcome {
 
 fn check_condition(context: &Context, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
-    let is_condition = at.path.iter().any(|segment| matches!(segment, Segment::Role(role) if role == "cond" || role.ends_with(".guard")));
+    let is_condition = at
+        .path
+        .iter()
+        .any(|segment| matches!(segment, Segment::Role(role) if role == "cond" || role.ends_with(".guard")));
     if !is_condition {
         return Outcome::malformed("`change-condition` needs an anchor on a condition (`cond` or a guard)");
     }
@@ -1760,15 +2260,18 @@ fn add_effect(context: &Context, at: &Anchor, outcome: &mut Outcome) {
         }
     }
     let before = semilla_syntax::resolve_node(context.before, &condition).map(|n| n.text.clone());
-    let after_anchor = context.edits.iter().find(|e| e.before.as_ref().is_some_and(|b| condition.contains(b))).and_then(|e| e.after.clone());
-    let after = after_anchor
-        .and_then(|anchor| {
-            let mut current = anchor;
-            while current.path.len() > condition.path.len() {
-                current = current.parent()?;
-            }
-            semilla_syntax::resolve_node(context.after, &current).map(|n| n.text.clone())
-        });
+    let after_anchor = context
+        .edits
+        .iter()
+        .find(|e| e.before.as_ref().is_some_and(|b| condition.contains(b)))
+        .and_then(|e| e.after.clone());
+    let after = after_anchor.and_then(|anchor| {
+        let mut current = anchor;
+        while current.path.len() > condition.path.len() {
+            current = current.parent()?;
+        }
+        semilla_syntax::resolve_node(context.after, &current).map(|n| n.text.clone())
+    });
     let (Some(before), Some(after)) = (before, after) else { return };
     // A const with a literal value is not a free variable: put its value in the condition, so that
     // the counterexample is a real input.
@@ -1777,7 +2280,10 @@ fn add_effect(context: &Context, at: &Anchor, outcome: &mut Outcome) {
     // A plain negation (`C` to `!(C)`) is `negate` by its syntax. The solver is not necessary, so
     // the label does not change with the terms of the condition.
     let check = match plain_negation(&before, &after) {
-        true => Some(crate::EffectCheck { effect: Effect::Negate, witness: None }),
+        true => Some(crate::EffectCheck {
+            effect: Effect::Negate,
+            witness: None,
+        }),
         false => context.exprs.classify(&before, &after, &types),
     };
     if let Some(check) = check {
@@ -1815,10 +2321,14 @@ fn plain_negation(before: &str, after: &str) -> bool {
         }
     }
     let side = |text: &str| semilla_syntax::rs::parse_expr(text).map(bare);
-    let (Some(before), Some(after)) = (side(before), side(after)) else { return false };
+    let (Some(before), Some(after)) = (side(before), side(after)) else {
+        return false;
+    };
     let text = |expr: &ast::Expr| semilla_syntax::rs::compare(expr);
     let negates = |outer: &ast::Expr, inner: &ast::Expr| match outer {
-        ast::Expr::PrefixExpr(unary) if unary.op_kind() == Some(ast::UnaryOp::Not) => unary.expr().is_some_and(|expr| text(&bare(expr)) == text(inner)),
+        ast::Expr::PrefixExpr(unary) if unary.op_kind() == Some(ast::UnaryOp::Not) => {
+            unary.expr().is_some_and(|expr| text(&bare(expr)) == text(inner))
+        }
         _ => false,
     };
     negates(&after, &before) || negates(&before, &after)
@@ -1838,15 +2348,22 @@ fn with_const_values(workspace: &Workspace, text: &str) -> String {
         .filter(|item| item.kind == semilla_syntax::ItemKind::Const)
         .filter_map(|item| {
             use semilla_syntax::rs::ast::{self, HasName};
-            let Some(ast::Item::Const(item_const)) = semilla_syntax::rs::parse_item(&item.text) else { return None };
+            let Some(ast::Item::Const(item_const)) = semilla_syntax::rs::parse_item(&item.text) else {
+                return None;
+            };
             let value = item_const.body()?;
-            matches!(value, ast::Expr::Literal(_)).then(|| Some((item_const.name()?.text().to_string(), semilla_syntax::rs::compare(&value)))).flatten()
+            matches!(value, ast::Expr::Literal(_))
+                .then(|| Some((item_const.name()?.text().to_string(), semilla_syntax::rs::compare(&value))))
+                .flatten()
         })
         .collect();
     if values.is_empty() {
         return text.to_string();
     }
-    text.split(' ').map(|word| values.get(word).cloned().unwrap_or_else(|| word.to_string())).collect::<Vec<_>>().join(" ")
+    text.split(' ')
+        .map(|word| values.get(word).cloned().unwrap_or_else(|| word.to_string()))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The types of the parameters and the annotated `let` variables of a function.
@@ -1873,10 +2390,20 @@ pub fn local_types(workspace: &Workspace, item: &str) -> BTreeMap<String, String
             continue;
         }
         let last = base.rsplit("::").next().unwrap_or(base);
-        let structs: Vec<&semilla_syntax::Item> = workspace.items.values().filter(|i| i.kind == semilla_syntax::ItemKind::Struct && i.path.starts_with(&format!("{krate}::")) && i.path.rsplit("::").next() == Some(last)).collect();
+        let structs: Vec<&semilla_syntax::Item> = workspace
+            .items
+            .values()
+            .filter(|i| {
+                i.kind == semilla_syntax::ItemKind::Struct && i.path.starts_with(&format!("{krate}::")) && i.path.rsplit("::").next() == Some(last)
+            })
+            .collect();
         let [owner] = structs.as_slice() else { continue };
         let prefix = format!("{}.", owner.path);
-        for field in workspace.items.values().filter(|i| i.kind == semilla_syntax::ItemKind::Field && i.path.starts_with(&prefix)) {
+        for field in workspace
+            .items
+            .values()
+            .filter(|i| i.kind == semilla_syntax::ItemKind::Field && i.path.starts_with(&prefix))
+        {
             let field_name = &field.path[prefix.len()..];
             if field_name.contains('.') || field_name.contains("::") {
                 continue;
@@ -1937,17 +2464,30 @@ fn check_wrap_expression(context: &Context, claim: &Claim, wrap: bool) -> Outcom
         _ => None,
     };
     check_expression(context, claim, |edit, _| {
-        let (inner, outer) = if wrap { (&edit.text_before, &edit.text_after) } else { (&edit.text_after, &edit.text_before) };
+        let (inner, outer) = if wrap {
+            (&edit.text_before, &edit.text_after)
+        } else {
+            (&edit.text_after, &edit.text_before)
+        };
         let (Some(inner), Some(outer)) = (inner, outer) else { return false };
         let outer_kind = if wrap { edit.node_after } else { edit.node_before };
         let outer_attr = if wrap { &edit.attr_after } else { &edit.attr_before };
-        let wraps = outer.contains(inner.as_str()) && outer.len() > inner.len() && matches!(outer_kind, Some("call" | "method_call" | "ref" | "try" | "cast" | "struct" | "unary"));
+        let wraps = outer.contains(inner.as_str())
+            && outer.len() > inner.len()
+            && matches!(outer_kind, Some("call" | "method_call" | "ref" | "try" | "cast" | "struct" | "unary"));
         // `wrap-expression with`: the wrapper is the named call, operator, or method.
         let named = claim.arg_str("with").is_none_or(|with| {
             let with = with.trim();
-            outer.starts_with(&format!("{with} (")) || outer.starts_with(&format!("{with} ")) || (with == "?" && outer.ends_with(" ?")) || outer_attr.as_deref() == Some(with.trim_start_matches('.'))
+            outer.starts_with(&format!("{with} ("))
+                || outer.starts_with(&format!("{with} "))
+                || (with == "?" && outer.ends_with(" ?"))
+                || outer_attr.as_deref() == Some(with.trim_start_matches('.'))
         });
-        wraps && named && method.as_ref().is_none_or(|m| outer_kind == Some("method_call") && outer_attr.as_deref() == Some(m.as_str()))
+        wraps
+            && named
+            && method
+                .as_ref()
+                .is_none_or(|m| outer_kind == Some("method_call") && outer_attr.as_deref() == Some(m.as_str()))
     })
 }
 
@@ -1958,20 +2498,34 @@ fn check_argument(context: &Context, claim: &Claim) -> Outcome {
         return Outcome::malformed("the anchor is not a call");
     };
     let explains = edits_inside(context, at, false);
-    let Some(after) = explains.first().and_then(|&i| context.edits[i].after.as_ref()).and_then(|a| semilla_syntax::resolve_node(context.after, a)) else {
+    let Some(after) = explains
+        .first()
+        .and_then(|&i| context.edits[i].after.as_ref())
+        .and_then(|a| semilla_syntax::resolve_node(context.after, a))
+    else {
         return Outcome::new(ClaimStatus::Empty);
     };
-    let args = |node: &Node| node.children.iter().filter(|c| c.role.starts_with("args[")).map(|c| c.text.clone()).collect::<Vec<_>>();
+    let args = |node: &Node| {
+        node.children
+            .iter()
+            .filter(|c| c.role.starts_with("args["))
+            .map(|c| c.text.clone())
+            .collect::<Vec<_>>()
+    };
     let (old, new) = (args(before), args(after));
     let (short, long) = if claim.op == "add-argument" { (&old, &new) } else { (&new, &old) };
-    let one_more = long.len() == short.len() + 1 && (0..long.len()).any(|skip| {
-        let mut rest = long.clone();
-        rest.remove(skip);
-        &rest == short
-    });
+    let one_more = long.len() == short.len() + 1
+        && (0..long.len()).any(|skip| {
+            let mut rest = long.clone();
+            rest.remove(skip);
+            &rest == short
+        });
     let same_target = before.attr == after.attr && before.child("callee").map(|c| &c.text) == after.child("callee").map(|c| &c.text);
     if !(one_more && same_target) {
-        return Outcome::refuted(format!("the call does not have one {} argument", if claim.op == "add-argument" { "more" } else { "less" }));
+        return Outcome::refuted(format!(
+            "the call does not have one {} argument",
+            if claim.op == "add-argument" { "more" } else { "less" }
+        ));
     }
     texts(context, &explains.clone(), Outcome::verified("shape", explains))
 }
@@ -2024,7 +2578,10 @@ fn check_macro_input(context: &Context, claim: &Claim) -> Outcome {
         return Outcome::new(ClaimStatus::Empty);
     }
     // The macro must stay the same macro: only its input changes.
-    if explains.iter().any(|&i| context.edits[i].before.as_ref() == Some(at) && context.edits[i].attr_before != context.edits[i].attr_after) {
+    if explains
+        .iter()
+        .any(|&i| context.edits[i].before.as_ref() == Some(at) && context.edits[i].attr_before != context.edits[i].attr_after)
+    {
         return Outcome::refuted("the macro name changed, not only its input");
     }
     let mut outcome = texts(context, &explains.clone(), Outcome::verified("free", explains));
@@ -2066,14 +2623,17 @@ pub fn alternatives_added(before: &str, after: &str) -> bool {
 
 fn strip_paren(text: &str) -> &str {
     let text = text.trim();
-    if text.starts_with('(') && text.ends_with(')') { text[1..text.len() - 1].trim() } else { text }
+    if text.starts_with('(') && text.ends_with(')') {
+        text[1..text.len() - 1].trim()
+    } else {
+        text
+    }
 }
 
 /// Parses an expression and returns its token text, so that the spacing is the same.
 fn normalize_expr(text: &str) -> Option<String> {
     semilla_syntax::rs::parse_expr(text).map(|expr| semilla_syntax::rs::compare(&expr))
 }
-
 
 /// True if an anchor is in an item or in one of its members.
 fn in_item(anchor: Option<&Anchor>, item: &str) -> bool {
@@ -2096,9 +2656,16 @@ fn is_owner_members(edit: &Edit, item: &str) -> bool {
 /// of the item. The reviewer sees the old and the new item side by side.
 fn check_rewrite(context: &Context, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
-    let new = claim.arg_str("new").map(|new| full_path(&at.item, new)).unwrap_or_else(|| at.item.clone());
+    let new = claim
+        .arg_str("new")
+        .map(|new| full_path(&at.item, new))
+        .unwrap_or_else(|| at.item.clone());
     let Some(old_item) = context.before.items.get(&at.item) else {
-        return Outcome::malformed(format!("no item `{}` before the step{}", at.item, crate::name_hint(&at.item, context.before)));
+        return Outcome::malformed(format!(
+            "no item `{}` before the step{}",
+            at.item,
+            crate::name_hint(&at.item, context.before)
+        ));
     };
     let Some(new_item) = context.after.items.get(&new) else {
         return Outcome::malformed(format!("no item `{new}` after the step; `new` names the path after the rewrite"));
@@ -2110,7 +2677,12 @@ fn check_rewrite(context: &Context, claim: &Claim) -> Outcome {
         .edits
         .iter()
         .enumerate()
-        .filter(|(_, edit)| in_item(edit.before.as_ref(), &at.item) || in_item(edit.after.as_ref(), &new) || is_owner_members(edit, &at.item) || is_owner_members(edit, &new))
+        .filter(|(_, edit)| {
+            in_item(edit.before.as_ref(), &at.item)
+                || in_item(edit.after.as_ref(), &new)
+                || is_owner_members(edit, &at.item)
+                || is_owner_members(edit, &new)
+        })
         .map(|(index, _)| index)
         .collect();
     if explains.is_empty() {
@@ -2118,7 +2690,10 @@ fn check_rewrite(context: &Context, claim: &Claim) -> Outcome {
         // With `new`, the name map pairs the old and the new item. Equal text means a pure move or
         // rename, which is an identity claim, not a rewrite.
         if new != at.item {
-            outcome.hint = Some(format!("`{}` has the same text at `{new}`: this is a move or a rename, not a rewrite. Remove the claim. Semilla derives the move or the rename.", at.item));
+            outcome.hint = Some(format!(
+                "`{}` has the same text at `{new}`: this is a move or a rename, not a rewrite. Remove the claim. Semilla derives the move or the rename.",
+                at.item
+            ));
         }
         return outcome;
     }
@@ -2199,7 +2774,11 @@ enum LiveCall {
 fn live_call(facts: &BTreeMap<String, crate::ItemFacts>, test: &str, target: &str) -> LiveCall {
     // The body of an item: a body with no other body of the item above it (a nested function
     // has its own calls).
-    let top = |item: &str, name: &str| facts.get(item).is_some_and(|f| !f.live.iter().any(|(other, _, _)| name.starts_with(&format!("{other}::"))));
+    let top = |item: &str, name: &str| {
+        facts
+            .get(item)
+            .is_some_and(|f| !f.live.iter().any(|(other, _, _)| name.starts_with(&format!("{other}::"))))
+    };
     let mut bodies: BTreeMap<(&str, &str), Vec<&[String]>> = BTreeMap::new();
     let mut items: BTreeMap<&str, &str> = BTreeMap::new();
     let mut targets: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
@@ -2213,7 +2792,12 @@ fn live_call(facts: &BTreeMap<String, crate::ItemFacts>, test: &str, target: &st
         }
     }
     let Some(start) = facts.get(test) else { return LiveCall::NoTest };
-    let mut todo: Vec<(&str, &str)> = start.live.iter().filter(|(name, _, _)| top(test, name)).map(|(name, target, _)| (target.as_str(), name.as_str())).collect();
+    let mut todo: Vec<(&str, &str)> = start
+        .live
+        .iter()
+        .filter(|(name, _, _)| top(test, name))
+        .map(|(name, target, _)| (target.as_str(), name.as_str()))
+        .collect();
     if todo.is_empty() {
         return LiveCall::NoTest;
     }
@@ -2263,7 +2847,11 @@ fn live_call(facts: &BTreeMap<String, crate::ItemFacts>, test: &str, target: &st
 /// run before the sure call. `cause` gets the first cause that stops a sure call.
 fn sure_call(facts: &BTreeMap<String, crate::ItemFacts>, test: &str, target: &str, rule: Option<bool>, cause: &mut Option<String>) -> bool {
     type Ends = BTreeMap<String, Vec<String>>;
-    let top = |item: &str, name: &str| facts.get(item).is_some_and(|f| !f.sure.iter().any(|(other, _, _)| name.starts_with(&format!("{other}::"))));
+    let top = |item: &str, name: &str| {
+        facts
+            .get(item)
+            .is_some_and(|f| !f.sure.iter().any(|(other, _, _)| name.starts_with(&format!("{other}::"))))
+    };
     let mut ends: BTreeMap<(&str, &str), Vec<&Ends>> = BTreeMap::new();
     let mut named: BTreeMap<&str, Vec<&Ends>> = BTreeMap::new();
     for found in facts.values() {
@@ -2282,7 +2870,9 @@ fn sure_call(facts: &BTreeMap<String, crate::ItemFacts>, test: &str, target: &st
         if let Some(end) = maps.iter().find_map(|map| map.get("ends").and_then(|list| list.first())) {
             return Some((end.clone(), name.to_string()));
         }
-        maps.iter().flat_map(|map| map.get("calls").into_iter().flatten()).find_map(|callee| can_end(named, callee, seen))
+        maps.iter()
+            .flat_map(|map| map.get("calls").into_iter().flatten())
+            .find_map(|callee| can_end(named, callee, seen))
     }
     let mut bodies: BTreeMap<(&str, &str), Vec<&[String]>> = BTreeMap::new();
     let mut items: BTreeMap<&str, &str> = BTreeMap::new();
@@ -2324,8 +2914,16 @@ fn sure_call(facts: &BTreeMap<String, crate::ItemFacts>, test: &str, target: &st
                     }
                 }
             }
-            if panic_end && !(!maps.is_empty() && maps.iter().all(|map| map.get("first").is_some_and(|list| list.iter().any(|name| name == callee)))) {
-                return Some(format!("the test has `#[should_panic]`, and a panic can end the test before the call (`{}` has a call or a check before its call of `{callee}`)", at.1));
+            if panic_end
+                && !(!maps.is_empty()
+                    && maps
+                        .iter()
+                        .all(|map| map.get("first").is_some_and(|list| list.iter().any(|name| name == callee))))
+            {
+                return Some(format!(
+                    "the test has `#[should_panic]`, and a panic can end the test before the call (`{}` has a call or a check before its call of `{callee}`)",
+                    at.1
+                ));
             }
             None
         }
@@ -2337,7 +2935,11 @@ fn sure_call(facts: &BTreeMap<String, crate::ItemFacts>, test: &str, target: &st
             }
             let lists = self.bodies.get(&at).cloned().unwrap_or_default();
             let callees: Vec<&'a str> = match lists.split_first() {
-                Some((first, rest)) => first.iter().filter(|callee| rest.iter().all(|list| list.contains(callee))).map(String::as_str).collect(),
+                Some((first, rest)) => first
+                    .iter()
+                    .filter(|callee| rest.iter().all(|list| list.contains(callee)))
+                    .map(String::as_str)
+                    .collect(),
                 None => Vec::new(),
             };
             let mut found = false;
@@ -2367,8 +2969,23 @@ fn sure_call(facts: &BTreeMap<String, crate::ItemFacts>, test: &str, target: &st
         }
     }
     let Some(start) = facts.get(test) else { return false };
-    let starts: Vec<(&str, &str)> = start.sure.iter().filter(|(name, _, _)| top(test, name)).map(|(name, target, _)| (target.as_str(), name.as_str())).collect();
-    let mut walk = Walk { bodies, items, targets, target, open: BTreeSet::new(), rule, ends, named, cause: None };
+    let starts: Vec<(&str, &str)> = start
+        .sure
+        .iter()
+        .filter(|(name, _, _)| top(test, name))
+        .map(|(name, target, _)| (target.as_str(), name.as_str()))
+        .collect();
+    let mut walk = Walk {
+        bodies,
+        items,
+        targets,
+        target,
+        open: BTreeSet::new(),
+        rule,
+        ends,
+        named,
+        cause: None,
+    };
     let sure = !starts.is_empty() && starts.into_iter().all(|at| walk.sure(at));
     *cause = walk.cause;
     sure
@@ -2381,7 +2998,11 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
         return Outcome::malformed(format!("`{}` is a claim on an item; use the item anchor `{}`", claim.op, at.item));
     }
     let Some(item) = context.after.items.get(&at.item) else {
-        return Outcome::malformed(format!("no item `{}` after the step{}", at.item, crate::name_hint(&at.item, context.after)));
+        return Outcome::malformed(format!(
+            "no item `{}` after the step{}",
+            at.item,
+            crate::name_hint(&at.item, context.after)
+        ));
     };
     if item.body.is_none() {
         return Outcome::malformed(format!("`{}` is not a function", at.item));
@@ -2396,7 +3017,9 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
     };
     // The scope of the property (design 25): each local body that can run, with the trait
     // impls and the `Drop` impls that the code of another crate runs.
-    let found = context.facts.map(|facts| (facts, crate::scope::scope(&at.item, &reached, facts, context.after)));
+    let found = context
+        .facts
+        .map(|facts| (facts, crate::scope::scope(&at.item, &reached, facts, context.after)));
     let quoted = |found: &[String]| list(&found.iter().map(|path| format!("`{path}`")).collect::<Vec<_>>());
     // The routes from the item of the claim to the first three items with a site (batch 7b,
     // part 6). An item of the claim itself has no route.
@@ -2412,7 +3035,9 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
             .map(|item| {
                 let route = match &found {
                     Some((_, scope)) => scope.route(&at.item, context.calls, item),
-                    None => crate::scope::call_route(context.calls, &at.item, item).map(|route| route.iter().map(|item| format!("`{item}`")).collect::<Vec<_>>().join(" → ")).unwrap_or_else(|| format!("`{}` → … → `{item}`", at.item)),
+                    None => crate::scope::call_route(context.calls, &at.item, item)
+                        .map(|route| route.iter().map(|item| format!("`{item}`")).collect::<Vec<_>>().join(" → "))
+                        .unwrap_or_else(|| format!("`{}` → … → `{item}`", at.item)),
                 };
                 format!("; the route to `{item}`: {route}")
             })
@@ -2423,23 +3048,46 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
     let outcome = match claim.op.as_str() {
         "no-unsafe" => {
             let unsafe_in = |items: &BTreeSet<String>| -> Vec<String> {
-                items.iter().filter_map(|path| context.after.items.get(path)).filter(|item| crate::hints::words(&item.text).contains(&"unsafe")).map(|item| item.path.clone()).collect()
+                items
+                    .iter()
+                    .filter_map(|path| context.after.items.get(path))
+                    .filter(|item| crate::hints::words(&item.text).contains(&"unsafe"))
+                    .map(|item| item.path.clone())
+                    .collect()
             };
             let bad = unsafe_in(found.as_ref().map(|(_, scope)| &scope.items).unwrap_or(&reached));
             if !bad.is_empty() {
                 return Outcome::refuted(format!("unsafe code in {}", list(&bad)));
             }
             let Some((facts, scope)) = &found else {
-                return Outcome::new(ClaimStatus::Pending { reason: "the trait impls and the `Drop` impls that can run come from the MIR in phase 2".into() });
+                return Outcome::new(ClaimStatus::Pending {
+                    reason: "the trait impls and the `Drop` impls that can run come from the MIR in phase 2".into(),
+                });
             };
             let mut outcome = Outcome::verified(if scope.gaps.is_empty() { "mir" } else { "partial" }, Vec::new());
-            outcome.after = Some(format!("no `unsafe` in the local code that can run; {}; Semilla does not look for `unsafe` in the code of other crates", scope.text(facts, &[])));
+            outcome.after = Some(format!(
+                "no `unsafe` in the local code that can run; {}; Semilla does not look for `unsafe` in the code of other crates",
+                scope.text(facts, &[])
+            ));
             return outcome;
         }
         "no-panic" => {
-            let sites_in = |items: &BTreeSet<String>| -> Vec<String> { items.iter().filter_map(|path| context.after.items.get(path)).flat_map(item_panic_sites).collect() };
+            let sites_in = |items: &BTreeSet<String>| -> Vec<String> {
+                items
+                    .iter()
+                    .filter_map(|path| context.after.items.get(path))
+                    .flat_map(item_panic_sites)
+                    .collect()
+            };
             let explicit = sites_in(found.as_ref().map(|(_, scope)| &scope.items).unwrap_or(&reached));
-            let index_sites: BTreeSet<String> = found.as_ref().map(|(_, scope)| &scope.items).unwrap_or(&reached).iter().filter_map(|path| context.after.items.get(path)).flat_map(item_index_sites).collect();
+            let index_sites: BTreeSet<String> = found
+                .as_ref()
+                .map(|(_, scope)| &scope.items)
+                .unwrap_or(&reached)
+                .iter()
+                .filter_map(|path| context.after.items.get(path))
+                .flat_map(item_index_sites)
+                .collect();
             if !explicit.is_empty() {
                 // An index is not an explicit panic: the panic comes from the bounds check
                 // (batch 6b, part 4). The text names the two kinds.
@@ -2457,13 +3105,19 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
             // The implicit panic sites are MIR `Assert` terminators: a division, an index, an
             // overflow check. They come from phase 2.
             let Some((facts, scope)) = &found else {
-                return Outcome::new(ClaimStatus::Pending { reason: "the implicit panic sites (division, bounds, overflow) come from the MIR in phase 2".into() });
+                return Outcome::new(ClaimStatus::Pending {
+                    reason: "the implicit panic sites (division, bounds, overflow) come from the MIR in phase 2".into(),
+                });
             };
             let mut sites: Vec<String> = Vec::new();
             let mut site_items: Vec<String> = Vec::new();
             for item in &scope.items {
                 let Some(item_facts) = facts.get(item) else { continue };
-                let calls = item_facts.externals.iter().filter(|path| is_panic_call(path)).map(|path| format!("a call to `{path}`"));
+                let calls = item_facts
+                    .externals
+                    .iter()
+                    .filter(|path| is_panic_call(path))
+                    .map(|path| format!("a call to `{path}`"));
                 for kind in item_facts.panics.iter().cloned().chain(calls) {
                     // A body can be in more than one target (the lib and its test build).
                     let site = format!("{kind} {}", scope.place(item));
@@ -2475,7 +3129,11 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
             }
             if !sites.is_empty() {
                 let overflow = sites.iter().any(|site| site.starts_with("overflow"));
-                let note = if overflow { " (the checked build is the dev profile of the tree: it has overflow checks)" } else { "" };
+                let note = if overflow {
+                    " (the checked build is the dev profile of the tree: it has overflow checks)"
+                } else {
+                    ""
+                };
                 return Outcome::refuted(format!("implicit panic sites: {}{note}{}", list(&sites), routes(&site_items)));
             }
             // A function of another crate can panic. Semilla does not examine it.
@@ -2489,14 +3147,25 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
             let externals: Vec<String> = scope.externals.keys().map(source_name).collect::<BTreeSet<_>>().into_iter().collect();
             let mut more = Vec::new();
             if !externals.is_empty() {
-                more.push(format!("{} call(s) to other crates, and they can panic: {}", externals.len(), quoted(&externals)));
+                more.push(format!(
+                    "{} call(s) to other crates, and they can panic: {}",
+                    externals.len(),
+                    quoted(&externals)
+                ));
             }
             if !scope.std_drops.is_empty() {
-                more.push(format!("the destructors of {}", quoted(&scope.std_drops.keys().cloned().collect::<Vec<_>>())));
+                more.push(format!(
+                    "the destructors of {}",
+                    quoted(&scope.std_drops.keys().cloned().collect::<Vec<_>>())
+                ));
             }
             let partial = !more.is_empty() || !scope.gaps.is_empty();
             let mut outcome = Outcome::verified(if partial { "partial" } else { "mir" }, Vec::new());
-            let start = if partial { "only partly verified: no panic site in the local code that can run" } else { "no panic site in the code that can run: no explicit panic, no MIR assert (division, bounds, overflow in the dev build), and no call to another crate" };
+            let start = if partial {
+                "only partly verified: no panic site in the local code that can run"
+            } else {
+                "no panic site in the code that can run: no explicit panic, no MIR assert (division, bounds, overflow in the dev build), and no call to another crate"
+            };
             outcome.after = Some(format!("{start}; {}", scope.text(facts, &more)));
             return outcome;
         }
@@ -2509,16 +3178,29 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
                 item.kind == semilla_syntax::ItemKind::Fn && item.attrs.iter().any(|attr| attr_path(attr).rsplit("::").next() == Some("test"))
             }
             let test = claim.arg_str("test").unwrap();
-            let path = if context.after.items.contains_key(test) { test.to_string() } else {
+            let path = if context.after.items.contains_key(test) {
+                test.to_string()
+            } else {
                 // A last name: one test of the same crate with that name, or one test of the
                 // workspace with that name (trial 4, D10).
                 let krate = at.item.split("::").next().unwrap_or("");
-                let named: Vec<&String> = context.after.items.values().filter(|i| has_test_attr(i) && last_segment(&i.path) == test).map(|i| &i.path).collect();
+                let named: Vec<&String> = context
+                    .after
+                    .items
+                    .values()
+                    .filter(|i| has_test_attr(i) && last_segment(&i.path) == test)
+                    .map(|i| &i.path)
+                    .collect();
                 let local: Vec<&String> = named.iter().copied().filter(|path| path.starts_with(&format!("{krate}::"))).collect();
                 match (local.as_slice(), named.as_slice()) {
                     ([one], _) | (_, [one]) => one.to_string(),
                     (_, []) => return Outcome::malformed(format!("no test `{test}` in the workspace after the step")),
-                    _ => return Outcome::malformed(format!("more than one test is named `{test}`: {}. Use the full path", quoted(&named.iter().map(|path| path.to_string()).collect::<Vec<_>>()))),
+                    _ => {
+                        return Outcome::malformed(format!(
+                            "more than one test is named `{test}`: {}. Use the full path",
+                            quoted(&named.iter().map(|path| path.to_string()).collect::<Vec<_>>())
+                        ));
+                    }
                 }
             };
             // A2 (trial 3, A10): the named function must be a test that runs: it has `#[test]`
@@ -2528,10 +3210,18 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
                 return Outcome::malformed(format!("`{path}` is not a test: it is not a function"));
             };
             if !has_test_attr(item) {
-                return Outcome::malformed(format!("`{path}` is not a test: it has no `#[test]` attribute, so `cargo test` does not run it"));
+                return Outcome::malformed(format!(
+                    "`{path}` is not a test: it has no `#[test]` attribute, so `cargo test` does not run it"
+                ));
             }
-            if item.attrs.iter().any(|attr| attr_path(attr) == "ignore" || (attr_path(attr) == "cfg_attr" && attr.contains("ignore"))) {
-                return Outcome::malformed(format!("the test `{path}` has `#[ignore]`, so it does not run; remove `#[ignore]`, or name a test that runs"));
+            if item
+                .attrs
+                .iter()
+                .any(|attr| attr_path(attr) == "ignore" || (attr_path(attr) == "cfg_attr" && attr.contains("ignore")))
+            {
+                return Outcome::malformed(format!(
+                    "the test `{path}` has `#[ignore]`, so it does not run; remove `#[ignore]`, or name a test that runs"
+                ));
             }
             let in_syntax = reach(context.calls, &path).contains(&at.item);
             // 5f, A2: the call must be in code that the test can reach. The MIR of the test
@@ -2541,7 +3231,9 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
                 if !in_syntax {
                     return Outcome::refuted(format!("the test `{path}` does not call `{}`", at.item));
                 }
-                return Outcome::new(ClaimStatus::Pending { reason: "the reachable calls of the test come from the MIR in the background check (phase 2)".into() });
+                return Outcome::new(ClaimStatus::Pending {
+                    reason: "the reachable calls of the test come from the MIR in the background check (phase 2)".into(),
+                });
             };
             match live_call(facts, &path, &at.item) {
                 // 5w, part C: `verified` only if each path of the test from its start to its
@@ -2550,26 +3242,44 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
                 LiveCall::Found if sure_call(facts, &path, &at.item, None, &mut None) => {
                     // 5y, A4: an end of the process that is not a panic is an end of the test.
                     // In a `#[should_panic]` test, a panic is an end too.
-                    let should_panic = item.attrs.iter().any(|attr| attr_path(attr) == "should_panic" || (attr_path(attr) == "cfg_attr" && attr.contains("should_panic")));
+                    let should_panic = item
+                        .attrs
+                        .iter()
+                        .any(|attr| attr_path(attr) == "should_panic" || (attr_path(attr) == "cfg_attr" && attr.contains("should_panic")));
                     let mut cause = None;
                     if !sure_call(facts, &path, &at.item, Some(should_panic), &mut cause) {
                         let cause = cause.unwrap_or_else(|| "the test can end before the call".to_string());
                         let mut outcome = Outcome::verified("partial", Vec::new());
-                        outcome.after = Some(format!("only partly verified: the test `{path}` calls `{}` on each path from its start to its normal return, but {cause}. Semilla did not prove that the test runs the call.", at.item));
+                        outcome.after = Some(format!(
+                            "only partly verified: the test `{path}` calls `{}` on each path from its start to its normal return, but {cause}. Semilla did not prove that the test runs the call.",
+                            at.item
+                        ));
                         return outcome;
                     }
                     let mut outcome = Outcome::verified("mir", Vec::new());
-                    outcome.after = Some(format!("the test `{path}` calls `{}` on each path from its start to its normal return. Semilla does not run the test and does not check what the test asserts.", at.item));
+                    outcome.after = Some(format!(
+                        "the test `{path}` calls `{}` on each path from its start to its normal return. Semilla does not run the test and does not check what the test asserts.",
+                        at.item
+                    ));
                     return outcome;
                 }
                 LiveCall::Found => {
                     let mut outcome = Outcome::verified("partial", Vec::new());
-                    outcome.after = Some(format!("only partly verified: the test `{path}` has a reachable call to `{}`, but not on each path from its start to its normal return (the call is under a condition, in a loop, after an early return, or in a closure that a different function calls). Semilla did not prove that the test runs the call. Semilla does not run the test and does not check what the test asserts.", at.item));
+                    outcome.after = Some(format!(
+                        "only partly verified: the test `{path}` has a reachable call to `{}`, but not on each path from its start to its normal return (the call is under a condition, in a loop, after an early return, or in a closure that a different function calls). Semilla did not prove that the test runs the call. Semilla does not run the test and does not check what the test asserts.",
+                        at.item
+                    ));
                     return outcome;
                 }
-                LiveCall::NoTest => Outcome::refuted(format!("the compiler gives no body for the test `{path}` (a condition such as `#[cfg(…)]` can remove it), so Semilla cannot show a reachable call to `{}`", at.item)),
+                LiveCall::NoTest => Outcome::refuted(format!(
+                    "the compiler gives no body for the test `{path}` (a condition such as `#[cfg(…)]` can remove it), so Semilla cannot show a reachable call to `{}`",
+                    at.item
+                )),
                 LiveCall::Dead => Outcome::refuted(format!("the test `{path}` has a call to `{}` only in code that cannot run", at.item)),
-                LiveCall::None if in_syntax => Outcome::refuted(format!("the test `{path}` has no reachable direct call to `{}`. Semilla follows the direct calls and the closures of the test. It does not follow a call through a trait object or a function pointer", at.item)),
+                LiveCall::None if in_syntax => Outcome::refuted(format!(
+                    "the test `{path}` has no reachable direct call to `{}`. Semilla follows the direct calls and the closures of the test. It does not follow a call through a trait object or a function pointer",
+                    at.item
+                )),
                 LiveCall::None => Outcome::refuted(format!("the test `{path}` does not call `{}`", at.item)),
             }
         }
@@ -2579,28 +3289,41 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
             let mut allowed: Vec<String> = Vec::new();
             if claim.op == "calls-only" {
                 let entries: Vec<String> = match claim.args.get("calls") {
-                    Some(serde_json::Value::Array(values)) => values.iter().map(|value| value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string())).collect(),
+                    Some(serde_json::Value::Array(values)) => values
+                        .iter()
+                        .map(|value| value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string()))
+                        .collect(),
                     Some(serde_json::Value::String(value)) => value.split(',').map(|part| part.trim().to_string()).collect(),
                     Some(other) => vec![other.to_string()],
                     None => Vec::new(),
                 };
                 for entry in entries {
                     let path = entry.strip_suffix("::").unwrap_or(&entry);
-                    let valid = !path.is_empty() && path.split("::").all(|segment| !segment.is_empty() && !segment.starts_with(|c: char| c.is_ascii_digit()) && segment.chars().all(|c| c.is_alphanumeric() || c == '_'));
+                    let valid = !path.is_empty()
+                        && path.split("::").all(|segment| {
+                            !segment.is_empty()
+                                && !segment.starts_with(|c: char| c.is_ascii_digit())
+                                && segment.chars().all(|c| c.is_alphanumeric() || c == '_')
+                        });
                     if !valid {
-                        return Outcome::malformed(format!("the entry `{entry}` of `calls` is not a path. Each entry is a path of full segments, for example `core` or `std::iter`. It allows the path itself and each path below it."));
+                        return Outcome::malformed(format!(
+                            "the entry `{entry}` of `calls` is not a path. Each entry is a path of full segments, for example `core` or `std::iter`. It allows the path itself and each path below it."
+                        ));
                     }
                     allowed.push(path.to_string());
                 }
             }
             let Some((facts, scope)) = &found else {
-                return Outcome::new(ClaimStatus::Pending { reason: "the external calls come from the MIR in the background check (phase 2)".into() });
+                return Outcome::new(ClaimStatus::Pending {
+                    reason: "the external calls come from the MIR in the background check (phase 2)".into(),
+                });
             };
             // `calls-only`: each path of the printed name (the type and the trait of
             // `<T as Trait>::f`, or the path of the function) must be below an allowed entry.
             // The printed path can be a re-export (`std::iter::Iterator::sum` is a function of
             // `core`). An entry can name the one path or the other: they are the same function.
-            let allows = |entries: &[String], printed: &str, def: &str| calls_allow(entries, printed) || (!def.is_empty() && calls_allow(entries, def));
+            let allows =
+                |entries: &[String], printed: &str, def: &str| calls_allow(entries, printed) || (!def.is_empty() && calls_allow(entries, def));
             let mut bad: Vec<String> = Vec::new();
             let mut unknown: Vec<String> = Vec::new();
             // `calls-only`: the entries that cover the calls and the drops outside the list.
@@ -2630,7 +3353,11 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
             }
             // A drop of a value of a `std` type runs the code of `std`: a `File` closes.
             for (ty, item) in &scope.std_drops {
-                let fine = if claim.op == "calls-only" { allowed.iter().any(|entry| crate::scope::has_prefix(ty, entry)) } else { crate::scope::io_class("std", ty) == crate::scope::Io::No };
+                let fine = if claim.op == "calls-only" {
+                    allowed.iter().any(|entry| crate::scope::has_prefix(ty, entry))
+                } else {
+                    crate::scope::io_class("std", ty) == crate::scope::Io::No
+                };
                 if !fine {
                     // D9: a type that only a call gives to generic code has the call as its
                     // cause. The body does not drop a value of it.
@@ -2644,7 +3371,10 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
                 }
             }
             if !bad.is_empty() && claim.op == "calls-only" {
-                let mut outcome = Outcome::refuted(format!("external calls outside the list of `calls`: {} (calls to `core` and `alloc` are always allowed)", list(&bad)));
+                let mut outcome = Outcome::refuted(format!(
+                    "external calls outside the list of `calls`: {} (calls to `core` and `alloc` are always allowed)",
+                    list(&bad)
+                ));
                 // The complete list: the entries of the claim, and the missing entries. An entry
                 // below another entry adds nothing. The list must pass the same check as a list
                 // of the agent: if it does not, Semilla gives no list.
@@ -2652,27 +3382,44 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
                 complete.extend(missing.unwrap_or_default());
                 let all = complete.clone();
                 let mut seen = BTreeSet::new();
-                complete.retain(|entry| seen.insert(entry.clone()) && !all.iter().any(|other| other != entry && crate::scope::has_prefix(entry, other)));
+                complete
+                    .retain(|entry| seen.insert(entry.clone()) && !all.iter().any(|other| other != entry && crate::scope::has_prefix(entry, other)));
                 // An entry that covers no call and no drop adds nothing (batch 5l, B2): an
                 // entry of the agent for code that the function does not call, or for `core`.
                 complete.retain(|entry| {
                     let covers = |path: &str| calls_heads(path).iter().any(|head| crate::scope::has_prefix(head, entry));
-                    scope.externals.iter().any(|(printed, (krate, def, _))| !matches!(krate.as_str(), "core" | "alloc") && (covers(printed) || covers(def)))
+                    scope
+                        .externals
+                        .iter()
+                        .any(|(printed, (krate, def, _))| !matches!(krate.as_str(), "core" | "alloc") && (covers(printed) || covers(def)))
                         || scope.std_drops.keys().any(|ty| crate::scope::has_prefix(ty, entry))
                 });
-                let covers = scope.externals.iter().all(|(printed, (krate, def, _))| matches!(krate.as_str(), "core" | "alloc") || allows(&complete, printed, def))
-                    && scope.std_drops.keys().all(|ty| complete.iter().any(|entry| crate::scope::has_prefix(ty, entry)));
+                let covers = scope
+                    .externals
+                    .iter()
+                    .all(|(printed, (krate, def, _))| matches!(krate.as_str(), "core" | "alloc") || allows(&complete, printed, def))
+                    && scope
+                        .std_drops
+                        .keys()
+                        .all(|ty| complete.iter().any(|entry| crate::scope::has_prefix(ty, entry)));
                 if covers {
                     outcome.complete_calls = complete;
                 }
                 return outcome;
             }
             if !bad.is_empty() {
-                return Outcome::refuted(format!("external calls: {} (a function of `std` outside the allow list of modules counts as I/O)", list(&bad)));
+                return Outcome::refuted(format!(
+                    "external calls: {} (a function of `std` outside the allow list of modules counts as I/O)",
+                    list(&bad)
+                ));
             }
             let mut more = Vec::new();
             if !unknown.is_empty() {
-                more.push(format!("{} call(s) to crates that are not the standard library: {}", unknown.len(), quoted(&unknown)));
+                more.push(format!(
+                    "{} call(s) to crates that are not the standard library: {}",
+                    unknown.len(),
+                    quoted(&unknown)
+                ));
             }
             let partial = !more.is_empty() || !scope.gaps.is_empty();
             let mut outcome = Outcome::verified(if partial { "partial" } else { "mir" }, Vec::new());
@@ -2693,7 +3440,14 @@ fn check_property(context: &Context, claim: &Claim) -> Outcome {
 /// `<T as Trait>::f`, or the path of the function.
 fn calls_heads(printed: &str) -> Vec<&str> {
     match printed.strip_prefix('<').and_then(|rest| rest.split_once(" as ")) {
-        Some((ty, rest)) => [crate::scope::path_tokens(ty).first().copied(), crate::scope::path_tokens(rest).first().copied()].into_iter().flatten().filter(|token| token.contains("::")).collect(),
+        Some((ty, rest)) => [
+            crate::scope::path_tokens(ty).first().copied(),
+            crate::scope::path_tokens(rest).first().copied(),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|token| token.contains("::"))
+        .collect(),
         None => crate::scope::path_tokens(printed).first().copied().into_iter().collect(),
     }
 }
@@ -2735,9 +3489,18 @@ fn calls_entries(printed: &str) -> Vec<String> {
 
 /// True for a call to a function of the standard library that panics.
 fn is_panic_call(path: &str) -> bool {
-    ["core::panicking::", "std::panicking::", "std::rt::panic", "std::rt::begin_panic", "core::panic::", "std::process::abort", "core::intrinsics::abort"].iter().any(|prefix| path.starts_with(prefix))
+    [
+        "core::panicking::",
+        "std::panicking::",
+        "std::rt::panic",
+        "std::rt::begin_panic",
+        "core::panic::",
+        "std::process::abort",
+        "core::intrinsics::abort",
+    ]
+    .iter()
+    .any(|prefix| path.starts_with(prefix))
 }
-
 
 #[cfg(test)]
 mod tests89 {

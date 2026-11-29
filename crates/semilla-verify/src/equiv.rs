@@ -36,7 +36,12 @@ pub enum Verdict {
     Equivalent(String),
     /// An exact input and the two outcomes, and the suggested test that shows it (design 75,
     /// R75.1-1).
-    Different { input: String, before: String, after: String, test: TestNote },
+    Different {
+        input: String,
+        before: String,
+        after: String,
+        test: TestNote,
+    },
     /// No proof and no exact input: the cause.
     NotDecided(String),
     /// No check: the cause (the budget of the step, design 61.14, R61.14-6).
@@ -52,7 +57,21 @@ pub enum Verdict {
 /// them).
 pub(crate) fn result_words() -> Vec<&'static str> {
     let empty = String::new;
-    [Verdict::Equivalent(empty()), Verdict::Different { input: empty(), before: empty(), after: empty(), test: TestNote::None }, Verdict::NotDecided(empty()), Verdict::NotChecked(empty()), Verdict::MirChanges(empty())].iter().map(Verdict::word).collect()
+    [
+        Verdict::Equivalent(empty()),
+        Verdict::Different {
+            input: empty(),
+            before: empty(),
+            after: empty(),
+            test: TestNote::None,
+        },
+        Verdict::NotDecided(empty()),
+        Verdict::NotChecked(empty()),
+        Verdict::MirChanges(empty()),
+    ]
+    .iter()
+    .map(Verdict::word)
+    .collect()
 }
 
 /// The cause of a check that the budget of the step stopped (R61.14-6).
@@ -127,16 +146,36 @@ impl Reached {
         for (verdict, configs) in &groups {
             let configs = if one { String::new() } else { format!(" in {}", configs.join(", ")) };
             let (text, key) = match verdict {
-                Verdict::Different { input, before, after, test } => (format!("different through {through}{configs}: {}: {}{}", for_input(input), outcomes(before, after), test_text(test, false)), format!("different through {through}{configs}")),
+                Verdict::Different { input, before, after, test } => (
+                    format!(
+                        "different through {through}{configs}: {}: {}{}",
+                        for_input(input),
+                        outcomes(before, after),
+                        test_text(test, false)
+                    ),
+                    format!("different through {through}{configs}"),
+                ),
                 // A proof with each changed callee inlined (the check never treats a changed
                 // callee as an effect).
-                Verdict::Equivalent(_) => (format!("equivalent{configs} (proved after inlining {through})"), format!("equivalent{configs} (proved after inlining {through})")),
+                Verdict::Equivalent(_) => (
+                    format!("equivalent{configs} (proved after inlining {through})"),
+                    format!("equivalent{configs} (proved after inlining {through})"),
+                ),
                 Verdict::NotDecided(cause) => {
                     let (shown, key) = place(cause);
-                    (format!("reached through {through}, not decided{configs} ({shown})"), format!("reached through {through}, not decided{configs} ({key})"))
+                    (
+                        format!("reached through {through}, not decided{configs} ({shown})"),
+                        format!("reached through {through}, not decided{configs} ({key})"),
+                    )
                 }
-                Verdict::NotChecked(cause) => (format!("reached through {through}, not checked{configs} ({cause})"), format!("reached through {through}, not checked{configs} ({cause})")),
-                Verdict::MirChanges(_) => (format!("reached through {through}, MIR changes{configs}"), format!("reached through {through}, MIR changes{configs}")),
+                Verdict::NotChecked(cause) => (
+                    format!("reached through {through}, not checked{configs} ({cause})"),
+                    format!("reached through {through}, not checked{configs} ({cause})"),
+                ),
+                Verdict::MirChanges(_) => (
+                    format!("reached through {through}, MIR changes{configs}"),
+                    format!("reached through {through}, MIR changes{configs}"),
+                ),
             };
             texts.push(text);
             keys.push(key);
@@ -176,8 +215,12 @@ impl Verdict {
     fn rest(&self, step: bool) -> String {
         match self {
             Verdict::Equivalent(method) => format!(" (proved by {method})"),
-            Verdict::Different { input, before, after, test } if step => format!(" ({}: {}{})", for_input(input), outcomes(before, after), test_text(test, true)),
-            Verdict::Different { input, before, after, test } => format!(": {}: {}{}", for_input(input), outcomes(before, after), test_text(test, false)),
+            Verdict::Different { input, before, after, test } if step => {
+                format!(" ({}: {}{})", for_input(input), outcomes(before, after), test_text(test, true))
+            }
+            Verdict::Different { input, before, after, test } => {
+                format!(": {}: {}{}", for_input(input), outcomes(before, after), test_text(test, false))
+            }
             Verdict::NotDecided(cause) if step => format!(" ({cause})"),
             Verdict::NotDecided(cause) => format!(": {cause}"),
             // A short text on each line: the step section has the line of the budget.
@@ -218,7 +261,12 @@ fn test_text(test: &TestNote, step: bool) -> String {
 
 /// Adds the suggested test of a result to the list of the step, once for each name.
 fn add_test(tests: &mut Vec<semilla_core::run::SuggestedTest>, verdict: &Verdict) {
-    let Verdict::Different { test: TestNote::Test(found), .. } = verdict else { return };
+    let Verdict::Different {
+        test: TestNote::Test(found), ..
+    } = verdict
+    else {
+        return;
+    };
     merge_test(tests, found);
 }
 
@@ -239,7 +287,11 @@ pub fn merge_test(tests: &mut Vec<semilla_core::run::SuggestedTest>, found: &sem
 
 /// The words of an input: `for x = 4`, or `for each input` for a body with no parameter.
 fn for_input(input: &str) -> String {
-    if input == "each input" { "for each input".into() } else { format!("for {input}") }
+    if input == "each input" {
+        "for each input".into()
+    } else {
+        format!("for {input}")
+    }
 }
 
 /// The text of the results of the configurations of one body: one result if each
@@ -262,7 +314,11 @@ pub fn joined(results: &[(String, Verdict)], step: bool, alone: bool) -> String 
         let (verdict, _) = &groups[0];
         return format!("{}{suffix}{}", verdict.word(), verdict.rest(step));
     }
-    groups.iter().map(|(verdict, configs)| format!("{}{suffix} in {}{}", verdict.word(), configs.join(", "), verdict.rest(step))).collect::<Vec<_>>().join("; ")
+    groups
+        .iter()
+        .map(|(verdict, configs)| format!("{}{suffix} in {}{}", verdict.word(), configs.join(", "), verdict.rest(step)))
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 /// One body with a line in the step section, for the check.
@@ -328,7 +384,14 @@ pub(crate) fn instance_lines(outcome: &mut crate::StepOutcome, lines: Vec<Instan
     let mut flow = outcome.report.flow.take().unwrap_or_default();
     let word = |text: &str, name: &str| text.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|part| part == name);
     for line in &lines {
-        flow.bodies.push(semilla_core::report::FlowBody { name: line.body.clone(), place: "no place".into(), line: line.text.clone(), details: Vec::new(), chart: None, list: Vec::new() });
+        flow.bodies.push(semilla_core::report::FlowBody {
+            name: line.body.clone(),
+            place: "no place".into(),
+            line: line.text.clone(),
+            details: Vec::new(),
+            chart: None,
+            list: Vec::new(),
+        });
         for fact in &outcome.report.facts {
             let text = &fact.description;
             if line.names[0].iter().any(|name| word(text, name)) && line.names[1].iter().any(|name| word(text, name)) {
@@ -349,20 +412,34 @@ const CAUSE_TEXT: usize = 48;
 /// `a closure value: |x| *x > 9 (src/lib.rs:2)`; a place of the old tree has the line `-N`. The
 /// second text is the cause with no place (the fold key). A cause with no mark stays.
 pub fn cause_text(cause: &str, before: &Workspace, after: &Workspace) -> (String, String) {
-    let Some((part, mark)) = cause.split_once(&format!(" {}", semilla_smt_mark())) else { return (cause.to_string(), cause.to_string()) };
+    let Some((part, mark)) = cause.split_once(&format!(" {}", semilla_smt_mark())) else {
+        return (cause.to_string(), cause.to_string());
+    };
     let fields: Vec<&str> = mark.splitn(4, '|').collect();
-    let [side, path, start, end] = fields[..] else { return (part.to_string(), part.to_string()) };
+    let [side, path, start, end] = fields[..] else {
+        return (part.to_string(), part.to_string());
+    };
     let workspace = if side == "o" { before } else { after };
-    let (Ok(start), Ok(end)) = (start.parse::<usize>(), end.parse::<usize>()) else { return (part.to_string(), part.to_string()) };
-    let Some(text) = workspace.rust_files.get(path) else { return (part.to_string(), part.to_string()) };
-    let Some(piece) = text.get(start..end.max(start)) else { return (part.to_string(), part.to_string()) };
+    let (Ok(start), Ok(end)) = (start.parse::<usize>(), end.parse::<usize>()) else {
+        return (part.to_string(), part.to_string());
+    };
+    let Some(text) = workspace.rust_files.get(path) else {
+        return (part.to_string(), part.to_string());
+    };
+    let Some(piece) = text.get(start..end.max(start)) else {
+        return (part.to_string(), part.to_string());
+    };
     let line = text[..start].matches('\n').count() + 1;
     let mut snippet: String = piece.split_whitespace().collect::<Vec<_>>().join(" ");
     if snippet.chars().count() > CAUSE_TEXT {
         snippet = format!("{}…", snippet.chars().take(CAUSE_TEXT).collect::<String>());
     }
     let sign = if side == "o" { "-" } else { "" };
-    let shown = if snippet.is_empty() { format!("{part} ({path}:{sign}{line})") } else { format!("{part}: {snippet} ({path}:{sign}{line})") };
+    let shown = if snippet.is_empty() {
+        format!("{part} ({path}:{sign}{line})")
+    } else {
+        format!("{part}: {snippet} ({path}:{sign}{line})")
+    };
     (shown, part.to_string())
 }
 
@@ -382,7 +459,9 @@ fn code_fact(fact: &semilla_core::Fact) -> bool {
 /// True if a position of a fact is in the lines of an item on one side.
 fn in_item(fact: &semilla_core::Fact, side: usize, workspace: &Workspace, item: &str) -> bool {
     let Some(found) = workspace.items.get(item) else { return false };
-    fact.positions.iter().any(|position| position.old == (side == 0) && position.file == found.file && position.start <= found.line_end && found.line_start <= position.end)
+    fact.positions.iter().any(|position| {
+        position.old == (side == 0) && position.file == found.file && position.start <= found.line_end && found.line_start <= position.end
+    })
 }
 
 /// Asks the oracle for the checks of the bodies with a line, and adds the lines of the output.
@@ -394,7 +473,10 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, ou
     // the item.
     let has_edit = |fact: usize, check: &BodyCheck| {
         outcome.edits.iter().enumerate().any(|(index, edit)| {
-            outcome.fact_of.get(index).copied().flatten() == Some(fact) && [(&edit.before, &check.old_item), (&edit.after, &check.item)].iter().any(|(anchor, item)| anchor.as_ref().zip(item.as_ref()).is_some_and(|(anchor, item)| &anchor.item == item))
+            outcome.fact_of.get(index).copied().flatten() == Some(fact)
+                && [(&edit.before, &check.old_item), (&edit.after, &check.item)]
+                    .iter()
+                    .any(|(anchor, item)| anchor.as_ref().zip(item.as_ref()).is_some_and(|(anchor, item)| &anchor.item == item))
         })
     };
     let facts_of: Vec<Vec<usize>> = checks
@@ -403,7 +485,10 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, ou
             (0..outcome.report.facts.len())
                 .filter(|index| {
                     let fact = &outcome.report.facts[*index];
-                    code_fact(fact) && (check.item.as_ref().is_some_and(|item| in_item(fact, 1, after, item)) || check.old_item.as_ref().is_some_and(|item| in_item(fact, 0, before, item))) && has_edit(*index, check)
+                    code_fact(fact)
+                        && (check.item.as_ref().is_some_and(|item| in_item(fact, 1, after, item))
+                            || check.old_item.as_ref().is_some_and(|item| in_item(fact, 0, before, item)))
+                        && has_edit(*index, check)
                 })
                 .collect()
         })
@@ -417,7 +502,12 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, ou
     let mut owner: Vec<(usize, Option<usize>)> = Vec::new();
     for (index, check) in checks.iter().enumerate() {
         for (config, old, new) in &check.pairs {
-            queries.push(Query { config: config.clone(), old: old.clone(), new: new.clone(), variant: None });
+            queries.push(Query {
+                config: config.clone(),
+                old: old.clone(),
+                new: new.clone(),
+                variant: None,
+            });
             owner.push((index, None));
         }
     }
@@ -444,7 +534,12 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, ou
                         if !seen.insert(config.clone()) {
                             continue;
                         }
-                        queries.push(Query { config: config.clone(), old: old.clone(), new: old.clone(), variant: Some(files.clone()) });
+                        queries.push(Query {
+                            config: config.clone(),
+                            old: old.clone(),
+                            new: old.clone(),
+                            variant: Some(files.clone()),
+                        });
                         owner.push((index, Some(*fact)));
                     }
                 }
@@ -476,7 +571,10 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, ou
         let Some(answer) = answer else { continue };
         match fact {
             None => body_results[*index].push((query.config.clone(), answer.verdict.clone(), Some(answer))),
-            Some(fact) => fact_results.entry((*index, *fact)).or_default().push((query.config.clone(), answer.verdict.clone())),
+            Some(fact) => fact_results
+                .entry((*index, *fact))
+                .or_default()
+                .push((query.config.clone(), answer.verdict.clone())),
         }
     }
     let mut fact_lines: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -487,7 +585,11 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, ou
         }
         let plain: Vec<(String, Verdict)> = results.iter().map(|(config, verdict, _)| (config.clone(), verdict.clone())).collect();
         // [R77.1-2] The results of the body for the coverage of the claims.
-        outcome.verdicts.entry(flow.bodies[check.index].name.clone()).or_default().extend(plain.iter().cloned());
+        outcome
+            .verdicts
+            .entry(flow.bodies[check.index].name.clone())
+            .or_default()
+            .extend(plain.iter().cloned());
         let body = &mut flow.bodies[check.index];
         body.line.push_str(&format!("; {}", joined(&plain, true, false)));
         // `status --verbose`: the method, the inlined callees, the time, and the query count.
@@ -498,10 +600,22 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, ou
             if !seen.insert((config.clone(), text.clone())) {
                 continue;
             }
-            let inlined = if answer.inlined.is_empty() { "no callee inlined".to_string() } else { format!("inlined: {}", answer.inlined.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")) };
+            let inlined = if answer.inlined.is_empty() {
+                "no callee inlined".to_string()
+            } else {
+                format!(
+                    "inlined: {}",
+                    answer.inlined.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")
+                )
+            };
             // The body-local result (design 61.10, defect 1): only here.
             let local = answer.local.as_ref().map(|local| format!("; body-local: {local}")).unwrap_or_default();
-            body.details.push(format!("equivalence (in {config}): {text}{local}; {inlined}; {} solver quer{}; {} ms", answer.queries, if answer.queries == 1 { "y" } else { "ies" }, answer.millis));
+            body.details.push(format!(
+                "equivalence (in {config}): {text}{local}; {inlined}; {} solver quer{}; {} ms",
+                answer.queries,
+                if answer.queries == 1 { "y" } else { "ies" },
+                answer.millis
+            ));
         }
         let edits = groups_of[index].len();
         for fact in &facts_of[index] {
@@ -513,12 +627,25 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, ou
                     Some(found) => joined(found, false, true),
                     // [R84.2-3] No variant: the fact has no result alone. The words "not decided"
                     // are for a result of the solver, and no solver runs here.
-                    None => format!("no result alone (the body has {edits} edits{})", variant_cause.get(&(index, *fact)).map(|cause| format!("; {cause}")).unwrap_or_default()),
+                    None => format!(
+                        "no result alone (the body has {edits} edits{})",
+                        variant_cause.get(&(index, *fact)).map(|cause| format!("; {cause}")).unwrap_or_default()
+                    ),
                 };
                 format!("{alone}; the body: {}", joined(&plain, false, false))
             };
             let lines = fact_lines.entry(id).or_default();
-            let line = if checks.iter().enumerate().filter(|(other, _)| facts_of[*other].contains(fact) && !body_results[*other].is_empty()).count() > 1 { format!("`{}`: {text}", check.shown) } else { text };
+            let line = if checks
+                .iter()
+                .enumerate()
+                .filter(|(other, _)| facts_of[*other].contains(fact) && !body_results[*other].is_empty())
+                .count()
+                > 1
+            {
+                format!("`{}`: {text}", check.shown)
+            } else {
+                text
+            };
             if !lines.contains(&line) {
                 lines.push(line);
             }
@@ -538,24 +665,55 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, ou
             .filter(|(other, found)| *other != index && found.item.is_some() && found.item == check.item && found.name.starts_with(&prefix))
             .filter_map(|(other, found)| {
                 let rank = worst(&body_results[other])?;
-                let word = body_results[other].iter().find(|(_, verdict, _)| verdict.rank() == rank).map(|(_, verdict, _)| verdict.word())?;
+                let word = body_results[other]
+                    .iter()
+                    .find(|(_, verdict, _)| verdict.rank() == rank)
+                    .map(|(_, verdict, _)| verdict.word())?;
                 Some((rank, found.name.as_str(), word))
             })
             .collect();
-        let Some(best) = nested.iter().map(|(rank, _, _)| *rank).min().filter(|rank| *rank < own) else { continue };
-        let names: Vec<String> = nested.iter().filter(|(rank, _, _)| *rank == best).map(|(_, name, _)| format!("`{name}`")).collect();
-        let word = nested.iter().find(|(rank, _, _)| *rank == best).map(|(_, _, word)| *word).unwrap_or_default();
-        flow.bodies[check.index].line.push_str(&format!("; with its nested bodies: {word} in {}", names.join(", ")));
+        let Some(best) = nested.iter().map(|(rank, _, _)| *rank).min().filter(|rank| *rank < own) else {
+            continue;
+        };
+        let names: Vec<String> = nested
+            .iter()
+            .filter(|(rank, _, _)| *rank == best)
+            .map(|(_, name, _)| format!("`{name}`"))
+            .collect();
+        let word = nested
+            .iter()
+            .find(|(rank, _, _)| *rank == best)
+            .map(|(_, _, word)| *word)
+            .unwrap_or_default();
+        flow.bodies[check.index]
+            .line
+            .push_str(&format!("; with its nested bodies: {word} in {}", names.join(", ")));
     }
     // One line for the step when the budget stopped a check (R61.14-6). [R77.2-3] The safety time
     // limit has its own line.
     let safety = |verdict: &Verdict| matches!(verdict, Verdict::NotChecked(cause) if cause == SAFETY_CAUSE);
-    let by_safety = body_results.iter().filter(|results| results.iter().any(|(_, verdict, _)| safety(verdict))).count() + fact_results.values().filter(|results| results.iter().any(|(_, verdict)| safety(verdict))).count();
+    let by_safety = body_results
+        .iter()
+        .filter(|results| results.iter().any(|(_, verdict, _)| safety(verdict)))
+        .count()
+        + fact_results
+            .values()
+            .filter(|results| results.iter().any(|(_, verdict)| safety(verdict)))
+            .count();
     let stopped = |verdict: &Verdict| matches!(verdict, Verdict::NotChecked(cause) if cause == BUDGET_CAUSE);
-    let bodies = body_results.iter().filter(|results| results.iter().any(|(_, verdict, _)| stopped(verdict))).count();
-    let alone = fact_results.values().filter(|results| results.iter().any(|(_, verdict)| stopped(verdict))).count();
+    let bodies = body_results
+        .iter()
+        .filter(|results| results.iter().any(|(_, verdict, _)| stopped(verdict)))
+        .count();
+    let alone = fact_results
+        .values()
+        .filter(|results| results.iter().any(|(_, verdict)| stopped(verdict)))
+        .count();
     if bodies + alone > 0 {
-        let seconds = oracle.equivalence_budget(input.step).map(|parts| format!(" at its budget ({parts})")).unwrap_or_default();
+        let seconds = oracle
+            .equivalence_budget(input.step)
+            .map(|parts| format!(" at its budget ({parts})"))
+            .unwrap_or_default();
         let mut parts = Vec::new();
         if bodies > 0 {
             parts.push(format!("{bodies} bod{} not checked", if bodies == 1 { "y" } else { "ies" }));
@@ -563,10 +721,16 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, ou
         if alone > 0 {
             parts.push(format!("{alone} fact{} not checked alone", if alone == 1 { "" } else { "s" }));
         }
-        flow.equivalence_stop = Some(format!("the equivalence check stopped{seconds}: {}; {}", parts.join(", "), semilla_core::budget::step_text_command(outcome.report.step)));
+        flow.equivalence_stop = Some(format!(
+            "the equivalence check stopped{seconds}: {}; {}",
+            parts.join(", "),
+            semilla_core::budget::step_text_command(outcome.report.step)
+        ));
     }
     if by_safety > 0 {
-        let line = format!("the safety time limit stopped the equivalence check: {by_safety} result(s) not checked (the safety time limit); semilla status --verbose");
+        let line = format!(
+            "the safety time limit stopped the equivalence check: {by_safety} result(s) not checked (the safety time limit); semilla status --verbose"
+        );
         flow.equivalence_stop = Some(match flow.equivalence_stop.take() {
             Some(found) => format!("{found}; {line}"),
             None => line,
@@ -594,7 +758,13 @@ const REACH_NAMES: usize = 3;
 /// Adds the lines of the walk of the reverse call graph (design 61.10, A5): the part `reached
 /// bodies:` of the step section, the `reaches:` line of each fact whose body is in the start
 /// set, and the reached public functions of each fact for the Markdown review.
-fn reach_lines(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, outcome: &mut crate::StepOutcome, checks: &[BodyCheck], facts_of: &[Vec<usize>]) {
+fn reach_lines(
+    input: &crate::StepInput,
+    oracle: &dyn crate::BodyOracle,
+    outcome: &mut crate::StepOutcome,
+    checks: &[BodyCheck],
+    facts_of: &[Vec<usize>],
+) {
     let renames: BTreeMap<String, String> = outcome.renames.items.iter().map(|(old, new)| (old.clone(), new.clone())).collect();
     let Some(report) = oracle.reach(input.step, &renames) else { return };
     if report.bodies.is_empty() && report.stops.is_empty() {
@@ -606,16 +776,30 @@ fn reach_lines(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, outcome
     // The item of a MIR name: its place and its visibility.
     let item_of = |name: &str| -> Option<(&semilla_syntax::Item, bool)> {
         let path = index.item_of_name(name).unwrap_or_else(|| name.to_string());
-        after.items.get(&path).map(|item| (item, true)).or_else(|| before.items.get(&path).map(|item| (item, false)))
+        after
+            .items
+            .get(&path)
+            .map(|item| (item, true))
+            .or_else(|| before.items.get(&path).map(|item| (item, false)))
     };
-    let place_of = |name: &str| item_of(name).map(|(item, new)| format!("{}:{}{}", item.file, if new { "" } else { "-" }, item.line_start)).unwrap_or_else(|| "no place".to_string());
+    let place_of = |name: &str| {
+        item_of(name)
+            .map(|(item, new)| format!("{}:{}{}", item.file, if new { "" } else { "-" }, item.line_start))
+            .unwrap_or_else(|| "no place".to_string())
+    };
     let public = |name: &str| item_of(name).is_some_and(|(item, _)| item.vis == "pub" && matches!(item.kind, semilla_syntax::ItemKind::Fn));
     let place = |cause: &str| cause_text(cause, before, after);
     for body in &report.bodies {
         // [R75.1-1] The suggested test of a reached body.
         body.results.iter().for_each(|(_, verdict)| add_test(&mut flow.tests, verdict));
         let (text, key) = body.text(&place);
-        flow.reached.push(semilla_core::report::ReachedBody { name: body.name.clone(), place: place_of(&body.name), text, chain: body.chain.join(" → "), key });
+        flow.reached.push(semilla_core::report::ReachedBody {
+            name: body.name.clone(),
+            place: place_of(&body.name),
+            text,
+            chain: body.chain.join(" → "),
+            key,
+        });
     }
     flow.reach_stops = report.stops.clone();
     // R76.1-1: the part `reached bodies` of the full text of the step has each body.
@@ -625,12 +809,30 @@ fn reach_lines(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, outcome
         let shown: Vec<&String> = list.iter().filter(|name| public(name)).collect();
         let line = if shown.is_empty() {
             let names: Vec<&str> = list.iter().take(REACH_NAMES).map(String::as_str).collect();
-            let more = if list.len() > REACH_NAMES { format!(", and {} more", list.len() - REACH_NAMES) } else { String::new() };
-            format!("{} bod{}, no public function: {}{more} ({full_step})", list.len(), if list.len() == 1 { "y" } else { "ies" }, names.join(", "))
+            let more = if list.len() > REACH_NAMES {
+                format!(", and {} more", list.len() - REACH_NAMES)
+            } else {
+                String::new()
+            };
+            format!(
+                "{} bod{}, no public function: {}{more} ({full_step})",
+                list.len(),
+                if list.len() == 1 { "y" } else { "ies" },
+                names.join(", ")
+            )
         } else {
             let names: Vec<&str> = shown.iter().take(REACH_NAMES).map(|name| name.as_str()).collect();
-            let more = if shown.len() > REACH_NAMES { format!(", and {} more", shown.len() - REACH_NAMES) } else { String::new() };
-            format!("{} public function{}: {}{more} ({full_step})", shown.len(), if shown.len() == 1 { "" } else { "s" }, names.join(", "))
+            let more = if shown.len() > REACH_NAMES {
+                format!(", and {} more", shown.len() - REACH_NAMES)
+            } else {
+                String::new()
+            };
+            format!(
+                "{} public function{}: {}{more} ({full_step})",
+                shown.len(),
+                if shown.len() == 1 { "" } else { "s" },
+                names.join(", ")
+            )
         };
         let links: Vec<(String, String)> = shown.iter().map(|name| ((*name).clone(), place_of(name))).collect();
         for fact in facts {
@@ -660,7 +862,9 @@ fn groups(outcome: &crate::StepOutcome, check: &BodyCheck, facts: &[usize]) -> V
             if outcome.fact_of.get(index).copied().flatten() != Some(*fact) {
                 continue;
             }
-            let in_body = [(&edit.before, &check.old_item), (&edit.after, &check.item)].iter().any(|(anchor, item)| anchor.as_ref().zip(item.as_ref()).is_some_and(|(anchor, item)| &anchor.item == item));
+            let in_body = [(&edit.before, &check.old_item), (&edit.after, &check.item)]
+                .iter()
+                .any(|(anchor, item)| anchor.as_ref().zip(item.as_ref()).is_some_and(|(anchor, item)| &anchor.item == item));
             if !in_body {
                 continue;
             }
@@ -672,8 +876,16 @@ fn groups(outcome: &crate::StepOutcome, check: &BodyCheck, facts: &[usize]) -> V
                 _ => plain = false,
             }
         }
-        let parent = (!plain || parents.len() != 1).then_some(()).map_or_else(|| parents.into_iter().next(), |_| None);
-        match parent.and_then(|parent| by_parent.get(&parent).copied().map(|at| (parent.clone(), at)).or(Some((parent, usize::MAX)))) {
+        let parent = (!plain || parents.len() != 1)
+            .then_some(())
+            .map_or_else(|| parents.into_iter().next(), |_| None);
+        match parent.and_then(|parent| {
+            by_parent
+                .get(&parent)
+                .copied()
+                .map(|at| (parent.clone(), at))
+                .or(Some((parent, usize::MAX)))
+        }) {
             Some((_, at)) if at != usize::MAX => out[at].push(*fact),
             Some((parent, _)) => {
                 by_parent.insert(parent, out.len());
@@ -723,7 +935,11 @@ fn variant(input: &crate::StepInput, outcome: &crate::StepOutcome, fact: usize, 
     let range = |edit: &semilla_syntax::Edit| -> Option<(String, (usize, usize), (usize, usize))> {
         let old = edit.before.as_ref()?;
         let new = edit.after.as_ref()?;
-        let (Some(semilla_syntax::Resolved::Node(old_item, old_node)), Some(semilla_syntax::Resolved::Node(new_item, new_node))) = (semilla_syntax::resolve(before, old), semilla_syntax::resolve(after, new)) else { return None };
+        let (Some(semilla_syntax::Resolved::Node(old_item, old_node)), Some(semilla_syntax::Resolved::Node(new_item, new_node))) =
+            (semilla_syntax::resolve(before, old), semilla_syntax::resolve(after, new))
+        else {
+            return None;
+        };
         if old_item.file != new_item.file {
             return None;
         }
@@ -731,7 +947,12 @@ fn variant(input: &crate::StepInput, outcome: &crate::StepOutcome, fact: usize, 
     };
     // The rename sites of the body: an old identifier and a new identifier.
     let rename_of = |edit: &semilla_syntax::Edit| -> Option<(String, String)> {
-        let (Some(semilla_syntax::Resolved::Node(_, old)), Some(semilla_syntax::Resolved::Node(_, new))) = (semilla_syntax::resolve(before, edit.before.as_ref()?), semilla_syntax::resolve(after, edit.after.as_ref()?)) else { return None };
+        let (Some(semilla_syntax::Resolved::Node(_, old)), Some(semilla_syntax::Resolved::Node(_, new))) = (
+            semilla_syntax::resolve(before, edit.before.as_ref()?),
+            semilla_syntax::resolve(after, edit.after.as_ref()?),
+        ) else {
+            return None;
+        };
         (is_identifier(&old.text) && is_identifier(&new.text) && old.text != new.text).then(|| (old.text.clone(), new.text.clone()))
     };
     let mut own = Vec::new();
@@ -740,7 +961,9 @@ fn variant(input: &crate::StepInput, outcome: &crate::StepOutcome, fact: usize, 
     let mut own_other = false;
     let mut renames: BTreeSet<(String, String)> = BTreeSet::new();
     for (index, edit) in outcome.edits.iter().enumerate() {
-        let in_body = [(&edit.before, &check.old_item), (&edit.after, &check.item)].iter().any(|(anchor, item)| anchor.as_ref().zip(item.as_ref()).is_some_and(|(anchor, item)| &anchor.item == item));
+        let in_body = [(&edit.before, &check.old_item), (&edit.after, &check.item)]
+            .iter()
+            .any(|(anchor, item)| anchor.as_ref().zip(item.as_ref()).is_some_and(|(anchor, item)| &anchor.item == item));
         if !in_body {
             continue;
         }
@@ -765,11 +988,18 @@ fn variant(input: &crate::StepInput, outcome: &crate::StepOutcome, fact: usize, 
     }
     // A fact with only rename sites: the full rename in the old body.
     if !own_other {
-        let item = check.old_item.as_ref().and_then(|item| before.items.get(item)).ok_or_else(|| "the old item has no body".to_string())?;
+        let item = check
+            .old_item
+            .as_ref()
+            .and_then(|item| before.items.get(item))
+            .ok_or_else(|| "the old item has no body".to_string())?;
         let body = item.body.as_ref().ok_or_else(|| "the old item has no body".to_string())?;
         let text = before.rust_files.get(&item.file).ok_or_else(|| "the old file has no text".to_string())?;
         let (start, end) = body.span;
-        let mut piece = text.get(start..end).ok_or_else(|| "a range outside the old file".to_string())?.to_string();
+        let mut piece = text
+            .get(start..end)
+            .ok_or_else(|| "a range outside the old file".to_string())?
+            .to_string();
         for (from, to) in &own_renames {
             piece = replace_word(&piece, from, to);
         }
@@ -781,26 +1011,43 @@ fn variant(input: &crate::StepInput, outcome: &crate::StepOutcome, fact: usize, 
     own.sort_by_key(|(file, old, _)| (file.clone(), old.0, std::cmp::Reverse(old.1)));
     let mut kept: Vec<(String, (usize, usize), (usize, usize))> = Vec::new();
     for edit in own {
-        if kept.last().is_some_and(|last| last.0 == edit.0 && last.1.0 <= edit.1.0 && edit.1.1 <= last.1.1) {
+        if kept
+            .last()
+            .is_some_and(|last| last.0 == edit.0 && last.1.0 <= edit.1.0 && edit.1.1 <= last.1.1)
+        {
             continue;
         }
         kept.push(edit);
     }
     let mut files: BTreeMap<String, String> = BTreeMap::new();
     for (file, old, new) in kept.iter().rev() {
-        let old_text = files.get(file).cloned().or_else(|| before.rust_files.get(file).cloned()).ok_or_else(|| "the old file has no text".to_string())?;
+        let old_text = files
+            .get(file)
+            .cloned()
+            .or_else(|| before.rust_files.get(file).cloned())
+            .ok_or_else(|| "the old file has no text".to_string())?;
         let new_text = after.rust_files.get(file).ok_or_else(|| "the new file has no text".to_string())?;
         // The new text of the edit, with each edit of a different fact inside it back to its
         // old text.
-        let mut inner: Vec<&(String, (usize, usize), (usize, usize))> = others.iter().filter(|other| other.0 == *file && new.0 <= other.2.0 && other.2.1 <= new.1 && (other.2.0, other.2.1) != (new.0, new.1)).collect();
+        let mut inner: Vec<&(String, (usize, usize), (usize, usize))> = others
+            .iter()
+            .filter(|other| other.0 == *file && new.0 <= other.2.0 && other.2.1 <= new.1 && (other.2.0, other.2.1) != (new.0, new.1))
+            .collect();
         inner.sort_by_key(|other| std::cmp::Reverse(other.2.0));
-        let mut piece = new_text.get(new.0..new.1).ok_or_else(|| "a range outside the new file".to_string())?.to_string();
+        let mut piece = new_text
+            .get(new.0..new.1)
+            .ok_or_else(|| "a range outside the new file".to_string())?
+            .to_string();
         let mut last_start = usize::MAX;
         for other in inner {
             if other.2.1 > last_start {
                 continue;
             }
-            let back = before.rust_files.get(file).and_then(|text| text.get(other.1.0..other.1.1)).ok_or_else(|| "a range outside the old file".to_string())?;
+            let back = before
+                .rust_files
+                .get(file)
+                .and_then(|text| text.get(other.1.0..other.1.1))
+                .ok_or_else(|| "a range outside the old file".to_string())?;
             piece.replace_range(other.2.0 - new.0..other.2.1 - new.0, back);
             last_start = other.2.0;
         }
@@ -834,7 +1081,10 @@ mod tests {
         let start = text.find("|x|").unwrap();
         let end = text.find(")\n}").unwrap();
         let cause = format!("a closure value @@o|src/lib.rs|{start}|{end}");
-        assert_eq!(cause_text(&cause, &before, &after), ("a closure value: |x| *x > 9 (src/lib.rs:-2)".to_string(), "a closure value".to_string()));
+        assert_eq!(
+            cause_text(&cause, &before, &after),
+            ("a closure value: |x| *x > 9 (src/lib.rs:-2)".to_string(), "a closure value".to_string())
+        );
         let cause = format!("a closure value @@n|src/lib.rs|{start}|{end}");
         assert_eq!(cause_text(&cause, &before, &after).0, "a closure value: |x| *x > 9 (src/lib.rs:2)");
         // A cause with no place stays.
@@ -843,7 +1093,10 @@ mod tests {
 
     #[test]
     fn a_rename_replaces_only_whole_identifiers() {
-        assert_eq!(replace_word("if total >= 100 { total - 5 } else { totals }", "total", "t"), "if t >= 100 { t - 5 } else { totals }");
+        assert_eq!(
+            replace_word("if total >= 100 { total - 5 } else { totals }", "total", "t"),
+            "if t >= 100 { t - 5 } else { totals }"
+        );
         assert!(is_identifier("t") && !is_identifier("t > 1") && !is_identifier("_"));
     }
 
@@ -852,13 +1105,24 @@ mod tests {
     #[test]
     fn the_results_of_the_configurations_join_into_one_text_when_they_agree() {
         let equal = Verdict::Equivalent("SMT".into());
-        let different = Verdict::Different { input: "x = 4294967295".into(), before: "returns 0".into(), after: "panics (overflow add)".into(), test: TestNote::None };
-        assert_eq!(joined(&[("dev".into(), equal.clone()), ("release".into(), equal.clone())], false, false), "equivalent (proved by SMT)");
+        let different = Verdict::Different {
+            input: "x = 4294967295".into(),
+            before: "returns 0".into(),
+            after: "panics (overflow add)".into(),
+            test: TestNote::None,
+        };
+        assert_eq!(
+            joined(&[("dev".into(), equal.clone()), ("release".into(), equal.clone())], false, false),
+            "equivalent (proved by SMT)"
+        );
         assert_eq!(
             joined(&[("dev".into(), different.clone()), ("release".into(), equal.clone())], false, false),
             "different in dev: for x = 4294967295: before returns 0, after panics (overflow add); equivalent in release (proved by SMT)"
         );
-        assert_eq!(joined(&[("dev".into(), different)], true, false), "different (for x = 4294967295: before returns 0, after panics (overflow add))");
+        assert_eq!(
+            joined(&[("dev".into(), different)], true, false),
+            "different (for x = 4294967295: before returns 0, after panics (overflow add))"
+        );
         assert_eq!(joined(&[("dev".into(), equal)], false, true), "equivalent alone (proved by SMT)");
     }
 }

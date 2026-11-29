@@ -285,7 +285,11 @@ impl CodeFile {
 
     /// What the file is, for the reviewer.
     pub fn role(&self) -> String {
-        let package = if self.outside { format!("the package in `{}` (not a workspace member)", self.package) } else { format!("`{}`", self.package) };
+        let package = if self.outside {
+            format!("the package in `{}` (not a workspace member)", self.package)
+        } else {
+            format!("`{}`", self.package)
+        };
         match self.kind.as_str() {
             "custom-build" => format!("the build script of {package}"),
             kind => format!("the {kind} target `{}` of {package}", self.target),
@@ -336,7 +340,13 @@ pub(crate) enum FileEvent {
     Items(Vec<Item>),
     /// The load of a child file: its path from the root, its module path, the test state, the
     /// answer "an attribute names the file", and the macro call of its `mod` line (design 59).
-    Child { file: String, module: String, test: bool, by_attr: bool, made_by: Option<MacroModule> },
+    Child {
+        file: String,
+        module: String,
+        test: bool,
+        by_attr: bool,
+        made_by: Option<MacroModule>,
+    },
 }
 
 /// The open part of a file that the loader records (one for each file in the load).
@@ -384,8 +394,17 @@ impl Workspace {
     pub fn body_items(&self) -> Option<&BodyItems> {
         let (count, index) = self.body_index.cell.get_or_init(|| {
             let mut index = BodyItems::default();
-            for item in self.items.values().filter(|item| matches!(item.kind, ItemKind::Fn | ItemKind::Const | ItemKind::Static)) {
-                index.by_file.entry(item.file.clone()).or_default().push(BodyItem { line_start: item.line_start, line_end: item.line_end, kind: item.kind, path: item.path.clone() });
+            for item in self
+                .items
+                .values()
+                .filter(|item| matches!(item.kind, ItemKind::Fn | ItemKind::Const | ItemKind::Static))
+            {
+                index.by_file.entry(item.file.clone()).or_default().push(BodyItem {
+                    line_start: item.line_start,
+                    line_end: item.line_end,
+                    kind: item.kind,
+                    path: item.path.clone(),
+                });
             }
             (self.items.len(), index)
         });
@@ -403,12 +422,24 @@ impl Workspace {
         let mut packages = Vec::new();
         let found = find_packages(root)?;
         let names: Vec<String> = found.iter().map(|(_, name, _)| name.clone()).collect();
-        let workspace_edition = read_manifest(&root.join("Cargo.toml")).ok().and_then(|manifest| manifest.get("workspace")?.get("package")?.get("edition")?.as_str().map(str::to_string));
+        let workspace_edition = read_manifest(&root.join("Cargo.toml"))
+            .ok()
+            .and_then(|manifest| manifest.get("workspace")?.get("package")?.get("edition")?.as_str().map(str::to_string));
         for (dir, name, manifest) in found {
-            let deps = manifest.get("dependencies").and_then(|deps| deps.as_table()).map(|deps| deps.keys().map(|key| key.replace('-', "_")).filter(|key| names.contains(key)).collect()).unwrap_or_default();
+            let deps = manifest
+                .get("dependencies")
+                .and_then(|deps| deps.as_table())
+                .map(|deps| deps.keys().map(|key| key.replace('-', "_")).filter(|key| names.contains(key)).collect())
+                .unwrap_or_default();
             let targets = manifest_targets(&dir, &manifest);
             let edition = manifest_edition(&manifest, workspace_edition.as_deref());
-            packages.push(Package { dir, name, deps, targets, edition });
+            packages.push(Package {
+                dir,
+                name,
+                deps,
+                targets,
+                edition,
+            });
         }
         Workspace::load_packages(root, packages, store)
     }
@@ -430,12 +461,22 @@ impl Workspace {
             let rel = path.strip_prefix(&real_root).or_else(|_| path.strip_prefix(root)).ok()?;
             Some(root.join(rel))
         };
-        let list = metadata.get("packages").and_then(|p| p.as_array()).context("the cargo metadata has no package list")?;
+        let list = metadata
+            .get("packages")
+            .and_then(|p| p.as_array())
+            .context("the cargo metadata has no package list")?;
         let crate_name = |package: &serde_json::Value| package.get("name").and_then(|n| n.as_str()).unwrap_or("").replace('-', "_");
         let names: Vec<String> = list.iter().map(crate_name).collect();
         let mut packages = Vec::new();
         for package in list {
-            let Some(dir) = package.get("manifest_path").and_then(|p| p.as_str()).and_then(inside).and_then(|path| path.parent().map(Path::to_path_buf)) else { continue };
+            let Some(dir) = package
+                .get("manifest_path")
+                .and_then(|p| p.as_str())
+                .and_then(inside)
+                .and_then(|path| path.parent().map(Path::to_path_buf))
+            else {
+                continue;
+            };
             let deps: Vec<String> = package
                 .get("dependencies")
                 .and_then(|d| d.as_array())
@@ -447,7 +488,13 @@ impl Workspace {
                 .collect();
             let mut targets = Vec::new();
             for target in package.get("targets").and_then(|t| t.as_array()).into_iter().flatten() {
-                let kinds: Vec<&str> = target.get("kind").and_then(|k| k.as_array()).into_iter().flatten().filter_map(|k| k.as_str()).collect();
+                let kinds: Vec<&str> = target
+                    .get("kind")
+                    .and_then(|k| k.as_array())
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|k| k.as_str())
+                    .collect();
                 let kind = match kinds.first().copied() {
                     Some(kind @ ("bin" | "test" | "example" | "bench" | "custom-build")) => kind,
                     // `lib`, `rlib`, `dylib`, `cdylib`, `staticlib`, and `proc-macro`.
@@ -459,7 +506,13 @@ impl Workspace {
                 }
             }
             let edition = rs::edition(package.get("edition").and_then(|e| e.as_str()));
-            packages.push(Package { dir, name: crate_name(package), deps, targets, edition });
+            packages.push(Package {
+                dir,
+                name: crate_name(package),
+                deps,
+                targets,
+                edition,
+            });
         }
         packages.sort_by(|a, b| a.dir.cmp(&b.dir));
         Workspace::load_packages(root, packages, store)
@@ -469,9 +522,18 @@ impl Workspace {
         let mut workspace = Workspace::default();
         let mut items = Vec::new();
         for package in &packages {
-            workspace.crates.push(CrateInfo { name: package.name.clone(), dir: relative(root, &package.dir), deps: package.deps.clone() });
+            workspace.crates.push(CrateInfo {
+                name: package.name.clone(),
+                dir: relative(root, &package.dir),
+                deps: package.deps.clone(),
+            });
             for (kind, name, file) in &package.targets {
-                workspace.targets.push(Target { package: package.name.clone(), name: name.clone(), kind: kind.clone(), file: relative(root, file) });
+                workspace.targets.push(Target {
+                    package: package.name.clone(),
+                    name: name.clone(),
+                    kind: kind.clone(),
+                    file: relative(root, file),
+                });
             }
         }
         // The targets that the loader parses into items: each library, binary, test, example,
@@ -490,7 +552,21 @@ impl Workspace {
                 // The rule does not look at the other targets of the package: `src/main.rs`
                 // of a package with no library has the form `depot (bin "depot")` too.
                 let module = target_root(&package.name, kind, name);
-                let mut loader = Loader { root, items: &mut items, parsed: &mut workspace.parsed_files, inner_attrs: &mut workspace.inner_attrs, inner_attrs_display: &mut workspace.inner_attrs_display, module_files: &mut workspace.module_files, macro_modules: &mut workspace.macro_modules, parse_errors: &mut workspace.parse_errors, editions: &mut workspace.editions, crate_name: &package.name, edition: package.edition, store, frames: Vec::new() };
+                let mut loader = Loader {
+                    root,
+                    items: &mut items,
+                    parsed: &mut workspace.parsed_files,
+                    inner_attrs: &mut workspace.inner_attrs,
+                    inner_attrs_display: &mut workspace.inner_attrs_display,
+                    module_files: &mut workspace.module_files,
+                    macro_modules: &mut workspace.macro_modules,
+                    parse_errors: &mut workspace.parse_errors,
+                    editions: &mut workspace.editions,
+                    crate_name: &package.name,
+                    edition: package.edition,
+                    store,
+                    frames: Vec::new(),
+                };
                 loader.load_file(file, &module, matches!(kind.as_str(), "test" | "bench"))?;
             }
         }
@@ -499,7 +575,12 @@ impl Workspace {
         for package in &packages {
             for (kind, name, file) in &package.targets {
                 if !parsed_kind(kind) {
-                    let code = CodeFile { package: package.name.clone(), kind: kind.clone(), target: name.clone(), outside: false };
+                    let code = CodeFile {
+                        package: package.name.clone(),
+                        kind: kind.clone(),
+                        target: name.clone(),
+                        outside: false,
+                    };
                     walk_code(root, file, &code, package.edition, &mut workspace);
                 }
             }
@@ -510,13 +591,20 @@ impl Workspace {
         let mut manifests = Vec::new();
         find_manifests(root, root, &mut manifests);
         for dir in manifests.into_iter().filter(|dir| !members.contains(dir)) {
-            let Ok(manifest) = read_manifest(&dir.join("Cargo.toml")) else { continue };
+            let Ok(manifest) = read_manifest(&dir.join("Cargo.toml")) else {
+                continue;
+            };
             if !manifest.contains_key("package") {
                 continue;
             }
             let edition = manifest_edition(&manifest, None);
             for (kind, name, file) in manifest_targets(&dir, &manifest) {
-                let code = CodeFile { package: relative(root, &dir), kind, target: name, outside: true };
+                let code = CodeFile {
+                    package: relative(root, &dir),
+                    kind,
+                    target: name,
+                    outside: true,
+                };
                 walk_code(root, &file, &code, edition, &mut workspace);
             }
         }
@@ -554,8 +642,10 @@ fn find_packages(root: &Path) -> Result<Vec<(PathBuf, String, toml::Table)>> {
             if let Some(prefix) = member.strip_suffix("/*") {
                 let base = root.join(prefix);
                 if let Ok(entries) = std::fs::read_dir(&base) {
-                    let mut found: Vec<PathBuf> =
-                        entries.filter_map(|entry| entry.ok().map(|entry| entry.path())).filter(|path| path.join("Cargo.toml").exists()).collect();
+                    let mut found: Vec<PathBuf> = entries
+                        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+                        .filter(|path| path.join("Cargo.toml").exists())
+                        .collect();
                     found.sort();
                     dirs.extend(found);
                 }
@@ -608,10 +698,23 @@ fn manifest_targets(dir: &Path, manifest: &toml::Table) -> Vec<(String, String, 
     let package_name = package.and_then(|p| p.get("name")).and_then(|n| n.as_str()).unwrap_or("").to_string();
     let mut targets: Vec<(String, String, PathBuf)> = Vec::new();
     let lib = manifest.get("lib");
-    let lib_path = lib.and_then(|l| l.get("path")).and_then(|p| p.as_str()).map(|p| dir.join(p)).unwrap_or_else(|| dir.join("src/lib.rs"));
-    let lib_name = lib.and_then(|l| l.get("name")).and_then(|n| n.as_str()).unwrap_or(&package_name).to_string();
+    let lib_path = lib
+        .and_then(|l| l.get("path"))
+        .and_then(|p| p.as_str())
+        .map(|p| dir.join(p))
+        .unwrap_or_else(|| dir.join("src/lib.rs"));
+    let lib_name = lib
+        .and_then(|l| l.get("name"))
+        .and_then(|n| n.as_str())
+        .unwrap_or(&package_name)
+        .to_string();
     targets.push(("lib".into(), lib_name, lib_path));
-    for (kind, table, folder, auto) in [("bin", "bin", "src/bin", "autobins"), ("test", "test", "tests", "autotests"), ("example", "example", "examples", "autoexamples"), ("bench", "bench", "benches", "autobenches")] {
+    for (kind, table, folder, auto) in [
+        ("bin", "bin", "src/bin", "autobins"),
+        ("test", "test", "tests", "autotests"),
+        ("example", "example", "examples", "autoexamples"),
+        ("bench", "bench", "benches", "autobenches"),
+    ] {
         let auto = package.and_then(|p| p.get(auto)).and_then(|v| v.as_bool()).unwrap_or(true);
         let mut found: Vec<(String, PathBuf)> = Vec::new();
         if auto {
@@ -636,8 +739,17 @@ fn manifest_targets(dir: &Path, manifest: &toml::Table) -> Vec<(String, String, 
             let path = match target.get("path").and_then(|p| p.as_str()) {
                 Some(path) => dir.join(path),
                 None => {
-                    let candidates = [dir.join(folder).join(format!("{name}.rs")), dir.join(folder).join(&name).join("main.rs"), dir.join("src/main.rs")];
-                    candidates.iter().take(if kind == "bin" && name == package_name { 3 } else { 2 }).find(|path| path.exists()).cloned().unwrap_or_else(|| candidates[0].clone())
+                    let candidates = [
+                        dir.join(folder).join(format!("{name}.rs")),
+                        dir.join(folder).join(&name).join("main.rs"),
+                        dir.join("src/main.rs"),
+                    ];
+                    candidates
+                        .iter()
+                        .take(if kind == "bin" && name == package_name { 3 } else { 2 })
+                        .find(|path| path.exists())
+                        .cloned()
+                        .unwrap_or_else(|| candidates[0].clone())
                 }
             };
             found.retain(|(other, file)| *other != name && *file != path);
@@ -680,16 +792,33 @@ fn find_manifests(root: &Path, dir: &Path, found: &mut Vec<PathBuf>) {
 /// files, and the files that it includes with `include!`. A file that does not parse is still a
 /// code file: the compiler reads it.
 fn walk_code(root: &Path, file: &Path, code: &CodeFile, edition: Edition, workspace: &mut Workspace) {
-    fn modules(root: &Path, items: impl Iterator<Item = ast::Item>, file: &Path, dir: &Path, top: bool, code: &CodeFile, edition: Edition, workspace: &mut Workspace) {
+    fn modules(
+        root: &Path,
+        items: impl Iterator<Item = ast::Item>,
+        file: &Path,
+        dir: &Path,
+        top: bool,
+        code: &CodeFile,
+        edition: Edition,
+        workspace: &mut Workspace,
+    ) {
         for item in items {
             let ast::Item::Module(item_mod) = item else { continue };
             let name = name_of(&item_mod);
             match item_mod.item_list() {
                 Some(content) => modules(root, content.items(), file, &dir.join(&name), false, code, edition, workspace),
                 None => {
-                    let base = if top { file.parent().unwrap_or(Path::new(".")).to_path_buf() } else { dir.to_path_buf() };
+                    let base = if top {
+                        file.parent().unwrap_or(Path::new(".")).to_path_buf()
+                    } else {
+                        dir.to_path_buf()
+                    };
                     for (found, by_attr) in mod_files(&attributes(item_mod.syntax()), &base, dir, &name) {
-                        let child_dir = if by_attr { found.parent().map(Path::to_path_buf).unwrap_or_default() } else { module_dir(&found) };
+                        let child_dir = if by_attr {
+                            found.parent().map(Path::to_path_buf).unwrap_or_default()
+                        } else {
+                            module_dir(&found)
+                        };
                         visit(root, &found, &child_dir, code, edition, workspace);
                     }
                 }
@@ -706,14 +835,19 @@ fn walk_code(root: &Path, file: &Path, code: &CodeFile, edition: Edition, worksp
         // `include!("…")` with a literal path: the file is code of this target.
         for (start, _) in text.match_indices("include!") {
             let boundary = text[..start].chars().next_back().is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
-            let rest = text[start + "include!".len()..].trim_start().trim_start_matches(['(', '[', '{']).trim_start();
+            let rest = text[start + "include!".len()..]
+                .trim_start()
+                .trim_start_matches(['(', '[', '{'])
+                .trim_start();
             if let Some(path) = rest.strip_prefix('"').and_then(|rest| rest.split('"').next()).filter(|_| boundary) {
                 let included = file.parent().unwrap_or(Path::new(".")).join(path);
                 let dir = included.parent().map(Path::to_path_buf).unwrap_or_default();
                 visit(root, &included, &dir, code, edition, workspace);
             }
         }
-        let parsed = std::iter::once(edition).chain(rs::EDITIONS).find_map(|edition| rs::parse_file(&text, edition).ok());
+        let parsed = std::iter::once(edition)
+            .chain(rs::EDITIONS)
+            .find_map(|edition| rs::parse_file(&text, edition).ok());
         if let Some(parsed) = parsed {
             modules(root, parsed.items(), file, child_dir, true, code, edition, workspace);
         }
@@ -728,7 +862,12 @@ fn walk_code(root: &Path, file: &Path, code: &CodeFile, edition: Edition, worksp
 /// depend on the other targets of the tree. A file that does not exist is not in the list.
 pub fn module_files(root: &Path, file: &Path) -> BTreeSet<String> {
     let mut workspace = Workspace::default();
-    let code = CodeFile { package: String::new(), kind: String::new(), target: String::new(), outside: false };
+    let code = CodeFile {
+        package: String::new(),
+        kind: String::new(),
+        target: String::new(),
+        outside: false,
+    };
     walk_code(root, file, &code, Edition::Edition2021, &mut workspace);
     workspace.code_files.into_keys().collect()
 }
@@ -743,7 +882,11 @@ fn doc_lines(marker: &str, text: &str) -> String {
 /// The root of the item tree of a target (design 56.1). The library is the package name. Each
 /// other target has the form of cargo: `depot (test "list")`, `depot (bin "depot")`.
 pub fn target_root(package: &str, kind: &str, name: &str) -> String {
-    if kind == "lib" { package.to_string() } else { format!("{package} ({kind} \"{name}\")") }
+    if kind == "lib" {
+        package.to_string()
+    } else {
+        format!("{package} ({kind} \"{name}\")")
+    }
 }
 
 /// The root of the item tree of a path: the text before the first `::` that is not in the
@@ -778,7 +921,11 @@ pub fn package_of(path: &str) -> &str {
 /// `list::first`. A path of the library stays as it is.
 pub fn compiled_path(path: &str) -> String {
     let root = path_root(path);
-    let name = root.strip_suffix("\")").and_then(|rest| rest.split_once(" (")).and_then(|(_, target)| target.split_once(" \"")).map(|(_, name)| name.replace('-', "_"));
+    let name = root
+        .strip_suffix("\")")
+        .and_then(|rest| rest.split_once(" ("))
+        .and_then(|(_, target)| target.split_once(" \""))
+        .map(|(_, name)| name.replace('-', "_"));
     match name {
         Some(name) => format!("{name}{}", &path[root.len()..]),
         None => path.to_string(),
@@ -789,7 +936,9 @@ pub fn compiled_path(path: &str) -> String {
 /// target kind of cargo (design 56.1). `None` if the text does not start with a target.
 pub fn target_end(text: &str) -> Option<usize> {
     let rest = text.strip_prefix(" (")?;
-    let kind = ["bin \"", "test \"", "example \"", "bench \""].into_iter().find(|kind| rest.starts_with(kind))?;
+    let kind = ["bin \"", "test \"", "example \"", "bench \""]
+        .into_iter()
+        .find(|kind| rest.starts_with(kind))?;
     let name = &rest[kind.len()..];
     let close = name.find('"')?;
     name[close..].starts_with("\")").then_some(2 + kind.len() + close + 2)
@@ -813,8 +962,17 @@ fn collect_files(root: &Path, dir: &Path, workspace: &mut Workspace) -> Result<(
         let rel = relative(root, &path);
         let link = std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_symlink());
         if link {
-            let target = std::fs::read_link(&path).map(|target| target.to_string_lossy().into_owned()).unwrap_or_default();
-            workspace.files.insert(rel.clone(), FileEntry { mode: "120000".into(), hash: content_hash(target.as_bytes()), size: target.len() as u64 });
+            let target = std::fs::read_link(&path)
+                .map(|target| target.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            workspace.files.insert(
+                rel.clone(),
+                FileEntry {
+                    mode: "120000".into(),
+                    hash: content_hash(target.as_bytes()),
+                    size: target.len() as u64,
+                },
+            );
         }
         if path.is_dir() {
             let build_folder = (dir == root && name == "target") || path.join("CACHEDIR.TAG").exists();
@@ -825,7 +983,14 @@ fn collect_files(root: &Path, dir: &Path, workspace: &mut Workspace) -> Result<(
         }
         let Ok(bytes) = std::fs::read(&path) else { continue };
         if !link {
-            workspace.files.insert(rel.clone(), FileEntry { mode: file_mode(&path), hash: content_hash(&bytes), size: bytes.len() as u64 });
+            workspace.files.insert(
+                rel.clone(),
+                FileEntry {
+                    mode: file_mode(&path),
+                    hash: content_hash(&bytes),
+                    size: bytes.len() as u64,
+                },
+            );
         }
         if let Ok(text) = String::from_utf8(bytes) {
             if workspace.is_rust_file(&rel) {
@@ -898,7 +1063,12 @@ fn sibling_names(item: &ast::Item) -> Vec<String> {
             names.extend(impl_methods(value).map(|method| format!("{owner}::{}", name_of(&method))));
             // Each other member with a name is an item (design 56.2).
             let members = value.assoc_item_list().into_iter().flat_map(|list| list.assoc_items());
-            names.extend(members.filter(|member| !matches!(member, ast::AssocItem::Fn(method) if method.body().is_some())).filter_map(|member| member_name(member.syntax())).map(|name| format!("{owner}::{name}")));
+            names.extend(
+                members
+                    .filter(|member| !matches!(member, ast::AssocItem::Fn(method) if method.body().is_some()))
+                    .filter_map(|member| member_name(member.syntax()))
+                    .map(|name| format!("{owner}::{name}")),
+            );
             names
         }
         ast::Item::Struct(value) => vec![name_of(value)],
@@ -933,10 +1103,13 @@ fn const_name(value: &ast::Const) -> String {
 
 /// The methods of an impl: each function with a body.
 fn impl_methods(item: &ast::Impl) -> impl Iterator<Item = ast::Fn> {
-    item.assoc_item_list().into_iter().flat_map(|list| list.assoc_items()).filter_map(|member| match member {
-        ast::AssocItem::Fn(method) if method.body().is_some() => Some(method),
-        _ => None,
-    })
+    item.assoc_item_list()
+        .into_iter()
+        .flat_map(|list| list.assoc_items())
+        .filter_map(|member| match member {
+            ast::AssocItem::Fn(method) if method.body().is_some() => Some(method),
+            _ => None,
+        })
 }
 
 /// The name of an item of the kind [`ItemKind::Other`], from its text: `extern crate rand`,
@@ -945,9 +1118,15 @@ fn impl_methods(item: &ast::Impl) -> impl Iterator<Item = ast::Fn> {
 /// such items of the module.
 fn other_name(item: &ast::Item) -> Option<String> {
     match item {
-        ast::Item::ExternCrate(value) => Some(format!("extern crate {}", value.name_ref().map(|name| name.text().to_string()).unwrap_or_default())),
+        ast::Item::ExternCrate(value) => Some(format!(
+            "extern crate {}",
+            value.name_ref().map(|name| name.text().to_string()).unwrap_or_default()
+        )),
         ast::Item::ExternBlock(value) => {
-            let abi = value.abi().and_then(|abi| abi.abi_string()).and_then(|text| text.value().ok().map(|value| value.into_owned()));
+            let abi = value
+                .abi()
+                .and_then(|abi| abi.abi_string())
+                .and_then(|text| text.value().ok().map(|value| value.into_owned()));
             Some(format!("extern {}", abi.unwrap_or_else(|| "C".to_string())))
         }
         ast::Item::Union(value) => Some(name_of(value)),
@@ -980,7 +1159,10 @@ fn impl_owner(item_impl: &ast::Impl) -> String {
 
 /// A path with no qualified start (`<T as Trait>::Name`).
 fn plain_path(path: &ast::Path) -> bool {
-    path.syntax().descendants().filter_map(ast::PathSegment::cast).all(|segment| segment.type_anchor().is_none())
+    path.syntax()
+        .descendants()
+        .filter_map(ast::PathSegment::cast)
+        .all(|segment| segment.type_anchor().is_none())
 }
 
 /// A type without its lifetimes: `&'a mut Node<'b, T>` gives `&mut Node<T>`, and
@@ -995,29 +1177,50 @@ fn without_lifetimes(ty: &SyntaxNode) -> String {
             if args.iter().all(|arg| matches!(arg, ast::GenericArg::LifetimeArg(_))) {
                 skip.push(list.syntax().text_range());
             } else {
-                skip.extend(args.iter().filter(|arg| matches!(arg, ast::GenericArg::LifetimeArg(_))).map(|arg| with_separator(arg.syntax(), T![,])));
+                skip.extend(
+                    args.iter()
+                        .filter(|arg| matches!(arg, ast::GenericArg::LifetimeArg(_)))
+                        .map(|arg| with_separator(arg.syntax(), T![,])),
+                );
             }
         } else if let Some(bounds) = ast::TypeBoundList::cast(node.clone()) {
             let lifetime = |bound: &ast::TypeBound| bound.lifetime().is_some() && bound.ty().is_none();
             let list: Vec<ast::TypeBound> = bounds.bounds().collect();
             if list.iter().any(|bound| !lifetime(bound)) {
-                skip.extend(list.iter().filter(|bound| lifetime(bound)).map(|bound| with_separator(bound.syntax(), T![+])));
+                skip.extend(
+                    list.iter()
+                        .filter(|bound| lifetime(bound))
+                        .map(|bound| with_separator(bound.syntax(), T![+])),
+                );
             }
         } else if node.kind() == SyntaxKind::FOR_BINDER {
             skip.push(node.text_range());
         }
     }
-    let tokens: Vec<Flat> = flat_tokens(ty).into_iter().filter(|token| !skip.iter().any(|range| range.contains_range(TextRange::new((token.start as u32).into(), (token.end as u32).into())))).collect();
+    let tokens: Vec<Flat> = flat_tokens(ty)
+        .into_iter()
+        .filter(|token| {
+            !skip
+                .iter()
+                .any(|range| range.contains_range(TextRange::new((token.start as u32).into(), (token.end as u32).into())))
+        })
+        .collect();
     flat_text(&tokens)
 }
 
 /// The range of a node with the separator after it, else with the separator before it.
 fn with_separator(node: &SyntaxNode, separator: SyntaxKind) -> TextRange {
-    let next = node.siblings_with_tokens(ra_ap_syntax::Direction::Next).skip(1).find(|element| !element.kind().is_trivia());
+    let next = node
+        .siblings_with_tokens(ra_ap_syntax::Direction::Next)
+        .skip(1)
+        .find(|element| !element.kind().is_trivia());
     if let Some(next) = next.filter(|element| element.kind() == separator) {
         return node.text_range().cover(next.text_range());
     }
-    let before = node.siblings_with_tokens(ra_ap_syntax::Direction::Prev).skip(1).find(|element| !element.kind().is_trivia());
+    let before = node
+        .siblings_with_tokens(ra_ap_syntax::Direction::Prev)
+        .skip(1)
+        .find(|element| !element.kind().is_trivia());
     match before.filter(|element| element.kind() == separator) {
         Some(before) => node.text_range().cover(before.text_range()),
         None => node.text_range(),
@@ -1030,11 +1233,22 @@ fn without_arguments(path: &SyntaxNode) -> String {
         .descendants()
         .filter_map(ast::PathSegment::cast)
         .flat_map(|segment| {
-            let arguments = [segment.generic_arg_list().map(|list| list.syntax().text_range()), segment.parenthesized_arg_list().map(|list| list.syntax().text_range()), segment.ret_type().map(|ret| ret.syntax().text_range())];
+            let arguments = [
+                segment.generic_arg_list().map(|list| list.syntax().text_range()),
+                segment.parenthesized_arg_list().map(|list| list.syntax().text_range()),
+                segment.ret_type().map(|ret| ret.syntax().text_range()),
+            ];
             arguments.into_iter().flatten()
         })
         .collect();
-    let tokens: Vec<Flat> = flat_tokens(path).into_iter().filter(|token| !skip.iter().any(|range| range.contains_range(TextRange::new((token.start as u32).into(), (token.end as u32).into())))).collect();
+    let tokens: Vec<Flat> = flat_tokens(path)
+        .into_iter()
+        .filter(|token| {
+            !skip
+                .iter()
+                .any(|range| range.contains_range(TextRange::new((token.start as u32).into(), (token.end as u32).into())))
+        })
+        .collect();
     flat_text(&tokens).replace(' ', "")
 }
 
@@ -1054,7 +1268,10 @@ impl Twins {
         for name in names {
             *count.entry(name).or_default() += 1;
         }
-        Twins { count, seen: BTreeMap::new() }
+        Twins {
+            count,
+            seen: BTreeMap::new(),
+        }
     }
 
     /// The name with its twin suffix, if it has twins. Call it once for each item, in order.
@@ -1068,7 +1285,6 @@ impl Twins {
         named
     }
 }
-
 
 /// One attribute of an item: an `#[…]` attribute or a doc comment (design 39.3).
 #[derive(Clone)]
@@ -1100,7 +1316,9 @@ impl Attr {
     /// The value of `NAME = "…"` in the brackets.
     fn string_value(&self, name: &str) -> Option<String> {
         match self.content.as_slice() {
-            [TokenTree::Ident(ident), TokenTree::Punct(punct), TokenTree::Literal(literal)] if ident == name && punct.as_char() == '=' => rs::string_value(&literal.to_string()),
+            [TokenTree::Ident(ident), TokenTree::Punct(punct), TokenTree::Literal(literal)] if ident == name && punct.as_char() == '=' => {
+                rs::string_value(&literal.to_string())
+            }
             _ => None,
         }
     }
@@ -1109,13 +1327,24 @@ impl Attr {
 /// The attributes of a node: the outer ones, then the inner ones (`#![…]`, `//!`) of its
 /// block, its module, or its impl.
 pub(crate) fn attributes(node: &SyntaxNode) -> Vec<Attr> {
-    let direct = |node: &SyntaxNode| -> Vec<Attr> { node.children().filter(|child| matches!(child.kind(), SyntaxKind::ATTR | SyntaxKind::DOC_COMMENT)).map(|child| attr(&child)).collect() };
+    let direct = |node: &SyntaxNode| -> Vec<Attr> {
+        node.children()
+            .filter(|child| matches!(child.kind(), SyntaxKind::ATTR | SyntaxKind::DOC_COMMENT))
+            .map(|child| attr(&child))
+            .collect()
+    };
     let mut out = direct(node);
     let inner = match node.kind() {
-        SyntaxKind::FN => ast::Fn::cast(node.clone()).and_then(|function| function.body()).and_then(|body| body.stmt_list()).map(|list| list.syntax().clone()),
-        SyntaxKind::MODULE | SyntaxKind::IMPL | SyntaxKind::TRAIT | SyntaxKind::EXTERN_BLOCK => {
-            node.children().find(|child| matches!(child.kind(), SyntaxKind::ITEM_LIST | SyntaxKind::ASSOC_ITEM_LIST | SyntaxKind::EXTERN_ITEM_LIST))
-        }
+        SyntaxKind::FN => ast::Fn::cast(node.clone())
+            .and_then(|function| function.body())
+            .and_then(|body| body.stmt_list())
+            .map(|list| list.syntax().clone()),
+        SyntaxKind::MODULE | SyntaxKind::IMPL | SyntaxKind::TRAIT | SyntaxKind::EXTERN_BLOCK => node.children().find(|child| {
+            matches!(
+                child.kind(),
+                SyntaxKind::ITEM_LIST | SyntaxKind::ASSOC_ITEM_LIST | SyntaxKind::EXTERN_ITEM_LIST
+            )
+        }),
         _ => None,
     };
     if let Some(inner) = inner {
@@ -1132,22 +1361,36 @@ pub fn attribute_texts(node: &SyntaxNode) -> Vec<(String, String)> {
 fn attr(node: &SyntaxNode) -> Attr {
     let stream = TokenStream::from_node(node);
     let text = stream.to_string();
-    let content: Vec<TokenTree> = stream.into_iter().find_map(|tree| match tree {
-        TokenTree::Group(group) if group.delimiter() == Delimiter::Bracket => Some(group.stream().into_iter().collect()),
-        _ => None,
-    }).unwrap_or_default();
+    let content: Vec<TokenTree> = stream
+        .into_iter()
+        .find_map(|tree| match tree {
+            TokenTree::Group(group) if group.delimiter() == Delimiter::Bracket => Some(group.stream().into_iter().collect()),
+            _ => None,
+        })
+        .unwrap_or_default();
     let path: String = content
         .iter()
         .take_while(|tree| matches!(tree, TokenTree::Ident(_)) || matches!(tree, TokenTree::Punct(punct) if punct.as_char() == ':'))
         .map(|tree| tree.to_string())
         .collect();
     // A doc comment has its value in its token. A `#[doc = "…"]` attribute has a string literal.
-    let comment = node.first_token().and_then(|token| crate::tt::doc_comment(token.kind(), token.text())).map(|(_, value)| value);
+    let comment = node
+        .first_token()
+        .and_then(|token| crate::tt::doc_comment(token.kind(), token.text()))
+        .map(|(_, value)| value);
     let value = comment.or_else(|| match content.as_slice() {
-        [TokenTree::Ident(name), TokenTree::Punct(punct), TokenTree::Literal(literal)] if *name == "doc" && punct.as_char() == '=' => rs::string_value(&literal.to_string()),
+        [TokenTree::Ident(name), TokenTree::Punct(punct), TokenTree::Literal(literal)] if *name == "doc" && punct.as_char() == '=' => {
+            rs::string_value(&literal.to_string())
+        }
         _ => None,
     });
-    Attr { text, path, content, display: display_text(node), value }
+    Attr {
+        text,
+        path,
+        content,
+        display: display_text(node),
+        value,
+    }
 }
 
 /// One Rust file for the loader: its text, its line index, its edition, and its plain comments
@@ -1166,13 +1409,29 @@ impl Source {
     fn new(rel: &str, text: &str, file: &ast::SourceFile, edition: Edition) -> Source {
         let lines = Lines::new(text);
         let mut comments = Vec::new();
-        for token in file.syntax().descendants_with_tokens().filter_map(|element| element.into_token()).filter(|token| token.kind() == SyntaxKind::COMMENT) {
+        for token in file
+            .syntax()
+            .descendants_with_tokens()
+            .filter_map(|element| element.into_token())
+            .filter(|token| token.kind() == SyntaxKind::COMMENT)
+        {
             let line = lines.pos(usize::from(token.text_range().start())).0;
             let comment = token.text();
-            let shown = if comment.starts_with("//") { comment.trim().to_string() } else { comment.split_whitespace().collect::<Vec<_>>().join(" ") };
+            let shown = if comment.starts_with("//") {
+                comment.trim().to_string()
+            } else {
+                comment.split_whitespace().collect::<Vec<_>>().join(" ")
+            };
             comments.push((line, shown));
         }
-        Source { rel: rel.to_string(), text: text.to_string(), lines, edition, comments, tokens: flat_tokens(file.syntax()) }
+        Source {
+            rel: rel.to_string(),
+            text: text.to_string(),
+            lines,
+            edition,
+            comments,
+            tokens: flat_tokens(file.syntax()),
+        }
     }
 
     fn builder(&self) -> tree::Builder<'_> {
@@ -1213,7 +1472,12 @@ impl Loader<'_> {
     /// edition, and the crate). The folder is a path from the root, so a new tree with the
     /// same file has the same context.
     fn context(&self, rel: &str, module: &str, test: bool, child_dir: &Path) -> String {
-        format!("{rel}\n{module}\n{test}\n{}\n{:?}\n{}", relative(self.root, child_dir), self.edition, self.crate_name)
+        format!(
+            "{rel}\n{module}\n{test}\n{}\n{:?}\n{}",
+            relative(self.root, child_dir),
+            self.edition,
+            self.crate_name
+        )
     }
 
     /// Loads one file (the first part of the loader): from the store when it has the part of
@@ -1245,13 +1509,21 @@ impl Loader<'_> {
         }
         let source = Source::new(&rel, text, &parsed, self.edition);
         let items: Vec<ast::Item> = parsed.items().collect();
-        self.frames.push(Frame { flushed: self.items.len(), events: Vec::new(), probes: Vec::new() });
+        self.frames.push(Frame {
+            flushed: self.items.len(),
+            events: Vec::new(),
+            probes: Vec::new(),
+        });
         let result = self.load_items(&items, module, &source, child_dir, test);
         self.flush();
         let frame = self.frames.pop().expect("the frame of the file");
         result?;
         if let (Some(store), Some(context)) = (self.store, context.as_deref()) {
-            store.put(context, text, crate::stored::encode_recorded(&inner, &frame.events, self.items, &frame.probes));
+            store.put(
+                context,
+                text,
+                crate::stored::encode_recorded(&inner, &frame.events, self.items, &frame.probes),
+            );
         }
         Ok(())
     }
@@ -1273,11 +1545,21 @@ impl Loader<'_> {
         self.flush();
         let file = relative(self.root, found);
         if let Some(frame) = self.frames.last_mut() {
-            frame.events.push(Recorded::Child(FileEvent::Child { file, module: module.clone(), test, by_attr, made_by: made_by.clone() }));
+            frame.events.push(Recorded::Child(FileEvent::Child {
+                file,
+                module: module.clone(),
+                test,
+                by_attr,
+                made_by: made_by.clone(),
+            }));
         }
         let text = std::fs::read_to_string(found)?;
         // A file that `#[path]` names is a "mod-rs" file: its child modules are in its own folder.
-        let child_dir = if by_attr { found.parent().map(Path::to_path_buf).unwrap_or_default() } else { module_dir(found) };
+        let child_dir = if by_attr {
+            found.parent().map(Path::to_path_buf).unwrap_or_default()
+        } else {
+            module_dir(found)
+        };
         let result = self.load_one(found, &text, &module, test, &child_dir, made_by);
         if let Some(frame) = self.frames.last_mut() {
             frame.flushed = self.items.len();
@@ -1314,12 +1596,22 @@ impl Loader<'_> {
         }
         // The child loads of a stored part record nothing in the part of the parent file: the
         // parent records the load of this file as one event.
-        self.frames.push(Frame { flushed: self.items.len(), events: Vec::new(), probes: Vec::new() });
+        self.frames.push(Frame {
+            flushed: self.items.len(),
+            events: Vec::new(),
+            probes: Vec::new(),
+        });
         let mut result = Ok(());
         for event in parts.events {
             match event {
                 FileEvent::Items(items) => self.items.extend(items),
-                FileEvent::Child { file, module, test, by_attr, made_by } => {
+                FileEvent::Child {
+                    file,
+                    module,
+                    test,
+                    by_attr,
+                    made_by,
+                } => {
                     let found = self.root.join(&file);
                     if let Err(error) = self.child(&found, module, test, by_attr, made_by) {
                         result = Err(error);
@@ -1387,7 +1679,11 @@ impl Loader<'_> {
                         // 37.3). The loader reads each file that exists, also if the condition
                         // is off. With two files or more, each file is a twin module (`name#N`).
                         let file = &source.rel;
-                        let base = if *dir == module_dir(&self.root.join(file)) { self.root.join(file).parent().map(Path::to_path_buf).unwrap_or_default() } else { dir.to_path_buf() };
+                        let base = if *dir == module_dir(&self.root.join(file)) {
+                            self.root.join(file).parent().map(Path::to_path_buf).unwrap_or_default()
+                        } else {
+                            dir.to_path_buf()
+                        };
                         let files = self.mod_files(&attrs, &base, dir, &name);
                         for (index, (found, by_attr)) in files.iter().enumerate() {
                             let path = if files.len() > 1 { format!("{path}#{index}") } else { path.clone() };
@@ -1411,7 +1707,18 @@ impl Loader<'_> {
                         let method_attrs = attributes(method.syntax());
                         let is_test = test || has_attr(&method_attrs, "test");
                         let signature = texts(&tree::signature_tokens(&method));
-                        self.add_parts(path, ItemKind::Fn, method.syntax(), &vis_text(&method), &method_attrs, body, Vec::new(), source, is_test, signature);
+                        self.add_parts(
+                            path,
+                            ItemKind::Fn,
+                            method.syntax(),
+                            &vis_text(&method),
+                            &method_attrs,
+                            body,
+                            Vec::new(),
+                            source,
+                            is_test,
+                            signature,
+                        );
                         self.set_signature(source, &method);
                     }
                     // Each other member is an item with the path form of a method (design
@@ -1419,7 +1726,9 @@ impl Loader<'_> {
                     let mut members = Vec::new();
                     for member in item_impl.assoc_item_list().into_iter().flat_map(|list| list.assoc_items()) {
                         match &member {
-                            ast::AssocItem::Fn(method) if method.body().is_some() => members.push(both(vec![format!("fn {}", name_of(method))]).remove(0)),
+                            ast::AssocItem::Fn(method) if method.body().is_some() => {
+                                members.push(both(vec![format!("fn {}", name_of(method))]).remove(0))
+                            }
                             other => {
                                 let mut path_of = |call: bool, name: &str| match call {
                                     true => {
@@ -1452,8 +1761,23 @@ impl Loader<'_> {
                         let fields = both(self.add_fields(&variant_path, variant.field_list(), source, test));
                         // The header: the name, the kind of the fields, and the discriminant.
                         let start = variant.name().map_or(0, |name| usize::from(name.syntax().text_range().start()));
-                        let header = without_parts(variant.syntax(), start, &variant.field_list().map(|list| list.syntax().clone()).into_iter().collect::<Vec<_>>());
-                        self.add_parts(variant_path, ItemKind::Variant, variant.syntax(), &Text::default(), &attributes(variant.syntax()), None, fields, source, test, header);
+                        let header = without_parts(
+                            variant.syntax(),
+                            start,
+                            &variant.field_list().map(|list| list.syntax().clone()).into_iter().collect::<Vec<_>>(),
+                        );
+                        self.add_parts(
+                            variant_path,
+                            ItemKind::Variant,
+                            variant.syntax(),
+                            &Text::default(),
+                            &attributes(variant.syntax()),
+                            None,
+                            fields,
+                            source,
+                            test,
+                            header,
+                        );
                     }
                     let members = both(variants.iter().map(name_of).collect());
                     self.add(path, ItemKind::Enum, item, &vis_text(item_enum), &attrs, None, members, source, test);
@@ -1475,7 +1799,18 @@ impl Loader<'_> {
                                 let method_attrs = attributes(method.syntax());
                                 let is_test = test || has_attr(&method_attrs, "test");
                                 let signature = texts(&tree::signature_tokens(method));
-                                self.add_parts(method_path, ItemKind::Fn, method.syntax(), &Text::default(), &method_attrs, body, Vec::new(), source, is_test, signature);
+                                self.add_parts(
+                                    method_path,
+                                    ItemKind::Fn,
+                                    method.syntax(),
+                                    &Text::default(),
+                                    &method_attrs,
+                                    body,
+                                    Vec::new(),
+                                    source,
+                                    is_test,
+                                    signature,
+                                );
                                 self.set_signature(source, method);
                                 let name = format!("fn {}", name_of(method));
                                 members.push((name.clone(), name));
@@ -1503,7 +1838,17 @@ impl Loader<'_> {
                 }
                 ast::Item::Static(item_static) => {
                     let path = format!("{module}::{}", twins.name(&name_of(item_static)));
-                    self.add(path, ItemKind::Static, item, &vis_text(item_static), &attrs, None, Vec::new(), source, test);
+                    self.add(
+                        path,
+                        ItemKind::Static,
+                        item,
+                        &vis_text(item_static),
+                        &attrs,
+                        None,
+                        Vec::new(),
+                        source,
+                        test,
+                    );
                 }
                 ast::Item::TypeAlias(item_type) => {
                     let path = format!("{module}::{}", twins.name(&name_of(item_type)));
@@ -1560,8 +1905,23 @@ impl Loader<'_> {
                         };
                         members.push(self.add_member(member.syntax(), &mut path_of, source, test));
                     }
-                    let header = without_parts(block.syntax(), plain_start(block.syntax()), &list.map(|list| list.syntax().clone()).into_iter().collect::<Vec<_>>());
-                    self.add_parts(path, ItemKind::Other, item.syntax(), &Text::default(), &attrs, None, members, source, test, header);
+                    let header = without_parts(
+                        block.syntax(),
+                        plain_start(block.syntax()),
+                        &list.map(|list| list.syntax().clone()).into_iter().collect::<Vec<_>>(),
+                    );
+                    self.add_parts(
+                        path,
+                        ItemKind::Other,
+                        item.syntax(),
+                        &Text::default(),
+                        &attrs,
+                        None,
+                        members,
+                        source,
+                        test,
+                        header,
+                    );
                 }
                 other => {
                     // The name does not have a line number (batch 5n, A3): a new line above the
@@ -1576,7 +1936,18 @@ impl Loader<'_> {
                     // The docs and the attributes are parts of their own (design 56.2, rule
                     // 2): the signature is the text after them.
                     let signature = without_parts(other.syntax(), plain_start(other.syntax()), &[]);
-                    self.add_parts(format!("{module}::{name}"), ItemKind::Other, item.syntax(), &Text::default(), &attrs, None, Vec::new(), source, test, signature);
+                    self.add_parts(
+                        format!("{module}::{name}"),
+                        ItemKind::Other,
+                        item.syntax(),
+                        &Text::default(),
+                        &attrs,
+                        None,
+                        Vec::new(),
+                        source,
+                        test,
+                        signature,
+                    );
                 }
             }
         }
@@ -1590,16 +1961,31 @@ impl Loader<'_> {
     /// path are twin modules (`NAME#0`, `NAME#1`), as for `cfg_attr(…, path = …)`. A name of a
     /// plain `mod` line of the same list gives no module here: the plain line has the module,
     /// and a different file keeps its `file` fact.
-    fn load_declared(&mut self, items: &[ast::Item], module: &str, source: &Source, dir: &Path, test: bool, declared: Vec<(Declaration, String)>) -> Result<()> {
+    fn load_declared(
+        &mut self,
+        items: &[ast::Item],
+        module: &str,
+        source: &Source,
+        dir: &Path,
+        test: bool,
+        declared: Vec<(Declaration, String)>,
+    ) -> Result<()> {
         if declared.is_empty() {
             return Ok(());
         }
-        let plain: BTreeSet<String> = items.iter().filter_map(|item| match item {
-            ast::Item::Module(item_mod) => Some(name_of(item_mod)),
-            _ => None,
-        }).collect();
+        let plain: BTreeSet<String> = items
+            .iter()
+            .filter_map(|item| match item {
+                ast::Item::Module(item_mod) => Some(name_of(item_mod)),
+                _ => None,
+            })
+            .collect();
         let file = &source.rel;
-        let file_base = if *dir == module_dir(&self.root.join(file)) { self.root.join(file).parent().map(Path::to_path_buf).unwrap_or_default() } else { dir.to_path_buf() };
+        let file_base = if *dir == module_dir(&self.root.join(file)) {
+            self.root.join(file).parent().map(Path::to_path_buf).unwrap_or_default()
+        } else {
+            dir.to_path_buf()
+        };
         // The files of each path, in source order: (file, by attribute, test, declaration, call).
         let mut by_path: BTreeMap<Vec<String>, Vec<(PathBuf, bool, bool, Declaration, String)>> = BTreeMap::new();
         let mut order: Vec<Vec<String>> = Vec::new();
@@ -1608,8 +1994,14 @@ impl Loader<'_> {
                 continue;
             }
             // A declaration in a `mod NAME { … }` of the input: its folder is below `NAME/`.
-            let inner_dir = declaration.names[..declaration.names.len() - 1].iter().fold(dir.to_path_buf(), |dir, name| dir.join(name));
-            let base = if declaration.names.len() == 1 { file_base.clone() } else { inner_dir.clone() };
+            let inner_dir = declaration.names[..declaration.names.len() - 1]
+                .iter()
+                .fold(dir.to_path_buf(), |dir, name| dir.join(name));
+            let base = if declaration.names.len() == 1 {
+                file_base.clone()
+            } else {
+                inner_dir.clone()
+            };
             let name = declaration.names.last().cloned().unwrap_or_default();
             let is_test = test || is_cfg_test(&declaration.attrs);
             let list = by_path.entry(declaration.names.clone()).or_insert_with(|| {
@@ -1627,7 +2019,12 @@ impl Loader<'_> {
             let path = format!("{module}::{}", names.join("::"));
             for (index, (found, by_attr, is_test, declaration, call)) in files.iter().enumerate() {
                 let path = if files.len() > 1 { format!("{path}#{index}") } else { path.clone() };
-                let made_by = MacroModule { call: call.clone(), file: relative(self.root, found), at: (source.rel.clone(), declaration.line), text: declaration.text.clone() };
+                let made_by = MacroModule {
+                    call: call.clone(),
+                    file: relative(self.root, found),
+                    at: (source.rel.clone(), declaration.line),
+                    text: declaration.text.clone(),
+                };
                 self.child(found, path, *is_test, *by_attr, Some(made_by))?;
             }
         }
@@ -1670,12 +2067,30 @@ impl Loader<'_> {
         let mut names = Vec::new();
         let ty = |ty: Option<ast::Type>| ty.map(|ty| node_texts(ty.syntax())).unwrap_or_default();
         let fields: Vec<(String, SyntaxNode, Text, Text)> = match fields {
-            Some(ast::FieldList::RecordFieldList(list)) => list.fields().map(|field| (name_of(&field), field.syntax().clone(), vis_text(&field), ty(field.ty()))).collect(),
-            Some(ast::FieldList::TupleFieldList(list)) => list.fields().enumerate().map(|(index, field)| (index.to_string(), field.syntax().clone(), vis_text(&field), ty(field.ty()))).collect(),
+            Some(ast::FieldList::RecordFieldList(list)) => list
+                .fields()
+                .map(|field| (name_of(&field), field.syntax().clone(), vis_text(&field), ty(field.ty())))
+                .collect(),
+            Some(ast::FieldList::TupleFieldList(list)) => list
+                .fields()
+                .enumerate()
+                .map(|(index, field)| (index.to_string(), field.syntax().clone(), vis_text(&field), ty(field.ty())))
+                .collect(),
             None => Vec::new(),
         };
         for (name, node, vis, ty) in fields {
-            self.add_parts(format!("{owner}.{name}"), ItemKind::Field, &node, &vis, &attributes(&node), None, Vec::new(), source, test, ty);
+            self.add_parts(
+                format!("{owner}.{name}"),
+                ItemKind::Field,
+                &node,
+                &vis,
+                &attributes(&node),
+                None,
+                Vec::new(),
+                source,
+                test,
+                ty,
+            );
             names.push(name);
         }
         names
@@ -1691,34 +2106,100 @@ impl Loader<'_> {
         // The signature of a constant, a type, and a static: the text after the docs, the
         // attributes, and the visibility.
         let plain = |node: &SyntaxNode| {
-            let skip: Vec<TextRange> = node.children().filter(|child| matches!(child.kind(), SyntaxKind::VISIBILITY | SyntaxKind::DOC_COMMENT | SyntaxKind::ATTR)).map(|child| child.text_range()).collect();
-            let tokens: Vec<Flat> = flat_tokens(node).into_iter().filter(|token| !skip.iter().any(|range| usize::from(range.start()) <= token.start && token.end <= usize::from(range.end()))).collect();
+            let skip: Vec<TextRange> = node
+                .children()
+                .filter(|child| matches!(child.kind(), SyntaxKind::VISIBILITY | SyntaxKind::DOC_COMMENT | SyntaxKind::ATTR))
+                .map(|child| child.text_range())
+                .collect();
+            let tokens: Vec<Flat> = flat_tokens(node)
+                .into_iter()
+                .filter(|token| {
+                    !skip
+                        .iter()
+                        .any(|range| usize::from(range.start()) <= token.start && token.end <= usize::from(range.end()))
+                })
+                .collect();
             texts(&tokens)
         };
         if let Some(value) = ast::Const::cast(node.clone()) {
             let name = const_name(&value);
-            self.add_parts(path_of(false, &name), ItemKind::Const, node, &vis_text(&value), &attrs, None, Vec::new(), source, test, plain(node));
+            self.add_parts(
+                path_of(false, &name),
+                ItemKind::Const,
+                node,
+                &vis_text(&value),
+                &attrs,
+                None,
+                Vec::new(),
+                source,
+                test,
+                plain(node),
+            );
             one(format!("const {name}"))
         } else if let Some(value) = ast::TypeAlias::cast(node.clone()) {
             let name = name_of(&value);
-            self.add_parts(path_of(false, &name), ItemKind::Type, node, &vis_text(&value), &attrs, None, Vec::new(), source, test, plain(node));
+            self.add_parts(
+                path_of(false, &name),
+                ItemKind::Type,
+                node,
+                &vis_text(&value),
+                &attrs,
+                None,
+                Vec::new(),
+                source,
+                test,
+                plain(node),
+            );
             one(format!("type {name}"))
         } else if let Some(value) = ast::Static::cast(node.clone()) {
             let name = name_of(&value);
-            self.add_parts(path_of(false, &name), ItemKind::Static, node, &vis_text(&value), &attrs, None, Vec::new(), source, test, plain(node));
+            self.add_parts(
+                path_of(false, &name),
+                ItemKind::Static,
+                node,
+                &vis_text(&value),
+                &attrs,
+                None,
+                Vec::new(),
+                source,
+                test,
+                plain(node),
+            );
             one(format!("static {name}"))
         } else if let Some(value) = ast::Fn::cast(node.clone()) {
             let name = name_of(&value);
             let body = value.body().map(|body| source.builder().block("body", &body));
             let is_test = test || has_attr(&attrs, "test");
-            self.add_parts(path_of(false, &name), ItemKind::Fn, node, &vis_text(&value), &attrs, body, Vec::new(), source, is_test, texts(&tree::signature_tokens(&value)));
+            self.add_parts(
+                path_of(false, &name),
+                ItemKind::Fn,
+                node,
+                &vis_text(&value),
+                &attrs,
+                body,
+                Vec::new(),
+                source,
+                is_test,
+                texts(&tree::signature_tokens(&value)),
+            );
             self.set_signature(source, &value);
             one(format!("fn {name}"))
         } else if let Some(call) = ast::MacroCall::cast(node.clone()) {
             let name = format!("{}!", compare_opt(call.path().as_ref()));
             let path = path_of(true, &name);
             let entry = path.rsplit("::").next().unwrap_or(&name).to_string();
-            self.add_parts(path, ItemKind::Macro, node, &Text::default(), &attrs, None, Vec::new(), source, test, call_texts(node));
+            self.add_parts(
+                path,
+                ItemKind::Macro,
+                node,
+                &Text::default(),
+                &attrs,
+                None,
+                Vec::new(),
+                source,
+                test,
+                call_texts(node),
+            );
             one(entry)
         } else {
             node_texts(node)
@@ -1726,13 +2207,36 @@ impl Loader<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn add(&mut self, path: String, kind: ItemKind, item: &ast::Item, vis: &Text, attrs: &[Attr], body: Option<Node>, members: Vec<Text>, source: &Source, test: bool) {
+    fn add(
+        &mut self,
+        path: String,
+        kind: ItemKind,
+        item: &ast::Item,
+        vis: &Text,
+        attrs: &[Attr],
+        body: Option<Node>,
+        members: Vec<Text>,
+        source: &Source,
+        test: bool,
+    ) {
         let signature = signature_of(item);
         self.add_parts(path, kind, item.syntax(), vis, attrs, body, members, source, test, signature);
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn add_parts(&mut self, path: String, kind: ItemKind, value: &SyntaxNode, vis: &Text, attrs: &[Attr], body: Option<Node>, members: Vec<Text>, source: &Source, test: bool, signature: Text) {
+    fn add_parts(
+        &mut self,
+        path: String,
+        kind: ItemKind,
+        value: &SyntaxNode,
+        vis: &Text,
+        attrs: &[Attr],
+        body: Option<Node>,
+        members: Vec<Text>,
+        source: &Source,
+        test: bool,
+        signature: Text,
+    ) {
         let range = rs::code_range(value);
         let (line_start, col_start) = source.lines.pos(range.start);
         let (line_end, col_end) = source.lines.pos(range.end);
@@ -1745,8 +2249,18 @@ impl Loader<'_> {
         };
         let mut docs: Vec<String> = attrs.iter().filter(|attr| attr.doc_text()).map(doc_line).collect();
         // The plain comments in the lines of the item, from the tree (design 39.1, rule 4).
-        docs.extend(source.comments.iter().filter(|(line, _)| (line_start..=line_end).contains(line)).map(|(_, text)| text.clone()));
-        let (attrs, attr_display): (Vec<String>, Vec<String>) = attrs.iter().filter(|attr| !attr.doc_text()).map(|attr| (attr.text.clone(), attr.display.clone())).unzip();
+        docs.extend(
+            source
+                .comments
+                .iter()
+                .filter(|(line, _)| (line_start..=line_end).contains(line))
+                .map(|(_, text)| text.clone()),
+        );
+        let (attrs, attr_display): (Vec<String>, Vec<String>) = attrs
+            .iter()
+            .filter(|attr| !attr.doc_text())
+            .map(|attr| (attr.text.clone(), attr.display.clone()))
+            .unzip();
         let (members, member_display): (Vec<String>, Vec<String>) = members.into_iter().unzip();
         let item = Item {
             path: path.clone(),
@@ -1767,7 +2281,12 @@ impl Loader<'_> {
             text: source.builder().text(value),
             source: text_source,
             test,
-            display: ItemDisplay { vis: vis.1.clone(), signature: signature.1, attrs: attr_display, members: member_display },
+            display: ItemDisplay {
+                vis: vis.1.clone(),
+                signature: signature.1,
+                attrs: attr_display,
+                members: member_display,
+            },
             macro_definition: value.kind() == SyntaxKind::MACRO_RULES,
         };
         self.items.push(item);
@@ -1796,14 +2315,34 @@ struct Declaration {
 fn declarations(tree: &SyntaxNode, text: &str, edition: Edition, outer: &[String], out: &mut Vec<Declaration>) {
     use rs::NodeOrToken;
     let elements: Vec<rs::SyntaxElement> = tree.children_with_tokens().filter(|element| !element.kind().is_trivia()).collect();
-    let word = |index: usize| -> Option<String> { elements.get(index).and_then(|element| element.as_token()).map(|token| token.text().to_string()) };
-    let group = |index: usize, open: &str| elements.get(index).and_then(|element| element.as_node()).is_some_and(|node| node.kind() == SyntaxKind::TOKEN_TREE && node.first_token().is_some_and(|token| token.text() == open));
-    let ident = |index: usize| elements.get(index).and_then(|element| element.as_token()).filter(|token| token.kind() == SyntaxKind::IDENT).map(|token| token.text().trim_start_matches("r#").to_string());
+    let word = |index: usize| -> Option<String> {
+        elements
+            .get(index)
+            .and_then(|element| element.as_token())
+            .map(|token| token.text().to_string())
+    };
+    let group = |index: usize, open: &str| {
+        elements
+            .get(index)
+            .and_then(|element| element.as_node())
+            .is_some_and(|node| node.kind() == SyntaxKind::TOKEN_TREE && node.first_token().is_some_and(|token| token.text() == open))
+    };
+    let ident = |index: usize| {
+        elements
+            .get(index)
+            .and_then(|element| element.as_token())
+            .filter(|token| token.kind() == SyntaxKind::IDENT)
+            .map(|token| token.text().trim_start_matches("r#").to_string())
+    };
     for (index, element) in elements.iter().enumerate() {
         match element {
             NodeOrToken::Node(node) if node.kind() == SyntaxKind::TOKEN_TREE => {
                 // The body of a `macro_rules!` definition (A-f).
-                if index >= 3 && word(index - 3).as_deref() == Some("macro_rules") && word(index - 2).as_deref() == Some("!") && ident(index - 1).is_some() {
+                if index >= 3
+                    && word(index - 3).as_deref() == Some("macro_rules")
+                    && word(index - 2).as_deref() == Some("!")
+                    && ident(index - 1).is_some()
+                {
                     continue;
                 }
                 let mut names = outer.to_vec();
@@ -1813,7 +2352,9 @@ fn declarations(tree: &SyntaxNode, text: &str, edition: Edition, outer: &[String
                 declarations(node, text, edition, &names, out);
             }
             NodeOrToken::Token(token) if token.text() == "mod" => {
-                let (Some(name), Some(";")) = (ident(index + 1), word(index + 2).as_deref()) else { continue };
+                let (Some(name), Some(";")) = (ident(index + 1), word(index + 2).as_deref()) else {
+                    continue;
+                };
                 // The visibility, then the attributes, before `mod`.
                 let mut start = index;
                 if start >= 1 && word(start - 1).as_deref() == Some("pub") {
@@ -1829,14 +2370,21 @@ fn declarations(tree: &SyntaxNode, text: &str, edition: Edition, outer: &[String
                 let Some(line_text) = text.get(from..to) else { continue };
                 // The attributes come from a parse of the text of the line.
                 let Ok(parsed) = rs::parse_file(line_text, edition) else { continue };
-                let Some(ast::Item::Module(item_mod)) = parsed.items().next() else { continue };
+                let Some(ast::Item::Module(item_mod)) = parsed.items().next() else {
+                    continue;
+                };
                 if item_mod.item_list().is_some() || name_of(&item_mod).trim_start_matches("r#") != name {
                     continue;
                 }
                 let line = text[..usize::from(token.text_range().start())].matches('\n').count() + 1;
                 let mut names = outer.to_vec();
                 names.push(name);
-                out.push(Declaration { names, attrs: attributes(item_mod.syntax()), line, text: tree::one_line(line_text) });
+                out.push(Declaration {
+                    names,
+                    attrs: attributes(item_mod.syntax()),
+                    line,
+                    text: tree::one_line(line_text),
+                });
             }
             _ => {}
         }
@@ -1889,7 +2437,9 @@ fn mod_files_with(attrs: &[Attr], base: &Path, dir: &Path, name: &str, is_file: 
 /// The values of `path = "…"` in a `cfg_attr` attribute (also in a `cfg_attr` in it).
 fn conditional_paths(attr: &Attr) -> Vec<String> {
     fn of_meta(meta: &[TokenTree], out: &mut Vec<String>) {
-        let [TokenTree::Ident(name), TokenTree::Group(group)] = meta else { return };
+        let [TokenTree::Ident(name), TokenTree::Group(group)] = meta else {
+            return;
+        };
         if *name != "cfg_attr" || group.delimiter() != Delimiter::Parenthesis {
             return;
         }
@@ -1902,7 +2452,9 @@ fn conditional_paths(attr: &Attr) -> Vec<String> {
         }
         for part in parts.iter().skip(1) {
             match part.as_slice() {
-                [TokenTree::Ident(ident), TokenTree::Punct(punct), TokenTree::Literal(literal)] if *ident == "path" && punct.as_char() == '=' => out.extend(rs::string_value(&literal.to_string())),
+                [TokenTree::Ident(ident), TokenTree::Punct(punct), TokenTree::Literal(literal)] if *ident == "path" && punct.as_char() == '=' => {
+                    out.extend(rs::string_value(&literal.to_string()))
+                }
                 other => of_meta(other, out),
             }
         }
@@ -1950,7 +2502,12 @@ fn node_texts(node: &SyntaxNode) -> Text {
 
 /// The offset of the first token of a node that is not in a doc comment or in an attribute.
 fn plain_start(node: &SyntaxNode) -> usize {
-    let first = node.children_with_tokens().find(|child| !matches!(child.kind(), SyntaxKind::ATTR | SyntaxKind::DOC_COMMENT | SyntaxKind::WHITESPACE | SyntaxKind::COMMENT));
+    let first = node.children_with_tokens().find(|child| {
+        !matches!(
+            child.kind(),
+            SyntaxKind::ATTR | SyntaxKind::DOC_COMMENT | SyntaxKind::WHITESPACE | SyntaxKind::COMMENT
+        )
+    });
     first.map_or(usize::from(node.text_range().start()), |child| usize::from(child.text_range().start()))
 }
 
@@ -1961,7 +2518,9 @@ fn without_parts(node: &SyntaxNode, start: usize, parts: &[SyntaxNode]) -> Text 
     let ranges: Vec<(TextRange, std::ops::Range<usize>)> = parts.iter().map(|part| (part.text_range(), rs::code_range(part))).collect();
     let mut tokens = Vec::new();
     for token in flat_tokens(node).into_iter().filter(|token| token.start >= start) {
-        let part = ranges.iter().find(|(range, _)| usize::from(range.start()) <= token.start && token.end <= usize::from(range.end()));
+        let part = ranges
+            .iter()
+            .find(|(range, _)| usize::from(range.start()) <= token.start && token.end <= usize::from(range.end()));
         match part {
             // Only the first and the last token of the part (its delimiters) stay.
             Some((_, code)) => {
@@ -1977,7 +2536,12 @@ fn without_parts(node: &SyntaxNode, start: usize, parts: &[SyntaxNode]) -> Text 
 
 /// The offset of the first of the tokens.
 fn first_offset(tokens: impl IntoIterator<Item = Option<SyntaxToken>>) -> usize {
-    tokens.into_iter().flatten().map(|token| usize::from(token.text_range().start())).min().unwrap_or(0)
+    tokens
+        .into_iter()
+        .flatten()
+        .map(|token| usize::from(token.text_range().start()))
+        .min()
+        .unwrap_or(0)
 }
 
 /// The signature text of an item: everything except the body, the docs, and the visibility.
@@ -1997,21 +2561,42 @@ fn signature_of(item: &ast::Item) -> Text {
         // The members (fields, variants, trait items) are items of their own, and the attributes
         // are compared on their own. The signature is the header: the generics, the bounds, and
         // the kind of the fields (named, tuple, or unit).
-        ast::Item::Struct(value) => without_parts(value.syntax(), start(vec![value.struct_token()]), &value.field_list().map(|list| list.syntax().clone()).into_iter().collect::<Vec<_>>()),
-        ast::Item::Enum(value) => without_parts(value.syntax(), start(vec![value.enum_token()]), &value.variant_list().map(|list| list.syntax().clone()).into_iter().collect::<Vec<_>>()),
-        ast::Item::Trait(value) if value.eq_token().is_none() => {
-            without_parts(value.syntax(), start(vec![value.unsafe_token(), value.auto_token(), value.trait_token()]), &value.assoc_item_list().map(|list| list.syntax().clone()).into_iter().collect::<Vec<_>>())
-        }
+        ast::Item::Struct(value) => without_parts(
+            value.syntax(),
+            start(vec![value.struct_token()]),
+            &value.field_list().map(|list| list.syntax().clone()).into_iter().collect::<Vec<_>>(),
+        ),
+        ast::Item::Enum(value) => without_parts(
+            value.syntax(),
+            start(vec![value.enum_token()]),
+            &value.variant_list().map(|list| list.syntax().clone()).into_iter().collect::<Vec<_>>(),
+        ),
+        ast::Item::Trait(value) if value.eq_token().is_none() => without_parts(
+            value.syntax(),
+            start(vec![value.unsafe_token(), value.auto_token(), value.trait_token()]),
+            &value.assoc_item_list().map(|list| list.syntax().clone()).into_iter().collect::<Vec<_>>(),
+        ),
         // A constant, a static, a type alias, a `use` line: the text without the doc attributes
         // and the visibility.
         ast::Item::Const(_) | ast::Item::Static(_) | ast::Item::TypeAlias(_) | ast::Item::Use(_) => {
             let skip: Vec<TextRange> = item
                 .syntax()
                 .children()
-                .filter(|child| child.kind() == SyntaxKind::VISIBILITY || child.kind() == SyntaxKind::DOC_COMMENT || (child.kind() == SyntaxKind::ATTR && attr(child).path == "doc"))
+                .filter(|child| {
+                    child.kind() == SyntaxKind::VISIBILITY
+                        || child.kind() == SyntaxKind::DOC_COMMENT
+                        || (child.kind() == SyntaxKind::ATTR && attr(child).path == "doc")
+                })
                 .map(|child| child.text_range())
                 .collect();
-            let tokens: Vec<Flat> = flat_tokens(item.syntax()).into_iter().filter(|token| !skip.iter().any(|range| usize::from(range.start()) <= token.start && token.end <= usize::from(range.end()))).collect();
+            let tokens: Vec<Flat> = flat_tokens(item.syntax())
+                .into_iter()
+                .filter(|token| {
+                    !skip
+                        .iter()
+                        .any(|range| usize::from(range.start()) <= token.start && token.end <= usize::from(range.end()))
+                })
+                .collect();
             texts(&tokens)
         }
         ast::Item::MacroCall(call) => call_texts(call.syntax()),
@@ -2024,8 +2609,19 @@ fn signature_of(item: &ast::Item) -> Text {
 /// not in the texts: they have their own facts (design 55.1). The compare text has the `;` of
 /// the item. The display text does not have it.
 fn call_texts(node: &SyntaxNode) -> Text {
-    let skip: Vec<TextRange> = node.children().filter(|child| matches!(child.kind(), SyntaxKind::DOC_COMMENT | SyntaxKind::ATTR)).map(|child| child.text_range()).collect();
-    let mut tokens: Vec<Flat> = flat_tokens(node).into_iter().filter(|token| !skip.iter().any(|range| usize::from(range.start()) <= token.start && token.end <= usize::from(range.end()))).collect();
+    let skip: Vec<TextRange> = node
+        .children()
+        .filter(|child| matches!(child.kind(), SyntaxKind::DOC_COMMENT | SyntaxKind::ATTR))
+        .map(|child| child.text_range())
+        .collect();
+    let mut tokens: Vec<Flat> = flat_tokens(node)
+        .into_iter()
+        .filter(|token| {
+            !skip
+                .iter()
+                .any(|range| usize::from(range.start()) <= token.start && token.end <= usize::from(range.end()))
+        })
+        .collect();
     let compare = texts(&tokens).0;
     if tokens.last().is_some_and(|token| !token.in_tree && token.text == ";") {
         tokens.pop();
@@ -2034,7 +2630,12 @@ fn call_texts(node: &SyntaxNode) -> Text {
 }
 
 fn source_lines(source: &str, start: usize, end: usize) -> String {
-    source.lines().skip(start.saturating_sub(1)).take(end + 1 - start.max(1)).collect::<Vec<_>>().join("\n")
+    source
+        .lines()
+        .skip(start.saturating_sub(1))
+        .take(end + 1 - start.max(1))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[cfg(test)]
@@ -2079,10 +2680,22 @@ mod tests {
     /// a `mod` line in a macro input (design 59), a file that does not parse, and inner
     /// attributes.
     fn module_tree(root: &Path) {
-        write(root, "Cargo.toml", "[package]\nname = \"depot\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
-        write(root, "src/lib.rs", "//! The depot.\n#![allow(unused)]\npub mod a;\n#[path = \"other/b_file.rs\"]\nmod b;\n#[cfg_attr(unix, path = \"c_unix.rs\")]\nmod c;\nmod inner {\n    pub mod deep;\n    pub fn here() {}\n}\nmacro_rules! with { ($($t:tt)*) => { $($t)* } }\nwith! { mod d; }\nmod bad;\npub fn top() -> u32 { a::one() }\n");
+        write(
+            root,
+            "Cargo.toml",
+            "[package]\nname = \"depot\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        );
+        write(
+            root,
+            "src/lib.rs",
+            "//! The depot.\n#![allow(unused)]\npub mod a;\n#[path = \"other/b_file.rs\"]\nmod b;\n#[cfg_attr(unix, path = \"c_unix.rs\")]\nmod c;\nmod inner {\n    pub mod deep;\n    pub fn here() {}\n}\nmacro_rules! with { ($($t:tt)*) => { $($t)* } }\nwith! { mod d; }\nmod bad;\npub fn top() -> u32 { a::one() }\n",
+        );
         write(root, "src/a.rs", "#![doc = \"a\"]\npub fn one() -> u32 { 1 }\npub mod a_child;\n");
-        write(root, "src/a/a_child.rs", "pub struct S { pub x: u8 }\nimpl S { pub fn get(&self) -> u8 { self.x } }\n");
+        write(
+            root,
+            "src/a/a_child.rs",
+            "pub struct S { pub x: u8 }\nimpl S { pub fn get(&self) -> u8 { self.x } }\n",
+        );
         write(root, "src/other/b_file.rs", "pub fn b() {}\n");
         write(root, "src/c_unix.rs", "pub fn c_unix() {}\n");
         write(root, "src/c.rs", "pub fn c_plain() {}\n");
@@ -2109,7 +2722,13 @@ mod tests {
         let root = dir.path();
         module_tree(root);
         let full = Workspace::load(root).unwrap();
-        assert!(full.parse_errors.contains_key("src/bad.rs") && full.macro_modules.contains_key("depot::d") && full.items.contains_key("depot::inner::deep::E"), "{:?}", full.items.keys().collect::<Vec<_>>());
+        assert!(
+            full.parse_errors.contains_key("src/bad.rs")
+                && full.macro_modules.contains_key("depot::d")
+                && full.items.contains_key("depot::inner::deep::E"),
+            "{:?}",
+            full.items.keys().collect::<Vec<_>>()
+        );
         let store = MemoryFiles::default();
         let first = Workspace::load_manifests_with(root, Some(&store)).unwrap();
         assert_eq!(form(&first), form(&full));
@@ -2121,7 +2740,11 @@ mod tests {
         // A new tree (a copy in another folder) with one edit: only the edited file is parsed.
         let other = tempfile::tempdir().unwrap();
         module_tree(other.path());
-        write(other.path(), "src/a.rs", "#![doc = \"a\"]\npub fn one() -> u32 {\n    2\n}\npub mod a_child;\n");
+        write(
+            other.path(),
+            "src/a.rs",
+            "#![doc = \"a\"]\npub fn one() -> u32 {\n    2\n}\npub mod a_child;\n",
+        );
         let next = Workspace::load_manifests_with(other.path(), Some(&store)).unwrap();
         assert_eq!(store.take(), (10, 1));
         assert_eq!(form(&next), form(&Workspace::load(other.path()).unwrap()));
@@ -2151,13 +2774,21 @@ mod tests {
         // The same text of a file in another crate: another context, so another part.
         let other = tempfile::tempdir().unwrap();
         module_tree(other.path());
-        write(other.path(), "Cargo.toml", "[package]\nname = \"store\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+        write(
+            other.path(),
+            "Cargo.toml",
+            "[package]\nname = \"store\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        );
         let renamed = Workspace::load_manifests_with(other.path(), Some(&store)).unwrap();
         assert_eq!(store.take().0, 0, "no part of the crate `depot` serves the crate `store`");
         assert!(renamed.items.contains_key("store::a::one"));
         assert_eq!(form(&renamed), form(&Workspace::load(other.path()).unwrap()));
         // The same texts with another edition: another context.
-        write(other.path(), "Cargo.toml", "[package]\nname = \"store\"\nversion = \"0.1.0\"\nedition = \"2018\"\n");
+        write(
+            other.path(),
+            "Cargo.toml",
+            "[package]\nname = \"store\"\nversion = \"0.1.0\"\nedition = \"2018\"\n",
+        );
         Workspace::load_manifests_with(other.path(), Some(&store)).unwrap();
         assert_eq!(store.take().0, 0, "no part of the edition 2021 serves the edition 2018");
     }
@@ -2169,11 +2800,31 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         write(root, "Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n");
-        write(root, "src/lib.rs", "macro_rules! same { () => {}; }\nsame!();\nsame!();\nthing!();\nmod m {\n    #[cfg(unix)]\n    macro_rules! t { () => {}; }\n    #[cfg(not(unix))]\n    macro_rules! t { () => {}; }\n    t!();\n}\n");
+        write(
+            root,
+            "src/lib.rs",
+            "macro_rules! same { () => {}; }\nsame!();\nsame!();\nthing!();\nmod m {\n    #[cfg(unix)]\n    macro_rules! t { () => {}; }\n    #[cfg(not(unix))]\n    macro_rules! t { () => {}; }\n    t!();\n}\n",
+        );
         let ws = Workspace::load(root).unwrap();
-        let macros: Vec<&str> = ws.items.values().filter(|item| item.kind == ItemKind::Macro).map(|item| item.path.as_str()).collect();
+        let macros: Vec<&str> = ws
+            .items
+            .values()
+            .filter(|item| item.kind == ItemKind::Macro)
+            .map(|item| item.path.as_str())
+            .collect();
         // Two definitions with one name are twins. The index of a call starts after them.
-        assert_eq!(macros, ["demo::m::t!#0", "demo::m::t!#1", "demo::m::t!#2", "demo::same!", "demo::same!#0", "demo::same!#1", "demo::thing!#0"]);
+        assert_eq!(
+            macros,
+            [
+                "demo::m::t!#0",
+                "demo::m::t!#1",
+                "demo::m::t!#2",
+                "demo::same!",
+                "demo::same!#0",
+                "demo::same!#1",
+                "demo::thing!#0"
+            ]
+        );
         assert!(ws.items["demo::same!"].source.starts_with("macro_rules!") && ws.items["demo::same!#1"].line_start == 3);
         assert!(!ws.items["demo::m::t!#2"].source.contains("macro_rules"), "the third item is the call");
     }
@@ -2188,14 +2839,22 @@ mod tests {
         write(root, "src/fees.rs", "pub fn old() {}\n");
         write(root, "src/fees_v2.rs", "pub fn new() {}\npub mod inner;\n");
         write(root, "src/inner.rs", "pub fn deep() {}\n");
-        write(root, "src/a.rs", "#[path = \"other/b.rs\"]\npub mod b;\nmod c {\n    #[path = \"d.rs\"]\n    pub mod d;\n}\n");
+        write(
+            root,
+            "src/a.rs",
+            "#[path = \"other/b.rs\"]\npub mod b;\nmod c {\n    #[path = \"d.rs\"]\n    pub mod d;\n}\n",
+        );
         write(root, "src/other/b.rs", "pub fn bee() {}\n");
         write(root, "src/a/c/d.rs", "pub fn dee() {}\n");
         let ws = Workspace::load(root).unwrap();
         assert!(ws.items.contains_key("demo::fees::new"), "{:?}", ws.items.keys().collect::<Vec<_>>());
         assert!(!ws.items.contains_key("demo::fees::old"));
         assert_eq!(ws.items["demo::fees::new"].file, "src/fees_v2.rs");
-        assert!(ws.items.contains_key("demo::fees::inner::deep"), "{:?}", ws.items.keys().collect::<Vec<_>>());
+        assert!(
+            ws.items.contains_key("demo::fees::inner::deep"),
+            "{:?}",
+            ws.items.keys().collect::<Vec<_>>()
+        );
         assert_eq!(ws.items["demo::a::b::bee"].file, "src/other/b.rs");
         assert_eq!(ws.items["demo::a::c::d::dee"].file, "src/a/c/d.rs");
         assert!(!ws.parsed_files.contains("src/fees.rs"));
@@ -2208,7 +2867,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         write(root, "Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n");
-        write(root, "src/lib.rs", "#[cfg_attr(unix, path = \"sys/unix.rs\")]\n#[cfg_attr(windows, path = \"sys/windows.rs\")]\nmod sys;\n#[cfg_attr(feature = \"x\", path = \"one.rs\")]\nmod single;\n#[cfg(windows)]\nmod bad;\n");
+        write(
+            root,
+            "src/lib.rs",
+            "#[cfg_attr(unix, path = \"sys/unix.rs\")]\n#[cfg_attr(windows, path = \"sys/windows.rs\")]\nmod sys;\n#[cfg_attr(feature = \"x\", path = \"one.rs\")]\nmod single;\n#[cfg(windows)]\nmod bad;\n",
+        );
         write(root, "src/sys/unix.rs", "pub fn open() {}\n");
         write(root, "src/sys/windows.rs", "pub fn open() {}\npub fn close() {}\n");
         write(root, "src/one.rs", "pub fn one() {}\n");
@@ -2223,7 +2886,11 @@ mod tests {
         assert_eq!(ws.items["demo::single#0::one"].file, "src/one.rs", "{:?}", keys());
         assert_eq!(ws.items["demo::single#1::usual"].file, "src/single.rs", "{:?}", keys());
         // A file that does not parse does not stop the load. The error is in the record.
-        assert!(!ws.parsed_files.contains("src/bad.rs") && ws.parse_errors.contains_key("src/bad.rs"), "{:?}", ws.parse_errors);
+        assert!(
+            !ws.parsed_files.contains("src/bad.rs") && ws.parse_errors.contains_key("src/bad.rs"),
+            "{:?}",
+            ws.parse_errors
+        );
     }
 
     #[test]
@@ -2238,11 +2905,19 @@ mod tests {
         let ws = Workspace::load(root).unwrap();
         assert!(ws.parse_errors.is_empty(), "{:?}", ws.parse_errors);
         assert_eq!(ws.items["demo::T::g"].signature, "fn g (& self , & mut u8) -> bool");
-        write(root, "Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2018\"\n");
+        write(
+            root,
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2018\"\n",
+        );
         let ws = Workspace::load(root).unwrap();
         assert!(ws.parse_errors["src/lib.rs"].contains("(line 2, column "), "{:?}", ws.parse_errors);
         // The edition of the workspace (`edition.workspace = true`).
-        write(root, "Cargo.toml", "[workspace.package]\nedition = \"2018\"\n[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition.workspace = true\n");
+        write(
+            root,
+            "Cargo.toml",
+            "[workspace.package]\nedition = \"2018\"\n[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition.workspace = true\n",
+        );
         let ws = Workspace::load(root).unwrap();
         assert!(ws.parse_errors.contains_key("src/lib.rs"), "{:?}", ws.parse_errors);
     }
@@ -2254,9 +2929,21 @@ mod tests {
         write(root, "Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n");
         write(root, "crates/core-a/Cargo.toml", "[package]\nname = \"core-a\"\nversion = \"0.1.0\"\n");
         write(root, "crates/core-a/src/lib.rs", "pub mod cart;\npub fn top() -> u32 { 1 }\n");
-        write(root, "crates/core-a/src/cart.rs", "pub struct Cart { pub items: Vec<u32> }\nimpl Cart {\n    /// Sum.\n    pub fn total(&self) -> u32 {\n        // add\n        self.items.iter().sum()\n    }\n}\n");
-        write(root, "crates/app/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\n[dependencies]\ncore-a = { path = \"../core-a\" }\n");
-        write(root, "crates/app/src/main.rs", "fn main() { println!(\"{}\", core_a::top()); }\n#[cfg(test)]\nmod tests { #[test] fn t() {} }\n");
+        write(
+            root,
+            "crates/core-a/src/cart.rs",
+            "pub struct Cart { pub items: Vec<u32> }\nimpl Cart {\n    /// Sum.\n    pub fn total(&self) -> u32 {\n        // add\n        self.items.iter().sum()\n    }\n}\n",
+        );
+        write(
+            root,
+            "crates/app/Cargo.toml",
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n[dependencies]\ncore-a = { path = \"../core-a\" }\n",
+        );
+        write(
+            root,
+            "crates/app/src/main.rs",
+            "fn main() { println!(\"{}\", core_a::top()); }\n#[cfg(test)]\nmod tests { #[test] fn t() {} }\n",
+        );
 
         let ws = Workspace::load(root).unwrap();
         let names: Vec<_> = ws.crates.iter().map(|c| c.name.as_str()).collect();
@@ -2271,7 +2958,10 @@ mod tests {
         assert!(!ws.items["app (bin \"app\")::main"].test);
         assert_eq!(ws.items["core_a::cart::Cart"].members, ["items"]);
         let field = &ws.items["core_a::cart::Cart.items"];
-        assert_eq!((field.kind, field.vis.as_str(), field.signature.as_str()), (ItemKind::Field, "pub", "Vec < u32 >"));
+        assert_eq!(
+            (field.kind, field.vis.as_str(), field.signature.as_str()),
+            (ItemKind::Field, "pub", "Vec < u32 >")
+        );
         assert!(ws.other_files.contains_key("crates/app/Cargo.toml"));
     }
 
@@ -2285,7 +2975,12 @@ mod tests {
         let names = |source: &str| {
             write(root, "src/lib.rs", source);
             let ws = Workspace::load(root).unwrap();
-            let mut found: Vec<(String, usize)> = ws.items.values().filter(|item| item.kind == ItemKind::Other).map(|item| (item.path.clone(), item.line_start)).collect();
+            let mut found: Vec<(String, usize)> = ws
+                .items
+                .values()
+                .filter(|item| item.kind == ItemKind::Other)
+                .map(|item| (item.path.clone(), item.line_start))
+                .collect();
             found.sort();
             found
         };
@@ -2303,7 +2998,11 @@ mod tests {
         // Brief 5h, A4 (cheat C1): the manifest names the files, the file name decides nothing.
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        write(root, "Cargo.toml", "[package]\nname = \"tool\"\nversion = \"0.1.0\"\nbuild = \"NOTES.md\"\n[lib]\npath = \"code/main.txt\"\n[[bin]]\nname = \"license\"\npath = \"LICENSE.txt\"\n");
+        write(
+            root,
+            "Cargo.toml",
+            "[package]\nname = \"tool\"\nversion = \"0.1.0\"\nbuild = \"NOTES.md\"\n[lib]\npath = \"code/main.txt\"\n[[bin]]\nname = \"license\"\npath = \"LICENSE.txt\"\n",
+        );
         write(root, "code/main.txt", "mod part;\npub fn top() -> u32 { part::one() }\n");
         write(root, "code/part.rs", "pub fn one() -> u32 { 1 }\n");
         write(root, "LICENSE.txt", "fn main() { helper(); }\nfn helper() {}\n");
@@ -2313,7 +3012,11 @@ mod tests {
         write(root, "examples/demo.rs", "fn main() {}\n");
         write(root, "benches/tool.rs", "const DATA: u8 = 1;\nfn main() { let _ = DATA; }\n");
         write(root, "README.md", "# Tool\n");
-        write(root, "vendor/dep/Cargo.toml", "[package]\nname = \"dep\"\nversion = \"0.1.0\"\n[lib]\npath = \"lib.txt\"\n");
+        write(
+            root,
+            "vendor/dep/Cargo.toml",
+            "[package]\nname = \"dep\"\nversion = \"0.1.0\"\n[lib]\npath = \"lib.txt\"\n",
+        );
         write(root, "vendor/dep/lib.txt", "pub fn dep() {}\n");
 
         let ws = Workspace::load(root).unwrap();
@@ -2340,7 +3043,16 @@ mod tests {
         }
         assert!(ws.other_files.contains_key("README.md") && !ws.is_rust_file("README.md"));
         let kinds: Vec<(&str, &str)> = ws.targets.iter().map(|target| (target.kind.as_str(), target.file.as_str())).collect();
-        assert_eq!(kinds, [("lib", "code/main.txt"), ("bin", "LICENSE.txt"), ("example", "examples/demo.rs"), ("bench", "benches/tool.rs"), ("custom-build", "NOTES.md")]);
+        assert_eq!(
+            kinds,
+            [
+                ("lib", "code/main.txt"),
+                ("bin", "LICENSE.txt"),
+                ("example", "examples/demo.rs"),
+                ("bench", "benches/tool.rs"),
+                ("custom-build", "NOTES.md")
+            ]
+        );
     }
 
     #[test]
@@ -2380,7 +3092,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         write(root, "Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n");
-        write(root, "src/lib.rs", "/// doc\npub fn f() {\n    let a = \"// not\"; // yes\n    /* block\n       two */\n}\n");
+        write(
+            root,
+            "src/lib.rs",
+            "/// doc\npub fn f() {\n    let a = \"// not\"; // yes\n    /* block\n       two */\n}\n",
+        );
         let ws = Workspace::load(root).unwrap();
         assert_eq!(ws.items["demo::f"].docs, ["/// doc", "// yes", "/* block two */"]);
         // A plain comment above an item is not in the item: the item starts at its doc comment.

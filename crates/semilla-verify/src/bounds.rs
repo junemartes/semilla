@@ -15,9 +15,9 @@
 
 use std::collections::BTreeSet;
 
+use ast::{HasGenericParams, HasName, HasTypeBounds};
 use semilla_syntax::rs::{AstNode, Direction, SyntaxKind, SyntaxNode, TextRange, ast, compare, compare_opt};
 use semilla_syntax::tt::{Delimiter, TokenStream, TokenTree};
-use ast::{HasGenericParams, HasName, HasTypeBounds};
 use semilla_syntax::{Item, ItemKind, Workspace};
 
 type Pair = (String, String);
@@ -44,20 +44,39 @@ fn take(node: &SyntaxNode, params: Option<ast::GenericParamList>, clause: Option
     // A bound list with the `:` before it.
     let mut drop_bounds = |bounds: Option<ast::TypeBoundList>| {
         if let Some(bounds) = bounds {
-            let colon = bounds.syntax().siblings_with_tokens(Direction::Prev).skip(1).find(|element| !element.kind().is_trivia()).filter(|element| element.kind() == SyntaxKind::COLON);
-            skip.push(colon.map_or(bounds.syntax().text_range(), |colon| colon.text_range().cover(bounds.syntax().text_range())));
+            let colon = bounds
+                .syntax()
+                .siblings_with_tokens(Direction::Prev)
+                .skip(1)
+                .find(|element| !element.kind().is_trivia())
+                .filter(|element| element.kind() == SyntaxKind::COLON);
+            skip.push(colon.map_or(bounds.syntax().text_range(), |colon| {
+                colon.text_range().cover(bounds.syntax().text_range())
+            }));
         }
     };
     for param in params.iter().flat_map(|list| list.generic_params()) {
         match &param {
             ast::GenericParam::LifetimeParam(param) => {
                 let name = compare_opt(param.lifetime().as_ref());
-                all.extend(param.type_bound_list().into_iter().flat_map(|list| list.bounds()).map(|bound| (name.clone(), compare(&bound))));
+                all.extend(
+                    param
+                        .type_bound_list()
+                        .into_iter()
+                        .flat_map(|list| list.bounds())
+                        .map(|bound| (name.clone(), compare(&bound))),
+                );
                 drop_bounds(param.type_bound_list());
             }
             ast::GenericParam::TypeParam(param) => {
                 let name = param.name().map(|name| name.text().to_string()).unwrap_or_default();
-                all.extend(param.type_bound_list().into_iter().flat_map(|list| list.bounds()).map(|bound| (name.clone(), compare(&bound))));
+                all.extend(
+                    param
+                        .type_bound_list()
+                        .into_iter()
+                        .flat_map(|list| list.bounds())
+                        .map(|bound| (name.clone(), compare(&bound))),
+                );
                 drop_bounds(param.type_bound_list());
             }
             ast::GenericParam::ConstParam(_) => {}
@@ -74,7 +93,12 @@ fn take(node: &SyntaxNode, params: Option<ast::GenericParamList>, clause: Option
                 }
                 _ => return None,
             };
-            let bounds: Vec<String> = predicate.type_bound_list().into_iter().flat_map(|list| list.bounds()).map(|bound| compare(&bound)).collect();
+            let bounds: Vec<String> = predicate
+                .type_bound_list()
+                .into_iter()
+                .flat_map(|list| list.bounds())
+                .map(|bound| compare(&bound))
+                .collect();
             // A predicate with no bound (`where Vec<T>:`) says that the type is well formed.
             // It is a pair with an empty bound.
             let bounds = if bounds.is_empty() { vec![String::new()] } else { bounds };

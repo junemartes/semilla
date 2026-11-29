@@ -28,15 +28,25 @@ impl<'a> Tree<'a> {
     fn new(workspace: &'a Workspace) -> Tree<'a> {
         let mut names: BTreeMap<(&str, usize, usize), &str> = BTreeMap::new();
         for item in workspace.items.values() {
-            names.entry((item.file.as_str(), item.line_start, item.col_start)).or_insert(item.path.as_str());
+            names
+                .entry((item.file.as_str(), item.line_start, item.col_start))
+                .or_insert(item.path.as_str());
         }
-        Tree { workspace, files: BTreeMap::new(), names }
+        Tree {
+            workspace,
+            files: BTreeMap::new(),
+            names,
+        }
     }
 
     /// The comments of a Rust file of the tree.
     fn file(&mut self, name: &str) -> Option<&FileComments> {
         if !self.files.contains_key(name) {
-            let comments = self.workspace.rust_files.get(name).map(|text| FileComments::new(text, self.workspace.editions.get(name).copied().unwrap_or(Edition::Edition2021)));
+            let comments = self
+                .workspace
+                .rust_files
+                .get(name)
+                .map(|text| FileComments::new(text, self.workspace.editions.get(name).copied().unwrap_or(Edition::Edition2021)));
             self.files.insert(name.to_string(), comments);
         }
         self.files.get(name).and_then(Option::as_ref)
@@ -97,20 +107,38 @@ impl SidePaths {
     fn add(&mut self, tree: &mut Tree, item: &Item, node: Option<&Node>, removed: bool) {
         let Some(path) = tree.path(item, node) else { return };
         let names = &tree.names;
-        let Some(file) = tree.files.get(&item.file).and_then(Option::as_ref) else { return };
+        let Some(file) = tree.files.get(&item.file).and_then(Option::as_ref) else {
+            return;
+        };
         let starts: Vec<(usize, usize)> = path.iter().map(|step| file.pos(step.offset)).collect();
         for (step, (line, column)) in path.iter().zip(&starts).rev() {
             let name = names.get(&(item.file.as_str(), *line, *column)).map(|name| name.to_string());
             for (attach, unit) in &step.units {
                 if !self.found.iter().any(|known| known.file == item.file && known.unit == *unit) {
-                    self.found.push(Found { file: item.file.clone(), unit: *unit, attach: *attach, name: name.clone(), line: step.line, removed });
+                    self.found.push(Found {
+                        file: item.file.clone(),
+                        unit: *unit,
+                        attach: *attach,
+                        name: name.clone(),
+                        line: step.line,
+                        removed,
+                    });
                 }
             }
         }
         if let Some((step, (line, column))) = path.last().zip(starts.last()).filter(|(step, _)| step.item) {
-            if !self.owners.iter().any(|owner| owner.file == item.file && owner.offset == Some(step.offset)) {
+            if !self
+                .owners
+                .iter()
+                .any(|owner| owner.file == item.file && owner.offset == Some(step.offset))
+            {
                 let name = names.get(&(item.file.as_str(), *line, *column)).map(|name| name.to_string());
-                self.owners.push(Owner { file: item.file.clone(), offset: Some(step.offset), name, units: file.item_units(step) });
+                self.owners.push(Owner {
+                    file: item.file.clone(),
+                    offset: Some(step.offset),
+                    name,
+                    units: file.item_units(step),
+                });
             }
         }
         // Design 58.1: a module with a file has the inner docs of the file.
@@ -122,11 +150,27 @@ impl SidePaths {
     /// Adds the inner docs of the file of a module (design 58.1). A crate root is a module
     /// with a file and with no `mod` line.
     fn add_module(&mut self, tree: &mut Tree, module: &str, removed: bool) {
-        let Some(file) = tree.workspace.module_files.get(module).cloned() else { return };
-        let Some(unit) = tree.file(&file).and_then(FileComments::inner_docs) else { return };
+        let Some(file) = tree.workspace.module_files.get(module).cloned() else {
+            return;
+        };
+        let Some(unit) = tree.file(&file).and_then(FileComments::inner_docs) else {
+            return;
+        };
         if !self.found.iter().any(|known| known.file == file && known.unit == unit) {
-            self.found.push(Found { file: file.clone(), unit, attach: Attach::Docs, name: Some(module.to_string()), line: 1, removed });
-            self.owners.push(Owner { file, offset: None, name: Some(module.to_string()), units: vec![unit] });
+            self.found.push(Found {
+                file: file.clone(),
+                unit,
+                attach: Attach::Docs,
+                name: Some(module.to_string()),
+                line: 1,
+                removed,
+            });
+            self.owners.push(Owner {
+                file,
+                offset: None,
+                name: Some(module.to_string()),
+                units: vec![unit],
+            });
         }
     }
 }
@@ -135,7 +179,15 @@ impl SidePaths {
 fn place(found: &Found, unit_line: usize, old: bool, was: bool) -> String {
     let word = if found.attach == Attach::Docs { "docs" } else { "comment" };
     let was = if was { " that was" } else { "" };
-    let line = |line: usize| if found.removed { format!("the removed code at old line {line}") } else if old { format!("old line {line}") } else { format!("line {line}") };
+    let line = |line: usize| {
+        if found.removed {
+            format!("the removed code at old line {line}")
+        } else if old {
+            format!("old line {line}")
+        } else {
+            format!("line {line}")
+        }
+    };
     let node = match &found.name {
         Some(name) => format!("`{name}`"),
         None => line(found.line),
@@ -173,7 +225,10 @@ struct Group {
 impl Pairs {
     /// The group of a comment.
     fn group(&self, side: usize, key: &UnitKey, part_count: &dyn Fn(usize, &UnitKey) -> usize) -> Group {
-        let mut group = Group { units: [Vec::new(), Vec::new()], full: true };
+        let mut group = Group {
+            units: [Vec::new(), Vec::new()],
+            full: true,
+        };
         group.units[side].push(key.clone());
         let mut next = vec![(side, key.clone())];
         while let Some((side, key)) = next.pop() {
@@ -238,13 +293,29 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
                 }
             }
         }
-        let own: Option<Vec<String>> = (!ats.is_empty()).then(|| ats.iter().flat_map(|at| [at.item.clone(), partner(OLD, &at.item), partner(NEW, &at.item)]).collect());
+        let own: Option<Vec<String>> = (!ats.is_empty()).then(|| {
+            ats.iter()
+                .flat_map(|at| [at.item.clone(), partner(OLD, &at.item), partner(NEW, &at.item)])
+                .collect()
+        });
         // Design 58.2: an item that is in one tree only (a new item, a removed item) gives no
         // comment. Its fact is the full item. A fact with a removed item and a new item is
         // the fact of a changed item (a changed `use` line): the item is in the two trees.
         let mut one_tree: Vec<&str> = Vec::new();
-        let edits = || outcome.edits.iter().zip(&outcome.fact_of).filter(|(_, owner)| **owner == Some(index)).map(|(edit, _)| edit);
-        let full_item = |side: usize| edits().any(|edit| [&edit.before, &edit.after][side].as_ref().is_some_and(|anchor| anchor.path.is_empty()) && [&edit.before, &edit.after][1 - side].is_none());
+        let edits = || {
+            outcome
+                .edits
+                .iter()
+                .zip(&outcome.fact_of)
+                .filter(|(_, owner)| **owner == Some(index))
+                .map(|(edit, _)| edit)
+        };
+        let full_item = |side: usize| {
+            edits().any(|edit| {
+                [&edit.before, &edit.after][side].as_ref().is_some_and(|anchor| anchor.path.is_empty())
+                    && [&edit.before, &edit.after][1 - side].is_none()
+            })
+        };
         let pair = full_item(OLD) && full_item(NEW);
         if fact.category != Category::Rename {
             for edit in edits() {
@@ -315,7 +386,8 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
         // Design 58.4: the pairs of the parts of the comments of the old owners and the new
         // owners of the fact.
         let mut pairs_of = Pairs::default();
-        let alone = sides[OLD].owners.iter().filter(|owner| owner.offset.is_some()).count() == 1 && sides[NEW].owners.iter().filter(|owner| owner.offset.is_some()).count() == 1;
+        let alone = sides[OLD].owners.iter().filter(|owner| owner.offset.is_some()).count() == 1
+            && sides[NEW].owners.iter().filter(|owner| owner.offset.is_some()).count() == 1;
         for old in &sides[OLD].owners {
             for new in &sides[NEW].owners {
                 // The two owners are the old form and the new form of one item.
@@ -328,11 +400,25 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
                 }
                 let key = (old.file.clone(), old.offset, new.file.clone(), new.offset);
                 if !paired.contains_key(&key) {
-                    let (Some(old_file), Some(new_file)) = (trees[OLD].files.get(&old.file).and_then(Option::as_ref), trees[NEW].files.get(&new.file).and_then(Option::as_ref)) else { continue };
-                    let parts = |file: &FileComments, units: &[usize]| -> Vec<(usize, usize)> { units.iter().flat_map(|unit| (0..file.units[*unit].parts.len()).map(|part| (*unit, part))).collect() };
+                    let (Some(old_file), Some(new_file)) = (
+                        trees[OLD].files.get(&old.file).and_then(Option::as_ref),
+                        trees[NEW].files.get(&new.file).and_then(Option::as_ref),
+                    ) else {
+                        continue;
+                    };
+                    let parts = |file: &FileComments, units: &[usize]| -> Vec<(usize, usize)> {
+                        units
+                            .iter()
+                            .flat_map(|unit| (0..file.units[*unit].parts.len()).map(|part| (*unit, part)))
+                            .collect()
+                    };
                     let (old_parts, new_parts) = (parts(old_file, &old.units), parts(new_file, &new.units));
-                    let part = |file: &FileComments, (unit, part): (usize, usize)| (file.units[unit].kind == UnitKind::Docs, file.units[unit].parts[part].text.clone());
-                    let found = crate::positions::matches(old_parts.len(), new_parts.len(), &|a, b| part(old_file, old_parts[a]) == part(new_file, new_parts[b]));
+                    let part = |file: &FileComments, (unit, part): (usize, usize)| {
+                        (file.units[unit].kind == UnitKind::Docs, file.units[unit].parts[part].text.clone())
+                    };
+                    let found = crate::positions::matches(old_parts.len(), new_parts.len(), &|a, b| {
+                        part(old_file, old_parts[a]) == part(new_file, new_parts[b])
+                    });
                     paired.insert(key.clone(), found.into_iter().map(|(a, b)| (old_parts[a], new_parts[b])).collect());
                 }
                 for ((old_unit, old_part), (new_unit, new_part)) in &paired[&key] {
@@ -346,16 +432,35 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
         }
         let unit_of = |trees: &[Tree; 2], side: usize, key: &UnitKey| -> Option<(String, Position)> {
             let unit = trees[side].files.get(&key.0).and_then(Option::as_ref)?.units.get(key.1)?;
-            Some((unit.text.clone(), Position { file: key.0.clone(), old: side == OLD, start: unit.lines.0, end: unit.lines.1 }))
+            Some((
+                unit.text.clone(),
+                Position {
+                    file: key.0.clone(),
+                    old: side == OLD,
+                    start: unit.lines.0,
+                    end: unit.lines.1,
+                },
+            ))
         };
-        let part_count = |side: usize, key: &UnitKey| trees[side].files.get(&key.0).and_then(Option::as_ref).and_then(|file| file.units.get(key.1)).map_or(0, |unit| unit.parts.len());
+        let part_count = |side: usize, key: &UnitKey| {
+            trees[side]
+                .files
+                .get(&key.0)
+                .and_then(Option::as_ref)
+                .and_then(|file| file.units.get(key.1))
+                .map_or(0, |unit| unit.parts.len())
+        };
         // The facts of a group of comments: the facts with a line of one of them.
         let facts_of = |group: &Group| -> Vec<String> {
             let mut ids: Vec<&Fact> = Vec::new();
             for side in [NEW, OLD] {
                 for key in &group.units[side] {
                     if let Some((_, position)) = unit_of(&trees, side, key) {
-                        ids.extend(outcome.report.facts.iter().filter(|fact| fact.positions.iter().any(|known| known.file == position.file && known.old == position.old && known.start <= position.end && position.start <= known.end)));
+                        ids.extend(outcome.report.facts.iter().filter(|fact| {
+                            fact.positions.iter().any(|known| {
+                                known.file == position.file && known.old == position.old && known.start <= position.end && position.start <= known.end
+                            })
+                        }));
                     }
                 }
             }
@@ -373,7 +478,14 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
         };
         // Design 58.4, item 5: true if a `docs` fact of the step has a line of the position.
         // The comment then has an edit of its place, and it never gets the mark "no edit".
-        let in_docs_fact = |position: &Position| outcome.report.facts.iter().any(|fact| fact.category == Category::Docs && fact.positions.iter().any(|known| known.file == position.file && known.old == position.old && known.start <= position.end && position.start <= known.end));
+        let in_docs_fact = |position: &Position| {
+            outcome.report.facts.iter().any(|fact| {
+                fact.category == Category::Docs
+                    && fact.positions.iter().any(|known| {
+                        known.file == position.file && known.old == position.old && known.start <= position.end && position.start <= known.end
+                    })
+            })
+        };
         // The new side: each comment is a comment with no edit, or it has a fact.
         let mut open: Vec<(usize, Attach, bool)> = Vec::new();
         for found in &sides[NEW].found {
@@ -383,9 +495,21 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
             let group = pairs_of.group(NEW, &key, &part_count);
             if group.full {
                 if in_docs_fact(&position) {
-                    out.push(RelatedComment { place, state: CommentState::Moved, text, position, facts: facts_of(&group) });
+                    out.push(RelatedComment {
+                        place,
+                        state: CommentState::Moved,
+                        text,
+                        position,
+                        facts: facts_of(&group),
+                    });
                 } else {
-                    out.push(RelatedComment { place, state: CommentState::NoEdit, text, position, facts: Vec::new() });
+                    out.push(RelatedComment {
+                        place,
+                        state: CommentState::NoEdit,
+                        text,
+                        position,
+                        facts: Vec::new(),
+                    });
                 }
                 continue;
             }
@@ -398,7 +522,13 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
             if state == CommentState::Added {
                 open.push((out.len(), found.attach, found.name.is_some()));
             }
-            out.push(RelatedComment { place, state, text, position, facts });
+            out.push(RelatedComment {
+                place,
+                state,
+                text,
+                position,
+                facts,
+            });
         }
         // The old side: a comment that is not at a node of the fact in the new tree. The step
         // removed its node (design 58.5), or the step removed or changed the comment.
@@ -406,28 +536,68 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
             let key = (found.file.clone(), found.unit);
             let Some((text, position)) = unit_of(&trees, OLD, &key) else { continue };
             let group = pairs_of.group(OLD, &key, &part_count);
-            if group.units[NEW].iter().any(|new| sides[NEW].found.iter().any(|found| found.file == new.0 && found.unit == new.1)) {
+            if group.units[NEW]
+                .iter()
+                .any(|new| sides[NEW].found.iter().any(|found| found.file == new.0 && found.unit == new.1))
+            {
                 continue;
             }
             if group.full {
                 // The lines of the comment in the new tree: the lines of the pairs of its parts.
                 let lines: Vec<(&String, (usize, usize))> = (0..part_count(OLD, &key))
                     .filter_map(|part| pairs_of.to[OLD].get(&(key.0.clone(), key.1, part)))
-                    .filter_map(|(file, unit, part)| Some((file, trees[NEW].files.get(file).and_then(Option::as_ref)?.units.get(*unit)?.parts.get(*part)?.lines)))
+                    .filter_map(|(file, unit, part)| {
+                        Some((
+                            file,
+                            trees[NEW]
+                                .files
+                                .get(file)
+                                .and_then(Option::as_ref)?
+                                .units
+                                .get(*unit)?
+                                .parts
+                                .get(*part)?
+                                .lines,
+                        ))
+                    })
                     .collect();
-                let (Some((file, first)), Some((_, last))) = (lines.first(), lines.last()) else { continue };
-                let new_position = Position { file: file.to_string(), old: false, start: first.0, end: last.1 };
+                let (Some((file, first)), Some((_, last))) = (lines.first(), lines.last()) else {
+                    continue;
+                };
+                let new_position = Position {
+                    file: file.to_string(),
+                    old: false,
+                    start: first.0,
+                    end: last.1,
+                };
                 if in_docs_fact(&new_position) {
-                    out.push(RelatedComment { place: place(found, position.start, true, true), state: CommentState::Moved, text, position: new_position, facts: facts_of(&group) });
+                    out.push(RelatedComment {
+                        place: place(found, position.start, true, true),
+                        state: CommentState::Moved,
+                        text,
+                        position: new_position,
+                        facts: facts_of(&group),
+                    });
                 } else {
-                    out.push(RelatedComment { place: place(found, position.start, true, true), state: CommentState::NoEdit, text, position: new_position, facts: Vec::new() });
+                    out.push(RelatedComment {
+                        place: place(found, position.start, true, true),
+                        state: CommentState::NoEdit,
+                        text,
+                        position: new_position,
+                        facts: Vec::new(),
+                    });
                 }
                 continue;
             }
             let facts = facts_of(&group);
             // An old comment and a new comment at the same kind of place with one fact: the
             // step changed the comment.
-            let changed = open.iter().position(|(entry, attach, named)| group.units[NEW].is_empty() && *attach == found.attach && *named == found.name.is_some() && out[*entry].facts.iter().any(|fact| facts.contains(fact)));
+            let changed = open.iter().position(|(entry, attach, named)| {
+                group.units[NEW].is_empty()
+                    && *attach == found.attach
+                    && *named == found.name.is_some()
+                    && out[*entry].facts.iter().any(|fact| facts.contains(fact))
+            });
             if let Some(at) = changed {
                 let (entry, _, _) = open.remove(at);
                 out[entry].state = CommentState::Changed;
@@ -443,7 +613,13 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
                 (false, true) => CommentState::Removed,
                 (false, false) => CommentState::Changed,
             };
-            out.push(RelatedComment { place: place(found, position.start, true, false), state, text, position, facts });
+            out.push(RelatedComment {
+                place: place(found, position.start, true, false),
+                state,
+                text,
+                position,
+                facts,
+            });
         }
         comments.push(out);
     }

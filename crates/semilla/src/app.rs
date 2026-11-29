@@ -10,13 +10,13 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use semilla_core::view::{FlowGraph, TreeNode, WorkspaceGraph};
-use semilla_core::{Anchor, ChangeSet, ClaimStatus, Claim, Compare, Group, GroupKind, Report, Step, Subgroup};
+use semilla_core::{Anchor, ChangeSet, Claim, ClaimStatus, Compare, Group, GroupKind, Report, Step, Subgroup};
 use semilla_syntax::Workspace;
 use semilla_verify::{Options, StepOutcome};
 use serde::{Deserialize, Serialize};
 
-use crate::git::Repo;
 use crate::buildcode::{BuildCode, Mode};
+use crate::git::Repo;
 use crate::oracle::NormalOracle;
 
 /// A step that the agent started but did not end.
@@ -134,7 +134,11 @@ impl Session {
                     Some(command) => format!("Run it again with the missing parts: `{command}`"),
                     None => "Correct the cause, then run the step again".to_string(),
                 };
-                format!("The last `semilla step` ({}) was rejected, and Semilla stored nothing: {}. {again}", semilla_core::text::quoted(&rejected.intent), rejected.cause)
+                format!(
+                    "The last `semilla step` ({}) was rejected, and Semilla stored nothing: {}. {again}",
+                    semilla_core::text::quoted(&rejected.intent),
+                    rejected.cause
+                )
             }
             None => "Run `semilla step \"<intent>\"` for the edit".to_string(),
         }
@@ -199,11 +203,25 @@ impl semilla_verify::BodyOracle for Guard<'_> {
     }
 
     fn compare(&self, step: &Step, renames: &BTreeMap<String, String>, added: &[String]) -> Result<Vec<semilla_verify::BodyComparison>> {
-        if self.off(step) { Ok(Vec::new()) } else { self.inner.compare(step, renames, added) }
+        if self.off(step) {
+            Ok(Vec::new())
+        } else {
+            self.inner.compare(step, renames, added)
+        }
     }
 
-    fn compare_with(&self, step: &Step, renames: &BTreeMap<String, String>, added: &[String], opaque: &dyn semilla_verify::OpaqueInputs) -> Result<Vec<semilla_verify::BodyComparison>> {
-        if self.off(step) { Ok(Vec::new()) } else { self.inner.compare_with(step, renames, added, opaque) }
+    fn compare_with(
+        &self,
+        step: &Step,
+        renames: &BTreeMap<String, String>,
+        added: &[String],
+        opaque: &dyn semilla_verify::OpaqueInputs,
+    ) -> Result<Vec<semilla_verify::BodyComparison>> {
+        if self.off(step) {
+            Ok(Vec::new())
+        } else {
+            self.inner.compare_with(step, renames, added, opaque)
+        }
     }
 
     fn facts(&self, step: &Step) -> Result<Option<Vec<semilla_verify::BodyFacts>>> {
@@ -211,7 +229,11 @@ impl semilla_verify::BodyOracle for Guard<'_> {
     }
 
     fn truths(&self, step: &Step) -> Result<[Vec<semilla_verify::ConfigTruth>; 2]> {
-        if self.off(step) { Ok(Default::default()) } else { self.inner.truths(step) }
+        if self.off(step) {
+            Ok(Default::default())
+        } else {
+            self.inner.truths(step)
+        }
     }
 
     fn truths_guess(&self, step: &Step) -> Option<[Vec<semilla_verify::ConfigTruth>; 2]> {
@@ -235,7 +257,11 @@ impl semilla_verify::BodyOracle for Guard<'_> {
     }
 
     fn set_selections(&self, step: &Step, selections: &[semilla_verify::Selection]) -> Result<bool> {
-        if self.off(step) { Ok(false) } else { self.inner.set_selections(step, selections) }
+        if self.off(step) {
+            Ok(false)
+        } else {
+            self.inner.set_selections(step, selections)
+        }
     }
 
     fn full_list(&self, step: &Step) -> bool {
@@ -250,12 +276,25 @@ impl semilla_verify::BodyOracle for Guard<'_> {
         if self.off(step) { None } else { self.inner.feature_table(step) }
     }
 
-    fn equivalence(&self, step: &Step, renames: &BTreeMap<String, String>, queries: &[semilla_verify::equiv::Query]) -> Vec<Option<semilla_verify::equiv::Answer>> {
-        if self.off(step) { vec![None; queries.len()] } else { self.inner.equivalence(step, renames, queries) }
+    fn equivalence(
+        &self,
+        step: &Step,
+        renames: &BTreeMap<String, String>,
+        queries: &[semilla_verify::equiv::Query],
+    ) -> Vec<Option<semilla_verify::equiv::Answer>> {
+        if self.off(step) {
+            vec![None; queries.len()]
+        } else {
+            self.inner.equivalence(step, renames, queries)
+        }
     }
 
     fn instances(&self, step: &Step, renames: &BTreeMap<String, String>) -> Vec<semilla_verify::equiv::InstanceLine> {
-        if self.off(step) { Vec::new() } else { self.inner.instances(step, renames) }
+        if self.off(step) {
+            Vec::new()
+        } else {
+            self.inner.instances(step, renames)
+        }
     }
 
     fn expansions(&self, step: &Step) -> Option<std::sync::Arc<[Vec<semilla_verify::expand::ExpansionUnit>; 2]>> {
@@ -266,8 +305,17 @@ impl semilla_verify::BodyOracle for Guard<'_> {
         if self.off(step) { None } else { self.inner.check_templates(step, asks) }
     }
 
-    fn code_maps(&self, step: &Step, renames: &BTreeMap<String, String>, queries: &[semilla_verify::MapQuery]) -> Option<Vec<semilla_verify::MapAnswer>> {
-        if self.off(step) { None } else { self.inner.code_maps(step, renames, queries) }
+    fn code_maps(
+        &self,
+        step: &Step,
+        renames: &BTreeMap<String, String>,
+        queries: &[semilla_verify::MapQuery],
+    ) -> Option<Vec<semilla_verify::MapAnswer>> {
+        if self.off(step) {
+            None
+        } else {
+            self.inner.code_maps(step, renames, queries)
+        }
     }
 
     fn equivalence_budget(&self, step: &Step) -> Option<String> {
@@ -286,17 +334,39 @@ impl semilla_verify::BodyOracle for Guard<'_> {
     }
 
     fn intent_messages(&self, step: &Step) -> Vec<(String, usize, String)> {
-        if self.skip.contains(&step.index) { Vec::new() } else { self.inner.intent_messages(step) }
+        if self.skip.contains(&step.index) {
+            Vec::new()
+        } else {
+            self.inner.intent_messages(step)
+        }
     }
 
-    fn intent(&self, step: &Step, renames: &BTreeMap<String, String>, queries: &[semilla_verify::intent::Query]) -> Option<Vec<semilla_verify::intent::Answer>> {
+    fn intent(
+        &self,
+        step: &Step,
+        renames: &BTreeMap<String, String>,
+        queries: &[semilla_verify::intent::Query],
+    ) -> Option<Vec<semilla_verify::intent::Answer>> {
         // [R69.5-1] A compiled step that the command does not check (its build code does not
         // run) gets no result later: each claim is "claimed" with the cause, never "pending".
         if self.skip.contains(&step.index) {
             let detail = "not checked: the command does not run the build code that the change set changes".to_string();
-            return Some(queries.iter().map(|_| semilla_verify::intent::Answer { result: Some(semilla_core::IntentResult::Claimed), detail: detail.clone(), ..Default::default() }).collect());
+            return Some(
+                queries
+                    .iter()
+                    .map(|_| semilla_verify::intent::Answer {
+                        result: Some(semilla_core::IntentResult::Claimed),
+                        detail: detail.clone(),
+                        ..Default::default()
+                    })
+                    .collect(),
+            );
         }
-        if self.off(step) { None } else { self.inner.intent(step, renames, queries) }
+        if self.off(step) {
+            None
+        } else {
+            self.inner.intent(step, renames, queries)
+        }
     }
 }
 
@@ -316,7 +386,11 @@ fn reuse<T>(slot: &mut Option<(String, std::sync::Arc<T>)>, key: String, make: i
 
 fn mark_tree(node: &mut TreeNode, note: &semilla_core::report::BuildCodeNote, lone: Option<usize>) -> usize {
     let marked: usize = node.children.iter_mut().map(|child| mark_tree(child, note, lone)).sum();
-    let mark = if node.steps.is_empty() { lone.and_then(|step| note.mark_of(step)) } else { node.steps.iter().filter_map(|step| note.mark_of(*step)).min() };
+    let mark = if node.steps.is_empty() {
+        lone.and_then(|step| note.mark_of(step))
+    } else {
+        node.steps.iter().filter_map(|step| note.mark_of(*step)).min()
+    };
     if node.compare == Some(Compare::CodeEqual) {
         node.build_code = mark;
     }
@@ -326,7 +400,16 @@ fn mark_tree(node: &mut TreeNode, note: &semilla_core::report::BuildCodeNote, lo
         return usize::from(equal && mark.is_some());
     }
     if let Some(summary) = node.summary.as_mut().filter(|_| marked > 0) {
-        let parts: Vec<String> = summary.split(" · ").map(|part| if part.ends_with(" code equal") { format!("{part}{}", note.count_text(marked)) } else { part.to_string() }).collect();
+        let parts: Vec<String> = summary
+            .split(" · ")
+            .map(|part| {
+                if part.ends_with(" code equal") {
+                    format!("{part}{}", note.count_text(marked))
+                } else {
+                    part.to_string()
+                }
+            })
+            .collect();
         *summary = parts.join(" · ");
     }
     marked
@@ -374,10 +457,16 @@ pub(crate) fn hard_problem(step: &semilla_core::report::StepReport) -> bool {
 fn later_claims(set: &ChangeSet, all: &[Step], bodies: &dyn semilla_verify::BodyOracle, steps: &mut [semilla_core::report::StepReport]) {
     let mut added: Vec<(usize, semilla_core::IntentClaim)> = Vec::new();
     for later in &set.steps {
-        let Some(report) = steps.iter().find(|step| step.step == later.index) else { continue };
+        let Some(report) = steps.iter().find(|step| step.step == later.index) else {
+            continue;
+        };
         // The bodies that the later step changes: a fact of an item, and a body of the control
         // flow section.
-        let mut changed: BTreeSet<String> = report.facts.iter().filter_map(|fact| fact.at.as_ref().map(|at| at.item.clone())).collect();
+        let mut changed: BTreeSet<String> = report
+            .facts
+            .iter()
+            .filter_map(|fact| fact.at.as_ref().map(|at| at.item.clone()))
+            .collect();
         if let Some(flow) = &report.flow {
             changed.extend(flow.bodies.iter().map(|body| body.name.clone()));
         }
@@ -386,8 +475,12 @@ fn later_claims(set: &ChangeSet, all: &[Step], bodies: &dyn semilla_verify::Body
             let mut stale: Vec<(String, Vec<String>)> = Vec::new();
             for line in &earlier.agent.intent_reads {
                 let mut words = line.split(' ');
-                let (Some(id), Some(path)) = (words.next(), words.next()) else { continue };
-                let Some(path) = path.strip_prefix("after::").filter(|path| changed.contains(*path)) else { continue };
+                let (Some(id), Some(path)) = (words.next(), words.next()) else {
+                    continue;
+                };
+                let Some(path) = path.strip_prefix("after::").filter(|path| changed.contains(*path)) else {
+                    continue;
+                };
                 match stale.iter_mut().find(|(known, _)| known == id) {
                     Some((_, hit)) if !hit.contains(&format!("`{path}`")) => hit.push(format!("`{path}`")),
                     Some(_) => {}
@@ -397,14 +490,45 @@ fn later_claims(set: &ChangeSet, all: &[Step], bodies: &dyn semilla_verify::Body
             if stale.is_empty() {
                 continue;
             }
-            let Ok(parsed) = semilla_verify::intent::parse_files(&earlier.agent.intent) else { continue };
-            let queries: Vec<semilla_verify::intent::Query> = semilla_verify::intent::queries(&parsed, false).into_iter().filter(|query| stale.iter().any(|(id, _)| *id == query.id)).collect();
-            let pair = Step { index: later.index, intent: earlier.intent.clone(), claims: Vec::new(), tree_before: earlier.tree_before.clone(), tree_after: later.tree_after.clone(), reasons: Default::default(), syntax_only: false, build_check: None, agent: earlier.agent.clone(), tags: Vec::new(), configurations: later.configurations.clone() };
-            let Some(answers) = bodies.intent(&pair, &BTreeMap::new(), &queries) else { continue };
+            let Ok(parsed) = semilla_verify::intent::parse_files(&earlier.agent.intent) else {
+                continue;
+            };
+            let queries: Vec<semilla_verify::intent::Query> = semilla_verify::intent::queries(&parsed, false)
+                .into_iter()
+                .filter(|query| stale.iter().any(|(id, _)| *id == query.id))
+                .collect();
+            let pair = Step {
+                index: later.index,
+                intent: earlier.intent.clone(),
+                claims: Vec::new(),
+                tree_before: earlier.tree_before.clone(),
+                tree_after: later.tree_after.clone(),
+                reasons: Default::default(),
+                syntax_only: false,
+                build_check: None,
+                agent: earlier.agent.clone(),
+                tags: Vec::new(),
+                configurations: later.configurations.clone(),
+            };
+            let Some(answers) = bodies.intent(&pair, &BTreeMap::new(), &queries) else {
+                continue;
+            };
             for (query, answer) in queries.iter().zip(answers) {
-                let hit = stale.iter().find(|(id, _)| *id == query.id).map(|(_, hit)| hit.join(", ")).unwrap_or_default();
-                let result = if answer.errors.is_empty() { answer.result.unwrap_or(semilla_core::IntentResult::Claimed) } else { semilla_core::IntentResult::Error };
-                let detail = if answer.errors.is_empty() { answer.detail } else { answer.errors.join("; ") };
+                let hit = stale
+                    .iter()
+                    .find(|(id, _)| *id == query.id)
+                    .map(|(_, hit)| hit.join(", "))
+                    .unwrap_or_default();
+                let result = if answer.errors.is_empty() {
+                    answer.result.unwrap_or(semilla_core::IntentResult::Claimed)
+                } else {
+                    semilla_core::IntentResult::Error
+                };
+                let detail = if answer.errors.is_empty() {
+                    answer.detail
+                } else {
+                    answer.errors.join("; ")
+                };
                 added.push((
                     later.index,
                     semilla_core::IntentClaim {
@@ -413,7 +537,10 @@ fn later_claims(set: &ChangeSet, all: &[Step], bodies: &dyn semilla_verify::Body
                         text: query.claim.text(),
                         place: format!("{}:{}", query.claim.place.file, query.claim.place.line),
                         result,
-                        detail: format!("checked again from the tree before step {} to the tree after step {}: {detail}", earlier.index, later.index),
+                        detail: format!(
+                            "checked again from the tree before step {} to the tree after step {}: {detail}",
+                            earlier.index, later.index
+                        ),
                         configs: answer.configs,
                         options: Vec::new(),
                         reads: answer.reads,
@@ -443,13 +570,19 @@ pub(crate) fn intent_explain(code: &str) -> Result<String> {
     semilla_normal::cargo::build_environment(&mut command, &root, None);
     let output = command.arg("--explain").arg(code).output().context("cannot start rustc")?;
     if !output.status.success() {
-        bail!("`{code}` is not a code of Semilla ({}) or of rustc", semilla_intent::heads::CODES.iter().map(|row| row.code).collect::<Vec<_>>().join(", "));
+        bail!(
+            "`{code}` is not a code of Semilla ({}) or of rustc",
+            semilla_intent::heads::CODES.iter().map(|row| row.code).collect::<Vec<_>>().join(", ")
+        );
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 pub(crate) fn intent_reads(step: &semilla_core::report::StepReport) -> Vec<String> {
-    step.intent_claims.iter().flat_map(|claim| claim.reads.iter().map(move |read| format!("{} {read}", claim.id))).collect()
+    step.intent_claims
+        .iter()
+        .flat_map(|claim| claim.reads.iter().map(move |read| format!("{} {read}", claim.id)))
+        .collect()
 }
 
 /// The problems of a rejected step, one text for each: a fact with no reason, a claim that is
@@ -457,10 +590,19 @@ pub(crate) fn intent_reads(step: &semilla_core::report::StepReport) -> Vec<Strin
 pub(crate) fn step_problems(step: &semilla_core::report::StepReport) -> Vec<String> {
     let mut problems = Vec::new();
     for fact in step.facts.iter().filter(|f| f.spotlight && f.reason.is_none()) {
-        problems.push(format!("{} needs a reason ({})", fact.description, fact.spotlight_why.as_deref().unwrap_or("")));
+        problems.push(format!(
+            "{} needs a reason ({})",
+            fact.description,
+            fact.spotlight_why.as_deref().unwrap_or("")
+        ));
     }
     for claim in step.claims.iter().filter(|c| !c.status.is_verified()) {
-        problems.push(format!("claim {} is {}{}", claim.claim, claim.status.text(), claim.hint.as_ref().map(|h| format!("; {h}")).unwrap_or_default()));
+        problems.push(format!(
+            "claim {} is {}{}",
+            claim.claim,
+            claim.status.text(),
+            claim.hint.as_ref().map(|h| format!("; {h}")).unwrap_or_default()
+        ));
     }
     for fact in step.agent_facts.iter().filter(|fact| !fact.holds) {
         problems.push(format!("the fact {} of the agent is false: {}", fact.id, fact.line()));
@@ -482,14 +624,19 @@ pub(crate) fn step_problems(step: &semilla_core::report::StepReport) -> Vec<Stri
 /// first step starts at `HEAD`, so `HEAD` must go back to the base first.
 pub(crate) fn redo_route(set: &ChangeSet, report: &semilla_core::report::StepReport, reset: Option<&str>, then: &str) -> String {
     let quote = |text: &str| format!("'{}'", text.replace('\'', "'\\''"));
-    let Some(first) = set.steps.iter().position(|step| step.index == report.step) else { return String::new() };
+    let Some(first) = set.steps.iter().position(|step| step.index == report.step) else {
+        return String::new();
+    };
     let count = set.steps.len() - first;
     let mut text = match reset {
         Some(base) => format!("first run `git reset --soft {base}`: `HEAD` goes back to the base of the change set, and the files stay.\n"),
         None => String::new(),
     };
     text += &if count == 1 {
-        format!("to fix step {}: run `semilla undo` (the files stay), then store the step again:\n", report.step)
+        format!(
+            "to fix step {}: run `semilla undo` (the files stay), then store the step again:\n",
+            report.step
+        )
     } else {
         format!(
             "to fix step {} (it is not the last step): run `semilla undo` {count} times. This removes the steps {} to {} from the session, and the files stay. Then store each step again, in this order:\n",
@@ -500,13 +647,23 @@ pub(crate) fn redo_route(set: &ChangeSet, report: &semilla_core::report::StepRep
     };
     for step in &set.steps[first..] {
         let mut parts = vec![format!("semilla step {}", quote(&step.intent))];
-        if let Some(group) = set.groups.iter().find(|group| group.steps.contains(&step.index)).filter(|group| group.title != step.intent) {
+        if let Some(group) = set
+            .groups
+            .iter()
+            .find(|group| group.steps.contains(&step.index))
+            .filter(|group| group.title != step.intent)
+        {
             parts.push(format!("--group {}", quote(&group.title)));
         }
         for claim in &step.claims {
             let mut words = vec![claim.op.clone()];
             words.extend(claim.at.as_ref().map(|at| at.to_string()));
-            words.extend(claim.args.iter().map(|(key, value)| format!("{key}={}", value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string()))));
+            words.extend(
+                claim
+                    .args
+                    .iter()
+                    .map(|(key, value)| format!("{key}={}", value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string()))),
+            );
             parts.push(format!("--claim {}", quote(&words.join(" "))));
         }
         for (key, reason) in &step.reasons {
@@ -518,9 +675,14 @@ pub(crate) fn redo_route(set: &ChangeSet, report: &semilla_core::report::StepRep
                 parts.push(format!("--reason {}", quote(&format!("{place}=<why>"))));
             }
         }
-        put_line(&mut text, &format!("  git restore --source={} --worktree -- . && {}", step.tree_after, parts.join(" ")));
+        put_line(
+            &mut text,
+            &format!("  git restore --source={} --worktree -- . && {}", step.tree_after, parts.join(" ")),
+        );
     }
-    text.push_str(&format!("`git restore` writes the files of the step. A file that a later step added, and that git does not track, stays: move it away first. {then}"));
+    text.push_str(&format!(
+        "`git restore` writes the files of the step. A file that a later step added, and that git does not track, stays: move it away first. {then}"
+    ));
     text
 }
 
@@ -559,10 +721,16 @@ pub(crate) fn after_commit_lines(set: &ChangeSet) -> Vec<String> {
         lines.push("a merge commit: compared with the first parent".to_string());
     }
     if let Some(error) = &after.compiled_error {
-        lines.push(format!("! the compiled check stops, so the step has the facts of the syntax tree only: {}", semilla_core::text::inline(error)));
+        lines.push(format!(
+            "! the compiled check stops, so the step has the facts of the syntax tree only: {}",
+            semilla_core::text::inline(error)
+        ));
     }
     if let Some(error) = &after.tool_error {
-        lines.push(format!("! a tool error stops the tag of this commit, so the note has no step: {}", semilla_core::text::inline(error)));
+        lines.push(format!(
+            "! a tool error stops the tag of this commit, so the note has no step: {}",
+            semilla_core::text::inline(error)
+        ));
     }
     lines
 }
@@ -576,7 +744,14 @@ fn fact_number(place: &str) -> Option<String> {
 
 fn one_step_set(set: &ChangeSet, index: usize) -> Result<ChangeSet> {
     let step = set.steps.get(index).cloned().with_context(|| format!("no step {index}"))?;
-    Ok(ChangeSet { base_tree: step.tree_before.clone(), head_tree: step.tree_after.clone(), steps: vec![step], pair_refusals: set.pair_refusals.clone(), after_commit: set.after_commit.clone(), ..Default::default() })
+    Ok(ChangeSet {
+        base_tree: step.tree_before.clone(),
+        head_tree: step.tree_after.clone(),
+        steps: vec![step],
+        pair_refusals: set.pair_refusals.clone(),
+        after_commit: set.after_commit.clone(),
+        ..Default::default()
+    })
 }
 
 /// The open items of a change set of a tag after the commit (design 62, R62.5-4), by kind.
@@ -595,13 +770,31 @@ impl OpenItems {
     /// configurations that did not build when the report has no data of the configurations.
     pub fn of(report: &Report, set: &ChangeSet) -> OpenItems {
         let steps: BTreeSet<usize> = report.steps.iter().map(|step| step.step).collect();
-        let records = set.steps.iter().filter(|step| steps.contains(&step.index)).filter_map(|step| step.build_check.as_ref());
+        let records = set
+            .steps
+            .iter()
+            .filter(|step| steps.contains(&step.index))
+            .filter_map(|step| step.build_check.as_ref());
         let after_side = |cause: &str| cause.starts_with(crate::oracle::AFTER_SIDE) || cause.starts_with(crate::oracle::BOTH_SIDES);
         let configs = match &report.configs {
-            Some(note) => note.not_checked.iter().filter(|gap| after_side(&gap.cause)).map(|gap| gap.name.clone()).collect::<BTreeSet<_>>().len(),
-            None => set.after_commit.iter().flat_map(|after| &after.failed_configs).filter(|config| after_side(&config.cause)).count(),
+            Some(note) => note
+                .not_checked
+                .iter()
+                .filter(|gap| after_side(&gap.cause))
+                .map(|gap| gap.name.clone())
+                .collect::<BTreeSet<_>>()
+                .len(),
+            None => set
+                .after_commit
+                .iter()
+                .flat_map(|after| &after.failed_configs)
+                .filter(|config| after_side(&config.cause))
+                .count(),
         };
-        let mut items = OpenItems { configs, ..Default::default() };
+        let mut items = OpenItems {
+            configs,
+            ..Default::default()
+        };
         for record in records {
             match record {
                 semilla_core::BuildCheck::Fails { .. } => items.failed_builds += 1,
@@ -638,7 +831,11 @@ impl OpenItems {
             count(self.builds_not_run, "build check that cannot run", "build checks that cannot run"),
             count(self.configs, "configuration that does not build", "configurations that do not build"),
             count(self.errors, "error of the check", "errors of the check"),
-            count(self.uncovered, "change with no fact (an internal error)", "changes with no fact (an internal error)"),
+            count(
+                self.uncovered,
+                "change with no fact (an internal error)",
+                "changes with no fact (an internal error)",
+            ),
         ]
         .into_iter()
         .flatten()
@@ -661,7 +858,11 @@ pub(crate) fn mark_after_commit(report: &mut Report, set: &ChangeSet) {
 fn add_problem(result: &mut CheckResult, problem: String) {
     result.report.organization.push(problem);
     result.report.accepted = false;
-    result.text = format!("{}{}", semilla_verify::views::text_report(&result.report.steps), summary_line(&result.report));
+    result.text = format!(
+        "{}{}",
+        semilla_verify::views::text_report(&result.report.steps),
+        summary_line(&result.report)
+    );
 }
 
 /// A rejected result. The CLI prints its text as it is: the first line is "result: rejected",
@@ -754,7 +955,10 @@ impl StoredSteps {
         let inputs = self.inputs.get(&step.index)?;
         // The result of the build check is not an input of the check (as in the memo). The
         // syntax state of a step is not in its JSON.
-        let plain = Step { build_check: None, ..step.clone() };
+        let plain = Step {
+            build_check: None,
+            ..step.clone()
+        };
         let text = format!("{}\nsyntax only {}\n{inputs}", serde_json::to_string(&plain).ok()?, step.syntax_only);
         Some(crate::recstore::step_key(&step.tree_before, &step.tree_after, &text))
     }
@@ -762,13 +966,17 @@ impl StoredSteps {
     /// [R96.1-1] True if the store has a result of the step (no read of the result).
     fn has(&self, step: &Step) -> bool {
         let Some(key) = self.key(step) else { return false };
-        self.db.get(crate::recstore::Kind::Step, &key, crate::recstore::STEP_FORMAT, |_| Some(())).is_some()
+        self.db
+            .get(crate::recstore::Kind::Step, &key, crate::recstore::STEP_FORMAT, |_| Some(()))
+            .is_some()
     }
 
     fn get(&mut self, step: &Step) -> Option<StepOutcome> {
         let key = self.key(step)?;
         let started = std::time::Instant::now();
-        let found = self.db.get(crate::recstore::Kind::Step, &key, crate::recstore::STEP_FORMAT, |payload| serde_json::from_slice::<StoredStep>(payload).ok());
+        let found = self.db.get(crate::recstore::Kind::Step, &key, crate::recstore::STEP_FORMAT, |payload| {
+            serde_json::from_slice::<StoredStep>(payload).ok()
+        });
         semilla_core::timing::add(STEP_STORE_PHASE, started);
         let Some(found) = found else {
             semilla_core::timing::count(STEP_STORE_PHASE, "step results computed", 1);
@@ -791,12 +999,22 @@ impl StoredSteps {
         if !outcome.storable() {
             return;
         }
-        let configs = self.log.lock().ok().and_then(|all| all.get(&(step.tree_before.clone(), step.tree_after.clone())).cloned());
-        let stored = StoredStepRef { outcome, configs, folders: crate::oracle::noted_since(self.noted) };
+        let configs = self
+            .log
+            .lock()
+            .ok()
+            .and_then(|all| all.get(&(step.tree_before.clone(), step.tree_after.clone())).cloned());
+        let stored = StoredStepRef {
+            outcome,
+            configs,
+            folders: crate::oracle::noted_since(self.noted),
+        };
         let started = std::time::Instant::now();
         if let Ok(payload) = semilla_core::stored::lossless(|| serde_json::to_vec(&stored)) {
             semilla_core::timing::count(STEP_STORE_PHASE, "bytes written", payload.len() as u64);
-            let _ = self.db.put(vec![(crate::recstore::Kind::Step, key, crate::recstore::STEP_FORMAT, payload)]);
+            let _ = self
+                .db
+                .put(vec![(crate::recstore::Kind::Step, key, crate::recstore::STEP_FORMAT, payload)]);
         }
         semilla_core::timing::add(STEP_STORE_PHASE, started);
     }
@@ -812,7 +1030,10 @@ impl StepMemo {
     fn key(&self, step: &Step) -> String {
         // The result of the build check (design 53) is not an input of the step check. The
         // record gets it after the check, and the stored step must find the result of the check.
-        let step = Step { build_check: None, ..step.clone() };
+        let step = Step {
+            build_check: None,
+            ..step.clone()
+        };
         format!("{}\n{}", serde_json::to_string(&step).unwrap_or_default(), self.inputs)
     }
 }
@@ -864,14 +1085,22 @@ fn syntax_key(tree: &str, metadata: &[u8], binary: &str) -> String {
 /// settings of the folder of the snapshots (the cargo configuration outside the tree, the
 /// toolchain, the cargo home).
 fn metadata_key(repo: &crate::git::Repo, tree: &str) -> String {
-    format!("metadata {tree} {}", semilla_normal::cargo::settings_key(&repo.cache_dir().join("snapshots"), None))
+    format!(
+        "metadata {tree} {}",
+        semilla_normal::cargo::settings_key(&repo.cache_dir().join("snapshots"), None)
+    )
 }
 
 /// [R88.5-1] The stored output of `cargo metadata --no-deps` for a tree (the JSON text), or
 /// `None`.
 fn stored_metadata(repo: &crate::git::Repo, tree: &str) -> Option<Vec<u8>> {
     use crate::recstore::ContentStore as _;
-    crate::recstore::store().content(&repo.cache_dir(), crate::recstore::Kind::Metadata, &metadata_key(repo, tree), METADATA_FORMAT)
+    crate::recstore::store().content(
+        &repo.cache_dir(),
+        crate::recstore::Kind::Metadata,
+        &metadata_key(repo, tree),
+        METADATA_FORMAT,
+    )
 }
 
 /// Runs `cargo metadata --no-deps` in the folder of a tree, and stores the output.
@@ -879,7 +1108,13 @@ fn run_metadata(repo: &crate::git::Repo, tree: &str, dir: &std::path::Path) -> R
     use crate::recstore::ContentStore as _;
     let metadata = semilla_normal::cargo::cargo_metadata(dir)?;
     let bytes = serde_json::to_vec(&metadata)?;
-    let _ = crate::recstore::store().put_content(&repo.cache_dir(), crate::recstore::Kind::Metadata, &metadata_key(repo, tree), METADATA_FORMAT, bytes.clone());
+    let _ = crate::recstore::store().put_content(
+        &repo.cache_dir(),
+        crate::recstore::Kind::Metadata,
+        &metadata_key(repo, tree),
+        METADATA_FORMAT,
+        bytes.clone(),
+    );
     Ok((metadata, bytes))
 }
 
@@ -902,7 +1137,19 @@ impl App {
             std::fs::create_dir_all(repo.state_dir())?;
             std::fs::write(&ignore, "*\n")?;
         }
-        Ok(App { repo, workspaces: BTreeMap::new(), step_memo: BTreeMap::new(), config_log: Default::default(), no_bodies: std::env::var_os("SEMILLA_NO_BODIES").is_some(), mode: Mode::default(), trusted_bases: Default::default() , new_list: Vec::new(), deferred: None, oracle: None, work_tree: None })
+        Ok(App {
+            repo,
+            workspaces: BTreeMap::new(),
+            step_memo: BTreeMap::new(),
+            config_log: Default::default(),
+            no_bodies: std::env::var_os("SEMILLA_NO_BODIES").is_some(),
+            mode: Mode::default(),
+            trusted_bases: Default::default(),
+            new_list: Vec::new(),
+            deferred: None,
+            oracle: None,
+            work_tree: None,
+        })
     }
 
     /// The review state of the reviewer (the decisions in the UI). It is in the cache folder of
@@ -924,7 +1171,12 @@ impl App {
         let file = |path: Option<std::path::PathBuf>| match path {
             Some(path) => {
                 let meta = std::fs::metadata(&path).ok();
-                format!("{}:{}:{:?}", std::fs::canonicalize(&path).unwrap_or(path).display(), meta.as_ref().map(|m| m.len()).unwrap_or(0), meta.and_then(|m| m.modified().ok()))
+                format!(
+                    "{}:{}:{:?}",
+                    std::fs::canonicalize(&path).unwrap_or(path).display(),
+                    meta.as_ref().map(|m| m.len()).unwrap_or(0),
+                    meta.and_then(|m| m.modified().ok())
+                )
             }
             None => "none".to_string(),
         };
@@ -941,12 +1193,26 @@ impl App {
     fn tool_warnings(&self) -> Vec<String> {
         let tools = [
             ("the Semilla binary", std::env::current_exe().ok()),
-            ("the MIR driver", if self.no_bodies { None } else { semilla_normal::cargo::find_driver().ok() }),
+            (
+                "the MIR driver",
+                if self.no_bodies {
+                    None
+                } else {
+                    semilla_normal::cargo::find_driver().ok()
+                },
+            ),
             ("the solver", crate::oracle::solver_path(&self.repo)),
         ];
         tools
             .into_iter()
-            .filter_map(|(name, path)| path.filter(|path| crate::store::is_inside(path, &self.repo.root)).map(|path| format!("{name} ({}) is in the repository folder: the agent can change it, so this is not a result for a reviewer", path.display())))
+            .filter_map(|(name, path)| {
+                path.filter(|path| crate::store::is_inside(path, &self.repo.root)).map(|path| {
+                    format!(
+                        "{name} ({}) is in the repository folder: the agent can change it, so this is not a result for a reviewer",
+                        path.display()
+                    )
+                })
+            })
             .collect()
     }
 
@@ -995,7 +1261,10 @@ impl App {
         let stored_metadata = stored_metadata(&self.repo, tree);
         let syntax_key = |metadata: &[u8]| syntax_key(tree, metadata, &crate::store::binary_identity());
         if let Some(bytes) = &stored_metadata {
-            if let Some(ws) = store.content(&cache, crate::recstore::Kind::Syntax, &syntax_key(bytes), semilla_syntax::stored::FORMAT).and_then(|bytes| semilla_syntax::stored::decode(&bytes)) {
+            if let Some(ws) = store
+                .content(&cache, crate::recstore::Kind::Syntax, &syntax_key(bytes), semilla_syntax::stored::FORMAT)
+                .and_then(|bytes| semilla_syntax::stored::decode(&bytes))
+            {
                 semilla_core::timing::count(crate::recstore::WORK_PHASE, "files from the store", ws.parsed_files.len() as u64);
                 crate::timing("load the syntax workspace (from the store)", started);
                 let ws = std::sync::Arc::new(ws);
@@ -1008,7 +1277,11 @@ impl App {
         let started = std::time::Instant::now();
         // Cargo gives the packages and the targets of the tree, so Semilla and cargo agree on
         // each root file (I4). The name of a file does not decide if it is Rust code.
-        let (metadata, metadata_bytes) = match stored_metadata.as_ref().and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok().map(|value| (value, bytes.clone()))) {
+        let (metadata, metadata_bytes) = match stored_metadata.as_ref().and_then(|bytes| {
+            serde_json::from_slice::<serde_json::Value>(bytes)
+                .ok()
+                .map(|value| (value, bytes.clone()))
+        }) {
             Some(found) => found,
             None => run_metadata(&self.repo, tree, &dir).with_context(|| format!("read the cargo targets of tree {tree}"))?,
         };
@@ -1016,16 +1289,34 @@ impl App {
         // [R91.2-1] The syntax data of each file with a stored part comes from the store: only
         // the files with a new content or a new context are parsed.
         let files = crate::recstore::FileSyntaxDb::of(&cache);
-        let loaded = semilla_core::timing::phase(FILES_PHASE, || Workspace::load_with_store(&dir, &metadata, files.as_ref().map(|files| files as &dyn semilla_syntax::load::FileSyntaxStore)));
+        let loaded = semilla_core::timing::phase(FILES_PHASE, || {
+            Workspace::load_with_store(
+                &dir,
+                &metadata,
+                files.as_ref().map(|files| files as &dyn semilla_syntax::load::FileSyntaxStore),
+            )
+        });
         let (from_store, parsed) = files.map(crate::recstore::FileSyntaxDb::finish).unwrap_or((0, 0));
         let mut ws = loaded.with_context(|| format!("load the workspace of tree {tree}"))?;
         // The git tree has each entry, also a submodule and a file in an ignored folder. Its
         // modes and hashes are exact, so the diff compares them instead of the folder.
         ws.files = semilla_core::timing::phase("the git entries of a tree", || self.repo.tree_entries(tree))?;
-        let parsed = if from_store + parsed == 0 { ws.parsed_files.len() as u64 } else { parsed };
+        let parsed = if from_store + parsed == 0 {
+            ws.parsed_files.len() as u64
+        } else {
+            parsed
+        };
         semilla_core::timing::count(crate::recstore::WORK_PHASE, "files from the store", from_store);
         semilla_core::timing::count(crate::recstore::WORK_PHASE, "files parsed", parsed);
-        let _ = semilla_core::timing::phase("the write of the syntax data of a tree", || store.put_content(&cache, crate::recstore::Kind::Syntax, &syntax_key(&metadata_bytes), semilla_syntax::stored::FORMAT, semilla_syntax::stored::encode(&ws)));
+        let _ = semilla_core::timing::phase("the write of the syntax data of a tree", || {
+            store.put_content(
+                &cache,
+                crate::recstore::Kind::Syntax,
+                &syntax_key(&metadata_bytes),
+                semilla_syntax::stored::FORMAT,
+                semilla_syntax::stored::encode(&ws),
+            )
+        });
         crate::timing("load the syntax workspace", started);
         let ws = std::sync::Arc::new(ws);
         self.workspaces.insert(tree.to_string(), ws.clone());
@@ -1039,7 +1330,12 @@ impl App {
     /// commit of the history of `HEAD`, or the empty tree. A session file can name each tree as
     /// its base, so a base that no commit gives is not trusted.
     fn base_is_trusted(&self, base: &str) -> bool {
-        self.trusted_bases.borrow().contains(base) || self.base_commit(base).is_some() || self.repo.git(&["hash-object", "-t", "tree", "/dev/null"]).is_ok_and(|empty| empty.trim() == base)
+        self.trusted_bases.borrow().contains(base)
+            || self.base_commit(base).is_some()
+            || self
+                .repo
+                .git(&["hash-object", "-t", "tree", "/dev/null"])
+                .is_ok_and(|empty| empty.trim() == base)
     }
 
     /// The build code state of a change set: for each tree, if it has the build code of the base
@@ -1049,34 +1345,55 @@ impl App {
         let started = std::time::Instant::now();
         let _span = semilla_core::tasks::span("the build code test");
         let base = set.base_tree.clone();
-        let mut code = BuildCode { base: base.clone(), ..Default::default() };
+        let mut code = BuildCode {
+            base: base.clone(),
+            ..Default::default()
+        };
         let trusted = self.base_is_trusted(&base);
         let key = self.tools_key();
         let mut state: BTreeMap<String, Vec<crate::buildcode::Part>> = BTreeMap::new();
-        let trees: Vec<&String> = std::iter::once(&set.base_tree).chain(set.steps.iter().flat_map(|step| [&step.tree_before, &step.tree_after])).chain(std::iter::once(&set.head_tree)).filter(|tree| !tree.is_empty()).collect();
+        let trees: Vec<&String> = std::iter::once(&set.base_tree)
+            .chain(set.steps.iter().flat_map(|step| [&step.tree_before, &step.tree_after]))
+            .chain(std::iter::once(&set.head_tree))
+            .filter(|tree| !tree.is_empty())
+            .collect();
         for tree in trees {
             if state.contains_key(tree) {
                 continue;
             }
             let parts = if !trusted {
-                vec![crate::buildcode::Part::other("the base tree of the change set", "no commit of this branch has this tree, so its build code is not trusted")]
+                vec![crate::buildcode::Part::other(
+                    "the base tree of the change set",
+                    "no commit of this branch has this tree, so its build code is not trusted",
+                )]
             } else if *tree == base {
                 Vec::new()
             } else {
                 match self.tree_build_code(&base, tree, &key) {
                     Ok(parts) => parts,
-                    Err(error) => match (error.downcast_ref::<StaleLockTree>(), error.downcast_ref::<crate::buildcode::GraphFailure>()) {
+                    Err(error) => match (
+                        error.downcast_ref::<StaleLockTree>(),
+                        error.downcast_ref::<crate::buildcode::GraphFailure>(),
+                    ) {
                         (Some(stale), _) => bail!("{}", stale_lock_text(set, &stale.tree)),
                         (_, Some(failure)) => bail!("{}", graph_failure_text(set, if failure.base { &base } else { tree }, &failure.line)),
                         _ => return Err(error),
                     },
                 }
             };
-            if parts.is_empty() { code.clean.insert(tree.clone()) } else { code.trees.insert(tree.clone()) };
+            if parts.is_empty() {
+                code.clean.insert(tree.clone())
+            } else {
+                code.trees.insert(tree.clone())
+            };
             state.insert(tree.clone(), parts);
         }
         for step in &set.steps {
-            code.steps.push(crate::buildcode::StepCode { index: step.index, before: code.trees.contains(&step.tree_before), parts: state.get(&step.tree_after).cloned().unwrap_or_default() });
+            code.steps.push(crate::buildcode::StepCode {
+                index: step.index,
+                before: code.trees.contains(&step.tree_before),
+                parts: state.get(&step.tree_after).cloned().unwrap_or_default(),
+            });
         }
         // The keys of the folder sets (design 28.9): builds share a folder that a build can
         // write only if they have the same build code.
@@ -1085,7 +1402,10 @@ impl App {
         }
         for tree in code.trees.clone() {
             let files = self.workspace(&tree).ok().map(|ws| ws.files.clone());
-            code.keys.insert(tree.clone(), crate::buildcode::marked_key(&base, &tree, &state[&tree], files.as_ref(), !trusted));
+            code.keys.insert(
+                tree.clone(),
+                crate::buildcode::marked_key(&base, &tree, &state[&tree], files.as_ref(), !trusted),
+            );
         }
         crate::timing("the build code test", started);
         Ok(code)
@@ -1105,7 +1425,11 @@ impl App {
         if !set.steps.is_empty() {
             let code = self.build_code(&set)?;
             // The key of a tree with no stored key is its tree name ([`NormalOracle::root`]).
-            used.extend(code.trees.iter().map(|tree| code.keys.get(tree).cloned().unwrap_or_else(|| format!("tree-{tree}"))));
+            used.extend(
+                code.trees
+                    .iter()
+                    .map(|tree| code.keys.get(tree).cloned().unwrap_or_else(|| format!("tree-{tree}"))),
+            );
         }
         // The other entries, with the time of the last change of the entry or of a folder in it.
         let mut others: Vec<(std::time::SystemTime, std::path::PathBuf)> = Vec::new();
@@ -1116,7 +1440,10 @@ impl App {
                 continue;
             }
             let changed = |path: &Path| std::fs::symlink_metadata(path).and_then(|data| data.modified()).ok();
-            let time = std::iter::once(path.clone()).chain(std::fs::read_dir(&path).into_iter().flatten().flatten().map(|inner| inner.path())).filter_map(|path| changed(&path)).max();
+            let time = std::iter::once(path.clone())
+                .chain(std::fs::read_dir(&path).into_iter().flatten().flatten().map(|inner| inner.path()))
+                .filter_map(|path| changed(&path))
+                .max();
             others.push((time.unwrap_or(std::time::UNIX_EPOCH), path));
         }
         others.sort_by(|a, b| b.cmp(a));
@@ -1144,16 +1471,22 @@ impl App {
         }
         for tree in trees {
             if let Ok(ws) = self.workspace(&tree) {
-                live.texts.extend(ws.rust_files.values().map(|text| crate::recstore::hex_digest(text.as_bytes())));
+                live.texts
+                    .extend(ws.rust_files.values().map(|text| crate::recstore::hex_digest(text.as_bytes())));
             }
             // [R93.4-1] The pointer lists of the records folders of the tree, in each folder set.
             for set in ["shared", "build-code"] {
-                let Ok(keys) = std::fs::read_dir(self.repo.cache_dir().join(set)) else { continue };
+                let Ok(keys) = std::fs::read_dir(self.repo.cache_dir().join(set)) else {
+                    continue;
+                };
                 for key in keys.flatten() {
-                    let Ok(folders) = std::fs::read_dir(key.path().join("mir").join(&tree)) else { continue };
+                    let Ok(folders) = std::fs::read_dir(key.path().join("mir").join(&tree)) else {
+                        continue;
+                    };
                     for folder in folders.flatten() {
                         let list = std::fs::read_to_string(folder.path().join(crate::recstore::BODIES_FILE)).unwrap_or_default();
-                        live.bodies.extend(list.lines().filter(|line| *line != "-" && !line.is_empty()).map(str::to_string));
+                        live.bodies
+                            .extend(list.lines().filter(|line| *line != "-" && !line.is_empty()).map(str::to_string));
                     }
                 }
             }
@@ -1187,7 +1520,10 @@ impl App {
         let folder = self.repo.cache_dir().join("host");
         let file = folder.join(format!("{base}-{key}.state"));
         let fallback = format!("tree-{base}");
-        if let Some(digest) = std::fs::read_to_string(&file).ok().filter(|text| *text == fallback || (text.len() == 32 && text.chars().all(|digit| digit.is_ascii_hexdigit()))) {
+        if let Some(digest) = std::fs::read_to_string(&file)
+            .ok()
+            .filter(|text| *text == fallback || (text.len() == 32 && text.chars().all(|digit| digit.is_ascii_hexdigit())))
+        {
             return digest;
         }
         let digest = (|| -> Result<String> {
@@ -1230,7 +1566,10 @@ impl App {
         // A base that is not a cargo workspace (the empty tree) has no code and no build code.
         let base_ws = match self.workspace(base) {
             Ok(ws) => ws,
-            Err(_) => Workspace { files: self.repo.tree_entries(base)?, ..Default::default() },
+            Err(_) => Workspace {
+                files: self.repo.tree_entries(base)?,
+                ..Default::default()
+            },
         };
         let tree_ws = self.workspace(tree)?;
         let names: BTreeMap<std::path::PathBuf, &str> = [(base_dir.clone(), base), (tree_dir.clone(), tree)].into_iter().collect();
@@ -1249,7 +1588,11 @@ impl App {
                 return Ok(crate::buildcode::HostInfo::default());
             }
             let cached = names.get(dir).map(|name| folder.join(format!("{name}-{key}.graph.json")));
-            if let Some(host) = cached.as_ref().and_then(|file| std::fs::read_to_string(file).ok()).and_then(|text| serde_json::from_str(&text).ok()) {
+            if let Some(host) = cached
+                .as_ref()
+                .and_then(|file| std::fs::read_to_string(file).ok())
+                .and_then(|text| serde_json::from_str(&text).ok())
+            {
                 return Ok(host);
             }
             let metadata = semilla_normal::cargo::cargo_metadata_full(dir, &store.private_path("metadata")).inspect_err(|error| {
@@ -1264,12 +1607,24 @@ impl App {
             }
             Ok(host)
         };
-        let parts = crate::buildcode::changed_build_code(&crate::buildcode::Side { dir: &base_dir, ws: &base_ws }, &crate::buildcode::Side { dir: &tree_dir, ws: &tree_ws }, &mut full);
+        let parts = crate::buildcode::changed_build_code(
+            &crate::buildcode::Side {
+                dir: &base_dir,
+                ws: &base_ws,
+            },
+            &crate::buildcode::Side {
+                dir: &tree_dir,
+                ws: &tree_ws,
+            },
+            &mut full,
+        );
         // A lock file that does not agree with the manifests is not a decision about build code.
         // Semilla cannot build such a tree, so the command stops with its own message. The
         // result does not go into the cache.
         if let Some(of_base) = *stale.borrow() {
-            return Err(anyhow::Error::new(StaleLockTree { tree: if of_base { base.to_string() } else { tree.to_string() } }));
+            return Err(anyhow::Error::new(StaleLockTree {
+                tree: if of_base { base.to_string() } else { tree.to_string() },
+            }));
         }
         // A failed read of the dependency graph is not a decision about build code too (batch
         // 5n, A6). The command stops with its own message, and nothing goes into the cache.
@@ -1319,14 +1674,25 @@ impl App {
             // would be in the base, and no claim would cover it.
             if let Ok(head) = self.repo.commit_tree("HEAD") {
                 if head != tree {
-                    bail!("the working tree differs from HEAD; commit or stash these changes before the first step, or they would be in the base without a claim");
+                    bail!(
+                        "the working tree differs from HEAD; commit or stash these changes before the first step, or they would be in the base without a claim"
+                    );
                 }
             }
             session.changeset.base_tree = tree.clone();
         } else if session.changeset.head_tree != tree {
             bail!("the working tree changed after the last step ended; put all changes inside steps");
         }
-        session.open = Some(OpenStep { intent: intent.to_string(), tree_before: tree.clone(), claims: Vec::new(), reasons: BTreeMap::new(), build_check: None, agent: Default::default(), tags: Vec::new(), configurations: Some(self.new_list.clone()) });
+        session.open = Some(OpenStep {
+            intent: intent.to_string(),
+            tree_before: tree.clone(),
+            claims: Vec::new(),
+            reasons: BTreeMap::new(),
+            build_check: None,
+            agent: Default::default(),
+            tags: Vec::new(),
+            configurations: Some(self.new_list.clone()),
+        });
         self.save_session(&session)?;
         let mut text = format!("step {} started at tree {tree}", session.changeset.steps.len());
         if session.changeset.steps.is_empty() {
@@ -1343,13 +1709,24 @@ impl App {
     /// Adds a claim to the open step. Returns the claim ID.
     pub fn claim(&mut self, op: &str, at: Option<&str>, args: serde_json::Map<String, serde_json::Value>) -> Result<String> {
         let mut session = self.load_session()?;
-        let used = session.changeset.steps.iter().flat_map(|s| &s.claims).chain(session.open.iter().flat_map(|o| &o.claims));
-        let highest = used.filter_map(|c| c.id.strip_prefix('c').and_then(|n| n.parse::<usize>().ok())).max().unwrap_or(0);
+        let used = session
+            .changeset
+            .steps
+            .iter()
+            .flat_map(|s| &s.claims)
+            .chain(session.open.iter().flat_map(|o| &o.claims));
+        let highest = used
+            .filter_map(|c| c.id.strip_prefix('c').and_then(|n| n.parse::<usize>().ok()))
+            .max()
+            .unwrap_or(0);
         let number = highest.max(session.last_claim) + 1;
         let id = format!("c{number}");
         let open = session.open.as_mut().context("`semilla claim` is a command of the old protocol (for the replay), and no step of the old protocol is open. In the usual flow, give each claim to the step: `semilla step \"<intent>\" --claim '…'`")?;
         // A stored plan can have a claim that a new step cannot give (design 54.3).
-        if let Some(message) = semilla_core::ops::retired(op).or_else(|| crate::onestep::retired_claim(op)).filter(|_| !crate::onestep::STORED_CLAIMS.contains(&op)) {
+        if let Some(message) = semilla_core::ops::retired(op)
+            .or_else(|| crate::onestep::retired_claim(op))
+            .filter(|_| !crate::onestep::STORED_CLAIMS.contains(&op))
+        {
             bail!("{message}");
         }
         let Some(info) = semilla_core::ops::op(op) else {
@@ -1368,7 +1745,12 @@ impl App {
             bail!("`{op}` needs the argument `{missing}`; `semilla ops {op}` shows an example");
         }
         let at: Option<Anchor> = at.map(|text| text.parse()).transpose().map_err(|e| anyhow::anyhow!("{e}"))?;
-        open.claims.push(Claim { id: id.clone(), op: op.to_string(), at, args });
+        open.claims.push(Claim {
+            id: id.clone(),
+            op: op.to_string(),
+            at,
+            args,
+        });
         session.last_claim = number;
         self.save_session(&session)?;
         Ok(id)
@@ -1406,7 +1788,10 @@ impl App {
     /// Changes the intent of the open step.
     pub fn step_edit(&mut self, intent: Option<&str>) -> Result<String> {
         let mut session = self.load_session()?;
-        let open = session.open.as_mut().context("no step of the old protocol is open; `semilla old-step reopen` opens the last step")?;
+        let open = session
+            .open
+            .as_mut()
+            .context("no step of the old protocol is open; `semilla old-step reopen` opens the last step")?;
         if let Some(intent) = intent {
             open.intent = intent.to_string();
         }
@@ -1445,7 +1830,13 @@ impl App {
 
     /// The saved subgroup layout of a group, if the agent set one.
     pub fn subgroups_saved(&self, group: &str) -> Result<Vec<Subgroup>> {
-        Ok(self.load_session()?.changeset.subgroups.into_iter().filter(|s| s.group == group).collect())
+        Ok(self
+            .load_session()?
+            .changeset
+            .subgroups
+            .into_iter()
+            .filter(|s| s.group == group)
+            .collect())
     }
 
     /// Opens the last step again, so that the agent can fix its claims. The working tree must still
@@ -1457,7 +1848,10 @@ impl App {
         }
         let step = session.changeset.steps.pop().context("no step to reopen")?;
         if self.repo.write_tree()? != step.tree_after {
-            bail!("the working tree changed after step {} ended; reopen works only on an unchanged tree", step.index);
+            bail!(
+                "the working tree changed after step {} ended; reopen works only on an unchanged tree",
+                step.index
+            );
         }
         if session.changeset.steps.is_empty() {
             session.changeset.base_tree = step.tree_before.clone();
@@ -1467,9 +1861,21 @@ impl App {
             group.steps.retain(|index| *index != step.index);
         }
         let claims = step.claims.len();
-        session.open = Some(OpenStep { intent: step.intent, tree_before: step.tree_before, claims: step.claims, reasons: step.reasons, build_check: None, agent: step.agent, tags: step.tags, configurations: step.configurations });
+        session.open = Some(OpenStep {
+            intent: step.intent,
+            tree_before: step.tree_before,
+            claims: step.claims,
+            reasons: step.reasons,
+            build_check: None,
+            agent: step.agent,
+            tags: step.tags,
+            configurations: step.configurations,
+        });
         self.save_session(&session)?;
-        Ok(format!("step {} is open again, with {claims} claim(s); edit, claim or unclaim, then `semilla old-step end`", step.index))
+        Ok(format!(
+            "step {} is open again, with {claims} claim(s); edit, claim or unclaim, then `semilla old-step end`",
+            step.index
+        ))
     }
 
     /// True if the compiled check of this process built each target of the new tree of a step
@@ -1477,7 +1883,9 @@ impl App {
     /// build of the tree before the step and the build of the tree after it have no error.
     pub(crate) fn compiled_build(&self, before: &str, after: &str) -> bool {
         let key = (before.to_string(), after.to_string());
-        self.config_log.lock().is_ok_and(|log| log.get(&key).is_some_and(|configs| configs.checked.iter().any(|name| name == "dev")))
+        self.config_log
+            .lock()
+            .is_ok_and(|log| log.get(&key).is_some_and(|configs| configs.checked.iter().any(|name| name == "dev")))
     }
 
     /// Ends the open step (`old-step end`). The current working tree is the "after" tree. The
@@ -1488,8 +1896,12 @@ impl App {
         let tree = self.repo.write_tree()?;
         let (record, lines) = match self.build_check(&before, &tree) {
             crate::buildcheck::Outcome::Stored { record, lines } => (record, lines),
-            crate::buildcheck::Outcome::Fails { text, .. } => bail!("rejected: the step is not stored, and it stays open\n{text}\ncorrect the code, then run `semilla old-step end` again"),
-            crate::buildcheck::Outcome::CannotRun { text } => bail!("not stored: the build check cannot run on this machine, and the step stays open\n{text}\ncorrect the environment, then run `semilla old-step end` again"),
+            crate::buildcheck::Outcome::Fails { text, .. } => {
+                bail!("rejected: the step is not stored, and it stays open\n{text}\ncorrect the code, then run `semilla old-step end` again")
+            }
+            crate::buildcheck::Outcome::CannotRun { text } => bail!(
+                "not stored: the build check cannot run on this machine, and the step stays open\n{text}\ncorrect the environment, then run `semilla old-step end` again"
+            ),
         };
         if let Some(open) = session.open.as_mut() {
             open.build_check = Some(record);
@@ -1504,7 +1916,19 @@ impl App {
         let open = session.open.take().context("no step is open")?;
         let tree = self.working_tree()?;
         let index = session.changeset.steps.len();
-        session.changeset.steps.push(Step { index, intent: open.intent, claims: open.claims, tree_before: open.tree_before, tree_after: tree.clone(), reasons: open.reasons, syntax_only: false, build_check: open.build_check, agent: open.agent, tags: open.tags, configurations: open.configurations });
+        session.changeset.steps.push(Step {
+            index,
+            intent: open.intent,
+            claims: open.claims,
+            tree_before: open.tree_before,
+            tree_after: tree.clone(),
+            reasons: open.reasons,
+            syntax_only: false,
+            build_check: open.build_check,
+            agent: open.agent,
+            tags: open.tags,
+            configurations: open.configurations,
+        });
         session.changeset.head_tree = tree.clone();
         self.save_session(&session)?;
         if queue {
@@ -1519,7 +1943,12 @@ impl App {
 
     /// Adds a background job for the session, and starts the worker.
     pub(crate) fn queue_session(&self, set: &ChangeSet) -> Result<()> {
-        let job = crate::background::Job { key: "session".into(), hash: crate::background::changeset_hash(set), changeset: Some(set.clone()), mode: self.mode };
+        let job = crate::background::Job {
+            key: "session".into(),
+            hash: crate::background::changeset_hash(set),
+            changeset: Some(set.clone()),
+            mode: self.mode,
+        };
         crate::background::enqueue(self, &job)?;
         crate::background::spawn_worker(self)
     }
@@ -1561,7 +1990,10 @@ impl App {
                 }
                 if session.changeset.steps.is_empty() && session.open.is_none() && session.replay.is_none() {
                     // No step and no tagged change set (a new clone, or a session with no step).
-                    return Ok(format!("no open change set\n{}The next `semilla step` starts a change set at HEAD.\n", self.head_check_line(None)));
+                    return Ok(format!(
+                        "no open change set\n{}The next `semilla step` starts a change set at HEAD.\n",
+                        self.head_check_line(None)
+                    ));
                 }
                 ("session".to_string(), session.changeset)
             }
@@ -1570,11 +2002,20 @@ impl App {
         let mut state = crate::background::state(self, &key, &hash);
         // A process with no cache that stays (`--fresh`, or no cache folder that Semilla can
         // write) has no worker: it runs the check itself.
-        let wait = if self.repo.store.is_temporary() { Some(wait.unwrap_or(600)) } else { wait };
+        let wait = if self.repo.store.is_temporary() {
+            Some(wait.unwrap_or(600))
+        } else {
+            wait
+        };
         // No check for this change set exists on this machine (a stale report, a forged or copied
         // report note, a new clone): start the check now.
         if matches!(state, crate::background::State::Stale | crate::background::State::Missing) && !set.steps.is_empty() {
-            let job = crate::background::Job { key: key.clone(), hash: hash.clone(), changeset: (key == "session" || crate::configs::override_list().is_some()).then(|| crate::configs::listed(&set)), mode: self.mode };
+            let job = crate::background::Job {
+                key: key.clone(),
+                hash: hash.clone(),
+                changeset: (key == "session" || crate::configs::override_list().is_some()).then(|| crate::configs::listed(&set)),
+                mode: self.mode,
+            };
             crate::background::enqueue(self, &job)?;
             crate::background::spawn_worker(self)?;
             state = crate::background::state(self, &key, &hash);
@@ -1585,7 +2026,12 @@ impl App {
             state = crate::background::wait(self, &key, &hash, timeout)?;
             // A lost or failed job: start it again, and run it in this process (M1).
             if state != crate::background::State::Ready && !set.steps.is_empty() && started.elapsed() < timeout {
-                let job = crate::background::Job { key: key.clone(), hash: hash.clone(), changeset: (key == "session" || crate::configs::override_list().is_some()).then(|| crate::configs::listed(&set)), mode: self.mode };
+                let job = crate::background::Job {
+                    key: key.clone(),
+                    hash: hash.clone(),
+                    changeset: (key == "session" || crate::configs::override_list().is_some()).then(|| crate::configs::listed(&set)),
+                    mode: self.mode,
+                };
                 crate::background::enqueue(self, &job)?;
                 state = crate::background::wait(self, &key, &hash, timeout.saturating_sub(started.elapsed()))?;
             }
@@ -1609,7 +2055,10 @@ impl App {
             crate::background::State::Ready => format!("{key}: missing\n"),
             _ => format!("{key}: {}\n", format!("{state:?}").to_lowercase()),
         };
-        if let Some(notice) = self.base_notice(&set, commit.is_some().then_some(key.as_str())).filter(|_| !set.steps.is_empty()) {
+        if let Some(notice) = self
+            .base_notice(&set, commit.is_some().then_some(key.as_str()))
+            .filter(|_| !set.steps.is_empty())
+        {
             put_line(&mut text, &format!("{notice}"));
         }
         // The build code of the base comes next to the base line (design 28.5).
@@ -1668,9 +2117,21 @@ impl App {
                 if wait.is_some() {
                     let log = std::fs::read_to_string(self.repo.cache_dir().join("worker.log")).unwrap_or_default();
                     let last = log.lines().rev().find(|line| line.contains("failed")).unwrap_or("no message");
-                    put_line(&mut text, &format!("phase 2: not ready ({}); the last error of the worker: {last}", format!("{state:?}").to_lowercase()));
+                    put_line(
+                        &mut text,
+                        &format!(
+                            "phase 2: not ready ({}); the last error of the worker: {last}",
+                            format!("{state:?}").to_lowercase()
+                        ),
+                    );
                 } else {
-                    put_line(&mut text, &format!("phase 2: not checked on this machine; the check runs now. Wait for it: `semilla status {}`", commit.map(|c| c.to_string()).unwrap_or_else(|| "--wait".into())));
+                    put_line(
+                        &mut text,
+                        &format!(
+                            "phase 2: not checked on this machine; the check runs now. Wait for it: `semilla status {}`",
+                            commit.map(|c| c.to_string()).unwrap_or_else(|| "--wait".into())
+                        ),
+                    );
                 }
             }
         }
@@ -1686,7 +2147,10 @@ impl App {
         // line of an accepted result only.
         let ready = format!("{key}: ready\n");
         if text.starts_with(&ready) {
-            if let Some(word) = ["rejected", "not complete"].into_iter().find(|word| result_word(&text).is_some_and(|result| result.starts_with(word))) {
+            if let Some(word) = ["rejected", "not complete"]
+                .into_iter()
+                .find(|word| result_word(&text).is_some_and(|result| result.starts_with(word)))
+            {
                 text = format!("{key}: ready, {word}\n{}", &text[ready.len()..]);
             }
         }
@@ -1698,12 +2162,23 @@ impl App {
     /// does not add a new file.
     fn missing_in_commit(&self, commit_tree: &str, step_tree: &str) -> String {
         let files = self.repo.changed_files(commit_tree, step_tree).unwrap_or_default();
-        let mut names: Vec<String> = files.iter().take(5).map(|file| format!("`{}`", semilla_core::text::inline(file))).collect();
+        let mut names: Vec<String> = files
+            .iter()
+            .take(5)
+            .map(|file| format!("`{}`", semilla_core::text::inline(file)))
+            .collect();
         if files.len() > 5 {
             names.push(format!("and {} more", files.len() - 5));
         }
-        let list = if names.is_empty() { String::new() } else { format!(": {}", names.join(", ")) };
-        format!("the commit HEAD does not have the changes of the last step in {} file(s){list}. The working files have them (`git commit -am` does not add a new file). Run `git add -A`, then `git commit --amend --no-edit`, then `semilla tag`.", files.len())
+        let list = if names.is_empty() {
+            String::new()
+        } else {
+            format!(": {}", names.join(", "))
+        };
+        format!(
+            "the commit HEAD does not have the changes of the last step in {} file(s){list}. The working files have them (`git commit -am` does not add a new file). Run `git add -A`, then `git commit --amend --no-edit`, then `semilla tag`.",
+            files.len()
+        )
     }
 
     /// The problems of the present state (`HEAD` and the working tree) that `semilla tag` rejects
@@ -1728,17 +2203,29 @@ impl App {
         if head == set.base_tree {
             // No commit of the work yet: the working tree must be the tree of the last step.
             if session.open.is_none() && !same(self, &work)? {
-                problems.push(format!("the working tree has an edit after the last step. The edit has no step. {}.", session.step_fix()));
+                problems.push(format!(
+                    "the working tree has an edit after the last step. The edit has no step. {}.",
+                    session.step_fix()
+                ));
             }
             return Ok(problems);
         }
         // `HEAD` is a commit of the work. Its parent must be the base.
         if self.repo.commit_tree("HEAD^").ok().as_deref() != Some(set.base_tree.as_str()) {
             let base = self.base_commit(&set.base_tree);
-            let count = base.as_ref().and_then(|base| self.repo.git(&["rev-list", "--count", &format!("{base}..HEAD")]).ok());
+            let count = base
+                .as_ref()
+                .and_then(|base| self.repo.git(&["rev-list", "--count", &format!("{base}..HEAD")]).ok());
             match (base, count) {
-                (Some(base), Some(count)) => problems.push(format!("HEAD has {count} commits after the base `{}` of the change set{}", &base[..base.len().min(7)], self.squash_route(&set.base_tree))),
-                _ => problems.push(format!("the change set starts at tree {}, but the parent of HEAD has a different tree; the changes between them have no claim", set.base_tree)),
+                (Some(base), Some(count)) => problems.push(format!(
+                    "HEAD has {count} commits after the base `{}` of the change set{}",
+                    &base[..base.len().min(7)],
+                    self.squash_route(&set.base_tree)
+                )),
+                _ => problems.push(format!(
+                    "the change set starts at tree {}, but the parent of HEAD has a different tree; the changes between them have no claim",
+                    set.base_tree
+                )),
             }
         }
         if !same(self, &head)? {
@@ -1775,14 +2262,20 @@ impl App {
         let tree = self.repo.commit_tree(commit)?;
         let last = set.steps.last().map(|step| step.tree_after.as_str()).unwrap_or(set.base_tree.as_str());
         if set.head_tree != tree {
-            bail!("rejected: the change set does not belong to this commit: its head tree is {}, but commit {commit} has tree {tree}", set.head_tree);
+            bail!(
+                "rejected: the change set does not belong to this commit: its head tree is {}, but commit {commit} has tree {tree}",
+                set.head_tree
+            );
         }
         if last != tree && last != set.head_tree {
             bail!("rejected: the change set does not belong to this commit: its last step ends at tree {last}, but commit {commit} has tree {tree}");
         }
         if let Ok(parent) = self.repo.commit_tree(&format!("{commit}^")) {
             if parent != set.base_tree {
-                bail!("rejected: the change set does not belong to this commit: its first step starts at tree {}, but the parent of {commit} has tree {parent}", set.base_tree);
+                bail!(
+                    "rejected: the change set does not belong to this commit: its first step starts at tree {}, but the parent of {commit} has tree {parent}",
+                    set.base_tree
+                );
             }
             // The parent of the checked commit is the start point of the reviewer: its build
             // code is trusted (design 28).
@@ -1816,10 +2309,13 @@ impl App {
                 None => continue,
             };
             if tree != expected {
-                return Some(format!("{start}: the note gives tree {expected} for {label}, but `{prefix}{name}` has tree {tree}"));
+                return Some(format!(
+                    "{start}: the note gives tree {expected} for {label}, but `{prefix}{name}` has tree {tree}"
+                ));
             }
         }
-        (steps > 0 && steps != set.steps.len()).then(|| format!("{start}: the note has {} steps, but `{prefix}` has {steps} step refs", set.steps.len()))
+        (steps > 0 && steps != set.steps.len())
+            .then(|| format!("{start}: the note has {} steps, but `{prefix}` has {steps} step refs", set.steps.len()))
     }
 
     /// The change set of the note of a commit, if the note belongs to the commit: it parses, it
@@ -1840,9 +2336,15 @@ impl App {
         if !noted.contains(commit) {
             return CommitCheck::None;
         }
-        let Some((note, set)) = self.note_set(commit) else { return CommitCheck::None };
+        let Some((note, set)) = self.note_set(commit) else {
+            return CommitCheck::None;
+        };
         if let Some(stored) = crate::background::stored_for(self, commit, &crate::background::changeset_hash(&set)) {
-            return if stored.report.accepted { CommitCheck::Accepted } else { CommitCheck::Rejected };
+            return if stored.report.accepted {
+                CommitCheck::Accepted
+            } else {
+                CommitCheck::Rejected
+            };
         }
         // A copy of the repository at a different path has a different cache folder (batch 6a,
         // B3; trial 9). The content record says if this machine did compute the full result for
@@ -1882,11 +2384,27 @@ impl App {
             None => self.base_commit(&set.base_tree)?,
         };
         let short = |commit: &str| commit[..7.min(commit.len())].to_string();
-        let noted: BTreeSet<String> = self.repo.git(&["notes", "--ref=semilla", "list"]).unwrap_or_default().lines().filter_map(|line| line.split_whitespace().nth(1).map(str::to_string)).collect();
+        let noted: BTreeSet<String> = self
+            .repo
+            .git(&["notes", "--ref=semilla", "list"])
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| line.split_whitespace().nth(1).map(str::to_string))
+            .collect();
         match self.commit_check(&base, &noted) {
             CommitCheck::Accepted => return Some(format!("base `{}`: it has a Semilla check", short(&base))),
-            CommitCheck::Rejected => return Some(format!("! base `{0}`: its Semilla check is rejected. Run `semilla status {0}`", short(&base))),
-            CommitCheck::DataOnly => return Some(format!("base `{0}`: it has Semilla data, but this machine did not compute the full result. Run `semilla status {0}`", short(&base))),
+            CommitCheck::Rejected => {
+                return Some(format!(
+                    "! base `{0}`: its Semilla check is rejected. Run `semilla status {0}`",
+                    short(&base)
+                ));
+            }
+            CommitCheck::DataOnly => {
+                return Some(format!(
+                    "base `{0}`: it has Semilla data, but this machine did not compute the full result. Run `semilla status {0}`",
+                    short(&base)
+                ));
+            }
             CommitCheck::None => {}
         }
         // The commits from the base back to the last commit with a check.
@@ -1896,16 +2414,34 @@ impl App {
             let (hash, subject) = line.split_once(' ').unwrap_or((line, ""));
             let state = self.commit_check(hash, &noted);
             if matches!(state, CommitCheck::Accepted | CommitCheck::DataOnly) {
-                let more = if open.len() > 10 { format!(", and {} more", open.len() - 10) } else { String::new() };
-                let (count, verb) = if open.len() == 1 { ("1 commit".to_string(), "has") } else { (format!("{} commits", open.len()), "have") };
+                let more = if open.len() > 10 {
+                    format!(", and {} more", open.len() - 10)
+                } else {
+                    String::new()
+                };
+                let (count, verb) = if open.len() == 1 {
+                    ("1 commit".to_string(), "has")
+                } else {
+                    (format!("{} commits", open.len()), "have")
+                };
                 let last = match state {
                     CommitCheck::Accepted => format!("the last checked commit is `{}`", short(hash)),
-                    _ => format!("the last commit with Semilla data is `{0}`; this machine did not compute its full result: run `semilla status {0}`", short(hash)),
+                    _ => format!(
+                        "the last commit with Semilla data is `{0}`; this machine did not compute its full result: run `semilla status {0}`",
+                        short(hash)
+                    ),
                 };
-                return Some(format!("! {count} before this change set {verb} no Semilla check: {}{more} ({last})", open.iter().take(10).cloned().collect::<Vec<_>>().join(", ")));
+                return Some(format!(
+                    "! {count} before this change set {verb} no Semilla check: {}{more} ({last})",
+                    open.iter().take(10).cloned().collect::<Vec<_>>().join(", ")
+                ));
             }
             // The subject is text of the agent: quote marks, and an escape for each hidden character.
-            let mark = if state == CommitCheck::Rejected { " (its Semilla check is rejected)" } else { "" };
+            let mark = if state == CommitCheck::Rejected {
+                " (its Semilla check is rejected)"
+            } else {
+                ""
+            };
             open.push(format!("`{}` {}{mark}", short(hash), semilla_core::text::quoted(subject)));
         }
         Some(format!("base `{}`: no Semilla check (no checked commit before it)", short(&base)))
@@ -1928,7 +2464,10 @@ impl App {
             None => self.base_commit(&set.base_tree)?,
         };
         let bound = crate::buildcode::BASE_WALK;
-        let list = self.repo.git(&["rev-list", "--first-parent", "-n", &(bound + 1).to_string(), &base]).ok()?;
+        let list = self
+            .repo
+            .git(&["rev-list", "--first-parent", "-n", &(bound + 1).to_string(), &base])
+            .ok()?;
         let chain: Vec<&str> = list.lines().collect();
         // The first commit of the history is the start of the project, not a change.
         let far = chain.last().copied().filter(|far| *far != base)?.to_string();
@@ -1942,7 +2481,11 @@ impl App {
             Ok(parts) => parts,
             Err(error) => {
                 let cause = error.to_string();
-                return Some(format!("base build code: Semilla cannot compare the base with the commit `{}` before it ({})", &far[..7.min(far.len())], cause.lines().next().unwrap_or_default()));
+                return Some(format!(
+                    "base build code: Semilla cannot compare the base with the commit `{}` before it ({})",
+                    &far[..7.min(far.len())],
+                    cause.lines().next().unwrap_or_default()
+                ));
             }
         };
         if parts.is_empty() {
@@ -1964,7 +2507,10 @@ impl App {
             }
         }
         if commits.is_empty() {
-            commits.push((format!("{}..{}", &far[..7.min(far.len())], &base[..7.min(base.len())]), paths.iter().map(|path| path.to_string()).collect()));
+            commits.push((
+                format!("{}..{}", &far[..7.min(far.len())], &base[..7.min(base.len())]),
+                paths.iter().map(|path| path.to_string()).collect(),
+            ));
         }
         crate::buildcode::base_code_line(&commits, stopped)
     }
@@ -1977,7 +2523,12 @@ impl App {
         let column = column.map(|c| c.saturating_sub(1));
         let ws = if before {
             let session = self.load_session()?;
-            let tree = session.open.map(|open| open.tree_before).or(Some(session.changeset.head_tree)).filter(|t| !t.is_empty()).context("no step yet")?;
+            let tree = session
+                .open
+                .map(|open| open.tree_before)
+                .or(Some(session.changeset.head_tree))
+                .filter(|t| !t.is_empty())
+                .context("no step yet")?;
             self.workspace(&tree)?
         } else {
             Workspace::load(&self.repo.root)?
@@ -1998,8 +2549,17 @@ impl App {
     /// record of a tree. A fact number gives the full text of the fact (R71.1-1), and no place gives the full
     /// text of the step (R76.1-1). `--step` and `--commit` name the step as each full-text
     /// command of an output names it ([`App::named_step`]).
-    pub fn expand(&mut self, place: Option<&str>, step: Option<usize>, commit: Option<&str>, full: bool, sides: semilla_verify::expand::Sides) -> Result<String> {
-        let Some(place) = place else { return self.expand_step(None, step, commit) };
+    pub fn expand(
+        &mut self,
+        place: Option<&str>,
+        step: Option<usize>,
+        commit: Option<&str>,
+        full: bool,
+        sides: semilla_verify::expand::Sides,
+    ) -> Result<String> {
+        let Some(place) = place else {
+            return self.expand_step(None, step, commit);
+        };
         // R71.1-1: a fact number gives each text of the fact in full.
         if let Some(id) = fact_number(place) {
             return self.expand_step(Some(&id), step, commit);
@@ -2012,14 +2572,44 @@ impl App {
             }
         };
         // R76.1-1: the command of this output, for the line of a cut text.
-        let again = format!("semilla expand {place}{}{}", step.map(|step| format!(" --step {step}")).unwrap_or_default(), commit.map(|commit| format!(" --commit {commit}")).unwrap_or_default());
-        let step = Step { index: 0, intent: "expand".into(), claims: Vec::new(), tree_before: before.clone(), tree_after: after.clone(), reasons: Default::default(), syntax_only: false, build_check: None, agent: Default::default(), tags: Vec::new(), configurations: self.request_list() };
-        let set = ChangeSet { base_tree: before.clone(), head_tree: after.clone(), steps: vec![step.clone()], ..Default::default() };
+        let again = format!(
+            "semilla expand {place}{}{}",
+            step.map(|step| format!(" --step {step}")).unwrap_or_default(),
+            commit.map(|commit| format!(" --commit {commit}")).unwrap_or_default()
+        );
+        let step = Step {
+            index: 0,
+            intent: "expand".into(),
+            claims: Vec::new(),
+            tree_before: before.clone(),
+            tree_after: after.clone(),
+            reasons: Default::default(),
+            syntax_only: false,
+            build_check: None,
+            agent: Default::default(),
+            tags: Vec::new(),
+            configurations: self.request_list(),
+        };
+        let set = ChangeSet {
+            base_tree: before.clone(),
+            head_tree: after.clone(),
+            steps: vec![step.clone()],
+            ..Default::default()
+        };
         let code = self.build_code(&set)?;
-        let oracle = NormalOracle { repo: self.repo.clone(), code, mode: self.mode, log: self.config_log.clone(), added: Default::default(), after_commit: false };
-        let units = semilla_verify::BodyOracle::expansions(&oracle, &step).context("the compiled build of the two trees gives no expansion records")?;
+        let oracle = NormalOracle {
+            repo: self.repo.clone(),
+            code,
+            mode: self.mode,
+            log: self.config_log.clone(),
+            added: Default::default(),
+            after_commit: false,
+        };
+        let units =
+            semilla_verify::BodyOracle::expansions(&oracle, &step).context("the compiled build of the two trees gives no expansion records")?;
         let trees = [self.workspace(&before)?, self.workspace(&after)?];
-        semilla_verify::expand::view(place, [&units[0], &units[1]], [&trees[0], &trees[1]], full, sides, &again).map_err(|error| anyhow::anyhow!(error))
+        semilla_verify::expand::view(place, [&units[0], &units[1]], [&trees[0], &trees[1]], full, sides, &again)
+            .map_err(|error| anyhow::anyhow!(error))
     }
 
     /// The step that a full-text command names (R76.1-1), as a change set of the one step, and
@@ -2035,7 +2625,12 @@ impl App {
         if let Some(rev) = commit {
             let (_, set) = self.commit_changeset(rev)?;
             let index = step.unwrap_or(set.steps.len().saturating_sub(1));
-            let one = one_step_set(&set, index).with_context(|| format!("the note of commit {rev} has no step {index}; its steps: 0 to {}", set.steps.len().saturating_sub(1)))?;
+            let one = one_step_set(&set, index).with_context(|| {
+                format!(
+                    "the note of commit {rev} has no step {index}; its steps: 0 to {}",
+                    set.steps.len().saturating_sub(1)
+                )
+            })?;
             return Ok((one, Some(rev.to_string())));
         }
         let session = self.load_session()?;
@@ -2047,16 +2642,50 @@ impl App {
                 None => rejected.tree_after == tree,
             };
             if named {
-                return Ok((ChangeSet { base_tree: rejected.tree_before.clone(), head_tree: rejected.tree_after.clone(), steps: vec![rejected], pair_refusals: set.pair_refusals.clone(), ..Default::default() }, None));
+                return Ok((
+                    ChangeSet {
+                        base_tree: rejected.tree_before.clone(),
+                        head_tree: rejected.tree_after.clone(),
+                        steps: vec![rejected],
+                        pair_refusals: set.pair_refusals.clone(),
+                        ..Default::default()
+                    },
+                    None,
+                ));
             }
         }
         let next = || -> Result<ChangeSet> {
-            let before = if set.steps.is_empty() { self.repo.commit_tree("HEAD").context("the repository has no commit")? } else { set.head_tree.clone() };
+            let before = if set.steps.is_empty() {
+                self.repo.commit_tree("HEAD").context("the repository has no commit")?
+            } else {
+                set.head_tree.clone()
+            };
             if before == tree {
-                bail!("the working tree has no change since the last step, and the session has no step {}: give a stored step with `--step N`", set.steps.len());
+                bail!(
+                    "the working tree has no change since the last step, and the session has no step {}: give a stored step with `--step N`",
+                    set.steps.len()
+                );
             }
-            let step = Step { index: set.steps.len(), intent: "expand".into(), claims: Vec::new(), tree_before: before.clone(), tree_after: tree.clone(), reasons: Default::default(), syntax_only: false, build_check: None, agent: Default::default(), tags: Vec::new(), configurations: self.request_list() };
-            Ok(ChangeSet { base_tree: before, head_tree: tree.clone(), steps: vec![step], pair_refusals: set.pair_refusals.clone(), ..Default::default() })
+            let step = Step {
+                index: set.steps.len(),
+                intent: "expand".into(),
+                claims: Vec::new(),
+                tree_before: before.clone(),
+                tree_after: tree.clone(),
+                reasons: Default::default(),
+                syntax_only: false,
+                build_check: None,
+                agent: Default::default(),
+                tags: Vec::new(),
+                configurations: self.request_list(),
+            };
+            Ok(ChangeSet {
+                base_tree: before,
+                head_tree: tree.clone(),
+                steps: vec![step],
+                pair_refusals: set.pair_refusals.clone(),
+                ..Default::default()
+            })
         };
         let one = match step {
             Some(index) if index < set.steps.len() => one_step_set(&set, index)?,
@@ -2081,7 +2710,10 @@ impl App {
         let (report, lines, note) = match self.printed(&named) {
             Some(printed) => (printed.report, printed.lines, None),
             None => {
-                let code = BuildCode { base: one.base_tree.clone(), ..Default::default() };
+                let code = BuildCode {
+                    base: one.base_tree.clone(),
+                    ..Default::default()
+                };
                 let saved = self.no_bodies;
                 self.no_bodies = true;
                 let result = self.check_set_with(&one, false, &code);
@@ -2089,7 +2721,10 @@ impl App {
                 let report = result?.report.steps.into_iter().next().context("the check gives no step")?;
                 // A step whose printed record is not on this machine: the text has no line of the
                 // compiled check, and says so.
-                let note = Some(format!("note: this machine has no record of the output of step {}; the text has the facts of the syntax tree, computed now, and no line of the compiled check", named.index));
+                let note = Some(format!(
+                    "note: this machine has no record of the output of step {}; the text has the facts of the syntax tree, computed now, and no line of the compiled check",
+                    named.index
+                ));
                 (report, Vec::new(), note)
             }
         };
@@ -2100,7 +2735,10 @@ impl App {
         match id {
             Some(id) => {
                 let ids: Vec<&str> = report.facts.iter().map(|fact| fact.id.as_str()).collect();
-                text.push_str(&semilla_verify::views::fact_full_text(&report, id).with_context(|| format!("step {} has no fact {id}; its facts: {}", report.step, ids.join(", ")))?);
+                text.push_str(
+                    &semilla_verify::views::fact_full_text(&report, id)
+                        .with_context(|| format!("step {} has no fact {id}; its facts: {}", report.step, ids.join(", ")))?,
+                );
             }
             None => {
                 for line in &lines {
@@ -2128,14 +2766,20 @@ impl App {
             match self.printed(&named) {
                 Some(printed) => printed.report,
                 None => {
-                    let code = BuildCode { base: one.base_tree.clone(), ..Default::default() };
+                    let code = BuildCode {
+                        base: one.base_tree.clone(),
+                        ..Default::default()
+                    };
                     let result = self.check_set_with(&one, false, &code)?;
                     result.report.steps.into_iter().next().context("the check gives no step")?
                 }
             }
         } else {
             let previous = self.load_session()?;
-            let last = previous.changeset.steps.len().checked_sub(1).context("no stored step: `semilla remaining --intent FILE` checks a stored step with a new intent file; run `semilla step` first")?;
+            let last =
+                previous.changeset.steps.len().checked_sub(1).context(
+                    "no stored step: `semilla remaining --intent FILE` checks a stored step with a new intent file; run `semilla step` first",
+                )?;
             let index = step.unwrap_or(last);
             if index > last {
                 bail!("no step {index}; the last stored step is step {last}");
@@ -2161,8 +2805,19 @@ impl App {
         }
         let mut text = String::new();
         let explained = semilla_core::explain::explain(&report);
-        let nodes = report.ast.as_ref().map(|map| format!("; {}", semilla_core::report::map_node_line(map, &report.facts, report.flow.as_ref()))).unwrap_or_default();
-        put_line(&mut text, &format!("step {}: {}{nodes}", report.step, semilla_core::explain::coverage_line(&report, &explained)));
+        let nodes = report
+            .ast
+            .as_ref()
+            .map(|map| format!("; {}", semilla_core::report::map_node_line(map, &report.facts, report.flow.as_ref())))
+            .unwrap_or_default();
+        put_line(
+            &mut text,
+            &format!(
+                "step {}: {}{nodes}",
+                report.step,
+                semilla_core::explain::coverage_line(&report, &explained)
+            ),
+        );
         for line in semilla_core::explain::sentence_lines(&report, &explained) {
             put_line(&mut text, &format!("  {line}"));
         }
@@ -2183,7 +2838,10 @@ impl App {
             for line in &proves {
                 put_line(&mut text, line);
             }
-            put_line(&mut text, &format!("step {}: {}", report.step, semilla_core::explain::coverage_line(&report, &explained)));
+            put_line(
+                &mut text,
+                &format!("step {}: {}", report.step, semilla_core::explain::coverage_line(&report, &explained)),
+            );
         }
         put_line(&mut text, &semilla_core::explain::remaining_line(&report, &explained));
         Ok(text)
@@ -2198,7 +2856,11 @@ impl App {
         let mut key = step.clone();
         key.build_check = None;
         let text = format!("{}|{}", serde_json::to_string(&key).unwrap_or_default(), self.tools_key());
-        self.repo.store.dir.join("printed").join(format!("{:016x}.json", crate::store::stable_hash(text.as_bytes())))
+        self.repo
+            .store
+            .dir
+            .join("printed")
+            .join(format!("{:016x}.json", crate::store::stable_hash(text.as_bytes())))
     }
 
     /// Stores the record of the text that a command printed for a step (R76.1-1): the report and
@@ -2206,7 +2868,10 @@ impl App {
     /// full-text command then computes the facts again.
     pub(crate) fn store_printed(&self, step: &Step, report: &semilla_core::report::StepReport, lines: &[String]) {
         let file = self.printed_file(step);
-        let record = PrintedStep { report: report.clone(), lines: lines.to_vec() };
+        let record = PrintedStep {
+            report: report.clone(),
+            lines: lines.to_vec(),
+        };
         if let (Some(folder), Ok(text)) = (file.parent(), serde_json::to_string(&record)) {
             let _ = std::fs::create_dir_all(folder);
             let _ = std::fs::write(&file, text);
@@ -2226,9 +2891,14 @@ impl App {
             let text = std::fs::read_to_string(path).with_context(|| format!("cannot read the intent file `{}`", path.display()))?;
             let full = std::fs::canonicalize(path).unwrap_or_else(|_| path.clone());
             let root = std::fs::canonicalize(&self.repo.root).unwrap_or_else(|_| self.repo.root.clone());
-            let shown = full.strip_prefix(&root).map(|inside| inside.display().to_string()).unwrap_or_else(|_| path.display().to_string());
+            let shown = full
+                .strip_prefix(&root)
+                .map(|inside| inside.display().to_string())
+                .unwrap_or_else(|_| path.display().to_string());
             if shown.starts_with("src/") || shown.contains("/src/") {
-                bail!("the intent file `{shown}` is in a `src` folder: an intent file lives outside the production code, for example in `.semilla/intent/` (design 67)");
+                bail!(
+                    "the intent file `{shown}` is in a `src` folder: an intent file lives outside the production code, for example in `.semilla/intent/` (design 67)"
+                );
             }
             // [R105.4-1] A file of the method form gets the attribute statements of its calls after
             // the marker line (design 105): each check of the step reads one form.
@@ -2245,7 +2915,15 @@ impl App {
         let mut paths = paths.to_vec();
         if paths.is_empty() {
             let folder = self.repo.root.join(".semilla/intent");
-            let mut found: Vec<std::path::PathBuf> = std::fs::read_dir(&folder).map(|entries| entries.flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|ext| ext == "rs")).collect()).unwrap_or_default();
+            let mut found: Vec<std::path::PathBuf> = std::fs::read_dir(&folder)
+                .map(|entries| {
+                    entries
+                        .flatten()
+                        .map(|entry| entry.path())
+                        .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
+                        .collect()
+                })
+                .unwrap_or_default();
             found.sort();
             if found.is_empty() {
                 bail!("no intent file: give a file (`semilla intent check FILE`), or put the files in `.semilla/intent/`");
@@ -2261,15 +2939,45 @@ impl App {
             }
             None => (self.repo.commit_tree("HEAD")?, self.repo.write_tree()?),
         };
-        let sources: Vec<semilla_normal::intent::Source> = files.iter().map(|file| semilla_normal::intent::Source { path: file.path.clone(), text: file.text.clone() }).collect();
+        let sources: Vec<semilla_normal::intent::Source> = files
+            .iter()
+            .map(|file| semilla_normal::intent::Source {
+                path: file.path.clone(),
+                text: file.text.clone(),
+            })
+            .collect();
         // [R78.3-6] A warm check: the facades of the same two trees, no build code test.
         let check = match crate::intentcrate::check_fast(&self.repo.cache_dir(), &self.repo.root, &before, &after, &sources)? {
             Some(check) => check,
             None => {
-                let step = Step { index: 0, intent: "intent check".into(), claims: Vec::new(), tree_before: before.clone(), tree_after: after.clone(), reasons: Default::default(), syntax_only: false, build_check: None, agent: Default::default(), tags: Vec::new(), configurations: self.request_list() };
-                let set = ChangeSet { base_tree: before.clone(), head_tree: after.clone(), steps: vec![step], ..Default::default() };
+                let step = Step {
+                    index: 0,
+                    intent: "intent check".into(),
+                    claims: Vec::new(),
+                    tree_before: before.clone(),
+                    tree_after: after.clone(),
+                    reasons: Default::default(),
+                    syntax_only: false,
+                    build_check: None,
+                    agent: Default::default(),
+                    tags: Vec::new(),
+                    configurations: self.request_list(),
+                };
+                let set = ChangeSet {
+                    base_tree: before.clone(),
+                    head_tree: after.clone(),
+                    steps: vec![step],
+                    ..Default::default()
+                };
                 let code = self.build_code(&set)?;
-                let oracle = NormalOracle { repo: self.repo.clone(), code, mode: self.mode, log: self.config_log.clone(), added: Default::default(), after_commit: false };
+                let oracle = NormalOracle {
+                    repo: self.repo.clone(),
+                    code,
+                    mode: self.mode,
+                    log: self.config_log.clone(),
+                    added: Default::default(),
+                    after_commit: false,
+                };
                 crate::intentcrate::check(&oracle, &before, &after, &sources)?
             }
         };
@@ -2296,20 +3004,41 @@ impl App {
             text.push_str(&format!("{}\n\n", diagnostic.rendered));
         }
         for finding in &check.findings {
-            let source = files.iter().find(|file| file.path == finding.file).map(|file| file.text.as_str()).unwrap_or("");
+            let source = files
+                .iter()
+                .find(|file| file.path == finding.file)
+                .map(|file| file.text.as_str())
+                .unwrap_or("");
             text.push_str(&format!("{}\n", crate::intentcrate::render_finding(finding, source)));
         }
         let mark = if clean { "✓" } else { "✗" };
         let cold = if check.cold { "; cold: the facades of the two trees" } else { "" };
-        let build = if check.build.is_zero() { String::new() } else { format!("; the builds of the two trees {:.1} s", check.build.as_secs_f64()) };
+        let build = if check.build.is_zero() {
+            String::new()
+        } else {
+            format!("; the builds of the two trees {:.1} s", check.build.as_secs_f64())
+        };
         let second = match check.second {
             Some((time, true)) => format!("; the second build of the old tree {:.1} s", time.as_secs_f64()),
             Some((time, false)) => format!("; the second build of the old tree from the cache {:.2} s", time.as_secs_f64()),
             None => String::new(),
         };
         let build = format!("{build}{second}");
-        let not_yet = if later > 0 { format!("; {later} line(s) that the model cannot check yet") } else { String::new() };
-        put_line(&mut text, &format!("{mark} {claims} claim(s) in {} file(s) against the trees {} (before) and {} (after): {rustc_errors} error(s) of rustc, {semilla_errors} error(s) of Semilla{not_yet}. The check took {:.2} s{cold}{build}. The step gives the results: `semilla step \"<intent>\" --intent FILE`", files.len(), &before[..before.len().min(12)], &after[..after.len().min(12)], check.took.as_secs_f64()));
+        let not_yet = if later > 0 {
+            format!("; {later} line(s) that the model cannot check yet")
+        } else {
+            String::new()
+        };
+        put_line(
+            &mut text,
+            &format!(
+                "{mark} {claims} claim(s) in {} file(s) against the trees {} (before) and {} (after): {rustc_errors} error(s) of rustc, {semilla_errors} error(s) of Semilla{not_yet}. The check took {:.2} s{cold}{build}. The step gives the results: `semilla step \"<intent>\" --intent FILE`",
+                files.len(),
+                &before[..before.len().min(12)],
+                &after[..after.len().min(12)],
+                check.took.as_secs_f64()
+            ),
+        );
         Ok((text, clean))
     }
 
@@ -2323,9 +3052,25 @@ impl App {
         } else {
             // The working tree against the tree of `HEAD`: a working tree with changed build code
             // uses the separate folders (design 28).
-            let head = self.repo.commit_tree("HEAD").or_else(|_| self.repo.git(&["hash-object", "-t", "tree", "/dev/null"]).map(|empty| empty.trim().to_string()))?;
-            let code = self.build_code(&ChangeSet { base_tree: head, head_tree: tree.clone(), ..Default::default() })?;
-            let records = NormalOracle { repo: self.repo.clone(), code, mode: self.mode, log: Default::default(), added: Default::default(), after_commit: false }.records(&tree, "n0")?;
+            let head = self.repo.commit_tree("HEAD").or_else(|_| {
+                self.repo
+                    .git(&["hash-object", "-t", "tree", "/dev/null"])
+                    .map(|empty| empty.trim().to_string())
+            })?;
+            let code = self.build_code(&ChangeSet {
+                base_tree: head,
+                head_tree: tree.clone(),
+                ..Default::default()
+            })?;
+            let records = NormalOracle {
+                repo: self.repo.clone(),
+                code,
+                mode: self.mode,
+                log: Default::default(),
+                added: Default::default(),
+                after_commit: false,
+            }
+            .records(&tree, "n0")?;
             semilla_normal::body_hashes(&records)
         };
         let items: Vec<serde_json::Value> = ws
@@ -2335,7 +3080,12 @@ impl App {
             .collect();
         let index = serde_json::json!({"tree": tree, "crates": ws.crates, "items": items, "graph": graph, "body_hashes": hashes});
         std::fs::write(self.repo.state_dir().join("index.json"), serde_json::to_string_pretty(&index)?)?;
-        Ok(format!("indexed tree {tree}: {} crates, {} items, {} bodies", ws.crates.len(), ws.items.len(), hashes.len()))
+        Ok(format!(
+            "indexed tree {tree}: {} crates, {} items, {} bodies",
+            ws.crates.len(),
+            ws.items.len(),
+            hashes.len()
+        ))
     }
 
     // ----- checks -----
@@ -2356,7 +3106,19 @@ impl App {
         if let Some(open) = session.open {
             let tree = self.working_tree()?;
             let index = set.steps.len();
-            set.steps.push(Step { index, intent: open.intent, claims: open.claims, tree_before: open.tree_before, tree_after: tree.clone(), reasons: open.reasons, syntax_only: false, build_check: open.build_check, agent: open.agent, tags: open.tags, configurations: open.configurations });
+            set.steps.push(Step {
+                index,
+                intent: open.intent,
+                claims: open.claims,
+                tree_before: open.tree_before,
+                tree_after: tree.clone(),
+                reasons: open.reasons,
+                syntax_only: false,
+                build_check: open.build_check,
+                agent: open.agent,
+                tags: open.tags,
+                configurations: open.configurations,
+            });
             set.head_tree = tree;
         }
         Ok(set)
@@ -2371,29 +3133,48 @@ impl App {
             None if head == set.head_tree && !set.steps.is_empty() => self.repo.commit_tree("HEAD^").ok()?,
             None => head,
         };
-        (expected != set.base_tree).then(|| format!("the change set starts at tree {}, but the commit before the work has tree {expected}; the changes between them have no claim{}", set.base_tree, self.squash_route(&set.base_tree)))
+        (expected != set.base_tree).then(|| {
+            format!(
+                "the change set starts at tree {}, but the commit before the work has tree {expected}; the changes between them have no claim{}",
+                set.base_tree,
+                self.squash_route(&set.base_tree)
+            )
+        })
     }
 
     /// The commit (of the last 200 commits of `HEAD`) whose tree is the base tree of the change
     /// set, or `None`.
     pub fn base_commit(&self, base_tree: &str) -> Option<String> {
         let log = self.repo.git(&["log", "--format=%H %T", "-n", "200", "HEAD"]).ok()?;
-        log.lines().filter_map(|line| line.split_once(' ')).find(|(_, tree)| *tree == base_tree).map(|(commit, _)| commit.to_string())
+        log.lines()
+            .filter_map(|line| line.split_once(' '))
+            .find(|(_, tree)| *tree == base_tree)
+            .map(|(commit, _)| commit.to_string())
     }
 
     /// The line of `status` that says if `HEAD` has a Semilla check (brief 5h, C4), or an empty
     /// text when `HEAD` is the tagged commit of the session.
     fn head_check_line(&mut self, tagged: Option<&str>) -> String {
-        let Ok(head) = self.repo.git(&["rev-parse", "HEAD"]) else { return String::new() };
+        let Ok(head) = self.repo.git(&["rev-parse", "HEAD"]) else {
+            return String::new();
+        };
         if tagged == Some(head.as_str()) {
             return String::new();
         }
         let short = &head[..head.len().min(7)];
-        let noted: BTreeSet<String> = self.repo.git(&["notes", "--ref=semilla", "list"]).unwrap_or_default().lines().filter_map(|line| line.split_whitespace().nth(1).map(str::to_string)).collect();
+        let noted: BTreeSet<String> = self
+            .repo
+            .git(&["notes", "--ref=semilla", "list"])
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| line.split_whitespace().nth(1).map(str::to_string))
+            .collect();
         match self.commit_check(&head, &noted) {
             CommitCheck::Accepted => format!("HEAD `{short}` has a Semilla check: for its result, run `semilla status {short}`\n"),
             CommitCheck::Rejected => format!("! HEAD `{short}`: its Semilla check is rejected. Run `semilla status {short}`\n"),
-            CommitCheck::DataOnly => format!("HEAD `{short}` has Semilla data, but this machine did not compute the full result. Run `semilla status {short}`\n"),
+            CommitCheck::DataOnly => {
+                format!("HEAD `{short}` has Semilla data, but this machine did not compute the full result. Run `semilla status {short}`\n")
+            }
             CommitCheck::None => format!("HEAD `{short}` has no Semilla check\n"),
         }
     }
@@ -2403,7 +3184,8 @@ impl App {
     pub(crate) fn fix_route(&self, set: &ChangeSet, report: &semilla_core::report::StepReport, tag: bool) -> String {
         // The route removes each step, and `HEAD` is not the base: the next first step would
         // start at `HEAD`.
-        let moved = set.steps.first().is_some_and(|step| step.index == report.step) && self.repo.commit_tree("HEAD").is_ok_and(|head| head != set.base_tree);
+        let moved =
+            set.steps.first().is_some_and(|step| step.index == report.step) && self.repo.commit_tree("HEAD").is_ok_and(|head| head != set.base_tree);
         let reset = if moved { self.base_commit(&set.base_tree) } else { None };
         let then = match (tag, reset.is_some()) {
             (true, true) => "Then run `git commit`, and then `semilla tag`.",
@@ -2417,7 +3199,9 @@ impl App {
     /// The exact commands that make the work one commit on the base of the change set (B4).
     fn squash_route(&self, base_tree: &str) -> String {
         match self.base_commit(base_tree) {
-            Some(base) => format!(". The change set must be one commit on its base. Run: `git reset --soft {base}`, then `git commit -m \"<message>\"`, then `semilla tag`"),
+            Some(base) => format!(
+                ". The change set must be one commit on its base. Run: `git reset --soft {base}`, then `git commit -m \"<message>\"`, then `semilla tag`"
+            ),
             None => String::new(),
         }
     }
@@ -2428,7 +3212,10 @@ impl App {
     pub(crate) fn check_step_of(&mut self, set: &ChangeSet, index: usize) -> Result<CheckResult> {
         // A syntax-only check (R62.5-3, R83.1-3) uses no build code state: it starts no build.
         let code = match set.steps.get(index) {
-            Some(step) if step.syntax_only => BuildCode { base: set.base_tree.clone(), ..Default::default() },
+            Some(step) if step.syntax_only => BuildCode {
+                base: set.base_tree.clone(),
+                ..Default::default()
+            },
             _ => self.build_code(set)?,
         };
         let one = one_step_set(set, index)?;
@@ -2438,7 +3225,11 @@ impl App {
     pub fn check(&mut self, only_step: Option<usize>, require_groups: bool) -> Result<CheckResult> {
         let mut set = self.current_changeset()?;
         let session = self.load_session()?;
-        let mut base_problem = if require_groups { self.base_problem(&set, session.commit.as_deref()) } else { None };
+        let mut base_problem = if require_groups {
+            self.base_problem(&set, session.commit.as_deref())
+        } else {
+            None
+        };
         if require_groups && session.replay.is_some() {
             base_problem = Some("a replay is in progress; end it with `semilla replay end` first".into());
         }
@@ -2467,27 +3258,58 @@ impl App {
         let count = |steps: usize| format!("{steps} step{}", if steps == 1 { "" } else { "s" });
         let head = self.repo.git(&["rev-parse", "HEAD"]).ok();
         if let (Some(tagged), None, None) = (&session.tagged, &session.open, &session.replay) {
-            let problem = match self.repo.read_note(tagged).ok().and_then(|note| serde_json::from_str::<ChangeSet>(&note).ok()) {
-                _ if head.as_deref() != Some(tagged.as_str()) => format!("the session is the closed change set of commit `{}`, but HEAD is `{}`: this result is not a result of HEAD. Run `semilla status HEAD`", short(tagged), head.as_deref().map(short).unwrap_or_default()),
-                None => format!("the session names the tagged commit `{}`, but that commit has no Semilla note: this result is not a result of the commit", short(tagged)),
+            let problem = match self
+                .repo
+                .read_note(tagged)
+                .ok()
+                .and_then(|note| serde_json::from_str::<ChangeSet>(&note).ok())
+            {
+                _ if head.as_deref() != Some(tagged.as_str()) => format!(
+                    "the session is the closed change set of commit `{}`, but HEAD is `{}`: this result is not a result of HEAD. Run `semilla status HEAD`",
+                    short(tagged),
+                    head.as_deref().map(short).unwrap_or_default()
+                ),
+                None => format!(
+                    "the session names the tagged commit `{}`, but that commit has no Semilla note: this result is not a result of the commit",
+                    short(tagged)
+                ),
                 Some(set) => match self.check_binding(tagged, &set) {
                     // The change set of the note belongs to `HEAD`: the result is its result.
                     Ok(()) => {
-                        let base = self.repo.parent(tagged).ok().flatten().map(|base| format!("the base `{}`", short(&base))).unwrap_or_else(|| "no base commit".to_string());
+                        let base = self
+                            .repo
+                            .parent(tagged)
+                            .ok()
+                            .flatten()
+                            .map(|base| format!("the base `{}`", short(&base)))
+                            .unwrap_or_else(|| "no base commit".to_string());
                         let result = self.check_set(&set, require_groups)?;
-                        return Ok((format!("verify: {base}, {}, the tagged commit `{}`", count(set.steps.len()), short(tagged)), result));
+                        return Ok((
+                            format!("verify: {base}, {}, the tagged commit `{}`", count(set.steps.len()), short(tagged)),
+                            result,
+                        ));
                     }
                     Err(error) => format!("the note of the tagged commit `{}` does not belong to it: {error}", short(tagged)),
                 },
             };
             let mut result = self.check(None, require_groups)?;
             add_problem(&mut result, problem);
-            return Ok((format!("verify: {}, the session of this folder (not a commit)", count(result.report.steps.len())), result));
+            return Ok((
+                format!("verify: {}, the session of this folder (not a commit)", count(result.report.steps.len())),
+                result,
+            ));
         }
         let set = self.current_changeset()?;
         let mut result = self.check(None, require_groups)?;
-        let chain = self.repo.git(&["log", "--first-parent", "--format=%H %T", "-n", "200", "HEAD"]).unwrap_or_default();
-        let base = chain.lines().filter_map(|line| line.split_once(' ')).find(|(_, tree)| *tree == set.base_tree).map(|(commit, _)| commit.to_string());
+        let chain = self
+            .repo
+            .git(&["log", "--first-parent", "--format=%H %T", "-n", "200", "HEAD"])
+            .unwrap_or_default();
+        let base = chain
+            .lines()
+            .filter_map(|line| line.split_once(' '))
+            .find(|(_, tree)| *tree == set.base_tree)
+            .map(|(commit, _)| commit.to_string());
         if !set.steps.is_empty() {
             let last = set.steps.last().map(|step| step.tree_after.clone()).unwrap_or_default();
             let (head_tree, work_tree) = (self.repo.commit_tree("HEAD").unwrap_or_default(), self.repo.write_tree()?);
@@ -2500,13 +3322,31 @@ impl App {
                 Ok(semilla_syntax::diff(&one, &other, &Default::default()).is_empty())
             };
             if base.is_none() {
-                add_problem(&mut result, format!("the session does not agree with git: it starts at tree {}, but no commit on the first-parent chain of HEAD has that tree", short(&set.base_tree)));
+                add_problem(
+                    &mut result,
+                    format!(
+                        "the session does not agree with git: it starts at tree {}, but no commit on the first-parent chain of HEAD has that tree",
+                        short(&set.base_tree)
+                    ),
+                );
             } else if !same(&head_tree)? && !same(&work_tree)? {
-                add_problem(&mut result, format!("the session does not agree with git: its last step ends at tree {}, but HEAD has tree {} and the working files are different too. An edit has no step, or the session is not the session of this work", short(&last), short(&head_tree)));
+                add_problem(
+                    &mut result,
+                    format!(
+                        "the session does not agree with git: its last step ends at tree {}, but HEAD has tree {} and the working files are different too. An edit has no step, or the session is not the session of this work",
+                        short(&last),
+                        short(&head_tree)
+                    ),
+                );
             }
         }
-        let base = base.map(|base| format!("the base `{}`", short(&base))).unwrap_or_else(|| "no base commit".to_string());
-        Ok((format!("verify: {base}, {}, the session of this folder (not a commit)", count(set.steps.len())), result))
+        let base = base
+            .map(|base| format!("the base `{}`", short(&base)))
+            .unwrap_or_else(|| "no base commit".to_string());
+        Ok((
+            format!("verify: {base}, {}, the session of this folder (not a commit)", count(set.steps.len())),
+            result,
+        ))
     }
 
     /// [R93.1-1] The stored step results for the check of a change set: the inputs of the check
@@ -2516,23 +3356,56 @@ impl App {
             return None;
         }
         let db = crate::recstore::database_for(&self.repo.cache_dir()).or_else(|| crate::recstore::open_database(&self.repo.cache_dir()))?;
-        let oracle = NormalOracle { repo: self.repo.clone(), code: code.clone(), mode: self.mode, log: Default::default(), added: Default::default(), after_commit: set.after_commit.is_some() };
+        let oracle = NormalOracle {
+            repo: self.repo.clone(),
+            code: code.clone(),
+            mode: self.mode,
+            log: Default::default(),
+            added: Default::default(),
+            after_commit: set.after_commit.is_some(),
+        };
         let driver = semilla_normal::cargo::find_driver().ok();
         // Each variable of Semilla can change a check (a test switch, a budget); the timing
         // lines change no result.
-        let variables: Vec<String> = std::env::vars().filter(|(name, _)| name.starts_with("SEMILLA_") && name != "SEMILLA_TIMING").map(|(name, value)| format!("{name}={value}")).collect();
-        let common = format!("mode {:?}\nafter commit {}\ntools {}\nvariables {variables:?}", self.mode, set.after_commit.is_some(), self.tools_key());
+        let variables: Vec<String> = std::env::vars()
+            .filter(|(name, _)| name.starts_with("SEMILLA_") && name != "SEMILLA_TIMING")
+            .map(|(name, value)| format!("{name}={value}"))
+            .collect();
+        let common = format!(
+            "mode {:?}\nafter commit {}\ntools {}\nvariables {variables:?}",
+            self.mode,
+            set.after_commit.is_some(),
+            self.tools_key()
+        );
         let mut inputs = BTreeMap::new();
         for step in &set.steps {
             // The build code state of the two trees: the folder set of each tree (its key), and
             // the settings of its builds outside the tree.
             let tree = |tree: &str| match oracle.root(tree) {
-                Ok((root, marked)) => format!("{} {marked} {}", root.display(), semilla_normal::cargo::settings_key(&root.join("build"), driver.as_deref())),
+                Ok((root, marked)) => format!(
+                    "{} {marked} {}",
+                    root.display(),
+                    semilla_normal::cargo::settings_key(&root.join("build"), driver.as_deref())
+                ),
                 Err(error) => format!("no folder set: {error:#}"),
             };
-            inputs.insert(step.index, format!("{common}\nskipped {}\nhost files {:?}\nbefore {}\nafter {}", skip.contains(&step.index), code.host_files(step), tree(&step.tree_before), tree(&step.tree_after)));
+            inputs.insert(
+                step.index,
+                format!(
+                    "{common}\nskipped {}\nhost files {:?}\nbefore {}\nafter {}",
+                    skip.contains(&step.index),
+                    code.host_files(step),
+                    tree(&step.tree_before),
+                    tree(&step.tree_after)
+                ),
+            );
         }
-        Some(StoredSteps { db, inputs, log: log.clone(), noted: 0 })
+        Some(StoredSteps {
+            db,
+            inputs,
+            log: log.clone(),
+            noted: 0,
+        })
     }
 
     pub fn check_set(&mut self, set: &ChangeSet, require_groups: bool) -> Result<CheckResult> {
@@ -2557,7 +3430,14 @@ impl App {
             None
         } else {
             let (repo, mode, after_commit) = (self.repo.clone(), self.mode, set.after_commit.is_some());
-            Some(reuse(&mut self.oracle, oracle_key, || NormalOracle { repo, code: code.clone(), mode, log: log.clone(), added: Default::default(), after_commit }))
+            Some(reuse(&mut self.oracle, oracle_key, || NormalOracle {
+                repo,
+                code: code.clone(),
+                mode,
+                log: log.clone(),
+                added: Default::default(),
+                after_commit,
+            }))
         };
         let inner: &dyn semilla_verify::BodyOracle = match &normal {
             Some(normal) => normal.as_ref(),
@@ -2566,7 +3446,14 @@ impl App {
         let bodies = Guard { inner, skip: &skip, code };
         // [R85.2-2] A feature of the list that no tree of a step has is an error of the command.
         if !self.no_bodies {
-            let oracle = NormalOracle { repo: self.repo.clone(), code: code.clone(), mode: self.mode, log: Default::default(), added: Default::default(), after_commit: false };
+            let oracle = NormalOracle {
+                repo: self.repo.clone(),
+                code: code.clone(),
+                mode: self.mode,
+                log: Default::default(),
+                added: Default::default(),
+                after_commit: false,
+            };
             for step in set.steps.iter().filter(|step| !skip.contains(&step.index)) {
                 oracle.check_list(step)?;
             }
@@ -2577,12 +3464,20 @@ impl App {
         let trees: BTreeSet<String> = set.steps.iter().flat_map(|s| [s.tree_before.clone(), s.tree_after.clone()]).collect();
         // The key of a step result has each input of the step check that is not in the step.
         let stored = self.stored_steps(set, &skip, code, &log);
-        let mut memo = StepMemo { results: std::mem::take(&mut self.step_memo), inputs: format!("{:?} {} {skip:?} {code:?} {}", self.mode, self.no_bodies, set.after_commit.is_some()), stored };
+        let mut memo = StepMemo {
+            results: std::mem::take(&mut self.step_memo),
+            inputs: format!("{:?} {} {skip:?} {code:?} {}", self.mode, self.no_bodies, set.after_commit.is_some()),
+            stored,
+        };
         // [R96.1-1] The task of the builds of each step with no result in the memo starts now
         // (design 96): the builds read only the trees, so they run while this thread loads the
         // two syntax trees and checks the syntax of the step.
         let to_build: Vec<&Step> = match &normal {
-            Some(_) => set.steps.iter().filter(|step| !step.syntax_only && !skip.contains(&step.index) && !memo.has(step)).collect(),
+            Some(_) => set
+                .steps
+                .iter()
+                .filter(|step| !step.syntax_only && !skip.contains(&step.index) && !memo.has(step))
+                .collect(),
             None => Vec::new(),
         };
         let (mut report, mut outcomes, started, cache) = std::thread::scope(|scope| -> Result<_> {
@@ -2602,7 +3497,17 @@ impl App {
             // name records into the copy, design 70); each other reader reads the shared value.
             let mut load = |tree: &str| cache.get(tree).cloned().with_context(|| format!("no workspace for tree {tree}"));
             let started = std::time::Instant::now();
-            let (report, outcomes) = semilla_verify::verify_changeset_shared(set, &mut load, &bodies, &exprs, Options { require_groups, derive_edits: true }, &mut memo);
+            let (report, outcomes) = semilla_verify::verify_changeset_shared(
+                set,
+                &mut load,
+                &bodies,
+                &exprs,
+                Options {
+                    require_groups,
+                    derive_edits: true,
+                },
+                &mut memo,
+            );
             Ok((report, outcomes, started, cache))
         })?;
         self.step_memo = memo.results;
@@ -2611,15 +3516,33 @@ impl App {
         // The earlier steps come from the session when the set is one step of it.
         // [R99.7-1] The end of the check of a change set is on the time line (design 99).
         let _end_span = semilla_core::tasks::span("the end of the check of a change set");
-        let full = self.current_changeset().ok().filter(|full| set.steps.iter().all(|step| full.steps.get(step.index).is_some_and(|known| known.tree_after == step.tree_after)));
-        later_claims(set, full.as_ref().map(|full| full.steps.as_slice()).unwrap_or(&set.steps), &bodies, &mut report.steps);
+        let full = self.current_changeset().ok().filter(|full| {
+            set.steps
+                .iter()
+                .all(|step| full.steps.get(step.index).is_some_and(|known| known.tree_after == step.tree_after))
+        });
+        later_claims(
+            set,
+            full.as_ref().map(|full| full.steps.as_slice()).unwrap_or(&set.steps),
+            &bodies,
+            &mut report.steps,
+        );
         for outcome in &mut outcomes {
             if let Some(found) = report.steps.iter().find(|step| step.step == outcome.report.step) {
                 outcome.report.intent_claims = found.intent_claims.clone();
             }
         }
-        for step in report.steps.iter_mut().chain(outcomes.iter_mut().map(|outcome| &mut outcome.report)).filter(|step| skip.contains(&step.step)) {
-            let change = note.as_ref().and_then(|note| note.changes.iter().find(|change| change.steps.contains(&step.step))).map(|change| change.step).unwrap_or(step.step);
+        for step in report
+            .steps
+            .iter_mut()
+            .chain(outcomes.iter_mut().map(|outcome| &mut outcome.report))
+            .filter(|step| skip.contains(&step.step))
+        {
+            let change = note
+                .as_ref()
+                .and_then(|note| note.changes.iter().find(|change| change.steps.contains(&step.step)))
+                .map(|change| change.step)
+                .unwrap_or(step.step);
             mark_not_checked(step, &format!("build code changed in step {change}"));
         }
         // I6: each proof of a step that used changed build code has the mark. The facts for a
@@ -2636,20 +3559,44 @@ impl App {
             }
             // A build code change shows its diff. A fact of an item has no content: the first
             // such fact of a file gets the change of the file.
-            let Some(trees) = set.steps.iter().find(|change| change.index == step.step).and_then(|change| cache.get(&change.tree_before).map(|ws| &**ws).zip(cache.get(&change.tree_after).map(|ws| &**ws))) else { continue };
-            let mut seen: BTreeSet<String> = step.facts.iter().filter(|fact| fact.build_code_change && fact.content.is_some()).filter_map(|fact| fact.file.clone()).collect();
+            let Some(trees) = set.steps.iter().find(|change| change.index == step.step).and_then(|change| {
+                cache
+                    .get(&change.tree_before)
+                    .map(|ws| &**ws)
+                    .zip(cache.get(&change.tree_after).map(|ws| &**ws))
+            }) else {
+                continue;
+            };
+            let mut seen: BTreeSet<String> = step
+                .facts
+                .iter()
+                .filter(|fact| fact.build_code_change && fact.content.is_some())
+                .filter_map(|fact| fact.file.clone())
+                .collect();
             for fact in step.facts.iter_mut().filter(|fact| fact.build_code_change && fact.content.is_none()) {
-                let Some(file) = fact.file.clone().filter(|file| seen.insert(file.clone())) else { continue };
+                let Some(file) = fact.file.clone().filter(|file| seen.insert(file.clone())) else {
+                    continue;
+                };
                 let text = |ws: &Workspace| ws.other_files.get(&file).or_else(|| ws.rust_files.get(&file)).cloned();
                 let size = |ws: &Workspace| ws.files.get(&file).map(|entry| entry.size);
                 let (old, new) = (text(trees.0), text(trees.1));
-                fact.content = Some(semilla_verify::files::content_change(old.as_deref(), new.as_deref(), size(trees.0), size(trees.1)));
+                fact.content = Some(semilla_verify::files::content_change(
+                    old.as_deref(),
+                    new.as_deref(),
+                    size(trees.0),
+                    size(trees.1),
+                ));
             }
         }
         report.build_code = note;
         // [R85.4-1] The configurations outside the list of each step with a list that is not the
         // full list: they name the option for each condition that the list does not cover.
-        let others: BTreeMap<usize, Vec<semilla_verify::OtherConfig>> = set.steps.iter().filter(|step| !semilla_verify::BodyOracle::full_list(&bodies, step)).map(|step| (step.index, semilla_verify::BodyOracle::other_configs(&bodies, step))).collect();
+        let others: BTreeMap<usize, Vec<semilla_verify::OtherConfig>> = set
+            .steps
+            .iter()
+            .filter(|step| !semilla_verify::BodyOracle::full_list(&bodies, step))
+            .map(|step| (step.index, semilla_verify::BodyOracle::other_configs(&bodies, step)))
+            .collect();
         report.configs = config_note(set, &log, &cache, &others).map(|note| semilla_core::report::ConfigNote { option_list, ..note });
         crate::timing("verify the change set (with the body checks)", started);
         // The parts of that time (batch 5x, part F).
@@ -2666,7 +3613,10 @@ impl App {
         crate::recstore::count_work();
         semilla_core::timing::print_all();
         // The test rule of `tests` groups needs the test items of all trees.
-        let test_items: BTreeSet<String> = cache.values().flat_map(|ws| ws.items.values().filter(|i| i.test).map(|i| i.path.clone())).collect();
+        let test_items: BTreeSet<String> = cache
+            .values()
+            .flat_map(|ws| ws.items.values().filter(|i| i.test).map(|i| i.path.clone()))
+            .collect();
         semilla_verify::organize::check_test_groups(set, &test_items, &mut report);
         // The reviewer's decisions on the pair warnings (from the review UI).
         let review = semilla_ui::review::ReviewFile::load(&self.review_file());
@@ -2697,9 +3647,21 @@ impl App {
         }
         let text_span = semilla_core::tasks::span("the text and the change tree of a check");
         let text = format!("{}{}", semilla_verify::views::text_report(&report.steps), summary_line(&report));
-        let (base, head) = (self.shared_workspace(&set.base_tree).unwrap_or_default(), self.shared_workspace(&set.head_tree).unwrap_or_default());
+        let (base, head) = (
+            self.shared_workspace(&set.base_tree).unwrap_or_default(),
+            self.shared_workspace(&set.head_tree).unwrap_or_default(),
+        );
         let empty = semilla_syntax::Workspace::default();
-        let step_trees: Vec<(&semilla_syntax::Workspace, &semilla_syntax::Workspace)> = set.steps.iter().map(|s| (cache.get(&s.tree_before).map(|ws| &**ws).unwrap_or(&empty), cache.get(&s.tree_after).map(|ws| &**ws).unwrap_or(&empty))).collect();
+        let step_trees: Vec<(&semilla_syntax::Workspace, &semilla_syntax::Workspace)> = set
+            .steps
+            .iter()
+            .map(|s| {
+                (
+                    cache.get(&s.tree_before).map(|ws| &**ws).unwrap_or(&empty),
+                    cache.get(&s.tree_after).map(|ws| &**ws).unwrap_or(&empty),
+                )
+            })
+            .collect();
         let mut tree = semilla_verify::views::change_tree_with(&outcomes, &head, &base, &step_trees);
         if let Some(note) = &report.build_code {
             // The tree of one step has no step numbers on its nodes.
@@ -2710,7 +3672,12 @@ impl App {
             mark_tree(&mut tree, note, lone);
         }
         drop(text_span);
-        Ok(CheckResult { report, outcomes, text, tree })
+        Ok(CheckResult {
+            report,
+            outcomes,
+            text,
+            tree,
+        })
     }
 
     // ----- pair warnings -----
@@ -2723,7 +3690,11 @@ impl App {
         let text = match reason {
             Some(reason) if reason.trim().len() < 10 => bail!("give a reason of at least 10 characters: the reviewer reads it"),
             Some(reason) => {
-                session.changeset.pair_refusals.push(semilla_core::PairRefusal { old: old.to_string(), new: new.to_string(), reason: reason.trim().to_string() });
+                session.changeset.pair_refusals.push(semilla_core::PairRefusal {
+                    old: old.to_string(),
+                    new: new.to_string(),
+                    reason: reason.trim().to_string(),
+                });
                 format!("refused the pair warning `{old} -> {new}`; the reviewer sees the reason and can still accept the warning")
             }
             None => format!("removed the refusal of `{old} -> {new}`"),
@@ -2737,7 +3708,13 @@ impl App {
     pub fn group_set(&mut self, id: &str, kind: GroupKind, title: &str, why: &str, steps: Vec<usize>) -> Result<()> {
         let mut session = self.load_session()?;
         session.changeset.groups.retain(|group| group.id != id);
-        session.changeset.groups.push(Group { id: id.to_string(), title: title.to_string(), kind, why: why.to_string(), steps });
+        session.changeset.groups.push(Group {
+            id: id.to_string(),
+            title: title.to_string(),
+            kind,
+            why: why.to_string(),
+            steps,
+        });
         session.changeset.groups.sort_by(|a, b| a.id.cmp(&b.id));
         let test_items = self.test_items(&session.changeset)?;
         semilla_verify::organize::place_new_claims(&mut session.changeset, id, &test_items);
@@ -2758,7 +3735,11 @@ impl App {
     pub fn subgroups_suggest(&mut self, group: &str) -> Result<Vec<Subgroup>> {
         let set = self.load_session()?.changeset;
         let result = self.check_set(&set, false)?;
-        let test_items: BTreeSet<String> = self.workspaces.values().flat_map(|ws| ws.items.values().filter(|i| i.test).map(|i| i.path.clone())).collect();
+        let test_items: BTreeSet<String> = self
+            .workspaces
+            .values()
+            .flat_map(|ws| ws.items.values().filter(|i| i.test).map(|i| i.path.clone()))
+            .collect();
         Ok(semilla_verify::organize::suggest(&set, group, &result.report.steps, &test_items))
     }
 
@@ -2772,7 +3753,9 @@ impl App {
                 subgroup.id = format!("{group}:{index}");
             }
             subgroup.new_claims.clear();
-            subgroup.edited = !suggestion.iter().any(|s| s.role == subgroup.role && s.claims == subgroup.claims && s.title == subgroup.title);
+            subgroup.edited = !suggestion
+                .iter()
+                .any(|s| s.role == subgroup.role && s.claims == subgroup.claims && s.title == subgroup.title);
         }
         let mut candidate = session.changeset.clone();
         candidate.subgroups.retain(|s| s.group != group);
@@ -2781,7 +3764,12 @@ impl App {
         self.no_bodies = true;
         let result = self.check_set(&candidate, false);
         self.no_bodies = saved;
-        let errors: Vec<String> = result?.report.organization.into_iter().filter(|e| e.contains("subgroup") || e.contains(&format!("group {group}"))).collect();
+        let errors: Vec<String> = result?
+            .report
+            .organization
+            .into_iter()
+            .filter(|e| e.contains("subgroup") || e.contains(&format!("group {group}")))
+            .collect();
         // A rejected layout is not saved.
         if errors.is_empty() {
             session.changeset = candidate;
@@ -2820,9 +3808,18 @@ impl App {
                 set.head_tree == tree || semilla_syntax::diff(&last, &head, &Default::default()).is_empty()
             };
             if !fits {
-                let on_tagged = self.repo.git(&["merge-base", "--is-ancestor", tagged, &commit]).is_ok() || parent_tree.as_ref() == Some(&set.base_tree);
-                let base = if on_tagged { tagged.clone() } else { self.repo.git(&["rev-parse", &format!("{commit}^")]).unwrap_or_else(|_| format!("{commit}^")) };
-                bail!("commit {commit} has no step. Run `git reset --soft {base}`, then `semilla step \"<intent>\"`, then `git commit`, then `semilla tag`.");
+                let on_tagged =
+                    self.repo.git(&["merge-base", "--is-ancestor", tagged, &commit]).is_ok() || parent_tree.as_ref() == Some(&set.base_tree);
+                let base = if on_tagged {
+                    tagged.clone()
+                } else {
+                    self.repo
+                        .git(&["rev-parse", &format!("{commit}^")])
+                        .unwrap_or_else(|_| format!("{commit}^"))
+                };
+                bail!(
+                    "commit {commit} has no step. Run `git reset --soft {base}`, then `semilla step \"<intent>\"`, then `git commit`, then `semilla tag`."
+                );
             }
         }
         // The change set must start at the parent commit, so that every change of the commit is
@@ -2830,7 +3827,11 @@ impl App {
         if let Some(parent) = parent_tree {
             if parent != set.base_tree {
                 // B4: a commit between the steps. The fix is one commit on the base.
-                return Err(anyhow::anyhow!("the change set starts at tree {}, but the parent of {commit} has tree {parent}; the changes between them have no claim{}", set.base_tree, self.squash_route(&set.base_tree)));
+                return Err(anyhow::anyhow!(
+                    "the change set starts at tree {}, but the parent of {commit} has tree {parent}; the changes between them have no claim{}",
+                    set.base_tree,
+                    self.squash_route(&set.base_tree)
+                ));
             }
         }
         if set.head_tree != tree {
@@ -2841,11 +3842,17 @@ impl App {
                 // 5y, B2 (trial 8): `git commit -am` does not add a new file. The working files
                 // have the changes of the last step, and the commit does not.
                 let work = self.repo.write_tree()?;
-                if self.repo.commit_tree("HEAD").ok().as_deref() == Some(tree.as_str()) && work != tree && (work == set.head_tree || semilla_syntax::diff(&last, &self.workspace(&work)?, &Default::default()).is_empty()) {
+                if self.repo.commit_tree("HEAD").ok().as_deref() == Some(tree.as_str())
+                    && work != tree
+                    && (work == set.head_tree || semilla_syntax::diff(&last, &self.workspace(&work)?, &Default::default()).is_empty())
+                {
                     bail!("{}", self.missing_in_commit(&tree, &set.head_tree));
                 }
                 // B1: the commands for an edit after the last step.
-                bail!("the last step ends at tree {}, but commit {commit} has tree {tree}: an edit after the last step has no step. {step_fix}, then `git commit --amend --no-edit`, then `semilla tag`.", set.head_tree);
+                bail!(
+                    "the last step ends at tree {}, but commit {commit} has tree {tree}: an edit after the last step has no step. {step_fix}, then `git commit --amend --no-edit`, then `semilla tag`.",
+                    set.head_tree
+                );
             }
             set.head_tree = tree.clone();
         }
@@ -2854,7 +3861,12 @@ impl App {
         }
         // `tag` stores only a change set that `verify --final` accepts.
         let verdict = self.check(None, true)?;
-        let mut line = verdict.text.lines().find(|line| line.starts_with("result:")).unwrap_or("result: rejected").to_string();
+        let mut line = verdict
+            .text
+            .lines()
+            .find(|line| line.starts_with("result:"))
+            .unwrap_or("result: rejected")
+            .to_string();
         if !verdict.report.accepted {
             // B1: a rejected final check has "result: rejected" as its first line.
             if !line.starts_with("result: rejected") {
@@ -2868,9 +3880,17 @@ impl App {
                 reasons.extend(step_problems(step).into_iter().map(|problem| format!("step {}: {problem}", step.step)));
             }
             reasons.extend(verdict.report.organization.iter().cloned());
-            let route = verdict.report.steps.iter().find(|step| !step.accepted()).map(|step| format!("\n{}", self.fix_route(&set, step, true))).unwrap_or_default();
+            let route = verdict
+                .report
+                .steps
+                .iter()
+                .find(|step| !step.accepted())
+                .map(|step| format!("\n{}", self.fix_route(&set, step, true)))
+                .unwrap_or_default();
             let list = reasons.iter().map(|r| format!("\n  ✗ {r}")).collect::<String>();
-            return Err(anyhow::Error::new(Rejected(format!("{line}\n`tag` stores nothing: the final check rejects the change set{list}{route}"))));
+            return Err(anyhow::Error::new(Rejected(format!(
+                "{line}\n`tag` stores nothing: the final check rejects the change set{list}{route}"
+            ))));
         }
         self.repo.write_note(&commit, &serde_json::to_string_pretty(&set)?)?;
         // B1 of batch 5j: the session jobs are done. Their result moves to the tagged commit.
@@ -2879,28 +3899,59 @@ impl App {
         session.tagged = Some(commit.clone());
         self.save_session(&session)?;
         // The step refs of an older tag of the same commit do not stay.
-        for old in self.repo.git(&["for-each-ref", "--format=%(refname)", &format!("refs/semilla/{commit}/")]).unwrap_or_default().lines() {
+        for old in self
+            .repo
+            .git(&["for-each-ref", "--format=%(refname)", &format!("refs/semilla/{commit}/")])
+            .unwrap_or_default()
+            .lines()
+        {
             let _ = self.repo.git(&["update-ref", "-d", old]);
         }
-        self.repo.keep_tree(&format!("refs/semilla/{commit}/base"), &set.base_tree, "semilla base")?;
+        self.repo
+            .keep_tree(&format!("refs/semilla/{commit}/base"), &set.base_tree, "semilla base")?;
         for step in &set.steps {
-            self.repo.keep_tree(&format!("refs/semilla/{commit}/step-{}", step.index), &step.tree_after, &format!("semilla step {}", step.index))?;
+            self.repo.keep_tree(
+                &format!("refs/semilla/{commit}/step-{}", step.index),
+                &step.tree_after,
+                &format!("semilla step {}", step.index),
+            )?;
         }
         // The final check above ran phase 2 already (design 24.3): store it as the report of the
         // commit, so that `status` and `review` need no new run on this machine.
         let hash = crate::background::changeset_hash(&set);
         if verdict.report.phase == "full" {
-            let stored = crate::background::StoredReport { key: commit.clone(), tree: tree.clone(), hash, tools: self.tools_key(), report: verdict.report.clone(), text: verdict.text.clone() };
+            let stored = crate::background::StoredReport {
+                key: commit.clone(),
+                tree: tree.clone(),
+                hash,
+                tools: self.tools_key(),
+                report: verdict.report.clone(),
+                text: verdict.text.clone(),
+            };
             crate::background::store(self, &stored)?;
         } else {
-            let job = crate::background::Job { key: commit.clone(), hash, changeset: None, mode: self.mode };
+            let job = crate::background::Job {
+                key: commit.clone(),
+                hash,
+                changeset: None,
+                mode: self.mode,
+            };
             crate::background::enqueue(self, &job)?;
             crate::background::spawn_worker(self)?;
         }
-        let notice: String = self.base_notice(&set, Some(&commit)).into_iter().chain(self.base_build_code_notice(&set, Some(&commit))).map(|notice| format!("\n{notice}")).collect();
+        let notice: String = self
+            .base_notice(&set, Some(&commit))
+            .into_iter()
+            .chain(self.base_build_code_notice(&set, Some(&commit)))
+            .map(|notice| format!("\n{notice}"))
+            .collect();
         // Design 53: `tag` shows each marked line of the build check that `status` shows (a step
         // with no check, a step with a target that does not build). It does not refuse the tag.
-        let marks: String = semilla_core::claim::build_check_lines(&set.steps).iter().filter(|line| line.starts_with("! ")).map(|line| format!("\n{}", semilla_core::text::inline(line))).collect();
+        let marks: String = semilla_core::claim::build_check_lines(&set.steps)
+            .iter()
+            .filter(|line| line.starts_with("! "))
+            .map(|line| format!("\n{}", semilla_core::text::inline(line)))
+            .collect();
         // Design 54.5: the count of the facts of the agent, and of the items that are not stated.
         let agent: usize = verdict.report.steps.iter().map(|step| step.agent_facts.len()).sum();
         let mut gaps = format!("\n{agent} fact(s) of the agent, each one checked");
@@ -2917,14 +3968,21 @@ impl App {
         if let Some(line) = verdict.report.comment_count_line() {
             gaps.push_str(&format!("\n{line}"));
         }
-        Ok(format!("{line}\ntagged {commit} with {} steps; the change set is closed{notice}{marks}{gaps}", set.steps.len()))
+        Ok(format!(
+            "{line}\ntagged {commit} with {} steps; the change set is closed{notice}{marks}{gaps}",
+            set.steps.len()
+        ))
     }
 
     /// Loads the change set of a tagged commit into the session (for a review).
     pub fn load(&mut self, commit: &str) -> Result<String> {
         let (commit, set) = self.commit_changeset(commit)?;
         let steps = set.steps.len();
-        self.save_session(&Session { changeset: set.clone(), tagged: Some(commit.clone()), ..Default::default() })?;
+        self.save_session(&Session {
+            changeset: set.clone(),
+            tagged: Some(commit.clone()),
+            ..Default::default()
+        })?;
         // Batch 5y (A3, C4): `load` is a reviewer output. It starts with the build code line
         // (design 28.4), and it prints the result that this machine has for the commit: the
         // stored result, or phase 1 now. It takes no result from the note (rule T6).
@@ -2952,7 +4010,10 @@ impl App {
         if full || result_fails(&result, false) {
             text.push_str(result.lines().next().unwrap_or_default());
         } else {
-            text.push_str(&format!("phase 1 ok; this machine has no phase 2 result for the commit. For the result, run `semilla status {}`", &commit[..commit.len().min(7)]));
+            text.push_str(&format!(
+                "phase 1 ok; this machine has no phase 2 result for the commit. For the result, run `semilla status {}`",
+                &commit[..commit.len().min(7)]
+            ));
         }
         Ok(text)
     }
@@ -2963,7 +4024,17 @@ impl App {
         use semilla_core::view::{GraphEdge, GraphEdgeKind, GraphNode, GraphNodeKind, Status};
         // The folder set of the tree. A command with `--no-build-code` reads no record of a
         // tree with changed build code.
-        let Ok((root, marked)) = (NormalOracle { repo: self.repo.clone(), code: code.clone(), mode: self.mode, log: Default::default(), added: Default::default(), after_commit: false }).root(tree) else { return };
+        let Ok((root, marked)) = (NormalOracle {
+            repo: self.repo.clone(),
+            code: code.clone(),
+            mode: self.mode,
+            log: Default::default(),
+            added: Default::default(),
+            after_commit: false,
+        })
+        .root(tree) else {
+            return;
+        };
         let settings = semilla_normal::cargo::settings_key(&root.join("build"), semilla_normal::cargo::find_driver().ok().as_deref());
         let cache = root.join("mir").join(tree).join(format!("n0-s{settings}"));
         if !cache.join(".complete").exists() || (!marked && cache.join(crate::oracle::BUILD_CODE_FILE).exists()) {
@@ -2979,23 +4050,49 @@ impl App {
         let mut functions: BTreeMap<&str, Vec<&semilla_syntax::Item>> = BTreeMap::new();
         for record in records.iter() {
             let Some(span) = &record.span else { continue };
-            let candidates = functions.entry(span.file.as_str()).or_insert_with(|| workspace.items.values().filter(|item| item.kind == semilla_syntax::ItemKind::Fn && span.file.ends_with(&item.file)).collect());
-            let item = candidates.iter().copied().filter(|item| item.line_start <= span.line_start && span.line_start <= item.line_end).min_by_key(|item| item.line_end - item.line_start);
+            let candidates = functions.entry(span.file.as_str()).or_insert_with(|| {
+                workspace
+                    .items
+                    .values()
+                    .filter(|item| item.kind == semilla_syntax::ItemKind::Fn && span.file.ends_with(&item.file))
+                    .collect()
+            });
+            let item = candidates
+                .iter()
+                .copied()
+                .filter(|item| item.line_start <= span.line_start && span.line_start <= item.line_end)
+                .min_by_key(|item| item.line_end - item.line_start);
             let Some(item) = item else { continue };
             for external in &record.externals {
-                calls.entry(item.path.clone()).or_default().entry(external.path.clone()).or_default().extend(external.badges.iter().cloned());
+                calls
+                    .entry(item.path.clone())
+                    .or_default()
+                    .entry(external.path.clone())
+                    .or_default()
+                    .extend(external.badges.iter().cloned());
             }
         }
         if calls.is_empty() {
             return;
         }
         // The MIR knows the real calls of these functions: drop their guessed external edges.
-        graph.edges.retain(|edge| !(edge.kind == GraphEdgeKind::Call && edge.to.starts_with("ext::") && calls.contains_key(&edge.from)));
+        graph
+            .edges
+            .retain(|edge| !(edge.kind == GraphEdgeKind::Call && edge.to.starts_with("ext::") && calls.contains_key(&edge.from)));
         for (from, targets) in calls {
             for (path, badges) in targets {
                 let id = format!("ext::{path}");
                 match graph.nodes.iter_mut().find(|node| node.id == id) {
-                    Some(node) => node.badges = node.badges.iter().cloned().chain(badges.iter().cloned()).collect::<BTreeSet<_>>().into_iter().collect(),
+                    Some(node) => {
+                        node.badges = node
+                            .badges
+                            .iter()
+                            .cloned()
+                            .chain(badges.iter().cloned())
+                            .collect::<BTreeSet<_>>()
+                            .into_iter()
+                            .collect()
+                    }
                     None => graph.nodes.push(GraphNode {
                         id: id.clone(),
                         label: path.clone(),
@@ -3009,7 +4106,12 @@ impl App {
                         file: None,
                     }),
                 }
-                graph.edges.push(GraphEdge { from: from.clone(), to: id, kind: GraphEdgeKind::Call, status: Status::Same });
+                graph.edges.push(GraphEdge {
+                    from: from.clone(),
+                    to: id,
+                    kind: GraphEdgeKind::Call,
+                    status: Status::Same,
+                });
             }
         }
         // Remove the external nodes without an edge.
@@ -3074,7 +4176,14 @@ impl App {
 
     pub(crate) fn store_session_result(&mut self, set: &ChangeSet) -> Result<()> {
         let (report, text, _) = self.review_parts(set, None)?;
-        let stored = crate::background::StoredReport { key: "session".into(), tree: String::new(), hash: crate::background::changeset_hash(set), tools: self.tools_key(), report, text };
+        let stored = crate::background::StoredReport {
+            key: "session".into(),
+            tree: String::new(),
+            hash: crate::background::changeset_hash(set),
+            tools: self.tools_key(),
+            report,
+            text,
+        };
         let _span = semilla_core::tasks::span("the write of the session report");
         crate::background::store(self, &stored)
     }
@@ -3107,7 +4216,11 @@ impl App {
         let base_ws = self.shared_workspace(&set.base_tree).unwrap_or_default();
         let finals = semilla_verify::views::final_edits(&result.outcomes, &base_ws, &head_ws);
         for (item, (statuses, removed)) in semilla_verify::views::final_flow_inputs(&finals) {
-            if let Some(flow) = head_ws.items.get(&item).and_then(|it| semilla_syntax::flow::flow_view(it, &statuses, removed)) {
+            if let Some(flow) = head_ws
+                .items
+                .get(&item)
+                .and_then(|it| semilla_syntax::flow::flow_view(it, &statuses, removed))
+            {
                 flows.push(flow);
             }
         }
@@ -3121,9 +4234,21 @@ impl App {
             let before = self.shared_workspace(&step.tree_before)?;
             let after = self.shared_workspace(&step.tree_after)?;
             let step_sources = semilla_verify::views::sources(std::slice::from_ref(outcome), &before, &after);
-            for fact in result.report.steps.iter().filter(|report| report.step == step.index).flat_map(|report| &report.facts) {
+            for fact in result
+                .report
+                .steps
+                .iter()
+                .filter(|report| report.step == step.index)
+                .flat_map(|report| &report.facts)
+            {
                 if let Some((old, new)) = fact.at.as_ref().and_then(|at| step_sources.get(&at.to_string())) {
-                    fact_sources.insert(format!("{}:{}", step.index, fact.at.as_ref().unwrap()), semilla_ui::SourcePair { before: old.clone(), after: new.clone() });
+                    fact_sources.insert(
+                        format!("{}:{}", step.index, fact.at.as_ref().unwrap()),
+                        semilla_ui::SourcePair {
+                            before: old.clone(),
+                            after: new.clone(),
+                        },
+                    );
                 }
             }
             // An anchor that the final diff does not have keeps the source of its step.
@@ -3140,7 +4265,15 @@ impl App {
             self.add_external_calls(&mut graph, &head, &set.head_tree, &code);
         }
         drop(graph_span);
-        let mut data = semilla_ui::UiData { changeset: set, report: result.report, tree: result.tree, flows, graph, sources, fact_sources };
+        let mut data = semilla_ui::UiData {
+            changeset: set,
+            report: result.report,
+            tree: result.tree,
+            flows,
+            graph,
+            sources,
+            fact_sources,
+        };
         // A failed write only costs time: the next command computes the data again.
         let write_span = semilla_core::tasks::span("the write of the review data");
         let _ = crate::background::store_review(self, commit.unwrap_or("session"), &crate::background::changeset_hash(input), &data);
@@ -3155,7 +4288,12 @@ impl App {
 /// `status --verbose` prints the facts.
 /// The build configurations of the body checks of a change set (design 8.12; batch 5s, B1),
 /// from the log of the oracle. `None` if no step has a body check.
-fn config_note(set: &ChangeSet, log: &crate::oracle::ConfigLog, trees: &BTreeMap<String, std::sync::Arc<Workspace>>, others: &BTreeMap<usize, Vec<semilla_verify::OtherConfig>>) -> Option<semilla_core::report::ConfigNote> {
+fn config_note(
+    set: &ChangeSet,
+    log: &crate::oracle::ConfigLog,
+    trees: &BTreeMap<String, std::sync::Arc<Workspace>>,
+    others: &BTreeMap<usize, Vec<semilla_verify::OtherConfig>>,
+) -> Option<semilla_core::report::ConfigNote> {
     let log = log.lock().ok()?;
     let mut note = semilla_core::report::ConfigNote::default();
     let mut found = false;
@@ -3166,7 +4304,9 @@ fn config_note(set: &ChangeSet, log: &crate::oracle::ConfigLog, trees: &BTreeMap
     let mut count: BTreeMap<String, usize> = BTreeMap::new();
     let mut compared = 0;
     for step in &set.steps {
-        let Some(configs) = log.get(&(step.tree_before.clone(), step.tree_after.clone())) else { continue };
+        let Some(configs) = log.get(&(step.tree_before.clone(), step.tree_after.clone())) else {
+            continue;
+        };
         found = true;
         compared += 1;
         note.partial |= configs.partial;
@@ -3182,19 +4322,30 @@ fn config_note(set: &ChangeSet, log: &crate::oracle::ConfigLog, trees: &BTreeMap
             if configs.added.contains(name) {
                 match note.added.iter_mut().find(|added| added.name == *name) {
                     Some(added) => added.steps.push(step.index),
-                    None => note.added.push(semilla_core::report::ConfigAdded { name: name.clone(), steps: vec![step.index] }),
+                    None => note.added.push(semilla_core::report::ConfigAdded {
+                        name: name.clone(),
+                        steps: vec![step.index],
+                    }),
                 }
             }
         }
         for (name, same_as) in &configs.same {
             match note.same.iter_mut().find(|same| same.name == *name && same.same_as == *same_as) {
                 Some(same) => same.steps.push(step.index),
-                None => note.same.push(semilla_core::report::ConfigSame { name: name.clone(), same_as: same_as.clone(), steps: vec![step.index] }),
+                None => note.same.push(semilla_core::report::ConfigSame {
+                    name: name.clone(),
+                    same_as: same_as.clone(),
+                    steps: vec![step.index],
+                }),
             }
         }
         for (name, cause) in &configs.not_checked {
             // One entry for a name and a kind of cause: it keeps the error text of the first step.
-            let new = semilla_core::report::ConfigGap { name: name.clone(), cause: cause.clone(), steps: vec![step.index] };
+            let new = semilla_core::report::ConfigGap {
+                name: name.clone(),
+                cause: cause.clone(),
+                steps: vec![step.index],
+            };
             match note.not_checked.iter_mut().find(|gap| gap.name == new.name && gap.kind() == new.kind()) {
                 Some(gap) => gap.steps.push(step.index),
                 None => note.not_checked.push(new),
@@ -3214,20 +4365,47 @@ fn config_note(set: &ChangeSet, log: &crate::oracle::ConfigLog, trees: &BTreeMap
                 let mut enabled: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
                 for unit in configs.truth[1].iter().flat_map(|truth| &truth.units) {
                     let on = enabled.entry(unit.package.as_str()).or_default();
-                    on.extend(unit.cfg.iter().filter_map(|atom| atom.strip_prefix("feature=").map(|name| name.trim_matches('"').to_string())));
+                    on.extend(
+                        unit.cfg
+                            .iter()
+                            .filter_map(|atom| atom.strip_prefix("feature=").map(|name| name.trim_matches('"').to_string())),
+                    );
                 }
                 for (package, on) in &enabled {
-                    let manifest = if package.is_empty() { "Cargo.toml".to_string() } else { format!("{package}/Cargo.toml") };
-                    let Some(table) = after.other_files.get(&manifest).and_then(|text| text.parse::<toml::Table>().ok()) else { continue };
-                    let name = table.get("package").and_then(|package| package.get("name")).and_then(|name| name.as_str()).unwrap_or(package).to_string();
-                    for feature in table.get("features").and_then(|features| features.as_table()).map(|features| features.keys().cloned().collect::<Vec<_>>()).unwrap_or_default() {
+                    let manifest = if package.is_empty() {
+                        "Cargo.toml".to_string()
+                    } else {
+                        format!("{package}/Cargo.toml")
+                    };
+                    let Some(table) = after.other_files.get(&manifest).and_then(|text| text.parse::<toml::Table>().ok()) else {
+                        continue;
+                    };
+                    let name = table
+                        .get("package")
+                        .and_then(|package| package.get("name"))
+                        .and_then(|name| name.as_str())
+                        .unwrap_or(package)
+                        .to_string();
+                    for feature in table
+                        .get("features")
+                        .and_then(|features| features.as_table())
+                        .map(|features| features.keys().cloned().collect::<Vec<_>>())
+                        .unwrap_or_default()
+                    {
                         if feature != "default" && !on.contains(&feature) {
                             // [R85.4-4] The option of a configuration outside the list that turns
                             // the feature on.
                             let first = format!("--features {feature}");
-                            let found = others.get(&step.index).and_then(|list| list.iter().filter(|other| other.option == first).chain(list.iter()).find(|other| other.states[1].get(*package).is_some_and(|state| state.contains(&feature))));
+                            let found = others.get(&step.index).and_then(|list| {
+                                list.iter()
+                                    .filter(|other| other.option == first)
+                                    .chain(list.iter())
+                                    .find(|other| other.states[1].get(*package).is_some_and(|state| state.contains(&feature)))
+                            });
                             if let Some(other) = found {
-                                note.feature_checks.entry(format!("{name}/{feature}")).or_insert_with(|| other.option.clone());
+                                note.feature_checks
+                                    .entry(format!("{name}/{feature}"))
+                                    .or_insert_with(|| other.option.clone());
                             }
                             features_off.insert(format!("{name}/{feature}"));
                         }
@@ -3238,8 +4416,19 @@ fn config_note(set: &ChangeSet, log: &crate::oracle::ConfigLog, trees: &BTreeMap
     }
     // Batch 5y, C4.4. A configuration of the default list that only some steps have: the
     // output names it with its steps. Before, no output of the reviewer had it.
-    for name in order.iter().filter(|name| count.get(*name) != Some(&compared) && !note.added.iter().any(|added| added.name == **name)) {
-        let steps = set.steps.iter().filter(|step| log.get(&(step.tree_before.clone(), step.tree_after.clone())).is_some_and(|configs| configs.checked.contains(name))).map(|step| step.index).collect();
+    for name in order
+        .iter()
+        .filter(|name| count.get(*name) != Some(&compared) && !note.added.iter().any(|added| added.name == **name))
+    {
+        let steps = set
+            .steps
+            .iter()
+            .filter(|step| {
+                log.get(&(step.tree_before.clone(), step.tree_after.clone()))
+                    .is_some_and(|configs| configs.checked.contains(name))
+            })
+            .map(|step| step.index)
+            .collect();
         note.in_steps.push(semilla_core::report::ConfigAdded { name: name.clone(), steps });
     }
     note.checked = order.into_iter().filter(|name| count.get(name) == Some(&compared)).collect();
@@ -3272,17 +4461,37 @@ pub(crate) fn short_text(report: &Report) -> String {
         } else {
             // Design 35.6: the count of each compare result. Design 28: the count of `code
             // equal` says how many compares used changed build code.
-            let marked = step.facts.iter().filter(|fact| fact.compare == Compare::CodeEqual && fact.build_code.is_some()).count();
-            format!(" · {}", semilla_core::report::FactCounts::of(step.facts.iter()).text(&report.marked_text(marked)))
+            let marked = step
+                .facts
+                .iter()
+                .filter(|fact| fact.compare == Compare::CodeEqual && fact.build_code.is_some())
+                .count();
+            format!(
+                " · {}",
+                semilla_core::report::FactCounts::of(step.facts.iter()).text(&report.marked_text(marked))
+            )
         };
         // [R77.3-1] The claims of the intent files count too.
-        let claims = match step.claims.len() + step.intent_claims.iter().filter(|claim| claim.kind != "intent" && !semilla_verify::intent::is_hint(&claim.kind)).count() {
+        let claims = match step.claims.len()
+            + step
+                .intent_claims
+                .iter()
+                .filter(|claim| claim.kind != "intent" && !semilla_verify::intent::is_hint(&claim.kind))
+                .count()
+        {
             0 => String::new(),
             1 => " · 1 claim".to_string(),
             count => format!(" · {count} claims"),
         };
-        put_line(&mut text, &format!("step {}  {}{detail}{claims}", step.step, semilla_core::text::quoted(&step.intent)));
-        for claim in step.claims.iter().filter(|claim| !claim.status.is_verified() && !claim.status.is_pending() && !matches!(claim.status, ClaimStatus::NotChecked { .. })) {
+        put_line(
+            &mut text,
+            &format!("step {}  {}{detail}{claims}", step.step, semilla_core::text::quoted(&step.intent)),
+        );
+        for claim in step
+            .claims
+            .iter()
+            .filter(|claim| !claim.status.is_verified() && !claim.status.is_pending() && !matches!(claim.status, ClaimStatus::NotChecked { .. }))
+        {
             put_line(&mut text, &format!("  ✗ {} {}", claim.claim, claim.status.text()));
         }
         // Design 54.5: each fact of the agent with its check result, and one line with the
@@ -3305,9 +4514,20 @@ pub(crate) fn short_text(report: &Report) -> String {
         for fact in step.facts.iter().filter(|fact| fact.spotlight && fact.reason.is_none()) {
             // Design 62: in a tag after the commit, the spotlight is an open item.
             if step.after_commit {
-                put_line(&mut text, &format!("  ! {} has a spotlight, {}: {}", fact.id, semilla_core::report::OPEN_SPOTLIGHT, fact.description));
+                put_line(
+                    &mut text,
+                    &format!(
+                        "  ! {} has a spotlight, {}: {}",
+                        fact.id,
+                        semilla_core::report::OPEN_SPOTLIGHT,
+                        fact.description
+                    ),
+                );
             } else {
-                put_line(&mut text, &format!("  ✗ {} has a spotlight with no reason: {}", fact.id, fact.description));
+                put_line(
+                    &mut text,
+                    &format!("  ✗ {} has a spotlight with no reason: {}", fact.id, fact.description),
+                );
             }
         }
         for uncovered in &step.uncovered {
@@ -3371,12 +4591,18 @@ fn graph_failure_text(set: &ChangeSet, tree: &str, line: &str) -> String {
 /// The text of `status` with the problems that `semilla tag` rejects (batch 5k, D8): each
 /// problem is a line before the result line, and the result word is `rejected`.
 fn with_tag_problems(text: &str, problems: &[String]) -> String {
-    let lines: String = problems.iter().map(|problem| format!("✗ `semilla tag` rejects this state: {problem}\n")).collect();
+    let lines: String = problems
+        .iter()
+        .map(|problem| format!("✗ `semilla tag` rejects this state: {problem}\n"))
+        .collect();
     let mut out = String::new();
     let mut done = false;
     for line in text.split_inclusive('\n') {
         if !done && line.starts_with("result:") {
-            let rest = line.split_once(" · ").map(|(_, rest)| format!(" · {rest}")).unwrap_or_else(|| "\n".to_string());
+            let rest = line
+                .split_once(" · ")
+                .map(|(_, rest)| format!(" · {rest}"))
+                .unwrap_or_else(|| "\n".to_string());
             out.push_str(&lines);
             out.push_str(&format!("result: rejected{rest}"));
             done = true;
@@ -3402,13 +4628,28 @@ pub(crate) fn summary_line(report: &Report) -> String {
     let uncovered: usize = report.steps.iter().map(|s| s.uncovered.len()).sum();
     let phase1_ok = report.phase == "syntax" && report.organization.is_empty() && !report.steps.iter().any(hard_problem);
     // A result that is not complete, with no other problem. A real problem gives `rejected`.
-    let not_complete = report.not_complete() && report.organization.is_empty() && !report.steps.iter().any(|step| if skipped.contains(&step.step) || report.phase == "syntax" { hard_problem(step) } else { !step.accepted() });
+    let not_complete = report.not_complete()
+        && report.organization.is_empty()
+        && !report.steps.iter().any(|step| {
+            if skipped.contains(&step.step) || report.phase == "syntax" {
+                hard_problem(step)
+            } else {
+                !step.accepted()
+            }
+        });
     // Design 62: in a tag after the commit, an open item is not a reject. Only a false fact
     // of the agent, a claim, a tag, or a problem of the change set rejects.
     let after_commit = report.after_commit.as_ref();
     let open_only = after_commit.is_some_and(|open| !open.is_empty())
         && report.organization.is_empty()
-        && report.steps.iter().all(|step| step.agent_facts.iter().all(|fact| fact.holds) && step.tags.iter().all(|tag| tag.error.is_none()) && step.claims.iter().all(|claim| claim.status.is_verified() || claim.status.is_pending() || matches!(claim.status, ClaimStatus::NotChecked { .. })));
+        && report.steps.iter().all(|step| {
+            step.agent_facts.iter().all(|fact| fact.holds)
+                && step.tags.iter().all(|tag| tag.error.is_none())
+                && step
+                    .claims
+                    .iter()
+                    .all(|claim| claim.status.is_verified() || claim.status.is_pending() || matches!(claim.status, ClaimStatus::NotChecked { .. }))
+        });
     let verdict = if not_complete || open_only {
         "not complete".to_string()
     } else if report.accepted && report.phase == "syntax" {
@@ -3454,19 +4695,49 @@ pub(crate) fn summary_line(report: &Report) -> String {
     }
     // [R77.3-1] The claims of the intent files count too, by their result words (an `intent!`
     // text is not a claim).
-    for claim in checked.iter().flat_map(|s| &s.intent_claims).filter(|claim| claim.kind != "intent" && !semilla_verify::intent::is_hint(&claim.kind)) {
+    for claim in checked
+        .iter()
+        .flat_map(|s| &s.intent_claims)
+        .filter(|claim| claim.kind != "intent" && !semilla_verify::intent::is_hint(&claim.kind))
+    {
         let name = claim.result.word();
         match results.iter_mut().find(|(known, _)| *known == name) {
             Some((_, count)) => *count += 1,
             None => results.push((name, 1)),
         }
     }
-    let order = ["verified", "proved", "partial", "pending", "refuted", "false", "empty", "malformed", "error", "claimed", "not checked"];
+    let order = [
+        "verified",
+        "proved",
+        "partial",
+        "pending",
+        "refuted",
+        "false",
+        "empty",
+        "malformed",
+        "error",
+        "claimed",
+        "not checked",
+    ];
     results.sort_by_key(|(name, _)| order.iter().position(|known| known == name));
     let total: usize = results.iter().map(|(_, count)| count).sum();
     let claims = match total {
         0 => "0 claims".to_string(),
-        _ => format!("{total} claim{}: {}", if total == 1 { "" } else { "s" }, results.iter().map(|(name, count)| format!("{count} {name}{}", marked.get(name).map(|(count, steps)| semilla_core::report::count_mark(*count, steps)).unwrap_or_default())).collect::<Vec<_>>().join(", ")),
+        _ => format!(
+            "{total} claim{}: {}",
+            if total == 1 { "" } else { "s" },
+            results
+                .iter()
+                .map(|(name, count)| format!(
+                    "{count} {name}{}",
+                    marked
+                        .get(name)
+                        .map(|(count, steps)| semilla_core::report::count_mark(*count, steps))
+                        .unwrap_or_default()
+                ))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
     };
     let steps = report.steps.len();
     let mut text = match note {
@@ -3475,15 +4746,30 @@ pub(crate) fn summary_line(report: &Report) -> String {
             let numbers: Vec<usize> = checked.iter().map(|step| step.step).collect();
             // The counts of the checked steps only. The line names the other steps.
             let facts = semilla_core::report::FactCounts::of(checked.iter().flat_map(|step| &step.facts)).text("");
-            let done = if numbers.is_empty() { String::new() } else { format!(" · {}: {facts} · {claims}", semilla_core::report::step_ranges(&numbers)) };
+            let done = if numbers.is_empty() {
+                String::new()
+            } else {
+                format!(" · {}: {facts} · {claims}", semilla_core::report::step_ranges(&numbers))
+            };
             format!("result: {verdict}{done} · {}", note.not_checked_text())
         }
         // A4.2: the result ran the changed build code.
-        Some(note) => format!("result: {verdict} · {steps} step{} · {facts} · {claims} · {}", if steps == 1 { "" } else { "s" }, note.tag_text()),
-        None => format!("result: {verdict} · {steps} step{} · {facts} · {claims}", if steps == 1 { "" } else { "s" }),
+        Some(note) => format!(
+            "result: {verdict} · {steps} step{} · {facts} · {claims} · {}",
+            if steps == 1 { "" } else { "s" },
+            note.tag_text()
+        ),
+        None => format!(
+            "result: {verdict} · {steps} step{} · {facts} · {claims}",
+            if steps == 1 { "" } else { "s" }
+        ),
     };
     if let Some(open) = after_commit {
-        text = text.replacen(&format!("result: {verdict} · "), &format!("result: {verdict} · {} · ", semilla_core::report::AFTER_COMMIT), 1);
+        text = text.replacen(
+            &format!("result: {verdict} · "),
+            &format!("result: {verdict} · {} · ", semilla_core::report::AFTER_COMMIT),
+            1,
+        );
         for item in open {
             text.push_str(&format!(" · {item}"));
         }
@@ -3501,7 +4787,13 @@ pub(crate) fn summary_line(report: &Report) -> String {
     for pair in &report.pairs {
         put_line(&mut text, &format!("  ! pair: {}", pair.text()));
         if pair.refusal.is_none() && pair.reviewer.is_none() {
-            put_line(&mut text, &format!("      if the two items are really different, run `semilla pair refuse '{}' '{}' --reason \"…\"` (in a replay plan: add it to `refusals`)", pair.old, pair.new));
+            put_line(
+                &mut text,
+                &format!(
+                    "      if the two items are really different, run `semilla pair refuse '{}' '{}' --reason \"…\"` (in a replay plan: add it to `refusals`)",
+                    pair.old, pair.new
+                ),
+            );
         }
     }
     if let Some(lines) = report.lines_text() {
@@ -3515,7 +4807,11 @@ pub(crate) fn summary_line(report: &Report) -> String {
 /// error keeps its text.
 fn no_note(commit: &str, error: anyhow::Error) -> anyhow::Error {
     let text = format!("commit {commit} has no semilla note; tag it first");
-    if format!("{error:#}").contains("no note found") { anyhow::anyhow!(text) } else { error.context(text) }
+    if format!("{error:#}").contains("no note found") {
+        anyhow::anyhow!(text)
+    } else {
+        error.context(text)
+    }
 }
 
 #[cfg(test)]
@@ -3557,11 +4853,28 @@ mod store_tests {
     fn stored(inputs: &str) -> super::StoredSteps {
         let dir = tempfile::tempdir().unwrap().keep();
         let db = crate::recstore::open_database(&dir).unwrap();
-        super::StoredSteps { db, inputs: [(0, inputs.to_string())].into_iter().collect(), log: Default::default(), noted: 0 }
+        super::StoredSteps {
+            db,
+            inputs: [(0, inputs.to_string())].into_iter().collect(),
+            log: Default::default(),
+            noted: 0,
+        }
     }
 
     fn step() -> semilla_core::Step {
-        semilla_core::Step { index: 0, intent: "the step".into(), claims: Vec::new(), tree_before: "a".into(), tree_after: "b".into(), reasons: Default::default(), syntax_only: false, build_check: None, agent: Default::default(), tags: Vec::new(), configurations: None }
+        semilla_core::Step {
+            index: 0,
+            intent: "the step".into(),
+            claims: Vec::new(),
+            tree_before: "a".into(),
+            tree_after: "b".into(),
+            reasons: Default::default(),
+            syntax_only: false,
+            build_check: None,
+            agent: Default::default(),
+            tags: Vec::new(),
+            configurations: None,
+        }
     }
 
     // [R93.1-2] The key of a stored step result has each input of the check: an equal step
@@ -3585,13 +4898,28 @@ mod store_tests {
         let store = stored("mode Run");
         let key = store.key(&step()).unwrap();
         let mut changes: Vec<semilla_core::Step> = Vec::new();
-        changes.push(semilla_core::Step { tree_before: "c".into(), ..step() });
-        changes.push(semilla_core::Step { tree_after: "c".into(), ..step() });
-        changes.push(semilla_core::Step { configurations: Some(vec!["release".into()]), ..step() });
+        changes.push(semilla_core::Step {
+            tree_before: "c".into(),
+            ..step()
+        });
+        changes.push(semilla_core::Step {
+            tree_after: "c".into(),
+            ..step()
+        });
+        changes.push(semilla_core::Step {
+            configurations: Some(vec!["release".into()]),
+            ..step()
+        });
         changes.push(semilla_core::Step { syntax_only: true, ..step() });
-        changes.push(semilla_core::Step { intent: "another".into(), ..step() });
+        changes.push(semilla_core::Step {
+            intent: "another".into(),
+            ..step()
+        });
         let mut intent = step();
-        intent.agent.intent.push(semilla_core::IntentFile { path: "a.rs".into(), text: "claim".into() });
+        intent.agent.intent.push(semilla_core::IntentFile {
+            path: "a.rs".into(),
+            text: "claim".into(),
+        });
         changes.push(intent.clone());
         let mut other_text = intent;
         other_text.agent.intent[0].text = "claim 2".into();

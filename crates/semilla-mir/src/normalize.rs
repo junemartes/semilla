@@ -99,9 +99,8 @@ use std::collections::HashMap;
 
 use rustc_public::mir::visit::{Location, MirVisitor, MutMirVisitor, PlaceContext};
 use rustc_public::mir::{
-    BasicBlock, BasicBlockIdx, BinOp, Body, Local, LocalDecl, Mutability, Operand, Place,
-    ProjectionElem, Rvalue, Statement, StatementKind, SwitchTargets, Terminator, TerminatorKind,
-    UnwindAction,
+    BasicBlock, BasicBlockIdx, BinOp, Body, Local, LocalDecl, Mutability, Operand, Place, ProjectionElem, Rvalue, Statement, StatementKind,
+    SwitchTargets, Terminator, TerminatorKind, UnwindAction,
 };
 
 use rustc_public::ty::{GenericArgKind, RigidTy, Ty, TyKind};
@@ -123,7 +122,11 @@ pub fn canonical_text(body: &Body) -> Canonical {
     let text = printer.body(body);
     let mut config = std::mem::take(&mut printer.config);
     config.sort();
-    Canonical { text: stable_closure_names(&text), callees: printer.callees.into_iter().collect(), config }
+    Canonical {
+        text: stable_closure_names(&text),
+        callees: printer.callees.into_iter().collect(),
+        config,
+    }
 }
 
 /// Returns the shape of the control flow graph: the kind of each terminator and its successors,
@@ -136,8 +139,7 @@ pub fn shape(body: &Body) -> String {
         let head = match kind {
             TerminatorKind::Goto { .. } => "goto".to_string(),
             TerminatorKind::SwitchInt { targets, .. } => {
-                let values: Vec<String> =
-                    targets.branches().map(|(value, _)| value.to_string()).collect();
+                let values: Vec<String> = targets.branches().map(|(value, _)| value.to_string()).collect();
                 format!("switch[{}]", values.join(","))
             }
             TerminatorKind::Resume => "resume".to_string(),
@@ -161,8 +163,7 @@ pub fn shape(body: &Body) -> String {
             Some(UnwindAction::Terminate) => " ut".to_string(),
             Some(UnwindAction::Unreachable) => " uu".to_string(),
         };
-        let normal: Vec<String> =
-            normal_successors(kind).iter().map(|target| target.to_string()).collect();
+        let normal: Vec<String> = normal_successors(kind).iter().map(|target| target.to_string()).collect();
         if index > 0 {
             out.push(';');
         }
@@ -181,10 +182,7 @@ fn normal_successors(kind: &TerminatorKind) -> Vec<BasicBlockIdx> {
         }
         TerminatorKind::Call { target, .. } => target.iter().copied().collect(),
         TerminatorKind::InlineAsm { destination, .. } => destination.iter().copied().collect(),
-        TerminatorKind::Resume
-        | TerminatorKind::Abort
-        | TerminatorKind::Return
-        | TerminatorKind::Unreachable => Vec::new(),
+        TerminatorKind::Resume | TerminatorKind::Abort | TerminatorKind::Return | TerminatorKind::Unreachable => Vec::new(),
     }
 }
 
@@ -230,9 +228,7 @@ pub fn stable_closure_names(text: &str) -> String {
             .find(|c: char| !(c.is_ascii_alphabetic() || c == ' ' || c == '-'))
             .map(|end| end + 1);
         match (kind_end, candidate.find('}')) {
-            (Some(kind_end), Some(close))
-                if kind_end > 1 && candidate[kind_end..].starts_with('@') =>
-            {
+            (Some(kind_end), Some(close)) if kind_end > 1 && candidate[kind_end..].starts_with('@') => {
                 let original = &candidate[..=close];
                 let next = numbers.len();
                 let number = *numbers.entry(original.to_string()).or_insert(next);
@@ -271,14 +267,7 @@ pub fn canonical_body_with_order(body: &Body) -> (Body, Vec<Local>) {
     let blocks = order_blocks(blocks);
 
     // The visitors need a body, so build one with the original locals first.
-    let ordered = Body::new(
-        blocks,
-        body.locals().to_vec(),
-        arg_count,
-        Vec::new(),
-        body.spread_arg(),
-        body.span,
-    );
+    let ordered = Body::new(blocks, body.locals().to_vec(), arg_count, Vec::new(), body.spread_arg(), body.span);
     let locals = local_order(&ordered, arg_count);
     let body = renumber_locals(ordered, &locals, arg_count);
     (body, locals)
@@ -319,8 +308,7 @@ fn has_runtime_effect(kind: &StatementKind) -> bool {
 
 /// Changes each jump to an empty `goto` block into a jump to the end of the `goto` chain.
 fn skip_empty_gotos(blocks: &mut [BasicBlock]) {
-    let resolved: Vec<BasicBlockIdx> =
-        (0..blocks.len()).map(|index| goto_chain_end(blocks, index)).collect();
+    let resolved: Vec<BasicBlockIdx> = (0..blocks.len()).map(|index| goto_chain_end(blocks, index)).collect();
     // The entry block stays the entry block, so it is not resolved.
     for block in blocks.iter_mut() {
         remap_targets(&mut block.terminator.kind, |target| resolved[target]);
@@ -414,11 +402,7 @@ fn forward_references(blocks: &mut [BasicBlock], arg_count: usize, local_count: 
     for block in blocks.iter() {
         for statement in &block.statements {
             if let StatementKind::Assign(target, Rvalue::Ref(_, _, source)) = &statement.kind {
-                if target.projection.is_empty()
-                    && target.local > arg_count
-                    && simple(source)
-                    && source.local != target.local
-                {
+                if target.projection.is_empty() && target.local > arg_count && simple(source) && source.local != target.local {
                     let entry = &mut uses[target.local];
                     match &entry.source {
                         Some(old) if old != source => entry.bad = true,
@@ -438,11 +422,13 @@ fn forward_references(blocks: &mut [BasicBlock], arg_count: usize, local_count: 
             };
             Scan(&mut uses).visit_basic_block(&single);
         }
-        let single = BasicBlock { statements: Vec::new(), terminator: block.terminator.clone() };
+        let single = BasicBlock {
+            statements: Vec::new(),
+            terminator: block.terminator.clone(),
+        };
         Scan(&mut uses).visit_basic_block(&single);
     }
-    let forward: Vec<Option<Place>> =
-        uses.into_iter().map(|entry| if entry.bad { None } else { entry.source }).collect();
+    let forward: Vec<Option<Place>> = uses.into_iter().map(|entry| if entry.bad { None } else { entry.source }).collect();
     if forward.iter().all(Option::is_none) {
         return;
     }
@@ -454,7 +440,10 @@ fn forward_references(blocks: &mut [BasicBlock], arg_count: usize, local_count: 
                 if place.projection.first() == Some(&ProjectionElem::Deref) {
                     let mut projection = source.projection.clone();
                     projection.extend(place.projection.drain(1..));
-                    *place = Place { local: source.local, projection };
+                    *place = Place {
+                        local: source.local,
+                        projection,
+                    };
                 }
             }
             self.super_place(place, ptx, location);
@@ -477,8 +466,10 @@ fn forward_references(blocks: &mut [BasicBlock], arg_count: usize, local_count: 
             rewrite.visit_basic_block(&mut single);
             *statement = single.statements.pop().expect("one statement");
         }
-        let mut single =
-            BasicBlock { statements: Vec::new(), terminator: block.terminator.clone() };
+        let mut single = BasicBlock {
+            statements: Vec::new(),
+            terminator: block.terminator.clone(),
+        };
         rewrite.visit_basic_block(&mut single);
         block.terminator = single.terminator;
     }
@@ -506,17 +497,15 @@ fn forward_copies(blocks: &mut [BasicBlock], arg_count: usize, local_count: usiz
         let mut changed = false;
         for at in 0..blocks.len() {
             for index in 0..blocks[at].statements.len() {
-                let StatementKind::Assign(
-                    target,
-                    Rvalue::Use(Operand::Copy(source) | Operand::Move(source), _),
-                ) = &blocks[at].statements[index].kind
+                let StatementKind::Assign(target, Rvalue::Use(Operand::Copy(source) | Operand::Move(source), _)) = &blocks[at].statements[index].kind
                 else {
                     continue;
                 };
                 let (temp, source) = (target.local, source.clone());
-                let simple_source = source.projection.iter().all(|elem| {
-                    matches!(elem, ProjectionElem::Field(..) | ProjectionElem::Downcast(_))
-                });
+                let simple_source = source
+                    .projection
+                    .iter()
+                    .all(|elem| matches!(elem, ProjectionElem::Field(..) | ProjectionElem::Downcast(_)));
                 // Each other mention of the temporary is an operand that reads it (since fix
                 // round 1 of design 46: one use or more). A place, a borrow, or a drop of the
                 // temporary stops the rule.
@@ -621,14 +610,22 @@ impl Mentions {
             }
         }
         let empty = vec![Vec::new(); local_count];
-        let mut out = Mentions { all: empty.clone(), borrows: empty.clone(), reads: empty.clone(), moves: empty };
+        let mut out = Mentions {
+            all: empty.clone(),
+            borrows: empty.clone(),
+            reads: empty.clone(),
+            moves: empty,
+        };
         for (at, block) in blocks.iter().enumerate() {
-            Points { block: at, index: 0, out: &mut out }.visit_basic_block(block);
+            Points {
+                block: at,
+                index: 0,
+                out: &mut out,
+            }
+            .visit_basic_block(block);
             for (index, statement) in block.statements.iter().enumerate() {
-                if let StatementKind::Assign(
-                    _,
-                    Rvalue::Ref(_, _, place) | Rvalue::AddressOf(_, place) | Rvalue::Reborrow(_, _, place),
-                ) = &statement.kind
+                if let StatementKind::Assign(_, Rvalue::Ref(_, _, place) | Rvalue::AddressOf(_, place) | Rvalue::Reborrow(_, _, place)) =
+                    &statement.kind
                 {
                     if !place.projection.iter().any(|elem| matches!(elem, ProjectionElem::Deref)) {
                         out.borrows[place.local].push((at, index));
@@ -694,7 +691,12 @@ impl Paths {
         if at == ub {
             // Each path from the use back to the use enters the block at its start, and so it
             // runs the copy.
-            return (index < ui).then_some(Paths { copy, use_point, inner, cycle: false });
+            return (index < ui).then_some(Paths {
+                copy,
+                use_point,
+                inner,
+                cycle: false,
+            });
         }
         if !reachable[at] || !reachable[ub] || ub == 0 {
             return None;
@@ -720,7 +722,12 @@ impl Paths {
             }
             stack.extend(&predecessors[block]);
         }
-        Some(Paths { copy, use_point, inner, cycle })
+        Some(Paths {
+            copy,
+            use_point,
+            inner,
+            cycle,
+        })
     }
 
     /// True if the point is on a path from the copy to the use. The use is on a path only in a
@@ -730,9 +737,7 @@ impl Paths {
         if at == ub {
             return block == at && copy < index && index < ui;
         }
-        (block == at && index > copy)
-            || (block == ub && (index < ui || self.cycle))
-            || (block != at && block != ub && self.inner[block])
+        (block == at && index > copy) || (block == ub && (index < ui || self.cycle)) || (block != at && block != ub && self.inner[block])
     }
 }
 
@@ -790,9 +795,7 @@ fn borrow_reaches(predecessors: &[Vec<usize>], borrows: &[Point], (ub, ui): Poin
 /// True if the statement writes a place of the local.
 fn writes_local(kind: &StatementKind, local: Local) -> bool {
     match kind {
-        StatementKind::Assign(place, _) | StatementKind::SetDiscriminant { place, .. } => {
-            place.local == local
-        }
+        StatementKind::Assign(place, _) | StatementKind::SetDiscriminant { place, .. } => place.local == local,
         _ => false,
     }
 }
@@ -823,14 +826,20 @@ fn replace_reads_at(blocks: &mut [BasicBlock], (block, index): Point, temp: Loca
     if let Some(statement) = block.statements.get(index) {
         let mut single = BasicBlock {
             statements: vec![statement.clone()],
-            terminator: Terminator { kind: TerminatorKind::Unreachable, source_info: statement.source_info.clone() },
+            terminator: Terminator {
+                kind: TerminatorKind::Unreachable,
+                source_info: statement.source_info.clone(),
+            },
         };
         replace.visit_basic_block(&mut single);
         if replace.count > 0 {
             block.statements[index] = single.statements.pop().expect("the block has one statement");
         }
     } else {
-        let mut single = BasicBlock { statements: Vec::new(), terminator: block.terminator.clone() };
+        let mut single = BasicBlock {
+            statements: Vec::new(),
+            terminator: block.terminator.clone(),
+        };
         replace.visit_basic_block(&mut single);
         if replace.count > 0 {
             block.terminator = single.terminator;
@@ -846,13 +855,17 @@ fn branch_on_eq(blocks: &mut [BasicBlock], arg_count: usize, local_count: usize)
         count_mentions(block, &mut mentions);
     }
     for block in blocks.iter_mut() {
-        let TerminatorKind::SwitchInt { discr: Operand::Copy(discr) | Operand::Move(discr), targets } =
-            &block.terminator.kind
+        let TerminatorKind::SwitchInt {
+            discr: Operand::Copy(discr) | Operand::Move(discr),
+            targets,
+        } = &block.terminator.kind
         else {
             continue;
         };
-        let Some(Statement { kind: StatementKind::Assign(target, Rvalue::BinaryOp(BinOp::Ne, left, right)), .. }) =
-            block.statements.last()
+        let Some(Statement {
+            kind: StatementKind::Assign(target, Rvalue::BinaryOp(BinOp::Ne, left, right)),
+            ..
+        }) = block.statements.last()
         else {
             continue;
         };
@@ -872,8 +885,10 @@ fn branch_on_eq(blocks: &mut [BasicBlock], arg_count: usize, local_count: usize)
         if let Some(last) = block.statements.last_mut() {
             last.kind = StatementKind::Assign(target, Rvalue::BinaryOp(BinOp::Eq, left, right));
         }
-        block.terminator.kind =
-            TerminatorKind::SwitchInt { discr, targets: SwitchTargets::new(vec![(0, on_true)], on_false) };
+        block.terminator.kind = TerminatorKind::SwitchInt {
+            discr,
+            targets: SwitchTargets::new(vec![(0, on_true)], on_false),
+        };
     }
 }
 
@@ -923,8 +938,7 @@ fn order_blocks(blocks: Vec<BasicBlock>) -> Vec<BasicBlock> {
         }
     }
 
-    let new_index: HashMap<BasicBlockIdx, BasicBlockIdx> =
-        order.iter().enumerate().map(|(new, &old)| (old, new)).collect();
+    let new_index: HashMap<BasicBlockIdx, BasicBlockIdx> = order.iter().enumerate().map(|(new, &old)| (old, new)).collect();
     order
         .iter()
         .map(|&old| {
@@ -948,8 +962,7 @@ pub fn remap_targets(kind: &mut TerminatorKind, map: impl Fn(BasicBlockIdx) -> B
             let branches = targets.branches().map(|(value, target)| (value, map(target))).collect();
             *targets = SwitchTargets::new(branches, map(targets.otherwise()));
         }
-        TerminatorKind::Drop { target, unwind, .. }
-        | TerminatorKind::Assert { target, unwind, .. } => {
+        TerminatorKind::Drop { target, unwind, .. } | TerminatorKind::Assert { target, unwind, .. } => {
             *target = map(*target);
             remap_unwind(unwind);
         }
@@ -965,10 +978,7 @@ pub fn remap_targets(kind: &mut TerminatorKind, map: impl Fn(BasicBlockIdx) -> B
             }
             remap_unwind(unwind);
         }
-        TerminatorKind::Resume
-        | TerminatorKind::Abort
-        | TerminatorKind::Return
-        | TerminatorKind::Unreachable => {}
+        TerminatorKind::Resume | TerminatorKind::Abort | TerminatorKind::Return | TerminatorKind::Unreachable => {}
     }
 }
 
@@ -1025,7 +1035,11 @@ fn renumber_locals(mut body: Body, order: &[Local], arg_count: usize) -> Body {
         .iter()
         .map(|&old| {
             let decl = &body.locals()[old];
-            LocalDecl { ty: decl.ty, span: decl.span, mutability: Mutability::Not }
+            LocalDecl {
+                ty: decl.ty,
+                span: decl.span,
+                mutability: Mutability::Not,
+            }
         })
         .collect();
     // The spread argument is an argument, so its number does not change.
@@ -1119,15 +1133,24 @@ mod tests {
         let uses = [(0, 1), (1, 0), (1, 1), (2, 0)];
         assert_eq!(forwardable_uses(&graph, &reachable, (0, 0), &uses, &[], false, |_| true), uses.to_vec());
         // Condition 6: the move at (1, 1) ends the value of `_t` on the paths to (2, 0) only.
-        assert_eq!(forwardable_uses(&graph, &reachable, (0, 0), &uses, &[(1, 1)], false, |_| true), vec![(0, 1), (1, 0), (1, 1)]);
+        assert_eq!(
+            forwardable_uses(&graph, &reachable, (0, 0), &uses, &[(1, 1)], false, |_| true),
+            vec![(0, 1), (1, 0), (1, 1)]
+        );
         // Conditions 2 and 3 hold only for the paths that `keeps` accepts (here: not to bb1).
-        assert_eq!(forwardable_uses(&graph, &reachable, (0, 0), &uses, &[], false, |paths| paths.use_point.0 != 1), vec![(0, 1), (2, 0)]);
+        assert_eq!(
+            forwardable_uses(&graph, &reachable, (0, 0), &uses, &[], false, |paths| paths.use_point.0 != 1),
+            vec![(0, 1), (2, 0)]
+        );
         // Condition 5: a coroutine body keeps one block.
         assert_eq!(forwardable_uses(&graph, &reachable, (0, 0), &uses, &[], true, |_| true), vec![(0, 1)]);
         // Condition 1: a diamond bb0 -> bb1, bb2 -> bb3 with the copy in bb1. The use after the
         // join does not run the copy on each path; the use in bb1 does.
         let graph = predecessors(&[&[1, 2], &[3], &[3], &[]]);
-        assert_eq!(forwardable_uses(&graph, &[true; 4], (1, 0), &[(1, 2), (3, 0)], &[], false, |_| true), vec![(1, 2)]);
+        assert_eq!(
+            forwardable_uses(&graph, &[true; 4], (1, 0), &[(1, 2), (3, 0)], &[], false, |_| true),
+            vec![(1, 2)]
+        );
     }
 
     #[test]

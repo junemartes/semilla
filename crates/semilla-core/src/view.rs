@@ -77,7 +77,13 @@ impl TreeNode {
     }
 
     fn render_into(&self, out: &mut String, prefix: &str, last: bool, root: bool) {
-        let branch = if root { "" } else if last { "└─ " } else { "├─ " };
+        let branch = if root {
+            ""
+        } else if last {
+            "└─ "
+        } else {
+            "├─ "
+        };
         out.push_str(prefix);
         out.push_str(branch);
         out.push_str(self.status.marker());
@@ -105,7 +111,11 @@ impl TreeNode {
             out.push_str(&format!("   step{} {}", if numbers.len() == 1 { "" } else { "s" }, numbers.join(", ")));
         }
         out.push('\n');
-        let child_prefix = if root { String::new() } else { format!("{prefix}{}", if last { "   " } else { "│  " }) };
+        let child_prefix = if root {
+            String::new()
+        } else {
+            format!("{prefix}{}", if last { "   " } else { "│  " })
+        };
         for (index, child) in self.children.iter().enumerate() {
             child.render_into(out, &child_prefix, index + 1 == self.children.len(), false);
         }
@@ -272,10 +282,27 @@ mod tests {
             function: "a::f".into(),
             breadcrumb: vec!["a".into(), "f".into()],
             nodes: vec![
-                FlowNode { id: "n0".into(), label: "entry".into(), kind: FlowKind::Entry, status: Status::Same, anchor: None },
-                FlowNode { id: "n1".into(), label: "x <= max".into(), kind: FlowKind::Branch, status: Status::Changed, anchor: None },
+                FlowNode {
+                    id: "n0".into(),
+                    label: "entry".into(),
+                    kind: FlowKind::Entry,
+                    status: Status::Same,
+                    anchor: None,
+                },
+                FlowNode {
+                    id: "n1".into(),
+                    label: "x <= max".into(),
+                    kind: FlowKind::Branch,
+                    status: Status::Changed,
+                    anchor: None,
+                },
             ],
-            edges: vec![FlowEdge { from: "n0".into(), to: "n1".into(), label: Some("yes".into()), status: Status::Same }],
+            edges: vec![FlowEdge {
+                from: "n0".into(),
+                to: "n1".into(),
+                label: Some("yes".into()),
+                status: Status::Same,
+            }],
         };
         let text = graph.to_mermaid();
         assert!(text.contains("n1{\"x <= max\"}:::changed"));
@@ -316,7 +343,10 @@ mod tests {
         let mut tree = tree;
         tree.children[0].compare = Some(Compare::CodeEqual);
         tree.children[0].build_code = Some(1);
-        assert!(tree.render().contains("└─ + fn f   [semantics · code equal] (with the build code of step 1)"));
+        assert!(
+            tree.render()
+                .contains("└─ + fn f   [semantics · code equal] (with the build code of step 1)")
+        );
         tree.children[0].compare = Some(Compare::CodeDifferent);
         assert!(tree.render().contains("└─ + fn f   [semantics · code different]\n"), "{}", tree.render());
     }

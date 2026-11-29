@@ -84,11 +84,19 @@ pub fn print_all() {
     }
     for (phase, total) in all {
         let counts: Vec<String> = total.counts.iter().map(|(name, count)| format!("{count} {name}")).collect();
-        let counts = if counts.is_empty() { String::new() } else { format!(", {}", counts.join(", ")) };
+        let counts = if counts.is_empty() {
+            String::new()
+        } else {
+            format!(", {}", counts.join(", "))
+        };
         if total.runs == 0 {
             eprintln!("[timing] count of {phase} ({})", counts.trim_start_matches(", "));
         } else {
-            eprintln!("[timing] total of {phase} ({} times{counts}): {:.2} s", total.runs, total.nanos as f64 / 1e9);
+            eprintln!(
+                "[timing] total of {phase} ({} times{counts}): {:.2} s",
+                total.runs,
+                total.nanos as f64 / 1e9
+            );
         }
     }
 }
@@ -106,7 +114,10 @@ mod tests {
         count("test phase a", "records", 3);
         let after = total("test phase a");
         assert_eq!(after.runs, before.runs + 2);
-        assert_eq!(after.counts.get("records").copied().unwrap_or(0), before.counts.get("records").copied().unwrap_or(0) + 3);
+        assert_eq!(
+            after.counts.get("records").copied().unwrap_or(0),
+            before.counts.get("records").copied().unwrap_or(0) + 3
+        );
     }
 
     // rule- R86.5-1

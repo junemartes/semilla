@@ -32,7 +32,12 @@ pub fn workspace_graph(workspace: &Workspace, statuses: &BTreeMap<String, Status
         });
         modules.insert(krate.name.clone());
         for dep in &krate.deps {
-            graph.edges.push(GraphEdge { from: krate.name.clone(), to: dep.clone(), kind: GraphEdgeKind::Depends, status: Status::Same });
+            graph.edges.push(GraphEdge {
+                from: krate.name.clone(),
+                to: dep.clone(),
+                kind: GraphEdgeKind::Depends,
+                status: Status::Same,
+            });
         }
     }
 
@@ -123,12 +128,21 @@ pub fn workspace_graph(workspace: &Workspace, statuses: &BTreeMap<String, Status
         });
     }
     for (from, to) in edges {
-        graph.edges.push(GraphEdge { from, to, kind: GraphEdgeKind::Call, status: Status::Same });
+        graph.edges.push(GraphEdge {
+            from,
+            to,
+            kind: GraphEdgeKind::Call,
+            status: Status::Same,
+        });
     }
 
     // Each module and crate counts the changes inside it.
     let counts: Vec<(String, usize)> = graph.nodes.iter().filter(|n| n.changes > 0).map(|n| (n.id.clone(), n.changes)).collect();
-    for node in graph.nodes.iter_mut().filter(|n| matches!(n.kind, GraphNodeKind::Module | GraphNodeKind::Crate)) {
+    for node in graph
+        .nodes
+        .iter_mut()
+        .filter(|n| matches!(n.kind, GraphNodeKind::Module | GraphNodeKind::Crate))
+    {
         let prefix = format!("{}::", node.id);
         node.changes = counts.iter().filter(|(id, _)| id.starts_with(&prefix)).map(|(_, count)| count).sum();
         if node.changes > 0 {
@@ -164,13 +178,28 @@ fn collect_calls(node: &Node, tried: bool, out: &mut Vec<Call>) {
     match node.kind {
         "call" => {
             if let Some(callee) = node.child("callee").filter(|callee| callee.kind == "path") {
-                let mut_arg = node.children.iter().any(|child| child.kind == "ref" && child.attr.as_deref() == Some("&mut"));
-                out.push(Call { name: callee.text.replace(' ', ""), method: false, tried, mut_arg, awaited: false });
+                let mut_arg = node
+                    .children
+                    .iter()
+                    .any(|child| child.kind == "ref" && child.attr.as_deref() == Some("&mut"));
+                out.push(Call {
+                    name: callee.text.replace(' ', ""),
+                    method: false,
+                    tried,
+                    mut_arg,
+                    awaited: false,
+                });
             }
         }
         "method_call" => {
             if let Some(name) = &node.attr {
-                out.push(Call { name: name.clone(), method: true, tried, mut_arg: false, awaited: false });
+                out.push(Call {
+                    name: name.clone(),
+                    method: true,
+                    tried,
+                    mut_arg: false,
+                    awaited: false,
+                });
             }
         }
         "await" => {
@@ -193,14 +222,21 @@ fn collect_calls(node: &Node, tried: bool, out: &mut Vec<Call>) {
 fn resolve_call(call: &Call, caller: &crate::Item, functions: &[&crate::Item]) -> Option<String> {
     if call.method {
         let suffix = format!("::{}", call.name);
-        let candidates: Vec<&&crate::Item> = functions.iter().filter(|f| f.path.ends_with(&suffix) && f.path.matches("::").count() >= 2).collect();
+        let candidates: Vec<&&crate::Item> = functions
+            .iter()
+            .filter(|f| f.path.ends_with(&suffix) && f.path.matches("::").count() >= 2)
+            .collect();
         return match candidates.as_slice() {
             [single] => Some(single.path.clone()),
             many if !many.is_empty() && many.len() <= 3 => many.iter().find(|f| f.crate_name == caller.crate_name).map(|f| f.path.clone()),
             _ => None,
         };
     }
-    let name = call.name.trim_start_matches("crate::").trim_start_matches("self::").trim_start_matches("super::");
+    let name = call
+        .name
+        .trim_start_matches("crate::")
+        .trim_start_matches("self::")
+        .trim_start_matches("super::");
     let suffix = format!("::{name}");
     let mut candidates: Vec<&&crate::Item> = functions.iter().filter(|f| f.path.ends_with(&suffix) || f.path == name).collect();
     candidates.sort_by_key(|f| (f.crate_name != caller.crate_name, f.path.len()));
@@ -216,8 +252,14 @@ mod tests {
     fn calls_and_externals() {
         let (_dir, ws) = workspace(&[
             ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n"),
-            ("src/lib.rs", "pub mod a;\npub fn top(s: &str) -> Result<u32, std::num::ParseIntError> { let n = s.parse::<u32>()?; Ok(a::helper(n)) }\n"),
-            ("src/a.rs", "pub fn helper(x: u32) -> u32 { x + 1 }\n#[test]\nfn t() { let _ = helper(1); }\n"),
+            (
+                "src/lib.rs",
+                "pub mod a;\npub fn top(s: &str) -> Result<u32, std::num::ParseIntError> { let n = s.parse::<u32>()?; Ok(a::helper(n)) }\n",
+            ),
+            (
+                "src/a.rs",
+                "pub fn helper(x: u32) -> u32 { x + 1 }\n#[test]\nfn t() { let _ = helper(1); }\n",
+            ),
         ]);
         let statuses = BTreeMap::from([("demo::a::helper".to_string(), Status::Changed)]);
         let changes = BTreeMap::from([("demo::a::helper".to_string(), 2)]);

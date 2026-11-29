@@ -84,11 +84,30 @@ pub(crate) fn kind_name(kind: ItemKind) -> &'static str {
 /// `open` (batch 5x, part B): the new modules that are not a renamed or moved module. An item of
 /// such a module can be a moved item, so it is a candidate.
 fn only_in<'a>(side: &'a Workspace, other: &Workspace, open: &BTreeSet<&str>) -> Vec<(&'a str, ItemKind)> {
-    let paths: BTreeSet<&str> = side.items.keys().filter(|path| !other.items.contains_key(*path)).map(String::as_str).collect();
+    let paths: BTreeSet<&str> = side
+        .items
+        .keys()
+        .filter(|path| !other.items.contains_key(*path))
+        .map(String::as_str)
+        .collect();
     side.items
         .values()
         .filter(|item| paths.contains(item.path.as_str()))
-        .filter(|item| matches!(item.kind, ItemKind::Fn | ItemKind::Struct | ItemKind::Enum | ItemKind::Trait | ItemKind::Const | ItemKind::Static | ItemKind::Type | ItemKind::Mod | ItemKind::Field | ItemKind::Variant))
+        .filter(|item| {
+            matches!(
+                item.kind,
+                ItemKind::Fn
+                    | ItemKind::Struct
+                    | ItemKind::Enum
+                    | ItemKind::Trait
+                    | ItemKind::Const
+                    | ItemKind::Static
+                    | ItemKind::Type
+                    | ItemKind::Mod
+                    | ItemKind::Field
+                    | ItemKind::Variant
+            )
+        })
         // A tuple field has no name to change.
         .filter(|item| !(item.kind == ItemKind::Field && name(&item.path).chars().all(|c| c.is_ascii_digit())))
         .filter(|item| {
@@ -121,7 +140,9 @@ fn without_docs(text: &str) -> String {
             escaped = !escaped && *c == '\\';
             quote
         });
-        let Some(tail) = end.and_then(|(end, _)| literal[end + 1..].strip_prefix(']')) else { break };
+        let Some(tail) = end.and_then(|(end, _)| literal[end + 1..].strip_prefix(']')) else {
+            break;
+        };
         out.push_str(&rest[..at]);
         rest = tail;
     }
@@ -171,7 +192,9 @@ fn without_free_parts(text: &str) -> Vec<String> {
         match tokens[at] {
             "#" if tokens.get(at + 1) == Some(&"[") => at = group_end(at + 1, "[", "]"),
             "#" if tokens.get(at + 1) == Some(&"!") && tokens.get(at + 2) == Some(&"[") => at = group_end(at + 2, "[", "]"),
-            "pub" if tokens.get(at + 1) == Some(&"(") && matches!(tokens.get(at + 2), Some(&"crate" | &"super" | &"self" | &"in")) => at = group_end(at + 1, "(", ")"),
+            "pub" if tokens.get(at + 1) == Some(&"(") && matches!(tokens.get(at + 2), Some(&"crate" | &"super" | &"self" | &"in")) => {
+                at = group_end(at + 1, "(", ")")
+            }
             "pub" => at += 1,
             token => {
                 out.push(token.to_string());
@@ -186,7 +209,10 @@ fn without_free_parts(text: &str) -> Vec<String> {
 fn similarity(a: &semilla_syntax::Item, b: &semilla_syntax::Item) -> f64 {
     let tokens = |item: &semilla_syntax::Item| -> Vec<String> {
         let own = name(&item.path);
-        without_free_parts(&without_docs(&item.text)).into_iter().map(|t| if t == own { "$name".to_string() } else { t }).collect()
+        without_free_parts(&without_docs(&item.text))
+            .into_iter()
+            .map(|t| if t == own { "$name".to_string() } else { t })
+            .collect()
     };
     let (x, y) = (tokens(a), tokens(b));
     if x.is_empty() || y.is_empty() || x.len() * y.len() > 4_000_000 {
@@ -196,7 +222,11 @@ fn similarity(a: &semilla_syntax::Item, b: &semilla_syntax::Item) -> f64 {
     for token in &x {
         let mut current = vec![0usize; y.len() + 1];
         for (j, other) in y.iter().enumerate() {
-            current[j + 1] = if token == other { previous[j] + 1 } else { current[j].max(previous[j + 1]) };
+            current[j + 1] = if token == other {
+                previous[j] + 1
+            } else {
+                current[j].max(previous[j + 1])
+            };
         }
         previous = current;
     }
@@ -225,7 +255,11 @@ fn candidates_without(before: &Workspace, after: &Workspace, stated: &[Candidate
     let first = pairs_and_ties(before, after, &removed, &added);
     // A new module that is not the new side of a pair: its items can be moved items (batch 5x,
     // part B). The check of the step decides if the module is a part of the move.
-    let open: BTreeSet<&str> = added.iter().filter(|(path, kind)| *kind == ItemKind::Mod && !first.0.iter().any(|pair| pair.new == *path)).map(|(path, _)| *path).collect();
+    let open: BTreeSet<&str> = added
+        .iter()
+        .filter(|(path, kind)| *kind == ItemKind::Mod && !first.0.iter().any(|pair| pair.new == *path))
+        .map(|(path, _)| *path)
+        .collect();
     if open.is_empty() {
         return first;
     }
@@ -243,7 +277,12 @@ fn candidates_without(before: &Workspace, after: &Workspace, stated: &[Candidate
 /// candidate of each of its two items: Semilla derives such a pair alone. [R104.3-2] Two or more
 /// such candidates of one item are a tie: no pair, a note, and a template of each candidate.
 /// The third list has the ties of the candidates that need to be the one candidate of their items.
-fn pairs_and_ties(before: &Workspace, after: &Workspace, removed: &[(&str, ItemKind)], added: &[(&str, ItemKind)]) -> (Vec<Candidate>, Vec<String>, Vec<Vec<Candidate>>) {
+fn pairs_and_ties(
+    before: &Workspace,
+    after: &Workspace,
+    removed: &[(&str, ItemKind)],
+    added: &[(&str, ItemKind)],
+) -> (Vec<Candidate>, Vec<String>, Vec<Vec<Candidate>>) {
     let mut groups: BTreeMap<(&str, &str), (usize, usize)> = BTreeMap::new();
     for (path, kind) in removed {
         groups.entry((kind_name(*kind), owner(path))).or_default().0 += 1;
@@ -280,13 +319,20 @@ fn pairs_and_ties(before: &Workspace, after: &Workspace, removed: &[(&str, ItemK
                 ("rename", false)
             } else if owner(old) != owner(new) && name(old) == name(new) && !field {
                 ("move-item", false)
-            } else if owner(old) != owner(new) && name(old) != name(new) && !field && matches!(old_kind, ItemKind::Fn | ItemKind::Const | ItemKind::Static) {
+            } else if owner(old) != owner(new)
+                && name(old) != name(new)
+                && !field
+                && matches!(old_kind, ItemKind::Fn | ItemKind::Const | ItemKind::Static)
+            {
                 // [R104.3-1] A rename plus a move: a function, a constant, or a static. (Decided by
                 // Claude: a type with a new name and a new place changes each use, and a module is
                 // a place; the agent states such a pair.)
                 let (r, a) = kinds.get(kind_name(*old_kind)).copied().unwrap_or_default();
                 if r * a > MAX_RENAME_MOVE {
-                    notes.insert(format!("{r} removed and {a} added {}(s): Semilla reads no rename plus a move above {MAX_RENAME_MOVE} pairs", kind_name(*old_kind)));
+                    notes.insert(format!(
+                        "{r} removed and {a} added {}(s): Semilla reads no rename plus a move above {MAX_RENAME_MOVE} pairs",
+                        kind_name(*old_kind)
+                    ));
                     continue;
                 }
                 ("move-item", true)
@@ -305,21 +351,40 @@ fn pairs_and_ties(before: &Workspace, after: &Workspace, removed: &[(&str, ItemK
             if similarity(&before.items[*old], &after.items[*new]) < crate::PAIR_THRESHOLD {
                 continue;
             }
-            all.push((Candidate { old: old.to_string(), new: new.to_string(), op }, limited));
+            all.push((
+                Candidate {
+                    old: old.to_string(),
+                    new: new.to_string(),
+                    op,
+                },
+                limited,
+            ));
         }
     }
     let mut found = Vec::new();
     let mut ties: Vec<Vec<Candidate>> = Vec::new();
     // An item with a candidate of the usual search (a rename or a move under the limit) gets
     // its pair from the one map: a candidate that must be the one candidate is no candidate then.
-    let usual: BTreeSet<&str> = all.iter().filter(|(_, limited)| !limited).flat_map(|(pair, _)| [pair.old.as_str(), pair.new.as_str()]).collect();
-    let all: Vec<(Candidate, bool)> = all.iter().filter(|(pair, limited)| !limited || !(usual.contains(pair.old.as_str()) || usual.contains(pair.new.as_str()))).cloned().collect();
+    let usual: BTreeSet<&str> = all
+        .iter()
+        .filter(|(_, limited)| !limited)
+        .flat_map(|(pair, _)| [pair.old.as_str(), pair.new.as_str()])
+        .collect();
+    let all: Vec<(Candidate, bool)> = all
+        .iter()
+        .filter(|(pair, limited)| !limited || !(usual.contains(pair.old.as_str()) || usual.contains(pair.new.as_str())))
+        .cloned()
+        .collect();
     for (pair, limited) in &all {
         if !limited {
             found.push(pair.clone());
             continue;
         }
-        let rivals: Vec<Candidate> = all.iter().filter(|(other, _)| other != pair && (other.old == pair.old || other.new == pair.new)).map(|(other, _)| other.clone()).collect();
+        let rivals: Vec<Candidate> = all
+            .iter()
+            .filter(|(other, _)| other != pair && (other.old == pair.old || other.new == pair.new))
+            .map(|(other, _)| other.clone())
+            .collect();
         if rivals.is_empty() {
             found.push(pair.clone());
             continue;
@@ -340,10 +405,18 @@ fn pairs_and_ties(before: &Workspace, after: &Workspace, removed: &[(&str, ItemK
     }
     // The candidates of a tie are no candidates of the one map.
     found.retain(|pair| !ties.iter().flatten().any(|tied| tied.old == pair.old || tied.new == pair.new));
-    for (kind, path) in removed.iter().map(|(path, kind)| (*kind, *path)).chain(added.iter().map(|(path, kind)| (*kind, *path))) {
+    for (kind, path) in removed
+        .iter()
+        .map(|(path, kind)| (*kind, *path))
+        .chain(added.iter().map(|(path, kind)| (*kind, *path)))
+    {
         if over(kind, path) {
             let (r, a) = groups.get(&(kind_name(kind), owner(path))).copied().unwrap_or_default();
-            let place = if owner(path).is_empty() { "the crate root".to_string() } else { format!("`{}`", owner(path)) };
+            let place = if owner(path).is_empty() {
+                "the crate root".to_string()
+            } else {
+                format!("`{}`", owner(path))
+            };
             if r * a > MAX_RENAME_MOVE {
                 notes.insert(format!("{r} removed and {a} added {}(s) in {place}: Semilla derives no rename or move above {MAX_GROUP}, so the items show as removed and added", kind_name(kind)));
             } else {
@@ -360,7 +433,10 @@ fn pairs_and_ties(before: &Workspace, after: &Workspace, removed: &[(&str, ItemK
 /// p.b` → `p.x - p.y`: (`a`, `x`) and (`b`, `y`)).
 fn followed_names(edits: &[semilla_syntax::Edit]) -> BTreeSet<(String, String)> {
     let mut found = BTreeSet::new();
-    for (before, after) in edits.iter().filter_map(|edit| Some((edit.text_before.as_deref()?, edit.text_after.as_deref()?))) {
+    for (before, after) in edits
+        .iter()
+        .filter_map(|edit| Some((edit.text_before.as_deref()?, edit.text_after.as_deref()?)))
+    {
         let (old, new) = (tokens(before), tokens(after));
         if old.len() != new.len() {
             continue;
@@ -407,23 +483,55 @@ fn tokens(text: &str) -> Vec<&str> {
 /// with an equal sum of the scores does not have is a tie, and the source order never decides
 /// it. The second list has each tie: the candidates of its two items with the score of the
 /// pair.
-fn one_map(before: &Workspace, after: &Workspace, pairs: &[Candidate], follows: &BTreeSet<(String, String)>) -> (Vec<Candidate>, Vec<Vec<Candidate>>) {
+fn one_map(
+    before: &Workspace,
+    after: &Workspace,
+    pairs: &[Candidate],
+    follows: &BTreeSet<(String, String)>,
+) -> (Vec<Candidate>, Vec<Vec<Candidate>>) {
     let olds: Vec<&str> = pairs.iter().map(|pair| pair.old.as_str()).collect::<BTreeSet<_>>().into_iter().collect();
     let news: Vec<&str> = pairs.iter().map(|pair| pair.new.as_str()).collect::<BTreeSet<_>>().into_iter().collect();
-    let thing = |_: &&str| semilla_core::matcher::Thing { group: String::new(), identity: None, content: None };
+    let thing = |_: &&str| semilla_core::matcher::Thing {
+        group: String::new(),
+        identity: None,
+        content: None,
+    };
     let (old_things, new_things): (Vec<_>, Vec<_>) = (olds.iter().map(thing).collect(), news.iter().map(thing).collect());
     let candidate = |i: usize, j: usize| pairs.iter().find(|pair| pair.old == olds[i] && pair.new == news[j]);
     let scores: BTreeMap<(usize, usize), f64> = (0..olds.len())
         .flat_map(|i| (0..news.len()).map(move |j| (i, j)))
-        .filter_map(|(i, j)| candidate(i, j).map(|pair| ((i, j), similarity(&before.items[&pair.old], &after.items[&pair.new]) + if follows.contains(&(name(&pair.old).to_string(), name(&pair.new).to_string())) { 1.0 } else { 0.0 })))
+        .filter_map(|(i, j)| {
+            candidate(i, j).map(|pair| {
+                (
+                    (i, j),
+                    similarity(&before.items[&pair.old], &after.items[&pair.new])
+                        + if follows.contains(&(name(&pair.old).to_string(), name(&pair.new).to_string())) {
+                            1.0
+                        } else {
+                            0.0
+                        },
+                )
+            })
+        })
         .collect();
     // The assignment with one pair that it may not use: the sum of its scores.
     let assign = |forbidden: Option<(usize, usize)>| -> Vec<semilla_core::matcher::Pair> {
-        let score = |i: usize, j: usize| if Some((i, j)) == forbidden { 0.0 } else { scores.get(&(i, j)).copied().unwrap_or(0.0) };
-        let ladder = semilla_core::matcher::Ladder { similarity: &score, threshold: crate::PAIR_THRESHOLD, in_order: None };
+        let score = |i: usize, j: usize| {
+            if Some((i, j)) == forbidden {
+                0.0
+            } else {
+                scores.get(&(i, j)).copied().unwrap_or(0.0)
+            }
+        };
+        let ladder = semilla_core::matcher::Ladder {
+            similarity: &score,
+            threshold: crate::PAIR_THRESHOLD,
+            in_order: None,
+        };
         semilla_core::matcher::pair(&old_things, &new_things, &ladder)
     };
-    let sum = |found: &[semilla_core::matcher::Pair]| -> f64 { found.iter().map(|pair| scores.get(&(pair.old, pair.new)).copied().unwrap_or(0.0)).sum() };
+    let sum =
+        |found: &[semilla_core::matcher::Pair]| -> f64 { found.iter().map(|pair| scores.get(&(pair.old, pair.new)).copied().unwrap_or(0.0)).sum() };
     let chosen = assign(None);
     let best = sum(&chosen);
     let mut map: Vec<Candidate> = Vec::new();
@@ -432,7 +540,15 @@ fn one_map(before: &Workspace, after: &Workspace, pairs: &[Candidate], follows: 
         let other = assign(Some((pair.old, pair.new)));
         if (sum(&other) - best).abs() <= TIE_MARGIN {
             // The pair, and the pairs of the other assignment of its two items.
-            let tied: Vec<Candidate> = std::iter::once((pair.old, pair.new)).chain(other.iter().filter(|found| found.old == pair.old || found.new == pair.new).map(|found| (found.old, found.new))).filter_map(|(i, j)| candidate(i, j).cloned()).collect();
+            let tied: Vec<Candidate> = std::iter::once((pair.old, pair.new))
+                .chain(
+                    other
+                        .iter()
+                        .filter(|found| found.old == pair.old || found.new == pair.new)
+                        .map(|found| (found.old, found.new)),
+                )
+                .filter_map(|(i, j)| candidate(i, j).cloned())
+                .collect();
             ties.push(tied);
             continue;
         }
@@ -444,7 +560,11 @@ fn one_map(before: &Workspace, after: &Workspace, pairs: &[Candidate], follows: 
     // Two ties of one group of candidates are one tie.
     let mut groups: Vec<Vec<Candidate>> = Vec::new();
     for tie in ties {
-        match groups.iter_mut().find(|group| group.iter().any(|known| tie.iter().any(|pair| pair.old == known.old || pair.new == known.new))) {
+        match groups.iter_mut().find(|group| {
+            group
+                .iter()
+                .any(|known| tie.iter().any(|pair| pair.old == known.old || pair.new == known.new))
+        }) {
             Some(group) => group.extend(tie.into_iter().filter(|pair| !group.contains(pair)).collect::<Vec<_>>()),
             None => groups.push(tie),
         }
@@ -469,10 +589,19 @@ fn claims_of(map: &[Candidate]) -> Vec<Claim> {
         .enumerate()
         .map(|(index, pair)| {
             // A rename under a renamed or moved owner (batch 9b2, F2) gives the full new path.
-            let to = if pair.op == "rename" && owner(&pair.old) == owner(&pair.new) { name(&pair.new).to_string() } else { pair.new.clone() };
+            let to = if pair.op == "rename" && owner(&pair.old) == owner(&pair.new) {
+                name(&pair.new).to_string()
+            } else {
+                pair.new.clone()
+            };
             let mut args = serde_json::Map::new();
             args.insert("to".into(), serde_json::Value::String(to));
-            Claim { id: format!("derived-identity-{}", index + 1), op: pair.op.to_string(), at: Some(Anchor::item(&pair.old)), args }
+            Claim {
+                id: format!("derived-identity-{}", index + 1),
+                op: pair.op.to_string(),
+                at: Some(Anchor::item(&pair.old)),
+                args,
+            }
         })
         .collect()
 }
@@ -481,8 +610,19 @@ fn claims_of(map: &[Candidate]) -> Vec<Claim> {
 /// (design 44, FIX 3): the result of the fact of the edit under the name map, as for each other
 /// edit. With no such fact, or a result that is not known, the result of the whole new item
 /// (`item_changed`, the path `new`).
-pub(crate) fn pair_diff_result(report: &semilla_core::StepReport, fact_of: &[Option<usize>], edit: usize, item_changed: bool, new: &str) -> (bool, Vec<String>) {
-    let own = fact_of.get(edit).copied().flatten().and_then(|fact| report.facts.get(fact)).filter(|fact| matches!(fact.compare, Compare::CodeEqual | Compare::CodeDifferent));
+pub(crate) fn pair_diff_result(
+    report: &semilla_core::StepReport,
+    fact_of: &[Option<usize>],
+    edit: usize,
+    item_changed: bool,
+    new: &str,
+) -> (bool, Vec<String>) {
+    let own = fact_of
+        .get(edit)
+        .copied()
+        .flatten()
+        .and_then(|fact| report.facts.get(fact))
+        .filter(|fact| matches!(fact.compare, Compare::CodeEqual | Compare::CodeDifferent));
     match own {
         Some(fact) if fact.compare == Compare::CodeDifferent => (true, fact.affected.clone()),
         Some(_) => (false, Vec::new()),
@@ -512,7 +652,10 @@ pub(crate) fn plan(input: &StepInput, relations: bool) -> Plan {
     for refusal in &input.step.agent.refusals {
         let refused = |pair: &Candidate| pair.old == refusal.old && pair.new == refusal.new;
         if pairs.iter().any(refused) || limited_ties.iter().flatten().any(refused) {
-            notes.push(format!("`{}` → `{}` show(s) as removed and added: the agent refused: \"{}\" ({RULE_REFUSED})", refusal.old, refusal.new, refusal.reason));
+            notes.push(format!(
+                "`{}` → `{}` show(s) as removed and added: the agent refused: \"{}\" ({RULE_REFUSED})",
+                refusal.old, refusal.new, refusal.reason
+            ));
         }
         pairs.retain(|pair| !refused(pair));
         for tie in &mut limited_ties {
@@ -524,12 +667,20 @@ pub(crate) fn plan(input: &StepInput, relations: bool) -> Plan {
     // the map of their members, so the matcher pairs no member of the two types, and no other
     // partner of a type (design 106, F2). The pair of the two types themselves stays a candidate.
     // With `relations` false (a stated pair of types is false, R106.2-3), no statement owns them.
-    let typed = if relations { crate::typepair::stated_type_paths(input) } else { Vec::new() };
+    let typed = if relations {
+        crate::typepair::stated_type_paths(input)
+    } else {
+        Vec::new()
+    };
     let pairs_before = pairs.len() + limited_ties.iter().map(Vec::len).sum::<usize>();
     let relation_owns = |pair: &Candidate| {
         typed.iter().any(|(old, new)| {
             let exact = pair.old == *old && pair.new == *new;
-            !exact && (crate::typepair::member_of_type(&pair.old, old) || crate::typepair::member_of_type(&pair.new, new) || (!old.is_empty() && pair.old == *old) || (!new.is_empty() && pair.new == *new))
+            !exact
+                && (crate::typepair::member_of_type(&pair.old, old)
+                    || crate::typepair::member_of_type(&pair.new, new)
+                    || (!old.is_empty() && pair.old == *old)
+                    || (!new.is_empty() && pair.new == *new))
         })
     };
     pairs.retain(|pair| !relation_owns(pair));
@@ -540,8 +691,16 @@ pub(crate) fn plan(input: &StepInput, relations: bool) -> Plan {
     let mut relation_owned = pairs.len() + limited_ties.iter().map(Vec::len).sum::<usize>() < pairs_before;
     // [R90.8-1] A use that follows a pair is an anchor of the one map: the paths that the syntax
     // diff of the step changes (no rename map).
-    let follows = if pairs.is_empty() { BTreeSet::new() } else { followed_names(&semilla_syntax::diff(input.before, input.after, &Default::default())) };
-    let (own, mut ties) = if pairs.is_empty() { (Vec::new(), Vec::new()) } else { one_map(input.before, input.after, &pairs, &follows) };
+    let follows = if pairs.is_empty() {
+        BTreeSet::new()
+    } else {
+        followed_names(&semilla_syntax::diff(input.before, input.after, &Default::default()))
+    };
+    let (own, mut ties) = if pairs.is_empty() {
+        (Vec::new(), Vec::new())
+    } else {
+        one_map(input.before, input.after, &pairs, &follows)
+    };
     // The hints first: the checks of the form of a hint need no run.
     let mut map: Vec<Candidate> = own.clone();
     let mut options: BTreeMap<Candidate, usize> = BTreeMap::new();
@@ -552,18 +711,36 @@ pub(crate) fn plan(input: &StepInput, relations: bool) -> Plan {
         // [R104.1-1] A rename whose owner gets no new path from a pair is a rename plus a move:
         // the new name and the new place are one difference inside the pair (draft 5, M1).
         let mut pair = pair.clone();
-        if pair.op == "rename" && mapped(&all, owner(&pair.old)) != owner(&pair.new) && !matches!(input.before.items.get(&pair.old).map(|item| item.kind), Some(ItemKind::Field | ItemKind::Variant)) {
+        if pair.op == "rename"
+            && mapped(&all, owner(&pair.old)) != owner(&pair.new)
+            && !matches!(
+                input.before.items.get(&pair.old).map(|item| item.kind),
+                Some(ItemKind::Field | ItemKind::Variant)
+            )
+        {
             pair.op = "move-item";
         }
         let pair = &pair;
         let cause = if let Some(other) = all.iter().find(|other| other.old == pair.old || other.new == pair.new) {
-            Some(format!("Semilla derives `{}` → `{}`, and an item is in one pair only", other.old, other.new))
+            Some(format!(
+                "Semilla derives `{}` → `{}`, and an item is in one pair only",
+                other.old, other.new
+            ))
         } else if pair.op == "rename" && mapped(&all, owner(&pair.old)) != owner(&pair.new) {
-            Some(format!("a rename keeps the owner, and no rename or move gives the owner `{}` the new path `{}`", owner(&pair.old), owner(&pair.new)))
+            Some(format!(
+                "a rename keeps the owner, and no rename or move gives the owner `{}` the new path `{}`",
+                owner(&pair.old),
+                owner(&pair.new)
+            ))
         } else if input.after.items.contains_key(&mapped(&all, &pair.old)) {
             Some(format!("the new tree has the item `{}` too: the old item stays", mapped(&all, &pair.old)))
         } else {
-            input.before.items.keys().find(|path| **path != pair.old && mapped(&all, path) == pair.new).map(|other| format!("`{}` is the item `{other}` of the old tree: the item stays", pair.new))
+            input
+                .before
+                .items
+                .keys()
+                .find(|path| **path != pair.old && mapped(&all, path) == pair.new)
+                .map(|other| format!("`{}` is the item `{other}` of the old tree: the item stays", pair.new))
         };
         match cause {
             Some(cause) => {
@@ -578,11 +755,17 @@ pub(crate) fn plan(input: &StepInput, relations: bool) -> Plan {
     // [R104.1-2] A pair whose `cfg` conditions on the path change is a pair: the new gate is a
     // difference inside the pair, an entry of its own (the attribute edit that makes it). Before
     // design 104 the check of the trees refused the pair (R92.2-2).
-    let mut gates: Vec<(String, String, String)> = map.iter().filter_map(|pair| tree_cause(input, pair).map(|text| (pair.old.clone(), pair.new.clone(), text))).collect();
+    let mut gates: Vec<(String, String, String)> = map
+        .iter()
+        .filter_map(|pair| tree_cause(input, pair).map(|text| (pair.old.clone(), pair.new.clone(), text)))
+        .collect();
     // The children of each pair (batch 9b2, F2): one map of the matcher for each round.
     let mut owners: BTreeMap<Candidate, Candidate> = BTreeMap::new();
     loop {
-        let all_children: Vec<Candidate> = children(input.before, input.after, &map).into_iter().filter(|pair| !map.contains(pair)).collect();
+        let all_children: Vec<Candidate> = children(input.before, input.after, &map)
+            .into_iter()
+            .filter(|pair| !map.contains(pair))
+            .collect();
         let pairs: Vec<Candidate> = all_children.iter().filter(|pair| !relation_owns(pair)).cloned().collect();
         relation_owned |= pairs.len() < all_children.len();
         if pairs.is_empty() {
@@ -590,7 +773,11 @@ pub(crate) fn plan(input: &StepInput, relations: bool) -> Plan {
         }
         let (child, child_ties) = one_map(input.before, input.after, &pairs, &follows);
         ties.extend(child_ties);
-        gates.extend(child.iter().filter_map(|pair| tree_cause(input, pair).map(|text| (pair.old.clone(), pair.new.clone(), text))));
+        gates.extend(
+            child
+                .iter()
+                .filter_map(|pair| tree_cause(input, pair).map(|text| (pair.old.clone(), pair.new.clone(), text))),
+        );
         if child.is_empty() {
             break;
         }
@@ -612,7 +799,18 @@ pub(crate) fn plan(input: &StepInput, relations: bool) -> Plan {
         notes.push(format!("{} show(s) as removed and added: a tie of the one map ({} candidates, and a rename plus a move or a pair above the limit of a group needs the one candidate, {RULE_LIMITED_TIE})", pair_text(tie), tie.len()));
         templates.extend(tie.iter().cloned());
     }
-    Plan { map, own, options, owners, notes, templates, causes, candidates: !pairs.is_empty() || !limited_ties.is_empty(), gates, relation_owned }
+    Plan {
+        map,
+        own,
+        options,
+        owners,
+        notes,
+        templates,
+        causes,
+        candidates: !pairs.is_empty() || !limited_ties.is_empty(),
+        gates,
+        relation_owned,
+    }
 }
 
 impl Plan {
@@ -655,17 +853,36 @@ fn tree_cause(input: &StepInput, pair: &Candidate) -> Option<String> {
     if pair.op != "move-item" {
         return None;
     }
-    let (old_conditions, new_conditions) = (crate::path_conditions(input.before, &pair.old), crate::path_conditions(input.after, &pair.new));
+    let (old_conditions, new_conditions) = (
+        crate::path_conditions(input.before, &pair.old),
+        crate::path_conditions(input.after, &pair.new),
+    );
     if old_conditions == new_conditions {
         return None;
     }
-    let list = |conditions: &BTreeSet<String>| if conditions.is_empty() { "none".to_string() } else { conditions.iter().map(|text| format!("`{text}`")).collect::<Vec<_>>().join(", ") };
-    Some(format!("the `cfg` conditions on the path change (before: {}; after: {}): the item is not in the same builds", list(&old_conditions), list(&new_conditions)))
+    let list = |conditions: &BTreeSet<String>| {
+        if conditions.is_empty() {
+            "none".to_string()
+        } else {
+            conditions.iter().map(|text| format!("`{text}`")).collect::<Vec<_>>().join(", ")
+        }
+    };
+    Some(format!(
+        "the `cfg` conditions on the path change (before: {}; after: {}): the item is not in the same builds",
+        list(&old_conditions),
+        list(&new_conditions)
+    ))
 }
 
 /// [R92.2-1] The check of the step with the claims of the pairs of a plan: one run of the core
 /// check. With no pair, the run is the check of the step with no claim of a pair.
-pub(crate) fn first_run<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, exprs: &dyn ExprOracle, plan: &Plan, bases: &crate::joint::OpaqueBases<'a>) -> (Vec<Claim>, StepOutcome) {
+pub(crate) fn first_run<'a>(
+    input: &StepInput<'_, 'a>,
+    bodies: &dyn BodyOracle,
+    exprs: &dyn ExprOracle,
+    plan: &Plan,
+    bases: &crate::joint::OpaqueBases<'a>,
+) -> (Vec<Claim>, StepOutcome) {
     if plan.map.is_empty() {
         return (Vec::new(), crate::verify_core(input, bodies, exprs, true, false, bases));
     }
@@ -677,8 +894,27 @@ pub(crate) fn first_run<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, 
 /// and each edit under the name map as its own fact. A pair that does not pass changes no other
 /// pair: one more run with the pairs that pass gives the result (it checks no pair a second
 /// time). A child of a pair that does not pass does not pass.
-pub(crate) fn settle<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, exprs: &dyn ExprOracle, plan: Plan, claims: Vec<Claim>, first: StepOutcome, bases: &crate::joint::OpaqueBases<'a>) -> StepOutcome {
-    let Plan { map, own, options, owners, mut notes, mut templates, mut causes, candidates, gates, .. } = plan;
+pub(crate) fn settle<'a>(
+    input: &StepInput<'_, 'a>,
+    bodies: &dyn BodyOracle,
+    exprs: &dyn ExprOracle,
+    plan: Plan,
+    claims: Vec<Claim>,
+    first: StepOutcome,
+    bases: &crate::joint::OpaqueBases<'a>,
+) -> StepOutcome {
+    let Plan {
+        map,
+        own,
+        options,
+        owners,
+        mut notes,
+        mut templates,
+        mut causes,
+        candidates,
+        gates,
+        ..
+    } = plan;
     let finish = |mut outcome: StepOutcome, notes: Vec<String>, templates: &[Candidate], causes: BTreeMap<usize, String>| {
         outcome.report.identity_candidates |= candidates;
         outcome.pair_gates = gates.clone();
@@ -690,7 +926,11 @@ pub(crate) fn settle<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, exp
         // [R90.8-3] [R92.1-1] The template of each pair of a note: the gate of the templates
         // checks it with the other templates of the step (R87.1-1).
         for pair in templates {
-            let note = format!("the hint of the pair {}: {}", pair_text(std::slice::from_ref(pair)), crate::template::note_template(&pair_template(pair)));
+            let note = format!(
+                "the hint of the pair {}: {}",
+                pair_text(std::slice::from_ref(pair)),
+                crate::template::note_template(&pair_template(pair))
+            );
             if !outcome.report.notes.contains(&note) {
                 outcome.report.notes.push(note);
                 outcome.templates.notes.push(pair_template(pair));
@@ -707,7 +947,10 @@ pub(crate) fn settle<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, exp
     if first.bodies.is_empty() && !input.step.syntax_only {
         let plain = crate::verify_core(input, bodies, exprs, true, false, bases);
         if !own.is_empty() {
-            notes.push(format!("a rename or a move is possible ({}): phase 2 tries the derivation", pair_text(&own)));
+            notes.push(format!(
+                "a rename or a move is possible ({}): phase 2 tries the derivation",
+                pair_text(&own)
+            ));
         }
         return finish(plain, notes, &templates, causes);
     }
@@ -718,7 +961,12 @@ pub(crate) fn settle<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, exp
         let more: Vec<(usize, String)> = map
             .iter()
             .enumerate()
-            .filter(|(index, pair)| !failed.iter().any(|(known, _)| known == index) && owners.get(*pair).is_some_and(|parent| failed.iter().any(|(known, _)| map[*known] == *parent)))
+            .filter(|(index, pair)| {
+                !failed.iter().any(|(known, _)| known == index)
+                    && owners
+                        .get(*pair)
+                        .is_some_and(|parent| failed.iter().any(|(known, _)| map[*known] == *parent))
+            })
             .map(|(index, pair)| (index, format!("the pair of its owner `{}` does not pass", owners[pair].old)))
             .collect();
         if more.is_empty() {
@@ -737,15 +985,30 @@ pub(crate) fn settle<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, exp
     for (index, cause) in &failed {
         let pair = &map[*index];
         if let Some(option) = options.get(pair) {
-            causes.insert(*option, if cause.starts_with(NO_EVIDENCE_START) { cause.clone() } else { format!("the check of the pair does not pass: {cause}") });
+            causes.insert(
+                *option,
+                if cause.starts_with(NO_EVIDENCE_START) {
+                    cause.clone()
+                } else {
+                    format!("the check of the pair does not pass: {cause}")
+                },
+            );
             continue;
         }
         let what = if pair.op == "move-item" { "move" } else { "rename" };
-        notes.push(format!("{} show(s) as removed and added: Semilla does not derive the {what} ({cause})", pair_text(std::slice::from_ref(pair))));
+        notes.push(format!(
+            "{} show(s) as removed and added: Semilla does not derive the {what} ({cause})",
+            pair_text(std::slice::from_ref(pair))
+        ));
         templates.push(pair.clone());
         extra.push(pair.clone());
     }
-    let kept: Vec<Candidate> = map.iter().enumerate().filter(|(index, _)| !failed_set.contains(index)).map(|(_, pair)| pair.clone()).collect();
+    let kept: Vec<Candidate> = map
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !failed_set.contains(index))
+        .map(|(_, pair)| pair.clone())
+        .collect();
     // One more run with the pairs that pass: it checks no pair a second time.
     let (kept, claims, mut outcome) = if kept.is_empty() {
         (Vec::new(), Vec::new(), crate::verify_core(input, bodies, exprs, true, false, bases))
@@ -757,9 +1020,20 @@ pub(crate) fn settle<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, exp
         } else {
             for (index, cause) in again {
                 if let Some(option) = options.get(&kept[index]) {
-                    causes.insert(*option, if cause.starts_with(NO_EVIDENCE_START) { cause.clone() } else { format!("the check of the pair does not pass: {cause}") });
+                    causes.insert(
+                        *option,
+                        if cause.starts_with(NO_EVIDENCE_START) {
+                            cause.clone()
+                        } else {
+                            format!("the check of the pair does not pass: {cause}")
+                        },
+                    );
                 } else {
-                    notes.push(format!("{} show(s) as removed and added: Semilla does not derive the {} ({cause})", pair_text(std::slice::from_ref(&kept[index])), if kept[index].op == "move-item" { "move" } else { "rename" }));
+                    notes.push(format!(
+                        "{} show(s) as removed and added: Semilla does not derive the {} ({cause})",
+                        pair_text(std::slice::from_ref(&kept[index])),
+                        if kept[index].op == "move-item" { "move" } else { "rename" }
+                    ));
                 }
             }
             (Vec::new(), Vec::new(), crate::verify_core(input, bodies, exprs, true, false, bases))
@@ -773,13 +1047,22 @@ pub(crate) fn settle<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, exp
             outcome.report.facts.push(fact);
         }
     }
-    let outcome = if kept.is_empty() { outcome } else { convert(input, &kept, &claims, outcome) };
+    let outcome = if kept.is_empty() {
+        outcome
+    } else {
+        convert(input, &kept, &claims, outcome)
+    };
     finish(outcome, notes, &templates, causes)
 }
 
 /// The path of an item after the pairs of a map.
 fn mapped(map: &[Candidate], path: &str) -> String {
-    let under = |pair: &&Candidate| path == pair.old || path.strip_prefix(pair.old.as_str()).is_some_and(|rest| rest.starts_with("::") || rest.starts_with('.'));
+    let under = |pair: &&Candidate| {
+        path == pair.old
+            || path
+                .strip_prefix(pair.old.as_str())
+                .is_some_and(|rest| rest.starts_with("::") || rest.starts_with('.'))
+    };
     match map.iter().filter(under).max_by_key(|pair| pair.old.len()) {
         Some(pair) => format!("{}{}", pair.new, &path[pair.old.len()..]),
         None => path.to_string(),
@@ -805,10 +1088,23 @@ fn failed_pairs(input: &StepInput, map: &[Candidate], claims: &[Claim], outcome:
     // failure of each pair that it touches: an edit in an item of the pair, or in an item whose
     // references follow the pair (an edit with no item touches each pair).
     let whole = report.errors.first().cloned();
-    let under = |item: &str, root: &str| item == root || item.strip_prefix(root).is_some_and(|rest| rest.starts_with("::") || rest.starts_with('.'));
+    let under = |item: &str, root: &str| {
+        item == root
+            || item
+                .strip_prefix(root)
+                .is_some_and(|rest| rest.starts_with("::") || rest.starts_with('.'))
+    };
     let touches = |pair: &Candidate| {
         report.uncovered.iter().any(|edit| match &edit.at {
-            Some(at) => under(&at.item, &pair.old) || under(&at.item, &pair.new) || outcome.renames.followed.get(&pair.old).is_some_and(|items| items.iter().any(|(item, _)| *item == at.item)),
+            Some(at) => {
+                under(&at.item, &pair.old)
+                    || under(&at.item, &pair.new)
+                    || outcome
+                        .renames
+                        .followed
+                        .get(&pair.old)
+                        .is_some_and(|items| items.iter().any(|(item, _)| *item == at.item))
+            }
             None => true,
         })
     };
@@ -846,9 +1142,17 @@ fn pair_template(pair: &Candidate) -> String {
 /// a real difference (trial 3, A2). The map hides the forced edits of the name.
 fn pair_diff_facts(failed: &StepOutcome, pair: &Candidate, known: &BTreeSet<String>) -> Vec<Fact> {
     let inside = |item: &str| item == pair.new || item.starts_with(&format!("{}::", pair.new)) || item.starts_with(&format!("{}.", pair.new));
-    let changed = failed.bodies.iter().any(|b| inside(&b.name) && !matches!(b.status, crate::BodyStatus::Equal { .. }));
+    let changed = failed
+        .bodies
+        .iter()
+        .any(|b| inside(&b.name) && !matches!(b.status, crate::BodyStatus::Equal { .. }));
     let mut extra = Vec::new();
-    for (edit_index, edit) in failed.edits.iter().enumerate().filter(|(_, e)| e.anchor().is_some_and(|a| inside(&a.item)) && !matches!(e.kind, EditKind::ItemAdded | EditKind::ItemRemoved)) {
+    for (edit_index, edit) in failed
+        .edits
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.anchor().is_some_and(|a| inside(&a.item)) && !matches!(e.kind, EditKind::ItemAdded | EditKind::ItemRemoved))
+    {
         let text = crate::edits::display_text(edit);
         if known.iter().any(|k| k.ends_with(&text)) {
             continue;
@@ -865,11 +1169,28 @@ fn pair_diff_facts(failed: &StepOutcome, pair: &Candidate, known: &BTreeSet<Stri
             status: "derived".into(),
             content: doc_test.as_ref().map(|(_, content)| content.clone()),
             category: if doc_test.is_some() { Category::Docs } else { edit_category(edit) },
-            compare: if doc_test.is_some() { Compare::NoCompare } else if changed { Compare::CodeDifferent } else { Compare::CodeEqual },
-            note: doc_test.as_ref().map(|_| format!("{} Semilla does not compile a doc test", crate::uncompiled::NO_COMPARE)),
+            compare: if doc_test.is_some() {
+                Compare::NoCompare
+            } else if changed {
+                Compare::CodeDifferent
+            } else {
+                Compare::CodeEqual
+            },
+            note: doc_test
+                .as_ref()
+                .map(|_| format!("{} Semilla does not compile a doc test", crate::uncompiled::NO_COMPARE)),
             affected,
             // [R92.4-1] The line of the edit: the fact has an edit of its own.
-            positions: edit.file.iter().map(|file| semilla_core::Position { file: file.clone(), old: edit.after.is_none(), start: edit.line, end: edit.line }).collect(),
+            positions: edit
+                .file
+                .iter()
+                .map(|file| semilla_core::Position {
+                    file: file.clone(),
+                    old: edit.after.is_none(),
+                    start: edit.line,
+                    end: edit.line,
+                })
+                .collect(),
             ..Default::default()
         });
     }
@@ -897,13 +1218,27 @@ fn evidence(input: &StepInput, map: &[Candidate], outcome: &StepOutcome, pair: &
     let (old_name, new_name) = (name(&pair.old), name(&pair.new));
     let lost = |item: &str| -> usize {
         let edits = outcome.edits.iter().filter(|edit| edit.before.as_ref().is_some_and(|at| at.item == item));
-        let open = edits.filter(|edit| !edit.text_after.as_deref().is_some_and(|text| crate::sites::name_places(text, &[new_name]) > 0));
-        open.filter_map(|edit| edit.text_before.as_deref()).map(|text| crate::sites::name_places(text, &[old_name, new_name])).sum()
+        let open = edits.filter(|edit| {
+            !edit
+                .text_after
+                .as_deref()
+                .is_some_and(|text| crate::sites::name_places(text, &[new_name]) > 0)
+        });
+        open.filter_map(|edit| edit.text_before.as_deref())
+            .map(|text| crate::sites::name_places(text, &[old_name, new_name]))
+            .sum()
     };
-    if outcome.renames.followed.get(&pair.old).is_some_and(|items| items.iter().any(|(item, count)| *count > lost(item))) {
+    if outcome
+        .renames
+        .followed
+        .get(&pair.old)
+        .is_some_and(|items| items.iter().any(|(item, count)| *count > lost(item)))
+    {
         return true;
     }
-    let Some(claim) = map.iter().position(|other| other == pair).map(|at| input.step.claims.len() + at) else { return false };
+    let Some(claim) = map.iter().position(|other| other == pair).map(|at| input.step.claims.len() + at) else {
+        return false;
+    };
     outcome.edits.iter().zip(&outcome.owners).any(|(edit, owner)| {
         let is_use = edit.attr_before.as_deref() == Some("use") || edit.attr_after.as_deref() == Some("use");
         let is_path = edit.kind == EditKind::Replaced && edit.node_before == Some("path") && edit.node_after == Some("path");
@@ -913,7 +1248,19 @@ fn evidence(input: &StepInput, map: &[Candidate], outcome: &StepOutcome, pair: &
 
 /// True if an item of the kind can be one side of a pair.
 pub(crate) fn pair_kind(kind: ItemKind) -> bool {
-    matches!(kind, ItemKind::Fn | ItemKind::Struct | ItemKind::Enum | ItemKind::Trait | ItemKind::Const | ItemKind::Static | ItemKind::Type | ItemKind::Mod | ItemKind::Field | ItemKind::Variant)
+    matches!(
+        kind,
+        ItemKind::Fn
+            | ItemKind::Struct
+            | ItemKind::Enum
+            | ItemKind::Trait
+            | ItemKind::Const
+            | ItemKind::Static
+            | ItemKind::Type
+            | ItemKind::Mod
+            | ItemKind::Field
+            | ItemKind::Variant
+    )
 }
 
 /// The candidate pairs under the pairs of a map (batch 9b2, F2). The general rule: the owner of
@@ -936,8 +1283,14 @@ fn children(before: &Workspace, after: &Workspace, map: &[Candidate]) -> Vec<Can
                 .collect()
         }
         let used = |path: &str| map.iter().any(|other| other.old == path || other.new == path);
-        let removed: Vec<(&str, ItemKind)> = side(before, &pair.old, after, &pair.new).into_iter().filter(|(path, _)| !used(path)).collect();
-        let added: Vec<(&str, ItemKind)> = side(after, &pair.new, before, &pair.old).into_iter().filter(|(path, _)| !used(path)).collect();
+        let removed: Vec<(&str, ItemKind)> = side(before, &pair.old, after, &pair.new)
+            .into_iter()
+            .filter(|(path, _)| !used(path))
+            .collect();
+        let added: Vec<(&str, ItemKind)> = side(after, &pair.new, before, &pair.old)
+            .into_iter()
+            .filter(|(path, _)| !used(path))
+            .collect();
         let count = |list: &[(&str, ItemKind)], kind: ItemKind| list.iter().filter(|(_, other)| *other == kind).count();
         for (old, old_kind) in &removed {
             for (new, new_kind) in &added {
@@ -947,7 +1300,11 @@ fn children(before: &Workspace, after: &Workspace, map: &[Candidate]) -> Vec<Can
                 if similarity(&before.items[*old], &after.items[*new]) < crate::PAIR_THRESHOLD {
                     continue;
                 }
-                found.push(Candidate { old: old.to_string(), new: new.to_string(), op: "rename" });
+                found.push(Candidate {
+                    old: old.to_string(),
+                    new: new.to_string(),
+                    op: "rename",
+                });
             }
         }
     }
@@ -955,11 +1312,28 @@ fn children(before: &Workspace, after: &Workspace, map: &[Candidate]) -> Vec<Can
 }
 
 /// Runs the core check of a step one time with the claims of the pairs of a map.
-fn run_map<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, exprs: &dyn ExprOracle, map: &[Candidate], bases: &crate::joint::OpaqueBases<'a>) -> (Vec<Claim>, StepOutcome) {
+fn run_map<'a>(
+    input: &StepInput<'_, 'a>,
+    bodies: &dyn BodyOracle,
+    exprs: &dyn ExprOracle,
+    map: &[Candidate],
+    bases: &crate::joint::OpaqueBases<'a>,
+) -> (Vec<Claim>, StepOutcome) {
     let mut step = input.step.clone();
     let claims = claims_of(map);
     step.claims.extend(claims.iter().cloned());
-    let outcome = crate::verify_core(&StepInput { step: &step, before: input.before, after: input.after }, bodies, exprs, true, true, bases);
+    let outcome = crate::verify_core(
+        &StepInput {
+            step: &step,
+            before: input.before,
+            after: input.after,
+        },
+        bodies,
+        exprs,
+        true,
+        true,
+        bases,
+    );
     (claims, outcome)
 }
 
@@ -991,7 +1365,9 @@ fn convert(input: &StepInput, map: &[Candidate], claims: &[Claim], mut outcome: 
         // The `use` lines that the identity explains (batch 6a, B1). They are no facts to read.
         // The count is the larger of the removed lines and the added lines of each module.
         let mut lines: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
-        for (edit, _) in outcome.edits.iter().zip(&outcome.owners).filter(|(edit, owner)| **owner == Some(first + index) && (edit.attr_before.as_deref() == Some("use") || edit.attr_after.as_deref() == Some("use"))) {
+        for (edit, _) in outcome.edits.iter().zip(&outcome.owners).filter(|(edit, owner)| {
+            **owner == Some(first + index) && (edit.attr_before.as_deref() == Some("use") || edit.attr_after.as_deref() == Some("use"))
+        }) {
             if let Some(anchor) = edit.before.as_ref().or(edit.after.as_ref()) {
                 let entry = lines.entry(owner(&anchor.item)).or_default();
                 if edit.before.is_some() {
@@ -1014,7 +1390,12 @@ fn convert(input: &StepInput, map: &[Candidate], claims: &[Claim], mut outcome: 
             .filter(|tail| {
                 // The name of a block: `Name`, or `<Name as Trait>` (the trait can have a path).
                 let block = tail.rsplit_once('#').map_or(*tail, |(block, _)| block);
-                block == own || (block.ends_with('>') && block.strip_prefix('<').and_then(|rest| rest.strip_prefix(own)).is_some_and(|rest| rest.starts_with(" as ")))
+                block == own
+                    || (block.ends_with('>')
+                        && block
+                            .strip_prefix('<')
+                            .and_then(|rest| rest.strip_prefix(own))
+                            .is_some_and(|rest| rest.starts_with(" as ")))
             })
             .count();
         let with_lines = match (impls, lines) {
@@ -1035,7 +1416,10 @@ fn convert(input: &StepInput, map: &[Candidate], claims: &[Claim], mut outcome: 
             }
         }
         if !odd.is_empty() {
-            let list: Vec<String> = odd.iter().map(|name| format!("`{name}` (`{}`)", semilla_core::text::ascii_form(name).unwrap_or_default())).collect();
+            let list: Vec<String> = odd
+                .iter()
+                .map(|name| format!("`{name}` (`{}`)", semilla_core::text::ascii_form(name).unwrap_or_default()))
+                .collect();
             let cause = format!("{}: {}", crate::facts::NON_ASCII, list.join(", "));
             spotlight_why = Some(match spotlight_why.take() {
                 Some(why) => format!("{why}; {cause}"),
@@ -1043,7 +1427,11 @@ fn convert(input: &StepInput, map: &[Candidate], claims: &[Claim], mut outcome: 
             });
         }
         let function = |ws: &Workspace, path: &str| ws.items.get(path).is_some_and(|item| item.kind == ItemKind::Fn && item.body.is_some());
-        let uncompiled = body_index.available && function(input.before, &pair.old) && function(input.after, &pair.new) && !body_index.has_body(&pair.new) && !body_index.has_body(&pair.old);
+        let uncompiled = body_index.available
+            && function(input.before, &pair.old)
+            && function(input.after, &pair.new)
+            && !body_index.has_body(&pair.new)
+            && !body_index.has_body(&pair.old);
         if uncompiled {
             let text = format!("{} no checked configuration compiles `{}`", crate::uncompiled::NO_COMPARE, pair.new);
             note = Some(match note.take() {
@@ -1060,7 +1448,13 @@ fn convert(input: &StepInput, map: &[Candidate], claims: &[Claim], mut outcome: 
             category: if pair.op == "rename" { Category::Rename } else { Category::Move },
             // The bodies of the fact are the derived bodies that show the name (design 35). A
             // function that no checked configuration compiles has no compare (design 38.10).
-            compare: if !result.affected.is_empty() { Compare::CodeDifferent } else if uncompiled { Compare::NoCompare } else { Compare::CodeEqual },
+            compare: if !result.affected.is_empty() {
+                Compare::CodeDifferent
+            } else if uncompiled {
+                Compare::NoCompare
+            } else {
+                Compare::CodeEqual
+            },
             affected: result.affected.clone(),
             spotlight: spotlight_why.is_some(),
             spotlight_why,
@@ -1109,7 +1503,11 @@ pub(crate) fn module_of<'a>(path: &'a str, workspace: &Workspace) -> Option<&'a 
 pub(crate) fn use_names(tree: &UseTree, prefix: &[String], out: &mut Vec<(String, Vec<String>)>) {
     let with = |ident: &str| -> Vec<String> {
         // `a::b::{self}` is `a::b`.
-        if ident == "self" { prefix.to_vec() } else { prefix.iter().cloned().chain([ident.to_string()]).collect() }
+        if ident == "self" {
+            prefix.to_vec()
+        } else {
+            prefix.iter().cloned().chain([ident.to_string()]).collect()
+        }
     };
     match tree {
         UseTree::Path(ident, tree) => use_names(tree, &with(ident), out),
@@ -1131,15 +1529,25 @@ pub(crate) fn use_names(tree: &UseTree, prefix: &[String], out: &mut Vec<(String
 /// full path). `None` when these rules do not give one item of the workspace.
 pub(crate) fn target_in(module: &str, name: &str, workspace: &Workspace, depth: usize) -> Option<String> {
     let direct = format!("{module}::{name}");
-    if workspace.items.get(&direct).is_some_and(|item| !matches!(item.kind, ItemKind::Use | ItemKind::Impl)) {
+    if workspace
+        .items
+        .get(&direct)
+        .is_some_and(|item| !matches!(item.kind, ItemKind::Use | ItemKind::Impl))
+    {
         return Some(direct);
     }
     if depth == 0 {
         return None;
     }
     let mut found: Vec<Vec<String>> = Vec::new();
-    for import in workspace.items.values().filter(|item| item.kind == ItemKind::Use && owner(&item.path) == module) {
-        let Some(parsed) = semilla_syntax::rs::parse_use(&import.source) else { return None };
+    for import in workspace
+        .items
+        .values()
+        .filter(|item| item.kind == ItemKind::Use && owner(&item.path) == module)
+    {
+        let Some(parsed) = semilla_syntax::rs::parse_use(&import.source) else {
+            return None;
+        };
         let mut names = Vec::new();
         use_names(&parsed.tree, &[], &mut names);
         found.extend(names.into_iter().filter(|(local, _)| local == name).map(|(_, path)| path));
@@ -1153,13 +1561,24 @@ pub(crate) fn target_in(module: &str, name: &str, workspace: &Workspace, depth: 
         "self" => module.to_string(),
         "super" => owner(module).to_string(),
         other if workspace.crates.iter().any(|krate| krate.name == other) => other.to_string(),
-        other if workspace.items.get(&format!("{module}::{other}")).is_some_and(|item| item.kind == ItemKind::Mod) => format!("{module}::{other}"),
+        other
+            if workspace
+                .items
+                .get(&format!("{module}::{other}"))
+                .is_some_and(|item| item.kind == ItemKind::Mod) =>
+        {
+            format!("{module}::{other}")
+        }
         // A crate outside the workspace.
         _ => return None,
     };
     let (last, middle) = rest.split_last()?;
     for segment in middle {
-        start = if segment == "super" { owner(&start).to_string() } else { format!("{start}::{segment}") };
+        start = if segment == "super" {
+            owner(&start).to_string()
+        } else {
+            format!("{start}::{segment}")
+        };
         if start.is_empty() {
             return None;
         }
@@ -1171,10 +1590,12 @@ pub(crate) fn target_in(module: &str, name: &str, workspace: &Workspace, depth: 
 /// first segment of each path, with its item. A name that the item binds (a parameter, a `let`,
 /// a generic parameter), a macro name, and a name with no clear target give no entry.
 pub fn name_targets(item: &semilla_syntax::Item, workspace: &Workspace) -> BTreeMap<String, String> {
-    use semilla_syntax::rs::{AstNode, SyntaxKind, ast};
     use ast::HasName;
+    use semilla_syntax::rs::{AstNode, SyntaxKind, ast};
     let mut out = BTreeMap::new();
-    let (Some(module), Some(parsed)) = (module_of(&item.path, workspace), semilla_syntax::rs::parse_item(&item.source)) else { return out };
+    let (Some(module), Some(parsed)) = (module_of(&item.path, workspace), semilla_syntax::rs::parse_item(&item.source)) else {
+        return out;
+    };
     let (mut used, mut bound) = (BTreeSet::new(), BTreeSet::new());
     for node in parsed.syntax().descendants() {
         if let Some(path) = ast::Path::cast(node.clone()) {
@@ -1183,7 +1604,11 @@ pub fn name_targets(item: &semilla_syntax::Item, workspace: &Workspace) -> BTree
                 continue;
             }
             let first = path.first_segment();
-            if let Some(name) = first.as_ref().filter(|segment| segment.coloncolon_token().is_none()).and_then(|segment| segment.name_ref()) {
+            if let Some(name) = first
+                .as_ref()
+                .filter(|segment| segment.coloncolon_token().is_none())
+                .and_then(|segment| segment.name_ref())
+            {
                 used.insert(name.text().to_string());
             }
         } else if let Some(pat) = ast::IdentPat::cast(node.clone()) {
@@ -1235,18 +1660,38 @@ pub(crate) fn twin_keys(before: &Workspace, after: &Workspace) -> Option<(Worksp
             if twins.items.contains_key(base) || found.len() < 2 || single.items.keys().any(|key| twin_base(key) == Some(base)) {
                 continue;
             }
-            let inner = |ws: &Workspace, path: &str| ws.items.keys().any(|key| key.len() > path.len() && key.starts_with(path) && matches!(key.as_bytes()[path.len()], b':' | b'.'));
+            let inner = |ws: &Workspace, path: &str| {
+                ws.items
+                    .keys()
+                    .any(|key| key.len() > path.len() && key.starts_with(path) && matches!(key.as_bytes()[path.len()], b':' | b'.'))
+            };
             if inner(single, base) {
                 continue;
             }
             found.retain(|item| item.kind == old.kind && !inner(twins, &item.path));
             found.sort_by_key(|item| twin_number(&item.path));
-            let one = [Thing { group: String::new(), identity: twin_identities(single, &[base.to_string()]).pop(), content: Some(text(old).join(" ")) }];
+            let one = [Thing {
+                group: String::new(),
+                identity: twin_identities(single, &[base.to_string()]).pop(),
+                content: Some(text(old).join(" ")),
+            }];
             let paths: Vec<String> = found.iter().map(|item| item.path.clone()).collect();
-            let many: Vec<Thing> = found.iter().zip(twin_identities(twins, &paths)).map(|(item, identity)| Thing { group: String::new(), identity: Some(identity), content: Some(text(item).join(" ")) }).collect();
+            let many: Vec<Thing> = found
+                .iter()
+                .zip(twin_identities(twins, &paths))
+                .map(|(item, identity)| Thing {
+                    group: String::new(),
+                    identity: Some(identity),
+                    content: Some(text(item).join(" ")),
+                })
+                .collect();
             let old_tokens = text(old);
             let similarity = |_: usize, b: usize| semilla_core::matcher::token_similarity(&old_tokens, &text(found[b]));
-            let ladder = Ladder { similarity: &similarity, threshold: TWIN_THRESHOLD, in_order: None };
+            let ladder = Ladder {
+                similarity: &similarity,
+                threshold: TWIN_THRESHOLD,
+                in_order: None,
+            };
             if let [pair] = semilla_core::matcher::pair(&one, &many, &ladder)[..] {
                 out.push((base.to_string(), found[pair.new].path.clone(), pair.key));
             }
@@ -1269,8 +1714,15 @@ pub(crate) fn twin_keys(before: &Workspace, after: &Workspace) -> Option<(Worksp
         ws
     };
     // R72.1-3: the note of each pair names the twin and the key of the ladder.
-    let mut listed: Vec<TwinPair> = from_before.iter().map(|(base, twin, key)| (base.clone(), twin.clone(), base.clone(), Some(*key))).collect();
-    listed.extend(from_after.iter().map(|(base, twin, key)| (twin.clone(), base.clone(), base.clone(), Some(*key))));
+    let mut listed: Vec<TwinPair> = from_before
+        .iter()
+        .map(|(base, twin, key)| (base.clone(), twin.clone(), base.clone(), Some(*key)))
+        .collect();
+    listed.extend(
+        from_after
+            .iter()
+            .map(|(base, twin, key)| (twin.clone(), base.clone(), base.clone(), Some(*key))),
+    );
     Some((apply(before, &from_after), apply(after, &from_before), listed))
 }
 
@@ -1286,7 +1738,17 @@ fn twin_number(path: &str) -> usize {
 /// sorted. A `cfg_attr` does not decide if the item exists, so it is not in the key. A part of
 /// the identity of a twin (R72.1-1, part a).
 fn cfg_key(ws: &Workspace, path: &str) -> Vec<String> {
-    let mut key: Vec<String> = ws.items.get(path).map(|item| item.attrs.iter().filter(|text| crate::facts::attribute_name(text).as_deref() == Some("cfg")).map(|text| text.split_whitespace().collect::<String>()).collect()).unwrap_or_default();
+    let mut key: Vec<String> = ws
+        .items
+        .get(path)
+        .map(|item| {
+            item.attrs
+                .iter()
+                .filter(|text| crate::facts::attribute_name(text).as_deref() == Some("cfg"))
+                .map(|text| text.split_whitespace().collect::<String>())
+                .collect()
+        })
+        .unwrap_or_default();
     key.sort();
     key
 }
@@ -1297,7 +1759,10 @@ fn impl_block_of<'a>(ws: &'a Workspace, item: &semilla_syntax::Item) -> Option<&
     ws.items
         .values()
         .filter(|block| block.kind == ItemKind::Impl && block.file == item.file && block.path != item.path)
-        .filter(|block| (block.line_start, block.col_start) <= (item.line_start, item.col_start) && (item.line_end, item.col_end) <= (block.line_end, block.col_end))
+        .filter(|block| {
+            (block.line_start, block.col_start) <= (item.line_start, item.col_start)
+                && (item.line_end, item.col_end) <= (block.line_end, block.col_end)
+        })
         .min_by_key(|block| block.line_end - block.line_start)
 }
 
@@ -1310,10 +1775,17 @@ fn twin_identities(ws: &Workspace, paths: &[String]) -> Vec<String> {
         .iter()
         .map(|path| {
             let item = ws.items.get(path)?;
-            if item.kind == ItemKind::Impl { Some(path.clone()) } else { impl_block_of(ws, item).map(|block| block.path.clone()) }
+            if item.kind == ItemKind::Impl {
+                Some(path.clone())
+            } else {
+                impl_block_of(ws, item).map(|block| block.path.clone())
+            }
         })
         .collect();
-    let records: Vec<Option<String>> = blocks.iter().map(|block| block.as_ref().and_then(|block| crate::records::impl_trait_ref(ws, block))).collect();
+    let records: Vec<Option<String>> = blocks
+        .iter()
+        .map(|block| block.as_ref().and_then(|block| crate::records::impl_trait_ref(ws, block)))
+        .collect();
     let all_records = blocks.iter().zip(&records).all(|(block, record)| block.is_none() || record.is_some());
     paths
         .iter()
@@ -1321,7 +1793,11 @@ fn twin_identities(ws: &Workspace, paths: &[String]) -> Vec<String> {
         .map(|(at, path)| {
             let header = blocks[at].as_ref().map(|block| match (&records[at], all_records) {
                 (Some(record), true) => record.clone(),
-                _ => ws.items.get(block).map(|item| without_free_parts(&item.signature).join(" ")).unwrap_or_default(),
+                _ => ws
+                    .items
+                    .get(block)
+                    .map(|item| without_free_parts(&item.signature).join(" "))
+                    .unwrap_or_default(),
             });
             let own = ws.items.get(path).is_some_and(|item| item.kind == ItemKind::Impl);
             match header {
@@ -1364,7 +1840,9 @@ pub(crate) fn twin_pairs(before: &Workspace, after: &Workspace) -> (Option<(Work
                 continue;
             }
             let Ok(number) = path[base.len() + 1..].parse::<usize>() else { continue };
-            out.entry((base.to_string(), kind_name(item.kind), item.macro_definition)).or_default().push((number, path.clone()));
+            out.entry((base.to_string(), kind_name(item.kind), item.macro_definition))
+                .or_default()
+                .push((number, path.clone()));
         }
         for list in out.values_mut() {
             list.sort();
@@ -1374,7 +1852,12 @@ pub(crate) fn twin_pairs(before: &Workspace, after: &Workspace) -> (Option<(Work
     // The tokens of a twin, and of each item in it.
     let text = |ws: &Workspace, path: &str| -> Vec<(String, String)> {
         let inside = |key: &str| key.len() > path.len() && key.starts_with(path) && matches!(key.as_bytes()[path.len()], b':' | b'.');
-        ws.items.range(path.to_string()..).take_while(|(key, _)| key.starts_with(path)).filter(|(key, _)| key.as_str() == path || inside(key)).map(|(key, item)| (key[path.len()..].to_string(), item.text.clone())).collect()
+        ws.items
+            .range(path.to_string()..)
+            .take_while(|(key, _)| key.starts_with(path))
+            .filter(|(key, _)| key.as_str() == path || inside(key))
+            .map(|(key, item)| (key[path.len()..].to_string(), item.text.clone()))
+            .collect()
     };
     let (old_groups, new_groups) = (groups(before), groups(after));
     // For each tree: the twin keys that change (the old key to the new key).
@@ -1384,18 +1867,59 @@ pub(crate) fn twin_pairs(before: &Workspace, after: &Workspace) -> (Option<(Work
         let Some(new_list) = new_groups.get(group) else { continue };
         let paths = |list: &Vec<(usize, String)>| list.iter().map(|(_, path)| path.clone()).collect::<Vec<_>>();
         let (old_ids, new_ids) = (twin_identities(before, &paths(old_list)), twin_identities(after, &paths(new_list)));
-        let content = |ws: &Workspace, path: &str| text(ws, path).into_iter().map(|(key, text)| format!("{key}\u{0}{text}")).collect::<Vec<_>>().join("\u{1}");
-        let old_things: Vec<Thing> = old_list.iter().zip(&old_ids).map(|((_, path), id)| Thing { group: String::new(), identity: Some(id.clone()), content: Some(content(before, path)) }).collect();
-        let new_things: Vec<Thing> = new_list.iter().zip(&new_ids).map(|((_, path), id)| Thing { group: String::new(), identity: Some(id.clone()), content: Some(content(after, path)) }).collect();
-        let tokens = |ws: &Workspace, path: &str| ws.items.get(path).map(|item| item.text.split(' ').map(str::to_string).collect::<Vec<_>>()).unwrap_or_default();
-        let (old_tokens, new_tokens): (Vec<Vec<String>>, Vec<Vec<String>>) = (old_list.iter().map(|(_, path)| tokens(before, path)).collect(), new_list.iter().map(|(_, path)| tokens(after, path)).collect());
+        let content = |ws: &Workspace, path: &str| {
+            text(ws, path)
+                .into_iter()
+                .map(|(key, text)| format!("{key}\u{0}{text}"))
+                .collect::<Vec<_>>()
+                .join("\u{1}")
+        };
+        let old_things: Vec<Thing> = old_list
+            .iter()
+            .zip(&old_ids)
+            .map(|((_, path), id)| Thing {
+                group: String::new(),
+                identity: Some(id.clone()),
+                content: Some(content(before, path)),
+            })
+            .collect();
+        let new_things: Vec<Thing> = new_list
+            .iter()
+            .zip(&new_ids)
+            .map(|((_, path), id)| Thing {
+                group: String::new(),
+                identity: Some(id.clone()),
+                content: Some(content(after, path)),
+            })
+            .collect();
+        let tokens = |ws: &Workspace, path: &str| {
+            ws.items
+                .get(path)
+                .map(|item| item.text.split(' ').map(str::to_string).collect::<Vec<_>>())
+                .unwrap_or_default()
+        };
+        let (old_tokens, new_tokens): (Vec<Vec<String>>, Vec<Vec<String>>) = (
+            old_list.iter().map(|(_, path)| tokens(before, path)).collect(),
+            new_list.iter().map(|(_, path)| tokens(after, path)).collect(),
+        );
         let similarity = |a: usize, b: usize| semilla_core::matcher::token_similarity(&old_tokens[a], &new_tokens[b]);
-        let ladder = Ladder { similarity: &similarity, threshold: TWIN_THRESHOLD, in_order: None };
+        let ladder = Ladder {
+            similarity: &similarity,
+            threshold: TWIN_THRESHOLD,
+            in_order: None,
+        };
         let found = semilla_core::matcher::pair(&old_things, &new_things, &ladder);
         let pairs: Vec<(usize, usize, Key)> = found.iter().map(|pair| (pair.old, pair.new, pair.key)).collect();
         // The tree with fewer twins takes the numbers of the other tree.
-        let (side, from, to): (usize, &Vec<(usize, String)>, &Vec<(usize, String)>) = if old_list.len() <= new_list.len() { (0, old_list, new_list) } else { (1, new_list, old_list) };
-        let own_pairs: Vec<(usize, usize, Key)> = pairs.iter().map(|(i, j, key)| if side == 0 { (*i, *j, *key) } else { (*j, *i, *key) }).collect();
+        let (side, from, to): (usize, &Vec<(usize, String)>, &Vec<(usize, String)>) = if old_list.len() <= new_list.len() {
+            (0, old_list, new_list)
+        } else {
+            (1, new_list, old_list)
+        };
+        let own_pairs: Vec<(usize, usize, Key)> = pairs
+            .iter()
+            .map(|(i, j, key)| if side == 0 { (*i, *j, *key) } else { (*j, *i, *key) })
+            .collect();
         let mut map = BTreeMap::new();
         for (own, other, _) in &own_pairs {
             if from[*own].1 != to[*other].1 {
@@ -1414,7 +1938,9 @@ pub(crate) fn twin_pairs(before: &Workspace, after: &Workspace) -> (Option<(Work
                 continue;
             }
             let ws = if side == 0 { before } else { after };
-            while ws.items.contains_key(&format!("{base}#{next}")) || [before, after].iter().any(|tree| tree.items.contains_key(&format!("{base}#{next}"))) {
+            while ws.items.contains_key(&format!("{base}#{next}"))
+                || [before, after].iter().any(|tree| tree.items.contains_key(&format!("{base}#{next}")))
+            {
                 next += 1;
             }
             let fresh = format!("{base}#{next}");
@@ -1428,11 +1954,28 @@ pub(crate) fn twin_pairs(before: &Workspace, after: &Workspace) -> (Option<(Work
         // The keys of a tree stay different: else the group keeps the source order.
         let ws = if side == 0 { before } else { after };
         let result: BTreeSet<&String> = from.iter().map(|(_, path)| map.get(path).unwrap_or(path)).collect();
-        if result.len() != from.len() || map.values().any(|new| !from.iter().any(|(_, other)| other == new) && !lone.iter().any(|(_, fresh)| fresh == new) && ws.items.contains_key(new)) {
+        if result.len() != from.len()
+            || map
+                .values()
+                .any(|new| !from.iter().any(|(_, other)| other == new) && !lone.iter().any(|(_, fresh)| fresh == new) && ws.items.contains_key(new))
+        {
             continue;
         }
-        listed.extend(pairs.iter().filter(|(i, j, _)| old_list[*i].0 != new_list[*j].0).map(|(i, j, key)| (old_list[*i].1.clone(), new_list[*j].1.clone(), if side == 0 { new_list[*j].1.clone() } else { old_list[*i].1.clone() }, Some(*key))));
-        listed.extend(lone.into_iter().map(|(path, fresh)| if side == 0 { (path, String::new(), fresh, None) } else { (String::new(), path, fresh, None) }));
+        listed.extend(pairs.iter().filter(|(i, j, _)| old_list[*i].0 != new_list[*j].0).map(|(i, j, key)| {
+            (
+                old_list[*i].1.clone(),
+                new_list[*j].1.clone(),
+                if side == 0 { new_list[*j].1.clone() } else { old_list[*i].1.clone() },
+                Some(*key),
+            )
+        }));
+        listed.extend(lone.into_iter().map(|(path, fresh)| {
+            if side == 0 {
+                (path, String::new(), fresh, None)
+            } else {
+                (String::new(), path, fresh, None)
+            }
+        }));
         keys[side].extend(map);
     }
     if keys.iter().all(BTreeMap::is_empty) {
@@ -1466,10 +2009,22 @@ fn rekeyed(ws: &Workspace, map: &BTreeMap<String, String>) -> Workspace {
             (item.path.clone(), item)
         })
         .collect();
-    ws.module_files = std::mem::take(&mut ws.module_files).into_iter().map(|(key, value)| (rekey(&key), value)).collect();
-    ws.inner_attrs = std::mem::take(&mut ws.inner_attrs).into_iter().map(|(key, value)| (rekey(&key), value)).collect();
-    ws.inner_attrs_display = std::mem::take(&mut ws.inner_attrs_display).into_iter().map(|(key, value)| (rekey(&key), value)).collect();
-    ws.macro_modules = std::mem::take(&mut ws.macro_modules).into_iter().map(|(key, value)| (rekey(&key), value)).collect();
+    ws.module_files = std::mem::take(&mut ws.module_files)
+        .into_iter()
+        .map(|(key, value)| (rekey(&key), value))
+        .collect();
+    ws.inner_attrs = std::mem::take(&mut ws.inner_attrs)
+        .into_iter()
+        .map(|(key, value)| (rekey(&key), value))
+        .collect();
+    ws.inner_attrs_display = std::mem::take(&mut ws.inner_attrs_display)
+        .into_iter()
+        .map(|(key, value)| (rekey(&key), value))
+        .collect();
+    ws.macro_modules = std::mem::take(&mut ws.macro_modules)
+        .into_iter()
+        .map(|(key, value)| (rekey(&key), value))
+        .collect();
     ws.body_index = Default::default();
     ws
 }
@@ -1489,17 +2044,33 @@ pub(crate) fn trait_path_pairs(before: &Workspace, after: &Workspace) -> Option<
         ws.items
             .iter()
             .filter(|(path, item)| item.kind == ItemKind::Impl && !other.items.contains_key(*path))
-            .filter_map(|(path, _)| Some((path.clone(), Thing { group: String::new(), identity: Some(crate::records::impl_trait_ref(ws, path)?), content: None })))
+            .filter_map(|(path, _)| {
+                Some((
+                    path.clone(),
+                    Thing {
+                        group: String::new(),
+                        identity: Some(crate::records::impl_trait_ref(ws, path)?),
+                        content: None,
+                    },
+                ))
+            })
             .collect()
     };
     let (old, new) = (lone(before, after), lone(after, before));
     // R72.1-1 (part b): only the identity pairs two impls: an impl with a different trait or
     // self type is a different impl (no similarity).
     let none = |_: usize, _: usize| 0.0;
-    let ladder = Ladder { similarity: &none, threshold: 1.0, in_order: None };
+    let ladder = Ladder {
+        similarity: &none,
+        threshold: 1.0,
+        in_order: None,
+    };
     let things = |list: &[(String, Thing)]| list.iter().map(|(_, thing)| thing.clone()).collect::<Vec<_>>();
     let mut map = BTreeMap::new();
-    for pair in semilla_core::matcher::pair(&things(&old), &things(&new), &ladder).into_iter().filter(|pair| pair.key == Key::Identity) {
+    for pair in semilla_core::matcher::pair(&things(&old), &things(&new), &ladder)
+        .into_iter()
+        .filter(|pair| pair.key == Key::Identity)
+    {
         let (from, to) = (&old[pair.old].0, &new[pair.new].0);
         if from != to && !before.items.contains_key(to) {
             map.insert(from.clone(), to.clone());
@@ -1532,8 +2103,18 @@ pub(crate) fn twin_text(ws: &Workspace, path: &str) -> Option<(String, Option<St
         let inner = display.trim().strip_prefix('#')?.trim_start().strip_prefix('[')?.strip_suffix(']')?;
         Some(format!("`{}`", inner.trim()))
     };
-    let conditions: Vec<String> = item.attrs.iter().zip(&item.display.attrs).filter(|(text, _)| crate::facts::attribute_name(text).as_deref() == Some("cfg")).filter_map(|(_, display)| condition(display)).collect();
-    let under = if conditions.is_empty() { String::new() } else { format!(" under {}", conditions.join(" and ")) };
+    let conditions: Vec<String> = item
+        .attrs
+        .iter()
+        .zip(&item.display.attrs)
+        .filter(|(text, _)| crate::facts::attribute_name(text).as_deref() == Some("cfg"))
+        .filter_map(|(_, display)| condition(display))
+        .collect();
+    let under = if conditions.is_empty() {
+        String::new()
+    } else {
+        format!(" under {}", conditions.join(" and "))
+    };
     let body = item.body.as_ref().map(|body| {
         let source = ws.rust_files.get(&item.file).and_then(|file| file.get(body.span.0..body.span.1));
         source.map_or_else(|| body.text.clone(), semilla_syntax::tree::one_line)

@@ -71,9 +71,15 @@ pub enum Pat {
     /// The elements of a sequence (a `Vec`, a slice, an array) at the top of a value.
     Slice(Vec<Pat>),
     /// A struct or a variant with named fields.
-    Struct { path: String, fields: Vec<(String, Pat)> },
+    Struct {
+        path: String,
+        fields: Vec<(String, Pat)>,
+    },
     /// A tuple struct or a variant with fields by position.
-    TupleStruct { path: String, items: Vec<Pat> },
+    TupleStruct {
+        path: String,
+        items: Vec<Pat>,
+    },
     /// A unit struct or a variant with no field.
     Unit(String),
 }
@@ -96,7 +102,9 @@ impl Pat {
             (Pat::Lit(a), Pat::Lit(b)) => a != b,
             (Pat::Tuple(a), Pat::Tuple(b)) => a.len() == b.len() && a.iter().zip(b).any(|(x, y)| x.excludes(y)),
             (Pat::Slice(a), Pat::Slice(b)) => a.len() != b.len() || a.iter().zip(b).any(|(x, y)| x.excludes(y)),
-            (Pat::Struct { path: p, fields: a }, Pat::Struct { path: q, fields: b }) => p != q || a.iter().zip(b).any(|((_, x), (_, y))| x.excludes(y)),
+            (Pat::Struct { path: p, fields: a }, Pat::Struct { path: q, fields: b }) => {
+                p != q || a.iter().zip(b).any(|((_, x), (_, y))| x.excludes(y))
+            }
             (Pat::TupleStruct { path: p, items: a }, Pat::TupleStruct { path: q, items: b }) => p != q || a.iter().zip(b).any(|(x, y)| x.excludes(y)),
             (Pat::Unit(p), Pat::Unit(q)) => p != q,
             (Pat::Unit(_) | Pat::Struct { .. } | Pat::TupleStruct { .. }, Pat::Unit(_) | Pat::Struct { .. } | Pat::TupleStruct { .. }) => true,
@@ -112,7 +120,14 @@ impl Pat {
             Pat::Tuple(items) if items.len() == 1 => format!("({},)", items[0].text()),
             Pat::Tuple(items) => format!("({})", items.iter().map(Pat::text).collect::<Vec<_>>().join(", ")),
             Pat::Slice(items) => format!("[{}]", items.iter().map(Pat::text).collect::<Vec<_>>().join(", ")),
-            Pat::Struct { path, fields } => format!("{path} {{ {} }}", fields.iter().map(|(name, pat)| format!("{name}: {}", pat.text())).collect::<Vec<_>>().join(", ")),
+            Pat::Struct { path, fields } => format!(
+                "{path} {{ {} }}",
+                fields
+                    .iter()
+                    .map(|(name, pat)| format!("{name}: {}", pat.text()))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
             Pat::TupleStruct { path, items } => format!("{path}({})", items.iter().map(Pat::text).collect::<Vec<_>>().join(", ")),
             Pat::Unit(path) => path.clone(),
         }
@@ -251,7 +266,9 @@ pub fn blind_cause(before: &RunOut, after: &RunOut) -> Option<String> {
     Some(match &before.exit {
         RunExit::Panics(_) => "the two versions panic, and the model does not give two messages that a test can tell apart".into(),
         RunExit::Aborts => "the two versions abort".into(),
-        RunExit::Returns(_) => "the difference is in a part of the outcome that a test cannot see (an effect, or a value that the model does not give)".into(),
+        RunExit::Returns(_) => {
+            "the difference is in a part of the outcome that a test cannot see (an effect, or a value that the model does not give)".into()
+        }
     })
 }
 
@@ -262,8 +279,16 @@ pub fn suggest(case: &RunCase, place: &TestPlace<'_>) -> Result<SuggestedTest, S
     if let Some(cause) = &case.blind {
         return Err(format!("{cause}: a test cannot see it"));
     }
-    let old = case.calls.iter().find(|call| call.side == RunSide::Before).ok_or("the model gives no call of the old version")?;
-    let new = case.calls.iter().find(|call| call.side == RunSide::After).ok_or("the model gives no call of the new version")?;
+    let old = case
+        .calls
+        .iter()
+        .find(|call| call.side == RunSide::Before)
+        .ok_or("the model gives no call of the old version")?;
+    let new = case
+        .calls
+        .iter()
+        .find(|call| call.side == RunSide::After)
+        .ok_or("the model gives no call of the new version")?;
     if let Some(cause) = blind_cause(&old.expect, &new.expect) {
         return Err(cause);
     }
@@ -284,7 +309,11 @@ pub fn suggest_claim(case: &RunCase, place: &TestPlace<'_>) -> Result<SuggestedT
         return suggest_sequence(case, place);
     }
     let old: Vec<&RunCall> = case.calls.iter().filter(|call| call.side == RunSide::Before).collect();
-    let (side, calls) = if old.is_empty() { (RunSide::After, case.calls.iter().collect::<Vec<_>>()) } else { (RunSide::Before, old) };
+    let (side, calls) = if old.is_empty() {
+        (RunSide::After, case.calls.iter().collect::<Vec<_>>())
+    } else {
+        (RunSide::Before, old)
+    };
     let first = calls.first().ok_or("the claim is false by its own operations (no call of a version)")?;
     let code = if side == RunSide::Before { "old" } else { "new" };
     let mut bodies = Vec::new();
@@ -307,7 +336,10 @@ pub fn suggest_sequence(case: &RunCase, place: &TestPlace<'_>) -> Result<Suggest
     if let Some(cause) = &case.blind {
         return Err(format!("{cause}: a test cannot see it"));
     }
-    let first = case.calls.first().ok_or("the claim is false by its own operations (no call of a version)")?;
+    let first = case
+        .calls
+        .first()
+        .ok_or("the claim is false by its own operations (no call of a version)")?;
     let side = first.side;
     if case.calls.iter().any(|call| call.side != side) {
         return Err("the calls of the test are not of one version".into());
@@ -324,10 +356,19 @@ pub fn suggest_sequence(case: &RunCase, place: &TestPlace<'_>) -> Result<Suggest
             }
         }
     }
-    let binding = |var: &str| if mutable.contains(&var) { format!("let mut {var}") } else { format!("let {var}") };
+    let binding = |var: &str| {
+        if mutable.contains(&var) {
+            format!("let mut {var}")
+        } else {
+            format!("let {var}")
+        }
+    };
     let mut lines = vec![
         format!("// Semilla (design 75): the claim is false for this input: {}.", place.after),
-        format!("// This test makes the calls of `{}::…` of the claim in their order on the {code} code, and asserts", side.word()),
+        format!(
+            "// This test makes the calls of `{}::…` of the claim in their order on the {code} code, and asserts",
+            side.word()
+        ),
         "// the outcome of the model after each call.".to_string(),
         "#[test]".to_string(),
     ];
@@ -347,13 +388,19 @@ pub fn suggest_sequence(case: &RunCase, place: &TestPlace<'_>) -> Result<Suggest
             let var = match &arg.var {
                 Some(var) if declared.contains(var) => var.clone(),
                 Some(var) => {
-                    let expr = arg.expr.as_ref().map_err(|cause| format!("the input `{var}` has no Rust form: {cause}"))?;
+                    let expr = arg
+                        .expr
+                        .as_ref()
+                        .map_err(|cause| format!("the input `{var}` has no Rust form: {cause}"))?;
                     body.push(format!("{} = {};", binding(var), local(expr)));
                     declared.push(var.clone());
                     var.clone()
                 }
                 None => {
-                    let expr = arg.expr.as_ref().map_err(|cause| format!("the input `{}` has no Rust form: {cause}", arg.name))?;
+                    let expr = arg
+                        .expr
+                        .as_ref()
+                        .map_err(|cause| format!("the input `{}` has no Rust form: {cause}", arg.name))?;
                     let var = format!("arg{}_{}", index + 1, position + 1);
                     let keyword = if arg.mode == ArgMode::Mut { "let mut" } else { "let" };
                     body.push(format!("{keyword} {var} = {};", local(expr)));
@@ -416,16 +463,37 @@ pub fn suggest_sequence(case: &RunCase, place: &TestPlace<'_>) -> Result<Suggest
 /// The module text of a test, its name, its place, and its command.
 fn finish(call: &RunCall, bodies: &[String], place: &TestPlace<'_>) -> SuggestedTest {
     let inner = bodies.join("\n");
-    let last: String = call.name.rsplit("::").next().unwrap_or("body").chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
+    let last: String = call
+        .name
+        .rsplit("::")
+        .next()
+        .unwrap_or("body")
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' })
+        .collect();
     let name = format!("semilla_test_{}_{:06x}", last.trim_matches('_'), fnv(&inner) & 0xff_ffff);
     let mut text = format!("#[cfg(test)]\nmod {name} {{\n");
     for line in inner.lines() {
         text.push_str(&format!("    {line}\n"));
     }
     text.push_str("}\n");
-    let flags = if place.flags.is_empty() { String::new() } else { format!(" {}", place.flags) };
-    let file = if call.file.is_empty() { "the file of the function".to_string() } else { format!("`{}`", call.file) };
-    SuggestedTest { place: format!("{file}, in the module of `{}` (line {})", call.name, call.line), command: format!("cargo test -p {}{flags} {name}", place.package), name, text, also: Vec::new() }
+    let flags = if place.flags.is_empty() {
+        String::new()
+    } else {
+        format!(" {}", place.flags)
+    };
+    let file = if call.file.is_empty() {
+        "the file of the function".to_string()
+    } else {
+        format!("`{}`", call.file)
+    };
+    SuggestedTest {
+        place: format!("{file}, in the module of `{}` (line {})", call.name, call.line),
+        command: format!("cargo test -p {}{flags} {name}", place.package),
+        name,
+        text,
+        also: Vec::new(),
+    }
 }
 
 /// The text of one `#[test]` function: the arguments, the call, and the assertions of the
@@ -452,7 +520,10 @@ fn test_fn(name: &str, call: &RunCall, comment: &[String]) -> Result<String, Str
     let mut checks = Vec::new();
     let mut muts = call.expect.muts.iter();
     for (index, arg) in call.args.iter().enumerate() {
-        let expr = arg.expr.as_ref().map_err(|cause| format!("the input `{}` has no Rust form: {cause}", arg.name))?;
+        let expr = arg
+            .expr
+            .as_ref()
+            .map_err(|cause| format!("the input `{}` has no Rust form: {cause}", arg.name))?;
         let var = variable(&arg.name, index);
         match arg.mode {
             ArgMode::Value => {
@@ -476,7 +547,11 @@ fn test_fn(name: &str, call: &RunCall, comment: &[String]) -> Result<String, Str
     }
     let callee = local(&call.name);
     // The value of a constant or a static is a place: the test reads it through a reference.
-    let (expr, got) = if call.value { (format!("&{callee}"), "*got") } else { (format!("{callee}({})", passed.join(", ")), "got") };
+    let (expr, got) = if call.value {
+        (format!("&{callee}"), "*got")
+    } else {
+        (format!("{callee}({})", passed.join(", ")), "got")
+    };
     match &call.expect.exit {
         RunExit::Returns(pat) if pat.exact() => {
             lines.push(format!("    let got = {expr};"));
@@ -502,8 +577,15 @@ fn assertion(var: &str, pat: &Pat, local: &dyn Fn(&str) -> String) -> String {
 
 /// The name of a variable of an argument: the name of the parameter, or `argN`.
 fn variable(name: &str, index: usize) -> String {
-    let plain = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !name.starts_with(|c: char| c.is_ascii_digit()) && name.chars().any(|c| c != '_');
-    if plain && name != "self" && name != "got" { name.to_string() } else { format!("arg{}", index + 1) }
+    let plain = !name.is_empty()
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && name.chars().any(|c| c != '_');
+    if plain && name != "self" && name != "got" {
+        name.to_string()
+    } else {
+        format!("arg{}", index + 1)
+    }
 }
 
 /// A path of the crate of the body from the root of the crate: `depot::Pt` → `crate::Pt`. A
@@ -549,7 +631,20 @@ mod tests {
             side,
             name: "depot::shift".into(),
             target: "depot.lib.1".into(),
-            args: vec![RunArg { name: "p".into(), expr: Ok("depot::Pt { x: 1, y: 2 }".into()), mode: ArgMode::Value, var: None }, RunArg { name: "v".into(), expr: Ok("vec![1]".into()), mode: ArgMode::Mut, var: None }],
+            args: vec![
+                RunArg {
+                    name: "p".into(),
+                    expr: Ok("depot::Pt { x: 1, y: 2 }".into()),
+                    mode: ArgMode::Value,
+                    var: None,
+                },
+                RunArg {
+                    name: "v".into(),
+                    expr: Ok("vec![1]".into()),
+                    mode: ArgMode::Mut,
+                    var: None,
+                },
+            ],
             expect: RunOut { exit, muts },
             file: "src/lib.rs".into(),
             line: 4,
@@ -559,13 +654,33 @@ mod tests {
     }
 
     fn place() -> TestPlace<'static> {
-        TestPlace { flags: "", package: "depot", before: "returns 3", after: "returns 4" }
+        TestPlace {
+            flags: "",
+            package: "depot",
+            before: "returns 3",
+            after: "returns 4",
+        }
     }
 
     // rule+ R75.1-1
     #[test]
     fn a_difference_gives_a_test_that_asserts_the_old_outcome_with_paths_of_the_crate() {
-        let case = RunCase { calls: vec![call(RunSide::Before, RunExit::Returns(Pat::Lit("3".into())), vec![Pat::Slice(vec![Pat::Lit("1".into()), Pat::Lit("5".into())])]), call(RunSide::After, RunExit::Returns(Pat::Lit("4".into())), vec![Pat::Slice(vec![Pat::Lit("1".into())])])], blind: None, sequence: false };
+        let case = RunCase {
+            calls: vec![
+                call(
+                    RunSide::Before,
+                    RunExit::Returns(Pat::Lit("3".into())),
+                    vec![Pat::Slice(vec![Pat::Lit("1".into()), Pat::Lit("5".into())])],
+                ),
+                call(
+                    RunSide::After,
+                    RunExit::Returns(Pat::Lit("4".into())),
+                    vec![Pat::Slice(vec![Pat::Lit("1".into())])],
+                ),
+            ],
+            blind: None,
+            sequence: false,
+        };
         let test = suggest(&case, &place()).unwrap();
         assert!(test.text.contains("let p = crate::Pt { x: 1, y: 2 };\n        let mut v = vec![1];\n        let got = crate::shift(p, &mut v);\n        assert_eq!(got, 3);\n        assert!(matches!(v[..], [1, 5]));"), "{}", test.text);
         assert!(test.text.starts_with("#[cfg(test)]\nmod semilla_test_shift_"), "{}", test.text);
@@ -577,59 +692,190 @@ mod tests {
     // rule- R75.1-1
     #[test]
     fn an_old_panic_gives_a_test_that_expects_the_panic_and_an_abort_gives_no_test() {
-        let case = RunCase { calls: vec![call(RunSide::Before, RunExit::Panics(Some("too big".into())), vec![Pat::Any]), call(RunSide::After, RunExit::Returns(Pat::Lit("4".into())), vec![Pat::Any])], blind: None, sequence: false };
+        let case = RunCase {
+            calls: vec![
+                call(RunSide::Before, RunExit::Panics(Some("too big".into())), vec![Pat::Any]),
+                call(RunSide::After, RunExit::Returns(Pat::Lit("4".into())), vec![Pat::Any]),
+            ],
+            blind: None,
+            sequence: false,
+        };
         let text = suggest(&case, &place()).unwrap().text;
-        assert!(text.contains("#[should_panic(expected = \"too big\")]\n    fn old_outcome() {") && text.contains("let _ = crate::shift(p, &mut v);\n    }"), "{text}");
-        let abort = RunCase { calls: vec![call(RunSide::Before, RunExit::Aborts, vec![Pat::Any]), call(RunSide::After, RunExit::Returns(Pat::Lit("4".into())), vec![Pat::Any])], blind: None, sequence: false };
+        assert!(
+            text.contains("#[should_panic(expected = \"too big\")]\n    fn old_outcome() {")
+                && text.contains("let _ = crate::shift(p, &mut v);\n    }"),
+            "{text}"
+        );
+        let abort = RunCase {
+            calls: vec![
+                call(RunSide::Before, RunExit::Aborts, vec![Pat::Any]),
+                call(RunSide::After, RunExit::Returns(Pat::Lit("4".into())), vec![Pat::Any]),
+            ],
+            blind: None,
+            sequence: false,
+        };
         assert!(suggest(&abort, &place()).unwrap_err().contains("aborts"));
     }
 
     // rule+ R75.1-2
     #[test]
     fn a_difference_that_no_assertion_sees_gives_no_test() {
-        let same = |a: RunExit, b: RunExit| RunCase { calls: vec![call(RunSide::Before, a, vec![Pat::Any]), call(RunSide::After, b, vec![Pat::Any])], blind: None, sequence: false };
-        assert!(suggest(&same(RunExit::Returns(Pat::Any), RunExit::Returns(Pat::Lit("2".into()))), &place()).unwrap_err().contains("a test cannot see"));
-        assert!(suggest(&same(RunExit::Panics(Some("too big".into())), RunExit::Panics(Some("x is too big".into()))), &place()).is_err());
+        let same = |a: RunExit, b: RunExit| RunCase {
+            calls: vec![call(RunSide::Before, a, vec![Pat::Any]), call(RunSide::After, b, vec![Pat::Any])],
+            blind: None,
+            sequence: false,
+        };
+        assert!(
+            suggest(&same(RunExit::Returns(Pat::Any), RunExit::Returns(Pat::Lit("2".into()))), &place())
+                .unwrap_err()
+                .contains("a test cannot see")
+        );
+        assert!(
+            suggest(
+                &same(RunExit::Panics(Some("too big".into())), RunExit::Panics(Some("x is too big".into()))),
+                &place()
+            )
+            .is_err()
+        );
     }
 
     // rule- R75.1-2
     #[test]
     fn a_difference_of_a_variant_or_a_message_gives_a_test() {
-        let some = Pat::TupleStruct { path: "core::option::Option::Some".into(), items: vec![Pat::Any] };
+        let some = Pat::TupleStruct {
+            path: "core::option::Option::Some".into(),
+            items: vec![Pat::Any],
+        };
         let none = Pat::Unit("core::option::Option::None".into());
-        assert!(some.excludes(&none) && !some.excludes(&Pat::TupleStruct { path: "core::option::Option::Some".into(), items: vec![Pat::Lit("2".into())] }));
-        let case = RunCase { calls: vec![call(RunSide::Before, RunExit::Returns(some.clone()), vec![Pat::Any]), call(RunSide::After, RunExit::Returns(none), vec![Pat::Any])], blind: None, sequence: false };
-        assert!(suggest(&case, &place()).unwrap().text.contains("assert!(matches!(got, core::option::Option::Some(_)));"));
-        assert_eq!(blind_cause(&RunOut { exit: RunExit::Panics(Some("a".into())), muts: Vec::new() }, &RunOut { exit: RunExit::Panics(Some("b".into())), muts: Vec::new() }), None);
+        assert!(
+            some.excludes(&none)
+                && !some.excludes(&Pat::TupleStruct {
+                    path: "core::option::Option::Some".into(),
+                    items: vec![Pat::Lit("2".into())]
+                })
+        );
+        let case = RunCase {
+            calls: vec![
+                call(RunSide::Before, RunExit::Returns(some.clone()), vec![Pat::Any]),
+                call(RunSide::After, RunExit::Returns(none), vec![Pat::Any]),
+            ],
+            blind: None,
+            sequence: false,
+        };
+        assert!(
+            suggest(&case, &place())
+                .unwrap()
+                .text
+                .contains("assert!(matches!(got, core::option::Option::Some(_)));")
+        );
+        assert_eq!(
+            blind_cause(
+                &RunOut {
+                    exit: RunExit::Panics(Some("a".into())),
+                    muts: Vec::new()
+                },
+                &RunOut {
+                    exit: RunExit::Panics(Some("b".into())),
+                    muts: Vec::new()
+                }
+            ),
+            None
+        );
     }
 
     fn seq_call(name: &str, args: Vec<RunArg>, exit: RunExit, muts: Vec<Pat>, bind: Option<&str>) -> RunCall {
-        RunCall { side: RunSide::Before, name: name.into(), target: "depot.lib.1".into(), args, expect: RunOut { exit, muts }, file: "src/lib.rs".into(), line: 4, value: false, bind: bind.map(str::to_string) }
+        RunCall {
+            side: RunSide::Before,
+            name: name.into(),
+            target: "depot.lib.1".into(),
+            args,
+            expect: RunOut { exit, muts },
+            file: "src/lib.rs".into(),
+            line: 4,
+            value: false,
+            bind: bind.map(str::to_string),
+        }
     }
 
     fn arg(expr: Result<&str, &str>, mode: ArgMode, var: Option<&str>) -> RunArg {
-        RunArg { name: "arg1".into(), expr: expr.map(str::to_string).map_err(str::to_string), mode, var: var.map(str::to_string) }
+        RunArg {
+            name: "arg1".into(),
+            expr: expr.map(str::to_string).map_err(str::to_string),
+            mode,
+            var: var.map(str::to_string),
+        }
     }
 
     // rule+ R82.3-1
     #[test]
     fn a_sequence_of_calls_is_one_test_with_the_values_that_each_call_gives_the_next() {
-        let counter = |n: &str| Pat::Struct { path: "depot::Counter".into(), fields: vec![("n".into(), Pat::Lit(n.into()))] };
+        let counter = |n: &str| Pat::Struct {
+            path: "depot::Counter".into(),
+            fields: vec![("n".into(), Pat::Lit(n.into()))],
+        };
         let calls = vec![
-            seq_call("depot::Counter::new", Vec::new(), RunExit::Returns(counter("0")), Vec::new(), Some("value1")),
-            seq_call("depot::Counter::set", vec![arg(Ok(""), ArgMode::Mut, Some("value1")), arg(Ok("101"), ArgMode::Value, None)], RunExit::Returns(Pat::Any), vec![counter("101")], None),
-            seq_call("depot::Counter::get", vec![arg(Ok(""), ArgMode::Ref, Some("value1"))], RunExit::Returns(Pat::Lit("101".into())), Vec::new(), None),
+            seq_call(
+                "depot::Counter::new",
+                Vec::new(),
+                RunExit::Returns(counter("0")),
+                Vec::new(),
+                Some("value1"),
+            ),
+            seq_call(
+                "depot::Counter::set",
+                vec![arg(Ok(""), ArgMode::Mut, Some("value1")), arg(Ok("101"), ArgMode::Value, None)],
+                RunExit::Returns(Pat::Any),
+                vec![counter("101")],
+                None,
+            ),
+            seq_call(
+                "depot::Counter::get",
+                vec![arg(Ok(""), ArgMode::Ref, Some("value1"))],
+                RunExit::Returns(Pat::Lit("101".into())),
+                Vec::new(),
+                None,
+            ),
         ];
-        let case = RunCase { calls, blind: None, sequence: true };
+        let case = RunCase {
+            calls,
+            blind: None,
+            sequence: true,
+        };
         let test = suggest_claim(&case, &place()).unwrap();
         assert!(test.text.contains("fn calls_in_order() {\n        let mut value1 = crate::Counter::new();\n        assert!(matches!(value1, crate::Counter { n: 0 }));\n        let arg2_2 = 101;\n        let _ = crate::Counter::set(&mut value1, arg2_2);\n        assert!(matches!(value1, crate::Counter { n: 101 }));\n        let got3 = crate::Counter::get(&value1);\n        assert_eq!(got3, 101);\n    }"), "{}", test.text);
         // A place of the test with a value of the model: a variable that the next calls take.
         let calls = vec![
-            seq_call("depot::add_to", vec![arg(Ok("5"), ArgMode::Mut, Some("place1_1")), arg(Ok("1"), ArgMode::Value, None)], RunExit::Returns(Pat::Any), vec![Pat::Lit("6".into())], None),
-            seq_call("depot::add_to", vec![arg(Ok(""), ArgMode::Mut, Some("place1_1")), arg(Ok("2"), ArgMode::Value, None)], RunExit::Returns(Pat::Any), vec![Pat::Lit("8".into())], None),
+            seq_call(
+                "depot::add_to",
+                vec![arg(Ok("5"), ArgMode::Mut, Some("place1_1")), arg(Ok("1"), ArgMode::Value, None)],
+                RunExit::Returns(Pat::Any),
+                vec![Pat::Lit("6".into())],
+                None,
+            ),
+            seq_call(
+                "depot::add_to",
+                vec![arg(Ok(""), ArgMode::Mut, Some("place1_1")), arg(Ok("2"), ArgMode::Value, None)],
+                RunExit::Returns(Pat::Any),
+                vec![Pat::Lit("8".into())],
+                None,
+            ),
         ];
-        let text = suggest_claim(&RunCase { calls, blind: None, sequence: true }, &place()).unwrap().text;
-        assert!(text.contains("let mut place1_1 = 5;") && text.contains("assert_eq!(place1_1, 6);") && text.contains("let _ = crate::add_to(&mut place1_1, arg2_2);\n        assert_eq!(place1_1, 8);"), "{text}");
+        let text = suggest_claim(
+            &RunCase {
+                calls,
+                blind: None,
+                sequence: true,
+            },
+            &place(),
+        )
+        .unwrap()
+        .text;
+        assert!(
+            text.contains("let mut place1_1 = 5;")
+                && text.contains("assert_eq!(place1_1, 6);")
+                && text.contains("let _ = crate::add_to(&mut place1_1, arg2_2);\n        assert_eq!(place1_1, 8);"),
+            "{text}"
+        );
     }
 
     // rule- R82.3-1
@@ -637,19 +883,64 @@ mod tests {
     fn a_call_that_panics_ends_the_sequence_and_an_input_with_no_form_gives_no_test() {
         let calls = vec![
             seq_call("depot::Counter::new", Vec::new(), RunExit::Returns(Pat::Any), Vec::new(), Some("value1")),
-            seq_call("depot::Counter::check", vec![arg(Ok(""), ArgMode::Ref, Some("value1"))], RunExit::Panics(None), Vec::new(), None),
-            seq_call("depot::Counter::get", vec![arg(Ok(""), ArgMode::Ref, Some("value1"))], RunExit::Returns(Pat::Lit("1".into())), Vec::new(), None),
+            seq_call(
+                "depot::Counter::check",
+                vec![arg(Ok(""), ArgMode::Ref, Some("value1"))],
+                RunExit::Panics(None),
+                Vec::new(),
+                None,
+            ),
+            seq_call(
+                "depot::Counter::get",
+                vec![arg(Ok(""), ArgMode::Ref, Some("value1"))],
+                RunExit::Returns(Pat::Lit("1".into())),
+                Vec::new(),
+                None,
+            ),
         ];
-        let text = suggest_claim(&RunCase { calls, blind: None, sequence: true }, &place()).unwrap().text;
-        assert!(text.contains("#[should_panic]") && text.contains("let _ = crate::Counter::check(&value1);") && !text.contains("Counter::get"), "{text}");
-        let calls = vec![seq_call("depot::add_to", vec![arg(Err("the model gives no value of a part of the input"), ArgMode::Mut, Some("place1_1"))], RunExit::Returns(Pat::Any), vec![Pat::Any], None)];
-        let error = suggest_claim(&RunCase { calls, blind: None, sequence: true }, &place()).unwrap_err();
+        let text = suggest_claim(
+            &RunCase {
+                calls,
+                blind: None,
+                sequence: true,
+            },
+            &place(),
+        )
+        .unwrap()
+        .text;
+        assert!(
+            text.contains("#[should_panic]") && text.contains("let _ = crate::Counter::check(&value1);") && !text.contains("Counter::get"),
+            "{text}"
+        );
+        let calls = vec![seq_call(
+            "depot::add_to",
+            vec![arg(
+                Err("the model gives no value of a part of the input"),
+                ArgMode::Mut,
+                Some("place1_1"),
+            )],
+            RunExit::Returns(Pat::Any),
+            vec![Pat::Any],
+            None,
+        )];
+        let error = suggest_claim(
+            &RunCase {
+                calls,
+                blind: None,
+                sequence: true,
+            },
+            &place(),
+        )
+        .unwrap_err();
         assert!(error.contains("has no Rust form"), "{error}");
     }
 
     #[test]
     fn a_path_of_the_crate_starts_at_crate_and_a_name_of_another_crate_stays() {
-        assert_eq!(crate_path("<depot::P as core::ops::Add>::add", "depot"), "<crate::P as core::ops::Add>::add");
+        assert_eq!(
+            crate_path("<depot::P as core::ops::Add>::add", "depot"),
+            "<crate::P as core::ops::Add>::add"
+        );
         assert_eq!(crate_path("depot::a::B { c: depot::C(1) }", "depot"), "crate::a::B { c: crate::C(1) }");
         assert_eq!(crate_path("my_depot::x", "depot"), "my_depot::x");
         assert_eq!(variable("self", 0), "arg1");

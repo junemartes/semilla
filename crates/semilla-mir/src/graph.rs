@@ -33,8 +33,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use rustc_public::mir::{AssertMessage, Body, Operand, Rvalue, StatementKind, TerminatorKind, UnwindAction};
 use rustc_public::CrateDef;
+use rustc_public::mir::{AssertMessage, Body, Operand, Rvalue, StatementKind, TerminatorKind, UnwindAction};
 use rustc_public::ty::{AdtKind, GenericArgKind, IntTy, RigidTy, TyKind};
 use rustc_span::{ExpnKind, Span};
 
@@ -167,8 +167,20 @@ pub fn build(body: &Body, item: Option<rustc_public::DefId>) -> Graph {
 /// for its place (a nested body pairs through the node of its place, R60.3-9), and the mark
 /// `co`.
 fn coroutine_entry(tcx: rustc_middle::ty::TyCtxt<'_>, body: &Body) -> Graph {
-    let mut graph = Graph { co: true, ..Graph::default() };
-    let mut entry = Point { k: "entry".into(), t: String::new(), m: None, r: None, c: None, x: Vec::new(), v: None, s: None };
+    let mut graph = Graph {
+        co: true,
+        ..Graph::default()
+    };
+    let mut entry = Point {
+        k: "entry".into(),
+        t: String::new(),
+        m: None,
+        r: None,
+        c: None,
+        x: Vec::new(),
+        v: None,
+        s: None,
+    };
     if let Some((tokens, call)) = crate::guarded(|| body_place(tcx, body, &mut graph.f)) {
         entry.r = tokens;
         entry.c = call;
@@ -231,7 +243,13 @@ fn source_form(source: &rustc_middle::mir::Body<'_>) -> (Body, BTreeMap<usize, u
 /// `drops`: [R100.6-1] a `Drop` terminator is a point. A coroutine body has the MIR before the
 /// drop elaboration (R76.2-1), whose drops are not the drops of the code (a moved value keeps its
 /// drop), so its graph has no drop point.
-fn build_with(tcx: rustc_middle::ty::TyCtxt<'_>, body: &Body, item: Option<rustc_public::DefId>, yields: &BTreeMap<usize, usize>, drops: bool) -> Graph {
+fn build_with(
+    tcx: rustc_middle::ty::TyCtxt<'_>,
+    body: &Body,
+    item: Option<rustc_public::DefId>,
+    yields: &BTreeMap<usize, usize>,
+    drops: bool,
+) -> Graph {
     let mut graph = Graph::default();
     let local = item.and_then(|item| rustc_public::rustc_internal::internal(tcx, item).as_local());
     let hir = local.map(|local| arm_roles(tcx, local)).unwrap_or_default();
@@ -252,9 +270,32 @@ fn build_with(tcx: rustc_middle::ty::TyCtxt<'_>, body: &Body, item: Option<rustc
         let raw = match yields.get(&index) {
             Some(resume) => {
                 let (tokens, call) = place(tcx, span, &mut graph.f);
-                Raw::Point(Point { k: YIELD.into(), t: source_text(tcx, span), m: None, r: tokens.map(array), c: call.map(array), x: Vec::new(), v: None, s: Some(span) }, vec![(RESUME.to_string(), Target::Block(*resume))])
+                Raw::Point(
+                    Point {
+                        k: YIELD.into(),
+                        t: source_text(tcx, span),
+                        m: None,
+                        r: tokens.map(array),
+                        c: call.map(array),
+                        x: Vec::new(),
+                        v: None,
+                        s: Some(span),
+                    },
+                    vec![(RESUME.to_string(), Target::Block(*resume))],
+                )
             }
-            None => raw_block(tcx, typing, body, &block.terminator.kind, span, &discriminants, &hir.lets, &consts, &mut graph, drops),
+            None => raw_block(
+                tcx,
+                typing,
+                body,
+                &block.terminator.kind,
+                span,
+                &discriminants,
+                &hir.lets,
+                &consts,
+                &mut graph,
+                drops,
+            ),
         };
         // R76.2-2: the expansions of one desugared construct are one group (`Hir::parts`).
         let group = match (&raw, span.desugaring_kind()) {
@@ -265,7 +306,13 @@ fn build_with(tcx: rustc_middle::ty::TyCtxt<'_>, body: &Body, item: Option<rustc
                 let entry = parts.entry(group).or_insert_with(|| (Vec::new(), call_site));
                 if !entry.0.contains(&expn) {
                     entry.0.push(expn);
-                    entry.1 = if entry.1.contains(call_site) { entry.1 } else if call_site.contains(entry.1) { call_site } else { entry.1.to(call_site) };
+                    entry.1 = if entry.1.contains(call_site) {
+                        entry.1
+                    } else if call_site.contains(entry.1) {
+                        call_site
+                    } else {
+                        entry.1.to(call_site)
+                    };
                 }
                 Some((group, call_site, kind))
             }
@@ -280,7 +327,13 @@ fn build_with(tcx: rustc_middle::ty::TyCtxt<'_>, body: &Body, item: Option<rustc
         match &raws[index] {
             Raw::Pass(next) => vec![*next],
             Raw::End => Vec::new(),
-            Raw::Point(_, edges) => edges.iter().filter_map(|(_, target)| match target { Target::Block(block) => Some(*block), Target::Fail => None }).collect(),
+            Raw::Point(_, edges) => edges
+                .iter()
+                .filter_map(|(_, target)| match target {
+                    Target::Block(block) => Some(*block),
+                    Target::Fail => None,
+                })
+                .collect(),
         }
     };
     let mut state = vec![0u8; blocks];
@@ -310,7 +363,16 @@ fn build_with(tcx: rustc_middle::ty::TyCtxt<'_>, body: &Body, item: Option<rustc
     graph.n.cleanup = state.iter().filter(|seen| **seen == 0).count();
     // The point of each raw point: a group of one desugaring expansion is one point.
     let mut point_of: Vec<Option<usize>> = vec![None; blocks];
-    let mut points: Vec<Point> = vec![Point { k: "entry".into(), t: String::new(), m: None, r: None, c: None, x: Vec::new(), v: None, s: None }];
+    let mut points: Vec<Point> = vec![Point {
+        k: "entry".into(),
+        t: String::new(),
+        m: None,
+        r: None,
+        c: None,
+        x: Vec::new(),
+        v: None,
+        s: None,
+    }];
     if let Some((tokens, call)) = crate::guarded(|| body_place(tcx, body, &mut graph.f)) {
         points[0].r = tokens;
         points[0].c = call;
@@ -335,7 +397,16 @@ fn build_with(tcx: rustc_middle::ty::TyCtxt<'_>, body: &Body, item: Option<rustc
                     };
                     let (tokens, call) = place(tcx, call_site, &mut graph.f);
                     let text = point_text(tcx, call_site, &head);
-                    points.push(Point { k: construct_name(kind).to_string(), t: text, m: None, r: tokens.map(array), c: call.map(array), x: Vec::new(), v: None, s: Some(call_site) });
+                    points.push(Point {
+                        k: construct_name(kind).to_string(),
+                        t: text,
+                        m: None,
+                        r: tokens.map(array),
+                        c: call.map(array),
+                        x: Vec::new(),
+                        v: None,
+                        s: Some(call_site),
+                    });
                     group_of_point.insert(points.len() - 1, (expn, false));
                     points.len() - 1
                 });
@@ -367,8 +438,20 @@ fn build_with(tcx: rustc_middle::ty::TyCtxt<'_>, body: &Body, item: Option<rustc
         }
         let span = back_edge_span(tcx, body, index, &state, &successors);
         let (tokens, call) = span.map(|span| place(tcx, span, &mut graph.f)).unwrap_or((None, None));
-        let text = span.and_then(|span| tcx.sess.source_map().span_to_snippet(span).ok()).map(|text| loop_keyword(&text)).unwrap_or_default();
-        points.push(Point { k: "loop".into(), t: text, m: None, r: tokens.map(array), c: call.map(array), x: Vec::new(), v: None, s: span });
+        let text = span
+            .and_then(|span| tcx.sess.source_map().span_to_snippet(span).ok())
+            .map(|text| loop_keyword(&text))
+            .unwrap_or_default();
+        points.push(Point {
+            k: "loop".into(),
+            t: text,
+            m: None,
+            r: tokens.map(array),
+            c: call.map(array),
+            x: Vec::new(),
+            v: None,
+            s: span,
+        });
         loop_of[index] = Some(points.len() - 1);
     }
     // The point that a block leads to: its loop point, its own point, or the point after a chain
@@ -417,7 +500,9 @@ fn build_with(tcx: rustc_middle::ty::TyCtxt<'_>, body: &Body, item: Option<rustc
         let mut block = index;
         let mut seen = 0;
         let target = loop {
-            if block != index && let Some(other) = loop_of[block] {
+            if block != index
+                && let Some(other) = loop_of[block]
+            {
                 break Some(other);
             }
             match &raws[block] {
@@ -443,7 +528,9 @@ fn build_with(tcx: rustc_middle::ty::TyCtxt<'_>, body: &Body, item: Option<rustc
         if state[index] == 0 || groups[index].is_some() {
             continue;
         }
-        let (Raw::Point(point, edges), Some(from)) = (&raws[index], point_of[index]) else { continue };
+        let (Raw::Point(point, edges), Some(from)) = (&raws[index], point_of[index]) else {
+            continue;
+        };
         for (label, target) in edges {
             match target {
                 Target::Block(block) => match resolve(*block, None) {
@@ -452,7 +539,16 @@ fn build_with(tcx: rustc_middle::ty::TyCtxt<'_>, body: &Body, item: Option<rustc
                 },
                 Target::Fail => {
                     let fail = *fail_of.entry(index).or_insert_with(|| {
-                        points.push(Point { k: "panic".into(), t: check_kind(&point.t), m: None, r: point.r, c: point.c, x: Vec::new(), v: None, s: point.s });
+                        points.push(Point {
+                            k: "panic".into(),
+                            t: check_kind(&point.t),
+                            m: None,
+                            r: point.r,
+                            c: point.c,
+                            x: Vec::new(),
+                            v: None,
+                            s: point.s,
+                        });
                         points.len() - 1
                     });
                     push(&mut arrows, from, fail, label.clone());
@@ -465,7 +561,10 @@ fn build_with(tcx: rustc_middle::ty::TyCtxt<'_>, body: &Body, item: Option<rustc
     // the construct on the way, as its role; with no switch, from the edge.
     let mut members: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for index in 0..blocks {
-        if state[index] != 0 && groups[index].is_some() && let Some(point) = point_of[index] {
+        if state[index] != 0
+            && groups[index].is_some()
+            && let Some(point) = point_of[index]
+        {
             members.entry(point).or_default().push(index);
         }
     }
@@ -474,7 +573,13 @@ fn build_with(tcx: rustc_middle::ty::TyCtxt<'_>, body: &Body, item: Option<rustc
         let role = |label: &str| -> String {
             match roles.get(&(expn, last_segment(label).to_string())) {
                 Some(role) if !role.is_empty() => role.to_string(),
-                Some(_) => if is_loop { "next".into() } else { "continue".into() },
+                Some(_) => {
+                    if is_loop {
+                        "next".into()
+                    } else {
+                        "continue".into()
+                    }
+                }
                 None => label.to_string(),
             }
         };
@@ -506,7 +611,9 @@ fn build_with(tcx: rustc_middle::ty::TyCtxt<'_>, body: &Body, item: Option<rustc
         loop {
             if work.is_empty() {
                 // A raw point that no walk reached (a cycle inside the construct) starts a walk.
-                let next = starts.pop().or_else(|| blocks_of.iter().copied().find(|block| !visited.iter().any(|(seen, _)| seen == block)));
+                let next = starts
+                    .pop()
+                    .or_else(|| blocks_of.iter().copied().find(|block| !visited.iter().any(|(seen, _)| seen == block)));
                 match next {
                     Some(block) => work.push((block, None)),
                     None => break,
@@ -524,12 +631,25 @@ fn build_with(tcx: rustc_middle::ty::TyCtxt<'_>, body: &Body, item: Option<rustc
                 // R76.2-2: a suspension ends the label: after the resume, the walk is a new pass
                 // through the construct (the poll loop of an `.await` gives no arrow of the arm
                 // before the suspension).
-                let next_carried = if raw.k == YIELD { None } else { carried.clone().or_else(|| (raw.k == "branch").then(|| own.clone())) };
+                let next_carried = if raw.k == YIELD {
+                    None
+                } else {
+                    carried.clone().or_else(|| (raw.k == "branch").then(|| own.clone()))
+                };
                 let label = carried.clone().unwrap_or(own);
                 match target {
                     Target::Fail => {
                         let fail = *fail_of.entry(block).or_insert_with(|| {
-                            points.push(Point { k: "panic".into(), t: check_kind(&raw.t), m: None, r: points[*point].r, c: points[*point].c, x: Vec::new(), v: None, s: raw.s });
+                            points.push(Point {
+                                k: "panic".into(),
+                                t: check_kind(&raw.t),
+                                m: None,
+                                r: points[*point].r,
+                                c: points[*point].c,
+                                x: Vec::new(),
+                                v: None,
+                                s: raw.s,
+                            });
                             points.len() - 1
                         });
                         push(&mut arrows, *point, fail, label);
@@ -598,7 +718,10 @@ fn build_with(tcx: rustc_middle::ty::TyCtxt<'_>, body: &Body, item: Option<rustc
         new_index[*old] = new as u32;
     }
     graph.p = order.iter().map(|old| points[*old].clone()).collect();
-    graph.a = arrows.into_iter().map(|(a, b, label)| (new_index[a as usize], new_index[b as usize], label)).collect();
+    graph.a = arrows
+        .into_iter()
+        .map(|(a, b, label)| (new_index[a as usize], new_index[b as usize], label))
+        .collect();
     graph
 }
 
@@ -630,8 +753,23 @@ fn foreign_macro(tcx: rustc_middle::ty::TyCtxt<'_>, span: Span) -> Option<(rustc
 /// parts. A point from the macro input (the tokens of the user) has no expansion of a macro, so
 /// it stays a point: the branch `x < 9` of `assert!(x < 9)` has the arrow `false` to the panic
 /// point `assert!(x < 9)`.
-fn merge_macro_exits(tcx: rustc_middle::ty::TyCtxt<'_>, points: Vec<Point>, arrows: Vec<(u32, u32, String)>, files: &mut Vec<String>) -> (Vec<Point>, Vec<(u32, u32, String)>) {
-    let groups: Vec<Option<(rustc_span::ExpnId, Span)>> = points.iter().enumerate().map(|(index, point)| if index == 0 { None } else { point.s.and_then(|span| foreign_macro(tcx, span)) }).collect();
+fn merge_macro_exits(
+    tcx: rustc_middle::ty::TyCtxt<'_>,
+    points: Vec<Point>,
+    arrows: Vec<(u32, u32, String)>,
+    files: &mut Vec<String>,
+) -> (Vec<Point>, Vec<(u32, u32, String)>) {
+    let groups: Vec<Option<(rustc_span::ExpnId, Span)>> = points
+        .iter()
+        .enumerate()
+        .map(|(index, point)| {
+            if index == 0 {
+                None
+            } else {
+                point.s.and_then(|span| foreign_macro(tcx, span))
+            }
+        })
+        .collect();
     if groups.iter().all(Option::is_none) {
         return (points, arrows);
     }
@@ -649,7 +787,13 @@ fn merge_macro_exits(tcx: rustc_middle::ty::TyCtxt<'_>, points: Vec<Point>, arro
             if exit[index] {
                 continue;
             }
-            let leads = if out[index].is_empty() { points[index].k == "panic" } else { out[index].iter().all(|to| exit[*to] && groups[*to].is_some_and(|(other, _)| other == expn)) };
+            let leads = if out[index].is_empty() {
+                points[index].k == "panic"
+            } else {
+                out[index]
+                    .iter()
+                    .all(|to| exit[*to] && groups[*to].is_some_and(|(other, _)| other == expn))
+            };
             if leads {
                 exit[index] = true;
                 changed = true;
@@ -668,7 +812,16 @@ fn merge_macro_exits(tcx: rustc_middle::ty::TyCtxt<'_>, points: Vec<Point>, arro
             Some((expn, call)) => {
                 let id = *merged.entry(expn).or_insert_with(|| {
                     let range = crate::spans::range(tcx, call, files).map(array);
-                    kept.push(Point { k: "panic".into(), t: snippet(tcx, call), m: None, r: range, c: range, x: Vec::new(), v: None, s: Some(call) });
+                    kept.push(Point {
+                        k: "panic".into(),
+                        t: snippet(tcx, call),
+                        m: None,
+                        r: range,
+                        c: range,
+                        x: Vec::new(),
+                        v: None,
+                        s: Some(call),
+                    });
                     kept.len() - 1
                 });
                 if matches!(point.k.as_str(), "call" | "panic") {
@@ -720,10 +873,30 @@ fn add_callee(list: &mut Vec<String>, point: &Point) {
 
 /// The raw form of a block.
 #[allow(clippy::too_many_arguments)]
-fn raw_block<'tcx>(tcx: rustc_middle::ty::TyCtxt<'tcx>, typing: Option<rustc_middle::ty::TypingEnv<'tcx>>, body: &Body, kind: &TerminatorKind, span: Span, discriminants: &HashMap<usize, Vec<(u128, String)>>, lets: &HashMap<Span, String>, consts: &crate::consts::Consts, graph: &mut Graph, drops: bool) -> Raw {
+fn raw_block<'tcx>(
+    tcx: rustc_middle::ty::TyCtxt<'tcx>,
+    typing: Option<rustc_middle::ty::TypingEnv<'tcx>>,
+    body: &Body,
+    kind: &TerminatorKind,
+    span: Span,
+    discriminants: &HashMap<usize, Vec<(u128, String)>>,
+    lets: &HashMap<Span, String>,
+    consts: &crate::consts::Consts,
+    graph: &mut Graph,
+    drops: bool,
+) -> Raw {
     let point = |k: &str, t: String, m: Option<&'static str>, graph: &mut Graph| {
         let (tokens, call) = place(tcx, span, &mut graph.f);
-        Point { k: k.to_string(), t, m, r: tokens.map(array), c: call.map(array), x: Vec::new(), v: None, s: Some(span) }
+        Point {
+            k: k.to_string(),
+            t,
+            m,
+            r: tokens.map(array),
+            c: call.map(array),
+            x: Vec::new(),
+            v: None,
+            s: Some(span),
+        }
     };
     match kind {
         TerminatorKind::Goto { target } => Raw::Pass(*target),
@@ -732,7 +905,10 @@ fn raw_block<'tcx>(tcx: rustc_middle::ty::TyCtxt<'tcx>, typing: Option<rustc_mid
         // left runs the drop glue of its value. Its text is the name of the variable (when the
         // debug data has one) and the type of the place.
         TerminatorKind::Drop { target, .. } if !drops => Raw::Pass(*target),
-        TerminatorKind::Drop { place, target, .. } => Raw::Point(point("drop", drop_text(tcx, body, place), None, graph), vec![(String::new(), Target::Block(*target))]),
+        TerminatorKind::Drop { place, target, .. } => Raw::Point(
+            point("drop", drop_text(tcx, body, place), None, graph),
+            vec![(String::new(), Target::Block(*target))],
+        ),
         TerminatorKind::Resume | TerminatorKind::Abort | TerminatorKind::Unreachable => Raw::End,
         TerminatorKind::Return => Raw::Point(point("return", String::new(), None, graph), Vec::new()),
         TerminatorKind::SwitchInt { discr, targets } => {
@@ -740,17 +916,29 @@ fn raw_block<'tcx>(tcx: rustc_middle::ty::TyCtxt<'tcx>, typing: Option<rustc_mid
             // 61, A1).
             if let Some(crate::consts::Val::Bits { v, .. }) = consts.operand(discr) {
                 graph.n.folded_branches += 1;
-                return Raw::Pass(targets.branches().find(|(value, _)| *value == v).map(|(_, target)| target).unwrap_or(targets.otherwise()));
+                return Raw::Pass(
+                    targets
+                        .branches()
+                        .find(|(value, _)| *value == v)
+                        .map(|(_, target)| target)
+                        .unwrap_or(targets.otherwise()),
+                );
             }
             let text = lets.get(&span).cloned().unwrap_or_else(|| condition_text(tcx, span));
             let labels = switch_labels(body, discr, targets.branches().map(|(value, _)| value).collect(), discriminants);
-            let mut edges: Vec<(String, Target)> = targets.branches().zip(labels.0).map(|((_, target), label)| (label, Target::Block(target))).collect();
+            let mut edges: Vec<(String, Target)> = targets
+                .branches()
+                .zip(labels.0)
+                .map(|((_, target), label)| (label, Target::Block(target)))
+                .collect();
             edges.push((labels.1, Target::Block(targets.otherwise())));
             let mut found = point("branch", text, None, graph);
             found.v = consts.switch_key(body, discr);
             Raw::Point(found, edges)
         }
-        TerminatorKind::Assert { cond, expected, msg, target, .. } => {
+        TerminatorKind::Assert {
+            cond, expected, msg, target, ..
+        } => {
             // A check whose condition is a known value that passes can never fail: it is not a
             // point, and its panic is not a point (design 61, A1). A check that always fails
             // stays a point.
@@ -761,7 +949,11 @@ fn raw_block<'tcx>(tcx: rustc_middle::ty::TyCtxt<'tcx>, typing: Option<rustc_mid
                 return Raw::Pass(*target);
             }
             let snippet = source_text(tcx, span);
-            let text = if snippet.is_empty() { assert_kind(msg).to_string() } else { format!("{}: {snippet}", assert_kind(msg)) };
+            let text = if snippet.is_empty() {
+                assert_kind(msg).to_string()
+            } else {
+                format!("{}: {snippet}", assert_kind(msg))
+            };
             let mut found = point("check", text, None, graph);
             found.v = match msg {
                 AssertMessage::Overflow(op, left, right) => consts.key(&format!("{op:?}"), &[left, right]),
@@ -798,10 +990,17 @@ fn raw_block<'tcx>(tcx: rustc_middle::ty::TyCtxt<'tcx>, typing: Option<rustc_mid
 fn drop_text(tcx: rustc_middle::ty::TyCtxt<'_>, body: &Body, place: &rustc_public::mir::Place) -> String {
     // A type of a closure or a coroutine prints its span (`{async block@src/lib.rs:2:5: 2:15}`):
     // the text keeps the kind only, so a line that moves does not change the text.
-    let ty = place.ty(body.locals()).map(|ty| format!("{}", rustc_public::rustc_internal::internal(tcx, ty))).unwrap_or_default();
+    let ty = place
+        .ty(body.locals())
+        .map(|ty| format!("{}", rustc_public::rustc_internal::internal(tcx, ty)))
+        .unwrap_or_default();
     let ty = no_spans(&ty);
     let name = body.var_debug_info.iter().find_map(|info| match &info.value {
-        rustc_public::mir::VarDebugInfoContents::Place(found) if found.local == place.local && found.projection.is_empty() && place.projection.is_empty() && info.composite.is_none() => Some(info.name.clone()),
+        rustc_public::mir::VarDebugInfoContents::Place(found)
+            if found.local == place.local && found.projection.is_empty() && place.projection.is_empty() && info.composite.is_none() =>
+        {
+            Some(info.name.clone())
+        }
         _ => None,
     });
     match name {
@@ -835,10 +1034,18 @@ fn no_spans(text: &str) -> String {
 /// trait has the mark `(trait default)`. A call that stays generic keeps the parameter
 /// (`<T as shop::Tax>::rate`). A call that the MIR does not resolve gets the source text of the
 /// operand and a mark.
-pub(crate) fn callee_text<'tcx>(tcx: rustc_middle::ty::TyCtxt<'tcx>, typing: Option<rustc_middle::ty::TypingEnv<'tcx>>, body: &Body, func: &Operand, span: Span) -> (String, Option<&'static str>) {
+pub(crate) fn callee_text<'tcx>(
+    tcx: rustc_middle::ty::TyCtxt<'tcx>,
+    typing: Option<rustc_middle::ty::TypingEnv<'tcx>>,
+    body: &Body,
+    func: &Operand,
+    span: Span,
+) -> (String, Option<&'static str>) {
     use rustc_public::ty::AssocContainer;
     let operand = || operand_text(&snippet(tcx, span));
-    let Ok(ty) = func.ty(body.locals()) else { return (operand(), Some("pointer")) };
+    let Ok(ty) = func.ty(body.locals()) else {
+        return (operand(), Some("pointer"));
+    };
     match ty.kind() {
         TyKind::RigidTy(RigidTy::FnDef(def, args)) => {
             let trait_method = def.associated_item().is_some_and(|item| item.container == AssocContainer::Trait);
@@ -870,13 +1077,25 @@ pub(crate) fn callee_text<'tcx>(tcx: rustc_middle::ty::TyCtxt<'tcx>, typing: Opt
 }
 
 /// The path of the callee that the MIR calls, with each generic argument (see `callee_text`).
-fn callee_path<'tcx>(tcx: rustc_middle::ty::TyCtxt<'tcx>, typing: Option<rustc_middle::ty::TypingEnv<'tcx>>, def_id: rustc_span::def_id::DefId, args: rustc_middle::ty::GenericArgsRef<'tcx>) -> String {
+fn callee_path<'tcx>(
+    tcx: rustc_middle::ty::TyCtxt<'tcx>,
+    typing: Option<rustc_middle::ty::TypingEnv<'tcx>>,
+    def_id: rustc_span::def_id::DefId,
+    args: rustc_middle::ty::GenericArgsRef<'tcx>,
+) -> String {
     use rustc_middle::ty::TypeFoldable;
-    let resolved = typing.and_then(|typing| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rustc_middle::ty::Instance::try_resolve(tcx, typing, def_id, args))).ok()?.ok()?);
+    let resolved = typing.and_then(|typing| {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            rustc_middle::ty::Instance::try_resolve(tcx, typing, def_id, args)
+        }))
+        .ok()?
+        .ok()?
+    });
     let (target, args, default) = match resolved {
         Some(instance) => {
             // The impl has no item of its own: the call goes to the provided method of the trait.
-            let default = matches!(instance.def, rustc_middle::ty::InstanceKind::Item(_)) && matches!(tcx.def_kind(tcx.parent(instance.def_id())), rustc_hir::def::DefKind::Trait);
+            let default = matches!(instance.def, rustc_middle::ty::InstanceKind::Item(_))
+                && matches!(tcx.def_kind(tcx.parent(instance.def_id())), rustc_hir::def::DefKind::Trait);
             (instance.def_id(), instance.args, default)
         }
         None => (def_id, args, false),
@@ -949,7 +1168,9 @@ fn condition_text(tcx: rustc_middle::ty::TyCtxt<'_>, span: Span) -> String {
 fn point_text(tcx: rustc_middle::ty::TyCtxt<'_>, span: Span, head: &Span) -> String {
     let mut files = Vec::new();
     let (_, call) = macro_call(span);
-    let call = call.map(|call| call.source_callsite()).filter(|call| crate::spans::range(tcx, *call, &mut files).is_some());
+    let call = call
+        .map(|call| call.source_callsite())
+        .filter(|call| crate::spans::range(tcx, *call, &mut files).is_some());
     let in_workspace = crate::spans::range(tcx, *head, &mut files).is_some();
     match call {
         Some(call) if in_workspace && !call.contains(*head) => format!("{}: {}", snippet(tcx, call), source_text(tcx, *head)),
@@ -1017,7 +1238,12 @@ fn body_place(tcx: rustc_middle::ty::TyCtxt<'_>, body: &Body, files: &mut Vec<St
 }
 
 /// The span of the head of a construct: the span of its first raw point in block order.
-fn head_span(tcx: rustc_middle::ty::TyCtxt<'_>, blocks: &[rustc_public::mir::BasicBlock], groups: &[Option<(rustc_span::ExpnId, Span, rustc_span::DesugaringKind)>], expn: rustc_span::ExpnId) -> Span {
+fn head_span(
+    tcx: rustc_middle::ty::TyCtxt<'_>,
+    blocks: &[rustc_public::mir::BasicBlock],
+    groups: &[Option<(rustc_span::ExpnId, Span, rustc_span::DesugaringKind)>],
+    expn: rustc_span::ExpnId,
+) -> Span {
     let first = groups.iter().position(|group| group.is_some_and(|(id, _, _)| id == expn)).unwrap_or(0);
     rustc_public::rustc_internal::internal(tcx, blocks[first].terminator.source_info.span)
 }
@@ -1040,7 +1266,13 @@ fn construct_name(kind: rustc_span::DesugaringKind) -> &'static str {
 
 /// The span of a back edge to a loop head: the terminator of a block that the walk reaches and
 /// that goes to the head, with the largest span (the loop expression).
-fn back_edge_span(tcx: rustc_middle::ty::TyCtxt<'_>, body: &Body, head: usize, state: &[u8], successors: &dyn Fn(usize) -> Vec<usize>) -> Option<Span> {
+fn back_edge_span(
+    tcx: rustc_middle::ty::TyCtxt<'_>,
+    body: &Body,
+    head: usize,
+    state: &[u8],
+    successors: &dyn Fn(usize) -> Vec<usize>,
+) -> Option<Span> {
     let mut best: Option<Span> = None;
     for (index, block) in body.blocks.iter().enumerate() {
         if state[index] == 0 || !successors(index).contains(&head) || !matches!(block.terminator.kind, TerminatorKind::Goto { .. }) {
@@ -1094,7 +1326,13 @@ fn switch_labels(body: &Body, discr: &Operand, values: Vec<u128>, discriminants:
         _ => None,
     };
     if let Some(table) = local.and_then(|local| discriminants.get(&local)) {
-        let name = |value: u128| table.iter().find(|(known, _)| *known == value).map(|(_, path)| path.clone()).unwrap_or_else(|| value.to_string());
+        let name = |value: u128| {
+            table
+                .iter()
+                .find(|(known, _)| *known == value)
+                .map(|(_, path)| path.clone())
+                .unwrap_or_else(|| value.to_string())
+        };
         let rest: Vec<&String> = table.iter().filter(|(known, _)| !values.contains(known)).map(|(_, path)| path).collect();
         let otherwise = if rest.len() == 1 { rest[0].clone() } else { "otherwise".to_string() };
         return (values.iter().map(|value| name(*value)).collect(), otherwise);
@@ -1103,7 +1341,13 @@ fn switch_labels(body: &Body, discr: &Operand, values: Vec<u128>, discriminants:
     match ty {
         Some(TyKind::RigidTy(RigidTy::Bool)) => {
             let label = |value: u128| if value == 0 { "false" } else { "true" }.to_string();
-            let otherwise = if values == [0] { "true" } else if values == [1] { "false" } else { "otherwise" };
+            let otherwise = if values == [0] {
+                "true"
+            } else if values == [1] {
+                "false"
+            } else {
+                "otherwise"
+            };
             (values.iter().map(|value| label(*value)).collect(), otherwise.to_string())
         }
         Some(TyKind::RigidTy(RigidTy::Int(int))) => {
@@ -1121,7 +1365,17 @@ fn switch_labels(body: &Body, discr: &Operand, values: Vec<u128>, discriminants:
             };
             (values.iter().map(|value| signed(*value)).collect(), "otherwise".into())
         }
-        Some(TyKind::RigidTy(RigidTy::Char)) => (values.iter().map(|value| char::from_u32(*value as u32).map(|c| format!("{c:?}")).unwrap_or_else(|| value.to_string())).collect(), "otherwise".into()),
+        Some(TyKind::RigidTy(RigidTy::Char)) => (
+            values
+                .iter()
+                .map(|value| {
+                    char::from_u32(*value as u32)
+                        .map(|c| format!("{c:?}"))
+                        .unwrap_or_else(|| value.to_string())
+                })
+                .collect(),
+            "otherwise".into(),
+        ),
         _ => (values.iter().map(|value| value.to_string()).collect(), "otherwise".into()),
     }
 }
@@ -1131,7 +1385,9 @@ fn discriminant_tables(body: &Body) -> HashMap<usize, Vec<(u128, String)>> {
     let mut found = HashMap::new();
     for block in &body.blocks {
         for statement in &block.statements {
-            let StatementKind::Assign(place, Rvalue::Discriminant(source)) = &statement.kind else { continue };
+            let StatementKind::Assign(place, Rvalue::Discriminant(source)) = &statement.kind else {
+                continue;
+            };
             if !place.projection.is_empty() {
                 continue;
             }
@@ -1279,20 +1535,37 @@ fn arm_roles(tcx: rustc_middle::ty::TyCtxt<'_>, local: rustc_span::def_id::Local
             if statement.els.is_some()
                 && let Some(init) = statement.init
             {
-                self.lets.insert(statement.pat.span, format!("let {}", snippet(self.tcx, statement.pat.span.to(init.span))));
+                self.lets
+                    .insert(statement.pat.span, format!("let {}", snippet(self.tcx, statement.pat.span.to(init.span))));
             }
             rustc_hir::intravisit::walk_local(self, statement);
         }
     }
-    let Some(body) = tcx.hir_maybe_body_owned_by(local) else { return Hir::default() };
+    let Some(body) = tcx.hir_maybe_body_owned_by(local) else {
+        return Hir::default();
+    };
     if !tcx.has_typeck_results(local) {
         return Hir::default();
     }
-    let mut arms = Arms { tcx, typeck: tcx.typeck(local), out: HashMap::new(), lets: HashMap::new(), parts: HashMap::new() };
+    let mut arms = Arms {
+        tcx,
+        typeck: tcx.typeck(local),
+        out: HashMap::new(),
+        lets: HashMap::new(),
+        parts: HashMap::new(),
+    };
     rustc_hir::intravisit::Visitor::visit_body(&mut arms, body);
     // The role of an arm has the key of the group of its construct.
-    let roles = arms.out.into_iter().map(|((expn, name), role)| ((arms.parts.get(&expn).copied().unwrap_or(expn), name), role)).collect();
-    Hir { roles, lets: arms.lets, parts: arms.parts }
+    let roles = arms
+        .out
+        .into_iter()
+        .map(|((expn, name), role)| ((arms.parts.get(&expn).copied().unwrap_or(expn), name), role))
+        .collect();
+    Hir {
+        roles,
+        lets: arms.lets,
+        parts: arms.parts,
+    }
 }
 
 /// The data of the HIR of a body for its graph.

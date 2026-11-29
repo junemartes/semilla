@@ -37,10 +37,10 @@ use std::collections::{BTreeSet, HashMap};
 use rustc_hir::def::{DefKind, Res};
 use rustc_hir::intravisit::{self, Visitor as HirVisitor};
 use rustc_middle::ty::{self, TyCtxt};
+use rustc_public::CrateDef;
 use rustc_public::mir::visit::{Location, MirVisitor, PlaceContext};
 use rustc_public::mir::{Body, Local, Place, ProjectionElem, TerminatorKind, UnwindAction};
 use rustc_public::ty::{ConstantKind, MirConst, RigidTy, TyKind};
-use rustc_public::CrateDef;
 use rustc_public_bridge::IndexedVal;
 use rustc_span::Span;
 use rustc_span::def_id::{DefId, LocalDefId};
@@ -106,7 +106,11 @@ fn path(tcx: TyCtxt<'_>, def_id: DefId) -> String {
     if tcx.def_kind(def_id) == DefKind::Field
         && let Some(parent) = tcx.opt_parent(def_id)
     {
-        let owner = if tcx.def_kind(parent) == DefKind::Variant || matches!(tcx.def_kind(parent), DefKind::Struct | DefKind::Union) { parent } else { def_id };
+        let owner = if tcx.def_kind(parent) == DefKind::Variant || matches!(tcx.def_kind(parent), DefKind::Struct | DefKind::Union) {
+            parent
+        } else {
+            def_id
+        };
         return format!("{}.{}", crate::reach::real_path(tcx, owner), tcx.item_name(def_id));
     }
     crate::reach::real_path(tcx, def_id)
@@ -133,22 +137,45 @@ pub fn elements(body: &Body, item: rustc_public::DefId, files: &mut Vec<String>)
     rustc_middle::ty::tls::with(|tcx| {
         let item = rustc_public::rustc_internal::internal(tcx, item);
         let total = body.blocks.iter().map(|block| block.statements.len() + 1).sum();
-        let mut collect = Elements { tcx, body, item, table: Table::default(), files, current: None, total, per: Vec::new() };
+        let mut collect = Elements {
+            tcx,
+            body,
+            item,
+            table: Table::default(),
+            files,
+            current: None,
+            total,
+            per: Vec::new(),
+        };
         collect.visit_body(body);
-        let Elements { mut table, mut per, files, .. } = collect;
+        let Elements {
+            mut table, mut per, files, ..
+        } = collect;
         // The symbol of the function of the body: the signature line names it too.
-        let own = if matches!(tcx.def_kind(item), DefKind::Fn | DefKind::AssocFn) { table.add(tcx, item, files) } else { None };
+        let own = if matches!(tcx.def_kind(item), DefKind::Fn | DefKind::AssocFn) {
+            table.add(tcx, item, files)
+        } else {
+            None
+        };
         // The HIR supplement: the paths inside the range of each element.
         let paths = hir_paths(tcx, item, files);
         let element_spans: Vec<rustc_public::ty::Span> = body
             .blocks
             .iter()
-            .flat_map(|block| block.statements.iter().map(|statement| statement.source_info.span).chain(std::iter::once(block.terminator.source_info.span)))
+            .flat_map(|block| {
+                block
+                    .statements
+                    .iter()
+                    .map(|statement| statement.source_info.span)
+                    .chain(std::iter::once(block.terminator.source_info.span))
+            })
             .collect();
         per.resize(element_spans.len(), BTreeSet::new());
         for (index, span) in element_spans.into_iter().enumerate() {
             let span = rustc_public::rustc_internal::internal(tcx, span);
-            let Some((file, start, end)) = crate::spans::range(tcx, span, files) else { continue };
+            let Some((file, start, end)) = crate::spans::range(tcx, span, files) else {
+                continue;
+            };
             for (place, def_id) in &paths {
                 if place.0 == file && start <= place.1 && place.2 <= end {
                     if let Some(found) = table.add(tcx, *def_id, files) {
@@ -158,9 +185,16 @@ pub fn elements(body: &Body, item: rustc_public::DefId, files: &mut Vec<String>)
             }
         }
         // A body that rustc evaluates at compile time: a constant, a static, a constant block.
-        let evaluated = matches!(tcx.def_kind(tcx.typeck_root_def_id(item)), DefKind::Const { .. } | DefKind::Static { .. } | DefKind::AssocConst { .. } | DefKind::AnonConst)
-            || matches!(tcx.def_kind(item), DefKind::AnonConst);
-        (table.symbols, per.into_iter().map(|set| set.into_iter().collect()).collect(), own, evaluated)
+        let evaluated = matches!(
+            tcx.def_kind(tcx.typeck_root_def_id(item)),
+            DefKind::Const { .. } | DefKind::Static { .. } | DefKind::AssocConst { .. } | DefKind::AnonConst
+        ) || matches!(tcx.def_kind(item), DefKind::AnonConst);
+        (
+            table.symbols,
+            per.into_iter().map(|set| set.into_iter().collect()).collect(),
+            own,
+            evaluated,
+        )
     })
 }
 
@@ -302,7 +336,11 @@ impl Elements<'_, '_> {
         if let Ok(instance) = rustc_public::mir::mono::Instance::resolve(def, &args) {
             let resolved = rustc_public::rustc_internal::internal(self.tcx, instance.def.def_id());
             self.note(resolved);
-            if let Some(parent) = self.tcx.opt_parent(resolved).filter(|parent| matches!(self.tcx.def_kind(*parent), DefKind::Impl { .. })) {
+            if let Some(parent) = self
+                .tcx
+                .opt_parent(resolved)
+                .filter(|parent| matches!(self.tcx.def_kind(*parent), DefKind::Impl { .. }))
+            {
                 self.note(parent);
             }
         }
@@ -323,11 +361,16 @@ fn projection_impls<'tcx>(tcx: TyCtxt<'tcx>, def_id: DefId, args: ty::GenericArg
         for arg in ty.walk() {
             let Some(ty) = arg.as_type() else { continue };
             let ty::Alias(_, alias) = ty.kind() else { continue };
-            let ty::AliasTyKind::Projection { def_id: item } = alias.kind else { continue };
+            let ty::AliasTyKind::Projection { def_id: item } = alias.kind else {
+                continue;
+            };
             let Some(trait_id) = tcx.opt_parent(item) else { continue };
             let self_ty = alias.args.type_at(0);
             for impl_id in tcx.all_impls(trait_id) {
-                if crate::config::is_workspace_crate(tcx, impl_id.krate) && tcx.impl_trait_ref(impl_id).instantiate_identity().skip_norm_wip().self_ty() == self_ty && !impls.contains(&impl_id) {
+                if crate::config::is_workspace_crate(tcx, impl_id.krate)
+                    && tcx.impl_trait_ref(impl_id).instantiate_identity().skip_norm_wip().self_ty() == self_ty
+                    && !impls.contains(&impl_id)
+                {
                     impls.push(impl_id);
                 }
             }
@@ -373,8 +416,14 @@ impl MirVisitor for Elements<'_, '_> {
                 ProjectionElem::Field(index, _) => {
                     if let Some(TyKind::RigidTy(RigidTy::Adt(def, _))) = base.map(|ty| ty.kind()) {
                         let def = rustc_public::rustc_internal::internal(self.tcx, def);
-                        let variant_index = variant.map_or(rustc_abi::FIRST_VARIANT, |index: rustc_public::ty::VariantIdx| rustc_abi::VariantIdx::from_usize(index.to_index()));
-                        if let Some(field) = def.variants().get(variant_index).and_then(|found| found.fields.get(rustc_abi::FieldIdx::from_usize(*index))) {
+                        let variant_index = variant.map_or(rustc_abi::FIRST_VARIANT, |index: rustc_public::ty::VariantIdx| {
+                            rustc_abi::VariantIdx::from_usize(index.to_index())
+                        });
+                        if let Some(field) = def
+                            .variants()
+                            .get(variant_index)
+                            .and_then(|found| found.fields.get(rustc_abi::FieldIdx::from_usize(*index)))
+                        {
                             self.note(field.did);
                         }
                     }
@@ -434,8 +483,12 @@ impl MirVisitor for Elements<'_, '_> {
             ConstantKind::Allocated(alloc) => {
                 for (_, provenance) in &alloc.provenance.ptrs {
                     match rustc_public::mir::alloc::GlobalAlloc::from(provenance.0) {
-                        rustc_public::mir::alloc::GlobalAlloc::Static(def) => self.note(rustc_public::rustc_internal::internal(self.tcx, def.def_id())),
-                        rustc_public::mir::alloc::GlobalAlloc::Function(instance) => self.note(rustc_public::rustc_internal::internal(self.tcx, instance.def.def_id())),
+                        rustc_public::mir::alloc::GlobalAlloc::Static(def) => {
+                            self.note(rustc_public::rustc_internal::internal(self.tcx, def.def_id()))
+                        }
+                        rustc_public::mir::alloc::GlobalAlloc::Function(instance) => {
+                            self.note(rustc_public::rustc_internal::internal(self.tcx, instance.def.def_id()))
+                        }
                         _ => {}
                     }
                 }
@@ -456,7 +509,12 @@ impl MirVisitor for Elements<'_, '_> {
 fn hir_paths(tcx: TyCtxt<'_>, item: DefId, files: &mut Vec<String>) -> Vec<((i64, i64, i64), DefId)> {
     let root = tcx.typeck_root_def_id(item);
     let Some(local) = root.as_local() else { return Vec::new() };
-    let mut paths = Paths { tcx, found: Vec::new(), typeck: None, uses: uses_of_module(tcx, local) };
+    let mut paths = Paths {
+        tcx,
+        found: Vec::new(),
+        typeck: None,
+        uses: uses_of_module(tcx, local),
+    };
     let node = tcx.hir_node_by_def_id(local);
     if let Some(decl) = node.fn_decl() {
         paths.visit_fn_decl(decl);
@@ -496,10 +554,15 @@ fn uses_of_module(tcx: TyCtxt<'_>, def: LocalDefId) -> Vec<(rustc_span::Symbol, 
 fn use_tree(tree: &rustc_hir::UseTree<'_>, def: DefId, out: &mut Vec<(rustc_span::Symbol, Vec<DefId>, DefId)>) {
     match tree.kind {
         rustc_hir::UseKind::Single(ident) => {
-            let defs: Vec<DefId> = tree.prefix.res.present_items().filter_map(|res| match res {
-                Res::Def(_, def_id) => Some(def_id),
-                _ => None,
-            }).collect();
+            let defs: Vec<DefId> = tree
+                .prefix
+                .res
+                .present_items()
+                .filter_map(|res| match res {
+                    Res::Def(_, def_id) => Some(def_id),
+                    _ => None,
+                })
+                .collect();
             out.push((ident.name, defs, def));
         }
         rustc_hir::UseKind::Glob => {}
@@ -523,7 +586,9 @@ impl<'tcx> Paths<'tcx> {
     /// The impls that normalize the projections of the signature of a call, at the span of the
     /// call expression.
     fn projections(&mut self, expr: &rustc_hir::Expr<'tcx>, id: rustc_hir::HirId, def_id: DefId) {
-        let Some(args) = self.typeck.and_then(|typeck| typeck.node_args_opt(id)) else { return };
+        let Some(args) = self.typeck.and_then(|typeck| typeck.node_args_opt(id)) else {
+            return;
+        };
         if rustc_middle::ty::TypeVisitableExt::has_param(&args) || rustc_middle::ty::TypeVisitableExt::has_infer(&args) {
             return;
         }
@@ -665,13 +730,31 @@ pub fn defs(tcx: TyCtxt<'_>) -> Defs {
         let kind = tcx.def_kind(local);
         let wanted = matches!(
             kind,
-            DefKind::Const { .. } | DefKind::Static { .. } | DefKind::Fn | DefKind::AssocFn | DefKind::AssocConst { .. } | DefKind::Struct | DefKind::Enum | DefKind::Union | DefKind::TyAlias | DefKind::Trait | DefKind::Impl { .. } | DefKind::AssocTy
+            DefKind::Const { .. }
+                | DefKind::Static { .. }
+                | DefKind::Fn
+                | DefKind::AssocFn
+                | DefKind::AssocConst { .. }
+                | DefKind::Struct
+                | DefKind::Enum
+                | DefKind::Union
+                | DefKind::TyAlias
+                | DefKind::Trait
+                | DefKind::Impl { .. }
+                | DefKind::AssocTy
         );
         if !wanted {
             continue;
         }
-        let Some(own) = table.add(tcx, local.to_def_id(), &mut out.f) else { continue };
-        let mut paths = DefPaths { tcx, found: Vec::new(), flag: 0, typeck: None };
+        let Some(own) = table.add(tcx, local.to_def_id(), &mut out.f) else {
+            continue;
+        };
+        let mut paths = DefPaths {
+            tcx,
+            found: Vec::new(),
+            flag: 0,
+            typeck: None,
+        };
         let node = tcx.hir_node_by_def_id(local);
         match node {
             rustc_hir::Node::Item(item) => {
@@ -765,8 +848,10 @@ impl<'tcx> HirVisitor<'tcx> for DefPaths<'tcx> {
     fn visit_expr(&mut self, expr: &'tcx rustc_hir::Expr<'tcx>) {
         // A type-relative path (`Self::make`, `Self::FIRST`) and a method call in a value or in
         // the body of a `const fn`: the definition of the type check (fix round 2, R1).
-        if matches!(expr.kind, rustc_hir::ExprKind::MethodCall(..) | rustc_hir::ExprKind::Path(rustc_hir::QPath::TypeRelative(..)))
-            && let Some(def_id) = self.typeck.and_then(|typeck| typeck.type_dependent_def_id(expr.hir_id))
+        if matches!(
+            expr.kind,
+            rustc_hir::ExprKind::MethodCall(..) | rustc_hir::ExprKind::Path(rustc_hir::QPath::TypeRelative(..))
+        ) && let Some(def_id) = self.typeck.and_then(|typeck| typeck.type_dependent_def_id(expr.hir_id))
         {
             self.found.push((def_id, self.flag));
         }

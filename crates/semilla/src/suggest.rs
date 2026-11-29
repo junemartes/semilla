@@ -17,11 +17,28 @@ impl NormalOracle {
         use semilla_verify::equiv::Verdict;
         let checked = self.checked(step).unwrap_or_default();
         for (config, before, _, verdict) in items.iter_mut() {
-            let Verdict::Different { before: old, after: new, test, .. } = &mut **verdict else { continue };
+            let Verdict::Different {
+                before: old,
+                after: new,
+                test,
+                ..
+            } = &mut **verdict
+            else {
+                continue;
+            };
             let TestNote::Open(case) = test else { continue };
-            let flags = checked.iter().find(|known| known.name() == *config).map(|known| known.cargo_args().join(" ")).unwrap_or_default();
+            let flags = checked
+                .iter()
+                .find(|known| known.name() == *config)
+                .map(|known| known.cargo_args().join(" "))
+                .unwrap_or_default();
             let package = self.package_of(before, &checked, case.calls.first().map(|call| call.target.as_str()).unwrap_or_default());
-            let place = TestPlace { flags: &flags, package: &package, before: old, after: new };
+            let place = TestPlace {
+                flags: &flags,
+                package: &package,
+                before: old,
+                after: new,
+            };
             *test = match semilla_core::run::suggest(case, &place) {
                 Ok(found) => TestNote::Test(found),
                 Err(cause) => TestNote::NoTest(cause),
@@ -32,9 +49,22 @@ impl NormalOracle {
     /// [R75.1-3] The suggested test of a false claim: the test of its counterexample.
     pub(crate) fn suggest_claim(&self, step: &semilla_core::Step, config: &str, case: &semilla_core::run::RunCase, detail: &str) -> TestNote {
         let checked = self.checked(step).unwrap_or_default();
-        let flags = checked.iter().find(|known| known.name() == config).map(|known| known.cargo_args().join(" ")).unwrap_or_default();
-        let package = self.package_of(&step.tree_before, &checked, case.calls.first().map(|call| call.target.as_str()).unwrap_or_default());
-        let place = TestPlace { flags: &flags, package: &package, before: "", after: detail };
+        let flags = checked
+            .iter()
+            .find(|known| known.name() == config)
+            .map(|known| known.cargo_args().join(" "))
+            .unwrap_or_default();
+        let package = self.package_of(
+            &step.tree_before,
+            &checked,
+            case.calls.first().map(|call| call.target.as_str()).unwrap_or_default(),
+        );
+        let place = TestPlace {
+            flags: &flags,
+            package: &package,
+            before: "",
+            after: detail,
+        };
         match semilla_core::run::suggest_claim(case, &place) {
             Ok(found) => TestNote::Test(found),
             Err(cause) => TestNote::NoTest(cause),

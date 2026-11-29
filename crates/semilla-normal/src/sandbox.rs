@@ -68,13 +68,26 @@ impl Missing {
     /// The line that each result shows when a build ran with a missing limit. The line names
     /// each missing limit.
     pub fn line(&self) -> String {
-        let (kind, verb) = if self.limits.len() == 3 { ("no", "are") } else { ("a partial", if self.limits.len() == 1 { "is" } else { "are" }) };
-        format!("the build ran with {kind} sandbox: {} {verb} missing ({}). A build script or a proc macro of this change set can change the result", self.names(), self.cause)
+        let (kind, verb) = if self.limits.len() == 3 {
+            ("no", "are")
+        } else {
+            ("a partial", if self.limits.len() == 1 { "is" } else { "are" })
+        };
+        format!(
+            "the build ran with {kind} sandbox: {} {verb} missing ({}). A build script or a proc macro of this change set can change the result",
+            self.names(),
+            self.cause
+        )
     }
 
     /// The state in one clause: "the network limit is missing (the cause)" (batch 5w, D5).
     pub fn state(&self) -> String {
-        format!("{} {} missing ({})", self.names(), if self.limits.len() == 1 { "is" } else { "are" }, self.cause)
+        format!(
+            "{} {} missing ({})",
+            self.names(),
+            if self.limits.len() == 1 { "is" } else { "are" },
+            self.cause
+        )
     }
 
     /// The short text of the state for a cache key.
@@ -98,7 +111,10 @@ pub fn missing() -> Option<Missing> {
     STATE
         .get_or_init(|| {
             if variable() {
-                return Some(Missing { limits: vec![Limit::Write, Limit::Read, Limit::Network], cause: "the variable SEMILLA_NO_SANDBOX is set".into() });
+                return Some(Missing {
+                    limits: vec![Limit::Write, Limit::Read, Limit::Network],
+                    cause: "the variable SEMILLA_NO_SANDBOX is set".into(),
+                });
             }
             machine()
         })
@@ -118,7 +134,10 @@ fn machine() -> Option<Missing> {
         causes.push(cause);
     }
     causes.dedup();
-    (!limits.is_empty()).then(|| Missing { limits, cause: causes.join("; ") })
+    (!limits.is_empty()).then(|| Missing {
+        limits,
+        cause: causes.join("; "),
+    })
 }
 
 /// Why this machine cannot make the full sandbox, or `None`. The check makes no build.
@@ -141,7 +160,17 @@ pub struct Sandbox {
 
 /// The system paths that each build can read: the programs and the libraries of the compiler
 /// and the linker, the cache of the dynamic loader, and three devices with no data of the user.
-pub const SYSTEM_READ: [&str; 9] = ["/usr", "/lib", "/lib64", "/bin", "/sbin", "/etc/ld.so.cache", "/dev/urandom", "/dev/random", "/dev/zero"];
+pub const SYSTEM_READ: [&str; 9] = [
+    "/usr",
+    "/lib",
+    "/lib64",
+    "/bin",
+    "/sbin",
+    "/etc/ld.so.cache",
+    "/dev/urandom",
+    "/dev/random",
+    "/dev/zero",
+];
 
 impl Sandbox {
     /// Puts the sandbox on a command: each limit that [`missing`] does not name. An error means
@@ -186,7 +215,8 @@ mod imp {
     const REFER: u64 = 1 << 13;
     const TRUNCATE: u64 = 1 << 14;
     /// Each right that changes a file or a folder.
-    const ALL_WRITES: u64 = WRITE_FILE | REMOVE_DIR | REMOVE_FILE | MAKE_CHAR | MAKE_DIR | MAKE_REG | MAKE_SOCK | MAKE_FIFO | MAKE_BLOCK | MAKE_SYM | REFER | TRUNCATE;
+    const ALL_WRITES: u64 =
+        WRITE_FILE | REMOVE_DIR | REMOVE_FILE | MAKE_CHAR | MAKE_DIR | MAKE_REG | MAKE_SOCK | MAKE_FIFO | MAKE_BLOCK | MAKE_SYM | REFER | TRUNCATE;
     /// Each right that reads a file or a folder, or starts a program.
     const ALL_READS: u64 = EXECUTE | READ_FILE | READ_DIR;
     /// The write rights that apply to a file that is not a folder.
@@ -215,12 +245,21 @@ mod imp {
     /// truncate of a file.
     pub fn abi() -> Result<i64, String> {
         // SAFETY: the call reads no memory (a null pointer with the size 0 asks for the version).
-        let version = unsafe { libc::syscall(libc::SYS_landlock_create_ruleset, std::ptr::null::<RulesetAttr>(), 0usize, CREATE_RULESET_VERSION) };
+        let version = unsafe {
+            libc::syscall(
+                libc::SYS_landlock_create_ruleset,
+                std::ptr::null::<RulesetAttr>(),
+                0usize,
+                CREATE_RULESET_VERSION,
+            )
+        };
         if version < 0 {
             return Err(format!("the kernel has no Landlock ({})", std::io::Error::last_os_error()));
         }
         if version < 3 {
-            return Err(format!("the kernel has Landlock version {version}, and the sandbox needs version 3 (Linux 6.2)"));
+            return Err(format!(
+                "the kernel has Landlock version {version}, and the sandbox needs version 3 (Linux 6.2)"
+            ));
         }
         Ok(version)
     }
@@ -230,15 +269,34 @@ mod imp {
         // SAFETY: `text` is a valid C string. The call opens the path and reads no file data.
         let fd = unsafe { libc::open(text.as_ptr(), libc::O_PATH | libc::O_CLOEXEC) };
         if fd < 0 {
-            return Err(format!("the sandbox cannot open {} ({})", path.display(), std::io::Error::last_os_error()));
+            return Err(format!(
+                "the sandbox cannot open {} ({})",
+                path.display(),
+                std::io::Error::last_os_error()
+            ));
         }
         // SAFETY: `fd` is a new descriptor that this function owns.
         let parent = unsafe { OwnedFd::from_raw_fd(fd) };
-        let rule = PathBeneathAttr { allowed_access: access, parent_fd: parent.as_raw_fd() };
+        let rule = PathBeneathAttr {
+            allowed_access: access,
+            parent_fd: parent.as_raw_fd(),
+        };
         // SAFETY: `rule` lives until the call returns, and the kernel reads only its bytes.
-        let result = unsafe { libc::syscall(libc::SYS_landlock_add_rule, ruleset.as_raw_fd(), RULE_PATH_BENEATH, &rule as *const PathBeneathAttr, 0u32) };
+        let result = unsafe {
+            libc::syscall(
+                libc::SYS_landlock_add_rule,
+                ruleset.as_raw_fd(),
+                RULE_PATH_BENEATH,
+                &rule as *const PathBeneathAttr,
+                0u32,
+            )
+        };
         if result < 0 {
-            return Err(format!("the sandbox cannot add the rule for {} ({})", path.display(), std::io::Error::last_os_error()));
+            return Err(format!(
+                "the sandbox cannot add the rule for {} ({})",
+                path.display(),
+                std::io::Error::last_os_error()
+            ));
         }
         Ok(())
     }
@@ -249,11 +307,24 @@ mod imp {
         // and it has no rule for a port, so each TCP `bind` and each TCP `connect` fails. This is
         // a second barrier. The seccomp filter is the network limit.
         let net = if abi()? >= 4 { NET_BIND_TCP | NET_CONNECT_TCP } else { 0 };
-        let attr = RulesetAttr { handled_access_fs: ALL_WRITES | ALL_READS, handled_access_net: net };
+        let attr = RulesetAttr {
+            handled_access_fs: ALL_WRITES | ALL_READS,
+            handled_access_net: net,
+        };
         // SAFETY: `attr` lives until the call returns, and the size is the size of the struct.
-        let fd = unsafe { libc::syscall(libc::SYS_landlock_create_ruleset, &attr as *const RulesetAttr, std::mem::size_of::<RulesetAttr>(), 0u32) };
+        let fd = unsafe {
+            libc::syscall(
+                libc::SYS_landlock_create_ruleset,
+                &attr as *const RulesetAttr,
+                std::mem::size_of::<RulesetAttr>(),
+                0u32,
+            )
+        };
         if fd < 0 {
-            return Err(format!("the kernel cannot make a Landlock rule set ({})", std::io::Error::last_os_error()));
+            return Err(format!(
+                "the kernel cannot make a Landlock rule set ({})",
+                std::io::Error::last_os_error()
+            ));
         }
         // SAFETY: `fd` is a new descriptor that this function owns.
         let ruleset = unsafe { OwnedFd::from_raw_fd(fd as i32) };
@@ -361,32 +432,88 @@ mod imp {
     /// a different architecture fails with `EPERM` (the 32-bit entry and the x32 numbers on
     /// x86_64, the 32-bit entry on aarch64). Each other system call continues.
     fn filter() -> Vec<Instruction> {
-        let deny = Instruction { code: RETURN, jt: 0, jf: 0, k: RET_ERRNO | libc::EPERM as u32 };
+        let deny = Instruction {
+            code: RETURN,
+            jt: 0,
+            jf: 0,
+            k: RET_ERRNO | libc::EPERM as u32,
+        };
         let mut program = vec![
             // The architecture of the system call (offset 4 of `seccomp_data`).
-            Instruction { code: LOAD_WORD, jt: 0, jf: 0, k: 4 },
-            Instruction { code: JUMP_EQUAL, jt: 1, jf: 0, k: ARCH.unwrap_or(0) },
+            Instruction {
+                code: LOAD_WORD,
+                jt: 0,
+                jf: 0,
+                k: 4,
+            },
+            Instruction {
+                code: JUMP_EQUAL,
+                jt: 1,
+                jf: 0,
+                k: ARCH.unwrap_or(0),
+            },
             deny,
             // The number of the system call (offset 0).
-            Instruction { code: LOAD_WORD, jt: 0, jf: 0, k: 0 },
+            Instruction {
+                code: LOAD_WORD,
+                jt: 0,
+                jf: 0,
+                k: 0,
+            },
         ];
         // The x32 numbers have the same architecture value as x86_64, and the bit 30.
         #[cfg(target_arch = "x86_64")]
-        program.extend([Instruction { code: JUMP_GREATER_EQUAL, jt: 0, jf: 1, k: 0x4000_0000 }, deny]);
+        program.extend([
+            Instruction {
+                code: JUMP_GREATER_EQUAL,
+                jt: 0,
+                jf: 1,
+                k: 0x4000_0000,
+            },
+            deny,
+        ]);
         for number in STOPPED {
-            program.extend([Instruction { code: JUMP_EQUAL, jt: 0, jf: 1, k: number as u32 }, deny]);
+            program.extend([
+                Instruction {
+                    code: JUMP_EQUAL,
+                    jt: 0,
+                    jf: 1,
+                    k: number as u32,
+                },
+                deny,
+            ]);
         }
         // `socketpair` continues only for the family `AF_UNIX` (the first argument, offset 16).
         // The standard library of Rust uses such a pair to start a process, and cargo needs
         // that. The pair has no name: it connects only processes of the build.
         #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         program.extend([
-            Instruction { code: JUMP_EQUAL, jt: 0, jf: 3, k: libc::SYS_socketpair as u32 },
-            Instruction { code: LOAD_WORD, jt: 0, jf: 0, k: 16 },
-            Instruction { code: JUMP_EQUAL, jt: 1, jf: 0, k: libc::AF_UNIX as u32 },
+            Instruction {
+                code: JUMP_EQUAL,
+                jt: 0,
+                jf: 3,
+                k: libc::SYS_socketpair as u32,
+            },
+            Instruction {
+                code: LOAD_WORD,
+                jt: 0,
+                jf: 0,
+                k: 16,
+            },
+            Instruction {
+                code: JUMP_EQUAL,
+                jt: 1,
+                jf: 0,
+                k: libc::AF_UNIX as u32,
+            },
             deny,
         ]);
-        program.push(Instruction { code: RETURN, jt: 0, jf: 0, k: RET_ALLOW });
+        program.push(Instruction {
+            code: RETURN,
+            jt: 0,
+            jf: 0,
+            k: RET_ALLOW,
+        });
         program
     }
 
@@ -422,7 +549,10 @@ mod imp {
                     if libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, CLOSE_RANGE_CLOEXEC) != 0 {
                         return Err(std::io::Error::last_os_error());
                     }
-                    let program = Program { len: filter.len() as libc::c_ushort, filter: filter.as_ptr() };
+                    let program = Program {
+                        len: filter.len() as libc::c_ushort,
+                        filter: filter.as_ptr(),
+                    };
                     if libc::prctl(libc::PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program as *const Program, 0, 0) != 0 {
                         return Err(std::io::Error::last_os_error());
                     }
@@ -490,7 +620,11 @@ mod group {
 pub fn run_and_stop(command: &mut Command) -> std::io::Result<std::process::Output> {
     use std::io::Read;
     group::start(command);
-    let mut child = command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn()?;
+    let mut child = command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
     // A process of the build can hold the output pipes after `cargo` ends. So two threads read
     // the pipes, and this thread waits only for `cargo`.
     let reader = |pipe: Option<Box<dyn Read + Send>>| {
@@ -506,7 +640,11 @@ pub fn run_and_stop(command: &mut Command) -> std::io::Result<std::process::Outp
     let stderr = reader(child.stderr.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>));
     group::wait_and_stop(child.id());
     let status = child.wait()?;
-    Ok(std::process::Output { status, stdout: stdout.join().unwrap_or_default(), stderr: stderr.join().unwrap_or_default() })
+    Ok(std::process::Output {
+        status,
+        stdout: stdout.join().unwrap_or_default(),
+        stderr: stderr.join().unwrap_or_default(),
+    })
 }
 
 /// [R96.2-1] [`run_and_stop`], and each full line of the standard output goes to `line` when the
@@ -515,7 +653,11 @@ pub fn run_and_stop(command: &mut Command) -> std::io::Result<std::process::Outp
 pub fn run_and_stop_lines(command: &mut Command, line: &(dyn Fn(&str) + Sync)) -> std::io::Result<std::process::Output> {
     use std::io::{BufRead, Read};
     group::start(command);
-    let mut child = command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn()?;
+    let mut child = command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
     let (out, err) = (child.stdout.take(), child.stderr.take());
     std::thread::scope(|scope| {
         // As in `run_and_stop`: two threads read the pipes, and this thread waits only for the
@@ -547,7 +689,11 @@ pub fn run_and_stop_lines(command: &mut Command, line: &(dyn Fn(&str) + Sync)) -
         });
         group::wait_and_stop(child.id());
         let status = child.wait()?;
-        Ok(std::process::Output { status, stdout: stdout.join().unwrap_or_default(), stderr: stderr.join().unwrap_or_default() })
+        Ok(std::process::Output {
+            status,
+            stdout: stdout.join().unwrap_or_default(),
+            stderr: stderr.join().unwrap_or_default(),
+        })
     })
 }
 
@@ -604,13 +750,33 @@ mod tests {
         std::fs::write(closed.join("old.txt"), "old").unwrap();
         std::fs::write(closed.join("one.txt"), "old").unwrap();
         let script = "echo new > open/a.txt; echo new > closed/a.txt; echo new > closed/old.txt; rm closed/old.txt; mv open/a.txt closed/b.txt; echo new > closed/one.txt; true";
-        let output = shell(dir.path(), script, &Sandbox { folders: vec![open.clone()], files: vec![closed.join("one.txt")], read: Vec::new() });
+        let output = shell(
+            dir.path(),
+            script,
+            &Sandbox {
+                folders: vec![open.clone()],
+                files: vec![closed.join("one.txt")],
+                read: Vec::new(),
+            },
+        );
         assert!(output.status.success());
-        assert_eq!(std::fs::read_to_string(open.join("a.txt")).unwrap(), "new\n", "the build writes its folder");
+        assert_eq!(
+            std::fs::read_to_string(open.join("a.txt")).unwrap(),
+            "new\n",
+            "the build writes its folder"
+        );
         assert!(!closed.join("a.txt").exists(), "no new file outside the allow list");
         assert!(!closed.join("b.txt").exists(), "no move to a folder outside the allow list");
-        assert_eq!(std::fs::read_to_string(closed.join("old.txt")).unwrap(), "old", "no change and no removal of a file outside the allow list");
-        assert_eq!(std::fs::read_to_string(closed.join("one.txt")).unwrap(), "new\n", "a file of the allow list is writable");
+        assert_eq!(
+            std::fs::read_to_string(closed.join("old.txt")).unwrap(),
+            "old",
+            "no change and no removal of a file outside the allow list"
+        );
+        assert_eq!(
+            std::fs::read_to_string(closed.join("one.txt")).unwrap(),
+            "new\n",
+            "a file of the allow list is writable"
+        );
         // The sandbox is in the child only: this process writes as before.
         std::fs::write(closed.join("parent.txt"), "x").unwrap();
     }
@@ -647,14 +813,30 @@ mod tests {
         ]
         .join("; ");
         let mut command = Command::new("/bin/sh");
-        command.arg("-c").arg(script).current_dir(dir.path()).env_clear().env("PATH", "/usr/bin:/bin");
+        command
+            .arg("-c")
+            .arg(script)
+            .current_dir(dir.path())
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin");
         // The home folder of the user of the test: the test checks only if a list of it works.
         command.env("HOME_FOLDER", std::env::var_os("HOME").unwrap_or_else(|| "/root".into()));
-        Sandbox { folders: vec![write.clone()], files: Vec::new(), read: vec![open.clone(), closed.join("one.txt"), closed.join("missing.txt")] }.apply(&mut command).unwrap();
+        Sandbox {
+            folders: vec![write.clone()],
+            files: Vec::new(),
+            read: vec![open.clone(), closed.join("one.txt"), closed.join("missing.txt")],
+        }
+        .apply(&mut command)
+        .unwrap();
         let output = run_and_stop(&mut command).unwrap();
         let text = String::from_utf8_lossy(&output.stdout);
         let answers: Vec<&str> = text.lines().collect();
-        assert_eq!(answers, ["yes", "yes", "no", "no", "yes", "no", "no", "no", "no", "no", "no", "no", "yes"], "{}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(
+            answers,
+            ["yes", "yes", "no", "no", "yes", "no", "no", "no", "no", "no", "no", "no", "yes"],
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 
     /// A command in the sandbox makes no socket (part D): no TCP, no UDP, no UNIX socket, no
@@ -664,7 +846,10 @@ mod tests {
         if !full() {
             return;
         }
-        let Some(python) = ["/usr/bin/python3", "/bin/python3"].into_iter().find(|path| std::path::Path::new(path).is_file()) else {
+        let Some(python) = ["/usr/bin/python3", "/bin/python3"]
+            .into_iter()
+            .find(|path| std::path::Path::new(path).is_file())
+        else {
             eprintln!("no python3 on this machine");
             return;
         };
@@ -724,15 +909,39 @@ except OSError as error:
         );
         let mut command = Command::new(python);
         command.arg("-I").arg("-c").arg(script).current_dir(dir.path()).env_clear();
-        Sandbox { folders: Vec::new(), files: Vec::new(), read: vec![dir.path().to_path_buf()] }.apply(&mut command).unwrap();
+        Sandbox {
+            folders: Vec::new(),
+            files: Vec::new(),
+            read: vec![dir.path().to_path_buf()],
+        }
+        .apply(&mut command)
+        .unwrap();
         let output = run_and_stop(&mut command).unwrap();
         let text = String::from_utf8_lossy(&output.stdout);
         let eperm = libc::EPERM;
         // A pair of the family `AF_UNIX` with no name is the one socket that a build can make.
-        let expected: Vec<String> = ["udp", "tcp", "udp6", "unix", "abstract", "netlink", "raw", "pair", "local pair", "pair", "setsid"]
-            .iter()
-            .map(|name| if *name == "local pair" { "local pair open".to_string() } else { format!("{name} stopped {eperm}") })
-            .collect();
+        let expected: Vec<String> = [
+            "udp",
+            "tcp",
+            "udp6",
+            "unix",
+            "abstract",
+            "netlink",
+            "raw",
+            "pair",
+            "local pair",
+            "pair",
+            "setsid",
+        ]
+        .iter()
+        .map(|name| {
+            if *name == "local pair" {
+                "local pair open".to_string()
+            } else {
+                format!("{name} stopped {eperm}")
+            }
+        })
+        .collect();
         assert_eq!(text.lines().collect::<Vec<_>>(), expected, "{}", String::from_utf8_lossy(&output.stderr));
         let mut buffer = [0u8; 8];
         assert!(udp.recv_from(&mut buffer).is_err(), "no UDP packet arrives");
@@ -756,16 +965,41 @@ except OSError as error:
             unsafe {
                 std::arch::asm!("int 0x80", inlateout("rax") 20i64 => result, options(nostack));
             }
-            std::process::exit(if result == -(libc::EPERM as i64) { 7 } else if result == -(libc::ENOSYS as i64) { 8 } else { 9 });
+            std::process::exit(if result == -(libc::EPERM as i64) {
+                7
+            } else if result == -(libc::ENOSYS as i64) {
+                8
+            } else {
+                9
+            });
         }
         let exe = std::env::current_exe().unwrap();
         let mut command = Command::new(&exe);
-        command.args(["--exact", "sandbox::tests::the_filter_stops_a_system_call_of_a_different_architecture", "--nocapture"]).env("SEMILLA_TEST_INT80", "1");
+        command
+            .args([
+                "--exact",
+                "sandbox::tests::the_filter_stops_a_system_call_of_a_different_architecture",
+                "--nocapture",
+            ])
+            .env("SEMILLA_TEST_INT80", "1");
         let folder = exe.parent().unwrap().to_path_buf();
-        let read: Vec<PathBuf> = std::env::var_os("LD_LIBRARY_PATH").map(|paths| std::env::split_paths(&paths).collect()).unwrap_or_default();
-        Sandbox { folders: Vec::new(), files: Vec::new(), read: read.into_iter().chain([folder]).collect() }.apply(&mut command).unwrap();
+        let read: Vec<PathBuf> = std::env::var_os("LD_LIBRARY_PATH")
+            .map(|paths| std::env::split_paths(&paths).collect())
+            .unwrap_or_default();
+        Sandbox {
+            folders: Vec::new(),
+            files: Vec::new(),
+            read: read.into_iter().chain([folder]).collect(),
+        }
+        .apply(&mut command)
+        .unwrap();
         let output = run_and_stop(&mut command).unwrap();
-        assert_eq!(output.status.code(), Some(7), "the 32-bit entry gives EPERM: {}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(
+            output.status.code(),
+            Some(7),
+            "the 32-bit entry gives EPERM: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 
     /// No process of a command continues after the command ends (part F, rule 3): a child that
@@ -778,11 +1012,23 @@ except OSError as error:
         let dir = tempfile::tempdir().unwrap();
         // The child process waits, and then it writes a marker file. `setsid` fails in the
         // sandbox, so the shell runs the command in the same group.
-        let script = "(setsid sh -c 'sleep 1; echo late > late.txt' || sh -c 'sleep 1; echo late > late.txt') >/dev/null 2>&1 & echo started > started.txt";
+        let script =
+            "(setsid sh -c 'sleep 1; echo late > late.txt' || sh -c 'sleep 1; echo late > late.txt') >/dev/null 2>&1 & echo started > started.txt";
         let started = std::time::Instant::now();
-        let output = shell(dir.path(), script, &Sandbox { folders: vec![dir.path().to_path_buf()], files: Vec::new(), read: Vec::new() });
+        let output = shell(
+            dir.path(),
+            script,
+            &Sandbox {
+                folders: vec![dir.path().to_path_buf()],
+                files: Vec::new(),
+                read: Vec::new(),
+            },
+        );
         assert!(output.status.success());
-        assert!(started.elapsed() < std::time::Duration::from_millis(900), "the command does not wait for the child");
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(900),
+            "the command does not wait for the child"
+        );
         assert!(dir.path().join("started.txt").exists());
         std::thread::sleep(std::time::Duration::from_millis(1500));
         assert!(!dir.path().join("late.txt").exists(), "the child process does not continue");
@@ -791,13 +1037,31 @@ except OSError as error:
     /// The line names each missing limit.
     #[test]
     fn the_line_names_each_missing_limit() {
-        let all = Missing { limits: vec![Limit::Write, Limit::Read, Limit::Network], cause: "cause".into() };
-        assert_eq!(all.line(), "the build ran with no sandbox: the write limit, the read limit, and the network limit are missing (cause). A build script or a proc macro of this change set can change the result");
+        let all = Missing {
+            limits: vec![Limit::Write, Limit::Read, Limit::Network],
+            cause: "cause".into(),
+        };
+        assert_eq!(
+            all.line(),
+            "the build ran with no sandbox: the write limit, the read limit, and the network limit are missing (cause). A build script or a proc macro of this change set can change the result"
+        );
         assert!(all.line().starts_with(NO_SANDBOX));
-        let one = Missing { limits: vec![Limit::Network], cause: "cause".into() };
-        assert_eq!(one.line(), "the build ran with a partial sandbox: the network limit is missing (cause). A build script or a proc macro of this change set can change the result");
-        let two = Missing { limits: vec![Limit::Write, Limit::Read], cause: "cause".into() };
-        assert!(two.line().starts_with("the build ran with a partial sandbox: the write limit and the read limit are missing (cause)."));
+        let one = Missing {
+            limits: vec![Limit::Network],
+            cause: "cause".into(),
+        };
+        assert_eq!(
+            one.line(),
+            "the build ran with a partial sandbox: the network limit is missing (cause). A build script or a proc macro of this change set can change the result"
+        );
+        let two = Missing {
+            limits: vec![Limit::Write, Limit::Read],
+            cause: "cause".into(),
+        };
+        assert!(
+            two.line()
+                .starts_with("the build ran with a partial sandbox: the write limit and the read limit are missing (cause).")
+        );
         assert_ne!(all.key(), one.key());
     }
 }

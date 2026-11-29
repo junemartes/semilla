@@ -26,9 +26,15 @@ fn a_closure_of_the_intent_crate_is_a_pattern_and_a_capture_is_an_error() {
     assert!(pattern(&call).unwrap_err().contains("an item of the intent file"));
     // [R97.2-4] A path of the standard library has one name: a crate with only `core` prints
     // `core::ops::Range` for the `std::ops::Range` of the intent crate.
-    assert_eq!(std_paths("&std::ops::Range<usize>, alloc::vec::Vec<u8>, my_std::x"), "&core::ops::Range<usize>, core::vec::Vec<u8>, my_std::x");
+    assert_eq!(
+        std_paths("&std::ops::Range<usize>, alloc::vec::Vec<u8>, my_std::x"),
+        "&core::ops::Range<usize>, core::vec::Vec<u8>, my_std::x"
+    );
     // The facade of a version goes; a name that only ends with the word does not change.
-    assert_eq!(strip_facade("&before::shop::Cart, x::before::y, unbefore::z"), "&shop::Cart, x::before::y, unbefore::z");
+    assert_eq!(
+        strip_facade("&before::shop::Cart, x::before::y, unbefore::z"),
+        "&shop::Cart, x::before::y, unbefore::z"
+    );
 }
 
 // rule+ R97.2-2
@@ -61,7 +67,11 @@ fn the_old_closure_fits_the_old_body_with_one_binding_from_the_elements() {
 // rule- R97.2-3
 #[test]
 fn the_binding_of_the_new_side_is_the_old_binding_under_the_map_of_the_locals() {
-    let table = MirTable { texts: [OLD_TOTAL.into(), NEW_TOTAL.into()], locals: vec![(0, 0), (1, 1), (3, 2), (4, 3)], ..Default::default() };
+    let table = MirTable {
+        texts: [OLD_TOTAL.into(), NEW_TOTAL.into()],
+        locals: vec![(0, 0), (1, 1), (3, 2), (4, 3)],
+        ..Default::default()
+    };
     let mut old = Binding::default();
     old.values.insert(2, "_1".into());
     old.values.insert(0, "_3".into());
@@ -93,14 +103,24 @@ fn a_parameter_binds_to_one_operand_and_a_temporary_of_the_site_stays_inside() {
 #[test]
 fn the_type_of_a_binding_is_the_type_of_the_parameter() {
     let (body, old) = (parse_mir(OLD_TOTAL), pattern(OLD_CLOSURE).unwrap());
-    assert_eq!(operand_type(&body, "((*_1).shop::Cart.items: std::vec::Vec<u32>)").as_deref(), Some("std::vec::Vec<u32>"));
+    assert_eq!(
+        operand_type(&body, "((*_1).shop::Cart.items: std::vec::Vec<u32>)").as_deref(),
+        Some("std::vec::Vec<u32>")
+    );
     assert_eq!(operand_type(&body, "const usize = 1").as_deref(), Some("usize"));
     // Negative: a closure that takes the cart by value does not bind to a reference.
-    let by_value = OLD_CLOSURE.replace("_2: &before::shop::Cart", "_2: before::shop::Cart").replace("(*_2)", "_2");
+    let by_value = OLD_CLOSURE
+        .replace("_2: &before::shop::Cart", "_2: before::shop::Cart")
+        .replace("(*_2)", "_2");
     let by_value = pattern(&by_value).unwrap();
     let text = OLD_TOTAL.replace("((*_1).shop::Cart.items", "(_1.shop::Cart.items");
     let found = matches_at(&parse_mir(&text), &by_value, 0, &Binding::default(), &mut Near::default());
-    assert!(check_found(&parse_mir(&text), &by_value, &found[0]).unwrap_err().contains("has the type `&shop::Cart`"), "{found:#?}");
+    assert!(
+        check_found(&parse_mir(&text), &by_value, &found[0])
+            .unwrap_err()
+            .contains("has the type `&shop::Cart`"),
+        "{found:#?}"
+    );
     let found = matches_at(&body, &old, 0, &Binding::default(), &mut Near::default());
     assert!(check_found(&body, &old, &found[0]).is_ok());
 }
@@ -120,12 +140,20 @@ fn a_symmetric_operation_with_a_local_gives_its_two_orders() {
 // rule- R97.7-1
 #[test]
 fn the_key_of_a_fragment_renames_the_locals_and_keeps_the_callees() {
-    let table = MirTable { texts: [OLD_TOTAL.into(), NEW_TOTAL.into()], locals: vec![(0, 0), (1, 1), (3, 2), (4, 3)], ..Default::default() };
+    let table = MirTable {
+        texts: [OLD_TOTAL.into(), NEW_TOTAL.into()],
+        locals: vec![(0, 0), (1, 1), (3, 2), (4, 3)],
+        ..Default::default()
+    };
     let mirs = [parse_mir(OLD_TOTAL), parse_mir(NEW_TOTAL)];
     let key = fragment_key(&mirs, &table, &[0, 1], &[0]);
     // Other numbers of the locals give the same key.
     let renumbered = [OLD_TOTAL.replace("_2", "_7").replace("_3", "_8"), NEW_TOTAL.replace("_2", "_9")];
-    let other = MirTable { texts: renumbered.clone(), locals: vec![(0, 0), (1, 1), (8, 9)], ..Default::default() };
+    let other = MirTable {
+        texts: renumbered.clone(),
+        locals: vec![(0, 0), (1, 1), (8, 9)],
+        ..Default::default()
+    };
     let other_mirs = [parse_mir(&renumbered[0]), parse_mir(&renumbered[1])];
     assert_eq!(fragment_key(&other_mirs, &other, &[0, 1], &[0]), key);
     // Negative: an other callee gives an other key.
@@ -140,11 +168,16 @@ fn the_key_of_a_fragment_renames_the_locals_and_keeps_the_callees() {
 fn the_type_of_a_template_parameter_has_the_version_of_each_path_of_the_workspace() {
     let crates: BTreeSet<String> = ["shop".to_string()].into();
     assert_eq!(intent_type("&shop::Cart", 0, &crates).unwrap(), "&before::shop::Cart");
-    assert_eq!(intent_type("std::vec::Vec<shop::Item>", 1, &crates).unwrap(), "std::vec::Vec<after::shop::Item>");
+    assert_eq!(
+        intent_type("std::vec::Vec<shop::Item>", 1, &crates).unwrap(),
+        "std::vec::Vec<after::shop::Item>"
+    );
     // A lifetime is the elided lifetime: the generic arguments keep their commas.
-    assert_eq!(intent_type("&mut shop::Entry<'a, u32>", 0, &crates).unwrap(), "&mut before::shop::Entry<'_, u32>");
+    assert_eq!(
+        intent_type("&mut shop::Entry<'a, u32>", 0, &crates).unwrap(),
+        "&mut before::shop::Entry<'_, u32>"
+    );
     // Negative: a closure type and an opaque type have no path.
     assert!(intent_type("{closure@src/lib.rs:3:9}", 0, &crates).unwrap_err().contains("closure"));
     assert!(intent_type("impl std::fmt::Debug", 0, &crates).unwrap_err().contains("opaque"));
 }
-

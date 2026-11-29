@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use ra_ap_syntax::{ast, AstNode, Edition, NodeOrToken, SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize};
+use ra_ap_syntax::{AstNode, Edition, NodeOrToken, SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize, ast};
 
 use crate::rs;
 use crate::tree::Pos;
@@ -123,7 +123,9 @@ fn doc_part(node: &SyntaxNode) -> Option<bool> {
 /// item. A field and a variant are parts of their item.
 pub fn is_item(node: &SyntaxNode) -> bool {
     if node.kind() == SyntaxKind::MACRO_CALL {
-        return !node.parent().is_some_and(|parent| matches!(parent.kind(), SyntaxKind::MACRO_EXPR | SyntaxKind::MACRO_TYPE | SyntaxKind::MACRO_PAT));
+        return !node
+            .parent()
+            .is_some_and(|parent| matches!(parent.kind(), SyntaxKind::MACRO_EXPR | SyntaxKind::MACRO_TYPE | SyntaxKind::MACRO_PAT));
     }
     ast::Item::can_cast(node.kind())
 }
@@ -162,7 +164,9 @@ fn last_token(element: &SyntaxElement) -> Option<SyntaxToken> {
 /// doc comment of the node.
 fn code_token(element: &SyntaxElement) -> Option<SyntaxToken> {
     let NodeOrToken::Node(node) = element else { return first_token(element) };
-    let child = node.children_with_tokens().find(|child| !child.kind().is_trivia() && !matches!(child.kind(), SyntaxKind::ATTR | SyntaxKind::DOC_COMMENT))?;
+    let child = node
+        .children_with_tokens()
+        .find(|child| !child.kind().is_trivia() && !matches!(child.kind(), SyntaxKind::ATTR | SyntaxKind::DOC_COMMENT))?;
     first_token(&child)
 }
 
@@ -206,35 +210,82 @@ impl FileComments {
         let root = file.syntax().clone();
         let mut starts = vec![0];
         starts.extend(text.match_indices('\n').map(|(at, _)| at + 1));
-        let mut comments = FileComments { root: root.clone(), text: text.to_string(), starts, units: Vec::new(), docs: BTreeMap::new(), blocks: BTreeMap::new(), line_ends: BTreeMap::new() };
+        let mut comments = FileComments {
+            root: root.clone(),
+            text: text.to_string(),
+            starts,
+            units: Vec::new(),
+            docs: BTreeMap::new(),
+            blocks: BTreeMap::new(),
+            line_ends: BTreeMap::new(),
+        };
         let mut units: Vec<(Unit, Option<(usize, bool)>)> = Vec::new();
         // The docs of each node. A doc comment in a token tree is a token of a macro input.
         for node in root.descendants().filter(|node| node.kind() != SyntaxKind::TOKEN_TREE) {
             for inner in [false, true] {
                 let parts: Vec<SyntaxNode> = node.children().filter(|child| doc_part(child) == Some(inner)).collect();
-                let (Some(first), Some(last)) = (parts.first(), parts.last()) else { continue };
+                let (Some(first), Some(last)) = (parts.first(), parts.last()) else {
+                    continue;
+                };
                 let line_of = |part: &SyntaxNode| {
                     let start = usize::from(part.text_range().start());
-                    (comments.line(start), comments.line(usize::from(part.text_range().end()).saturating_sub(1).max(start)))
+                    (
+                        comments.line(start),
+                        comments.line(usize::from(part.text_range().end()).saturating_sub(1).max(start)),
+                    )
                 };
-                let parts: Vec<Part> = parts.iter().map(|part| Part { text: shown(&part.text().to_string()), lines: line_of(part) }).collect();
+                let parts: Vec<Part> = parts
+                    .iter()
+                    .map(|part| Part {
+                        text: shown(&part.text().to_string()),
+                        lines: line_of(part),
+                    })
+                    .collect();
                 let text = parts.iter().map(|part| part.text.as_str()).collect::<Vec<_>>().join("\n");
                 let offset = usize::from(first.text_range().start());
-                let lines = (comments.line(offset), comments.line(usize::from(last.text_range().end()).saturating_sub(1).max(offset)));
-                units.push((Unit { kind: UnitKind::Docs, text, offset, lines, parts }, Some((usize::from(node.text_range().start()), inner))));
+                let lines = (
+                    comments.line(offset),
+                    comments.line(usize::from(last.text_range().end()).saturating_sub(1).max(offset)),
+                );
+                units.push((
+                    Unit {
+                        kind: UnitKind::Docs,
+                        text,
+                        offset,
+                        lines,
+                        parts,
+                    },
+                    Some((usize::from(node.text_range().start()), inner)),
+                ));
             }
         }
         // The plain comments, in source order.
         let mut block: Option<Unit> = None;
-        for token in root.descendants_with_tokens().filter_map(|element| element.into_token()).filter(|token| token.kind() == SyntaxKind::COMMENT) {
+        for token in root
+            .descendants_with_tokens()
+            .filter_map(|element| element.into_token())
+            .filter(|token| token.kind() == SyntaxKind::COMMENT)
+        {
             let offset = usize::from(token.text_range().start());
-            let lines = (comments.line(offset), comments.line(usize::from(token.text_range().end()).saturating_sub(1).max(offset)));
+            let lines = (
+                comments.line(offset),
+                comments.line(usize::from(token.text_range().end()).saturating_sub(1).max(offset)),
+            );
             let text = shown(token.text());
             if !starts_line(&token) {
                 // A comment after a token on its line. With no token after it, it is a
                 // line-end unit. A comment between two tokens of a line is a unit of its own.
                 units.extend(block.take().map(|unit| (unit, None)));
-                units.push((Unit { kind: if ends_line(&token) { UnitKind::LineEnd } else { UnitKind::Block }, parts: vec![Part { text: text.clone(), lines }], text, offset, lines }, None));
+                units.push((
+                    Unit {
+                        kind: if ends_line(&token) { UnitKind::LineEnd } else { UnitKind::Block },
+                        parts: vec![Part { text: text.clone(), lines }],
+                        text,
+                        offset,
+                        lines,
+                    },
+                    None,
+                ));
                 continue;
             }
             // The comment starts its line. It continues the block if the block ends on the
@@ -249,7 +300,13 @@ impl FileComments {
                 }
                 _ => {
                     units.extend(block.take().map(|unit| (unit, None)));
-                    block = Some(Unit { kind: UnitKind::Block, parts: vec![Part { text: text.clone(), lines }], text, offset, lines });
+                    block = Some(Unit {
+                        kind: UnitKind::Block,
+                        parts: vec![Part { text: text.clone(), lines }],
+                        text,
+                        offset,
+                        lines,
+                    });
                 }
             }
             // A comment with a token after it on its line ends the block.
@@ -311,7 +368,11 @@ impl FileComments {
         // The tokens of a macro input have no nodes. A range of tokens in a token tree gives
         // its first token: the line of that token is the place of the range.
         if found.kind() == SyntaxKind::TOKEN_TREE && found.text_range() != range {
-            let token = self.root.token_at_offset(range.start()).right_biased().filter(|token| !token.kind().is_trivia())?;
+            let token = self
+                .root
+                .token_at_offset(range.start())
+                .right_biased()
+                .filter(|token| !token.kind().is_trivia())?;
             return Some(NodeOrToken::Token(token));
         }
         Some(found)
@@ -355,7 +416,10 @@ impl FileComments {
             let line = self.line(usize::from(first.text_range().start()));
             if let Some(unit) = line.checked_sub(1).and_then(|above| self.blocks.get(&above)) {
                 // The block is the last thing before the node: one line end is between them.
-                let between = first.prev_token().filter(|space| space.text().matches('\n').count() == 1).and_then(|space| space.prev_token());
+                let between = first
+                    .prev_token()
+                    .filter(|space| space.text().matches('\n').count() == 1)
+                    .and_then(|space| space.prev_token());
                 if between.is_some_and(|token| token.kind() == SyntaxKind::COMMENT) {
                     add(&mut out, Attach::Above, *unit);
                 }
@@ -367,8 +431,19 @@ impl FileComments {
             if let Some(unit) = self.docs.get(&(start, false)) {
                 add(&mut out, Attach::Docs, *unit);
             }
-            let lists = node.children().flat_map(|child| if child.kind() == SyntaxKind::BLOCK_EXPR { child.children().collect::<Vec<_>>() } else { vec![child] });
-            for list in lists.filter(|list| matches!(list.kind(), SyntaxKind::ITEM_LIST | SyntaxKind::ASSOC_ITEM_LIST | SyntaxKind::EXTERN_ITEM_LIST | SyntaxKind::STMT_LIST)) {
+            let lists = node.children().flat_map(|child| {
+                if child.kind() == SyntaxKind::BLOCK_EXPR {
+                    child.children().collect::<Vec<_>>()
+                } else {
+                    vec![child]
+                }
+            });
+            for list in lists.filter(|list| {
+                matches!(
+                    list.kind(),
+                    SyntaxKind::ITEM_LIST | SyntaxKind::ASSOC_ITEM_LIST | SyntaxKind::EXTERN_ITEM_LIST | SyntaxKind::STMT_LIST
+                )
+            }) {
                 if let Some(unit) = self.docs.get(&(usize::from(list.text_range().start()), true)) {
                     add(&mut out, Attach::Docs, *unit);
                 }
@@ -376,14 +451,23 @@ impl FileComments {
             // The plain comments in the attributes of the node.
             if let Some(code) = code.as_ref().filter(|code| **code != first) {
                 let (from, to) = (usize::from(first.text_range().start()), usize::from(code.text_range().start()));
-                for (index, _) in self.units.iter().enumerate().filter(|(_, unit)| unit.kind != UnitKind::Docs && from < unit.offset && unit.offset < to) {
+                for (index, _) in self
+                    .units
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, unit)| unit.kind != UnitKind::Docs && from < unit.offset && unit.offset < to)
+                {
                     add(&mut out, Attach::Attributes, index);
                 }
             }
         }
         // The comment at the end of the first line of the code, and of the last line.
         for token in [code, last_token(element)].into_iter().flatten() {
-            let line = self.line(usize::from(token.text_range().end()).saturating_sub(1).max(usize::from(token.text_range().start())));
+            let line = self.line(
+                usize::from(token.text_range().end())
+                    .saturating_sub(1)
+                    .max(usize::from(token.text_range().start())),
+            );
             if let Some(unit) = self.line_ends.get(&line) {
                 if self.units[*unit].offset > usize::from(token.text_range().start()) {
                     add(&mut out, Attach::LineEnd, *unit);
@@ -416,7 +500,12 @@ impl FileComments {
             if let Some(first) = first_token(&element) {
                 let code = code_token(&element).unwrap_or_else(|| first.clone());
                 let offset = usize::from(first.text_range().start());
-                out.push(Step { line: self.line(usize::from(code.text_range().start())), offset, item: false, units: self.attached(&element) });
+                out.push(Step {
+                    line: self.line(usize::from(code.text_range().start())),
+                    offset,
+                    item: false,
+                    units: self.attached(&element),
+                });
                 if item {
                     innermost.get_or_insert(out.len());
                     found = end.is_none_or(|end| self.pos(offset) == end);
@@ -435,11 +524,25 @@ impl FileComments {
     /// Each unit of an item, in source order: the units in the item, the block above it, and
     /// the comment at the end of its last line. `offset` is the offset of the item step.
     pub fn item_units(&self, item: &Step) -> Vec<usize> {
-        let Some(token) = self.root.token_at_offset(TextSize::new(item.offset as u32)).right_biased() else { return Vec::new() };
-        let Some(node) = token.parent_ancestors().filter(|node| is_item(node)).find(|node| first_token(&NodeOrToken::Node(node.clone())).as_ref() == Some(&token)) else { return Vec::new() };
+        let Some(token) = self.root.token_at_offset(TextSize::new(item.offset as u32)).right_biased() else {
+            return Vec::new();
+        };
+        let Some(node) = token
+            .parent_ancestors()
+            .filter(|node| is_item(node))
+            .find(|node| first_token(&NodeOrToken::Node(node.clone())).as_ref() == Some(&token))
+        else {
+            return Vec::new();
+        };
         let range = node.text_range();
         let (from, to) = (usize::from(range.start()), usize::from(range.end()));
-        let mut out: Vec<usize> = self.units.iter().enumerate().filter(|(_, unit)| from <= unit.offset && unit.offset < to).map(|(index, _)| index).collect();
+        let mut out: Vec<usize> = self
+            .units
+            .iter()
+            .enumerate()
+            .filter(|(_, unit)| from <= unit.offset && unit.offset < to)
+            .map(|(index, _)| index)
+            .collect();
         out.extend(item.units.iter().map(|(_, unit)| *unit));
         out.sort();
         out.dedup();
@@ -458,7 +561,10 @@ mod tests {
     }
 
     fn texts(file: &FileComments, element: &SyntaxElement) -> Vec<(Attach, String)> {
-        file.attached(element).into_iter().map(|(attach, unit)| (attach, file.units[unit].text.clone())).collect()
+        file.attached(element)
+            .into_iter()
+            .map(|(attach, unit)| (attach, file.units[unit].text.clone()))
+            .collect()
     }
 
     // rule+ R58.1-1
@@ -492,7 +598,10 @@ mod tests {
         let file = file();
         // The `let` statement: the block above it and the comment at the end of its line.
         let statement = file.element((10, 4), (10, 19)).unwrap();
-        assert_eq!(texts(&file, &statement), [(Attach::Above, "// above".to_string()), (Attach::LineEnd, "// ten".to_string())]);
+        assert_eq!(
+            texts(&file, &statement),
+            [(Attach::Above, "// above".to_string()), (Attach::LineEnd, "// ten".to_string())]
+        );
         // The macro call: an empty line is between `// far` and the call. The comment in its
         // input is at the end of its first line.
         let call = file.element((14, 4), (15, 4)).unwrap();
@@ -512,20 +621,37 @@ mod tests {
         let literal = file.element((10, 16), (10, 18)).unwrap();
         let path = file.path(&literal, None).unwrap();
         assert!(path.last().unwrap().item && path.iter().filter(|step| step.item).count() == 1);
-        let all: Vec<&str> = path.iter().flat_map(|step| step.units.iter()).map(|(_, unit)| file.units[*unit].text.as_str()).collect();
-        assert!(all.contains(&"// above") && all.contains(&"/// Doc.") && !all.contains(&"//! Inner."), "{all:?}");
+        let all: Vec<&str> = path
+            .iter()
+            .flat_map(|step| step.units.iter())
+            .map(|(_, unit)| file.units[*unit].text.as_str())
+            .collect();
+        assert!(
+            all.contains(&"// above") && all.contains(&"/// Doc.") && !all.contains(&"//! Inner."),
+            "{all:?}"
+        );
         // The type of the field: the field, then the struct. The module is not in the path.
         let field = file.element((23, 11), (23, 13)).unwrap();
         let path = file.path(&field, None).unwrap();
-        let all: Vec<&str> = path.iter().flat_map(|step| step.units.iter()).map(|(_, unit)| file.units[*unit].text.as_str()).collect();
+        let all: Vec<&str> = path
+            .iter()
+            .flat_map(|step| step.units.iter())
+            .map(|(_, unit)| file.units[*unit].text.as_str())
+            .collect();
         assert!(all.contains(&"/// d") && all.contains(&"// e") && !all.contains(&"//! In a."), "{all:?}");
         // The path with an end goes up through an item in a body to the item at the end. An
         // end that is not above the element gives the innermost item.
-        let local = FileComments::new("/// Out.\nfn out() {\n    /// In.\n    fn inner() {\n        // step\n        let a = 1;\n    }\n}\n", Edition::Edition2021);
+        let local = FileComments::new(
+            "/// Out.\nfn out() {\n    /// In.\n    fn inner() {\n        // step\n        let a = 1;\n    }\n}\n",
+            Edition::Edition2021,
+        );
         let texts = |end: Option<Pos>| -> Vec<String> {
             let path = local.path(&local.element((6, 16), (6, 17)).unwrap(), end).unwrap();
             assert!(path.last().unwrap().item && path.iter().filter(|step| step.item).count() == 1);
-            path.iter().flat_map(|step| step.units.iter()).map(|(_, unit)| local.units[*unit].text.clone()).collect()
+            path.iter()
+                .flat_map(|step| step.units.iter())
+                .map(|(_, unit)| local.units[*unit].text.clone())
+                .collect()
         };
         assert_eq!(texts(Some((1, 0))), ["// step", "/// In.", "/// Out."]);
         assert_eq!(texts(None), ["// step", "/// In."]);

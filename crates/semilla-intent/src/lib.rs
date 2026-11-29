@@ -348,7 +348,13 @@ impl Claim {
     /// The short text of the claim: `#[same(shop::parse)] fn parse(s: String)`.
     pub fn text(&self) -> String {
         let targets = self.targets.iter().map(Target::text).collect::<Vec<_>>().join(", ");
-        let params = self.func.params.iter().map(|(name, ty, _)| format!("{name}: {}", ty.text())).collect::<Vec<_>>().join(", ");
+        let params = self
+            .func
+            .params
+            .iter()
+            .map(|(name, ty, _)| format!("{name}: {}", ty.text()))
+            .collect::<Vec<_>>()
+            .join(", ");
         format!("#[{}({targets})] fn {}({params})", self.attribute, self.func.name)
     }
 
@@ -422,9 +428,17 @@ pub fn quoted_list(names: &[String]) -> String {
 /// same last segment, else the names with the smallest edit distance (at most `most`).
 pub fn candidates(wanted: &str, names: &[String], most: usize) -> Vec<String> {
     let last = wanted.rsplit("::").next().unwrap_or(wanted);
-    let mut found: Vec<String> = names.iter().filter(|name| name.rsplit("::").next() == Some(last) && name.as_str() != wanted).cloned().collect();
+    let mut found: Vec<String> = names
+        .iter()
+        .filter(|name| name.rsplit("::").next() == Some(last) && name.as_str() != wanted)
+        .cloned()
+        .collect();
     if found.is_empty() {
-        let mut scored: Vec<(usize, &String)> = names.iter().map(|name| (distance(name.rsplit("::").next().unwrap_or(name), last), name)).filter(|(score, _)| *score <= last.len().max(3) / 2 + 1).collect();
+        let mut scored: Vec<(usize, &String)> = names
+            .iter()
+            .map(|name| (distance(name.rsplit("::").next().unwrap_or(name), last), name))
+            .filter(|(score, _)| *score <= last.len().max(3) / 2 + 1)
+            .collect();
         scored.sort();
         // The nearest names first: the list keeps the `most` nearest ones.
         scored.dedup_by(|a, b| a.1 == b.1);
@@ -658,7 +672,9 @@ pub fn calls_of(e: &Expr, out: &mut Vec<(Version, String)>) {
                 calls_of(arg, out);
             }
         }
-        ExprKind::Unary(_, inner) | ExprKind::Field(inner, _) | ExprKind::Closure(inner) | ExprKind::Ref(_, inner) | ExprKind::Cast(inner, _) => calls_of(inner, out),
+        ExprKind::Unary(_, inner) | ExprKind::Field(inner, _) | ExprKind::Closure(inner) | ExprKind::Ref(_, inner) | ExprKind::Cast(inner, _) => {
+            calls_of(inner, out)
+        }
         ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
             calls_of(a, out);
             calls_of(b, out);
@@ -731,18 +747,34 @@ mod tests {
     #[test]
     fn a_loose_path_names_the_one_body_with_its_plain_form() {
         assert_eq!(plain_name("<shop::Cart<T> as core::clone::Clone>::clone"), "shop::Cart::clone");
-        assert_eq!(plain_name("hashbrown::raw::RawTable::<T, A>::reserve"), "hashbrown::raw::RawTable::reserve");
+        assert_eq!(
+            plain_name("hashbrown::raw::RawTable::<T, A>::reserve"),
+            "hashbrown::raw::RawTable::reserve"
+        );
         assert_eq!(plain_name("uuid::parser::<impl uuid::Uuid>::parse_str"), "uuid::Uuid::parse_str");
-        assert_eq!(plain_name("m::<impl serde::Deserialize<'de> for shop::Cart<T>>::deserialize"), "shop::Cart::deserialize");
-        let names = vec!["shop::Bag::<T>::len".to_string(), "<shop::Bag<T> as core::clone::Clone>::clone".to_string()];
+        assert_eq!(
+            plain_name("m::<impl serde::Deserialize<'de> for shop::Cart<T>>::deserialize"),
+            "shop::Cart::deserialize"
+        );
+        let names = vec![
+            "shop::Bag::<T>::len".to_string(),
+            "<shop::Bag<T> as core::clone::Clone>::clone".to_string(),
+        ];
         assert_eq!(loose_match("shop::Bag::len", &names), Ok(Some("shop::Bag::<T>::len".to_string())));
-        assert_eq!(loose_match("shop::Bag::clone", &names), Ok(Some("<shop::Bag<T> as core::clone::Clone>::clone".to_string())));
+        assert_eq!(
+            loose_match("shop::Bag::clone", &names),
+            Ok(Some("<shop::Bag<T> as core::clone::Clone>::clone".to_string()))
+        );
     }
 
     // rule- R67.2-4
     #[test]
     fn two_bodies_with_one_plain_form_are_an_error() {
-        let names = vec!["<shop::Bag as core::clone::Clone>::clone".to_string(), "<shop::Bag as other::Clone>::clone".to_string(), "shop::Bag::len".to_string()];
+        let names = vec![
+            "<shop::Bag as core::clone::Clone>::clone".to_string(),
+            "<shop::Bag as other::Clone>::clone".to_string(),
+            "shop::Bag::len".to_string(),
+        ];
         assert_eq!(loose_match("shop::Bag::clone", &names).unwrap_err().len(), 2);
         assert_eq!(loose_match("shop::Bag::size", &names), Ok(None));
     }
@@ -750,7 +782,10 @@ mod tests {
     #[test]
     fn a_candidate_has_the_same_last_segment_or_a_near_name() {
         let names = vec!["shop::Cart::total".to_string(), "shop::sum".to_string(), "depot::total".to_string()];
-        assert_eq!(candidates("shop::total", &names, 5), vec!["depot::total".to_string(), "shop::Cart::total".to_string()]);
+        assert_eq!(
+            candidates("shop::total", &names, 5),
+            vec!["depot::total".to_string(), "shop::Cart::total".to_string()]
+        );
         assert_eq!(candidates("shop::summ", &names, 5), vec!["shop::sum".to_string()]);
         assert!(candidates("shop::xyzzyq", &names, 5).is_empty());
     }

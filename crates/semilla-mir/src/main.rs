@@ -22,12 +22,12 @@
 #![feature(rustc_private)]
 
 extern crate rustc_abi;
+extern crate rustc_ast;
+extern crate rustc_ast_pretty;
 extern crate rustc_attr_ir;
 extern crate rustc_crate_store;
 extern crate rustc_data_structures;
 extern crate rustc_driver;
-extern crate rustc_ast;
-extern crate rustc_ast_pretty;
 extern crate rustc_hir;
 extern crate rustc_index;
 extern crate rustc_infer;
@@ -141,7 +141,11 @@ fn inherited_checks(args: &[String]) -> Vec<String> {
     let value = |key: &str| -> Option<String> {
         let mut found = None;
         for (index, arg) in args.iter().enumerate() {
-            let flag = if arg == "-C" { args.get(index + 1).map(String::as_str) } else { arg.strip_prefix("-C") };
+            let flag = if arg == "-C" {
+                args.get(index + 1).map(String::as_str)
+            } else {
+                arg.strip_prefix("-C")
+            };
             if let Some(rest) = flag.and_then(|f| f.strip_prefix(key)) {
                 found = Some(rest.trim_start_matches('=').to_string());
             }
@@ -337,8 +341,12 @@ struct External {
 /// True for the function of an opaque value (see `config.rs`): the intrinsic `black_box`. It
 /// is not a call of the source.
 pub(crate) fn is_opaque_wrap(func: &rustc_public::mir::Operand) -> bool {
-    let rustc_public::mir::Operand::Constant(constant) = func else { return false };
-    let TyKind::RigidTy(RigidTy::FnDef(def, _)) = constant.const_.ty().kind() else { return false };
+    let rustc_public::mir::Operand::Constant(constant) = func else {
+        return false;
+    };
+    let TyKind::RigidTy(RigidTy::FnDef(def, _)) = constant.const_.ty().kind() else {
+        return false;
+    };
     rustc_middle::ty::tls::with(|tcx| config::is_black_box(tcx, rustc_public::rustc_internal::internal(tcx, def.def_id())))
 }
 
@@ -347,7 +355,9 @@ fn external_calls(body: &Body) -> Vec<External> {
     use rustc_public::mir::{Mutability, Safety, TerminatorKind};
     let mut found = std::collections::BTreeSet::new();
     for block in &body.blocks {
-        let TerminatorKind::Call { func, .. } = &block.terminator.kind else { continue };
+        let TerminatorKind::Call { func, .. } = &block.terminator.kind else {
+            continue;
+        };
         let Ok(ty) = func.ty(body.locals()) else { continue };
         let kind = ty.kind();
         let TyKind::RigidTy(RigidTy::FnDef(def, _)) = &kind else { continue };
@@ -358,17 +368,15 @@ fn external_calls(body: &Body) -> Vec<External> {
         if let Some(signature) = kind.fn_sig() {
             let signature = signature.skip_binder();
             match signature.output().kind() {
-                TyKind::RigidTy(RigidTy::Adt(adt, _))
-                    if adt.name().ends_with("::Result") || adt.name().ends_with("::Option") =>
-                {
-                    badges.push("err")
-                }
+                TyKind::RigidTy(RigidTy::Adt(adt, _)) if adt.name().ends_with("::Result") || adt.name().ends_with("::Option") => badges.push("err"),
                 TyKind::RigidTy(RigidTy::Never) => badges.push("never"),
                 _ => {}
             }
-            if signature.inputs().iter().any(|input| {
-                matches!(input.kind(), TyKind::RigidTy(RigidTy::Ref(_, _, Mutability::Mut)))
-            }) {
+            if signature
+                .inputs()
+                .iter()
+                .any(|input| matches!(input.kind(), TyKind::RigidTy(RigidTy::Ref(_, _, Mutability::Mut))))
+            {
                 badges.push("mut");
             }
             if signature.safety == Safety::Unsafe {
@@ -377,7 +385,12 @@ fn external_calls(body: &Body) -> Vec<External> {
         }
         let (krate, real) = rustc_middle::ty::tls::with(|tcx| reach::origin(rustc_public::rustc_internal::internal(tcx, def.def_id())));
         let path = rustc_middle::ty::tls::with(|tcx| reach::extern_crate_path(tcx, def.name()));
-        found.insert(External { path, badges, krate, def: real });
+        found.insert(External {
+            path,
+            badges,
+            krate,
+            def: real,
+        });
     }
     found.into_iter().collect()
 }
@@ -444,7 +457,12 @@ fn wrapper_mode(args: &[String]) -> ExitCode {
     // a new crate identity. Each other crate compiles as normal.
     if let Ok(metadata) = std::env::var("SEMILLA_INTENT_METADATA") {
         let names = std::env::var("SEMILLA_INTENT_RENAME").unwrap_or_default();
-        let crate_name = rustc_args.iter().position(|arg| arg == "--crate-name").and_then(|at| rustc_args.get(at + 1)).cloned().unwrap_or_default();
+        let crate_name = rustc_args
+            .iter()
+            .position(|arg| arg == "--crate-name")
+            .and_then(|at| rustc_args.get(at + 1))
+            .cloned()
+            .unwrap_or_default();
         let mut args = rustc_args.to_vec();
         if !is_probe(rustc_args) && names.split(',').any(|name| !name.is_empty() && name == crate_name) {
             args.push("-C".into());
@@ -476,20 +494,21 @@ fn wrapper_mode(args: &[String]) -> ExitCode {
 /// the messages of cargo name. A binary of the user with such a name gets no record: its facts
 /// stay facts to read.
 fn is_build_script(args: &[String]) -> bool {
-    let value = |key: &str| args.iter().position(|arg| arg == key).and_then(|index| args.get(index + 1)).map(String::as_str);
+    let value = |key: &str| {
+        args.iter()
+            .position(|arg| arg == key)
+            .and_then(|index| args.get(index + 1))
+            .map(String::as_str)
+    };
     value("--crate-name").is_some_and(|name| name.starts_with("build_script_")) && value("--crate-type") == Some("bin")
 }
 
 /// Returns true for a rustc call that does not compile a crate: a version query, a `--print`
 /// query, or a call without a source file.
 fn is_probe(args: &[String]) -> bool {
-    let query = args.iter().any(|arg| {
-        arg == "-vV"
-            || arg == "-V"
-            || arg == "--version"
-            || arg == "-"
-            || arg.starts_with("--print")
-    });
+    let query = args
+        .iter()
+        .any(|arg| arg == "-vV" || arg == "-V" || arg == "--version" || arg == "-" || arg.starts_with("--print"));
     let has_source = args.iter().any(|arg| !arg.starts_with('-') && arg.ends_with(".rs"));
     query || !has_source
 }
@@ -508,9 +527,7 @@ fn pass_through(rustc: &str, args: &[String]) -> ExitCode {
 /// Returns a file name that is different for each target of a crate: the crate name, the crate
 /// kind (`lib`, `bin`, `test`, ...), and the metadata hash that cargo gives.
 fn output_file_name(args: &[String]) -> String {
-    let value_of = |flag: &str| {
-        args.iter().position(|arg| arg == flag).and_then(|index| args.get(index + 1)).cloned()
-    };
+    let value_of = |flag: &str| args.iter().position(|arg| arg == flag).and_then(|index| args.get(index + 1)).cloned();
     let crate_name = value_of("--crate-name").unwrap_or_else(|| "unknown".to_string());
     let kind = if args.iter().any(|arg| arg == "--test") {
         "test".to_string()
@@ -562,7 +579,16 @@ fn write_timing_line(path: &Path, name: &str, times: &DriverTimes) {
     let nanos = |time: std::time::SystemTime| time.duration_since(std::time::UNIX_EPOCH).map(|value| value.as_nanos()).unwrap_or(0);
     let end = times.start + times.before + times.driver + times.after;
     // [R93.5-1] The parts of the time of the driver come last.
-    let line = format!("semilla-driver-timing {name} {} {} {} {} {} {} {}\n", nanos(times.start), nanos(end), times.before.as_nanos(), times.driver.as_nanos(), times.after.as_nanos(), std::process::id(), parts::field());
+    let line = format!(
+        "semilla-driver-timing {name} {} {} {} {} {} {} {}\n",
+        nanos(times.start),
+        nanos(end),
+        times.before.as_nanos(),
+        times.driver.as_nanos(),
+        times.after.as_nanos(),
+        std::process::id(),
+        parts::field()
+    );
     if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
         let _ = file.write_all(line.as_bytes());
     }
@@ -582,10 +608,18 @@ fn run_compiler_timed(level: Level, rustc_args: &[String], output: Output, open:
     // Keep the values of the build that cargo asked for (from the profile of the tree).
     full_args.extend(inherited_checks(rustc_args));
 
-    let mut callbacks = Callbacks { level, output, open, error: None, made: None, expansions: None, driver: std::time::Duration::ZERO, analysis: None, interface: None };
-    let result = rustc_driver::catch_fatal_errors(|| {
-        rustc_driver::compiler_entrypoint(&full_args, &mut callbacks)
-    });
+    let mut callbacks = Callbacks {
+        level,
+        output,
+        open,
+        error: None,
+        made: None,
+        expansions: None,
+        driver: std::time::Duration::ZERO,
+        analysis: None,
+        interface: None,
+    };
+    let result = rustc_driver::catch_fatal_errors(|| rustc_driver::compiler_entrypoint(&full_args, &mut callbacks));
     let ended = std::time::Instant::now();
     if let Some(error) = callbacks.error {
         eprintln!("semilla-mir-driver: {error}");
@@ -597,7 +631,12 @@ fn run_compiler_timed(level: Level, rustc_args: &[String], output: Output, open:
     let times = STARTED.get().zip(callbacks.analysis).map(|(&(start, start_system), (from, to))| {
         let before = from.saturating_duration_since(start).saturating_sub(callbacks.driver);
         let driver = callbacks.driver + to.saturating_duration_since(from);
-        DriverTimes { start: start_system, before, driver, after: ended.saturating_duration_since(to) }
+        DriverTimes {
+            start: start_system,
+            before,
+            driver,
+            after: ended.saturating_duration_since(to),
+        }
     });
     // [R93.3-1] The interface file of a library, after its metadata file.
     if let (Ok(()), Some(hash)) = (&result, &callbacks.interface) {
@@ -635,35 +674,23 @@ impl rustc_driver::Callbacks for Callbacks {
         if let Some(folders) = self.open.take() {
             open::install(config, folders);
         }
-        let tracked: Vec<(String, Option<String>)> =
-            TRACKED_ENV.iter().map(|name| (name.to_string(), std::env::var(name).ok())).collect();
+        let tracked: Vec<(String, Option<String>)> = TRACKED_ENV.iter().map(|name| (name.to_string(), std::env::var(name).ok())).collect();
         config.track_state = Some(Box::new(move |sess| {
             let mut env = sess.env_depinfo.lock();
             for (name, value) in &tracked {
-                env.insert((
-                    rustc_span::Symbol::intern(name),
-                    value.as_deref().map(rustc_span::Symbol::intern),
-                ));
+                env.insert((rustc_span::Symbol::intern(name), value.as_deref().map(rustc_span::Symbol::intern)));
             }
         }));
     }
 
-    fn after_expansion<'tcx>(
-        &mut self,
-        _compiler: &interface::Compiler,
-        tcx: TyCtxt<'tcx>,
-    ) -> Compilation {
+    fn after_expansion<'tcx>(&mut self, _compiler: &interface::Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
         let started = std::time::Instant::now();
         let result = self.after_expansion_work(tcx);
         self.driver += started.elapsed();
         result
     }
 
-    fn after_analysis<'tcx>(
-        &mut self,
-        _compiler: &interface::Compiler,
-        tcx: TyCtxt<'tcx>,
-    ) -> Compilation {
+    fn after_analysis<'tcx>(&mut self, _compiler: &interface::Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
         let started = std::time::Instant::now();
         let result = self.after_analysis_work(tcx);
         self.analysis = Some((started, std::time::Instant::now()));
@@ -682,7 +709,9 @@ impl Callbacks {
             self.made = parts::timed(parts::Part::Unit, || guarded(|| made::collect(tcx)));
         }
         if self.level == Level::N0 {
-            self.expansions = parts::timed(parts::Part::Unit, || guarded(|| rustc_middle::ty::print::with_no_trimmed_paths!(expand::collect(tcx))));
+            self.expansions = parts::timed(parts::Part::Unit, || {
+                guarded(|| rustc_middle::ty::print::with_no_trimmed_paths!(expand::collect(tcx)))
+            });
         }
         Compilation::Continue
     }
@@ -695,9 +724,7 @@ impl Callbacks {
         let level = self.level;
         let target = match &self.output {
             Output::Stdout => String::new(),
-            Output::File(path) => {
-                path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default()
-            }
+            Output::File(path) => path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default(),
         };
         let records = rustc_public::rustc_internal::run(tcx, || collect(level, &target));
         // [R93.3-1] The interface of this crate for the keys of the crates that use it (each
@@ -715,7 +742,9 @@ impl Callbacks {
         // The first line is the record of the compile unit (batch 5t, part A).
         let mut text = String::new();
         let unit = parts::timed(parts::Part::Unit, || {
-            let mut unit = UnitLine { unit: unit_record(tcx, &target) };
+            let mut unit = UnitLine {
+                unit: unit_record(tcx, &target),
+            };
             unit.unit.made = self.made.take().and_then(|items| guarded(|| made::finish(tcx, items)));
             unit.unit.expansions = self.expansions.take();
             // R70.1-1: the name record, at the levels of the expansion records.
@@ -723,7 +752,10 @@ impl Callbacks {
                 unit.unit.names = guarded(|| names::collect(tcx));
             }
             if level == Level::N0 {
-                unit.unit.defs = rustc_middle::ty::print::with_resolve_crate_name!(rustc_middle::ty::print::with_no_trimmed_paths!(guarded(|| symbols::defs(tcx))));
+                unit.unit.defs =
+                    rustc_middle::ty::print::with_resolve_crate_name!(rustc_middle::ty::print::with_no_trimmed_paths!(guarded(|| symbols::defs(
+                        tcx
+                    ))));
             }
             unit
         });
@@ -750,7 +782,12 @@ impl Callbacks {
                 // [R99.8-1] The table of the items of the unit: Semilla moves the places of a
                 // stored record by the start of each item (design 99.8).
                 let anchors = bodykey::take_anchor_text().unwrap_or_else(|| "null".to_string());
-                text.push_str(&format!("{{{}:{},{}:{anchors}}}", to_json(&KEYS_MEMBER), to_json(&keys), to_json(&ANCHORS_MEMBER)));
+                text.push_str(&format!(
+                    "{{{}:{},{}:{anchors}}}",
+                    to_json(&KEYS_MEMBER),
+                    to_json(&keys),
+                    to_json(&ANCHORS_MEMBER)
+                ));
                 text.push('\n');
             }
         });
@@ -880,7 +917,9 @@ fn unit_record(tcx: TyCtxt<'_>, target: &str) -> UnitRecord {
     UnitRecord {
         target: target.to_string(),
         package: std::env::var("CARGO_PKG_NAME").unwrap_or_default(),
-        folder: std::env::var("CARGO_MANIFEST_DIR").map(|folder| workspace_path(std::path::Path::new(&folder))).unwrap_or_default(),
+        folder: std::env::var("CARGO_MANIFEST_DIR")
+            .map(|folder| workspace_path(std::path::Path::new(&folder)))
+            .unwrap_or_default(),
         cfg,
         files: files.into_iter().collect(),
         root,
@@ -918,9 +957,7 @@ impl Line {
 
 /// Returns the records of all local bodies. Paths print in full, with the crate name first.
 fn collect(level: Level, target: &str) -> Vec<Line> {
-    rustc_middle::ty::print::with_resolve_crate_name!(
-        rustc_middle::ty::print::with_no_trimmed_paths!(collect_bodies(level, target))
-    )
+    rustc_middle::ty::print::with_resolve_crate_name!(rustc_middle::ty::print::with_no_trimmed_paths!(collect_bodies(level, target)))
 }
 
 /// At N3, a body without an inlined call gets no record: its N3 body is its N2 body, and the
@@ -928,19 +965,40 @@ fn collect(level: Level, target: &str) -> Vec<Line> {
 fn collect_bodies(level: Level, target: &str) -> Vec<Line> {
     // The printer needs the source of each constant that is not configuration-free.
     if parts::timed(parts::Part::Items, || guarded(|| rustc_middle::ty::tls::with(config::note_local_bodies))).is_none() {
-        return vec![Line::full(failed_record("the driver failed to read the constants".to_string(), level, target))];
+        return vec![Line::full(failed_record(
+            "the driver failed to read the constants".to_string(),
+            level,
+            target,
+        ))];
     }
     // [R93.3-1] The keys of the store of Semilla: only at N0, and only if Semilla gives them.
-    let keys = if level == Level::N0 { parts::timed(parts::Part::Key, || rustc_middle::ty::tls::with(|tcx| bodykey::Keys::of(tcx, level.name()))) } else { None };
+    let keys = if level == Level::N0 {
+        parts::timed(parts::Part::Key, || {
+            rustc_middle::ty::tls::with(|tcx| bodykey::Keys::of(tcx, level.name()))
+        })
+    } else {
+        None
+    };
     let bodies: Vec<(CrateItem, Body)> = parts::timed(parts::Part::Items, rustc_public::all_local_items)
         .into_iter()
-        .filter_map(|item| parts::timed(parts::Part::Mir, || guarded(|| item_body(item))).flatten().map(|body| (item, body)))
+        .filter_map(|item| {
+            parts::timed(parts::Part::Mir, || guarded(|| item_body(item)))
+                .flatten()
+                .map(|body| (item, body))
+        })
         .collect();
     // The `main` function of the test harness (see `harness.rs`). A failure of the test must not
     // hide a body: then the item keeps its def path and its full text.
-    let harness: HashSet<rustc_public::DefId> =
-        bodies.iter().map(|(item, _)| item.def_id()).filter(|def| guarded(|| harness::is_harness_main(*def)).unwrap_or(false)).collect();
-    let callees = if level == Level::N3 { guarded(|| inline_candidates(&bodies, &harness)) } else { None };
+    let harness: HashSet<rustc_public::DefId> = bodies
+        .iter()
+        .map(|(item, _)| item.def_id())
+        .filter(|def| guarded(|| harness::is_harness_main(*def)).unwrap_or(false))
+        .collect();
+    let callees = if level == Level::N3 {
+        guarded(|| inline_candidates(&bodies, &harness))
+    } else {
+        None
+    };
     let by_def: std::collections::HashMap<rustc_public::DefId, &Body> = bodies.iter().map(|(item, body)| (item.def_id(), body)).collect();
 
     // A constant with a literal initializer has no MIR body. If the literal comes from the
@@ -949,13 +1007,17 @@ fn collect_bodies(level: Level, target: &str) -> Vec<Line> {
     let literal: Vec<Line> = if level == Level::N3 {
         Vec::new()
     } else {
-        guarded(|| rustc_middle::ty::tls::with(|tcx| {
-            config::literal_constants(tcx)
-                .into_iter()
-                .filter(|(name, _, _)| !known.contains(name))
-                .map(|(name, identity, span)| Line::full(config_record(name, identity, rustc_public::rustc_internal::stable(span), level, target)))
-                .collect()
-        }))
+        guarded(|| {
+            rustc_middle::ty::tls::with(|tcx| {
+                config::literal_constants(tcx)
+                    .into_iter()
+                    .filter(|(name, _, _)| !known.contains(name))
+                    .map(|(name, identity, span)| {
+                        Line::full(config_record(name, identity, rustc_public::rustc_internal::stable(span), level, target))
+                    })
+                    .collect()
+            })
+        })
         .unwrap_or_default()
     };
 
@@ -968,7 +1030,9 @@ fn collect_bodies(level: Level, target: &str) -> Vec<Line> {
                 if level == Level::N3 {
                     return None;
                 }
-                return Some(Line::full(guarded(|| harness_record(name.clone(), body, level, target)).unwrap_or_else(|| failed_record(name, level, target))));
+                return Some(Line::full(
+                    guarded(|| harness_record(name.clone(), body, level, target)).unwrap_or_else(|| failed_record(name, level, target)),
+                ));
             }
             let name = item.name();
             // The descriptor of a `#[test]` function: its text names the crate `test` by one path
@@ -976,7 +1040,8 @@ fn collect_bodies(level: Level, target: &str) -> Vec<Line> {
             let test_crate = guarded(|| test_crate_path(*item)).flatten();
             guarded(|| {
                 // The printer reads the constants of this body.
-                let _reader = rustc_middle::ty::tls::with(|tcx| config::Reader::set(rustc_public::rustc_internal::internal(tcx, item.def_id()).as_local()));
+                let _reader =
+                    rustc_middle::ty::tls::with(|tcx| config::Reader::set(rustc_public::rustc_internal::internal(tcx, item.def_id()).as_local()));
                 let Some(callees) = &callees else {
                     if level == Level::N3 {
                         return None;
@@ -995,7 +1060,12 @@ fn collect_bodies(level: Level, target: &str) -> Vec<Line> {
                                 // [R99.8-1] The lines of the names are relative to their items, in the
                                 // file of the span of the record (design 99.8).
                                 let file = guarded(|| body.span.get_filename()).unwrap_or_default();
-                                let parts = [generics.clone(), places, names.as_deref().map_or_else(|| "null".to_string(), |names| names_key(keys, &file, names)), flags];
+                                let parts = [
+                                    generics.clone(),
+                                    places,
+                                    names.as_deref().map_or_else(|| "null".to_string(), |names| names_key(keys, &file, names)),
+                                    flags,
+                                ];
                                 let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
                                 keys.key(tcx, def, &parts)
                             })
@@ -1083,14 +1153,8 @@ fn collect_bodies(level: Level, target: &str) -> Vec<Line> {
                 if normalize::is_loop_free(&full) {
                     tries.push(full.clone());
                 }
-                for scope in [
-                    inline::Scope::LoopFree,
-                    inline::Scope::SmallLoopFree,
-                    inline::Scope::TinyLoopFree,
-                ] {
-                    tries.push(
-                        inline::inline_calls(body, callees, scope).unwrap_or_else(|| body.clone()),
-                    );
+                for scope in [inline::Scope::LoopFree, inline::Scope::SmallLoopFree, inline::Scope::TinyLoopFree] {
+                    tries.push(inline::inline_calls(body, callees, scope).unwrap_or_else(|| body.clone()));
                 }
                 let mut found = record(name.clone(), &full, level, target, &tries, &generics_text(*item), Some(item.def_id()));
                 inlined.sort();
@@ -1128,10 +1192,24 @@ fn forms_off() -> bool {
 fn add_forms(found: &mut BodyRecord, item: CrateItem, body: &Body) {
     if forms_off() {
         let cause = safe::no_form("the driver stopped the compiler with an internal compiler error, so Semilla built the crate again with no forms");
-        found.q = serde_json::to_string(&ir::Ir { u: Some(cause), ..ir::Ir::default() }).ok();
+        found.q = serde_json::to_string(&ir::Ir {
+            u: Some(cause),
+            ..ir::Ir::default()
+        })
+        .ok();
         return;
     }
-    let form = guarded(|| ir::build(body, Some(item.def_id()), rustc_middle::ty::tls::with(|tcx| Some(ir::Gen::of_session(tcx))))).unwrap_or_else(|| ir::Ir { u: Some(safe::no_form("the driver failed to read the body")), ..ir::Ir::default() });
+    let form = guarded(|| {
+        ir::build(
+            body,
+            Some(item.def_id()),
+            rustc_middle::ty::tls::with(|tcx| Some(ir::Gen::of_session(tcx))),
+        )
+    })
+    .unwrap_or_else(|| ir::Ir {
+        u: Some(safe::no_form("the driver failed to read the body")),
+        ..ir::Ir::default()
+    });
     match guarded(|| ir::std_callees(&form, body)) {
         Some(callees) => found.qx = (!callees.is_empty()).then(|| serde_json::to_string(&callees).unwrap_or_default()),
         None => found.qx = None,
@@ -1166,9 +1244,14 @@ fn test_crate_path(item: CrateItem) -> Option<String> {
         if !matches!(tcx.def_kind(def), DefKind::Static { .. } | DefKind::Const) {
             return None;
         }
-        let rustc_middle::ty::Adt(adt, _) = tcx.type_of(def).instantiate_identity().skip_norm_wip().kind() else { return None };
+        let rustc_middle::ty::Adt(adt, _) = tcx.type_of(def).instantiate_identity().skip_norm_wip().kind() else {
+            return None;
+        };
         let krate = adt.did().krate;
-        if krate == rustc_span::def_id::LOCAL_CRATE || tcx.crate_name(krate) != rustc_span::sym::test || tcx.item_name(adt.did()).as_str() != "TestDescAndFn" {
+        if krate == rustc_span::def_id::LOCAL_CRATE
+            || tcx.crate_name(krate) != rustc_span::sym::test
+            || tcx.item_name(adt.did()).as_str() != "TestDescAndFn"
+        {
             return None;
         }
         let path = tcx.def_path_str(krate.as_def_id());
@@ -1194,7 +1277,12 @@ fn config_record(name: String, identity: String, span: rustc_public::ty::Span, l
     found.loop_free = true;
     found.span = guarded(|| {
         let lines = span.get_lines();
-        SpanInfo { file: span.get_filename(), line_start: lines.start_line, line_end: lines.end_line, range: None }
+        SpanInfo {
+            file: span.get_filename(),
+            line_start: lines.start_line,
+            line_end: lines.end_line,
+            range: None,
+        }
     });
     found.config = vec![identity];
     found
@@ -1239,7 +1327,11 @@ fn failed_record(name: String, level: Level, target: &str) -> BodyRecord {
         target: target.to_string(),
         externals: Vec::new(),
         // A property claim must not read a body with no record as examined.
-        indirect: if level == Level::N0 { vec!["the driver failed to read a body".into()] } else { Vec::new() },
+        indirect: if level == Level::N0 {
+            vec!["the driver failed to read a body".into()]
+        } else {
+            Vec::new()
+        },
         reach_types: Vec::new(),
         drop_types: Vec::new(),
         drop_calls: Vec::new(),
@@ -1308,7 +1400,9 @@ fn def_paths(body: &Body) -> Vec<(String, String)> {
                     continue;
                 }
                 let printed = rustc_middle::ty::print::with_no_trimmed_paths!(tcx.def_path_str(def));
-                let Some((facade, _)) = printed.split_once("::").filter(|(facade, _)| ["before", "after"].contains(facade)) else { continue };
+                let Some((facade, _)) = printed.split_once("::").filter(|(facade, _)| ["before", "after"].contains(facade)) else {
+                    continue;
+                };
                 let defined = rustc_middle::ty::print::with_no_visible_paths!(rustc_middle::ty::print::with_no_trimmed_paths!(tcx.def_path_str(def)));
                 let defined = format!("{facade}::{defined}");
                 if defined != printed {
@@ -1336,7 +1430,12 @@ fn variant_fields(body: &Body) -> Vec<(String, usize)> {
                     continue;
                 }
                 for variant in adt.variants() {
-                    out.push((rustc_middle::ty::print::with_no_visible_paths!(rustc_middle::ty::print::with_no_trimmed_paths!(tcx.def_path_str(variant.def_id))), variant.fields.len()));
+                    out.push((
+                        rustc_middle::ty::print::with_no_visible_paths!(rustc_middle::ty::print::with_no_trimmed_paths!(
+                            tcx.def_path_str(variant.def_id)
+                        )),
+                        variant.fields.len(),
+                    ));
                 }
             }
         }
@@ -1357,22 +1456,31 @@ fn callee_texts(body: &Body) -> Vec<(String, String)> {
     let mut todo: Vec<(Body, usize)> = vec![(body.clone(), 0)];
     while let Some((current, depth)) = todo.pop() {
         for block in &current.blocks {
-            let rustc_public::mir::TerminatorKind::Call { func, .. } = &block.terminator.kind else { continue };
+            let rustc_public::mir::TerminatorKind::Call { func, .. } = &block.terminator.kind else {
+                continue;
+            };
             let Ok(ty) = func.ty(current.locals()) else { continue };
             let TyKind::RigidTy(RigidTy::FnDef(def, _)) = ty.kind() else { continue };
             let (path, intrinsic) = rustc_middle::ty::tls::with(|tcx| {
                 let id = rustc_public::rustc_internal::internal(tcx, def.def_id());
-                (rustc_middle::ty::print::with_no_trimmed_paths!(tcx.def_path_str(id)), tcx.intrinsic(id).is_some())
+                (
+                    rustc_middle::ty::print::with_no_trimmed_paths!(tcx.def_path_str(id)),
+                    tcx.intrinsic(id).is_some(),
+                )
             });
             if intrinsic || out.iter().any(|(known, _)| *known == path) {
                 continue;
             }
             let item = CrateItem(def.def_id());
-            let Some(callee) = guarded(|| if item.has_body() { item.body() } else { None }).flatten() else { continue };
+            let Some(callee) = guarded(|| if item.has_body() { item.body() } else { None }).flatten() else {
+                continue;
+            };
             if callee.blocks.len() > CALLEE_TEXT_BLOCKS {
                 continue;
             }
-            let Some(mut text) = guarded(|| normalize::canonical_text(&normalize::canonical_body(&callee)).text) else { continue };
+            let Some(mut text) = guarded(|| normalize::canonical_text(&normalize::canonical_body(&callee)).text) else {
+                continue;
+            };
             let generics = generics_text(item);
             if !generics.is_empty()
                 && let Some(end) = text.find(" {\n")
@@ -1404,7 +1512,11 @@ fn generics_text(item: CrateItem) -> String {
         params.reverse();
         params
     });
-    if params.is_empty() { String::new() } else { format!(" generics <{}>", params.join(", ")) }
+    if params.is_empty() {
+        String::new()
+    } else {
+        format!(" generics <{}>", params.join(", "))
+    }
 }
 
 /// Returns the body of an item. For an item without generic parameters, this is the body of its
@@ -1460,25 +1572,52 @@ fn places(body: &Body, level: Level, item: Option<rustc_public::DefId>) -> Place
             range: if level == Level::N0 { spans::body_range(body.span) } else { None },
         }
     });
-    let site = if level == Level::N0 { guarded(|| body_site(body)).flatten() } else { None };
+    let site = if level == Level::N0 {
+        guarded(|| body_site(body)).flatten()
+    } else {
+        None
+    };
     parts::add_time(parts::Part::Text, text_started);
     // [R93.5-1] The source ranges are a part of their own.
-    let elements = if level == Level::N0 { parts::timed(parts::Part::Elements, || guarded(|| spans::elements(&canonical, item, Some((body, &order))))) } else { None };
-    Places { canonical, order, elements, span, site }
+    let elements = if level == Level::N0 {
+        parts::timed(parts::Part::Elements, || {
+            guarded(|| spans::elements(&canonical, item, Some((body, &order))))
+        })
+    } else {
+        None
+    };
+    Places {
+        canonical,
+        order,
+        elements,
+        span,
+        site,
+    }
 }
 
 /// [R93.3-1] The names of the expanded code of an item (batch 5p), or `None` (no list).
 fn body_names(item: CrateItem) -> Option<Vec<NameRecord>> {
-    let names = parts::timed(parts::Part::Names, || guarded(|| {
-        rustc_middle::ty::tls::with(|tcx| {
-            let local = rustc_public::rustc_internal::internal(tcx, item.def_id()).as_local();
-            local.map(|local| config::names(tcx, local))
+    let names = parts::timed(parts::Part::Names, || {
+        guarded(|| {
+            rustc_middle::ty::tls::with(|tcx| {
+                let local = rustc_public::rustc_internal::internal(tcx, item.def_id()).as_local();
+                local.map(|local| config::names(tcx, local))
+            })
         })
-    }));
+    });
     names.flatten().map(|names| {
         names
             .into_iter()
-            .map(|(name, count)| NameRecord { word: name.word, member: name.member, qual: name.qual, prefix: name.prefix, mac: name.mac, line: name.line, count, rival: name.rival })
+            .map(|(name, count)| NameRecord {
+                word: name.word,
+                member: name.member,
+                qual: name.qual,
+                prefix: name.prefix,
+                mac: name.mac,
+                line: name.line,
+                count,
+                rival: name.rival,
+            })
             .collect()
     })
 }
@@ -1497,7 +1636,17 @@ fn names_key(keys: &bodykey::Keys, file: &str, names: &[NameRecord]) -> String {
             });
             anchors::text_lines(rival, &mut |_, _| Some(0)).unwrap_or_else(|| rival.clone())
         });
-        out.push_str(&to_json(&(&name.word, name.member, &name.qual, name.prefix, &name.mac, name.count, rival, keys.relative_line(file, name.line as i64), lines)));
+        out.push_str(&to_json(&(
+            &name.word,
+            name.member,
+            &name.qual,
+            name.prefix,
+            &name.mac,
+            name.count,
+            rival,
+            keys.relative_line(file, name.line as i64),
+            lines,
+        )));
         out.push('\n');
     }
     out
@@ -1520,7 +1669,13 @@ fn record_with(
     item: Option<rustc_public::DefId>,
     places_before: Option<Places>,
 ) -> BodyRecord {
-    let Places { canonical, order, elements, span, site } = places_before.unwrap_or_else(|| places(body, level, item));
+    let Places {
+        canonical,
+        order,
+        elements,
+        span,
+        site,
+    } = places_before.unwrap_or_else(|| places(body, level, item));
     let text_started = std::time::Instant::now();
     let mut printed = normalize::canonical_text(&canonical);
     // The generic parameters go on the first line (the signature).
@@ -1567,7 +1722,11 @@ fn record_with(
     parts::add(parts::Part::Text, text_started);
     let _ = &order;
     // The graph comes from the MIR before the N0 rules (design 60, reading 2).
-    let graph = if level == Level::N0 { parts::timed(parts::Part::Graph, || guarded(|| graph::build(body, item))) } else { None };
+    let graph = if level == Level::N0 {
+        parts::timed(parts::Part::Graph, || guarded(|| graph::build(body, item)))
+    } else {
+        None
+    };
     let text_started = std::time::Instant::now();
     let found = BodyRecord {
         name,
@@ -1644,7 +1803,12 @@ fn add_reach(record: &mut BodyRecord, item: CrateItem, body: &Body) {
         let path = reach::printed_path(def_id);
         if !record.externals.iter().any(|external| external.path == path) {
             let (krate, def) = reach::origin(def_id);
-            record.externals.push(External { path, badges: Vec::new(), krate, def });
+            record.externals.push(External {
+                path,
+                badges: Vec::new(),
+                krate,
+                def,
+            });
         }
     }
     record.indirect.extend(found.gaps);
@@ -1696,7 +1860,9 @@ fn indirect_calls(body: &Body) -> Vec<String> {
     use rustc_public::ty::{AssocContainer, GenericArgKind};
     let mut found = Vec::new();
     for block in &body.blocks {
-        let TerminatorKind::Call { func, .. } = &block.terminator.kind else { continue };
+        let TerminatorKind::Call { func, .. } = &block.terminator.kind else {
+            continue;
+        };
         let Ok(ty) = func.ty(body.locals()) else {
             found.push("a call with no known type".to_string());
             continue;
@@ -1735,9 +1901,13 @@ fn resolved_callees(body: &Body) -> Vec<String> {
     use rustc_public::ty::AssocContainer;
     let mut found = Vec::new();
     for block in &body.blocks {
-        let TerminatorKind::Call { func, .. } = &block.terminator.kind else { continue };
+        let TerminatorKind::Call { func, .. } = &block.terminator.kind else {
+            continue;
+        };
         let Ok(ty) = func.ty(body.locals()) else { continue };
-        let TyKind::RigidTy(RigidTy::FnDef(def, args)) = ty.kind() else { continue };
+        let TyKind::RigidTy(RigidTy::FnDef(def, args)) = ty.kind() else {
+            continue;
+        };
         if !def.associated_item().is_some_and(|item| item.container == AssocContainer::Trait) || is_generic(&args) {
             continue;
         }
@@ -1767,10 +1937,15 @@ fn body_term(canonical: &Body, generics: &str) -> Option<String> {
 fn inline_candidates(bodies: &[(CrateItem, Body)], harness: &HashSet<rustc_public::DefId>) -> inline::Callees {
     let names: Vec<String> = bodies
         .iter()
-        .map(|(item, _)| if harness.contains(&item.def_id()) { format!("{}::{{test-harness-main}}", item.name()) } else { item.name() })
+        .map(|(item, _)| {
+            if harness.contains(&item.def_id()) {
+                format!("{}::{{test-harness-main}}", item.name())
+            } else {
+                item.name()
+            }
+        })
         .collect();
-    let index: HashMap<&str, usize> =
-        names.iter().enumerate().map(|(i, name)| (name.as_str(), i)).collect();
+    let index: HashMap<&str, usize> = names.iter().enumerate().map(|(i, name)| (name.as_str(), i)).collect();
     let edges: Vec<Vec<usize>> = bodies
         .iter()
         .map(|(_, body)| {
@@ -1802,14 +1977,14 @@ fn inline_candidates(bodies: &[(CrateItem, Body)], harness: &HashSet<rustc_publi
             continue;
         }
         // An item that the build configuration selects is opaque (batch 5l).
-        let selected = guarded(|| rustc_middle::ty::tls::with(|tcx| config::under_cfg(tcx, rustc_public::rustc_internal::internal(tcx, item.def_id())))).unwrap_or(true);
+        let selected =
+            guarded(|| rustc_middle::ty::tls::with(|tcx| config::under_cfg(tcx, rustc_public::rustc_internal::internal(tcx, item.def_id()))))
+                .unwrap_or(true);
         if selected {
             continue;
         }
         let statements: usize = body.blocks.iter().map(|block| block.statements.len()).sum();
-        if body.blocks.len() > inline::MAX_CALLEE_BLOCKS
-            || statements > inline::MAX_CALLEE_STATEMENTS
-        {
+        if body.blocks.len() > inline::MAX_CALLEE_BLOCKS || statements > inline::MAX_CALLEE_STATEMENTS {
             continue;
         }
         if normalize::is_loop_free(body) {

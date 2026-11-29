@@ -17,13 +17,13 @@
 //! All levels apply the rename map to the "before" side first (design 8.3), except N0, which
 //! compares the raw text.
 
+pub mod anchors;
 pub mod cargo;
-pub mod intent;
 pub mod elements;
 pub mod graph;
-pub mod anchors;
 pub mod hash;
 pub mod index;
+pub mod intent;
 pub mod lazy;
 pub mod paths;
 pub mod sandbox;
@@ -36,7 +36,10 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-pub use cargo::{Built, Configuration, Features, run_cargo_check, run_cargo_check_delta, run_cargo_check_delta_config, run_cargo_check_delta_features, run_cargo_check_with_trait_table};
+pub use cargo::{
+    Built, Configuration, Features, run_cargo_check, run_cargo_check_delta, run_cargo_check_delta_config, run_cargo_check_delta_features,
+    run_cargo_check_with_trait_table,
+};
 
 /// A call to a function of another crate (design 10.2).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -164,10 +167,22 @@ pub struct BodyRecord {
     pub names: Vec<NameUse>,
     /// The source range of each MIR element (design 40.1; only at N0).
     /// The data is shared: a record in memory is cloned for each read of its cache folder.
-    #[serde(rename = "el", default, skip_serializing_if = "Option::is_none", serialize_with = "elements::serialize_shared", deserialize_with = "elements::deserialize_shared")]
+    #[serde(
+        rename = "el",
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "elements::serialize_shared",
+        deserialize_with = "elements::deserialize_shared"
+    )]
     pub elements: Option<std::sync::Arc<elements::RecordElements>>,
     /// The control flow graph of the body (design 60; only at N0). Shared, as `elements`.
-    #[serde(rename = "g", default, skip_serializing_if = "Option::is_none", serialize_with = "graph::serialize_shared", deserialize_with = "graph::deserialize_shared")]
+    #[serde(
+        rename = "g",
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "graph::serialize_shared",
+        deserialize_with = "graph::deserialize_shared"
+    )]
     pub graph: Option<std::sync::Arc<graph::RecordGraph>>,
     /// The body in the form of the equivalence check (design 61; only at N0). Shared, as
     /// `elements`. The check of `semilla-smt` reads it.
@@ -487,11 +502,18 @@ struct SiteLine {
 /// into `made`. False: a file has no list of the items, so the items are not known.
 pub fn read_made(dir: &Path, made: &mut Made) -> bool {
     let Ok(entries) = std::fs::read_dir(dir) else { return false };
-    let files: Vec<_> = entries.filter_map(|entry| entry.ok().map(|entry| entry.path())).filter(|path| path.extension().is_some_and(|extension| extension == "jsonl")).collect();
+    let files: Vec<_> = entries
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|extension| extension == "jsonl"))
+        .collect();
     for file in files {
         let Ok(text) = std::fs::read_to_string(&file) else { return false };
-        let Some(line) = text.lines().find(|line| line.starts_with(UNIT_LINE)) else { return false };
-        let Some(items) = serde_json::from_str::<MadeLine>(line).ok().and_then(|line| line.unit.made) else { return false };
+        let Some(line) = text.lines().find(|line| line.starts_with(UNIT_LINE)) else {
+            return false;
+        };
+        let Some(items) = serde_json::from_str::<MadeLine>(line).ok().and_then(|line| line.unit.made) else {
+            return false;
+        };
         made.items.extend(items);
         // The text search is a fast filter: most bodies have no site.
         for line in text.lines().filter(|line| !line.starts_with(UNIT_LINE) && line.contains("\"site\":")) {
@@ -547,7 +569,12 @@ struct ExpansionLine {
 pub fn read_expansions(dir: &Path) -> Option<Vec<UnitExpansions>> {
     use std::io::BufRead as _;
     let entries = std::fs::read_dir(dir).ok()?;
-    let files = unit_order(entries.filter_map(|entry| entry.ok().map(|entry| entry.path())).filter(|path| path.extension().is_some_and(|extension| extension == "jsonl")).collect());
+    let files = unit_order(
+        entries
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.extension().is_some_and(|extension| extension == "jsonl"))
+            .collect(),
+    );
     let mut out = Vec::new();
     for file in files {
         let reader = std::io::BufReader::new(std::fs::File::open(&file).ok()?);
@@ -556,7 +583,14 @@ pub fn read_expansions(dir: &Path) -> Option<Vec<UnitExpansions>> {
             return None;
         }
         let unit = serde_json::from_str::<ExpansionLine>(&line).ok()?.unit;
-        out.push(UnitExpansions { target: unit.target, package: unit.package, root: unit.root, cfg: unit.cfg, list: unit.expansions?, names: unit.names });
+        out.push(UnitExpansions {
+            target: unit.target,
+            package: unit.package,
+            root: unit.root,
+            cfg: unit.cfg,
+            list: unit.expansions?,
+            names: unit.names,
+        });
     }
     Some(out)
 }
@@ -588,8 +622,16 @@ pub fn unit_order(files: Vec<std::path::PathBuf>) -> Vec<std::path::PathBuf> {
         unit: KeyUnit,
     }
     let key = |file: &std::path::PathBuf| -> (String, String, Vec<String>, String) {
-        let line = std::fs::File::open(file).ok().and_then(|handle| std::io::BufReader::new(handle).lines().next()).and_then(Result::ok).unwrap_or_default();
-        let unit = line.starts_with(UNIT_LINE).then(|| serde_json::from_str::<KeyLine>(&line).ok()).flatten().map(|line| line.unit);
+        let line = std::fs::File::open(file)
+            .ok()
+            .and_then(|handle| std::io::BufReader::new(handle).lines().next())
+            .and_then(Result::ok)
+            .unwrap_or_default();
+        let unit = line
+            .starts_with(UNIT_LINE)
+            .then(|| serde_json::from_str::<KeyLine>(&line).ok())
+            .flatten()
+            .map(|line| line.unit);
         let Some(unit) = unit else { return Default::default() };
         // The target is the stem of the file: `<crate>.<kind>.<metadata>`.
         let name = unit.target.rsplit_once('.').map_or(unit.target.as_str(), |(name, _)| name).to_string();
@@ -605,10 +647,7 @@ pub fn parse_records(text: &str) -> Result<Vec<BodyRecord>> {
     text.lines()
         .filter(|line| !line.trim().is_empty() && !line.starts_with(UNIT_LINE))
         .enumerate()
-        .map(|(number, line)| {
-            serde_json::from_str(line)
-                .with_context(|| format!("line {}: not a body record", number + 1))
-        })
+        .map(|(number, line)| serde_json::from_str(line).with_context(|| format!("line {}: not a body record", number + 1)))
         .collect()
 }
 
@@ -626,8 +665,7 @@ pub fn read_records(dir: &Path) -> Result<Vec<BodyRecord>> {
         let mut found = match read_lazy(&file) {
             Some(found) => found,
             None => {
-                let text = std::fs::read_to_string(&file)
-                    .with_context(|| format!("cannot read {}", file.display()))?;
+                let text = std::fs::read_to_string(&file).with_context(|| format!("cannot read {}", file.display()))?;
                 let unit = unit_settings(&text);
                 let mut found = parse_records(&text).with_context(|| format!("in {}", file.display()))?;
                 for record in found.iter_mut() {
@@ -675,12 +713,16 @@ fn read_lazy(file: &Path) -> Option<Vec<BodyRecord>> {
             continue;
         }
         let members = lazy::members(line)?;
-        let lazy: Vec<&(&str, std::ops::Range<usize>, std::ops::Range<usize>)> = members.iter().filter(|(key, _, _)| lazy_member(key).is_some()).collect();
+        let lazy: Vec<&(&str, std::ops::Range<usize>, std::ops::Range<usize>)> =
+            members.iter().filter(|(key, _, _)| lazy_member(key).is_some()).collect();
         let mut record: BodyRecord = if lazy.is_empty() {
             serde_json::from_slice(line).ok()?
         } else {
             // Two members with one key: the full parse gives its error.
-            if [false, true].iter().any(|kind| lazy.iter().filter(|(key, _, _)| lazy_member(key) == Some(*kind)).count() > 1) {
+            if [false, true]
+                .iter()
+                .any(|kind| lazy.iter().filter(|(key, _, _)| lazy_member(key) == Some(*kind)).count() > 1)
+            {
                 return None;
             }
             let mut rest = Vec::with_capacity(line.len());
@@ -704,7 +746,11 @@ fn read_lazy(file: &Path) -> Option<Vec<BodyRecord>> {
                 if line[value.start] != b'"' {
                     return None;
                 }
-                lazy::LazyText::at(lazy::Place { file: handle.clone(), offset: (start + value.start) as u64, len: value.len() })
+                lazy::LazyText::at(lazy::Place {
+                    file: handle.clone(),
+                    offset: (start + value.start) as u64,
+                    len: value.len(),
+                })
             };
             if lazy_member(key) == Some(false) {
                 record.q = text;
@@ -725,9 +771,19 @@ fn read_lazy(file: &Path) -> Option<Vec<BodyRecord>> {
 /// The build settings of the unit record of a record file with no feature (see
 /// [`BodyRecord::unit`]). Empty if the file has no unit record.
 pub fn unit_settings(text: &str) -> String {
-    let Some(line) = text.lines().find(|line| line.starts_with(UNIT_LINE)) else { return String::new() };
-    let Ok(unit) = serde_json::from_str::<UnitLine>(line) else { return String::new() };
-    unit.unit.cfg.iter().filter(|name| !name.starts_with("feature=")).cloned().collect::<Vec<_>>().join(",")
+    let Some(line) = text.lines().find(|line| line.starts_with(UNIT_LINE)) else {
+        return String::new();
+    };
+    let Ok(unit) = serde_json::from_str::<UnitLine>(line) else {
+        return String::new();
+    };
+    unit.unit
+        .cfg
+        .iter()
+        .filter(|name| !name.starts_with("feature="))
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 /// Reads the unit record of each `*.jsonl` file in a folder (in name order). `None`: a file has
@@ -789,12 +845,7 @@ pub fn body_hashes(records: &[BodyRecord]) -> BTreeMap<String, String> {
 ///
 /// The work is lazy: a level is only computed for the bodies that are not equal at a lower
 /// level, and the content hashes of a level are only computed when a body needs them.
-pub fn compare(
-    before: &Levels,
-    after: &Levels,
-    renames: &BTreeMap<String, String>,
-    added: &[String],
-) -> Vec<BodyComparison> {
+pub fn compare(before: &Levels, after: &Levels, renames: &BTreeMap<String, String>, added: &[String]) -> Vec<BodyComparison> {
     compare_with(before, after, renames, added, &Marks::default(), &Marks::default())
 }
 
@@ -817,7 +868,12 @@ pub fn drop_opaque_inlines(levels: &mut Levels, marks: &Marks) {
         .get("n3")
         .into_iter()
         .flatten()
-        .map(|record| record.inlined.iter().all(|callee| known.contains(callee.as_str()) && !marks.opaque.contains(callee)))
+        .map(|record| {
+            record
+                .inlined
+                .iter()
+                .all(|callee| known.contains(callee.as_str()) && !marks.opaque.contains(callee))
+        })
         .collect();
     if let Some(records) = levels.get_mut("n3").filter(|_| keep.iter().any(|kept| !kept)) {
         let mut keep = keep.into_iter();
@@ -856,7 +912,11 @@ pub fn compare_with(
     let stopped = |name: &str, status: BodyStatus| match &status {
         BodyStatus::Equal { level, proof } if before.stop.contains(name) || after.stop.contains(name) => {
             let same_text = level == "n0" || (level == "n1" && proof.iter().all(|step| step == "rename-map"));
-            if same_text { status } else { BodyStatus::Different { cfg_changed: true } }
+            if same_text {
+                status
+            } else {
+                BodyStatus::Different { cfg_changed: true }
+            }
         }
         _ => status,
     };
@@ -865,7 +925,14 @@ pub fn compare_with(
     let mut matched = BTreeSet::new();
     let config = |name: &str| -> Vec<String> {
         let sides = [before.config.get(name), after.config.get(name)];
-        sides.into_iter().flatten().flatten().cloned().collect::<BTreeSet<String>>().into_iter().collect()
+        sides
+            .into_iter()
+            .flatten()
+            .flatten()
+            .cloned()
+            .collect::<BTreeSet<String>>()
+            .into_iter()
+            .collect()
     };
     // A name with more than one source body: one comparison for each source body (R61.14-1).
     let split = |name: &String, original: &String, results: &mut Vec<BodyComparison>| -> bool {
@@ -878,17 +945,42 @@ pub fn compare_with(
             match (old_group.is_some(), new_group.is_some()) {
                 (true, true) => {
                     let status = stopped(name, ladder(&old, &new, name));
-                    let elements = if matches!(status, BodyStatus::Different { .. }) { element_diff(&old, &new, name) } else { None };
+                    let elements = if matches!(status, BodyStatus::Different { .. }) {
+                        element_diff(&old, &new, name)
+                    } else {
+                        None
+                    };
                     let graphs = graph_pairs(old_group, new_group, [original, name]);
-                    results.push(BodyComparison { name: name.clone(), status, config: config(name), elements, graphs, place });
+                    results.push(BodyComparison {
+                        name: name.clone(),
+                        status,
+                        config: config(name),
+                        elements,
+                        graphs,
+                        place,
+                    });
                 }
                 (true, false) => {
                     let graphs = graph_pairs(old_group, None, [original, name]);
-                    results.push(BodyComparison { name: original.clone(), status: BodyStatus::BeforeOnly, config: config(name), elements: None, graphs, place });
+                    results.push(BodyComparison {
+                        name: original.clone(),
+                        status: BodyStatus::BeforeOnly,
+                        config: config(name),
+                        elements: None,
+                        graphs,
+                        place,
+                    });
                 }
                 (false, true) if !declared => {
                     let graphs = graph_pairs(None, new_group, [name, name]);
-                    results.push(BodyComparison { name: name.clone(), status: BodyStatus::AfterOnly, config: config(name), elements: None, graphs, place });
+                    results.push(BodyComparison {
+                        name: name.clone(),
+                        status: BodyStatus::AfterOnly,
+                        config: config(name),
+                        elements: None,
+                        graphs,
+                        place,
+                    });
                 }
                 _ => {}
             }
@@ -904,13 +996,31 @@ pub fn compare_with(
         }
         if !after.names.contains_key(name) {
             let graphs = graph_pairs(before.group("n0", name), None, [original, name]);
-            results.push(BodyComparison { name: original.clone(), status: BodyStatus::BeforeOnly, config: config(name), elements: None, graphs, place: None });
+            results.push(BodyComparison {
+                name: original.clone(),
+                status: BodyStatus::BeforeOnly,
+                config: config(name),
+                elements: None,
+                graphs,
+                place: None,
+            });
             continue;
         }
         let status = stopped(name, ladder(&before, &after, name));
-        let elements = if matches!(status, BodyStatus::Different { .. }) { element_diff(&before, &after, name) } else { None };
+        let elements = if matches!(status, BodyStatus::Different { .. }) {
+            element_diff(&before, &after, name)
+        } else {
+            None
+        };
         let graphs = graph_pairs(before.group("n0", name), after.group("n0", name), [original, name]);
-        results.push(BodyComparison { name: name.clone(), status, config: config(name), elements, graphs, place: None });
+        results.push(BodyComparison {
+            name: name.clone(),
+            status,
+            config: config(name),
+            elements,
+            graphs,
+            place: None,
+        });
     }
     for name in after.names.keys() {
         let declared = added.iter().any(|new| name == new || is_child(name, new));
@@ -919,7 +1029,14 @@ pub fn compare_with(
                 continue;
             }
             let graphs = graph_pairs(None, after.group("n0", name), [name, name]);
-            results.push(BodyComparison { name: name.clone(), status: BodyStatus::AfterOnly, config: config(name), elements: None, graphs, place: None });
+            results.push(BodyComparison {
+                name: name.clone(),
+                status: BodyStatus::AfterOnly,
+                config: config(name),
+                elements: None,
+                graphs,
+                place: None,
+            });
         }
     }
     // [R94.1-1] [R94.2-1] [R94.4-2] The checks of design 94 for each changed body pair.
@@ -944,7 +1061,9 @@ fn one_text<'g>(side: &'g Side, name: &str) -> Option<(&'g str, &'g elements::Re
 fn one_body<'g>(side: &'g Side, name: &str) -> Option<(&'g str, &'g elements::RecordElements, Option<&'g lazy::LazyText>)> {
     let group = side.group("n0", name)?;
     let texts: BTreeSet<&String> = group.texts.values().flatten().collect();
-    let [text] = texts.into_iter().collect::<Vec<_>>()[..] else { return None };
+    let [text] = texts.into_iter().collect::<Vec<_>>()[..] else {
+        return None;
+    };
     let target = group.texts.iter().find(|(_, list)| list.contains(text)).map(|(target, _)| target)?;
     let record = group.elements.get(target)?.first()?.as_deref()?;
     let form = group.forms.get(target).and_then(|list| list.first());
@@ -966,7 +1085,12 @@ fn resolve_target(side: &Side, index: &std::cell::OnceCell<BTreeMap<String, Vec<
         let (text, _) = one_text(side, name)?;
         let params = transform::generic_names(text);
         let args = transform::bind_args(path, name, &params)?;
-        Some(transform::Target { path: path.to_string(), name: name.to_string(), args: if params.is_empty() { Vec::new() } else { args }, closure: false })
+        Some(transform::Target {
+            path: path.to_string(),
+            name: name.to_string(),
+            args: if params.is_empty() { Vec::new() } else { args },
+            closure: false,
+        })
     };
     if side.names.contains_key(path) {
         return bind(path);
@@ -991,7 +1115,11 @@ fn resolve_target(side: &Side, index: &std::cell::OnceCell<BTreeMap<String, Vec<
 /// new order of the same parts. [R95.3-1] [R95.4-1] A call of a generic callee or of a trait
 /// method that rustc resolves to an impl method of the workspace is a candidate too.
 fn transforms(before: &Side, after: &Side, results: &mut [BodyComparison]) {
-    let equal: BTreeSet<String> = results.iter().filter(|result| result.place.is_none() && matches!(result.status, BodyStatus::Equal { .. })).map(|result| result.name.clone()).collect();
+    let equal: BTreeSet<String> = results
+        .iter()
+        .filter(|result| result.place.is_none() && matches!(result.status, BodyStatus::Equal { .. }))
+        .map(|result| result.name.clone())
+        .collect();
     let indexes = [std::cell::OnceCell::new(), std::cell::OnceCell::new()];
     for result in results.iter_mut() {
         if result.place.is_some() || !matches!(result.status, BodyStatus::Different { .. }) {
@@ -1002,17 +1130,35 @@ fn transforms(before: &Side, after: &Side, results: &mut [BodyComparison]) {
             continue;
         }
         let name = result.name.clone();
-        let (Some(old), Some(new)) = (one_body(before, &name), one_body(after, &name)) else { continue };
+        let (Some(old), Some(new)) = (one_body(before, &name), one_body(after, &name)) else {
+            continue;
+        };
         // [R95.2-1] The effect summary of each call of the two versions.
-        let facts = [old.2.and_then(|form| form.as_deref()).and_then(transform::call_facts), new.2.and_then(|form| form.as_deref()).and_then(transform::call_facts)];
+        let facts = [
+            old.2.and_then(|form| form.as_deref()).and_then(transform::call_facts),
+            new.2.and_then(|form| form.as_deref()).and_then(transform::call_facts),
+        ];
         let (old, new) = ((old.0, old.1), (new.0, new.1));
-        let sides = [transform::Side { name: &name, text: old.0, record: old.1 }, transform::Side { name: &name, text: new.0, record: new.1 }];
+        let sides = [
+            transform::Side {
+                name: &name,
+                text: old.0,
+                record: old.1,
+            },
+            transform::Side {
+                name: &name,
+                text: new.0,
+                record: new.1,
+            },
+        ];
         let mut found: Vec<transform::Transform> = Vec::new();
         for (text, kind) in [(new.0, transform::Kind::Extract), (old.0, transform::Kind::Inline)] {
             let (at, other) = if kind == transform::Kind::Extract { (1, 0) } else { (0, 1) };
             let trees = [before, after];
             for path in called_paths(text) {
-                let Some(target) = resolve_target(trees[at], &indexes[at], path) else { continue };
+                let Some(target) = resolve_target(trees[at], &indexes[at], path) else {
+                    continue;
+                };
                 // An extract: a callee that the step adds, or that does not change; an inline: a
                 // callee that the step removes, or that does not change.
                 let one_side = !trees[other].names.contains_key(&target.name);
@@ -1020,7 +1166,18 @@ fn transforms(before: &Side, after: &Side, results: &mut [BodyComparison]) {
                     continue;
                 }
                 if let Some((text, record)) = one_text(trees[at], &target.name) {
-                    found.extend(transform::check_target([&sides[0], &sides[1]], &transform::Side { name: &target.name, text, record }, &target, kind, diff, facts[at].as_ref()));
+                    found.extend(transform::check_target(
+                        [&sides[0], &sides[1]],
+                        &transform::Side {
+                            name: &target.name,
+                            text,
+                            record,
+                        },
+                        &target,
+                        kind,
+                        diff,
+                        facts[at].as_ref(),
+                    ));
                 }
             }
             // [R95.6-1] A closure that the body makes and calls: an extract into a closure that
@@ -1030,8 +1187,24 @@ fn transforms(before: &Side, after: &Side, results: &mut [BodyComparison]) {
                     continue;
                 }
                 if let Some((text, record)) = one_text(trees[at], &closure) {
-                    let target = transform::Target { path: closure.clone(), name: closure.clone(), args: Vec::new(), closure: true };
-                    found.extend(transform::check_target([&sides[0], &sides[1]], &transform::Side { name: &closure, text, record }, &target, kind, diff, facts[at].as_ref()));
+                    let target = transform::Target {
+                        path: closure.clone(),
+                        name: closure.clone(),
+                        args: Vec::new(),
+                        closure: true,
+                    };
+                    found.extend(transform::check_target(
+                        [&sides[0], &sides[1]],
+                        &transform::Side {
+                            name: &closure,
+                            text,
+                            record,
+                        },
+                        &target,
+                        kind,
+                        diff,
+                        facts[at].as_ref(),
+                    ));
                 }
             }
         }
@@ -1049,8 +1222,13 @@ fn transforms(before: &Side, after: &Side, results: &mut [BodyComparison]) {
             explained[other].extend(candidate.region.iter().cloned());
             explained[at].extend(candidate.call.iter().cloned());
         }
-        let one_table = diff.graph_tables.len() <= 1 && diff.table.as_ref().is_some_and(|table| table.texts[0] == old.0 && table.texts[1] == new.0);
-        if one_table && explained.iter().any(|set| !set.is_empty())
+        let one_table = diff.graph_tables.len() <= 1
+            && diff
+                .table
+                .as_ref()
+                .is_some_and(|table| table.texts[0] == old.0 && table.texts[1] == new.0);
+        if one_table
+            && explained.iter().any(|set| !set.is_empty())
             && let Some(again) = elements::diff_explained(old, new, [&explained[0], &explained[1]])
         {
             diff.changed = again.changed;
@@ -1099,14 +1277,25 @@ fn lifetime_names(before: &Levels, after: &Levels, marks: &Marks) -> Option<(Lev
         }
     }
     let rename = |names: &BTreeSet<String>| names.iter().map(|name| pairs.get(name).unwrap_or(name).clone()).collect();
-    Some((levels, Marks { opaque: rename(&marks.opaque), stop: rename(&marks.stop) }))
+    Some((
+        levels,
+        Marks {
+            opaque: rename(&marks.opaque),
+            stop: rename(&marks.stop),
+        },
+    ))
 }
 
 /// The start of each body name of `levels` that fits `path` with generic arguments
 /// (`a::Type::<T>::method` for `a::Type::method`).
 fn generic_starts(levels: &Levels, path: &str) -> BTreeSet<String> {
     let last = path.rsplit("::").next().unwrap_or(path);
-    levels.values().flatten().filter(|record| record.name.contains(last)).filter_map(|record| paths::generic_prefix(&record.name, path).map(str::to_string)).collect()
+    levels
+        .values()
+        .flatten()
+        .filter(|record| record.name.contains(last))
+        .filter_map(|record| paths::generic_prefix(&record.name, path).map(str::to_string))
+        .collect()
 }
 
 /// The lists of generic arguments of a body name start (`a::W::<T, N>::m` gives `[[T, N]]`).
@@ -1118,7 +1307,10 @@ fn generic_lists(start: &str) -> Option<Vec<Vec<String>>> {
         let inner = &rest[at + 3..];
         let end = inner.find('>')?;
         let list: Vec<String> = inner[..end].split(", ").map(str::to_string).collect();
-        if list.iter().any(|name| name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_')) {
+        if list
+            .iter()
+            .any(|name| name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_'))
+        {
             return None;
         }
         lists.push(list);
@@ -1157,18 +1349,50 @@ fn param_names(before: &Levels, after: &Levels, usable: &[(String, String)], mar
     let mut changes: Vec<(String, BTreeMap<String, String>)> = Vec::new();
     for (from, to) in usable.iter().filter(|(from, to)| from != to && from.matches("::").count() >= 2) {
         let (old, new) = (generic_starts(before, from), generic_starts(after, to));
-        let (Some(old), Some(new), 1, 1) = (old.first(), new.first(), old.len(), new.len()) else { continue };
-        let (Some(old_lists), Some(new_lists)) = (generic_lists(old), generic_lists(new)) else { continue };
+        let (Some(old), Some(new), 1, 1) = (old.first(), new.first(), old.len(), new.len()) else {
+            continue;
+        };
+        let (Some(old_lists), Some(new_lists)) = (generic_lists(old), generic_lists(new)) else {
+            continue;
+        };
         if old_lists.len() != new_lists.len() || old_lists.iter().zip(&new_lists).any(|(a, b)| a.len() != b.len()) {
             continue;
         }
-        let map: BTreeMap<String, String> = old_lists.iter().flatten().zip(new_lists.iter().flatten()).filter(|(a, b)| a != b).map(|(a, b)| (a.clone(), b.clone())).collect();
+        let map: BTreeMap<String, String> = old_lists
+            .iter()
+            .flatten()
+            .zip(new_lists.iter().flatten())
+            .filter(|(a, b)| a != b)
+            .map(|(a, b)| (a.clone(), b.clone()))
+            .collect();
         // A parameter with the name of a path segment (`impl<W> W<W>`) is not changed.
-        if map.is_empty() || map.keys().chain(map.values()).any(|name| from.split("::").chain(to.split("::")).any(|segment| segment == name)) {
+        if map.is_empty()
+            || map
+                .keys()
+                .chain(map.values())
+                .any(|name| from.split("::").chain(to.split("::")).any(|segment| segment == name))
+        {
             continue;
         }
-        let of = |levels: &Levels, start: &str| -> Vec<String> { levels.values().flatten().filter(|record| record.name == start || record.name.strip_prefix(start).is_some_and(|rest| rest.starts_with("::"))).map(|record| record.text.clone()).collect() };
-        let words = |texts: &[String]| -> BTreeSet<String> { texts.iter().flat_map(|text| text.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|word| !word.is_empty()).map(str::to_string).collect::<Vec<_>>()).collect() };
+        let of = |levels: &Levels, start: &str| -> Vec<String> {
+            levels
+                .values()
+                .flatten()
+                .filter(|record| record.name == start || record.name.strip_prefix(start).is_some_and(|rest| rest.starts_with("::")))
+                .map(|record| record.text.clone())
+                .collect()
+        };
+        let words = |texts: &[String]| -> BTreeSet<String> {
+            texts
+                .iter()
+                .flat_map(|text| {
+                    text.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                        .filter(|word| !word.is_empty())
+                        .map(str::to_string)
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        };
         let (old_words, new_words) = (words(&of(before, old)), words(&of(after, new)));
         if map.values().any(|name| old_words.contains(name)) || map.keys().any(|name| new_words.contains(name)) {
             continue;
@@ -1178,7 +1402,12 @@ fn param_names(before: &Levels, after: &Levels, usable: &[(String, String)], mar
     if changes.is_empty() {
         return None;
     }
-    let change = |name: &str| changes.iter().find(|(start, _)| name == start || name.strip_prefix(start.as_str()).is_some_and(|rest| rest.starts_with("::"))).map(|(_, map)| map);
+    let change = |name: &str| {
+        changes
+            .iter()
+            .find(|(start, _)| name == start || name.strip_prefix(start.as_str()).is_some_and(|rest| rest.starts_with("::")))
+            .map(|(_, map)| map)
+    };
     let mut levels = before.clone();
     // A different body names the old start in its text and in its callees: it gets the new
     // start (`genren::W::<T>::get` becomes `genren::W::<U>::get`).
@@ -1212,8 +1441,19 @@ fn param_names(before: &Levels, after: &Levels, usable: &[(String, String)], mar
             *callee = other(callee);
         }
     }
-    let rename = |names: &BTreeSet<String>| names.iter().map(|name| change(name).map(|map| replace_words(name, map)).unwrap_or_else(|| name.clone())).collect();
-    Some((levels, Marks { opaque: rename(&marks.opaque), stop: rename(&marks.stop) }))
+    let rename = |names: &BTreeSet<String>| {
+        names
+            .iter()
+            .map(|name| change(name).map(|map| replace_words(name, map)).unwrap_or_else(|| name.clone()))
+            .collect()
+    };
+    Some((
+        levels,
+        Marks {
+            opaque: rename(&marks.opaque),
+            stop: rename(&marks.stop),
+        },
+    ))
 }
 
 /// Returns the rename pairs that are safe to apply. A rename whose target path already exists on
@@ -1229,12 +1469,8 @@ fn usable_renames(before: &Levels, renames: &BTreeMap<String, String>) -> Vec<(S
             }
             let marker = [((*to).clone(), "\u{0}".to_string())];
             // `contains` is a fast first test. The token test is exact.
-            let mentions =
-                |text: &String| text.contains(to.as_str()) && paths::rename(text, &marker) != *text;
-            let exists = before
-                .values()
-                .flatten()
-                .any(|record| mentions(&record.name) || mentions(&record.text));
+            let mentions = |text: &String| text.contains(to.as_str()) && paths::rename(text, &marker) != *text;
+            let exists = before.values().flatten().any(|record| mentions(&record.name) || mentions(&record.text));
             !exists
         })
         .map(|(from, to)| (from.clone(), to.clone()))
@@ -1467,11 +1703,16 @@ fn without_test_positions<'a>(text: &'a str, name: &str) -> std::borrow::Cow<'a,
 /// the path of the test in its crate (`tests::t` for `k::tests::t`). Else the line stays.
 fn test_name_as_path(line: &str, name: &str) -> String {
     let decoded = line.split("memory [").nth(1).and_then(|rest| rest.split(']').next()).and_then(|hex| {
-        let bytes: Option<Vec<u8>> = (0..hex.len()).step_by(2).map(|at| hex.get(at..at + 2).and_then(|pair| u8::from_str_radix(pair, 16).ok())).collect();
+        let bytes: Option<Vec<u8>> = (0..hex.len())
+            .step_by(2)
+            .map(|at| hex.get(at..at + 2).and_then(|pair| u8::from_str_radix(pair, 16).ok()))
+            .collect();
         String::from_utf8(bytes?).ok()
     });
     const OPEN: &str = " fields {";
-    let (Some(decoded), Some(open), Some(close)) = (decoded, line.find(OPEN), line.rfind('}')) else { return line.to_string() };
+    let (Some(decoded), Some(open), Some(close)) = (decoded, line.find(OPEN), line.rfind('}')) else {
+        return line.to_string();
+    };
     if !name.ends_with(&format!("::{decoded}")) || close < open {
         return line.to_string();
     }
@@ -1560,7 +1801,9 @@ fn sort_variant_lists(text: &str) -> String {
     // is not a named target (batch 5x, part B): with it in the test, the rename of a callee
     // sorted the numbers as text (`10, 11, 1, 2`), and the caller was not equal.
     sort_list(&text, SWITCH_OPEN, " -> [", |parts| {
-        parts.iter().any(|part| !part.starts_with(|c: char| c.is_ascii_digit() || c == '-') && !part.starts_with("otherwise: "))
+        parts
+            .iter()
+            .any(|part| !part.starts_with(|c: char| c.is_ascii_digit() || c == '-') && !part.starts_with("otherwise: "))
     })
 }
 
@@ -1669,11 +1912,15 @@ impl Group {
             }
             self.units.entry(target.clone()).or_insert_with(|| record.unit.clone());
             self.elements.entry(target.clone()).or_default().push(record.elements.clone());
-            self.graphs.entry(target.clone()).or_default().push(record.graph.as_ref().map(|found| graph::renamed(found, renames)));
+            self.graphs
+                .entry(target.clone())
+                .or_default()
+                .push(record.graph.as_ref().map(|found| graph::renamed(found, renames)));
             self.forms.entry(target.clone()).or_default().push(record.q.clone());
         }
         self.texts.entry(target.clone()).or_default().insert(renamed);
-        self.callees.extend(record.callees.iter().map(|callee| paths::rename_cow(callee, renames).into_owned()));
+        self.callees
+            .extend(record.callees.iter().map(|callee| paths::rename_cow(callee, renames).into_owned()));
         self.shapes.insert(record.shape.clone());
         self.terms
             .entry(target)
@@ -1695,7 +1942,10 @@ impl Group {
     /// and the shapes stay the sets of each target.
     fn only(&self, targets: &BTreeSet<String>) -> Group {
         fn keep<T: Clone>(map: &BTreeMap<String, T>, targets: &BTreeSet<String>) -> BTreeMap<String, T> {
-            map.iter().filter(|(target, _)| targets.contains(*target)).map(|(target, value)| (target.clone(), value.clone())).collect()
+            map.iter()
+                .filter(|(target, _)| targets.contains(*target))
+                .map(|(target, value)| (target.clone(), value.clone()))
+                .collect()
         }
         Group {
             raw: self.raw.as_ref().map(|raw| keep(raw, targets)),
@@ -1737,12 +1987,20 @@ fn source_bodies(before: &Side, after: &Side, name: &str) -> Vec<(String, BTreeS
     }
     // Only a name with two source bodies in one tree: a body that moves to a different file
     // (a move to another crate) is one body with a new file.
-    let one_tree = [before, after].iter().any(|side| side.group("n0", name).is_some_and(|group| group.files.values().collect::<BTreeSet<_>>().len() > 1));
+    let one_tree = [before, after].iter().any(|side| {
+        side.group("n0", name)
+            .is_some_and(|group| group.files.values().collect::<BTreeSet<_>>().len() > 1)
+    });
     if files.len() < 2 || !one_tree {
         return Vec::new();
     }
     // A target with no N0 file (an N2 or N3 record only) has no source body: no split.
-    let all: BTreeSet<&String> = [before, after].iter().flat_map(|side| ["n0", "n2", "n3"].map(|level| side.group(level, name))).flatten().flat_map(|group| group.texts.keys()).collect();
+    let all: BTreeSet<&String> = [before, after]
+        .iter()
+        .flat_map(|side| ["n0", "n2", "n3"].map(|level| side.group(level, name)))
+        .flatten()
+        .flat_map(|group| group.texts.keys())
+        .collect();
     if all.iter().any(|target| !seen.contains(*target)) {
         return Vec::new();
     }
@@ -1759,7 +2017,11 @@ struct Only<'a> {
 
 impl<'a> Only<'a> {
     fn new(side: &'a Side, name: &'a str, targets: &BTreeSet<String>) -> Only<'a> {
-        let groups = ["n0", "n2", "n3"].iter().filter_map(|level| Some((level.to_string(), side.group(level, name)?.only(targets)))).filter(|(_, group)| !group.is_empty()).collect();
+        let groups = ["n0", "n2", "n3"]
+            .iter()
+            .filter_map(|level| Some((level.to_string(), side.group(level, name)?.only(targets))))
+            .filter(|(_, group)| !group.is_empty())
+            .collect();
         Only { side, name, groups }
     }
 }
@@ -1781,25 +2043,24 @@ impl Groups for Side {
 
 impl Groups for Only<'_> {
     fn group(&self, level: &str, name: &str) -> Option<&Group> {
-        if name == self.name { self.groups.get(level) } else { self.side.group(level, name) }
+        if name == self.name {
+            self.groups.get(level)
+        } else {
+            self.side.group(level, name)
+        }
     }
     fn hashed_texts(&self, level: &str, group: &Group) -> BTreeMap<String, BTreeSet<String>> {
         self.side.hashed_texts(level, group)
     }
 }
 
-fn group_by_name<'a>(
-    records: impl Iterator<Item = &'a BodyRecord>,
-    renames: &[(String, String)],
-    use_targets: bool,
-) -> BTreeMap<String, Group> {
+fn group_by_name<'a>(records: impl Iterator<Item = &'a BodyRecord>, renames: &[(String, String)], use_targets: bool) -> BTreeMap<String, Group> {
     let mut groups: BTreeMap<String, Group> = BTreeMap::new();
     for record in records {
-        groups.entry(paths::rename(&record.name, renames)).or_default().add(
-            record,
-            renames,
-            use_targets,
-        );
+        groups
+            .entry(paths::rename(&record.name, renames))
+            .or_default()
+            .add(record, renames, use_targets);
     }
     groups
 }
@@ -1862,14 +2123,23 @@ impl Side {
             let present: BTreeSet<(String, String, String)> = levels["n3"].iter().map(key).collect();
             for record in n2.iter().filter(|record| !present.contains(&key(record))) {
                 let name = paths::rename(&record.name, renames);
-                let group =
-                    n3.entry(name).or_insert_with(|| Group { from_n2: true, ..Group::default() });
+                let group = n3.entry(name).or_insert_with(|| Group {
+                    from_n2: true,
+                    ..Group::default()
+                });
                 group.add(record, renames, use_targets);
             }
         }
         let hashes = grouped.keys().map(|level| (level.clone(), OnceCell::new())).collect();
         let renamed = |names: &BTreeSet<String>| names.iter().map(|name| paths::rename(name, renames)).collect();
-        Side { names, levels: grouped, hashes, config, opaque: renamed(&marks.opaque), stop: renamed(&marks.stop) }
+        Side {
+            names,
+            levels: grouped,
+            hashes,
+            config,
+            opaque: renamed(&marks.opaque),
+            stop: renamed(&marks.stop),
+        }
     }
 
     fn group(&self, level: &str, name: &str) -> Option<&Group> {
@@ -1892,9 +2162,7 @@ impl Side {
         group
             .texts
             .iter()
-            .map(|(target, texts)| {
-                (target.clone(), texts.iter().map(|text| replacer.apply(text)).collect())
-            })
+            .map(|(target, texts)| (target.clone(), texts.iter().map(|text| replacer.apply(text)).collect()))
             .collect()
     }
 }
@@ -1905,8 +2173,10 @@ pub static FROM_INDEX: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU
 
 /// Tries the levels in order for one body, and stops at the first equal level.
 fn ladder(before: &impl Groups, after: &impl Groups, name: &str) -> BodyStatus {
-    let equal =
-        |level: &str, proof: Vec<String>| BodyStatus::Equal { level: level.to_string(), proof };
+    let equal = |level: &str, proof: Vec<String>| BodyStatus::Equal {
+        level: level.to_string(),
+        proof,
+    };
 
     if let (Some(b), Some(a)) = (before.group("n0", name), after.group("n0", name)) {
         // [R88.3-1] The digests of the index first: equal digests are equal texts, and other
@@ -1937,9 +2207,7 @@ fn ladder(before: &impl Groups, after: &impl Groups, name: &str) -> BodyStatus {
             if level == "n3" && b.from_n2 && a.from_n2 {
                 continue;
             }
-            if same_bodies(&b.texts, &a.texts)
-                || same_bodies(&before.hashed_texts(level, b), &after.hashed_texts(level, a))
-            {
+            if same_bodies(&b.texts, &a.texts) || same_bodies(&before.hashed_texts(level, b), &after.hashed_texts(level, a)) {
                 return equal(level, Vec::new());
             }
         }
@@ -1951,7 +2219,9 @@ fn ladder(before: &impl Groups, after: &impl Groups, name: &str) -> BodyStatus {
             .find_map(|level| side.group(level, name))
             .map(|group| group.shapes.clone())
     };
-    BodyStatus::Different { cfg_changed: shapes(before) != shapes(after) }
+    BodyStatus::Different {
+        cfg_changed: shapes(before) != shapes(after),
+    }
 }
 
 /// The elements that differ in a changed body (design 40.3), over each target. The targets
@@ -1978,7 +2248,9 @@ fn element_diff(before: &impl Groups, after: &impl Groups, name: &str) -> Option
     };
     // A target with one text: the text and the ranges of its first record.
     let one = |group: &Group, target: &String| -> Option<(String, std::sync::Arc<elements::RecordElements>)> {
-        let [text] = group.texts.get(target)?.iter().collect::<Vec<_>>()[..] else { return None };
+        let [text] = group.texts.get(target)?.iter().collect::<Vec<_>>()[..] else {
+            return None;
+        };
         Some((text.clone(), group.elements.get(target)?.first()?.clone()?))
     };
     let mut out = elements::ElementDiff::default();
@@ -2002,7 +2274,9 @@ fn fewest_pairs<'a>(old: &'a Group, new: &'a Group) -> Option<Vec<(&'a String, &
     fn by_stem(group: &Group) -> Option<BTreeMap<&str, Vec<(&String, &String)>>> {
         let mut out: BTreeMap<&str, Vec<(&String, &String)>> = BTreeMap::new();
         for target in group.elements.keys() {
-            let [text] = group.texts.get(target)?.iter().collect::<Vec<_>>()[..] else { return None };
+            let [text] = group.texts.get(target)?.iter().collect::<Vec<_>>()[..] else {
+                return None;
+            };
             out.entry(target_stem(target)).or_default().push((target, text));
         }
         Some(out)
@@ -2042,7 +2316,19 @@ fn fewest_order(costs: &[Vec<Option<usize>>]) -> Option<Vec<usize>> {
         3 => vec![vec![0, 1, 2], vec![0, 2, 1], vec![1, 0, 2], vec![1, 2, 0], vec![2, 0, 1], vec![2, 1, 0]],
         _ => return None,
     };
-    let totals: Vec<(usize, &Vec<usize>)> = orders.iter().filter_map(|order| Some((order.iter().enumerate().map(|(i, j)| costs.get(i)?.get(*j).copied().flatten()).sum::<Option<usize>>()?, order))).collect();
+    let totals: Vec<(usize, &Vec<usize>)> = orders
+        .iter()
+        .filter_map(|order| {
+            Some((
+                order
+                    .iter()
+                    .enumerate()
+                    .map(|(i, j)| costs.get(i)?.get(*j).copied().flatten())
+                    .sum::<Option<usize>>()?,
+                order,
+            ))
+        })
+        .collect();
     let best = totals.iter().map(|(total, _)| *total).min()?;
     let chosen: Vec<&Vec<usize>> = totals.iter().filter(|(total, _)| *total == best).map(|(_, order)| *order).collect();
     // A tie of two maps: no result (the order of the record files gives no result).
@@ -2059,7 +2345,8 @@ fn fewest_order(costs: &[Vec<Option<usize>>]) -> Option<Vec<usize>> {
 /// build settings of their units, else only if the texts of each side are equal; else the name
 /// gives one pair that is not compared.
 fn graph_pairs(old: Option<&Group>, new: Option<&Group>, names: [&str; 2]) -> Vec<graph::GraphPair> {
-    let first = |group: Option<&Group>, target: &String| -> Option<std::sync::Arc<graph::RecordGraph>> { group?.graphs.get(target)?.first()?.clone() };
+    let first =
+        |group: Option<&Group>, target: &String| -> Option<std::sync::Arc<graph::RecordGraph>> { group?.graphs.get(target)?.first()?.clone() };
     let empty = BTreeMap::new();
     let (a, b) = (old.map_or(&empty, |group| &group.graphs), new.map_or(&empty, |group| &group.graphs));
     fn texts<'g>(group: Option<&'g Group>, target: Option<&String>, none: &'g BTreeSet<String>) -> &'g BTreeSet<String> {
@@ -2084,8 +2371,18 @@ fn graph_pairs(old: Option<&Group>, new: Option<&Group>, names: [&str; 2]) -> Ve
         let (x, y) = (stems(a), stems(b));
         let keys: BTreeSet<&String> = x.keys().chain(y.keys()).collect();
         for key in keys {
-            let left: Vec<&String> = x.get(key).into_iter().flatten().filter_map(|target| a.get_key_value(target).map(|(target, _)| target)).collect();
-            let right: Vec<&String> = y.get(key).into_iter().flatten().filter_map(|target| b.get_key_value(target).map(|(target, _)| target)).collect();
+            let left: Vec<&String> = x
+                .get(key)
+                .into_iter()
+                .flatten()
+                .filter_map(|target| a.get_key_value(target).map(|(target, _)| target))
+                .collect();
+            let right: Vec<&String> = y
+                .get(key)
+                .into_iter()
+                .flatten()
+                .filter_map(|target| b.get_key_value(target).map(|(target, _)| target))
+                .collect();
             if left.len() <= 1 && right.len() <= 1 {
                 pairs.push(Some((left.first().copied(), right.first().copied())));
                 continue;
@@ -2096,14 +2393,24 @@ fn graph_pairs(old: Option<&Group>, new: Option<&Group>, names: [&str; 2]) -> Ve
             // each side has the same distinct settings; else only if each target of a side has
             // the same texts, so that each pair has the same content.
             if left.is_empty() || right.is_empty() {
-                pairs.extend(left.iter().map(|x| Some((Some(*x), None))).chain(right.iter().map(|y| Some((None, Some(*y))))));
+                pairs.extend(
+                    left.iter()
+                        .map(|x| Some((Some(*x), None)))
+                        .chain(right.iter().map(|y| Some((None, Some(*y))))),
+                );
                 continue;
             }
             let settings = |group: Option<&Group>, list: &[&String]| -> Option<BTreeMap<String, String>> {
-                let map: BTreeMap<String, String> = list.iter().filter_map(|target| Some((group?.units.get(*target)?.clone(), (*target).clone()))).collect();
+                let map: BTreeMap<String, String> = list
+                    .iter()
+                    .filter_map(|target| Some((group?.units.get(*target)?.clone(), (*target).clone())))
+                    .collect();
                 (map.len() == list.len() && !map.contains_key("")).then_some(map)
             };
-            let one_text = |group: Option<&Group>, list: &[&String]| list.windows(2).all(|two| texts(group, Some(two[0]), &none) == texts(group, Some(two[1]), &none));
+            let one_text = |group: Option<&Group>, list: &[&String]| {
+                list.windows(2)
+                    .all(|two| texts(group, Some(two[0]), &none) == texts(group, Some(two[1]), &none))
+            };
             if let (Some(x), Some(y)) = (settings(old, &left), settings(new, &right))
                 && x.keys().eq(y.keys())
             {
@@ -2122,8 +2429,15 @@ fn graph_pairs(old: Option<&Group>, new: Option<&Group>, names: [&str; 2]) -> Ve
     }
     let mut found: Vec<(Option<&String>, Option<&String>)> = pairs.iter().flatten().copied().collect();
     found.sort_by(|(a, b), (c, d)| {
-        let stems = |x: &Option<&String>, y: &Option<&String>| (x.map(|target| target_stem(target).to_string()), y.map(|target| target_stem(target).to_string()));
-        stems(a, b).cmp(&stems(c, d)).then_with(|| (texts(old, *a, &none), texts(new, *b, &none)).cmp(&(texts(old, *c, &none), texts(new, *d, &none))))
+        let stems = |x: &Option<&String>, y: &Option<&String>| {
+            (
+                x.map(|target| target_stem(target).to_string()),
+                y.map(|target| target_stem(target).to_string()),
+            )
+        };
+        stems(a, b)
+            .cmp(&stems(c, d))
+            .then_with(|| (texts(old, *a, &none), texts(new, *b, &none)).cmp(&(texts(old, *c, &none), texts(new, *d, &none))))
     });
     let mut out: Vec<graph::GraphPair> = found
         .into_iter()
@@ -2137,7 +2451,12 @@ fn graph_pairs(old: Option<&Group>, new: Option<&Group>, names: [&str; 2]) -> Ve
             not_compared: false,
         })
         .collect();
-    out.extend(open.into_iter().map(|(old_body, new_body)| graph::GraphPair { old_body, new_body, not_compared: true, ..graph::GraphPair::default() }));
+    out.extend(open.into_iter().map(|(old_body, new_body)| graph::GraphPair {
+        old_body,
+        new_body,
+        not_compared: true,
+        ..graph::GraphPair::default()
+    }));
     out
 }
 
@@ -2149,10 +2468,7 @@ fn graph_pairs(old: Option<&Group>, new: Option<&Group>, names: [&str; 2]) -> Ve
 ///
 /// [R88.3-1] The values can be the texts or their digests: the result is the same, because a
 /// digest names one text.
-fn same_bodies<T: Ord>(
-    before: &BTreeMap<String, BTreeSet<T>>,
-    after: &BTreeMap<String, BTreeSet<T>>,
-) -> bool {
+fn same_bodies<T: Ord>(before: &BTreeMap<String, BTreeSet<T>>, after: &BTreeMap<String, BTreeSet<T>>) -> bool {
     if before.keys().eq(after.keys()) {
         return before == after;
     }
@@ -2223,7 +2539,12 @@ pub struct CodeMap {
 fn body_names_of(side: &Side, path: &str) -> Vec<String> {
     side.names
         .iter()
-        .filter(|(name, original)| name.as_str() == path || original.as_str() == path || paths::generic_prefix(original, path) == Some(original.as_str()) || paths::generic_prefix(name, path) == Some(name.as_str()))
+        .filter(|(name, original)| {
+            name.as_str() == path
+                || original.as_str() == path
+                || paths::generic_prefix(original, path) == Some(original.as_str())
+                || paths::generic_prefix(name, path) == Some(name.as_str())
+        })
         .map(|(name, _)| name.clone())
         .collect()
 }
@@ -2243,18 +2564,32 @@ pub fn code_maps(before: &Levels, after: &Levels, renames: &BTreeMap<String, Str
     let generic = generic_renames(before, after, &rename_pairs, renames);
     rename_pairs.retain(|(key, _)| !generic.iter().any(|(other, _)| other == key));
     rename_pairs.extend(generic);
-    let use_targets = [before, after].iter().all(|levels| levels.values().flatten().all(|record| !record.target.is_empty()));
+    let use_targets = [before, after]
+        .iter()
+        .all(|levels| levels.values().flatten().all(|record| !record.target.is_empty()));
     let marks = Marks::default();
-    let sides = [Side::new(before, &rename_pairs, use_targets, &marks), Side::new(after, &[], use_targets, &marks)];
+    let sides = [
+        Side::new(before, &rename_pairs, use_targets, &marks),
+        Side::new(after, &[], use_targets, &marks),
+    ];
     let indexes = [std::cell::OnceCell::new(), std::cell::OnceCell::new()];
     let mut calls_of: [BTreeMap<String, BTreeSet<String>>; 2] = Default::default();
     let mut done: [BTreeSet<String>; 2] = Default::default();
-    sets.iter().map(|set| one_code_map(&sides, &indexes, renames, set, &mut calls_of, &mut done)).collect()
+    sets.iter()
+        .map(|set| one_code_map(&sides, &indexes, renames, set, &mut calls_of, &mut done))
+        .collect()
 }
 
 /// [`code_map`] of one set on the two sides; `calls_of` keeps the callers of each member that an
 /// earlier set of the same call found (`done`: the members with their callers).
-fn one_code_map(sides: &[Side; 2], indexes: &[std::cell::OnceCell<BTreeMap<String, Vec<String>>>; 2], renames: &BTreeMap<String, String>, set: &MapSet, calls_of: &mut [BTreeMap<String, BTreeSet<String>>; 2], done: &mut [BTreeSet<String>; 2]) -> CodeMap {
+fn one_code_map(
+    sides: &[Side; 2],
+    indexes: &[std::cell::OnceCell<BTreeMap<String, Vec<String>>>; 2],
+    renames: &BTreeMap<String, String>,
+    set: &MapSet,
+    calls_of: &mut [BTreeMap<String, BTreeSet<String>>; 2],
+    done: &mut [BTreeSet<String>; 2],
+) -> CodeMap {
     let mut out = CodeMap::default();
     // The members of each side: the body names of each path, and the roots of a public item.
     let mut members: [BTreeSet<String>; 2] = Default::default();
@@ -2317,11 +2652,19 @@ fn one_code_map(sides: &[Side; 2], indexes: &[std::cell::OnceCell<BTreeMap<Strin
     }
     let roots: [BTreeSet<&String>; 2] = [0, 1].map(|side| members[side].iter().filter(|member| !inner[side].contains(*member)).collect());
     for side in 0..2 {
-        out.alone[side] = roots[side].iter().filter(|name| !roots[1 - side].contains(**name)).map(|name| (*name).clone()).collect();
+        out.alone[side] = roots[side]
+            .iter()
+            .filter(|name| !roots[1 - side].contains(**name))
+            .map(|name| (*name).clone())
+            .collect();
     }
     for name in roots[0].intersection(&roots[1]) {
         let (Some(old), Some(new)) = (one_text(&sides[0], name), one_text(&sides[1], name)) else {
-            out.roots.push(transform::MapRoot { name: (*name).clone(), refused: Some(format!("`{name}` has more than one text or no element data")), ..Default::default() });
+            out.roots.push(transform::MapRoot {
+                name: (*name).clone(),
+                refused: Some(format!("`{name}` has more than one text or no element data")),
+                ..Default::default()
+            });
             continue;
         };
         let (sides, indexes, inner) = (&sides, &indexes, &inner);
@@ -2333,11 +2676,30 @@ fn one_code_map(sides: &[Side; 2], indexes: &[std::cell::OnceCell<BTreeMap<Strin
                 }
                 let (key, _) = sides[side].names.get_key_value(&target.name)?;
                 let (text, record) = one_text(&sides[side], key)?;
-                Some((transform::MapBody { name: key.as_str(), text, record }, target))
+                Some((
+                    transform::MapBody {
+                        name: key.as_str(),
+                        text,
+                        record,
+                    },
+                    target,
+                ))
             }
         };
         let (old_lookup, new_lookup) = (lookup(0), lookup(1));
-        let result = transform::map_root(transform::MapBody { name, text: old.0, record: old.1 }, transform::MapBody { name, text: new.0, record: new.1 }, [&old_lookup, &new_lookup]);
+        let result = transform::map_root(
+            transform::MapBody {
+                name,
+                text: old.0,
+                record: old.1,
+            },
+            transform::MapBody {
+                name,
+                text: new.0,
+                record: new.1,
+            },
+            [&old_lookup, &new_lookup],
+        );
         out.roots.push(result);
     }
     // [R104.7-1] Code that moves between two roots of the set: a removed region of one root and

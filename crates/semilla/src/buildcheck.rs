@@ -36,7 +36,11 @@ fn seconds(started: std::time::Instant) -> String {
 
 /// "the target A" or "the targets A, B", with the verb.
 fn targets_text(targets: &[String], one: &str, many: &str) -> String {
-    if targets.len() == 1 { format!("the target {} {one}", targets[0]) } else { format!("the targets {} {many}", targets.join(", ")) }
+    if targets.len() == 1 {
+        format!("the target {} {one}", targets[0])
+    } else {
+        format!("the targets {} {many}", targets.join(", "))
+    }
 }
 
 /// The text of a failed build check: the result line, then the first errors of the compiler.
@@ -44,12 +48,22 @@ fn targets_text(targets: &[String], one: &str, many: &str) -> String {
 /// `excused` are the other targets that do not build before the step too. `not_checked` are the
 /// other targets that cargo did not check before the step.
 fn fail_text(run: &BuildRun, added: &[String], excused: &[String], not_checked: &[String], time: &str) -> String {
-    let mut text = format!("  ✗ build check: fails ({time}): after the step, {}\n", targets_text(added, "does not build", "do not build"));
+    let mut text = format!(
+        "  ✗ build check: fails ({time}): after the step, {}\n",
+        targets_text(added, "does not build", "do not build")
+    );
     if !excused.is_empty() {
-        text.push_str(&format!("    (not a cause of this result: {} before the step too)\n", targets_text(excused, "does not build", "do not build")));
+        text.push_str(&format!(
+            "    (not a cause of this result: {} before the step too)\n",
+            targets_text(excused, "does not build", "do not build")
+        ));
     }
     if !not_checked.is_empty() {
-        text.push_str(&format!("    (not a cause of this result: {} after the step, and cargo did not check {} before the step)\n", targets_text(not_checked, "does not build", "do not build"), if not_checked.len() == 1 { "it" } else { "them" }));
+        text.push_str(&format!(
+            "    (not a cause of this result: {} after the step, and cargo did not check {} before the step)\n",
+            targets_text(not_checked, "does not build", "do not build"),
+            if not_checked.len() == 1 { "it" } else { "them" }
+        ));
     }
     let all = step_errors(run, added);
     // Each error is a block of four spaces, below the result line.
@@ -58,7 +72,10 @@ fn fail_text(run: &BuildRun, added: &[String], excused: &[String], not_checked: 
         text.push_str(&indented(error));
     }
     if all.len() > ERROR_MAX {
-        text.push_str(&format!("\n    ({} more errors of the compiler; `cargo check --all-targets` shows each one)\n", all.len() - ERROR_MAX));
+        text.push_str(&format!(
+            "\n    ({} more errors of the compiler; `cargo check --all-targets` shows each one)\n",
+            all.len() - ERROR_MAX
+        ));
     }
     if !run.other.is_empty() && (all.is_empty() || added.iter().any(|unit| unit == NO_UNIT || unit.ends_with("(build script run)"))) {
         text.push_str(&indented(&run.other));
@@ -70,8 +87,17 @@ fn fail_text(run: &BuildRun, added: &[String], excused: &[String], not_checked: 
 /// gives no error of the compiler for some failures (a manifest, a build script that stops).
 /// Then each error of the run is in the list.
 fn step_errors<'a>(run: &'a BuildRun, added: &[String]) -> Vec<&'a str> {
-    let own: Vec<&str> = run.errors.iter().filter(|error| added.iter().any(|unit| error.in_unit(unit))).map(|error| error.text.as_str()).collect();
-    let mut all: Vec<&str> = if own.is_empty() { run.errors.iter().map(|error| error.text.as_str()).collect() } else { own };
+    let own: Vec<&str> = run
+        .errors
+        .iter()
+        .filter(|error| added.iter().any(|unit| error.in_unit(unit)))
+        .map(|error| error.text.as_str())
+        .collect();
+    let mut all: Vec<&str> = if own.is_empty() {
+        run.errors.iter().map(|error| error.text.as_str()).collect()
+    } else {
+        own
+    };
     all.dedup();
     all
 }
@@ -79,7 +105,11 @@ fn step_errors<'a>(run: &'a BuildRun, added: &[String]) -> Vec<&'a str> {
 /// The first errors of the compiler that a step makes, for the record of a tag after the
 /// commit (design 62). A failure with no error of the compiler keeps the lines of cargo.
 fn first_errors(run: &BuildRun, added: &[String]) -> Vec<String> {
-    let mut errors: Vec<String> = step_errors(run, added).into_iter().take(ERROR_MAX).map(|error| error.trim_end().to_string()).collect();
+    let mut errors: Vec<String> = step_errors(run, added)
+        .into_iter()
+        .take(ERROR_MAX)
+        .map(|error| error.trim_end().to_string())
+        .collect();
     if errors.is_empty() && !run.other.is_empty() {
         errors.push(run.other.trim_end().to_string());
     }
@@ -154,7 +184,9 @@ fn tree_build_in(repo: &crate::git::Repo, tree: &str, reuse_failure: bool, write
     let (file, toolchain) = result_file(repo, tree)?;
     let stored = || {
         let text = std::fs::read_to_string(&file).ok()?;
-        serde_json::from_str::<BuildRun>(&text).ok().filter(|run| reuse_failure || run.failed.is_empty())
+        serde_json::from_str::<BuildRun>(&text)
+            .ok()
+            .filter(|run| reuse_failure || run.failed.is_empty())
     };
     if let Some(run) = stored() {
         return Ok((run, true));
@@ -166,7 +198,8 @@ fn tree_build_in(repo: &crate::git::Repo, tree: &str, reuse_failure: bool, write
         return Ok((run, true));
     }
     let build = folder.join("build");
-    repo.checkout_build(&build, tree).with_context(|| format!("cannot write the tree to the build folder {}", build.display()))?;
+    repo.checkout_build(&build, tree)
+        .with_context(|| format!("cannot write the tree to the build folder {}", build.display()))?;
     let started = std::time::Instant::now();
     let target = folder.join("target");
     let run = {
@@ -203,7 +236,10 @@ impl EarlyCheck {
         semilla_core::tasks::delay("the build check");
         let started = std::time::Instant::now();
         let result = tree_build_in(repo, tree, false, false);
-        EarlyCheck { result, took: seconds(started) }
+        EarlyCheck {
+            result,
+            took: seconds(started),
+        }
     }
 }
 
@@ -235,17 +271,33 @@ impl App {
         let rustc = toolchain.root.join("bin/rustc");
         let flags: Vec<String> = match std::env::var("CARGO_ENCODED_RUSTFLAGS") {
             Ok(text) if !text.is_empty() => text.split('\u{1f}').map(str::to_string).collect(),
-            _ => std::env::var("RUSTFLAGS").map(|text| text.split_whitespace().map(str::to_string).collect()).unwrap_or_default(),
+            _ => std::env::var("RUSTFLAGS")
+                .map(|text| text.split_whitespace().map(str::to_string).collect())
+                .unwrap_or_default(),
         };
         let run = |args: &[&str]| -> Option<String> {
-            let output = std::process::Command::new(&rustc).args(args).args(&flags).env_remove("RUSTUP_TOOLCHAIN").output().ok()?;
+            let output = std::process::Command::new(&rustc)
+                .args(args)
+                .args(&flags)
+                .env_remove("RUSTUP_TOOLCHAIN")
+                .output()
+                .ok()?;
             output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
         };
         let Some(cfg) = run(&["--print", "cfg"]) else { return Vec::new() };
         let host = semilla_verify::print_cfg_atoms(&cfg);
-        let target = run(&["-vV"]).and_then(|text| text.lines().find_map(|line| line.strip_prefix("host: ").map(|host| format!("`{}`", host.trim())))).unwrap_or_else(|| "the host".to_string());
-        let (Ok(old), Ok(new)) = (self.workspace(before), self.workspace(after)) else { return Vec::new() };
-        let config = [".cargo/config.toml", ".cargo/config"].into_iter().find(|file| self.repo.git(&["cat-file", "-e", &format!("{after}:{file}")]).is_ok());
+        let target = run(&["-vV"])
+            .and_then(|text| {
+                text.lines()
+                    .find_map(|line| line.strip_prefix("host: ").map(|host| format!("`{}`", host.trim())))
+            })
+            .unwrap_or_else(|| "the host".to_string());
+        let (Ok(old), Ok(new)) = (self.workspace(before), self.workspace(after)) else {
+            return Vec::new();
+        };
+        let config = [".cargo/config.toml", ".cargo/config"]
+            .into_iter()
+            .find(|file| self.repo.git(&["cat-file", "-e", &format!("{after}:{file}")]).is_ok());
         semilla_verify::target_hidden([&old, &new], &host)
             .iter()
             .map(|hidden| match config {
@@ -269,11 +321,17 @@ impl App {
     /// start of the step (R96.8-1), if any.
     pub(crate) fn build_check_with(&mut self, before: &str, after: &str, early: Option<EarlyCheck>) -> Outcome {
         if self.compiled_build(before, after) {
-            return Outcome::Stored { record: BuildCheck::Passes, lines: vec!["build check: passes (the build of the compiled check)".to_string()] };
+            return Outcome::Stored {
+                record: BuildCheck::Passes,
+                lines: vec!["build check: passes (the build of the compiled check)".to_string()],
+            };
         }
         let started = std::time::Instant::now();
         let cannot_run = |error: anyhow::Error| Outcome::CannotRun {
-            text: format!("  ! build check: cannot run: {}\n", semilla_core::text::block(format!("{error:#}").trim_end()).replace('\n', "\n    ")),
+            text: format!(
+                "  ! build check: cannot run: {}\n",
+                semilla_core::text::block(format!("{error:#}").trim_end()).replace('\n', "\n    ")
+            ),
         };
         let (found, took) = match early {
             Some(early) => (early.result, Some(early.took)),
@@ -294,11 +352,18 @@ impl App {
         if let Some(missing) = semilla_normal::sandbox::missing().filter(|_| !stored) {
             notes.push(format!("  ! build check: {}", missing.line()));
         }
-        let time = if stored { "a stored result of this tree".to_string() } else { took.clone().unwrap_or_else(|| seconds(started)) };
+        let time = if stored {
+            "a stored result of this tree".to_string()
+        } else {
+            took.clone().unwrap_or_else(|| seconds(started))
+        };
         if run.failed.is_empty() {
             let mut lines = vec![format!("build check: passes ({time})")];
             lines.extend(notes);
-            return Outcome::Stored { record: BuildCheck::Passes, lines };
+            return Outcome::Stored {
+                record: BuildCheck::Passes,
+                lines,
+            };
         }
         // Rule 8: only a build error that the step makes rejects the step. The check of the
         // tree before the step gives the state of each target without the step: it builds, it
@@ -319,7 +384,10 @@ impl App {
             }
         }
         if added.is_empty() {
-            let record = BuildCheck::BaseFails { targets: excused, not_checked };
+            let record = BuildCheck::BaseFails {
+                targets: excused,
+                not_checked,
+            };
             let mut lines = result_lines(&record, &base.failed, &time);
             lines.extend(notes);
             return Outcome::Stored { record, lines };
@@ -329,7 +397,10 @@ impl App {
             text.push_str(&note);
             text.push('\n');
         }
-        let record = BuildCheck::Fails { errors: first_errors(&run, &added), targets: added };
+        let record = BuildCheck::Fails {
+            errors: first_errors(&run, &added),
+            targets: added,
+        };
         Outcome::Fails { text, record }
     }
 }
@@ -342,13 +413,30 @@ mod tests {
     #[test]
     fn the_toolchain_file_of_a_tree_names_a_channel_or_a_path() {
         let channel = |name: &str| TreeToolchain::Channel(name.to_string());
-        assert_eq!(toolchain_request("rust-toolchain.toml", "[toolchain]\nchannel = \"1.80.0\"\ncomponents = [\"clippy\"]\n").unwrap(), channel("1.80.0"));
-        assert_eq!(toolchain_request("rust-toolchain.toml", "[toolchain]\npath = \"/opt/rust\"\n").unwrap(), TreeToolchain::Path("/opt/rust".into()));
+        assert_eq!(
+            toolchain_request("rust-toolchain.toml", "[toolchain]\nchannel = \"1.80.0\"\ncomponents = [\"clippy\"]\n").unwrap(),
+            channel("1.80.0")
+        );
+        assert_eq!(
+            toolchain_request("rust-toolchain.toml", "[toolchain]\npath = \"/opt/rust\"\n").unwrap(),
+            TreeToolchain::Path("/opt/rust".into())
+        );
         // The file `rust-toolchain` can have the form of the TOML file, or one line.
-        assert_eq!(toolchain_request("rust-toolchain", "[toolchain]\nchannel = \"beta\"\n").unwrap(), channel("beta"));
-        assert_eq!(toolchain_request("rust-toolchain", "nightly-2026-01-01\n").unwrap(), channel("nightly-2026-01-01"));
+        assert_eq!(
+            toolchain_request("rust-toolchain", "[toolchain]\nchannel = \"beta\"\n").unwrap(),
+            channel("beta")
+        );
+        assert_eq!(
+            toolchain_request("rust-toolchain", "nightly-2026-01-01\n").unwrap(),
+            channel("nightly-2026-01-01")
+        );
         // The one line form is not permitted in the TOML file. A file with no name is an error.
-        for (file, text) in [("rust-toolchain.toml", "stable\n"), ("rust-toolchain.toml", "[toolchain]\nprofile = \"minimal\"\n"), ("rust-toolchain", "two words\n"), ("rust-toolchain", "")] {
+        for (file, text) in [
+            ("rust-toolchain.toml", "stable\n"),
+            ("rust-toolchain.toml", "[toolchain]\nprofile = \"minimal\"\n"),
+            ("rust-toolchain", "two words\n"),
+            ("rust-toolchain", ""),
+        ] {
             let error = toolchain_request(file, text).unwrap_err().to_string();
             assert!(error.contains(&format!("the file `{file}` of the tree names no toolchain")), "{error}");
         }
@@ -360,20 +448,54 @@ mod tests {
         assert_eq!(result_lines(&BuildCheck::Passes, &[], "0.1 s"), ["build check: passes (0.1 s)"]);
         let lib = "`demo` (lib)".to_string();
         let test = "`demo` (test \"api\")".to_string();
-        for record in [BuildCheck::BaseFails { targets: vec![lib.clone()], not_checked: vec![] }, BuildCheck::BaseFails { targets: vec![], not_checked: vec![test.clone()] }, BuildCheck::BaseFails { targets: vec![lib.clone()], not_checked: vec![test.clone()] }] {
+        for record in [
+            BuildCheck::BaseFails {
+                targets: vec![lib.clone()],
+                not_checked: vec![],
+            },
+            BuildCheck::BaseFails {
+                targets: vec![],
+                not_checked: vec![test.clone()],
+            },
+            BuildCheck::BaseFails {
+                targets: vec![lib.clone()],
+                not_checked: vec![test.clone()],
+            },
+        ] {
             let lines = result_lines(&record, std::slice::from_ref(&lib), "0.1 s");
             assert_eq!(lines[0], "build check: no new failure found (0.1 s)");
             // Each line below the result line says a limit, with the mark.
-            assert!(lines.len() > 1 && lines[1..].iter().all(|line| line.starts_with("  ! build check: the target `demo` (")), "{lines:?}");
+            assert!(
+                lines.len() > 1 && lines[1..].iter().all(|line| line.starts_with("  ! build check: the target `demo` (")),
+                "{lines:?}"
+            );
             assert!(!lines.iter().any(|line| line.contains("passes")), "{lines:?}");
         }
-        let both = result_lines(&BuildCheck::BaseFails { targets: vec![lib.clone()], not_checked: vec![test] }, &[lib], "0.1 s");
-        assert_eq!(both[1], "  ! build check: the target `demo` (lib) does not build before the step and after it, so Semilla did not check a new error of the step in this target, or in a target that needs it");
-        assert_eq!(both[2], "  ! build check: the target `demo` (test \"api\") does not build after the step, and cargo did not check it before the step (the target `demo` (lib) did not build then), so Semilla cannot tell if the step makes this error");
+        let both = result_lines(
+            &BuildCheck::BaseFails {
+                targets: vec![lib.clone()],
+                not_checked: vec![test],
+            },
+            &[lib],
+            "0.1 s",
+        );
+        assert_eq!(
+            both[1],
+            "  ! build check: the target `demo` (lib) does not build before the step and after it, so Semilla did not check a new error of the step in this target, or in a target that needs it"
+        );
+        assert_eq!(
+            both[2],
+            "  ! build check: the target `demo` (test \"api\") does not build after the step, and cargo did not check it before the step (the target `demo` (lib) did not build then), so Semilla cannot tell if the step makes this error"
+        );
     }
 
     fn error(kind: &str, name: &str, text: &str) -> BuildError {
-        BuildError { package: "path+file:///work/demo#0.1.0".to_string(), kinds: vec![kind.to_string()], name: name.to_string(), text: text.to_string() }
+        BuildError {
+            package: "path+file:///work/demo#0.1.0".to_string(),
+            kinds: vec![kind.to_string()],
+            name: name.to_string(),
+            text: text.to_string(),
+        }
     }
 
     // rule+ R53.4-7
@@ -385,20 +507,39 @@ mod tests {
         let lib = vec!["`demo` (lib)".to_string(), "`demo` (lib test)".to_string()];
         let run = BuildRun {
             failed: vec![bench.clone(), lib[0].clone(), lib[1].clone()],
-            errors: vec![error("bench", "speed", "error: old\n --> benches/speed.rs:1:1"), error("lib", "demo", "error[E0308]: mismatched types\n --> src/lib.rs:2:5")],
+            errors: vec![
+                error("bench", "speed", "error: old\n --> benches/speed.rs:1:1"),
+                error("lib", "demo", "error[E0308]: mismatched types\n --> src/lib.rs:2:5"),
+            ],
             ..Default::default()
         };
         let text = fail_text(&run, &lib, std::slice::from_ref(&bench), &[], "1.0 s");
-        assert!(text.starts_with("  ✗ build check: fails (1.0 s): after the step, the targets `demo` (lib), `demo` (lib test) do not build\n"), "{text}");
-        assert!(text.contains("(not a cause of this result: the target `demo` (bench \"speed\") does not build before the step too)"), "{text}");
-        assert!(text.contains("\n\n    error[E0308]: mismatched types\n     --> src/lib.rs:2:5\n") && !text.contains("error: old"), "{text}");
+        assert!(
+            text.starts_with("  ✗ build check: fails (1.0 s): after the step, the targets `demo` (lib), `demo` (lib test) do not build\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("(not a cause of this result: the target `demo` (bench \"speed\") does not build before the step too)"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\n\n    error[E0308]: mismatched types\n     --> src/lib.rs:2:5\n") && !text.contains("error: old"),
+            "{text}"
+        );
     }
 
     #[test]
     fn a_failure_with_no_compiler_error_shows_the_lines_of_cargo() {
-        let run = BuildRun { failed: vec![NO_UNIT.to_string()], other: "error: failed to parse manifest at `Cargo.toml`".to_string(), ..Default::default() };
+        let run = BuildRun {
+            failed: vec![NO_UNIT.to_string()],
+            other: "error: failed to parse manifest at `Cargo.toml`".to_string(),
+            ..Default::default()
+        };
         let text = fail_text(&run, &run.failed, &[], &[], "0.1 s");
-        assert!(text.contains("the target `workspace` (cargo starts no build) does not build") && text.contains("failed to parse manifest"), "{text}");
+        assert!(
+            text.contains("the target `workspace` (cargo starts no build) does not build") && text.contains("failed to parse manifest"),
+            "{text}"
+        );
     }
 
     // rule+ R53.3-3
@@ -407,11 +548,34 @@ mod tests {
     fn a_long_list_of_errors_has_a_count() {
         let unit = vec!["`demo` (lib)".to_string()];
         let errors = (0..8).map(|index| error("lib", "demo", &format!("error: e{index}"))).collect();
-        let text = fail_text(&BuildRun { failed: unit.clone(), errors, ..Default::default() }, &unit, &[], &[], "0.1 s");
-        assert!(text.contains("error: e4") && !text.contains("error: e5") && text.contains("(3 more errors of the compiler"), "{text}");
+        let text = fail_text(
+            &BuildRun {
+                failed: unit.clone(),
+                errors,
+                ..Default::default()
+            },
+            &unit,
+            &[],
+            &[],
+            "0.1 s",
+        );
+        assert!(
+            text.contains("error: e4") && !text.contains("error: e5") && text.contains("(3 more errors of the compiler"),
+            "{text}"
+        );
         // Negative: a list of 5 errors shows each error and has no count line.
         let errors = (0..5).map(|index| error("lib", "demo", &format!("error: e{index}"))).collect();
-        let text = fail_text(&BuildRun { failed: unit.clone(), errors, ..Default::default() }, &unit, &[], &[], "0.1 s");
+        let text = fail_text(
+            &BuildRun {
+                failed: unit.clone(),
+                errors,
+                ..Default::default()
+            },
+            &unit,
+            &[],
+            &[],
+            "0.1 s",
+        );
         assert!(text.contains("error: e4") && !text.contains("more error"), "{text}");
     }
 
@@ -423,12 +587,20 @@ mod tests {
     fn an_error_that_two_targets_give_shows_one_time() {
         let units = vec!["`demo` (lib)".to_string(), "`demo` (lib test)".to_string()];
         let same = "error[E0308]: mismatched types\n --> src/lib.rs:2:5";
-        let run = BuildRun { failed: units.clone(), errors: vec![error("lib", "demo", same), error("lib", "demo", same)], ..Default::default() };
+        let run = BuildRun {
+            failed: units.clone(),
+            errors: vec![error("lib", "demo", same), error("lib", "demo", same)],
+            ..Default::default()
+        };
         let text = fail_text(&run, &units, &[], &[], "0.1 s");
         assert_eq!(text.matches("error[E0308]").count(), 1, "{text}");
         // Negative: the second target gives a different error. Each error shows.
         let other = "error[E0308]: mismatched types\n --> src/lib.rs:9:5";
-        let run = BuildRun { failed: units.clone(), errors: vec![error("lib", "demo", same), error("lib", "demo", other)], ..Default::default() };
+        let run = BuildRun {
+            failed: units.clone(),
+            errors: vec![error("lib", "demo", same), error("lib", "demo", other)],
+            ..Default::default()
+        };
         let text = fail_text(&run, &units, &[], &[], "0.1 s");
         assert_eq!(text.matches("error[E0308]").count(), 2, "{text}");
         assert!(text.contains("src/lib.rs:2:5") && text.contains("src/lib.rs:9:5"), "{text}");

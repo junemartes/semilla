@@ -101,19 +101,44 @@ pub fn assign(input: &Input, report: &mut StepReport) {
     let mut pending: Vec<(&BodyComparison, String)> = Vec::new();
     // The changed bodies that are associated constants: the name, the parent item, and the text
     // of the constant (batch 5n, A2).
-    let assoc: BTreeMap<String, (String, String)> = changed(input.bodies).filter(|body| input.body_index.item_of(body).is_none()).filter_map(|body| Some((body.name.clone(), assoc_const(input, body)?))).collect();
+    let assoc: BTreeMap<String, (String, String)> = changed(input.bodies)
+        .filter(|body| input.body_index.item_of(body).is_none())
+        .filter_map(|body| Some((body.name.clone(), assoc_const(input, body)?)))
+        .collect();
     // The map from the MIR elements that differ to the edits (design 40.3).
     // The edits of the refactoring facts (design 41.7): a move, a variable, a rename of a local.
-    let refactoring: BTreeSet<usize> = (0..input.edits.len()).filter(|&edit| input.fact_of[edit].and_then(|fact| report.facts.get(fact)).is_some_and(|fact| matches!(fact.category, Category::Move | Category::Rename) && fact.part != "indirect change")).collect();
+    let refactoring: BTreeSet<usize> = (0..input.edits.len())
+        .filter(|&edit| {
+            input.fact_of[edit]
+                .and_then(|fact| report.facts.get(fact))
+                .is_some_and(|fact| matches!(fact.category, Category::Move | Category::Rename) && fact.part != "indirect change")
+        })
+        .collect();
     // The changed definitions of the step and the symbol links (design 44).
     // The edits with the same meaning change no definition (design 44): a new order of the members
     // of an `impl` or a trait, a new order of bounds, source text with no other fact.
     let mut no_change = refactoring.clone();
     for (index, edit) in input.edits.iter().enumerate() {
         let fact = input.fact_of[index].and_then(|fact| report.facts.get(fact));
-        let same_bounds = fact.is_some_and(|fact| [": order only", ": moved to the `where` clause", ": moved out of the `where` clause", ": moved between the parameter list and the `where` clause", ": a duplicate bound only"].iter().any(|end| fact.description.ends_with(end) || fact.description.contains(&format!("{end} ("))));
+        let same_bounds = fact.is_some_and(|fact| {
+            [
+                ": order only",
+                ": moved to the `where` clause",
+                ": moved out of the `where` clause",
+                ": moved between the parameter list and the `where` clause",
+                ": a duplicate bound only",
+            ]
+            .iter()
+            .any(|end| fact.description.ends_with(end) || fact.description.contains(&format!("{end} (")))
+        });
         let text_only = fact.is_some_and(|fact| fact.category == Category::Text);
-        let member_order = edit.kind == EditKind::Members && [(&edit.before, input.before), (&edit.after, input.after)].iter().all(|(anchor, ws)| anchor.as_ref().and_then(|anchor| ws.items.get(&anchor.item)).is_some_and(|item| matches!(item.kind, ItemKind::Impl | ItemKind::Trait)))
+        let member_order = edit.kind == EditKind::Members
+            && [(&edit.before, input.before), (&edit.after, input.after)].iter().all(|(anchor, ws)| {
+                anchor
+                    .as_ref()
+                    .and_then(|anchor| ws.items.get(&anchor.item))
+                    .is_some_and(|item| matches!(item.kind, ItemKind::Impl | ItemKind::Trait))
+            })
             && {
                 let sorted = |anchor: &Option<semilla_core::Anchor>, ws: &Workspace| -> Option<Vec<String>> {
                     let mut list = ws.items.get(&anchor.as_ref()?.item)?.members.clone();
@@ -131,7 +156,14 @@ pub fn assign(input: &Input, report: &mut StepReport) {
     for (_, old, new) in input.identity_pairs {
         renames.entry(old.clone()).or_insert_with(|| new.clone());
     }
-    let links = crate::links::Links::new(input.before, input.after, input.edits, &no_change, renames, [&input.defs[0], &input.defs[1]]);
+    let links = crate::links::Links::new(
+        input.before,
+        input.after,
+        input.edits,
+        &no_change,
+        renames,
+        [&input.defs[0], &input.defs[1]],
+    );
     let mut map = crate::mirmap::MirMap::with_refactoring(input.before, input.after, input.edits, &refactoring).with_links(&links);
     // The symbols of the links of each fact, with the bodies (design 44).
     let mut through_of: BTreeMap<usize, BTreeMap<String, BTreeSet<String>>> = BTreeMap::new();
@@ -156,7 +188,11 @@ pub fn assign(input: &Input, report: &mut StepReport) {
         }
         // A body that a changed macro call makes belongs to the fact of the call (batch 6b,
         // part 2), also if the step changes the macro definition that has the text of the body.
-        if let Some(index) = site_call(input, body, &name).flatten().and_then(|call| call_fact(report, call)).filter(|index| input.made_listed.contains(index)) {
+        if let Some(index) = site_call(input, body, &name)
+            .flatten()
+            .and_then(|call| call_fact(report, call))
+            .filter(|index| input.made_listed.contains(index))
+        {
             record(report, Owner::Fact(index), &name);
             owned.insert(name, Owner::Fact(index));
             continue;
@@ -184,12 +220,16 @@ pub fn assign(input: &Input, report: &mut StepReport) {
             map.check_maps(&name, input.maps, diff);
             let own = map.own(diff);
             let complete = own.complete(diff);
-            let owning: Vec<Owner> = own.owns.keys().map(|edit| owner_of_edit(input, *edit)).fold(Vec::new(), |mut list, owner| {
-                if !list.contains(&owner) {
-                    list.push(owner);
-                }
-                list
-            });
+            let owning: Vec<Owner> = own
+                .owns
+                .keys()
+                .map(|edit| owner_of_edit(input, *edit))
+                .fold(Vec::new(), |mut list, owner| {
+                    if !list.contains(&owner) {
+                        list.push(owner);
+                    }
+                    list
+                });
             for (edit, elements) in &own.owns {
                 if let Some(fact) = input.fact_of[*edit].filter(|_| input.owners[*edit].is_none()) {
                     let entry = branch_of.entry(fact).or_default();
@@ -200,7 +240,10 @@ pub fn assign(input: &Input, report: &mut StepReport) {
             map.owning.extend(own.owns.keys().copied());
             // [R90.2-1] The MIR evidence of each node that owns an element: the elements with a
             // partner in their region (R90.1-1) and the elements alone.
-            let changed: [BTreeSet<&crate::MirPlace>; 2] = [diff.changed.iter().map(|(old, _)| old).collect(), diff.changed.iter().map(|(_, new)| new).collect()];
+            let changed: [BTreeSet<&crate::MirPlace>; 2] = [
+                diff.changed.iter().map(|(old, _)| old).collect(),
+                diff.changed.iter().map(|(_, new)| new).collect(),
+            ];
             for (edit, elements) in &own.owns {
                 let entry = report.node_mir.entry(*edit).or_default();
                 // [R94.1-1] The places and the body of each element that the node owns.
@@ -223,7 +266,11 @@ pub fn assign(input: &Input, report: &mut StepReport) {
             // refactoring (a move, a variable, a rename of a local, design 41.7) changes no
             // element: it is not a part of the change of the element.
             let mut by_element: BTreeMap<(usize, &crate::MirPlace), BTreeSet<usize>> = BTreeMap::new();
-            for (edit, elements) in own.owns.iter().filter(|(edit, _)| own.positional.contains(*edit) && !refactoring.contains(*edit)) {
+            for (edit, elements) in own
+                .owns
+                .iter()
+                .filter(|(edit, _)| own.positional.contains(*edit) && !refactoring.contains(*edit))
+            {
                 for side in 0..2 {
                     for place in elements[side].iter().filter_map(|element| element.tokens.as_ref()) {
                         by_element.entry((side, place)).or_default().insert(*edit);
@@ -232,7 +279,12 @@ pub fn assign(input: &Input, report: &mut StepReport) {
             }
             for edits in by_element.values().filter(|edits| edits.len() > 1) {
                 for edit in edits {
-                    report.node_mir.entry(*edit).or_default().shared.extend(edits.iter().filter(|other| *other != edit));
+                    report
+                        .node_mir
+                        .entry(*edit)
+                        .or_default()
+                        .shared
+                        .extend(edits.iter().filter(|other| *other != edit));
                 }
             }
             note_through(input, &own, &name, &mut through_of);
@@ -253,7 +305,9 @@ pub fn assign(input: &Input, report: &mut StepReport) {
                 // and a use can have the cause of a different edit (rule 1 at the use, or a
                 // dependence). So an idle edit of a binding keeps the doubt rule. A rename and a
                 // move keep their rules.
-                let (risky, safe): (Vec<usize>, Vec<usize>) = idle.into_iter().partition(|edit| (own.linked > 0 && remote_form(&input.edits[*edit])) || (binding_form(&input.edits[*edit]) && !refactoring.contains(edit)));
+                let (risky, safe): (Vec<usize>, Vec<usize>) = idle.into_iter().partition(|edit| {
+                    (own.linked > 0 && remote_form(&input.edits[*edit])) || (binding_form(&input.edits[*edit]) && !refactoring.contains(edit))
+                });
                 for edit in &safe {
                     report.node_mir.entry(*edit).or_default().equal = true;
                 }
@@ -294,8 +348,20 @@ pub fn assign(input: &Input, report: &mut StepReport) {
         // An element at the place of the edit of a macro (a `macro_rules` body) keeps the macro
         // rules. An element at the place of a different edit (a field that a derive reads) belongs
         // to that edit.
-        let is_macro = |edit: &usize| [(&input.edits[*edit].before, input.before), (&input.edits[*edit].after, input.after)].iter().any(|(anchor, ws)| anchor.as_ref().and_then(|anchor| ws.items.get(&anchor.item)).is_some_and(|item| item.kind == ItemKind::Macro));
-        let diff_own = (text_edits.is_empty() && symbols && found.is_empty()).then(|| body.elements.as_ref().map(|diff| (diff, map.own(diff)))).flatten().filter(|(_, own)| !own.positional.iter().any(is_macro));
+        let is_macro = |edit: &usize| {
+            [(&input.edits[*edit].before, input.before), (&input.edits[*edit].after, input.after)]
+                .iter()
+                .any(|(anchor, ws)| {
+                    anchor
+                        .as_ref()
+                        .and_then(|anchor| ws.items.get(&anchor.item))
+                        .is_some_and(|item| item.kind == ItemKind::Macro)
+                })
+        };
+        let diff_own = (text_edits.is_empty() && symbols && found.is_empty())
+            .then(|| body.elements.as_ref().map(|diff| (diff, map.own(diff))))
+            .flatten()
+            .filter(|(_, own)| !own.positional.iter().any(is_macro));
         if let Some((diff, mut own)) = diff_own {
             map.counts.linked += own.linked;
             for (cause, count) in &own.causes {
@@ -308,12 +374,16 @@ pub fn assign(input: &Input, report: &mut StepReport) {
                 own.through.entry(edit).or_default().extend(symbols);
             }
             note_through(input, &own, &name, &mut through_of);
-            let owning: Vec<Owner> = own.owns.keys().map(|edit| owner_of_edit(input, *edit)).fold(Vec::new(), |mut list, owner| {
-                if !list.contains(&owner) {
-                    list.push(owner);
-                }
-                list
-            });
+            let owning: Vec<Owner> = own
+                .owns
+                .keys()
+                .map(|edit| owner_of_edit(input, *edit))
+                .fold(Vec::new(), |mut list, owner| {
+                    if !list.contains(&owner) {
+                        list.push(owner);
+                    }
+                    list
+                });
             for (edit, elements) in &own.owns {
                 if let Some(fact) = input.fact_of[*edit].filter(|_| input.owners[*edit].is_none()) {
                     let entry = branch_of.entry(fact).or_default();
@@ -356,7 +426,11 @@ pub fn assign(input: &Input, report: &mut StepReport) {
         }
         // A body of a renamed or moved item with no edit fact goes to its identity claim
         // (design 36.1). The identity fact then has `code different` and the mismatch mark.
-        let target = input.identity_pairs.iter().find(|(_, _, new)| name == *new || name.strip_prefix(new.as_str()).is_some_and(|rest| rest.starts_with("::"))).map(|(claim, _, _)| *claim);
+        let target = input
+            .identity_pairs
+            .iter()
+            .find(|(_, _, new)| name == *new || name.strip_prefix(new.as_str()).is_some_and(|rest| rest.starts_with("::")))
+            .map(|(claim, _, _)| *claim);
         if target.is_some() || input.rename_targets.contains(&name) || input.identity_derived.contains(&body.name) {
             if let Some(claim) = target.or(input.identity_claim) {
                 record(report, Owner::Claim(claim), &name);
@@ -408,7 +482,11 @@ pub fn assign(input: &Input, report: &mut StepReport) {
                     // it has the same spotlight as each other build input, and it needs a reason
                     // (`package.description` that `env!` reads, as `package.version`).
                     if let Owner::Fact(index) = owner {
-                        if report.facts.get(index).is_some_and(|fact| fact.file.as_deref().is_some_and(crate::files::is_manifest)) {
+                        if report
+                            .facts
+                            .get(index)
+                            .is_some_and(|fact| fact.file.as_deref().is_some_and(crate::files::is_manifest))
+                        {
                             let entry = caused.entry(index).or_default();
                             entry.0 += 1;
                             entry.2.insert(index);
@@ -433,14 +511,24 @@ pub fn assign(input: &Input, report: &mut StepReport) {
     // A build input fact that can reach the crate of the body is the cause (brief 5f, B2). With
     // more than one such fact, the body goes under each of them.
     let inputs = build_inputs(input, report);
-    let crates: BTreeSet<&str> = input.before.crates.iter().chain(&input.after.crates).map(|krate| krate.name.as_str()).collect();
+    let crates: BTreeSet<&str> = input
+        .before
+        .crates
+        .iter()
+        .chain(&input.after.crates)
+        .map(|krate| krate.name.as_str())
+        .collect();
     let mut rest = Vec::new();
     for (body, name) in pending {
         // The crate of the body: the package of the first path segment (after the `<` of a
         // trait impl name). A body of a different target than the library has the package
         // of its target (design 56.1).
         let krate = Some(semilla_syntax::load::package_of(name.trim_start_matches('<'))).filter(|first| crates.contains(first));
-        let causes: Vec<usize> = inputs.iter().filter(|(_, reach)| reach.as_ref().is_none_or(|reach| krate.is_some_and(|krate| reach.contains(krate)))).map(|(index, _)| *index).collect();
+        let causes: Vec<usize> = inputs
+            .iter()
+            .filter(|(_, reach)| reach.as_ref().is_none_or(|reach| krate.is_some_and(|krate| reach.contains(krate))))
+            .map(|(index, _)| *index)
+            .collect();
         if causes.is_empty() {
             rest.push((body, name));
             continue;
@@ -463,7 +551,11 @@ pub fn assign(input: &Input, report: &mut StepReport) {
         };
         let mut causes: Vec<String> = Vec::new();
         if group.len() > 1 {
-            let list: Vec<String> = group.iter().filter_map(|other| report.facts.get(*other)).map(|fact| format!("`{}`", fact.description)).collect();
+            let list: Vec<String> = group
+                .iter()
+                .filter_map(|other| report.facts.get(*other))
+                .map(|fact| format!("`{}`", fact.description))
+                .collect();
             // D10 of batch 5k: the facts of one group can have different counts. A body with
             // one possible cause (a body that reads this key with `env!`, a body of a crate
             // that only this change can reach) is not in the count of the other facts.
@@ -471,11 +563,23 @@ pub fn assign(input: &Input, report: &mut StepReport) {
             // count of the others. The fact keeps the full list in `causes`.
             let limit = semilla_core::report::CAUSE_LIMIT;
             // R76.1-1: the full text of the step has the line `each cause` of the fact.
-            let short = if list.len() > limit { format!("{}, and {} more (`{}` shows each cause)", list[..limit].join(", "), list.len() - limit, semilla_core::budget::step_text_command(report.step)) } else { list.join(", ") };
+            let short = if list.len() > limit {
+                format!(
+                    "{}, and {} more (`{}` shows each cause)",
+                    list[..limit].join(", "),
+                    list.len() - limit,
+                    semilla_core::budget::step_text_command(report.step)
+                )
+            } else {
+                list.join(", ")
+            };
             if shared == count {
                 why.push_str(&format!(". The bodies have one of these causes: {short}"));
             } else {
-                why.push_str(&format!(". {shared} of the bodies have one of these causes: {short}. This change is the only cause of the other {}", count - shared));
+                why.push_str(&format!(
+                    ". {shared} of the bodies have one of these causes: {short}. This change is the only cause of the other {}",
+                    count - shared
+                ));
             }
             if list.len() > limit {
                 causes = list;
@@ -511,9 +615,18 @@ pub fn assign(input: &Input, report: &mut StepReport) {
         // A changed expansion at the body: a call in the item, in an item around it, or a call
         // that makes it.
         let inside = |link: &crate::expand::Link| {
-            [input.before, input.after].iter().enumerate().any(|(side, ws)| ws.items.get(name.split("::{").next().unwrap_or(name)).is_some_and(|item| link.ranges.iter().any(|(at, file, start, end)| *at == side && *file == item.file && *start <= item.line_start && item.line_end <= *end)))
+            [input.before, input.after].iter().enumerate().any(|(side, ws)| {
+                ws.items.get(name.split("::{").next().unwrap_or(name)).is_some_and(|item| {
+                    link.ranges
+                        .iter()
+                        .any(|(at, file, start, end)| *at == side && *file == item.file && *start <= item.line_start && item.line_end <= *end)
+                })
+            })
         };
-        let expanded = input.expansions.iter().any(|link| inside(link) || link.items.iter().any(|item| name == item || name.starts_with(&format!("{item}::"))));
+        let expanded = input
+            .expansions
+            .iter()
+            .any(|link| inside(link) || link.items.iter().any(|item| name == item || name.starts_with(&format!("{item}::"))));
         if outside || linked || expanded {
             continue;
         }
@@ -528,7 +641,11 @@ pub fn assign(input: &Input, report: &mut StepReport) {
         if places.is_empty() {
             continue;
         }
-        let text = format!("the cause: the edit{} of this body at {} (the step changes no other input of the body)", if places.len() == 1 { "" } else { "s" }, places.join(", "));
+        let text = format!(
+            "the cause: the edit{} of this body at {} (the step changes no other input of the body)",
+            if places.len() == 1 { "" } else { "s" },
+            places.join(", ")
+        );
         if let Some(fact) = report.facts.last_mut() {
             fact.note = Some(match fact.note.take() {
                 Some(note) => format!("{note}; {text}"),
@@ -556,7 +673,11 @@ pub fn assign(input: &Input, report: &mut StepReport) {
         let anchor = Anchor::item(&name);
         let place = anchor.to_string();
         // A known origin: a syntax item, or a derive of a type of the workspace.
-        let known = input.after.items.contains_key(&name) || input.before.items.contains_key(&name) || assoc.contains_key(&name) || is_derived(&name, input.before) || is_derived(&name, input.after);
+        let known = input.after.items.contains_key(&name)
+            || input.before.items.contains_key(&name)
+            || assoc.contains_key(&name)
+            || is_derived(&name, input.before)
+            || is_derived(&name, input.after);
         let side = match body.status {
             BodyStatus::BeforeOnly => "the body exists only before the step",
             BodyStatus::AfterOnly => "the body exists only after the step",
@@ -564,17 +685,49 @@ pub fn assign(input: &Input, report: &mut StepReport) {
         };
         let (description, why) = if crate::is_test_harness_main(&name) {
             let krate = name.split("::").next().unwrap_or(&name);
-            (format!("the test harness of `{krate}` changed: the test runner, or the form of the generated `main`"), "the function that runs the tests changed, and Semilla does not know the cause: give the cause as the reason".to_string())
+            (
+                format!("the test harness of `{krate}` changed: the test runner, or the form of the generated `main`"),
+                "the function that runs the tests changed, and Semilla does not know the cause: give the cause as the reason".to_string(),
+            )
         } else if known {
-            (format!("indirect change, cause not known: `{name}` ({side})"), "an indirect change that Semilla cannot explain: give the cause as the reason".to_string())
+            (
+                format!("indirect change, cause not known: `{name}` ({side})"),
+                "an indirect change that Semilla cannot explain: give the cause as the reason".to_string(),
+            )
         } else {
-            (format!("code that Semilla does not see: `{name}` ({side})"), "a MIR body with no source item (generated code): give the cause as the reason".to_string())
+            (
+                format!("code that Semilla does not see: `{name}` ({side})"),
+                "a MIR body with no source item (generated code): give the cause as the reason".to_string(),
+            )
         };
         if unknown.contains_key(&description) {
             continue;
         }
         unknown.insert(description.clone(), report.facts.len());
-        report.facts.push(Fact { kind: None, state: None, template: None, cases: Vec::new(), source: Vec::new(), check: String::new(), nodes: Vec::new(), syntax_only: false, not_stated: false, order: None, comments: Vec::new(), positions: Vec::new(), build_code: None, build_code_change: false, causes: Vec::new(), reason_covers: 0, branches: None, through: Default::default(), test: false, unsafe_code: false, other_edits: 0, reason_key: None, reason_item: None,
+        report.facts.push(Fact {
+            kind: None,
+            state: None,
+            template: None,
+            cases: Vec::new(),
+            source: Vec::new(),
+            check: String::new(),
+            nodes: Vec::new(),
+            syntax_only: false,
+            not_stated: false,
+            order: None,
+            comments: Vec::new(),
+            positions: Vec::new(),
+            build_code: None,
+            build_code_change: false,
+            causes: Vec::new(),
+            reason_covers: 0,
+            branches: None,
+            through: Default::default(),
+            test: false,
+            unsafe_code: false,
+            other_edits: 0,
+            reason_key: None,
+            reason_item: None,
             id: format!("f{}", report.facts.len() + 1),
             at: Some(anchor),
             file: body.span.as_ref().map(|(file, _)| file.clone()),
@@ -600,17 +753,33 @@ pub fn assign(input: &Input, report: &mut StepReport) {
     // definitions are the cause, and the fact has no spotlight.
     let expanded_at = |name: &str| {
         let inside = |link: &crate::expand::Link| {
-            [input.before, input.after].iter().enumerate().any(|(side, ws)| ws.items.get(name.split("::{").next().unwrap_or(name)).is_some_and(|item| link.ranges.iter().any(|(at, file, start, end)| *at == side && *file == item.file && *start <= item.line_start && item.line_end <= *end)))
+            [input.before, input.after].iter().enumerate().any(|(side, ws)| {
+                ws.items.get(name.split("::{").next().unwrap_or(name)).is_some_and(|item| {
+                    link.ranges
+                        .iter()
+                        .any(|(at, file, start, end)| *at == side && *file == item.file && *start <= item.line_start && item.line_end <= *end)
+                })
+            })
         };
-        input.expansions.iter().any(|link| inside(link) || link.items.iter().any(|item| name == item || name.starts_with(&format!("{item}::"))))
+        input
+            .expansions
+            .iter()
+            .any(|link| inside(link) || link.items.iter().any(|item| name == item || name.starts_with(&format!("{item}::"))))
     };
     for (krate, bodies) in no_edit {
         if bodies.len() <= CRATE_BODIES {
             for (name, nodes) in &bodies {
-                let causes: Vec<String> = through_of.iter().filter(|(_, symbols)| symbols.values().any(|linked| linked.contains(name))).filter_map(|(fact, _)| report.facts.get(*fact).map(|fact| fact.id.clone())).collect();
+                let causes: Vec<String> = through_of
+                    .iter()
+                    .filter(|(_, symbols)| symbols.values().any(|linked| linked.contains(name)))
+                    .filter_map(|(fact, _)| report.facts.get(*fact).map(|fact| fact.id.clone()))
+                    .collect();
                 if !causes.is_empty() && !outside && !expanded_at(name) {
                     body_fact(input, report, name, nodes, false);
-                    let text = format!("the cause: a changed definition that the body uses ({}); the step changes no other input of the body", causes.join(", "));
+                    let text = format!(
+                        "the cause: a changed definition that the body uses ({}); the step changes no other input of the body",
+                        causes.join(", ")
+                    );
                     if let Some(fact) = report.facts.last_mut() {
                         fact.note = Some(match fact.note.take() {
                             Some(note) => format!("{note}; {text}"),
@@ -630,7 +799,12 @@ pub fn assign(input: &Input, report: &mut StepReport) {
             id: format!("f{}", report.facts.len() + 1),
             at: Some(anchor.clone()),
             part: "indirect change".into(),
-            description: format!("the compiled code of {} bodies of the crate `{krate}` changes with no edit of their text: {}, and {} more", names.len(), shown.join(", "), names.len() - CRATE_BODIES),
+            description: format!(
+                "the compiled code of {} bodies of the crate `{krate}` changes with no edit of their text: {}, and {} more",
+                names.len(),
+                shown.join(", "),
+                names.len() - CRATE_BODIES
+            ),
             status: "derived".into(),
             category: Category::Indirect,
             affected: names,
@@ -662,7 +836,11 @@ pub fn assign(input: &Input, report: &mut StepReport) {
     // Each edit counts one time: an edit with the doubt rule in one body is a doubt.
     map.counts.owners = map.owning.len();
     map.counts.doubt = map.idle_doubt.difference(&map.owning).count();
-    map.counts.equal = map.idle_equal.iter().filter(|edit| !map.owning.contains(edit) && !map.idle_doubt.contains(edit)).count();
+    map.counts.equal = map
+        .idle_equal
+        .iter()
+        .filter(|edit| !map.owning.contains(edit) && !map.idle_doubt.contains(edit))
+        .count();
     map.counts.errors = map.errors;
     map.counts.examples = std::mem::take(&mut map.examples);
     map.counts.mapper_skipped = input.maps.over_limit.clone();
@@ -709,9 +887,20 @@ const BODY_TEXTS: usize = 3;
 /// generic parameter, or a `use` line. The old hint of design 40.3 used the same forms.
 fn remote_form(edit: &Edit) -> bool {
     let kinds = [edit.node_before, edit.node_after];
-    let role = edit.anchor().and_then(|anchor| anchor.path.last()).map(|segment| segment.to_string()).unwrap_or_default();
-    let first = edit.anchor().and_then(|anchor| anchor.path.first()).map(|segment| segment.to_string()).unwrap_or_default();
-    kinds.iter().flatten().any(|kind| matches!(*kind, "path" | "type" | "signature" | "pattern" | "use" | "generics" | "where"))
+    let role = edit
+        .anchor()
+        .and_then(|anchor| anchor.path.last())
+        .map(|segment| segment.to_string())
+        .unwrap_or_default();
+    let first = edit
+        .anchor()
+        .and_then(|anchor| anchor.path.first())
+        .map(|segment| segment.to_string())
+        .unwrap_or_default();
+    kinds
+        .iter()
+        .flatten()
+        .any(|kind| matches!(*kind, "path" | "type" | "signature" | "pattern" | "use" | "generics" | "where"))
         || matches!(edit.kind, EditKind::Signature)
         || first == "sig"
         || role == "ty"
@@ -727,12 +916,20 @@ fn remote_form(edit: &Edit) -> bool {
 /// let`, a `for`), or a `let` statement or its init where the init is a place on one side (`t`,
 /// `t.0`, `&t`). An init with a call or an operator keeps its own elements at its place.
 fn binding_form(edit: &Edit) -> bool {
-    let roles: Vec<String> = [edit.before.as_ref(), edit.after.as_ref()].into_iter().flatten().flat_map(|anchor| anchor.path.iter()).map(|segment| segment.to_string()).collect();
+    let roles: Vec<String> = [edit.before.as_ref(), edit.after.as_ref()]
+        .into_iter()
+        .flatten()
+        .flat_map(|anchor| anchor.path.iter())
+        .map(|segment| segment.to_string())
+        .collect();
     if roles.iter().any(|role| role == "pat") {
         return true;
     }
     let statement = [edit.node_before, edit.node_after].into_iter().flatten().any(|kind| kind == "let");
-    let texts = [edit.source_before.as_ref().or(edit.text_before.as_ref()), edit.source_after.as_ref().or(edit.text_after.as_ref())];
+    let texts = [
+        edit.source_before.as_ref().or(edit.text_before.as_ref()),
+        edit.source_after.as_ref().or(edit.text_after.as_ref()),
+    ];
     (statement || roles.iter().any(|role| role == "init")) && texts.into_iter().flatten().any(|text| place_init(text))
 }
 
@@ -751,7 +948,10 @@ pub(crate) fn place_init(text: &str) -> bool {
     let init = init.trim();
     let init = init.strip_prefix("&mut ").or_else(|| init.strip_prefix('&')).unwrap_or(init);
     let init: String = init.chars().filter(|c| !c.is_whitespace()).collect();
-    !init.is_empty() && init.split('.').all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+    !init.is_empty()
+        && init
+            .split('.')
+            .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
 }
 
 /// Adds the symbols of the links of a body to the facts of their edits (design 44).
@@ -759,7 +959,12 @@ fn note_through(input: &Input, own: &crate::mirmap::Ownership, body: &str, throu
     for (edit, symbols) in &own.through {
         let Some(fact) = input.fact_of[*edit] else { continue };
         for symbol in symbols {
-            through_of.entry(fact).or_default().entry(symbol.clone()).or_default().insert(body.to_string());
+            through_of
+                .entry(fact)
+                .or_default()
+                .entry(symbol.clone())
+                .or_default()
+                .insert(body.to_string());
         }
     }
 }
@@ -772,16 +977,28 @@ fn body_fact(input: &Input, report: &mut StepReport, name: &str, nodes: &BTreeSe
     let place = anchor.to_string();
     // The outermost nodes of each side, and a node with the same text on the two sides one time
     // (the new side).
-    let inside = |(side, node): &(usize, crate::mirmap::Mapped), (other_side, other): &(usize, crate::mirmap::Mapped)| side == other_side && node != other && node.file == other.file && other.start <= node.start && node.end <= other.end;
+    let inside = |(side, node): &(usize, crate::mirmap::Mapped), (other_side, other): &(usize, crate::mirmap::Mapped)| {
+        side == other_side && node != other && node.file == other.file && other.start <= node.start && node.end <= other.end
+    };
     let outer: Vec<&(usize, crate::mirmap::Mapped)> = nodes.iter().filter(|node| !nodes.iter().any(|other| inside(node, other))).collect();
     let new_texts: BTreeSet<&str> = outer.iter().filter(|(side, _)| *side == 1).map(|(_, node)| node.text.as_str()).collect();
-    let mut kept: Vec<&(usize, crate::mirmap::Mapped)> = outer.into_iter().filter(|(side, node)| *side == 1 || !new_texts.contains(node.text.as_str())).collect();
+    let mut kept: Vec<&(usize, crate::mirmap::Mapped)> = outer
+        .into_iter()
+        .filter(|(side, node)| *side == 1 || !new_texts.contains(node.text.as_str()))
+        .collect();
     kept.sort_by(|(a, x), (b, y)| b.cmp(a).then(x.start.cmp(&y.start)));
-    let mut texts: Vec<String> = kept.iter().map(|(side, node)| format!("`{}`{}", node.text, if *side == 0 { " (before the step)" } else { "" })).collect();
+    let mut texts: Vec<String> = kept
+        .iter()
+        .map(|(side, node)| format!("`{}`{}", node.text, if *side == 0 { " (before the step)" } else { "" }))
+        .collect();
     texts.dedup();
     let more = texts.len().saturating_sub(BODY_TEXTS);
     texts.truncate(BODY_TEXTS);
-    let list = if more > 0 { format!("{}, and {more} more", texts.join(", ")) } else { texts.join(", ") };
+    let list = if more > 0 {
+        format!("{}, and {more} more", texts.join(", "))
+    } else {
+        texts.join(", ")
+    };
     let lines = |side: usize| -> Vec<String> {
         let mut lines: Vec<usize> = kept.iter().filter(|(found, _)| *found == side).map(|(_, node)| node.start.0).collect();
         lines.sort();
@@ -832,7 +1049,9 @@ pub(crate) fn is_macro_definition(item: &semilla_syntax::Item) -> bool {
 /// module that has the call.
 fn call_fact(report: &StepReport, item: &semilla_syntax::Item) -> Option<usize> {
     report.facts.iter().position(|fact| {
-        let Some(at) = fact.at.as_ref().map(|at| at.item.as_str()) else { return false };
+        let Some(at) = fact.at.as_ref().map(|at| at.item.as_str()) else {
+            return false;
+        };
         let whole = fact.description.starts_with("added `") || fact.description.starts_with("removed `");
         fact.part == "edit" && (at == item.path || (whole && item.path.starts_with(&format!("{at}::"))))
     })
@@ -841,19 +1060,35 @@ fn call_fact(report: &StepReport, item: &semilla_syntax::Item) -> Option<usize> 
 /// The macro call item that makes a body, by the place of the call from the compiler (batch
 /// 6b, part 2). `None`: the compiler gives no place. `Some(None)`: no call item is at the place.
 fn site_call<'a>(input: &'a Input, body: &BodyComparison, name: &str) -> Option<Option<&'a semilla_syntax::Item>> {
-    let (ws, side) = if body.status == BodyStatus::BeforeOnly { (input.before, 0) } else { (input.after, 1) };
+    let (ws, side) = if body.status == BodyStatus::BeforeOnly {
+        (input.before, 0)
+    } else {
+        (input.after, 1)
+    };
     let made = input.made?;
     let (file, line, col) = made[side].sites.get(&body.name).or_else(|| made[side].sites.get(name))?;
-    Some(ws.items.values().filter(|item| crate::made::is_call(item) && crate::made::in_range(item, (file, *line, *col))).min_by_key(|item| item.line_end - item.line_start))
+    Some(
+        ws.items
+            .values()
+            .filter(|item| crate::made::is_call(item) && crate::made::in_range(item, (file, *line, *col)))
+            .min_by_key(|item| item.line_end - item.line_start),
+    )
 }
 
 /// [R102.9-4] The innermost item that holds the place of the macro call of a body (a call in the
 /// body of a function has no call item), from the place of the compiler (D7).
 fn site_holder<'a>(input: &'a Input, body: &BodyComparison, name: &str) -> Option<&'a semilla_syntax::Item> {
-    let (ws, side) = if body.status == BodyStatus::BeforeOnly { (input.before, 0) } else { (input.after, 1) };
+    let (ws, side) = if body.status == BodyStatus::BeforeOnly {
+        (input.before, 0)
+    } else {
+        (input.after, 1)
+    };
     let made = input.made?;
     let (file, line, col) = made[side].sites.get(&body.name).or_else(|| made[side].sites.get(name))?;
-    ws.items.values().filter(|item| item.kind != semilla_syntax::ItemKind::Use && crate::made::in_range(item, (file, *line, *col))).min_by_key(|item| item.line_end - item.line_start)
+    ws.items
+        .values()
+        .filter(|item| item.kind != semilla_syntax::ItemKind::Use && crate::made::in_range(item, (file, *line, *col)))
+        .min_by_key(|item| item.line_end - item.line_start)
 }
 
 /// Finds the macro that makes a body with no source item, and the fact that is the cause.
@@ -865,7 +1100,11 @@ fn site_holder<'a>(input: &'a Input, body: &BodyComparison, name: &str) -> Optio
 /// - If no call has a fact, a changed definition is the cause.
 fn macro_cause(input: &Input, report: &StepReport, body: &BodyComparison, name: &str) -> Option<MacroCause> {
     let (file, line) = body.span.as_ref()?;
-    let (ws, other) = if body.status == BodyStatus::BeforeOnly { (input.before, input.after) } else { (input.after, input.before) };
+    let (ws, other) = if body.status == BodyStatus::BeforeOnly {
+        (input.before, input.after)
+    } else {
+        (input.after, input.before)
+    };
     // The function of the body: the name with no closure part.
     let function = name.split("::{").next()?;
     let ident = function.rsplit("::").next()?;
@@ -883,20 +1122,32 @@ fn macro_cause(input: &Input, report: &StepReport, body: &BodyComparison, name: 
     {
         return Some(MacroCause::Call(index, ident.to_string()));
     }
-    let definition = ws.items.values().find(|item| is_macro_definition(item) && item.file == *file && (item.line_start..=item.line_end).contains(line))?;
+    let definition = ws
+        .items
+        .values()
+        .find(|item| is_macro_definition(item) && item.file == *file && (item.line_start..=item.line_end).contains(line))?;
     let macro_name = definition.path.rsplit("::").next()?.split('!').next()?;
     let has_ident = |text: &str| text.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|word| word == ident);
     let is_call = |item: &&semilla_syntax::Item| {
         let last = item.path.rsplit("::").next().unwrap_or("");
         let module = item.path.rsplit_once("::").map(|(owner, _)| owner).unwrap_or("");
-        item.kind == semilla_syntax::ItemKind::Macro && !is_macro_definition(item) && last.split('!').next() == Some(macro_name) && function.starts_with(&format!("{module}::")) && has_ident(&item.source)
+        item.kind == semilla_syntax::ItemKind::Macro
+            && !is_macro_definition(item)
+            && last.split('!').next() == Some(macro_name)
+            && function.starts_with(&format!("{module}::"))
+            && has_ident(&item.source)
     };
     // With no place from the compiler, the text of the call gives the call (batch 6a, B2).
-    if site_call.is_none() && let Some(index) = ws.items.values().filter(is_call).find_map(fact_of) {
+    if site_call.is_none()
+        && let Some(index) = ws.items.values().filter(is_call).find_map(fact_of)
+    {
         return Some(MacroCause::Call(index, ident.to_string()));
     }
     let changed = other.items.get(&definition.path).is_none_or(|old| old.source != definition.source);
-    let index = report.facts.iter().position(|fact| fact.at.as_ref().is_some_and(|at| at.item == definition.path))?;
+    let index = report
+        .facts
+        .iter()
+        .position(|fact| fact.at.as_ref().is_some_and(|at| at.item == definition.path))?;
     changed.then_some(MacroCause::Definition(index))
 }
 
@@ -907,7 +1158,12 @@ fn macro_cause(input: &Input, report: &StepReport, body: &BodyComparison, name: 
 ///   The bodies get no fact and no spotlight of their own.
 /// - A changed definition: one fact and one spotlight for the macro. The text gives the count
 ///   of the bodies, the bodies that no longer exist, and the tests that no longer exist.
-fn macro_bodies<'a>(input: &Input, report: &mut StepReport, pending: Vec<(&'a BodyComparison, String)>, owned: &mut BTreeMap<String, Owner>) -> Vec<(&'a BodyComparison, String)> {
+fn macro_bodies<'a>(
+    input: &Input,
+    report: &mut StepReport,
+    pending: Vec<(&'a BodyComparison, String)>,
+    owned: &mut BTreeMap<String, Owner>,
+) -> Vec<(&'a BodyComparison, String)> {
     let mut rest = Vec::new();
     let mut made: BTreeMap<usize, (BTreeSet<String>, bool)> = BTreeMap::new();
     let mut definitions: BTreeMap<usize, usize> = BTreeMap::new();
@@ -941,16 +1197,37 @@ fn macro_bodies<'a>(input: &Input, report: &mut StepReport, pending: Vec<(&'a Bo
             continue;
         }
         if let Some(fact) = report.facts.get_mut(index) {
-            fact.description.push_str(&format!(" ({}: {})", if removed { "made" } else { "makes" }, list(&names)));
+            fact.description
+                .push_str(&format!(" ({}: {})", if removed { "made" } else { "makes" }, list(&names)));
         }
     }
     for (index, count) in definitions {
         let Some(fact) = report.facts.get(index) else { continue };
         // The functions of the fact: the bodies with no closure part.
-        let functions: BTreeSet<String> = fact.affected.iter().filter_map(|name| name.split("::{").next()).map(str::to_string).collect();
-        let short = |names: Vec<&String>| names.into_iter().map(|name| name.rsplit("::").next().unwrap_or(name).to_string()).collect::<BTreeSet<String>>();
-        let gone = short(input.bodies.iter().filter(|body| body.status == BodyStatus::BeforeOnly && functions.contains(&body.name)).map(|body| &body.name).collect());
-        let mut why = format!("a changed macro: the MIR of {count} {} that the macro makes changed with no edit of the text of a call", if count == 1 { "body" } else { "bodies" });
+        let functions: BTreeSet<String> = fact
+            .affected
+            .iter()
+            .filter_map(|name| name.split("::{").next())
+            .map(str::to_string)
+            .collect();
+        let short = |names: Vec<&String>| {
+            names
+                .into_iter()
+                .map(|name| name.rsplit("::").next().unwrap_or(name).to_string())
+                .collect::<BTreeSet<String>>()
+        };
+        let gone = short(
+            input
+                .bodies
+                .iter()
+                .filter(|body| body.status == BodyStatus::BeforeOnly && functions.contains(&body.name))
+                .map(|body| &body.name)
+                .collect(),
+        );
+        let mut why = format!(
+            "a changed macro: the MIR of {count} {} that the macro makes changed with no edit of the text of a call",
+            if count == 1 { "body" } else { "bodies" }
+        );
         if !gone.is_empty() {
             why.push_str(&format!("; {} of the bodies no longer exist: {}", gone.len(), list(&gone)));
         }
@@ -983,7 +1260,11 @@ fn macro_bodies<'a>(input: &Input, report: &mut StepReport, pending: Vec<(&'a Bo
 pub fn source_files(input: &Input, report: &mut StepReport) {
     for body in changed(input.bodies) {
         let Some((file, _)) = &body.span else { continue };
-        let ws = if body.status == BodyStatus::BeforeOnly { input.before } else { input.after };
+        let ws = if body.status == BodyStatus::BeforeOnly {
+            input.before
+        } else {
+            input.after
+        };
         // The file name does not decide: each file of the tree that the compiler reads is code.
         if !(ws.files.contains_key(file) || ws.rust_files.contains_key(file)) {
             continue;
@@ -999,7 +1280,30 @@ pub fn source_files(input: &Input, report: &mut StepReport) {
         };
         let anchor = Anchor::item(&name);
         let place = anchor.to_string();
-        report.facts.push(Fact { kind: None, state: None, template: None, cases: Vec::new(), source: Vec::new(), check: String::new(), nodes: Vec::new(), syntax_only: false, not_stated: false, order: None, comments: Vec::new(), positions: Vec::new(), build_code: None, build_code_change: false, causes: Vec::new(), reason_covers: 0, branches: None, through: Default::default(), test: false, unsafe_code: false, other_edits: 0, reason_key: None, reason_item: None,
+        report.facts.push(Fact {
+            kind: None,
+            state: None,
+            template: None,
+            cases: Vec::new(),
+            source: Vec::new(),
+            check: String::new(),
+            nodes: Vec::new(),
+            syntax_only: false,
+            not_stated: false,
+            order: None,
+            comments: Vec::new(),
+            positions: Vec::new(),
+            build_code: None,
+            build_code_change: false,
+            causes: Vec::new(),
+            reason_covers: 0,
+            branches: None,
+            through: Default::default(),
+            test: false,
+            unsafe_code: false,
+            other_edits: 0,
+            reason_key: None,
+            reason_item: None,
             id: format!("f{}", report.facts.len() + 1),
             at: Some(anchor),
             file: Some(file.clone()),
@@ -1022,7 +1326,13 @@ pub fn source_files(input: &Input, report: &mut StepReport) {
 
 /// True for a body `<TYPE as TRAIT>::method` of a type that derives the trait.
 fn is_derived(name: &str, ws: &Workspace) -> bool {
-    let Some((ty, trait_path)) = name.strip_prefix('<').and_then(|rest| rest.split_once(">::")).and_then(|(inner, _)| inner.split_once(" as ")) else { return false };
+    let Some((ty, trait_path)) = name
+        .strip_prefix('<')
+        .and_then(|rest| rest.split_once(">::"))
+        .and_then(|(inner, _)| inner.split_once(" as "))
+    else {
+        return false;
+    };
     let trait_name = trait_path.rsplit("::").next().unwrap_or(trait_path);
     let ty = ty.split('<').next().unwrap_or(ty);
     ws.items.get(ty).is_some_and(|item| crate::facts::derives_trait(&item.attrs, trait_name))
@@ -1056,10 +1366,17 @@ fn names_pair(input: &Input, name: &str) -> Option<usize> {
     // A body of a derive on the type of the pair (design 37.12): the derive puts the name of the
     // type in the code (`Debug` prints it), and the body has no item of its own in the source.
     let derived = |new: &str| {
-        let ty = name.strip_prefix('<').and_then(|rest| rest.split_once(" as ")).map(|(ty, _)| ty.split('<').next().unwrap_or(ty));
+        let ty = name
+            .strip_prefix('<')
+            .and_then(|rest| rest.split_once(" as "))
+            .map(|(ty, _)| ty.split('<').next().unwrap_or(ty));
         ty == Some(new) && is_derived(name, input.after)
     };
-    input.identity_pairs.iter().find(|(_, old, new)| last(old) != last(new) && (has(input.before, &last(old)) || has(input.after, &last(new)) || derived(new))).map(|(claim, _, _)| *claim)
+    input
+        .identity_pairs
+        .iter()
+        .find(|(_, old, new)| last(old) != last(new) && (has(input.before, &last(old)) || has(input.after, &last(new)) || derived(new)))
+        .map(|(claim, _, _)| *claim)
 }
 
 /// The edits that can change the body: the edits of its item. For a body on one
@@ -1068,7 +1385,11 @@ fn names_pair(input: &Input, name: &str) -> Option<usize> {
 /// counts only when the attribute is not in the allow list of harmless attributes.
 fn text_edits(input: &Input, body: &BodyComparison, name: &str) -> Vec<usize> {
     let one_side = matches!(body.status, BodyStatus::BeforeOnly | BodyStatus::AfterOnly);
-    let ws = if body.status == BodyStatus::BeforeOnly { input.before } else { input.after };
+    let ws = if body.status == BodyStatus::BeforeOnly {
+        input.before
+    } else {
+        input.after
+    };
     let mut items: BTreeSet<String> = crate::containers(ws, body.span.as_ref()).into_iter().collect();
     items.insert(name.to_string());
     let mut prefix = name;
@@ -1080,7 +1401,15 @@ fn text_edits(input: &Input, body: &BodyComparison, name: &str) -> Vec<usize> {
     for (index, edit) in input.edits.iter().enumerate() {
         let Some(item) = edit.item() else { continue };
         // An edit with a place only before the step: its item can have a new path (design 36.1).
-        let item = if edit.after.is_none() { input.identity_pairs.iter().find(|(_, old, _)| old == item).map_or(item, |(_, _, new)| new.as_str()) } else { item };
+        let item = if edit.after.is_none() {
+            input
+                .identity_pairs
+                .iter()
+                .find(|(_, old, _)| old == item)
+                .map_or(item, |(_, _, new)| new.as_str())
+        } else {
+            item
+        };
         // [R92.6-1] A part of the definition of the body (a field of a tuple struct or of a
         // tuple variant, whose constructor is the body) is an edit of the body: one change of
         // one definition.
@@ -1098,16 +1427,29 @@ fn text_edits(input: &Input, body: &BodyComparison, name: &str) -> Vec<usize> {
 }
 
 /// A fact or a claim that causes the change of a body with no text edit, by evidence.
-fn evidence(input: &Input, report: &StepReport, body: &BodyComparison, name: &str, owned: &BTreeMap<String, Owner>, assoc: &BTreeMap<String, (String, String)>, symbols: bool) -> Option<Owner> {
+fn evidence(
+    input: &Input,
+    report: &StepReport,
+    body: &BodyComparison,
+    name: &str,
+    owned: &BTreeMap<String, Owner>,
+    assoc: &BTreeMap<String, (String, String)>,
+    symbols: bool,
+) -> Option<Owner> {
     let item = input.after.items.get(name).or_else(|| input.before.items.get(name));
     // An associated constant has no item: its text comes from the impl or the trait.
-    let text = item.map(|item| item.text.as_str()).or_else(|| assoc.get(name).map(|(_, text)| text.as_str())).unwrap_or("");
+    let text = item
+        .map(|item| item.text.as_str())
+        .or_else(|| assoc.get(name).map(|(_, text)| text.as_str()))
+        .unwrap_or("");
     let words = crate::hints::words(text);
 
     // 0. The compiler reads the body from a changed file that the loader does not parse (a file
     //    that `include!` reads): the file fact owns it.
     if let Some((file, _)) = &body.span {
-        if let Some(index) = report.facts.iter().position(|fact| fact.file.as_deref() == Some(file.as_str()) && fact.at.is_none() && !crate::files::is_mode_fact(input.before, input.after, fact)) {
+        if let Some(index) = report.facts.iter().position(|fact| {
+            fact.file.as_deref() == Some(file.as_str()) && fact.at.is_none() && !crate::files::is_mode_fact(input.before, input.after, fact)
+        }) {
             return Some(Owner::Fact(index));
         }
     }
@@ -1115,7 +1457,12 @@ fn evidence(input: &Input, report: &StepReport, body: &BodyComparison, name: &st
     // 1. A named const or static whose MIR changed: its value is inside this body. Since design
     //    44, only for a body with no symbol data (rules 1, 1b, and 4 are symbol links).
     for (other, owner) in owned.iter().filter(|_| !symbols) {
-        let kind = input.after.items.get(other).or_else(|| input.before.items.get(other)).map(|item| item.kind);
+        let kind = input
+            .after
+            .items
+            .get(other)
+            .or_else(|| input.before.items.get(other))
+            .map(|item| item.kind);
         if matches!(kind, Some(ItemKind::Const | ItemKind::Static)) || assoc.contains_key(other) {
             let short = other.rsplit("::").next().unwrap_or(other);
             if words.contains(&short) {
@@ -1130,8 +1477,21 @@ fn evidence(input: &Input, report: &StepReport, body: &BodyComparison, name: &st
     //     `const fn`, and the MIR callee lists go from that function to the changed function.
     let constant = item.is_some_and(|item| matches!(item.kind, ItemKind::Const | ItemKind::Static)) || assoc.contains_key(name);
     if let Some(map) = input.callees.filter(|_| constant && !symbols) {
-        let is_const_fn = |it: &semilla_syntax::Item| it.kind == ItemKind::Fn && it.text.split("fn ").next().is_some_and(|head| crate::hints::words(head).contains(&"const"));
-        let mut reached: Vec<&str> = input.after.items.values().filter(|it| is_const_fn(it) && words.contains(&it.path.rsplit("::").next().unwrap_or(&it.path))).map(|it| it.path.as_str()).collect();
+        let is_const_fn = |it: &semilla_syntax::Item| {
+            it.kind == ItemKind::Fn
+                && it
+                    .text
+                    .split("fn ")
+                    .next()
+                    .is_some_and(|head| crate::hints::words(head).contains(&"const"))
+        };
+        let mut reached: Vec<&str> = input
+            .after
+            .items
+            .values()
+            .filter(|it| is_const_fn(it) && words.contains(&it.path.rsplit("::").next().unwrap_or(&it.path)))
+            .map(|it| it.path.as_str())
+            .collect();
         let mut next = 0;
         while let Some(current) = reached.get(next).copied() {
             if let Some(owner) = owned.get(current) {
@@ -1149,7 +1509,11 @@ fn evidence(input: &Input, report: &StepReport, body: &BodyComparison, name: &st
     // 2. An included file that changed: `include_str!`, `include_bytes!`, `include!`.
     if let Some(item) = item {
         for file in included_files(&item.text, &item.file) {
-            if let Some(index) = report.facts.iter().position(|fact| fact.file.as_deref() == Some(file.as_str()) && fact.part != "indirect change" && !crate::files::is_mode_fact(input.before, input.after, fact)) {
+            if let Some(index) = report.facts.iter().position(|fact| {
+                fact.file.as_deref() == Some(file.as_str())
+                    && fact.part != "indirect change"
+                    && !crate::files::is_mode_fact(input.before, input.after, fact)
+            }) {
                 return Some(Owner::Fact(index));
             }
             if let Some(index) = input.edits.iter().position(|edit| edit.file.as_deref() == Some(file.as_str())) {
@@ -1158,7 +1522,15 @@ fn evidence(input: &Input, report: &StepReport, body: &BodyComparison, name: &st
         }
         // A computed path (`concat!(env!("CARGO_MANIFEST_DIR"), "/notes.md")`) that has the name of
         // a changed file.
-        if let Some(index) = report.facts.iter().position(|fact| fact.at.is_none() && fact.part != "indirect change" && !crate::files::is_mode_fact(input.before, input.after, fact) && fact.file.as_deref().is_some_and(|file| !file.ends_with(".rs") && reads_file(&item.text, &item.file, file))) {
+        if let Some(index) = report.facts.iter().position(|fact| {
+            fact.at.is_none()
+                && fact.part != "indirect change"
+                && !crate::files::is_mode_fact(input.before, input.after, fact)
+                && fact
+                    .file
+                    .as_deref()
+                    .is_some_and(|file| !file.ends_with(".rs") && reads_file(&item.text, &item.file, file))
+        }) {
             return Some(Owner::Fact(index));
         }
     }
@@ -1174,7 +1546,10 @@ fn evidence(input: &Input, report: &StepReport, body: &BodyComparison, name: &st
         let call = site_call(input, body, name).flatten().map(|call| call.path.clone());
         // The body of the item that holds the call, or of an item or a closure inside it (a
         // constant of the code of the call: `shop::size::DATA`).
-        let at_body = |link: &&crate::expand::Link| link.items.iter().any(|item| name == item || name.starts_with(&format!("{item}::"))) || call.as_ref().is_some_and(|call| link.items.contains(call));
+        let at_body = |link: &&crate::expand::Link| {
+            link.items.iter().any(|item| name == item || name.starts_with(&format!("{item}::")))
+                || call.as_ref().is_some_and(|call| link.items.contains(call))
+        };
         let trees = [input.before, input.after];
         for link in input.expansions.iter().filter(at_body) {
             for (side, file, line, proc) in &link.defs {
@@ -1184,7 +1559,10 @@ fn evidence(input: &Input, report: &StepReport, body: &BodyComparison, name: &st
                 // The edit of the item at the place of the definition.
                 if let Some(item) = crate::inputs::item_at(trees[*side], file, *line) {
                     let at_item = |anchor: &Option<Anchor>| anchor.as_ref().is_some_and(|anchor| anchor.item == item.path);
-                    let found = input.edits.iter().position(|edit| !matches!(edit.kind, EditKind::Docs | EditKind::Comment | EditKind::Visibility) && if *side == 0 { at_item(&edit.before) } else { at_item(&edit.after) });
+                    let found = input.edits.iter().position(|edit| {
+                        !matches!(edit.kind, EditKind::Docs | EditKind::Comment | EditKind::Visibility)
+                            && if *side == 0 { at_item(&edit.before) } else { at_item(&edit.after) }
+                    });
                     if let Some(index) = found {
                         return Some(owner_of_edit(input, index));
                     }
@@ -1195,9 +1573,18 @@ fn evidence(input: &Input, report: &StepReport, body: &BodyComparison, name: &st
                 // A file that Semilla does not parse (a path dependency that is not a member), or
                 // a proc macro: the fact of the file, else the fact of a changed file of its
                 // package.
-                let files = if *proc { crate::inputs::changed_files(trees, &crate::inputs::package_dir(trees, file).unwrap_or_default()) } else { vec![file.clone()] };
+                let files = if *proc {
+                    crate::inputs::changed_files(trees, &crate::inputs::package_dir(trees, file).unwrap_or_default())
+                } else {
+                    vec![file.clone()]
+                };
                 for changed in files {
-                    if let Some(index) = report.facts.iter().position(|fact| fact.file.as_deref() == Some(changed.as_str()) && fact.at.is_none() && fact.part != "indirect change" && !crate::files::is_mode_fact(input.before, input.after, fact)) {
+                    if let Some(index) = report.facts.iter().position(|fact| {
+                        fact.file.as_deref() == Some(changed.as_str())
+                            && fact.at.is_none()
+                            && fact.part != "indirect change"
+                            && !crate::files::is_mode_fact(input.before, input.after, fact)
+                    }) {
                         return Some(Owner::Fact(index));
                     }
                     if let Some(index) = input.edits.iter().position(|edit| edit.file.as_deref() == Some(changed.as_str())) {
@@ -1206,7 +1593,12 @@ fn evidence(input: &Input, report: &StepReport, body: &BodyComparison, name: &st
                 }
             }
             for file in &link.reads {
-                if let Some(index) = report.facts.iter().position(|fact| fact.file.as_deref() == Some(file.as_str()) && fact.at.is_none() && fact.part != "indirect change" && !crate::files::is_mode_fact(input.before, input.after, fact)) {
+                if let Some(index) = report.facts.iter().position(|fact| {
+                    fact.file.as_deref() == Some(file.as_str())
+                        && fact.at.is_none()
+                        && fact.part != "indirect change"
+                        && !crate::files::is_mode_fact(input.before, input.after, fact)
+                }) {
                     return Some(Owner::Fact(index));
                 }
             }
@@ -1217,7 +1609,12 @@ fn evidence(input: &Input, report: &StepReport, body: &BodyComparison, name: &st
     //    trait impl). The MIR callee list is the evidence.
     if let Some(facts) = input.callees.and_then(|map| map.get(name)).filter(|_| !symbols) {
         for callee in facts.callees.iter().chain(&facts.externals) {
-            let new = input.edits.iter().position(|edit| edit.kind == EditKind::ItemAdded && edit.item().is_some_and(|added| added == callee || callee.starts_with(&format!("{added}::"))));
+            let new = input.edits.iter().position(|edit| {
+                edit.kind == EditKind::ItemAdded
+                    && edit
+                        .item()
+                        .is_some_and(|added| added == callee || callee.starts_with(&format!("{added}::")))
+            });
             if let Some(index) = new {
                 return Some(owner_of_edit(input, index));
             }
@@ -1227,7 +1624,12 @@ fn evidence(input: &Input, report: &StepReport, body: &BodyComparison, name: &st
     // 5. A package key fact owns the bodies that read the package data with `env!`. The other
     //    build inputs come after the evidence, with their reach (`build_inputs`).
     let reads_package = text.contains("CARGO_PKG_");
-    let manifest = report.facts.iter().position(|fact| fact.file.as_deref().is_some_and(crate::files::is_manifest) && !fact.description.ends_with(": format only") && reads_package && fact.description.contains("package."));
+    let manifest = report.facts.iter().position(|fact| {
+        fact.file.as_deref().is_some_and(crate::files::is_manifest)
+            && !fact.description.ends_with(": format only")
+            && reads_package
+            && fact.description.contains("package.")
+    });
     manifest.map(Owner::Fact)
 }
 
@@ -1235,14 +1637,25 @@ fn evidence(input: &Input, report: &StepReport, body: &BodyComparison, name: &st
 /// impl or a trait that has a constant with the name. Returns the path of that parent item and
 /// the text of the constant.
 fn assoc_const(input: &Input, body: &BodyComparison) -> Option<(String, String)> {
-    use semilla_syntax::rs::{ast, compare, parse_item};
     use ast::HasName;
+    use semilla_syntax::rs::{ast, compare, parse_item};
     let (file, line) = body.span.as_ref()?;
     // A body in the constant (a closure, an inline constant) is not the constant.
     let short = body.name.rsplit("::").next().filter(|short| !short.starts_with('{'))?;
-    let ws = if body.status == BodyStatus::BeforeOnly { input.before } else { input.after };
-    let inside = |item: &&semilla_syntax::Item| (file.ends_with(&item.file) || item.file.ends_with(file.as_str())) && item.line_start <= *line && *line <= item.line_end;
-    let parent = ws.items.values().filter(|item| matches!(item.kind, ItemKind::Impl | ItemKind::Trait)).filter(inside).min_by_key(|item| item.line_end - item.line_start)?;
+    let ws = if body.status == BodyStatus::BeforeOnly {
+        input.before
+    } else {
+        input.after
+    };
+    let inside = |item: &&semilla_syntax::Item| {
+        (file.ends_with(&item.file) || item.file.ends_with(file.as_str())) && item.line_start <= *line && *line <= item.line_end
+    };
+    let parent = ws
+        .items
+        .values()
+        .filter(|item| matches!(item.kind, ItemKind::Impl | ItemKind::Trait))
+        .filter(inside)
+        .min_by_key(|item| item.line_end - item.line_start)?;
     let list = match parse_item(&parent.source)? {
         ast::Item::Impl(value) if parent.kind == ItemKind::Impl => value.assoc_item_list()?,
         ast::Item::Trait(value) if parent.kind == ItemKind::Trait => value.assoc_item_list()?,
@@ -1315,7 +1728,11 @@ fn build_inputs(input: &Input, report: &StepReport) -> Vec<(usize, Option<BTreeS
     let dependents = |start: String| -> BTreeSet<String> {
         let mut found = BTreeSet::from([start]);
         loop {
-            let more: Vec<String> = crates.iter().filter(|krate| !found.contains(&krate.name) && krate.deps.iter().any(|dep| found.contains(dep))).map(|krate| krate.name.clone()).collect();
+            let more: Vec<String> = crates
+                .iter()
+                .filter(|krate| !found.contains(&krate.name) && krate.deps.iter().any(|dep| found.contains(dep)))
+                .map(|krate| krate.name.clone())
+                .collect();
             if more.is_empty() {
                 return found;
             }
@@ -1324,10 +1741,18 @@ fn build_inputs(input: &Input, report: &StepReport) -> Vec<(usize, Option<BTreeS
     };
     // The package of a file: the member crate with the longest folder that contains the file. A
     // file of no member folder (the workspace root) has no package.
-    let package = |file: &str| crates.iter().filter(|krate| !krate.dir.is_empty() && krate.dir != "." && file.starts_with(&format!("{}/", krate.dir))).max_by_key(|krate| krate.dir.len()).map(|krate| krate.name.clone());
+    let package = |file: &str| {
+        crates
+            .iter()
+            .filter(|krate| !krate.dir.is_empty() && krate.dir != "." && file.starts_with(&format!("{}/", krate.dir)))
+            .max_by_key(|krate| krate.dir.len())
+            .map(|krate| krate.name.clone())
+    };
     let mut out = Vec::new();
     for (index, fact) in report.facts.iter().enumerate() {
-        let Some(file) = fact.file.as_deref().filter(|_| fact.at.is_none() && fact.part != "indirect change") else { continue };
+        let Some(file) = fact.file.as_deref().filter(|_| fact.at.is_none() && fact.part != "indirect change") else {
+            continue;
+        };
         // A file mode changes no body (batch 6a, B4).
         if crate::files::is_mode_fact(input.before, input.after, fact) {
             continue;
@@ -1380,7 +1805,11 @@ pub fn included_files(text: &str, file: &str) -> Vec<String> {
             let Some(end) = rest.find('"') else { continue };
             let relative = &rest[..end];
             let dir = file.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("");
-            found.push(normalize(&if dir.is_empty() { relative.to_string() } else { format!("{dir}/{relative}") }));
+            found.push(normalize(&if dir.is_empty() {
+                relative.to_string()
+            } else {
+                format!("{dir}/{relative}")
+            }));
         }
     }
     found
@@ -1397,7 +1826,9 @@ fn reads_file(text: &str, path: &str, file: &str) -> bool {
     text.match_indices("include").any(|(start, _)| {
         let rest = &text[start..];
         // The item text has a space between the tokens: `include_str ! (…)`.
-        let Some(open) = rest.find('!').filter(|bang| semilla_core::names::reads_file(rest[..*bang].trim_end())) else { return false };
+        let Some(open) = rest.find('!').filter(|bang| semilla_core::names::reads_file(rest[..*bang].trim_end())) else {
+            return false;
+        };
         let call: String = rest[open..].chars().take(400).collect();
         let call = call.split(';').next().unwrap_or("");
         call.contains(&format!("/{name}\"")) || call.contains(&format!("\"{name}\""))
@@ -1407,8 +1838,18 @@ fn reads_file(text: &str, path: &str, file: &str) -> bool {
 /// The Rust file that reads `file` at build time, and the items that read it (brief 5f, A6). The
 /// source is the text of the Rust files of the two trees.
 pub fn build_reader(before: &Workspace, after: &Workspace, file: &str) -> Option<(String, BTreeSet<String>)> {
-    let reader = [after, before].iter().find_map(|ws| ws.rust_files.iter().find(|(path, text)| reads_file(text, path, file)).map(|(path, _)| path.clone()))?;
-    let items = [after, before].iter().flat_map(|ws| ws.items.values()).filter(|item| reads_file(&item.text, &item.file, file)).map(|item| item.path.clone()).collect();
+    let reader = [after, before].iter().find_map(|ws| {
+        ws.rust_files
+            .iter()
+            .find(|(path, text)| reads_file(text, path, file))
+            .map(|(path, _)| path.clone())
+    })?;
+    let items = [after, before]
+        .iter()
+        .flat_map(|ws| ws.items.values())
+        .filter(|item| reads_file(&item.text, &item.file, file))
+        .map(|item| item.path.clone())
+        .collect();
     Some((reader, items))
 }
 
@@ -1422,15 +1863,32 @@ pub fn code_readers(before: &Workspace, after: &Workspace, file: &str) -> Option
                 return false;
             }
             // `include_str!` and `include_bytes!` read data, not code: the `!` must be the next token.
-            let Some(rest) = text[start + "include".len()..].trim_start().strip_prefix('!') else { return false };
+            let Some(rest) = text[start + "include".len()..].trim_start().strip_prefix('!') else {
+                return false;
+            };
             let rest = rest.trim_start().trim_start_matches(['(', '[', '{']).trim_start();
-            let Some(relative) = rest.strip_prefix('"').and_then(|rest| rest.split('"').next()) else { return false };
+            let Some(relative) = rest.strip_prefix('"').and_then(|rest| rest.split('"').next()) else {
+                return false;
+            };
             let dir = path.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("");
-            normalize(&if dir.is_empty() { relative.to_string() } else { format!("{dir}/{relative}") }) == file
+            normalize(&if dir.is_empty() {
+                relative.to_string()
+            } else {
+                format!("{dir}/{relative}")
+            }) == file
         })
     }
-    [after, before].iter().find(|ws| ws.rust_files.iter().any(|(path, text)| reads(text, path, file)))?;
-    Some([after, before].iter().flat_map(|ws| ws.items.values()).filter(|item| reads(&item.text, &item.file, file)).map(|item| item.path.clone()).collect())
+    [after, before]
+        .iter()
+        .find(|ws| ws.rust_files.iter().any(|(path, text)| reads(text, path, file)))?;
+    Some(
+        [after, before]
+            .iter()
+            .flat_map(|ws| ws.items.values())
+            .filter(|item| reads(&item.text, &item.file, file))
+            .map(|item| item.path.clone())
+            .collect(),
+    )
 }
 
 /// Removes the `.` and `..` parts of a relative path.
@@ -1462,7 +1920,11 @@ pub fn check(input: &Input, report: &StepReport) -> Vec<String> {
         let by_fact = report.facts.iter().any(|fact| fact.affected.contains(&name));
         let by_claim = report.claims.iter().any(|claim| claim.affected.contains(&name));
         // An uncovered entry, an error, or an unverified claim rejects the step.
-        let rejected = !report.uncovered.is_empty() || report.claims.iter().any(|claim| matches!(claim.status, ClaimStatus::Refuted { .. } | ClaimStatus::Malformed { .. }));
+        let rejected = !report.uncovered.is_empty()
+            || report
+                .claims
+                .iter()
+                .any(|claim| matches!(claim.status, ClaimStatus::Refuted { .. } | ClaimStatus::Malformed { .. }));
         if !(by_fact || by_claim || rejected) {
             missing.push(name);
         }

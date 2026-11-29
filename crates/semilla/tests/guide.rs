@@ -26,7 +26,11 @@ fn run(repo: &Path, args: &[&str], expect: i32) -> String {
     let output = semilla_env(repo, args);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    assert_eq!(output.status.code(), Some(expect), "semilla {args:?}\n--- stdout\n{stdout}\n--- stderr\n{stderr}");
+    assert_eq!(
+        output.status.code(),
+        Some(expect),
+        "semilla {args:?}\n--- stdout\n{stdout}\n--- stderr\n{stderr}"
+    );
     format!("{stdout}{stderr}")
 }
 
@@ -41,15 +45,19 @@ fn write(repo: &Path, path: &str, text: &str) {
     std::fs::write(full, text).unwrap();
 }
 
-
 /// The blocks of the guide with a mark: the mark text and the block text.
 fn blocks() -> Vec<(String, String)> {
     let guide = std::fs::read_to_string(workspace_root().join("docs/agent-guide.md")).unwrap();
     let mut out = Vec::new();
     let mut lines = guide.lines();
     while let Some(line) = lines.next() {
-        let Some(mark) = line.strip_prefix("<!-- guide-test: ").and_then(|rest| rest.strip_suffix(" -->")) else { continue };
-        assert!(lines.next().is_some_and(|fence| fence.starts_with("```")), "the mark `{mark}` has no code block");
+        let Some(mark) = line.strip_prefix("<!-- guide-test: ").and_then(|rest| rest.strip_suffix(" -->")) else {
+            continue;
+        };
+        assert!(
+            lines.next().is_some_and(|fence| fence.starts_with("```")),
+            "the mark `{mark}` has no code block"
+        );
         let text: Vec<&str> = lines.by_ref().take_while(|line| !line.starts_with("```")).collect();
         out.push((mark.to_string(), text.join("\n") + "\n"));
     }
@@ -60,7 +68,10 @@ fn blocks() -> Vec<(String, String)> {
 #[track_caller]
 fn has_lines(output: &str, expected: &str) {
     for line in expected.lines() {
-        assert!(output.lines().any(|found| found == line), "the line of the guide is not in the output:\n{line}\n--- output\n{output}");
+        assert!(
+            output.lines().any(|found| found == line),
+            "the line of the guide is not in the output:\n{line}\n--- output\n{output}"
+        );
     }
 }
 
@@ -69,10 +80,20 @@ fn has_lines(output: &str, expected: &str) {
 #[test]
 fn the_example_of_the_loop_in_the_guide_runs() {
     let found = blocks();
-    let get = |mark: &str| found.iter().find(|(name, _)| name == mark).map(|(_, text)| text.clone()).unwrap_or_else(|| panic!("the guide has no block `{mark}`"));
+    let get = |mark: &str| {
+        found
+            .iter()
+            .find(|(name, _)| name == mark)
+            .map(|(_, text)| text.clone())
+            .unwrap_or_else(|| panic!("the guide has no block `{mark}`"))
+    };
     let dir = common::TestDir::new();
     let repo = dir.path().join("repo");
-    write(&repo, "Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n");
+    write(
+        &repo,
+        "Cargo.toml",
+        "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    );
     write(&repo, ".gitignore", "/target\n/.semilla/\n");
     write(&repo, "src/lib.rs", &get("old src/lib.rs"));
     git(&repo, &["init", "-q", "-b", "main"]);
@@ -87,7 +108,16 @@ fn the_example_of_the_loop_in_the_guide_runs() {
     let second = run(&repo, &["remaining", "--intent", ".semilla/intent/step.rs"], 0);
     let expected = get("output second");
     // `semilla remaining` prints the coverage line with the step number first.
-    let lines: Vec<String> = expected.lines().map(|line| if line.trim_start().starts_with("changed lines: ") { format!("step 0: {}", line.trim_start()) } else { line.to_string() }).collect();
+    let lines: Vec<String> = expected
+        .lines()
+        .map(|line| {
+            if line.trim_start().starts_with("changed lines: ") {
+                format!("step 0: {}", line.trim_start())
+            } else {
+                line.to_string()
+            }
+        })
+        .collect();
     has_lines(&second, &lines.join("\n"));
     // Negative: with no intent file the remaining diff is not empty.
     assert!(!first.contains("remaining diff: 0 hunk(s)"), "{first}");

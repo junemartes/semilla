@@ -117,12 +117,20 @@ impl Sources {
 
     /// The source file of a record: the file of its target.
     fn file(&self, record: &semilla_normal::BodyRecord) -> String {
-        self.files.get(&(record.name.clone(), record.target.clone())).cloned().or_else(|| file_of(record).map(str::to_string)).unwrap_or_default()
+        self.files
+            .get(&(record.name.clone(), record.target.clone()))
+            .cloned()
+            .or_else(|| file_of(record).map(str::to_string))
+            .unwrap_or_default()
     }
 
     /// The node of a record with the name `name` (in the new namespace).
     fn node(&self, name: &str, record: &semilla_normal::BodyRecord) -> String {
-        if self.names.contains(name) { format!("{name}{SOURCE}{}", self.file(record)) } else { name.to_string() }
+        if self.names.contains(name) {
+            format!("{name}{SOURCE}{}", self.file(record))
+        } else {
+            name.to_string()
+        }
     }
 
     /// The nodes of a callee `raw` (`name` in the new namespace) of a record of `side` in
@@ -132,9 +140,21 @@ impl Sources {
             return vec![name.to_string()];
         }
         let list = side.records.get(raw).map(Vec::as_slice).unwrap_or_default();
-        let own: BTreeSet<String> = list.iter().filter(|record| record.target == target).map(|record| self.node(name, record)).collect();
-        let found = if own.is_empty() { list.iter().map(|record| self.node(name, record)).collect() } else { own };
-        if found.is_empty() { vec![name.to_string()] } else { found.into_iter().collect() }
+        let own: BTreeSet<String> = list
+            .iter()
+            .filter(|record| record.target == target)
+            .map(|record| self.node(name, record))
+            .collect();
+        let found = if own.is_empty() {
+            list.iter().map(|record| self.node(name, record)).collect()
+        } else {
+            own
+        };
+        if found.is_empty() {
+            vec![name.to_string()]
+        } else {
+            found.into_iter().collect()
+        }
     }
 }
 
@@ -168,7 +188,11 @@ impl Graph {
     /// A call in a record goes to the body of the callee in the target of the record, else to
     /// each source body of the callee.
     fn new(sides: [&EquivSide; 2], rename: &dyn Fn(&str) -> String, sources: &Sources) -> Graph {
-        let mut graph = Graph { callers: BTreeMap::new(), callees: BTreeMap::new(), trait_of: BTreeMap::new() };
+        let mut graph = Graph {
+            callers: BTreeMap::new(),
+            callees: BTreeMap::new(),
+            trait_of: BTreeMap::new(),
+        };
         for (index, side) in sides.iter().enumerate() {
             let map = |name: &str| if index == 0 { rename(name) } else { name.to_string() };
             for (name, list) in &side.records {
@@ -257,7 +281,11 @@ fn start_set(old: &EquivSide, new: &EquivSide, renames: &[(String, String)], ren
     }
     // The candidates of a call through `dyn Trait` (R61.3-3).
     let casts = |side: &EquivSide, map: &dyn Fn(&str) -> String| -> BTreeSet<(String, String)> {
-        side.records.values().flatten().flat_map(|record| record.dyn_casts.iter().map(|(t, ty)| (map(t), map(ty)))).collect()
+        side.records
+            .values()
+            .flatten()
+            .flat_map(|record| record.dyn_casts.iter().map(|(t, ty)| (map(t), map(ty))))
+            .collect()
     };
     let identity = |text: &str| text.to_string();
     let (before, after) = (casts(old, rename), casts(new, &identity));
@@ -275,7 +303,14 @@ fn start_set(old: &EquivSide, new: &EquivSide, renames: &[(String, String)], ren
 
 /// The nodes of the start set (R61.16-1): a name of `sources` gives the node of each file whose
 /// records differ (the texts or the constant values); if no file differs, each node of the name.
-fn start_nodes(start: &BTreeSet<String>, old: &EquivSide, new: &EquivSide, renames: &[(String, String)], rename: &dyn Fn(&str) -> String, sources: &Sources) -> BTreeSet<String> {
+fn start_nodes(
+    start: &BTreeSet<String>,
+    old: &EquivSide,
+    new: &EquivSide,
+    renames: &[(String, String)],
+    rename: &dyn Fn(&str) -> String,
+    sources: &Sources,
+) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for name in start {
         if !sources.names.contains(name) {
@@ -286,12 +321,18 @@ fn start_nodes(start: &BTreeSet<String>, old: &EquivSide, new: &EquivSide, renam
         let by_file = |list: Option<&Vec<&semilla_normal::BodyRecord>>, map: &dyn Fn(&str) -> String| -> BTreeMap<String, Content> {
             let mut files: BTreeMap<String, Content> = BTreeMap::new();
             for record in list.into_iter().flatten() {
-                files.entry(sources.file(record)).or_default().insert((map(&record.text), record.cv.clone()));
+                files
+                    .entry(sources.file(record))
+                    .or_default()
+                    .insert((map(&record.text), record.cv.clone()));
             }
             files
         };
         let identity = |text: &str| text.to_string();
-        let (before, after) = (by_file(old.records.get(rename_back(name, renames).as_str()), rename), by_file(new.records.get(name.as_str()), &identity));
+        let (before, after) = (
+            by_file(old.records.get(rename_back(name, renames).as_str()), rename),
+            by_file(new.records.get(name.as_str()), &identity),
+        );
         let files: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
         let changed: Vec<&String> = files.iter().copied().filter(|file| before.get(*file) != after.get(*file)).collect();
         let chosen = if changed.is_empty() { files.into_iter().collect() } else { changed };
@@ -316,7 +357,13 @@ fn rename_back(name: &str, renames: &[(String, String)]) -> String {
 /// no proof by an equal MIR text. A closure past [`MAX_CLOSURE`] bodies names each body of the
 /// two trees (the safe side).
 pub(super) fn closure_config(old: &EquivSide, new: &EquivSide, renames: &[(String, String)]) -> ConfigReach {
-    let rename = |text: &str| if renames.is_empty() { text.to_string() } else { semilla_normal::paths::rename(text, renames) };
+    let rename = |text: &str| {
+        if renames.is_empty() {
+            text.to_string()
+        } else {
+            semilla_normal::paths::rename(text, renames)
+        }
+    };
     let sources = Sources::new([old, new], &rename);
     let start = start_nodes(&start_set(old, new, renames, &rename), old, new, renames, &rename, &sources);
     let graph = Graph::new([old, new], &rename, &sources);
@@ -348,15 +395,34 @@ pub(super) fn closure_config(old: &EquivSide, new: &EquivSide, renames: &[(Strin
         names.extend(old.records.keys().map(|name| name.to_string()));
         names.extend(new.records.keys().map(|name| name.to_string()));
     }
-    ConfigReach { must_inline: Arc::new(names), trait_methods: graph.trait_of.clone(), ..ConfigReach::default() }
+    ConfigReach {
+        must_inline: Arc::new(names),
+        trait_methods: graph.trait_of.clone(),
+        ..ConfigReach::default()
+    }
 }
 
 impl NormalOracle {
     /// The walk of one configuration (design 61.10, part A). The nodes of the walk are the
     /// source bodies (R61.16-1): a name with records in two files is a node for each file, so a
     /// change of one of them reaches only the callers of that one.
-    pub(super) fn reach_config(&self, solver: &semilla_smt::Solver, old: &EquivSide, new: &EquivSide, renames: &[(String, String)], spent: &mut u64, limit: u64, safety: std::time::Instant) -> ConfigReach {
-        let rename = |text: &str| if renames.is_empty() { text.to_string() } else { semilla_normal::paths::rename(text, renames) };
+    pub(super) fn reach_config(
+        &self,
+        solver: &semilla_smt::Solver,
+        old: &EquivSide,
+        new: &EquivSide,
+        renames: &[(String, String)],
+        spent: &mut u64,
+        limit: u64,
+        safety: std::time::Instant,
+    ) -> ConfigReach {
+        let rename = |text: &str| {
+            if renames.is_empty() {
+                text.to_string()
+            } else {
+                semilla_normal::paths::rename(text, renames)
+            }
+        };
         let sources = Sources::new([old, new], &rename);
         let start = start_nodes(&start_set(old, new, renames, &rename), old, new, renames, &rename, &sources);
         let graph = Graph::new([old, new], &rename, &sources);
@@ -399,7 +465,10 @@ impl NormalOracle {
             }
             out
         };
-        let mut out = ConfigReach { trait_methods: graph.trait_of.clone(), ..ConfigReach::default() };
+        let mut out = ConfigReach {
+            trait_methods: graph.trait_of.clone(),
+            ..ConfigReach::default()
+        };
         // The order of the checks: a body after its callees in the closure; in a cycle, the
         // body nearest to the start set first.
         let mut pending: BTreeSet<String> = closure.iter().cloned().collect();
@@ -409,9 +478,22 @@ impl NormalOracle {
         let (mut deep, mut over_count, mut over_time, mut over_safety) = (0usize, 0usize, 0usize, 0usize);
         let mut checked = 0usize;
         while !pending.is_empty() {
-            let mut ready: Vec<String> = pending.iter().filter(|name| graph.callees.get(*name).is_none_or(|callees| callees.iter().all(|callee| !pending.contains(callee) || callee == *name))).cloned().collect();
+            let mut ready: Vec<String> = pending
+                .iter()
+                .filter(|name| {
+                    graph
+                        .callees
+                        .get(*name)
+                        .is_none_or(|callees| callees.iter().all(|callee| !pending.contains(callee) || callee == *name))
+                })
+                .cloned()
+                .collect();
             if ready.is_empty() {
-                let first = pending.iter().min_by_key(|name| (depth[*name], (*name).clone())).cloned().unwrap_or_default();
+                let first = pending
+                    .iter()
+                    .min_by_key(|name| (depth[*name], (*name).clone()))
+                    .cloned()
+                    .unwrap_or_default();
                 ready.push(first);
             }
             ready.sort_by_key(|name| (depth[name], name.clone()));
@@ -447,7 +529,16 @@ impl NormalOracle {
                 checked += 1;
                 jobs.push((name.clone(), through));
             }
-            let results = self.reach_checks(solver, old, new, renames, &snapshot, &jobs, &sources, crate::oracle::body_budget(limit, safety));
+            let results = self.reach_checks(
+                solver,
+                old,
+                new,
+                renames,
+                &snapshot,
+                &jobs,
+                &sources,
+                crate::oracle::body_budget(limit, safety),
+            );
             *spent = spent.saturating_add(results.iter().map(|(_, cost)| *cost).sum());
             if std::env::var_os("SEMILLA_TIMING").is_some() {
                 eprintln!("[timing] a round of the walk: {} checks, {} solver steps in all", results.len(), spent);
@@ -474,16 +565,23 @@ impl NormalOracle {
             }
         }
         if deep > 0 {
-            out.stops.push(format!("the walk stopped at depth {MAX_DEPTH}: {deep} more caller(s) not checked"));
+            out.stops
+                .push(format!("the walk stopped at depth {MAX_DEPTH}: {deep} more caller(s) not checked"));
         }
         if over_count > 0 {
-            out.stops.push(format!("the walk stopped at {MAX_BODIES} checked bodies: {over_count} more caller(s) not checked"));
+            out.stops.push(format!(
+                "the walk stopped at {MAX_BODIES} checked bodies: {over_count} more caller(s) not checked"
+            ));
         }
         if over_time > 0 {
-            out.stops.push(format!("the walk stopped at its budget ({limit} solver steps): {over_time} more caller(s) not checked"));
+            out.stops.push(format!(
+                "the walk stopped at its budget ({limit} solver steps): {over_time} more caller(s) not checked"
+            ));
         }
         if over_safety > 0 {
-            out.stops.push(format!("the walk stopped at the safety time limit: {over_safety} more caller(s) not checked"));
+            out.stops.push(format!(
+                "the walk stopped at the safety time limit: {over_safety} more caller(s) not checked"
+            ));
         }
         // The bodies that each changed body reaches: a chain of reached bodies that are not
         // equivalent.
@@ -498,7 +596,10 @@ impl NormalOracle {
                 }
             }
             if !seen.is_empty() {
-                out.from.entry(name_of(name).to_string()).or_default().extend(seen.iter().map(|node| name_of(node).to_string()));
+                out.from
+                    .entry(name_of(name).to_string())
+                    .or_default()
+                    .extend(seen.iter().map(|node| name_of(node).to_string()));
             }
         }
         out.must_inline = Arc::new(names(&must));
@@ -508,19 +609,35 @@ impl NormalOracle {
     /// The checks of one round of the walk, in up to 8 threads: each caller with each body of
     /// `must` inlined, and no proof by an equal MIR text.
     #[allow(clippy::too_many_arguments)]
-    fn reach_checks(&self, solver: &semilla_smt::Solver, old: &EquivSide, new: &EquivSide, renames: &[(String, String)], must: &Arc<BTreeSet<String>>, jobs: &[(String, Vec<String>)], sources: &Sources, budget: semilla_smt::budget::Budget) -> Vec<(Verdict, u64)> {
+    fn reach_checks(
+        &self,
+        solver: &semilla_smt::Solver,
+        old: &EquivSide,
+        new: &EquivSide,
+        renames: &[(String, String)],
+        must: &Arc<BTreeSet<String>>,
+        jobs: &[(String, Vec<String>)],
+        sources: &Sources,
+        budget: semilla_smt::budget::Budget,
+    ) -> Vec<(Verdict, u64)> {
         let next = std::sync::atomic::AtomicUsize::new(0);
         let results: std::sync::Mutex<Vec<(usize, (Verdict, u64))>> = std::sync::Mutex::new(Vec::new());
-        let threads = std::thread::available_parallelism().map(|count| count.get()).unwrap_or(4).clamp(1, 8).min(jobs.len().max(1));
+        let threads = std::thread::available_parallelism()
+            .map(|count| count.get())
+            .unwrap_or(4)
+            .clamp(1, 8)
+            .min(jobs.len().max(1));
         std::thread::scope(|scope| {
             for _ in 0..threads {
-                scope.spawn(|| loop {
-                    let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some((name, _)) = jobs.get(at) else { break };
-                    let before = semilla_smt::budget::used();
-                    let verdict = self.reach_one(solver, old, new, renames, must, name, sources, budget);
-                    let cost = semilla_smt::budget::used() - before;
-                    results.lock().unwrap_or_else(|error| error.into_inner()).push((at, (verdict, cost)));
+                scope.spawn(|| {
+                    loop {
+                        let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some((name, _)) = jobs.get(at) else { break };
+                        let before = semilla_smt::budget::used();
+                        let verdict = self.reach_one(solver, old, new, renames, must, name, sources, budget);
+                        let cost = semilla_smt::budget::used() - before;
+                        results.lock().unwrap_or_else(|error| error.into_inner()).push((at, (verdict, cost)));
+                    }
                 });
             }
         });
@@ -533,10 +650,24 @@ impl NormalOracle {
     /// with a target of one kind and one name, R61.14-1) has a check for each: the name is
     /// equivalent only if each one is, and a difference of one is the result.
     #[allow(clippy::too_many_arguments)]
-    fn reach_one(&self, solver: &semilla_smt::Solver, old: &EquivSide, new: &EquivSide, renames: &[(String, String)], must: &Arc<BTreeSet<String>>, node: &str, sources: &Sources, budget: semilla_smt::budget::Budget) -> Verdict {
+    fn reach_one(
+        &self,
+        solver: &semilla_smt::Solver,
+        old: &EquivSide,
+        new: &EquivSide,
+        renames: &[(String, String)],
+        must: &Arc<BTreeSet<String>>,
+        node: &str,
+        sources: &Sources,
+        budget: semilla_smt::budget::Budget,
+    ) -> Verdict {
         // A node of a source body (R61.16-1): only the records of its file.
         let name = name_of(node);
-        let bodies: Vec<&semilla_normal::BodyRecord> = new.bodies(name).into_iter().filter(|record| node_file(node).is_none_or(|file| sources.file(record) == file)).collect();
+        let bodies: Vec<&semilla_normal::BodyRecord> = new
+            .bodies(name)
+            .into_iter()
+            .filter(|record| node_file(node).is_none_or(|file| sources.file(record) == file))
+            .collect();
         if bodies.is_empty() {
             return Verdict::NotDecided("the new tree has no record of the body".into());
         }

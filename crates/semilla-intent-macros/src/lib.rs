@@ -104,8 +104,13 @@ fn claim(kind: &str, versions: Versions, attr: TokenStream, item: TokenStream) -
             _ => versions,
         };
         // The second path of `extract` (`into = PATH`) and of `inlined` (`from = PATH`).
-        let named = matches!((kind, arg.first()), ("extract", Some(TokenTree::Ident(ident))) if ident.to_string() == "into") || matches!((kind, arg.first()), ("inlined", Some(TokenTree::Ident(ident))) if ident.to_string() == "from");
-        let arg = if named && matches!(arg.get(1), Some(TokenTree::Punct(p)) if p.as_char() == '=') { &arg[2..] } else { &arg[..] };
+        let named = matches!((kind, arg.first()), ("extract", Some(TokenTree::Ident(ident))) if ident.to_string() == "into")
+            || matches!((kind, arg.first()), ("inlined", Some(TokenTree::Ident(ident))) if ident.to_string() == "from");
+        let arg = if named && matches!(arg.get(1), Some(TokenTree::Punct(p)) if p.as_char() == '=') {
+            &arg[2..]
+        } else {
+            &arg[..]
+        };
         // [R104.5-1] A list of paths `[A, B]` of `extract` and `inlined`: each path of the list.
         match arg {
             [TokenTree::Group(group)] if group.delimiter() == Delimiter::Bracket && matches!(kind, "extract" | "inlined") => {
@@ -265,10 +270,17 @@ fn scope_code(kind: &str, versions: Versions, arg: &[TokenTree], body: &mut Vec<
         let parts = split_word(&inner, "as");
         // The item after `>::`: the link is `TYPE::item` (the resolver resolves the type, the
         // driver finds the item of the type).
-        let close = arg.iter().position(|token| matches!(token, TokenTree::Punct(p) if p.as_char() == '>')).unwrap_or(arg.len());
+        let close = arg
+            .iter()
+            .position(|token| matches!(token, TokenTree::Punct(p) if p.as_char() == '>'))
+            .unwrap_or(arg.len());
         let item: Vec<TokenTree> = arg.iter().skip(close + 1).cloned().collect();
         if let Some(type_path) = parts.first() {
-            let mut full: Vec<TokenTree> = type_path.iter().take_while(|token| !matches!(token, TokenTree::Punct(p) if p.as_char() == '<')).cloned().collect();
+            let mut full: Vec<TokenTree> = type_path
+                .iter()
+                .take_while(|token| !matches!(token, TokenTree::Punct(p) if p.as_char() == '<'))
+                .cloned()
+                .collect();
             full.extend(item);
             type_code(versions, &full, body);
         }
@@ -291,7 +303,11 @@ fn scope_code(kind: &str, versions: Versions, arg: &[TokenTree], body: &mut Vec<
 
 /// `use V::PATH as _;` for each version, with no generic arguments.
 fn type_code(versions: Versions, path: &[TokenTree], body: &mut Vec<TokenTree>) {
-    let plain: Vec<TokenTree> = path.iter().take_while(|token| !matches!(token, TokenTree::Punct(p) if p.as_char() == '<')).cloned().collect();
+    let plain: Vec<TokenTree> = path
+        .iter()
+        .take_while(|token| !matches!(token, TokenTree::Punct(p) if p.as_char() == '<'))
+        .cloned()
+        .collect();
     if plain.is_empty() || matches!(plain.as_slice(), [TokenTree::Punct(p)] if p.as_char() == '*') {
         return;
     }

@@ -25,7 +25,11 @@ fn run(repo: &Path, args: &[&str], expect: i32) -> String {
     let output = semilla_env(repo, args);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    assert_eq!(output.status.code(), Some(expect), "semilla {args:?}\n--- stdout\n{stdout}\n--- stderr\n{stderr}");
+    assert_eq!(
+        output.status.code(),
+        Some(expect),
+        "semilla {args:?}\n--- stdout\n{stdout}\n--- stderr\n{stderr}"
+    );
     stdout
 }
 
@@ -47,7 +51,11 @@ const NEW: &str = "pub struct Cart {\n    pub entries: Vec<u32>,\n    pub len: u
 fn setup() -> (common::TestDir, PathBuf) {
     let dir = common::TestDir::new();
     let repo = dir.path().join("repo");
-    write(&repo, "Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n");
+    write(
+        &repo,
+        "Cargo.toml",
+        "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    );
     write(&repo, ".gitignore", "/target\n/.semilla/\n");
     write(&repo, "src/lib.rs", OLD);
     git(&repo, &["init", "-q", "-b", "main"]);
@@ -81,9 +89,21 @@ fn cart(b: &before::shop::Cart, a: &after::shop::Cart) -> bool {
 /// count of the claims): mapped by a claim, mapped by Semilla, not mapped.
 fn counts(full: &str) -> [usize; 3] {
     let mut out = [0; 3];
-    for line in full.lines().map(str::trim_start).filter(|line| line.starts_with('n') && line[1..].starts_with(|c: char| c.is_ascii_digit())) {
+    for line in full
+        .lines()
+        .map(str::trim_start)
+        .filter(|line| line.starts_with('n') && line[1..].starts_with(|c: char| c.is_ascii_digit()))
+    {
         let tail = line.split_once(' ').map_or("", |(_, tail)| tail);
-        let at = if tail.starts_with("mapped by claim ") { 0 } else if tail.starts_with("mapped by Semilla ") { 1 } else if tail.starts_with("not mapped ") { 2 } else { continue };
+        let at = if tail.starts_with("mapped by claim ") {
+            0
+        } else if tail.starts_with("mapped by Semilla ") {
+            1
+        } else if tail.starts_with("not mapped ") {
+            2
+        } else {
+            continue;
+        };
         out[at] += 1;
     }
     out
@@ -93,10 +113,17 @@ fn counts(full: &str) -> [usize; 3] {
 /// agent); J not mapped`.
 fn not_mapped(text: &str) -> usize {
     // [R102.8-1] The counts of the map follow the counts of the lines (design 102).
-    let line = text.lines().find_map(|line| line.find("changed nodes: ").map(|at| &line[at..])).unwrap_or_else(|| panic!("no coverage line:\n{text}"));
+    let line = text
+        .lines()
+        .find_map(|line| line.find("changed nodes: ").map(|at| &line[at..]))
+        .unwrap_or_else(|| panic!("no coverage line:\n{text}"));
     // [R98.5-1] The part of the control-flow changes follows (design 98).
     let line = line.split("; control-flow changes: ").next().unwrap_or(line);
-    line.trim_end().strip_suffix(" not mapped").and_then(|rest| rest.rsplit(' ').next()).and_then(|number| number.parse().ok()).unwrap_or_else(|| panic!("{line}"))
+    line.trim_end()
+        .strip_suffix(" not mapped")
+        .and_then(|rest| rest.rsplit(' ').next())
+        .and_then(|number| number.parse().ok())
+        .unwrap_or_else(|| panic!("{line}"))
 }
 
 // rule+ R79.2-1
@@ -109,9 +136,20 @@ fn the_compiled_claims_anchor_an_item_through_a_relation_function_and_the_fields
     let full = run(&repo, &["expand", "--step", "0"], 0);
     // The claim calls `f` through `f_relation` (a function of the intent crate).
     assert!(full.contains("anchor: i2: same `shop::f` → `shop::f`"), "{full}");
-    assert!(full.contains("anchor: i3: relation shop::Cart → shop::Cart; reads `shop::Cart.items` | `shop::Cart.entries`, `shop::Cart.len`"), "{full}");
-    assert!(full.lines().any(|line| line.contains("mapped by claim i2 [R79.2-3]: added `let` `shop::f/S0`")), "{full}");
-    assert!(full.lines().any(|line| line.contains("mapped by claim i3 [R79.2-4]: added field `shop::Cart.len`")), "{full}");
+    assert!(
+        full.contains("anchor: i3: relation shop::Cart → shop::Cart; reads `shop::Cart.items` | `shop::Cart.entries`, `shop::Cart.len`"),
+        "{full}"
+    );
+    assert!(
+        full.lines()
+            .any(|line| line.contains("mapped by claim i2 [R79.2-3]: added `let` `shop::f/S0`")),
+        "{full}"
+    );
+    assert!(
+        full.lines()
+            .any(|line| line.contains("mapped by claim i3 [R79.2-4]: added field `shop::Cart.len`")),
+        "{full}"
+    );
     assert!(counts(&full)[0] >= 4, "{full}");
 }
 
@@ -140,12 +178,19 @@ fn a_body_that_semilla_proves_equivalent_stays_equivalent_and_the_map_gives_its_
     let text = run(&repo, &["step", "the change", "--intent", ".semilla/intent/pr.rs"], 0);
     // `caller` keeps its behavior (an equal MIR text, design 84): the map gives its two new
     // statements the kind "same code" (design 90), and the proof result stays.
-    let line = text.lines().find(|line| line.contains("`shop::caller` (src/lib.rs:")).unwrap_or_else(|| panic!("{text}"));
+    let line = text
+        .lines()
+        .find(|line| line.contains("`shop::caller` (src/lib.rs:"))
+        .unwrap_or_else(|| panic!("{text}"));
     assert!(line.trim_start().starts_with("equal MIR: `shop::caller`"), "{line}");
     assert!(text.contains("changed bodies: 1 equal MIR, "), "{text}");
     let full = run(&repo, &["expand", "--step", "0"], 0);
     for at in ["shop::caller/S0", "shop::caller/S1"] {
-        assert!(full.lines().any(|line| line.contains(&format!("`{at}`")) && line.contains(": same code in f")), "{at}\n{full}");
+        assert!(
+            full.lines()
+                .any(|line| line.contains(&format!("`{at}`")) && line.contains(": same code in f")),
+            "{at}\n{full}"
+        );
     }
 }
 
@@ -155,7 +200,10 @@ fn a_node_that_is_not_mapped_changes_no_proof_result() {
     let (_dir, repo) = setup();
     write(&repo, ".semilla/intent/pr.rs", INTENT);
     let text = run(&repo, &["step", "the change", "--intent", ".semilla/intent/pr.rs"], 0);
-    assert!(text.lines().any(|line| line.trim_start().starts_with("equal MIR: `shop::caller`")), "{text}");
+    assert!(
+        text.lines().any(|line| line.trim_start().starts_with("equal MIR: `shop::caller`")),
+        "{text}"
+    );
     // Each request line has its template or its cause, and the step passes with it.
     let full = run(&repo, &["expand", "--step", "0"], 0);
     assert_eq!(counts(&full)[2], not_mapped(&text), "{full}");
@@ -164,7 +212,10 @@ fn a_node_that_is_not_mapped_changes_no_proof_result() {
 
 /// The templates of the lines that are not mapped in a full text.
 fn templates(text: &str) -> Vec<String> {
-    text.lines().filter_map(|line| line.trim_start().strip_prefix("template: ")).map(str::to_string).collect()
+    text.lines()
+        .filter_map(|line| line.trim_start().strip_prefix("template: "))
+        .map(str::to_string)
+        .collect()
 }
 
 // rule+ R79.5-1
@@ -195,7 +246,10 @@ fn the_json_the_full_text_and_the_coverage_line_give_the_same_map() {
     let entries = map["entries"].as_array().expect("the entries");
     assert_eq!(entries.len() as u64, map["nodes"].as_u64().unwrap());
     // Each entry of the map has its kind and the fact that holds it.
-    assert!(entries.iter().all(|entry| entry["kind"].is_string() && entry["entry"].is_string()), "{map:#}");
+    assert!(
+        entries.iter().all(|entry| entry["kind"].is_string() && entry["entry"].is_string()),
+        "{map:#}"
+    );
     let count = |state: &str| entries.iter().filter(|entry| entry["state"] == state).count();
     let full = run(&repo, &["status", "--verbose"], 0);
     assert_eq!([count("claim"), count("semilla"), count("not_mapped")], counts(&full));

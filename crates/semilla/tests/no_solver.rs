@@ -31,7 +31,11 @@ fn run_env(repo: &Path, args: &[&str], env: &[(&str, &str)], expect: i32) -> Str
     let output = semilla_env(repo, args, env);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    assert_eq!(output.status.code(), Some(expect), "semilla {args:?}\n--- stdout\n{stdout}\n--- stderr\n{stderr}");
+    assert_eq!(
+        output.status.code(),
+        Some(expect),
+        "semilla {args:?}\n--- stdout\n{stdout}\n--- stderr\n{stderr}"
+    );
     stdout
 }
 
@@ -83,7 +87,11 @@ pub fn grow(x: u32) -> u32 { let y = x.wrapping_add(1); y }
 fn setup() -> (common::TestDir, PathBuf) {
     let dir = common::TestDir::new();
     let repo = dir.path().join("repo");
-    write(&repo, "Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n");
+    write(
+        &repo,
+        "Cargo.toml",
+        "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    );
     write(&repo, ".gitignore", "/target\n/.semilla/\n");
     write(&repo, "src/lib.rs", OLD);
     git(&repo, &["init", "-q", "-b", "main"]);
@@ -95,12 +103,16 @@ fn setup() -> (common::TestDir, PathBuf) {
 
 /// The line of a body in the section "control flow".
 fn body_line<'a>(text: &'a str, name: &str) -> &'a str {
-    text.lines().find(|line| line.trim_start().starts_with(&format!("{name} ("))).unwrap_or_else(|| panic!("no line of `{name}`:\n{text}"))
+    text.lines()
+        .find(|line| line.trim_start().starts_with(&format!("{name} (")))
+        .unwrap_or_else(|| panic!("no line of `{name}`:\n{text}"))
 }
 
 /// The coverage line of a body (the section "semantic changes").
 fn cover_line<'a>(text: &'a str, name: &str) -> &'a str {
-    text.lines().find(|line| line.contains(&format!(": `{name}` ("))).unwrap_or_else(|| panic!("no coverage line of `{name}`:\n{text}"))
+    text.lines()
+        .find(|line| line.contains(&format!(": `{name}` (")))
+        .unwrap_or_else(|| panic!("no coverage line of `{name}`:\n{text}"))
 }
 
 /// A solver that writes one line to a marker file at each start, then runs the solver of the
@@ -109,7 +121,11 @@ fn marker_solver(dir: &Path) -> (PathBuf, PathBuf) {
     let marker = dir.join("solver-starts");
     let script = dir.join("z3-marker");
     let real = workspace_root().join(".semilla/tools/z3");
-    let tail = if real.exists() { format!("exec '{}' \"$@\"", real.display()) } else { "echo 'Z3 version 4.13.0 - 64 bit'".to_string() };
+    let tail = if real.exists() {
+        format!("exec '{}' \"$@\"", real.display())
+    } else {
+        "echo 'Z3 version 4.13.0 - 64 bit'".to_string()
+    };
     std::fs::write(&script, format!("#!/bin/sh\necho start >> '{}'\n{tail}\n", marker.display())).unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -118,7 +134,12 @@ fn marker_solver(dir: &Path) -> (PathBuf, PathBuf) {
 
 /// The text of the tool `results` of `semilla mcp` with `verbose`.
 fn mcp_results(repo: &Path, env: &[(&str, &str)]) -> String {
-    let mut child = command(repo, env).arg("mcp").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut child = command(repo, env)
+        .arg("mcp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = BufReader::new(child.stdout.take().unwrap());
     let mut ask = |message: serde_json::Value| -> serde_json::Value {
@@ -128,8 +149,12 @@ fn mcp_results(repo: &Path, env: &[(&str, &str)]) -> String {
         stdout.read_line(&mut line).unwrap();
         serde_json::from_str(&line).unwrap()
     };
-    ask(serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}}));
-    let answer = ask(serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "results", "arguments": {"verbose": true, "wait": 600}}}));
+    ask(
+        serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}}),
+    );
+    let answer = ask(
+        serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "results", "arguments": {"verbose": true, "wait": 600}}}),
+    );
     drop(stdin);
     child.wait().unwrap();
     answer["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string()
@@ -166,7 +191,11 @@ fn a_step_with_no_claim_gives_equal_mir_or_mir_changes_and_starts_no_solver() {
     let env = [("SEMILLA_Z3", solver.to_str().unwrap())];
     let text = run_env(&repo, &["step", "the change"], &env, 0);
     // [R84.7-1] No solver process starts, also not for `--version`.
-    assert!(!marker.exists(), "the solver started: {}\n{text}", std::fs::read_to_string(&marker).unwrap_or_default());
+    assert!(
+        !marker.exists(),
+        "the solver started: {}\n{text}",
+        std::fs::read_to_string(&marker).unwrap_or_default()
+    );
     // [R84.1-1] An equal MIR text with no changed callee: "equal MIR". A changed text: "MIR
     // changes", with no result of the solver.
     assert!(body_line(&text, "shop::quiet").ends_with("equivalent (proved by equal MIR)"), "{text}");
@@ -174,9 +203,19 @@ fn a_step_with_no_claim_gives_equal_mir_or_mir_changes_and_starts_no_solver() {
     assert!(body_line(&text, "shop::tier").ends_with("; MIR changes"), "{text}");
     // [R84.1-2] The text of `top` is equal, but its callee `mid` calls the changed `base`: the
     // closure of the changed bodies has `mid`, so the equal text is no proof.
-    assert!(body_line(&text, "shop::top").contains("MIR changes (the same MIR text; a changed callee: `shop::mid`)"), "{text}");
+    assert!(
+        body_line(&text, "shop::top").contains("MIR changes (the same MIR text; a changed callee: `shop::mid`)"),
+        "{text}"
+    );
     // [R84.2-3] No result of the solver for a body with no claim.
-    for words in ["not decided", "; different", "different (", "different:", "suggested test", "proved by SMT"] {
+    for words in [
+        "not decided",
+        "; different",
+        "different (",
+        "different:",
+        "suggested test",
+        "proved by SMT",
+    ] {
         assert!(!text.contains(words), "{words}: {text}");
     }
     // [R84.1-3] No walk of the callers.
@@ -187,23 +226,45 @@ fn a_step_with_no_claim_gives_equal_mir_or_mir_changes_and_starts_no_solver() {
     assert!(text.contains("MIR changes alone; the body: MIR changes"), "{text}");
     // [R84.2-1] One line for each body with "MIR changes": the body and its template.
     let line = cover_line(&text, "shop::half");
-    assert!(line.contains("MIR changes with no claim: `shop::half`") && line.contains("`#[same(shop::half)] fn half_same() {}`") && line.contains("#[change(shop::half)] fn half_change(x: u32) -> bool { … }") && line.contains("#[different(shop::half)] fn half_different() -> bool { … }"), "{line}");
+    assert!(
+        line.contains("MIR changes with no claim: `shop::half`")
+            && line.contains("`#[same(shop::half)] fn half_same() {}`")
+            && line.contains("#[change(shop::half)] fn half_change(x: u32) -> bool { … }")
+            && line.contains("#[different(shop::half)] fn half_different() -> bool { … }"),
+        "{line}"
+    );
     // [R84.6-1] The counts of the changed bodies.
-    assert!(text.contains("changed bodies: 1 equal MIR, 0 explained by claims, 6 MIR changes with no claim"), "{text}");
+    assert!(
+        text.contains("changed bodies: 1 equal MIR, 0 explained by claims, 6 MIR changes with no claim"),
+        "{text}"
+    );
     // [R84.4-1] "MIR changes" reads as "not decided" for the list "not stated" (R71.3-1: the form
     // of a line that the check did not decide) and for the coverage; "equal MIR" reads as
     // "equivalent": `quiet` has the state of an equivalent body.
     // [R92.5-1] The line of the gap list is below the entry (design 92).
     // [R102.7-2] The option of the gap list is a hint of the remaining diff (design 102).
-    assert!(text.contains("to explain it: the check did not decide if the behavior changes") || text.contains("      derived by Semilla: "), "{text}");
+    assert!(
+        text.contains("to explain it: the check did not decide if the behavior changes") || text.contains("      derived by Semilla: "),
+        "{text}"
+    );
     assert!(text.contains("    equal MIR: `shop::quiet`"), "{text}");
     // [R84.6-1] The JSON, `status --verbose`, and the tool `results` of MCP have the same data.
     let status = run_env(&repo, &["status", "--verbose"], &env, 0);
-    assert!(status.contains("changed bodies: 1 equal MIR, 0 explained by claims, 6 MIR changes with no claim") && status.contains("MIR changes with no claim: `shop::tier`"), "{status}");
+    assert!(
+        status.contains("changed bodies: 1 equal MIR, 0 explained by claims, 6 MIR changes with no claim")
+            && status.contains("MIR changes with no claim: `shop::tier`"),
+        "{status}"
+    );
     let json = run_env(&repo, &["verify", "--json"], &env, 0);
-    assert!(json.contains("\"state\": \"no_claim\"") && json.contains("\"state\": \"equivalent\""), "{json}");
+    assert!(
+        json.contains("\"state\": \"no_claim\"") && json.contains("\"state\": \"equivalent\""),
+        "{json}"
+    );
     let results = mcp_results(&repo, &env);
-    assert!(results.contains("changed bodies: 1 equal MIR, 0 explained by claims, 6 MIR changes with no claim"), "{results}");
+    assert!(
+        results.contains("changed bodies: 1 equal MIR, 0 explained by claims, 6 MIR changes with no claim"),
+        "{results}"
+    );
     assert!(!marker.exists(), "a command after the step started the solver");
 }
 
@@ -221,18 +282,34 @@ fn a_body_with_a_claim_keeps_the_engine_and_starts_the_solver() {
     }
     let (solver, marker) = marker_solver(dir.path());
     write(&repo, ".semilla/intent/step.rs", CLAIMS);
-    let text = run_env(&repo, &["step", "the change", "--intent", ".semilla/intent/step.rs"], &[("SEMILLA_Z3", solver.to_str().unwrap())], 1);
+    let text = run_env(
+        &repo,
+        &["step", "the change", "--intent", ".semilla/intent/step.rs"],
+        &[("SEMILLA_Z3", solver.to_str().unwrap())],
+        1,
+    );
     // [R84.7-1] The claims start the solver.
     assert!(marker.exists(), "{text}");
     // [R84.3-1] An empty `#[same]` claim is the full compare of today: a proof by the solver, and
     // a sure difference with its input and its suggested test.
-    let claim = |id: &str| text.lines().find(|line| line.contains(&format!(" {id} "))).unwrap_or_else(|| panic!("no line of {id}:\n{text}")).to_string();
+    let claim = |id: &str| {
+        text.lines()
+            .find(|line| line.contains(&format!(" {id} ")))
+            .unwrap_or_else(|| panic!("no line of {id}:\n{text}"))
+            .to_string()
+    };
     assert!(claim("i1").contains("proved") && claim("i1").contains("equivalent by SMT"), "{text}");
-    assert!(claim("i2").contains("false: for k = 3: before returns 0, after returns 1") && claim("i2").contains("suggested test `semilla_test_tier_"), "{text}");
+    assert!(
+        claim("i2").contains("false: for k = 3: before returns 0, after returns 1") && claim("i2").contains("suggested test `semilla_test_tier_"),
+        "{text}"
+    );
     // [R84.2-1] A body with a claim is not "MIR changes with no claim": the proved claim explains
     // `half`, and the false claim leaves `tier` with its claim.
     assert!(cover_line(&text, "shop::half").starts_with("      explained by claim i1"), "{text}");
-    assert!(cover_line(&text, "shop::tier").contains("not explained by its claims: `shop::tier`"), "{text}");
+    assert!(
+        cover_line(&text, "shop::tier").contains("not explained by its claims: `shop::tier`"),
+        "{text}"
+    );
     assert!(text.contains("changed bodies: 1 equal MIR, 1 explained by claims, 4 MIR changes with no claim, 1 MIR changes that the claims on the item do not explain"), "{text}");
     // [R84.2-3] The result of the solver is the result of the claim; the body line keeps the
     // equal-MIR check.
@@ -256,17 +333,32 @@ fn each_template_of_a_body_with_no_claim_passes_the_check_of_the_intent_files() 
         let path = format!(".semilla/intent/t{index}.rs");
         write(&repo, &path, &format!("use semilla_intent::prelude::*;\n\n{template}\n"));
         let output = semilla_env(&repo, &["intent", "check", &path], &[]);
-        assert!(output.status.success(), "{template}\n{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+        assert!(
+            output.status.success(),
+            "{template}\n{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
     // [R84.2-2] An item with no claim (a step with an intent file that has no claim on the
     // item): since design 90 the map gives the node of `grow` its kind from the MIR, so no
     // request of the node names it, and the line of the body keeps its own template.
     let (_dir, repo) = setup();
-    write(&repo, ".semilla/intent/step.rs", "use semilla_intent::prelude::*;\n\n#[same(shop::half)]\nfn half_same() {}\n");
+    write(
+        &repo,
+        ".semilla/intent/step.rs",
+        "use semilla_intent::prelude::*;\n\n#[same(shop::half)]\nfn half_same() {}\n",
+    );
     let text = run(&repo, &["step", "the claim", "--intent", ".semilla/intent/step.rs"], 0);
     let line = cover_line(&text, "shop::grow");
-    assert!(!line.contains("the claim template of the node n") && line.contains("`#[same(shop::grow)] fn grow_same() {}`"), "{line}\n{text}");
+    assert!(
+        !line.contains("the claim template of the node n") && line.contains("`#[same(shop::grow)] fn grow_same() {}`"),
+        "{line}\n{text}"
+    );
     assert!(!text.contains("template: #[same(shop::grow)]"), "{text}");
     // The negative case: an item with no such node keeps its own template.
-    assert!(cover_line(&text, "shop::tier").contains("`#[same(shop::tier)] fn tier_same() {}`"), "{text}");
+    assert!(
+        cover_line(&text, "shop::tier").contains("`#[same(shop::tier)] fn tier_same() {}`"),
+        "{text}"
+    );
 }

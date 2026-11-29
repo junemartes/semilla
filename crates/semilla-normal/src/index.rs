@@ -52,7 +52,11 @@ pub struct TextFacts {
 impl TextFacts {
     /// The facts of a text and a shape.
     pub fn of(text: &str, shape: &str) -> TextFacts {
-        TextFacts { text: digest(text), shape: digest(shape), paths: path_runs(text) }
+        TextFacts {
+            text: digest(text),
+            shape: digest(shape),
+            paths: path_runs(text),
+        }
     }
 }
 
@@ -115,7 +119,10 @@ pub struct Known {
 impl Known {
     /// Facts that the index gives.
     pub fn index(facts: Arc<TextFacts>) -> Known {
-        Known { facts: OnceLock::from(facts), index: true }
+        Known {
+            facts: OnceLock::from(facts),
+            index: true,
+        }
     }
 
     /// The facts, made at the first read if the index did not give them.
@@ -243,9 +250,13 @@ impl Builder {
             return Some(None);
         }
         let members = crate::lazy::members(line)?;
-        let forms: Vec<&(&str, std::ops::Range<usize>, std::ops::Range<usize>)> = members.iter().filter(|(key, _, _)| crate::lazy_member(key).is_some()).collect();
+        let forms: Vec<&(&str, std::ops::Range<usize>, std::ops::Range<usize>)> =
+            members.iter().filter(|(key, _, _)| crate::lazy_member(key).is_some()).collect();
         // Two members with one key: the full parse gives its error.
-        if [false, true].iter().any(|kind| forms.iter().filter(|(key, _, _)| crate::lazy_member(key) == Some(*kind)).count() > 1) {
+        if [false, true]
+            .iter()
+            .any(|kind| forms.iter().filter(|(key, _, _)| crate::lazy_member(key) == Some(*kind)).count() > 1)
+        {
             return None;
         }
         let mut rest = Vec::with_capacity(line.len());
@@ -280,7 +291,16 @@ impl Builder {
         set_forms(&mut record, q, qx, file);
         let facts = Arc::new(TextFacts::of(&record.text, &record.shape));
         record.known = Known::index(facts.clone());
-        self.index.entries.push(Entry { name: record.name.clone(), level: record.level.clone(), target: record.target.clone(), line: (start as u64, full as u64), q, qx, facts, rest });
+        self.index.entries.push(Entry {
+            name: record.name.clone(),
+            level: record.level.clone(),
+            target: record.target.clone(),
+            line: (start as u64, full as u64),
+            q,
+            qx,
+            facts,
+            rest,
+        });
         Some(Some(record))
     }
 
@@ -295,7 +315,11 @@ impl Builder {
 /// Sets the two forms of a record from their states in the index.
 fn set_forms(record: &mut BodyRecord, q: Form, qx: Form, file: Option<&Arc<std::fs::File>>) {
     let lazy = |form: Form| match (form, file) {
-        (Form::At((offset, len)), Some(file)) => Some(crate::lazy::LazyText::at(crate::lazy::Place { file: file.clone(), offset, len: len as usize })),
+        (Form::At((offset, len)), Some(file)) => Some(crate::lazy::LazyText::at(crate::lazy::Place {
+            file: file.clone(),
+            offset,
+            len: len as usize,
+        })),
         (Form::Null, _) => Some(crate::lazy::LazyText::known(None)),
         _ => None,
     };
@@ -421,9 +445,20 @@ pub fn decode(bytes: &[u8]) -> Option<UnitIndex> {
         let line = reader.place()?;
         let (q, qx) = (reader.form()?, reader.form()?);
         let (text, shape) = (reader.digest()?, reader.digest()?);
-        let paths = (0..usize::try_from(reader.number()?).ok()?).map(|_| reader.text()).collect::<Option<Vec<String>>>()?;
+        let paths = (0..usize::try_from(reader.number()?).ok()?)
+            .map(|_| reader.text())
+            .collect::<Option<Vec<String>>>()?;
         let rest = reader.bytes()?.to_vec();
-        entries.push(Entry { name, level, target, line, q, qx, facts: Arc::new(TextFacts { text, shape, paths }), rest });
+        entries.push(Entry {
+            name,
+            level,
+            target,
+            line,
+            q,
+            qx,
+            facts: Arc::new(TextFacts { text, shape, paths }),
+            rest,
+        });
     }
     (reader.at == bytes.len()).then_some(UnitIndex { settings, entries })
 }
@@ -466,7 +501,12 @@ mod tests {
     // rule+ R99.5-2
     #[test]
     fn the_index_of_a_stream_is_the_index_of_the_bytes() {
-        let texts = [LINES.to_string(), LINES.replace('\n', "\r\n"), format!("\n{LINES}\n"), LINES.trim_end().to_string()];
+        let texts = [
+            LINES.to_string(),
+            LINES.replace('\n', "\r\n"),
+            format!("\n{LINES}\n"),
+            LINES.trim_end().to_string(),
+        ];
         for text in texts {
             let (index, _) = build(text.as_bytes(), None).unwrap();
             let streamed = build_stream(std::io::BufReader::with_capacity(16, text.as_bytes())).unwrap();
@@ -487,7 +527,10 @@ mod tests {
     fn a_line_that_is_not_of_the_plain_form_gives_no_index() {
         let dir = tempfile::tempdir().unwrap();
         // Two members `q`: the full parse gives its error, and no index is made.
-        let path = file(dir.path(), "{\"name\":\"k::f\",\"level\":\"n0\",\"text\":\"t\",\"q\":\"a\",\"q\":\"b\"}\n");
+        let path = file(
+            dir.path(),
+            "{\"name\":\"k::f\",\"level\":\"n0\",\"text\":\"t\",\"q\":\"a\",\"q\":\"b\"}\n",
+        );
         assert!(build(&std::fs::read(&path).unwrap(), None).is_none());
         // A cut index is not an index.
         let (index, _) = build(LINES.as_bytes(), None).unwrap();

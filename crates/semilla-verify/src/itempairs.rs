@@ -27,7 +27,10 @@ pub const RULE_STATE: &str = "R104.1-3";
 
 /// True if `path` is `root` or an item in it.
 fn under(path: &str, root: &str) -> bool {
-    path == root || path.strip_prefix(root).is_some_and(|rest| rest.starts_with("::") || rest.starts_with('.'))
+    path == root
+        || path
+            .strip_prefix(root)
+            .is_some_and(|rest| rest.starts_with("::") || rest.starts_with('.'))
 }
 
 /// The modules and the other owners of a path, from the nearest to the crate root.
@@ -49,7 +52,9 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
     // "equal code" is a guarantee only for compared code.
     let mut not_compared: Vec<usize> = Vec::new();
     for (index, fact) in outcome.report.facts.iter().enumerate().filter(|(_, fact)| fact.part == "identity") {
-        let Some(old) = fact.at.as_ref().map(|at| at.item.clone()) else { continue };
+        let Some(old) = fact.at.as_ref().map(|at| at.item.clone()) else {
+            continue;
+        };
         let Some(new) = outcome.renames.items.get(&old).cloned() else { continue };
         // The bodies of the pair: each compiled body of an item of the new path (the compare
         // gives it the new name), and each body of the old path that the compare did not pair.
@@ -74,24 +79,62 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
         // name map and is equal under the name map and a pair of types that holds with only
         // "maps" lines is equal code under the maps (a guarantee: the bodies are compared).
         let typed: Vec<&crate::typepair::Checked> = outcome.transforms.types.iter().filter(|pair| pair.guarantee()).collect();
-        let under_types: Vec<String> = differ.iter().filter(|body| typed.iter().any(|pair| pair.equal.contains(body))).cloned().collect();
-        let by: Vec<String> = typed.iter().filter(|pair| under_types.iter().any(|body| pair.equal.contains(body))).map(|pair| pair.label()).collect();
+        let under_types: Vec<String> = differ
+            .iter()
+            .filter(|body| typed.iter().any(|pair| pair.equal.contains(body)))
+            .cloned()
+            .collect();
+        let by: Vec<String> = typed
+            .iter()
+            .filter(|pair| under_types.iter().any(|body| pair.equal.contains(body)))
+            .map(|pair| pair.label())
+            .collect();
         differ.retain(|body| !under_types.contains(body));
-        let maps_text = if under_types.is_empty() { String::new() } else { format!(" and {}", by.join(", ")) };
+        let maps_text = if under_types.is_empty() {
+            String::new()
+        } else {
+            format!(" and {}", by.join(", "))
+        };
         // Each other entry of an item of the pair: an edit under the name map.
         // A line of the public API of the pair (R92.4-1) is a part of the pair, not a difference.
-        let inside = |other: &Fact| other.id != fact.id && other.part != "identity" && !matches!(other.category, Category::Move | Category::Rename) && other.at.as_ref().is_some_and(|at| under(&at.item, &new) || under(&at.item, &old));
+        let inside = |other: &Fact| {
+            other.id != fact.id
+                && other.part != "identity"
+                && !matches!(other.category, Category::Move | Category::Rename)
+                && other.at.as_ref().is_some_and(|at| under(&at.item, &new) || under(&at.item, &old))
+        };
         // [R106.3-1] When each body of the pair is equal code under the maps, a change of the
         // compiled code with no edit at its place (R92.4-1) is the change that the maps explain.
         let explained = |other: &Fact| differ.is_empty() && !under_types.is_empty() && other.no_edit();
-        let mut others: Vec<String> = outcome.report.facts.iter().filter(|other| inside(other) && !explained(other)).map(|other| other.id.clone()).collect();
+        let mut others: Vec<String> = outcome
+            .report
+            .facts
+            .iter()
+            .filter(|other| inside(other) && !explained(other))
+            .map(|other| other.id.clone())
+            .collect();
         // [R104.1-2] The new gate: the attribute edits of an owner of the new or the old path.
-        let gate = outcome.pair_gates.iter().find(|(from, to, _)| *from == old && *to == new).map(|(_, _, text)| text.clone());
+        let gate = outcome
+            .pair_gates
+            .iter()
+            .find(|(from, to, _)| *from == old && *to == new)
+            .map(|(_, _, text)| text.clone());
         let mut gate_text = String::new();
         if let Some(text) = &gate {
             let roots: Vec<&str> = owners(&new).into_iter().chain(owners(&old)).collect();
-            let gates: Vec<String> = outcome.report.facts.iter().filter(|other| other.category == Category::Attribute || other.category == Category::Added || other.category == Category::Removed).filter(|other| other.at.as_ref().is_some_and(|at| roots.contains(&at.item.as_str())) && other.description.contains("cfg")).map(|other| other.id.clone()).collect();
-            let links = if gates.is_empty() { "the gate is an edit of a parent module".to_string() } else { format!("the entries of the gate: {}", gates.join(", ")) };
+            let gates: Vec<String> = outcome
+                .report
+                .facts
+                .iter()
+                .filter(|other| other.category == Category::Attribute || other.category == Category::Added || other.category == Category::Removed)
+                .filter(|other| other.at.as_ref().is_some_and(|at| roots.contains(&at.item.as_str())) && other.description.contains("cfg"))
+                .map(|other| other.id.clone())
+                .collect();
+            let links = if gates.is_empty() {
+                "the gate is an edit of a parent module".to_string()
+            } else {
+                format!("the entries of the gate: {}", gates.join(", "))
+            };
             gate_text = format!("; a new gate ({RULE_GATE}): {text}; {links}");
             for id in gates {
                 if !others.contains(&id) {
@@ -105,18 +148,39 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
         }
         let state = if !alone.is_empty() {
             let list: Vec<String> = alone.iter().take(3).map(|name| format!("`{name}`")).collect();
-            format!("not compared ({RULE_STATE}): the compare has {} body(ies) of the pair on one side only ({}), so the pair gives no guarantee of the compiled code", alone.len(), list.join(", "))
+            format!(
+                "not compared ({RULE_STATE}): the compare has {} body(ies) of the pair on one side only ({}), so the pair gives no guarantee of the compiled code",
+                alone.len(),
+                list.join(", ")
+            )
         } else if differ.is_empty() && others.is_empty() && gate.is_none() {
             if compared == 0 {
                 format!("equal code ({RULE_STATE}): no other difference, and the pair has no compiled body")
             } else if under_types.is_empty() {
                 format!("equal code ({RULE_STATE}): the compiled code of {compared} body(ies) is equal under the name map")
             } else {
-                format!("equal code under the maps ({RULE_STATE}, {RULE_MAPS}): the compiled code of {compared} body(ies) is equal under the name map{maps_text}")
+                format!(
+                    "equal code under the maps ({RULE_STATE}, {RULE_MAPS}): the compiled code of {compared} body(ies) is equal under the name map{maps_text}"
+                )
             }
         } else {
-            let code = if differ.is_empty() { format!("the compiled code of {compared} body(ies) is equal under the name map{maps_text}") } else if under_types.is_empty() { format!("the compiled code of {} of {compared} body(ies) differs under the name map", differ.len()) } else { format!("the compiled code of {} of {compared} body(ies) differs under the name map{maps_text}", differ.len()) };
-            if others.is_empty() && gate.is_some() { format!("a pair with a new gate and no other entry ({RULE_STATE}); {code}") } else if others.is_empty() { format!("a pair with no other entry ({RULE_STATE}); {code}") } else { format!("a pair with {} other entries ({RULE_STATE}): {}; {code}", others.len(), others.join(", ")) }
+            let code = if differ.is_empty() {
+                format!("the compiled code of {compared} body(ies) is equal under the name map{maps_text}")
+            } else if under_types.is_empty() {
+                format!("the compiled code of {} of {compared} body(ies) differs under the name map", differ.len())
+            } else {
+                format!(
+                    "the compiled code of {} of {compared} body(ies) differs under the name map{maps_text}",
+                    differ.len()
+                )
+            };
+            if others.is_empty() && gate.is_some() {
+                format!("a pair with a new gate and no other entry ({RULE_STATE}); {code}")
+            } else if others.is_empty() {
+                format!("a pair with no other entry ({RULE_STATE}); {code}")
+            } else {
+                format!("a pair with {} other entries ({RULE_STATE}): {}; {code}", others.len(), others.join(", "))
+            }
         };
         updates.push((index, format!("{state}{gate_text}")));
     }
@@ -149,14 +213,23 @@ fn impl_header(path: &str) -> Option<String> {
 /// The changed lines of a step in a range of lines of a file, on one side, and the blank changed
 /// lines next to them.
 fn changed_in(report: &semilla_core::StepReport, tree: &Workspace, file: &str, old: bool, start: usize, end: usize) -> Vec<usize> {
-    let changed: Vec<usize> = report.hunks.iter().filter(|hunk| hunk.file == file).flat_map(|hunk| {
-        let (from, to) = hunk.range(old);
-        from..to
-    }).collect();
+    let changed: Vec<usize> = report
+        .hunks
+        .iter()
+        .filter(|hunk| hunk.file == file)
+        .flat_map(|hunk| {
+            let (from, to) = hunk.range(old);
+            from..to
+        })
+        .collect();
     let text: Vec<&str> = tree.rust_files.get(file).map(|text| text.lines().collect()).unwrap_or_default();
     let blank = |line: usize| line >= 1 && text.get(line - 1).is_some_and(|text| text.trim().is_empty());
     let mut out: Vec<usize> = changed.iter().copied().filter(|line| start <= *line && *line <= end).collect();
-    let more: Vec<usize> = changed.iter().copied().filter(|line| blank(*line) && (out.contains(&(line + 1)) || out.contains(&line.saturating_sub(1)))).collect();
+    let more: Vec<usize> = changed
+        .iter()
+        .copied()
+        .filter(|line| blank(*line) && (out.contains(&(line + 1)) || out.contains(&line.saturating_sub(1))))
+        .collect();
     out.extend(more);
     out.sort();
     out.dedup();
@@ -173,9 +246,37 @@ pub(crate) fn impl_moves(input: &StepInput, outcome: &mut StepOutcome) {
     let trees = [input.before, input.after];
     // An impl block, or a method of an impl block: the key is the header of the block (and the
     // name of the method).
-    let side_of = |fact: &Fact, tree: &Workspace| fact.at.as_ref().and_then(|at| tree.items.get(&at.item)).filter(|item| item.kind == ItemKind::Impl || (item.kind == ItemKind::Fn && block_of(tree, item).is_some())).map(|item| item.path.clone());
-    let removed: Vec<(usize, String)> = outcome.report.facts.iter().enumerate().filter(|(_, fact)| fact.kind == Some(EntryKind::Delete) && fact.at.as_ref().is_some_and(|at| at.path.is_empty())).filter_map(|(index, fact)| side_of(fact, trees[0]).filter(|path| !trees[1].items.contains_key(path)).map(|path| (index, path))).collect();
-    let added: Vec<(usize, String)> = outcome.report.facts.iter().enumerate().filter(|(_, fact)| fact.kind == Some(EntryKind::Add) && fact.at.as_ref().is_some_and(|at| at.path.is_empty())).filter_map(|(index, fact)| side_of(fact, trees[1]).filter(|path| !trees[0].items.contains_key(path)).map(|path| (index, path))).collect();
+    let side_of = |fact: &Fact, tree: &Workspace| {
+        fact.at
+            .as_ref()
+            .and_then(|at| tree.items.get(&at.item))
+            .filter(|item| item.kind == ItemKind::Impl || (item.kind == ItemKind::Fn && block_of(tree, item).is_some()))
+            .map(|item| item.path.clone())
+    };
+    let removed: Vec<(usize, String)> = outcome
+        .report
+        .facts
+        .iter()
+        .enumerate()
+        .filter(|(_, fact)| fact.kind == Some(EntryKind::Delete) && fact.at.as_ref().is_some_and(|at| at.path.is_empty()))
+        .filter_map(|(index, fact)| {
+            side_of(fact, trees[0])
+                .filter(|path| !trees[1].items.contains_key(path))
+                .map(|path| (index, path))
+        })
+        .collect();
+    let added: Vec<(usize, String)> = outcome
+        .report
+        .facts
+        .iter()
+        .enumerate()
+        .filter(|(_, fact)| fact.kind == Some(EntryKind::Add) && fact.at.as_ref().is_some_and(|at| at.path.is_empty()))
+        .filter_map(|(index, fact)| {
+            side_of(fact, trees[1])
+                .filter(|path| !trees[0].items.contains_key(path))
+                .map(|path| (index, path))
+        })
+        .collect();
     let body_index = crate::checks::BodyIndex::new(&outcome.bodies, input.after, input.before);
     for (old_fact, old_path) in &removed {
         // The header of a block: the text of the block before its first `{` (with the generic
@@ -193,39 +294,84 @@ pub(crate) fn impl_moves(input: &StepInput, outcome: &mut StepOutcome) {
             }
             let block = block_of(tree, item)?;
             // The module of a method: the path of the method has its module and its type.
-            Some((format!("{}::{}", header_of(block)?, crate::identity::name(path)), format!("{} {}", crate::identity::owner(crate::identity::owner(path)), item.file)))
+            Some((
+                format!("{}::{}", header_of(block)?, crate::identity::name(path)),
+                format!("{} {}", crate::identity::owner(crate::identity::owner(path)), item.file),
+            ))
         };
         let Some((header, old_module)) = key(trees[0], old_path) else { continue };
-        let partners: Vec<&(usize, String)> = added.iter().filter(|(_, path)| key(trees[1], path).is_some_and(|(other, module)| other == header && module != old_module)).collect();
-        let rivals = removed.iter().filter(|(_, path)| key(trees[0], path).is_some_and(|(other, _)| other == header)).count();
+        let partners: Vec<&(usize, String)> = added
+            .iter()
+            .filter(|(_, path)| key(trees[1], path).is_some_and(|(other, module)| other == header && module != old_module))
+            .collect();
+        let rivals = removed
+            .iter()
+            .filter(|(_, path)| key(trees[0], path).is_some_and(|(other, _)| other == header))
+            .count();
         if partners.len() != 1 || rivals != 1 {
             if partners.len() > 1 {
                 let list: Vec<String> = partners.iter().map(|(_, path)| format!("`{path}`")).collect();
-                outcome.report.notes.push(format!("`{old_path}` → {}: a tie of {} impl blocks with an equal header ({RULE_IMPL}); Semilla derives no move", list.join(", "), partners.len()));
+                outcome.report.notes.push(format!(
+                    "`{old_path}` → {}: a tie of {} impl blocks with an equal header ({RULE_IMPL}); Semilla derives no move",
+                    list.join(", "),
+                    partners.len()
+                ));
             }
             continue;
         }
         let (new_fact, new_path) = partners[0];
-        let (Some(old_item), Some(new_item)) = (trees[0].items.get(old_path), trees[1].items.get(new_path)) else { continue };
+        let (Some(old_item), Some(new_item)) = (trees[0].items.get(old_path), trees[1].items.get(new_path)) else {
+            continue;
+        };
         // The methods of the two blocks: their compiled bodies are on the two sides.
-        let methods: Vec<&crate::BodyComparison> = outcome.bodies.iter().filter(|body| body_index.item_of(body).is_some_and(|item| item == *new_path || item == *old_path || item.starts_with(&format!("{new_path}::")) || item.starts_with(&format!("{old_path}::")))).collect();
-        let alone = methods.iter().filter(|body| matches!(body.status, crate::BodyStatus::BeforeOnly | crate::BodyStatus::AfterOnly)).count();
-        let differ = methods.iter().filter(|body| matches!(body.status, crate::BodyStatus::Different { .. })).count();
+        let methods: Vec<&crate::BodyComparison> = outcome
+            .bodies
+            .iter()
+            .filter(|body| {
+                body_index.item_of(body).is_some_and(|item| {
+                    item == *new_path || item == *old_path || item.starts_with(&format!("{new_path}::")) || item.starts_with(&format!("{old_path}::"))
+                })
+            })
+            .collect();
+        let alone = methods
+            .iter()
+            .filter(|body| matches!(body.status, crate::BodyStatus::BeforeOnly | crate::BodyStatus::AfterOnly))
+            .count();
+        let differ = methods
+            .iter()
+            .filter(|body| matches!(body.status, crate::BodyStatus::Different { .. }))
+            .count();
         let flat = |text: &str| text.split_whitespace().collect::<String>();
         let same_tokens = flat(&old_item.text) == flat(&new_item.text);
         if (alone > 0 || methods.is_empty()) && !same_tokens {
             continue;
         }
         let state = if methods.is_empty() {
-            format!("equal tokens ({RULE_STATE}): the compare finds no compiled body of the blocks, and the token texts of the two blocks are equal; no guarantee of the compiled code")
+            format!(
+                "equal tokens ({RULE_STATE}): the compare finds no compiled body of the blocks, and the token texts of the two blocks are equal; no guarantee of the compiled code"
+            )
         } else if alone > 0 {
-            format!("equal tokens ({RULE_STATE}): the compare does not pair the {alone} body(ies) of the blocks (their compiled names have the module of the block), and the token texts of the two blocks are equal; no guarantee of the compiled code")
-        } else if differ == 0 { format!("equal code ({RULE_STATE}): the compiled code of {} body(ies) is equal", methods.len()) } else { format!("a pair with other entries ({RULE_STATE}): the compiled code of {differ} of {} body(ies) differs; each difference is an entry of its own", methods.len()) };
+            format!(
+                "equal tokens ({RULE_STATE}): the compare does not pair the {alone} body(ies) of the blocks (their compiled names have the module of the block), and the token texts of the two blocks are equal; no guarantee of the compiled code"
+            )
+        } else if differ == 0 {
+            format!("equal code ({RULE_STATE}): the compiled code of {} body(ies) is equal", methods.len())
+        } else {
+            format!(
+                "a pair with other entries ({RULE_STATE}): the compiled code of {differ} of {} body(ies) differs; each difference is an entry of its own",
+                methods.len()
+            )
+        };
         let check = format!("{RULE_IMPL}, an impl block with an equal header moves to another module (the only candidate); {state}");
         let mut lines: Vec<Position> = Vec::new();
         for (tree, item, old) in [(trees[0], old_item, true), (trees[1], new_item, false)] {
             for line in changed_in(&outcome.report, tree, &item.file, old, item.line_start, item.line_end) {
-                lines.push(Position { file: item.file.clone(), old, start: line, end: line });
+                lines.push(Position {
+                    file: item.file.clone(),
+                    old,
+                    start: line,
+                    end: line,
+                });
             }
         }
         let (old_id, new_id) = (outcome.report.facts[*old_fact].id.clone(), outcome.report.facts[*new_fact].id.clone());
@@ -246,5 +392,10 @@ pub(crate) fn impl_moves(input: &StepInput, outcome: &mut StepOutcome) {
 
 /// The impl block of a method: the innermost impl item of the tree whose lines hold the method.
 fn block_of<'w>(tree: &'w Workspace, item: &semilla_syntax::Item) -> Option<&'w semilla_syntax::Item> {
-    tree.items.values().filter(|other| other.kind == ItemKind::Impl && other.file == item.file && other.line_start <= item.line_start && item.line_end <= other.line_end).min_by_key(|other| other.line_end - other.line_start)
+    tree.items
+        .values()
+        .filter(|other| {
+            other.kind == ItemKind::Impl && other.file == item.file && other.line_start <= item.line_start && item.line_end <= other.line_end
+        })
+        .min_by_key(|other| other.line_end - other.line_start)
 }

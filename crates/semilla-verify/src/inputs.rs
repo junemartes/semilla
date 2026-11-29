@@ -72,12 +72,17 @@ pub fn place_of(def: &str) -> Option<(&str, usize)> {
 
 /// The item of a tree that holds a line of a file: the smallest one.
 pub fn item_at<'a>(ws: &'a Workspace, file: &str, line: usize) -> Option<&'a Item> {
-    ws.items.values().filter(|item| item.file == file && item.line_start <= line && line <= item.line_end).min_by_key(|item| (item.line_end - item.line_start, item.path.len()))
+    ws.items
+        .values()
+        .filter(|item| item.file == file && item.line_start <= line && line <= item.line_end)
+        .min_by_key(|item| (item.line_end - item.line_start, item.path.len()))
 }
 
 /// True if a position of the list is on the side and in the line range of the file.
 pub fn holds(positions: &[Position], old: bool, file: &str, start: usize, end: usize) -> bool {
-    positions.iter().any(|position| position.file == file && position.old == old && position.start <= end && start <= position.end)
+    positions
+        .iter()
+        .any(|position| position.file == file && position.old == old && position.start <= end && start <= position.end)
 }
 
 /// R73.2-1: the facts of a changed file: the facts of the whole file (a fact with no item, as a
@@ -85,11 +90,21 @@ pub fn holds(positions: &[Position], old: bool, file: &str, start: usize, end: u
 /// is a derived fact, never the fact of an input.
 pub fn file_facts(facts: &[Fact], file: &str) -> Vec<usize> {
     let input = |fact: &&Fact| fact.part != "indirect change";
-    let whole: Vec<usize> = facts.iter().enumerate().filter(|(_, fact)| input(fact) && fact.at.is_none() && fact.file.as_deref() == Some(file)).map(|(index, _)| index).collect();
+    let whole: Vec<usize> = facts
+        .iter()
+        .enumerate()
+        .filter(|(_, fact)| input(fact) && fact.at.is_none() && fact.file.as_deref() == Some(file))
+        .map(|(index, _)| index)
+        .collect();
     if !whole.is_empty() {
         return whole;
     }
-    facts.iter().enumerate().filter(|(_, fact)| input(fact) && fact.positions.iter().any(|position| position.file == file)).map(|(index, _)| index).collect()
+    facts
+        .iter()
+        .enumerate()
+        .filter(|(_, fact)| input(fact) && fact.positions.iter().any(|position| position.file == file))
+        .map(|(index, _)| index)
+        .collect()
 }
 
 /// R73.2-1: the nearest facts of a changed place of one side (the definition of a macro): the
@@ -98,7 +113,12 @@ pub fn file_facts(facts: &[Fact], file: &str) -> Vec<usize> {
 /// change: no fact.
 pub fn place_facts(facts: &[Fact], ws: &Workspace, old: bool, file: &str, line: usize) -> Vec<usize> {
     match item_at(ws, file, line) {
-        Some(item) => facts.iter().enumerate().filter(|(_, fact)| fact.part != "indirect change" && holds(&fact.positions, old, file, item.line_start, item.line_end)).map(|(index, _)| index).collect(),
+        Some(item) => facts
+            .iter()
+            .enumerate()
+            .filter(|(_, fact)| fact.part != "indirect change" && holds(&fact.positions, old, file, item.line_start, item.line_end))
+            .map(|(index, _)| index)
+            .collect(),
         None => file_facts(facts, file),
     }
 }
@@ -121,7 +141,11 @@ pub fn package_dir(trees: [&Workspace; 2], file: &str) -> Option<String> {
 pub fn changed_files(trees: [&Workspace; 2], dir: &str) -> Vec<String> {
     let inside = |path: &&String| dir.is_empty() || path.starts_with(&format!("{dir}/"));
     let paths: BTreeSet<&String> = trees.iter().flat_map(|ws| ws.files.keys()).filter(inside).collect();
-    paths.into_iter().filter(|path| file_state(trees, path) == State::Changed).cloned().collect()
+    paths
+        .into_iter()
+        .filter(|path| file_state(trees, path) == State::Changed)
+        .cloned()
+        .collect()
 }
 
 /// R73.1-1: the identity of each package of `Cargo.lock` (R65.10-1), by its crate name (`-` gives
@@ -134,7 +158,11 @@ pub fn lock_entries(ws: &Workspace) -> Option<BTreeMap<String, BTreeSet<String>>
     let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for package in table.get("package").and_then(|value| value.as_array()).into_iter().flatten() {
         let field = |name: &str| package.get(name).and_then(|value| value.as_str()).unwrap_or("").to_string();
-        let entry = if field("source").is_empty() { format!("path {}", field("version")) } else { format!("{} {} {}", field("version"), field("source"), field("checksum")) };
+        let entry = if field("source").is_empty() {
+            format!("path {}", field("version"))
+        } else {
+            format!("{} {} {}", field("version"), field("source"), field("checksum"))
+        };
         out.entry(field("name").replace('-', "_")).or_default().insert(entry);
     }
     Some(out)
@@ -166,7 +194,12 @@ pub fn outside_kind(locks: &[Option<BTreeMap<String, BTreeSet<String>>>; 2], nam
 /// The facts of the tool chain and of its configuration (R73.1-1): the facts of each changed
 /// `rust-toolchain` file and cargo configuration file.
 pub fn tool_facts(facts: &[Fact]) -> Vec<usize> {
-    facts.iter().enumerate().filter(|(_, fact)| fact.at.is_none() && fact.part != "indirect change" && fact.file.as_deref().is_some_and(crate::files::is_tool_config)).map(|(index, _)| index).collect()
+    facts
+        .iter()
+        .enumerate()
+        .filter(|(_, fact)| fact.at.is_none() && fact.part != "indirect change" && fact.file.as_deref().is_some_and(crate::files::is_tool_config))
+        .map(|(index, _)| index)
+        .collect()
 }
 
 /// Adds the indices of a list to an owner list, with no repeat.

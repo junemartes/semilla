@@ -126,7 +126,11 @@ pub struct RecordSymbol(pub String, pub i64, pub i64, pub i64);
 pub fn record_symbol(files: &[String], symbol: &RecordSymbol) -> Option<Symbol> {
     let RecordSymbol(path, file, start, end) = symbol;
     let place = match usize::try_from(*file) {
-        Ok(file) => Some(Place { file: files.get(file)?.clone(), start: usize::try_from(*start).ok()?, end: usize::try_from(*end).ok()? }),
+        Ok(file) => Some(Place {
+            file: files.get(file)?.clone(),
+            start: usize::try_from(*start).ok()?,
+            end: usize::try_from(*end).ok()?,
+        }),
         Err(_) => None,
     };
     Some(Symbol { path: path.clone(), place })
@@ -150,7 +154,10 @@ impl RecordDefs {
             .iter()
             .filter_map(|entry| {
                 let own = symbol(entry.first()?)?;
-                let named = entry[1..].chunks(2).filter_map(|pair| Some((symbol(pair.first()?)?, u8::try_from(*pair.get(1)?).ok()?))).collect();
+                let named = entry[1..]
+                    .chunks(2)
+                    .filter_map(|pair| Some((symbol(pair.first()?)?, u8::try_from(*pair.get(1)?).ok()?)))
+                    .collect();
                 Some((own, named))
             })
             .collect()
@@ -260,9 +267,18 @@ impl ElementDiff {
             self.transforms = other.transforms.clone();
             self.reorder = other.reorder.clone();
         } else if !other.is_empty() {
-            self.transforms.retain(|known| other.transforms.iter().any(|found| (found.kind, &found.callee, &found.call) == (known.kind, &known.callee, &known.call)));
+            self.transforms.retain(|known| {
+                other
+                    .transforms
+                    .iter()
+                    .any(|found| (found.kind, &found.callee, &found.call) == (known.kind, &known.callee, &known.call))
+            });
             for known in self.transforms.iter_mut() {
-                if let Some(found) = other.transforms.iter().find(|found| (found.kind, &found.callee, &found.call) == (known.kind, &known.callee, &known.call)) {
+                if let Some(found) = other
+                    .transforms
+                    .iter()
+                    .find(|found| (found.kind, &found.callee, &found.call) == (known.kind, &known.callee, &known.call))
+                {
                     known.holds &= found.holds;
                     known.equal &= found.equal;
                     known.tie |= found.tie;
@@ -318,7 +334,15 @@ impl ElementDiff {
 fn unique(list: &mut Vec<Element>) {
     list.sort();
     let mut out: Vec<Element> = Vec::with_capacity(list.len());
-    let same = |a: &Element, b: &Element| a.tokens == b.tokens && a.call == b.call && a.targets == b.targets && a.exit == b.exit && a.glue == b.glue && a.jump == b.jump && a.symbols == b.symbols;
+    let same = |a: &Element, b: &Element| {
+        a.tokens == b.tokens
+            && a.call == b.call
+            && a.targets == b.targets
+            && a.exit == b.exit
+            && a.glue == b.glue
+            && a.jump == b.jump
+            && a.symbols == b.symbols
+    };
     for element in list.drain(..) {
         match out.last_mut() {
             // An element with sources and the same element with none (a configuration where no
@@ -373,7 +397,10 @@ impl RecordElements {
         let mut out = vec![Vec::new(); self.n];
         for run in &self.y {
             let (first, count) = (*run.first()? as usize, *run.get(1)? as usize);
-            let list: Vec<Symbol> = run[2..].iter().filter_map(|index| table.get(*index as usize).cloned().flatten()).collect();
+            let list: Vec<Symbol> = run[2..]
+                .iter()
+                .filter_map(|index| table.get(*index as usize).cloned().flatten())
+                .collect();
             for index in first..first.checked_add(count)? {
                 *out.get_mut(index)? = list.clone();
             }
@@ -452,7 +479,12 @@ struct Parsed<'a> {
 }
 
 fn parse(text: &str) -> Parsed<'_> {
-    let mut parsed = Parsed { other: Vec::new(), locals: BTreeMap::new(), args: 0, elements: Vec::new() };
+    let mut parsed = Parsed {
+        other: Vec::new(),
+        locals: BTreeMap::new(),
+        args: 0,
+        elements: Vec::new(),
+    };
     let mut block = 0;
     for line in text.lines() {
         if let Some(element) = line.strip_prefix("        ") {
@@ -473,8 +505,14 @@ fn parse(text: &str) -> Parsed<'_> {
                 parsed.args = arg_count(line);
                 // The type of each argument: the text up to the next argument.
                 for arg in 1..=parsed.args {
-                    let Some(from) = line.find(&format!("_{arg}: ")).map(|at| at + format!("_{arg}: ").len()) else { break };
-                    let next = if arg < parsed.args { format!(", _{}: ", arg + 1) } else { ") -> ".to_string() };
+                    let Some(from) = line.find(&format!("_{arg}: ")).map(|at| at + format!("_{arg}: ").len()) else {
+                        break;
+                    };
+                    let next = if arg < parsed.args {
+                        format!(", _{}: ", arg + 1)
+                    } else {
+                        ") -> ".to_string()
+                    };
                     let to = line[from..].find(&next).map_or(line.len(), |at| from + at);
                     parsed.locals.insert(arg, &line[from..to]);
                 }
@@ -611,7 +649,19 @@ fn unprojected(text: &str, changed: &BTreeSet<usize>) -> (String, Vec<(usize, Op
 
 /// The operations whose operands the printer sorts (see the driver, `print.rs`, `binary`): the
 /// order of the operands has no effect.
-pub(crate) const SYMMETRIC: &[&str] = &["Add(", "Mul(", "BitAnd(", "BitOr(", "BitXor(", "Eq(", "Ne(", "AddUnchecked(", "MulUnchecked(", "CheckedAdd(", "CheckedMul("];
+pub(crate) const SYMMETRIC: &[&str] = &[
+    "Add(",
+    "Mul(",
+    "BitAnd(",
+    "BitOr(",
+    "BitXor(",
+    "Eq(",
+    "Ne(",
+    "AddUnchecked(",
+    "MulUnchecked(",
+    "CheckedAdd(",
+    "CheckedMul(",
+];
 
 /// The text of an element with the two locals of each symmetric operation in the order of their
 /// numbers. This is the tie rule of the printer (design 47, G1), for a text that the verifier
@@ -663,10 +713,17 @@ pub(crate) fn align(old: &[String], new: &[String], anchored: impl Fn(usize, usi
 /// one construct (the state machine of one `.await`) pair with the parts of the same construct,
 /// not with an equal construct at the same offset from the end of the body. The common start and
 /// end align first only with pairs that are not of two other nodes.
-pub(crate) fn align_weighted(old: &[String], new: &[String], anchored: impl Fn(usize, usize) -> bool, node: impl Fn(usize, usize) -> Option<bool>) -> Vec<(usize, usize)> {
+pub(crate) fn align_weighted(
+    old: &[String],
+    new: &[String],
+    anchored: impl Fn(usize, usize) -> bool,
+    node: impl Fn(usize, usize) -> Option<bool>,
+) -> Vec<(usize, usize)> {
     let fixed = |i: usize, j: usize| anchored(i, j) && node(i, j) != Some(false);
     let start = (0..old.len().min(new.len())).take_while(|&i| old[i] == new[i] && fixed(i, i)).count();
-    let end = (0..(old.len() - start).min(new.len() - start)).take_while(|&k| old[old.len() - 1 - k] == new[new.len() - 1 - k] && fixed(old.len() - 1 - k, new.len() - 1 - k)).count();
+    let end = (0..(old.len() - start).min(new.len() - start))
+        .take_while(|&k| old[old.len() - 1 - k] == new[new.len() - 1 - k] && fixed(old.len() - 1 - k, new.len() - 1 - k))
+        .count();
     let mut pairs: Vec<(usize, usize)> = (0..start).map(|i| (i, i)).collect();
     let (a, b) = (&old[start..old.len() - end], &new[start..new.len() - end]);
     if !a.is_empty() && !b.is_empty() && (a.len() + 1).saturating_mul(b.len() + 1) <= MOST_CELLS {
@@ -676,7 +733,11 @@ pub(crate) fn align_weighted(old: &[String], new: &[String], anchored: impl Fn(u
         for i in (0..a.len()).rev() {
             for j in (0..b.len()).rev() {
                 let skip = table[(i + 1) * width + j].max(table[i * width + j + 1]);
-                table[i * width + j] = if a[i] == b[j] { skip.max(table[(i + 1) * width + j + 1] + weight(i, j)) } else { skip };
+                table[i * width + j] = if a[i] == b[j] {
+                    skip.max(table[(i + 1) * width + j + 1] + weight(i, j))
+                } else {
+                    skip
+                };
             }
         }
         let (mut i, mut j) = (0, 0);
@@ -713,10 +774,17 @@ fn fold_copies(parsed: &Parsed, keys: &mut [(String, Vec<Number>)], args: usize)
         let (Number::Local(temp), Number::Local(source)) = (match keys[index].1[..] {
             [first, second] if keys[index].0 == "_ = _" => (first, second),
             _ => continue,
-        }) else { continue };
+        }) else {
+            continue;
+        };
         let next = index + 1;
         let typed = parsed.locals.get(&temp).is_some_and(|ty| parsed.locals.get(&source) == Some(ty));
-        if temp <= args || !typed || parsed.elements[next].1 != parsed.elements[index].1 || uses.get(&temp) != Some(&2) || !keys[next].1.contains(&Number::Local(temp)) {
+        if temp <= args
+            || !typed
+            || parsed.elements[next].1 != parsed.elements[index].1
+            || uses.get(&temp) != Some(&2)
+            || !keys[next].1.contains(&Number::Local(temp))
+        {
             continue;
         }
         for number in keys[next].1.iter_mut() {
@@ -755,7 +823,11 @@ fn near(blocks: &[usize], ranges: &[(Option<Place>, Option<Place>)], index: usiz
     }
     let block = blocks[index];
     let in_block = |at: &usize| blocks[*at] == block && ranged(at);
-    (index + 1..ranges.len()).find(in_block).or_else(|| (index + 1..ranges.len()).find(ranged)).or_else(|| (0..index).rev().find(ranged)).unwrap_or(index)
+    (index + 1..ranges.len())
+        .find(in_block)
+        .or_else(|| (index + 1..ranges.len()).find(ranged))
+        .or_else(|| (0..index).rev().find(ranged))
+        .unwrap_or(index)
 }
 
 /// The elements in the order of the source: by the start of their place, the longer place
@@ -767,7 +839,9 @@ fn source_order(blocks: &[usize], ranges: &[(Option<Place>, Option<Place>)], fol
         if folded[index].is_some() {
             continue;
         }
-        let key = place_of(&ranges[near(blocks, ranges, index)]).map_or((String::new(), usize::MAX, 0), |place| (place.file.clone(), place.start, usize::MAX - place.end));
+        let key = place_of(&ranges[near(blocks, ranges, index)]).map_or((String::new(), usize::MAX, 0), |place| {
+            (place.file.clone(), place.start, usize::MAX - place.end)
+        });
         keyed.push((key, index));
     }
     keyed.sort();
@@ -785,8 +859,16 @@ fn source_order(blocks: &[usize], ranges: &[(Option<Place>, Option<Place>)], fol
 /// of each place: no search.
 fn fingerprints(blocks: &[usize], ranges: &[(Option<Place>, Option<Place>)], bounds: &Option<(String, usize, usize)>) -> Vec<Option<u64>> {
     use std::hash::{Hash, Hasher};
-    let Some((file, body_start, body_end)) = bounds else { return vec![None; ranges.len()] };
-    let own: Vec<Option<(usize, usize)>> = (0..ranges.len()).map(|index| place_of(&ranges[near(blocks, ranges, index)]).filter(|place| place.file == *file).map(|place| (place.start, place.end))).collect();
+    let Some((file, body_start, body_end)) = bounds else {
+        return vec![None; ranges.len()];
+    };
+    let own: Vec<Option<(usize, usize)>> = (0..ranges.len())
+        .map(|index| {
+            place_of(&ranges[near(blocks, ranges, index)])
+                .filter(|place| place.file == *file)
+                .map(|place| (place.start, place.end))
+        })
+        .collect();
     let mut places: Vec<(usize, usize)> = own.iter().flatten().copied().collect();
     places.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
     places.dedup();
@@ -837,7 +919,9 @@ fn fingerprints(blocks: &[usize], ranges: &[(Option<Place>, Option<Place>)], bou
         Some(hasher.finish())
     };
     let keys: BTreeMap<(usize, usize), Option<u64>> = (0..count).map(|at| (places[at], key(at))).collect();
-    own.iter().map(|place| place.and_then(|place| keys.get(&place).copied().flatten())).collect()
+    own.iter()
+        .map(|place| place.and_then(|place| keys.get(&place).copied().flatten()))
+        .collect()
 }
 
 /// A one-to-one map of numbers.
@@ -876,7 +960,12 @@ pub fn diff_cached(old: (&str, &RecordElements), new: (&str, &RecordElements)) -
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     (old, new).hash(&mut hasher);
     let key = hasher.finish();
-    if let Some(found) = DIFFS.lock().unwrap_or_else(|error| error.into_inner()).as_ref().and_then(|known| known.get(&key)) {
+    if let Some(found) = DIFFS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .as_ref()
+        .and_then(|known| known.get(&key))
+    {
         return found.clone();
     }
     let found = diff(old, new);
@@ -916,7 +1005,12 @@ pub fn diff_explained(old: (&str, &RecordElements), new: (&str, &RecordElements)
     diff_inner(old, new, [None, None], explained)
 }
 
-fn diff_inner(old: (&str, &RecordElements), new: (&str, &RecordElements), order: [Option<&[OrderKey]>; 2], explained: [&BTreeSet<Place>; 2]) -> Option<ElementDiff> {
+fn diff_inner(
+    old: (&str, &RecordElements),
+    new: (&str, &RecordElements),
+    order: [Option<&[OrderKey]>; 2],
+    explained: [&BTreeSet<Place>; 2],
+) -> Option<ElementDiff> {
     let no_symbols = old.1.v == 0 || new.1.v == 0;
     let (old_record, new_record) = (old.1, new.1);
     let texts = [old.0, new.0];
@@ -943,7 +1037,10 @@ fn diff_inner(old: (&str, &RecordElements), new: (&str, &RecordElements), order:
         if keys.len() != folded.len() {
             return None;
         }
-        let mut list: Vec<(&OrderKey, usize)> = (0..keys.len()).filter(|index| folded[*index].is_none()).map(|index| (&keys[index], index)).collect();
+        let mut list: Vec<(&OrderKey, usize)> = (0..keys.len())
+            .filter(|index| folded[*index].is_none())
+            .map(|index| (&keys[index], index))
+            .collect();
         list.sort();
         Some(list.into_iter().map(|(_, index)| index).collect())
     };
@@ -961,13 +1058,27 @@ fn diff_inner(old: (&str, &RecordElements), new: (&str, &RecordElements), order:
         if !free {
             return false;
         }
-        let (Some(x), Some(y), Some((file_a, start_a, end_a)), Some((file_b, start_b, end_b))) = (place_of(&old_ranges[a]), place_of(&new_ranges[b]), &old_bounds, &new_bounds) else { return false };
+        let (Some(x), Some(y), Some((file_a, start_a, end_a)), Some((file_b, start_b, end_b))) =
+            (place_of(&old_ranges[a]), place_of(&new_ranges[b]), &old_bounds, &new_bounds)
+        else {
+            return false;
+        };
         let same_length = x.end - x.start == y.end - y.start;
-        x.file == *file_a && y.file == *file_b && same_length && (x.start.checked_sub(*start_a) == y.start.checked_sub(*start_b) || end_a.checked_sub(x.end) == end_b.checked_sub(y.end))
+        x.file == *file_a
+            && y.file == *file_b
+            && same_length
+            && (x.start.checked_sub(*start_a) == y.start.checked_sub(*start_b) || end_a.checked_sub(x.end) == end_b.checked_sub(y.end))
     };
     // [R100.5-1] The source node of each element (the plain diff only: a side with keys has no
     // places of one body).
-    let nodes: [Vec<Option<u64>>; 2] = if free { [fingerprints(&old_blocks, &old_ranges, &old_bounds), fingerprints(&new_blocks, &new_ranges, &new_bounds)] } else { [Vec::new(), Vec::new()] };
+    let nodes: [Vec<Option<u64>>; 2] = if free {
+        [
+            fingerprints(&old_blocks, &old_ranges, &old_bounds),
+            fingerprints(&new_blocks, &new_ranges, &new_bounds),
+        ]
+    } else {
+        [Vec::new(), Vec::new()]
+    };
     let node = |a: usize, b: usize| -> Option<bool> {
         match (nodes[0].get(a).copied().flatten(), nodes[1].get(b).copied().flatten()) {
             (Some(x), Some(y)) => Some(x == y),
@@ -975,7 +1086,15 @@ fn diff_inner(old: (&str, &RecordElements), new: (&str, &RecordElements), order:
         }
     };
     let ordered = |order: &[usize], keys: &[(String, Vec<Number>)]| -> Vec<String> { order.iter().map(|index| keys[*index].0.clone()).collect() };
-    let pairs: Vec<(usize, usize)> = align_weighted(&ordered(&old_order, &old_keys), &ordered(&new_order, &new_keys), |i, j| anchored(old_order[i], new_order[j]), |i, j| node(old_order[i], new_order[j])).into_iter().map(|(i, j)| (old_order[i], new_order[j])).collect();
+    let pairs: Vec<(usize, usize)> = align_weighted(
+        &ordered(&old_order, &old_keys),
+        &ordered(&new_order, &new_keys),
+        |i, j| anchored(old_order[i], new_order[j]),
+        |i, j| node(old_order[i], new_order[j]),
+    )
+    .into_iter()
+    .map(|(i, j)| (old_order[i], new_order[j]))
+    .collect();
     // Step 3: the map of the locals by votes. Each pair votes for the pairs of its locals; the
     // pairs with the most votes win, one-to-one, with equal types.
     let mut locals = Bijection::default();
@@ -1009,17 +1128,28 @@ fn diff_inner(old: (&str, &RecordElements), new: (&str, &RecordElements), order:
             .iter()
             .map(|index| {
                 let (key, numbers) = &keys[*index];
-                let numbers: Vec<String> = numbers.iter().map(|number| match number {
-                    Number::Local(local) => map(*local).map_or("?".to_string(), |found| found.to_string()),
-                    Number::Block(_) => "b".to_string(),
-                }).collect();
+                let numbers: Vec<String> = numbers
+                    .iter()
+                    .map(|number| match number {
+                        Number::Local(local) => map(*local).map_or("?".to_string(), |found| found.to_string()),
+                        Number::Block(_) => "b".to_string(),
+                    })
+                    .collect();
                 format!("{key}|{}", numbers.join(","))
             })
             .collect()
     };
     let old_concrete = concrete(&old_order, &old_keys, &|local| locals.forward.get(&local).copied());
     let new_concrete = concrete(&new_order, &new_keys, &|local| locals.back.contains_key(&local).then_some(local));
-    let pairs: Vec<(usize, usize)> = align_weighted(&old_concrete, &new_concrete, |i, j| anchored(old_order[i], new_order[j]), |i, j| node(old_order[i], new_order[j])).into_iter().map(|(i, j)| (old_order[i], new_order[j])).collect();
+    let pairs: Vec<(usize, usize)> = align_weighted(
+        &old_concrete,
+        &new_concrete,
+        |i, j| anchored(old_order[i], new_order[j]),
+        |i, j| node(old_order[i], new_order[j]),
+    )
+    .into_iter()
+    .map(|(i, j)| (old_order[i], new_order[j]))
+    .collect();
     vote(&pairs, &mut locals);
     // Pass 1: a pair fits if each of its locals has its partner in the map. The partner of
     // each element of the old side, and the block targets of the pair.
@@ -1086,11 +1216,27 @@ fn diff_inner(old: (&str, &RecordElements), new: (&str, &RecordElements), order:
     }
     // Design 45: the changed locals and cleanup blocks that explain each element that differs.
     let sources = {
-        let side = |parsed, keys, same, blocks, ranges, heads, record| Side { parsed, keys, same, blocks, ranges, heads, record };
-        let sides = [side(&old, &old_keys, &same, &old_blocks, &old_ranges, &old_heads, old_record), side(&new, &new_keys, &same_new, &new_blocks, &new_ranges, &new_heads, new_record)];
+        let side = |parsed, keys, same, blocks, ranges, heads, record| Side {
+            parsed,
+            keys,
+            same,
+            blocks,
+            ranges,
+            heads,
+            record,
+        };
+        let sides = [
+            side(&old, &old_keys, &same, &old_blocks, &old_ranges, &old_heads, old_record),
+            side(&new, &new_keys, &same_new, &new_blocks, &new_ranges, &new_heads, new_record),
+        ];
         dependence(&sides, &locals, &partner, &pairs)
     };
-    let element = |parsed: &Parsed, blocks: &[usize], ranges: &[(Option<Place>, Option<Place>)], symbols: &[Vec<Symbol>], sources: &[Vec<Group>], index: usize| {
+    let element = |parsed: &Parsed,
+                   blocks: &[usize],
+                   ranges: &[(Option<Place>, Option<Place>)],
+                   symbols: &[Vec<Symbol>],
+                   sources: &[Vec<Group>],
+                   index: usize| {
         let (targets, exit) = branch(parsed.elements[index].0);
         // An element with no range takes the range of [`near`].
         let (tokens, call) = ranges[near(blocks, ranges, index)].clone();
@@ -1099,19 +1245,44 @@ fn diff_inner(old: (&str, &RecordElements), new: (&str, &RecordElements), order:
         let glue = jump || text.starts_with("drop(");
         let symbols = symbols.get(index).cloned().unwrap_or_default();
         let sources = sources.get(index).cloned().unwrap_or_default();
-        Element { tokens, call, targets, exit, glue, jump, symbols, sources }
+        Element {
+            tokens,
+            call,
+            targets,
+            exit,
+            glue,
+            jump,
+            symbols,
+            sources,
+        }
     };
     // [R90.1-1] Step 5: the elements that differ, paired inside each aligned region.
-    let kinds: [Vec<u8>; 2] = [(0..old.elements.len()).map(|index| element_kind(&old, index)).collect(), (0..new.elements.len()).map(|index| element_kind(&new, index)).collect()];
-    let element_texts: [Vec<&str>; 2] = [old.elements.iter().map(|(text, _)| *text).collect(), new.elements.iter().map(|(text, _)| *text).collect()];
+    let kinds: [Vec<u8>; 2] = [
+        (0..old.elements.len()).map(|index| element_kind(&old, index)).collect(),
+        (0..new.elements.len()).map(|index| element_kind(&new, index)).collect(),
+    ];
+    let element_texts: [Vec<&str>; 2] = [
+        old.elements.iter().map(|(text, _)| *text).collect(),
+        new.elements.iter().map(|(text, _)| *text).collect(),
+    ];
     // [R100.3-1] The elements that the check of a transformation explains: by their token place.
     let left_out = |ranges: &[(Option<Place>, Option<Place>)], blocks: &[usize], places: &BTreeSet<Place>| -> BTreeSet<usize> {
         if places.is_empty() {
             return BTreeSet::new();
         }
-        (0..ranges.len()).filter(|index| ranges[near(blocks, ranges, *index)].0.as_ref().is_some_and(|place| places.contains(place))).collect()
+        (0..ranges.len())
+            .filter(|index| {
+                ranges[near(blocks, ranges, *index)]
+                    .0
+                    .as_ref()
+                    .is_some_and(|place| places.contains(place))
+            })
+            .collect()
     };
-    let out_of_rest = [left_out(&old_ranges, &old_blocks, explained[0]), left_out(&new_ranges, &new_blocks, explained[1])];
+    let out_of_rest = [
+        left_out(&old_ranges, &old_blocks, explained[0]),
+        left_out(&new_ranges, &new_blocks, explained[1]),
+    ];
     let rest = Rest {
         order: [old_order.as_slice(), new_order.as_slice()],
         partner: &partner,
@@ -1128,17 +1299,36 @@ fn diff_inner(old: (&str, &RecordElements), new: (&str, &RecordElements), order:
     let changed: Vec<(Place, Place)> = changed_pairs
         .iter()
         .copied()
-        .filter_map(|(a, b)| Some((old_ranges[near(&old_blocks, &old_ranges, a)].0.clone()?, new_ranges[near(&new_blocks, &new_ranges, b)].0.clone()?)))
+        .filter_map(|(a, b)| {
+            Some((
+                old_ranges[near(&old_blocks, &old_ranges, a)].0.clone()?,
+                new_ranges[near(&new_blocks, &new_ranges, b)].0.clone()?,
+            ))
+        })
         .collect();
     let mut out = ElementDiff {
         changed,
-        old: (0..old.elements.len()).filter(|i| !same[*i]).map(|i| element(&old, &old_blocks, &old_ranges, &symbols[0], &sources[0], i)).collect(),
-        new: (0..new.elements.len()).filter(|i| !same_new[*i]).map(|i| element(&new, &new_blocks, &new_ranges, &symbols[1], &sources[1], i)).collect(),
+        old: (0..old.elements.len())
+            .filter(|i| !same[*i])
+            .map(|i| element(&old, &old_blocks, &old_ranges, &symbols[0], &sources[0], i))
+            .collect(),
+        new: (0..new.elements.len())
+            .filter(|i| !same_new[*i])
+            .map(|i| element(&new, &new_blocks, &new_ranges, &symbols[1], &sources[1], i))
+            .collect(),
         other: old.other != new.other || old.args != new.args,
         no_symbols,
         evaluated: old_record.c || new_record.c,
-        own: [&old_record, &new_record].iter().enumerate().filter_map(|(side, record)| Some((side, record_symbol(&record.f, record.s.get(record.o? as usize)?)?))).collect(),
-        pairs: partner.iter().enumerate().filter_map(|(a, b)| Some((old_ranges[a].0.clone()?, new_ranges[(*b)?].0.clone()?))).collect(),
+        own: [&old_record, &new_record]
+            .iter()
+            .enumerate()
+            .filter_map(|(side, record)| Some((side, record_symbol(&record.f, record.s.get(record.o? as usize)?)?)))
+            .collect(),
+        pairs: partner
+            .iter()
+            .enumerate()
+            .filter_map(|(a, b)| Some((old_ranges[a].0.clone()?, new_ranges[(*b)?].0.clone()?)))
+            .collect(),
         transforms: Vec::new(),
         reorder: None,
         table: None,
@@ -1147,11 +1337,19 @@ fn diff_inner(old: (&str, &RecordElements), new: (&str, &RecordElements), order:
     // [R97.2-1] The table of the body pair, for the plain diff (not for the diff of a check of
     // design 94, whose sides have keys).
     if free {
-        let near_ranges = |blocks: &[usize], ranges: &[(Option<Place>, Option<Place>)]| -> Vec<(Option<Place>, Option<Place>)> { (0..ranges.len()).map(|index| ranges[near(blocks, ranges, index)].clone()).collect() };
+        let near_ranges = |blocks: &[usize], ranges: &[(Option<Place>, Option<Place>)]| -> Vec<(Option<Place>, Option<Place>)> {
+            (0..ranges.len()).map(|index| ranges[near(blocks, ranges, index)].clone()).collect()
+        };
         let mut table_pairs: Vec<(usize, usize, bool)> = partner.iter().enumerate().filter_map(|(a, b)| Some((a, (*b)?, true))).collect();
         table_pairs.extend(changed_pairs.iter().map(|(a, b)| (*a, *b, false)));
         table_pairs.sort();
-        let decls = |record: &RecordElements| -> Vec<(i64, Option<Place>)> { record.declarations().into_iter().map(|(kind, places)| (kind, places.into_iter().next())).collect() };
+        let decls = |record: &RecordElements| -> Vec<(i64, Option<Place>)> {
+            record
+                .declarations()
+                .into_iter()
+                .map(|(kind, places)| (kind, places.into_iter().next()))
+                .collect()
+        };
         out.table = Some(std::sync::Arc::new(Table {
             texts: texts.map(str::to_string),
             ranges: [near_ranges(&old_blocks, &old_ranges), near_ranges(&new_blocks, &new_ranges)],
@@ -1277,13 +1475,26 @@ struct Rest<'a> {
 /// the region first. The cost is at most the product of the sizes of each region and the count
 /// of the elements: no search.
 fn region_pairs(rest: &Rest) -> (Vec<(usize, usize)>, Vec<(usize, usize)>) {
-    let Rest { order, partner, same, symbols, kinds, texts, keys, locals, explained, types } = *rest;
+    let Rest {
+        order,
+        partner,
+        same,
+        symbols,
+        kinds,
+        texts,
+        keys,
+        locals,
+        explained,
+        types,
+    } = *rest;
     let back: BTreeSet<usize> = locals.values().copied().collect();
     let new_place: BTreeMap<usize, usize> = order[1].iter().enumerate().map(|(place, index)| (*index, place)).collect();
     // The anchors in the order of the source: the place in each order list.
     let mut anchors: Vec<(usize, usize)> = Vec::new();
     for (place, index) in order[0].iter().enumerate() {
-        let Some(found) = partner[*index].filter(|_| same[0][*index]).and_then(|b| new_place.get(&b)) else { continue };
+        let Some(found) = partner[*index].filter(|_| same[0][*index]).and_then(|b| new_place.get(&b)) else {
+            continue;
+        };
         if anchors.last().is_none_or(|(_, last)| found > last) {
             anchors.push((place, *found));
         }
@@ -1296,7 +1507,11 @@ fn region_pairs(rest: &Rest) -> (Vec<(usize, usize)>, Vec<(usize, usize)>) {
         let at = regions.len();
         let mut region: [Vec<usize>; 2] = [Vec::new(), Vec::new()];
         for (side, (from, to)) in [(0usize, (start.0, end.0)), (1usize, (start.1, end.1))] {
-            for index in order[side][from..to].iter().copied().filter(|index| !same[side][*index] && !explained[side].contains(index)) {
+            for index in order[side][from..to]
+                .iter()
+                .copied()
+                .filter(|index| !same[side][*index] && !explained[side].contains(index))
+            {
                 region[side].push(index);
                 region_of[side].insert(index, at);
             }
@@ -1315,7 +1530,11 @@ fn region_pairs(rest: &Rest) -> (Vec<(usize, usize)>, Vec<(usize, usize)>) {
             .iter()
             .map(|number| match number {
                 Number::Local(local) => {
-                    let found = if side == 0 { locals.get(local).copied() } else { back.contains(local).then_some(*local) };
+                    let found = if side == 0 {
+                        locals.get(local).copied()
+                    } else {
+                        back.contains(local).then_some(*local)
+                    };
                     found.map_or_else(
                         || {
                             unknown = true;
@@ -1366,7 +1585,9 @@ fn region_pairs(rest: &Rest) -> (Vec<(usize, usize)>, Vec<(usize, usize)>) {
         }
     }
     for (key, olds) in &keys_of[0] {
-        let (Some(news), [a]) = (keys_of[1].get(key), olds.as_slice()) else { continue };
+        let (Some(news), [a]) = (keys_of[1].get(key), olds.as_slice()) else {
+            continue;
+        };
         let [b] = news.as_slice() else { continue };
         taken[0].insert(*a);
         taken[1].insert(*b);
@@ -1376,10 +1597,16 @@ fn region_pairs(rest: &Rest) -> (Vec<(usize, usize)>, Vec<(usize, usize)>) {
         }
     }
     let kind = |side: usize, index: usize| kinds[side].get(index).copied().unwrap_or(0);
-    let callee = |side: usize, index: usize| -> Option<&str> { (kind(side, index) == 8).then(|| callee_text(texts[side].get(index).copied().unwrap_or(""))).flatten() };
+    let callee = |side: usize, index: usize| -> Option<&str> {
+        (kind(side, index) == 8)
+            .then(|| callee_text(texts[side].get(index).copied().unwrap_or("")))
+            .flatten()
+    };
     let writes = |side: usize, index: usize| written(texts[side].get(index).copied().unwrap_or(""));
     for region in &regions {
-        let left = |side: usize, taken: &[BTreeSet<usize>; 2]| -> Vec<usize> { region[side].iter().copied().filter(|index| !taken[side].contains(index)).collect() };
+        let left = |side: usize, taken: &[BTreeSet<usize>; 2]| -> Vec<usize> {
+            region[side].iter().copied().filter(|index| !taken[side].contains(index)).collect()
+        };
         // Step 2: the same definitions, the same callee, the same written place.
         let tests: [&dyn Fn(usize, usize) -> bool; 3] = [
             &|a, b| symbols[0].get(a).is_some_and(|list| !list.is_empty() && symbols[1].get(b) == Some(list)),
@@ -1473,7 +1700,10 @@ fn written(text: &str) -> Option<usize> {
 fn unwind_of(text: &str) -> Option<Option<usize>> {
     let at = text.rfind("unwind")?;
     let rest = &text[at..];
-    Some(rest.strip_prefix("unwind: bb").and_then(|rest| rest.chars().take_while(char::is_ascii_digit).collect::<String>().parse().ok()))
+    Some(
+        rest.strip_prefix("unwind: bb")
+            .and_then(|rest| rest.chars().take_while(char::is_ascii_digit).collect::<String>().parse().ok()),
+    )
 }
 
 /// The text of an element with the type of each field projection of a changed local replaced by
@@ -1530,11 +1760,19 @@ fn shape(key: &str, types: &[&str]) -> String {
             if !words.iter().any(|word| word == ty) && !ty.is_empty() && ty != "()" {
                 words.push(ty.to_string());
                 // The form of the type in a path: `std::vec::Vec::<u8>::new` (fix round 1).
-                if let Some(at) = ty.find('<').filter(|at| *at > 0 && !ty[..*at].ends_with("::") && !ty.starts_with(['<', '(', '['])) {
+                if let Some(at) = ty
+                    .find('<')
+                    .filter(|at| *at > 0 && !ty[..*at].ends_with("::") && !ty.starts_with(['<', '(', '[']))
+                {
                     words.push(format!("{}::{}", &ty[..at], &ty[at..]));
                 }
             }
-            match ty.strip_prefix("&mut ").or_else(|| ty.strip_prefix('&')).or_else(|| ty.strip_prefix("*const ")).or_else(|| ty.strip_prefix("*mut ")) {
+            match ty
+                .strip_prefix("&mut ")
+                .or_else(|| ty.strip_prefix('&'))
+                .or_else(|| ty.strip_prefix("*const "))
+                .or_else(|| ty.strip_prefix("*mut "))
+            {
                 Some(inner) => ty = inner,
                 None => break,
             }
@@ -1597,8 +1835,20 @@ fn dependence(sides: &[Side; 2], locals: &Bijection, partner: &[Option<usize>], 
     // The changed locals of each side.
     let typed = |side: usize, local: usize| sides[side].parsed.locals.get(&local).copied();
     let changed: [BTreeSet<usize>; 2] = [
-        sides[0].parsed.locals.keys().copied().filter(|x| locals.forward.get(x).is_none_or(|y| typed(0, *x) != typed(1, *y))).collect(),
-        sides[1].parsed.locals.keys().copied().filter(|y| locals.back.get(y).is_none_or(|x| typed(0, *x) != typed(1, *y))).collect(),
+        sides[0]
+            .parsed
+            .locals
+            .keys()
+            .copied()
+            .filter(|x| locals.forward.get(x).is_none_or(|y| typed(0, *x) != typed(1, *y)))
+            .collect(),
+        sides[1]
+            .parsed
+            .locals
+            .keys()
+            .copied()
+            .filter(|y| locals.back.get(y).is_none_or(|x| typed(0, *x) != typed(1, *y)))
+            .collect(),
     ];
     let declarations = [sides[0].record.declarations(), sides[1].record.declarations()];
     let written: [Vec<Option<usize>>; 2] = [0, 1].map(|side| sides[side].parsed.elements.iter().map(|(text, _)| written(text)).collect());
@@ -1609,7 +1859,11 @@ fn dependence(sides: &[Side; 2], locals: &Bijection, partner: &[Option<usize>], 
         for index in (0..data.keys.len()).filter(|index| !data.same[*index]) {
             for local in data.locals(index).filter(|local| changed[side].contains(local)) {
                 let entry = users[side].entry(local).or_default();
-                let list = if written[side][index] == Some(local) { &mut entry.0 } else { &mut entry.1 };
+                let list = if written[side][index] == Some(local) {
+                    &mut entry.0
+                } else {
+                    &mut entry.1
+                };
                 if list.last() != Some(&index) {
                     list.push(index);
                 }
@@ -1618,7 +1872,11 @@ fn dependence(sides: &[Side; 2], locals: &Bijection, partner: &[Option<usize>], 
     }
     // A local whose type can come from the elements that read it (fix round 1): a temporary,
     // and a user variable with no type annotation (one declaration range at most).
-    let inferred = |side: usize, local: usize| declarations[side].get(local).is_some_and(|(kind, places)| *kind == LOCAL_TEMPORARY || (*kind == LOCAL_USER && places.len() < 2));
+    let inferred = |side: usize, local: usize| {
+        declarations[side]
+            .get(local)
+            .is_some_and(|(kind, places)| *kind == LOCAL_TEMPORARY || (*kind == LOCAL_USER && places.len() < 2))
+    };
     // The sources of each changed local.
     let local_sources = |side: usize, local: usize| -> Vec<Source> {
         let data = &sides[side];
@@ -1680,8 +1938,14 @@ fn dependence(sides: &[Side; 2], locals: &Bijection, partner: &[Option<usize>], 
                         return None;
                     }
                     explained = true;
-                    found.push(Group { follows: follows(0, a, *x), sources: of_local(0, *x) });
-                    found.push(Group { follows: follows(1, b, *y), sources: of_local(1, *y) });
+                    found.push(Group {
+                        follows: follows(0, a, *x),
+                        sources: of_local(0, *x),
+                    });
+                    found.push(Group {
+                        follows: follows(1, b, *y),
+                        sources: of_local(1, *y),
+                    });
                 }
                 (Number::Block(x), Number::Block(y)) => {
                     if !target_fits(*x, *y) {
@@ -1694,11 +1958,17 @@ fn dependence(sides: &[Side; 2], locals: &Bijection, partner: &[Option<usize>], 
         // Each other changed local of the two elements (a type that the key shows).
         for local in sides[0].locals(a).filter(|local| changed[0].contains(local)).collect::<Vec<_>>() {
             explained = true;
-            found.push(Group { follows: follows(0, a, local), sources: of_local(0, local) });
+            found.push(Group {
+                follows: follows(0, a, local),
+                sources: of_local(0, local),
+            });
         }
         for local in sides[1].locals(b).filter(|local| changed[1].contains(local)).collect::<Vec<_>>() {
             explained = true;
-            found.push(Group { follows: follows(1, b, local), sources: of_local(1, local) });
+            found.push(Group {
+                follows: follows(1, b, local),
+                sources: of_local(1, local),
+            });
         }
         match (old_unwind, new_unwind) {
             (Some(Some(x)), Some(Some(y))) => {
@@ -1712,7 +1982,10 @@ fn dependence(sides: &[Side; 2], locals: &Bijection, partner: &[Option<usize>], 
                     return None;
                 }
                 explained = true;
-                found.push(Group { follows: false, sources: vec![sides[0].element(0, head)] });
+                found.push(Group {
+                    follows: false,
+                    sources: vec![sides[0].element(0, head)],
+                });
             }
             (Some(None), Some(Some(y))) => {
                 let head = *sides[1].heads.get(&y)?;
@@ -1720,7 +1993,10 @@ fn dependence(sides: &[Side; 2], locals: &Bijection, partner: &[Option<usize>], 
                     return None;
                 }
                 explained = true;
-                found.push(Group { follows: false, sources: vec![sides[1].element(1, head)] });
+                found.push(Group {
+                    follows: false,
+                    sources: vec![sides[1].element(1, head)],
+                });
             }
             (x, y) if x == y => {}
             _ => return None,
@@ -1747,13 +2023,26 @@ fn dependence(sides: &[Side; 2], locals: &Bijection, partner: &[Option<usize>], 
         let mut list: Vec<(usize, String)> = (0..data.keys.len())
             .filter(|index| !data.same[*index] && !done[side][*index])
             .map(|index| {
-                let types: Vec<&str> = data.locals(index).filter(|local| changed[side].contains(local)).filter_map(|local| typed(side, local)).collect();
+                let types: Vec<&str> = data
+                    .locals(index)
+                    .filter(|local| changed[side].contains(local))
+                    .filter_map(|local| typed(side, local))
+                    .collect();
                 let text = data.parsed.elements[index].0;
-                let key = if types.is_empty() { data.keys[index].0.clone() } else { key(&symmetric_order(&projected(text, &changed[side]))).0 };
+                let key = if types.is_empty() {
+                    data.keys[index].0.clone()
+                } else {
+                    key(&symmetric_order(&projected(text, &changed[side]))).0
+                };
                 (index, shape(&key, &types))
             })
             .collect();
-        list.sort_by_key(|(index, _)| (place_of(&data.ranges[near(data.blocks, data.ranges, *index)]).map(|place| (place.file.clone(), place.start, usize::MAX - place.end)), *index));
+        list.sort_by_key(|(index, _)| {
+            (
+                place_of(&data.ranges[near(data.blocks, data.ranges, *index)]).map(|place| (place.file.clone(), place.start, usize::MAX - place.end)),
+                *index,
+            )
+        });
         list
     };
     let (old_list, new_list) = (shaped(0), shaped(1));
@@ -1810,7 +2099,12 @@ fn dependence(sides: &[Side; 2], locals: &Bijection, partner: &[Option<usize>], 
                 (index, shape(&bare, &types), numbers, tags)
             })
             .collect();
-        list.sort_by_key(|(index, ..)| (place_of(&data.ranges[near(data.blocks, data.ranges, *index)]).map(|place| (place.file.clone(), place.start, usize::MAX - place.end)), *index));
+        list.sort_by_key(|(index, ..)| {
+            (
+                place_of(&data.ranges[near(data.blocks, data.ranges, *index)]).map(|place| (place.file.clone(), place.start, usize::MAX - place.end)),
+                *index,
+            )
+        });
         list
     };
     let (old_list, new_list) = (stripped(0), stripped(1));
@@ -1840,17 +2134,33 @@ fn dependence(sides: &[Side; 2], locals: &Bijection, partner: &[Option<usize>], 
             let temporary = written[side][index].filter(|local| {
                 changed[side].contains(local)
                     && declarations[side].get(*local).is_some_and(|(kind, _)| *kind == LOCAL_TEMPORARY)
-                    && (0..data.keys.len()).any(|reader| reader != index && !data.same[reader] && written[side][reader] != Some(*local) && data.locals(reader).any(|other| other == *local))
+                    && (0..data.keys.len()).any(|reader| {
+                        reader != index
+                            && !data.same[reader]
+                            && written[side][reader] != Some(*local)
+                            && data.locals(reader).any(|other| other == *local)
+                    })
             });
-            let dropped = text.starts_with("drop(").then(|| mine.first().copied()).flatten().filter(|local| changed[side].contains(local));
+            let dropped = text
+                .starts_with("drop(")
+                .then(|| mine.first().copied())
+                .flatten()
+                .filter(|local| changed[side].contains(local));
             // An auto-ref or an auto-deref (`_t = &_x`, `_t = &(*_x)`, `_t = (*_x)`) of a changed
             // local: the adjustment follows the type of the local.
-            let adjusted = text.split_once(" = ").filter(|(_, value)| value.starts_with('&') || value.starts_with("(*_")).and_then(|_| mine.get(1).copied()).filter(|local| changed[side].contains(local));
+            let adjusted = text
+                .split_once(" = ")
+                .filter(|(_, value)| value.starts_with('&') || value.starts_with("(*_"))
+                .and_then(|_| mine.get(1).copied())
+                .filter(|local| changed[side].contains(local));
             if temporary.is_none() && dropped.is_none() && adjusted.is_none() {
                 continue;
             }
             for local in mine.into_iter().filter(|local| changed[side].contains(local)) {
-                out[side][index].push(Group { follows: follows(side, index, local), sources: of_local(side, local) });
+                out[side][index].push(Group {
+                    follows: follows(side, index, local),
+                    sources: of_local(side, local),
+                });
             }
         }
     }
@@ -1870,7 +2180,12 @@ mod tests {
     use super::*;
 
     fn record(n: usize) -> RecordElements {
-        RecordElements { n, f: vec!["src/lib.rs".into()], r: (0..n).map(|i| vec![i as i64, 1, 0, i as i64 * 10, i as i64 * 10 + 5]).collect(), ..Default::default() }
+        RecordElements {
+            n,
+            f: vec!["src/lib.rs".into()],
+            r: (0..n).map(|i| vec![i as i64, 1, 0, i as i64 * 10, i as i64 * 10 + 5]).collect(),
+            ..Default::default()
+        }
     }
 
     fn text(elements: &[&str]) -> String {
@@ -1920,7 +2235,10 @@ mod tests {
             old.push("return".into());
             let mut new = old.clone();
             new[count / 2] = "_2 = Add(_1, const u32 = 2)".into();
-            let (old_text, new_text) = (text(&old.iter().map(String::as_str).collect::<Vec<_>>()), text(&new.iter().map(String::as_str).collect::<Vec<_>>()));
+            let (old_text, new_text) = (
+                text(&old.iter().map(String::as_str).collect::<Vec<_>>()),
+                text(&new.iter().map(String::as_str).collect::<Vec<_>>()),
+            );
             let started = std::time::Instant::now();
             let first = super::diff((&old_text, &record(count + 2)), (&new_text, &record(count + 2))).unwrap();
             let second = super::diff((&old_text, &record(count + 2)), (&new_text, &record(count + 2))).unwrap();
@@ -1953,8 +2271,20 @@ mod tests {
 
     #[test]
     fn a_swap_of_two_targets_differs_and_a_switch_has_its_targets() {
-        let old = text(&["switchInt(_1) -> [0: bb1, otherwise: bb2]", "_0 = const u32 = 1", "return", "_0 = const u32 = 2", "return"]);
-        let new = text(&["switchInt(_1) -> [0: bb2, otherwise: bb1]", "_0 = const u32 = 1", "return", "_0 = const u32 = 2", "return"]);
+        let old = text(&[
+            "switchInt(_1) -> [0: bb1, otherwise: bb2]",
+            "_0 = const u32 = 1",
+            "return",
+            "_0 = const u32 = 2",
+            "return",
+        ]);
+        let new = text(&[
+            "switchInt(_1) -> [0: bb2, otherwise: bb1]",
+            "_0 = const u32 = 1",
+            "return",
+            "_0 = const u32 = 2",
+            "return",
+        ]);
         let diff = super::diff((&old, &record(5)), (&new, &record(5))).unwrap();
         assert!(!diff.old.is_empty() && !diff.new.is_empty(), "{diff:?}");
         let old = text(&["_0 = _1", "return"]);
@@ -1982,7 +2312,12 @@ mod tests {
     fn ranges_that_do_not_fit_give_no_diff() {
         let old = text(&["_0 = _1", "return"]);
         assert!(diff((&old, &record(3)), (&old, &record(2))).is_none());
-        let runs = RecordElements { n: 2, f: vec!["a.rs".into()], r: vec![vec![0, 2, 0, 4, 9, 0, 1, 20]], ..Default::default() };
+        let runs = RecordElements {
+            n: 2,
+            f: vec!["a.rs".into()],
+            r: vec![vec![0, 2, 0, 4, 9, 0, 1, 20]],
+            ..Default::default()
+        };
         let ranges = runs.ranges().unwrap();
         assert_eq!(ranges[1].0.as_ref().unwrap().start, 4);
         assert_eq!(ranges[1].1.as_ref().unwrap().end, 20);
@@ -1990,7 +2325,16 @@ mod tests {
 
     /// The element ranges with the given starts (each range has the length 5).
     fn record_at(starts: &[usize]) -> RecordElements {
-        RecordElements { n: starts.len(), f: vec!["src/lib.rs".into()], r: starts.iter().enumerate().map(|(i, start)| vec![i as i64, 1, 0, *start as i64, *start as i64 + 5]).collect(), ..Default::default() }
+        RecordElements {
+            n: starts.len(),
+            f: vec!["src/lib.rs".into()],
+            r: starts
+                .iter()
+                .enumerate()
+                .map(|(i, start)| vec![i as i64, 1, 0, *start as i64, *start as i64 + 5])
+                .collect(),
+            ..Default::default()
+        }
     }
 
     /// A text with explicit blocks.
@@ -2014,19 +2358,47 @@ mod tests {
         // The old call and the new call are in one region with a new `goto` before the new
         // call. With no symbols, the rest pairs by order: the call pairs with the call, never
         // with the `goto`.
-        let old = blocks(&[&["_2 = Add(_1, const u32 = 1)", "_3 = const fn(u32) -> u32 {demo::f}(_2) -> [return: bb1, unwind continue]"], &["_0 = _3", "return"]]);
-        let new = blocks(&[&["_2 = Add(_1, const u32 = 1)", "goto -> bb1"], &["_3 = const fn(u32, u32) -> u32 {demo::g}(_2, const u32 = 5) -> [return: bb2, unwind continue]"], &["_0 = _3", "return"]]);
+        let old = blocks(&[
+            &[
+                "_2 = Add(_1, const u32 = 1)",
+                "_3 = const fn(u32) -> u32 {demo::f}(_2) -> [return: bb1, unwind continue]",
+            ],
+            &["_0 = _3", "return"],
+        ]);
+        let new = blocks(&[
+            &["_2 = Add(_1, const u32 = 1)", "goto -> bb1"],
+            &["_3 = const fn(u32, u32) -> u32 {demo::g}(_2, const u32 = 5) -> [return: bb2, unwind continue]"],
+            &["_0 = _3", "return"],
+        ]);
         let diff = super::diff((&old, &record_at(&[0, 10, 20, 30])), (&new, &record_at(&[0, 8, 10, 20, 30]))).unwrap();
         let starts: Vec<(usize, usize)> = diff.changed.iter().map(|(a, b)| (a.start, b.start)).collect();
         assert_eq!(starts, vec![(10, 10)], "{diff:?}");
         // The negative case: the `goto` (at 8) is new code with no partner.
         assert!(!diff.changed.iter().any(|(_, b)| b.start == 8), "{diff:?}");
-        assert!(diff.new.iter().any(|element| element.tokens.as_ref().is_some_and(|place| place.start == 8)), "{diff:?}");
+        assert!(
+            diff.new
+                .iter()
+                .any(|element| element.tokens.as_ref().is_some_and(|place| place.start == 8)),
+            "{diff:?}"
+        );
         // Two calls of one callee pair first: the old call of `f` pairs with the new call of
         // `f`, not with the new call of `g` before it (a callee of the standard library has no
         // symbol, so the order decided before).
-        let old = blocks(&[&["_2 = Add(_1, const u32 = 1)", "_3 = const fn(u32) -> u32 {demo::f}(_2, const u32 = 1) -> [return: bb1, unwind continue]"], &["_0 = _3", "return"]]);
-        let new = blocks(&[&["_2 = Add(_1, const u32 = 1)", "_4 = const fn(u32) -> u32 {demo::g}(_2) -> [return: bb1, unwind continue]"], &["_3 = const fn(u32) -> u32 {demo::f}(_4, const u32 = 2) -> [return: bb2, unwind continue]"], &["_0 = _3", "return"]]);
+        let old = blocks(&[
+            &[
+                "_2 = Add(_1, const u32 = 1)",
+                "_3 = const fn(u32) -> u32 {demo::f}(_2, const u32 = 1) -> [return: bb1, unwind continue]",
+            ],
+            &["_0 = _3", "return"],
+        ]);
+        let new = blocks(&[
+            &[
+                "_2 = Add(_1, const u32 = 1)",
+                "_4 = const fn(u32) -> u32 {demo::g}(_2) -> [return: bb1, unwind continue]",
+            ],
+            &["_3 = const fn(u32) -> u32 {demo::f}(_4, const u32 = 2) -> [return: bb2, unwind continue]"],
+            &["_0 = _3", "return"],
+        ]);
         let diff = super::diff((&old, &record_at(&[0, 10, 20, 30])), (&new, &record_at(&[0, 8, 10, 20, 30]))).unwrap();
         let starts: Vec<(usize, usize)> = diff.changed.iter().map(|(a, b)| (a.start, b.start)).collect();
         assert_eq!(starts, vec![(10, 10)], "{diff:?}");
@@ -2036,10 +2408,19 @@ mod tests {
     fn call_pairs(diff: &ElementDiff) -> Vec<(String, String)> {
         let table = diff.table.as_ref().expect("a table");
         let element = |side: usize, index: usize| -> String {
-            let text = table.texts[side].lines().filter_map(|line| line.strip_prefix("        ")).nth(index).unwrap_or("");
+            let text = table.texts[side]
+                .lines()
+                .filter_map(|line| line.strip_prefix("        "))
+                .nth(index)
+                .unwrap_or("");
             callee_text(text).unwrap_or("").to_string()
         };
-        table.pairs.iter().map(|(a, b, _)| (element(0, *a), element(1, *b))).filter(|(x, y)| !x.is_empty() && !y.is_empty()).collect()
+        table
+            .pairs
+            .iter()
+            .map(|(a, b, _)| (element(0, *a), element(1, *b)))
+            .filter(|(x, y)| !x.is_empty() && !y.is_empty())
+            .collect()
     }
 
     const CALL_F: &str = "_3 = const fn(u32) -> u32 {demo::f}(_1) -> [return: bb1, unwind continue]";
@@ -2051,9 +2432,21 @@ mod tests {
     fn an_equal_text_pairs_across_two_regions_and_is_moved() {
         // Two calls in a new order around an anchor: each call pairs with the call of its own
         // callee, also in an other region, and the pair is "moved".
-        let swap = |text: &str| text.replace("bb1, unwind", "bbX, unwind").replace("bb2, unwind", "bb1, unwind").replace("bbX, unwind", "bb2, unwind");
-        let old = blocks(&[&["_2 = Add(_1, const u32 = 1)", CALL_F], &["_2 = Mul(_2, const u32 = 3)", CALL_G], &["_0 = _2", "return"]]);
-        let new = blocks(&[&["_2 = Add(_1, const u32 = 1)", &swap(CALL_G)], &["_2 = Mul(_2, const u32 = 3)", &swap(CALL_F)], &["_0 = _2", "return"]]);
+        let swap = |text: &str| {
+            text.replace("bb1, unwind", "bbX, unwind")
+                .replace("bb2, unwind", "bb1, unwind")
+                .replace("bbX, unwind", "bb2, unwind")
+        };
+        let old = blocks(&[
+            &["_2 = Add(_1, const u32 = 1)", CALL_F],
+            &["_2 = Mul(_2, const u32 = 3)", CALL_G],
+            &["_0 = _2", "return"],
+        ]);
+        let new = blocks(&[
+            &["_2 = Add(_1, const u32 = 1)", &swap(CALL_G)],
+            &["_2 = Mul(_2, const u32 = 3)", &swap(CALL_F)],
+            &["_0 = _2", "return"],
+        ]);
         let diff = super::diff((&old, &record_at(&[0, 10, 20, 30, 40, 42])), (&new, &record_at(&[0, 10, 20, 30, 40, 42]))).unwrap();
         let pairs = call_pairs(&diff);
         assert!(pairs.iter().all(|(x, y)| x == y), "{pairs:?}");
@@ -2061,7 +2454,11 @@ mod tests {
         assert!(!table.moved.is_empty(), "{table:?}");
         // The negative case: two calls of two callees in two regions do not pair, and no pair
         // is moved.
-        let new = blocks(&[&["_2 = Add(_1, const u32 = 1)", &CALL_F.replace("demo::f", "demo::h")], &["_2 = Mul(_2, const u32 = 3)", &CALL_G.replace("demo::g", "demo::k")], &["_0 = _2", "return"]]);
+        let new = blocks(&[
+            &["_2 = Add(_1, const u32 = 1)", &CALL_F.replace("demo::f", "demo::h")],
+            &["_2 = Mul(_2, const u32 = 3)", &CALL_G.replace("demo::g", "demo::k")],
+            &["_0 = _2", "return"],
+        ]);
         let diff = super::diff((&old, &record_at(&[0, 10, 20, 30, 40, 42])), (&new, &record_at(&[0, 10, 20, 30, 40, 42]))).unwrap();
         assert!(diff.table.as_ref().unwrap().moved.is_empty(), "{diff:?}");
     }
@@ -2072,16 +2469,50 @@ mod tests {
     fn the_rest_of_a_region_pairs_by_the_callee_before_the_order() {
         // In one region, two calls with new arguments in a new order: each pairs with the call
         // of the same callee (the order would pair `f` with `g`).
-        let old = blocks(&[&["_2 = Add(_1, const u32 = 1)", "_3 = const fn(u32) -> u32 {demo::f}(_2, const u32 = 1) -> [return: bb1, unwind continue]"], &["_3 = const fn(u32) -> u32 {demo::g}(_3, const u32 = 1) -> [return: bb2, unwind continue]"], &["_0 = _3", "return"]]);
-        let new = blocks(&[&["_2 = Add(_1, const u32 = 1)", "_3 = const fn(u32) -> u32 {demo::g}(_2, const u32 = 2) -> [return: bb1, unwind continue]"], &["_3 = const fn(u32) -> u32 {demo::f}(_3, const u32 = 2) -> [return: bb2, unwind continue]"], &["_0 = _3", "return"]]);
+        let old = blocks(&[
+            &[
+                "_2 = Add(_1, const u32 = 1)",
+                "_3 = const fn(u32) -> u32 {demo::f}(_2, const u32 = 1) -> [return: bb1, unwind continue]",
+            ],
+            &["_3 = const fn(u32) -> u32 {demo::g}(_3, const u32 = 1) -> [return: bb2, unwind continue]"],
+            &["_0 = _3", "return"],
+        ]);
+        let new = blocks(&[
+            &[
+                "_2 = Add(_1, const u32 = 1)",
+                "_3 = const fn(u32) -> u32 {demo::g}(_2, const u32 = 2) -> [return: bb1, unwind continue]",
+            ],
+            &["_3 = const fn(u32) -> u32 {demo::f}(_3, const u32 = 2) -> [return: bb2, unwind continue]"],
+            &["_0 = _3", "return"],
+        ]);
         let diff = super::diff((&old, &record_at(&[0, 10, 20, 30, 32])), (&new, &record_at(&[0, 10, 20, 30, 32]))).unwrap();
         let pairs = call_pairs(&diff);
         assert!(!pairs.is_empty() && pairs.iter().all(|(x, y)| x == y), "{pairs:?}");
         // The negative case: step 2 runs inside each region. The call of `g` is equal and moves
         // across the anchor `_0 = Mul(…)`; the two calls of `f` with new arguments are in two
         // regions, so they do not pair.
-        let old = blocks(&[&["_2 = Add(_1, const u32 = 1)", "_3 = const fn(u32) -> u32 {demo::f}(_2, const u32 = 1) -> [return: bb1, unwind continue]"], &["_0 = Mul(_2, const u32 = 3)", "_3 = const fn(u32) -> u32 {demo::g}(_2) -> [return: bb2, unwind continue]"], &["return"]]);
-        let new = blocks(&[&["_2 = Add(_1, const u32 = 1)", "_3 = const fn(u32) -> u32 {demo::g}(_2) -> [return: bb1, unwind continue]"], &["_0 = Mul(_2, const u32 = 3)", "_3 = const fn(u32) -> u32 {demo::f}(_2, const u32 = 2) -> [return: bb2, unwind continue]"], &["return"]]);
+        let old = blocks(&[
+            &[
+                "_2 = Add(_1, const u32 = 1)",
+                "_3 = const fn(u32) -> u32 {demo::f}(_2, const u32 = 1) -> [return: bb1, unwind continue]",
+            ],
+            &[
+                "_0 = Mul(_2, const u32 = 3)",
+                "_3 = const fn(u32) -> u32 {demo::g}(_2) -> [return: bb2, unwind continue]",
+            ],
+            &["return"],
+        ]);
+        let new = blocks(&[
+            &[
+                "_2 = Add(_1, const u32 = 1)",
+                "_3 = const fn(u32) -> u32 {demo::g}(_2) -> [return: bb1, unwind continue]",
+            ],
+            &[
+                "_0 = Mul(_2, const u32 = 3)",
+                "_3 = const fn(u32) -> u32 {demo::f}(_2, const u32 = 2) -> [return: bb2, unwind continue]",
+            ],
+            &["return"],
+        ]);
         let diff = super::diff((&old, &record_at(&[0, 10, 20, 30, 40])), (&new, &record_at(&[0, 10, 20, 30, 40]))).unwrap();
         assert!(!call_pairs(&diff).iter().any(|(x, y)| x == "demo::f" && y == "demo::f"), "{diff:?}");
     }
@@ -2091,13 +2522,27 @@ mod tests {
     #[test]
     fn the_last_rest_of_a_region_pairs_by_order_with_its_own_kind() {
         // Two changed statements of one region pair by their order.
-        let old = blocks(&[&["_2 = Add(_1, const u32 = 1)", "_3 = Add(_2, const u32 = 4)", "_0 = Mul(_3, const u32 = 2)", "return"]]);
-        let new = blocks(&[&["_2 = Add(_1, const u32 = 1)", "_3 = Sub(_2, const u32 = 5)", "_0 = Div(_3, const u32 = 3)", "return"]]);
+        let old = blocks(&[&[
+            "_2 = Add(_1, const u32 = 1)",
+            "_3 = Add(_2, const u32 = 4)",
+            "_0 = Mul(_3, const u32 = 2)",
+            "return",
+        ]]);
+        let new = blocks(&[&[
+            "_2 = Add(_1, const u32 = 1)",
+            "_3 = Sub(_2, const u32 = 5)",
+            "_0 = Div(_3, const u32 = 3)",
+            "return",
+        ]]);
         let diff = super::diff((&old, &record_at(&[0, 10, 20, 30])), (&new, &record_at(&[0, 10, 20, 30]))).unwrap();
         let starts: Vec<(usize, usize)> = diff.changed.iter().map(|(a, b)| (a.start, b.start)).collect();
         assert_eq!(starts, vec![(10, 10), (20, 20)], "{diff:?}");
         // The negative case: a statement never pairs with a terminator of the region.
-        let new = blocks(&[&["_2 = Add(_1, const u32 = 1)", "switchInt(_2) -> [0: bb1, otherwise: bb2]"], &["_0 = const u32 = 1", "return"], &["_0 = const u32 = 2", "return"]]);
+        let new = blocks(&[
+            &["_2 = Add(_1, const u32 = 1)", "switchInt(_2) -> [0: bb1, otherwise: bb2]"],
+            &["_0 = const u32 = 1", "return"],
+            &["_0 = const u32 = 2", "return"],
+        ]);
         let diff = super::diff((&old, &record_at(&[0, 10, 20, 30])), (&new, &record_at(&[0, 10, 20, 30, 40, 50]))).unwrap();
         assert!(!diff.changed.iter().any(|(a, b)| a.start == 10 && b.start == 10), "{diff:?}");
     }
@@ -2108,13 +2553,30 @@ mod tests {
     fn a_call_of_a_new_callee_is_a_changed_call_only_in_the_same_place() {
         // One call in the region on each side: the call of `g` is the changed call of `f`.
         let old = blocks(&[&["_2 = Add(_1, const u32 = 1)", CALL_F], &["_0 = _2", "return"]]);
-        let new = blocks(&[&["_2 = Add(_1, const u32 = 1)", &CALL_F.replace("demo::f", "demo::g")], &["_0 = _2", "return"]]);
+        let new = blocks(&[
+            &["_2 = Add(_1, const u32 = 1)", &CALL_F.replace("demo::f", "demo::g")],
+            &["_0 = _2", "return"],
+        ]);
         let diff = super::diff((&old, &record_at(&[0, 10, 20, 22])), (&new, &record_at(&[0, 10, 20, 22]))).unwrap();
         assert_eq!(call_pairs(&diff), vec![("demo::f".to_string(), "demo::g".to_string())], "{diff:?}");
         // The negative case: two calls of two other callees in one region, each with a place of
         // its own (`_2`, `_3` with no partner in the map): a removed call and an added call.
-        let old = blocks(&[&["_2 = Add(_1, const u32 = 1)", "_4 = const fn(u32) -> u32 {demo::f}(_2) -> [return: bb1, unwind continue]"], &["_5 = const fn(u32) -> u32 {demo::g}(_2) -> [return: bb2, unwind continue]"], &["_0 = _2", "return"]]);
-        let new = blocks(&[&["_2 = Add(_1, const u32 = 1)", "_4 = const fn(u32) -> u32 {demo::h}(_2) -> [return: bb1, unwind continue]"], &["_5 = const fn(u32) -> u32 {demo::k}(_2) -> [return: bb2, unwind continue]"], &["_0 = _2", "return"]]);
+        let old = blocks(&[
+            &[
+                "_2 = Add(_1, const u32 = 1)",
+                "_4 = const fn(u32) -> u32 {demo::f}(_2) -> [return: bb1, unwind continue]",
+            ],
+            &["_5 = const fn(u32) -> u32 {demo::g}(_2) -> [return: bb2, unwind continue]"],
+            &["_0 = _2", "return"],
+        ]);
+        let new = blocks(&[
+            &[
+                "_2 = Add(_1, const u32 = 1)",
+                "_4 = const fn(u32) -> u32 {demo::h}(_2) -> [return: bb1, unwind continue]",
+            ],
+            &["_5 = const fn(u32) -> u32 {demo::k}(_2) -> [return: bb2, unwind continue]"],
+            &["_0 = _2", "return"],
+        ]);
         let diff = super::diff((&old, &record_at(&[0, 10, 20, 30, 32])), (&new, &record_at(&[0, 10, 20, 30, 32]))).unwrap();
         assert!(call_pairs(&diff).is_empty(), "{diff:?}");
     }
@@ -2125,10 +2587,24 @@ mod tests {
     fn an_element_that_a_check_explains_leaves_the_rest_of_its_region() {
         // The old statement at 10 is code of the new callee (the check explains it): the new
         // statement at 10 does not pair with it.
-        let old = blocks(&[&["_2 = Add(_1, const u32 = 1)", "_3 = Mul(_2, const u32 = 3)", "_0 = Add(_3, const u32 = 9)", "return"]]);
-        let new = blocks(&[&["_2 = Add(_1, const u32 = 1)", "_3 = Sub(_2, const u32 = 7)", "_0 = Add(_3, const u32 = 9)", "return"]]);
+        let old = blocks(&[&[
+            "_2 = Add(_1, const u32 = 1)",
+            "_3 = Mul(_2, const u32 = 3)",
+            "_0 = Add(_3, const u32 = 9)",
+            "return",
+        ]]);
+        let new = blocks(&[&[
+            "_2 = Add(_1, const u32 = 1)",
+            "_3 = Sub(_2, const u32 = 7)",
+            "_0 = Add(_3, const u32 = 9)",
+            "return",
+        ]]);
         let (old_record, new_record) = (record_at(&[0, 10, 20, 30]), record_at(&[0, 10, 20, 30]));
-        let explained = BTreeSet::from([Place { file: "src/lib.rs".into(), start: 10, end: 15 }]);
+        let explained = BTreeSet::from([Place {
+            file: "src/lib.rs".into(),
+            start: 10,
+            end: 15,
+        }]);
         let diff = super::diff_explained((&old, &old_record), (&new, &new_record), [&explained, &BTreeSet::new()]).unwrap();
         assert!(!diff.changed.iter().any(|(a, _)| a.start == 10), "{diff:?}");
         // The negative case: with no explained element, the two statements pair.
@@ -2149,13 +2625,29 @@ mod tests {
     fn the_order_of_the_source_aligns_blocks_in_a_new_order() {
         // Fix round 1, D1: a negated condition swaps the targets, and the blocks come in a new
         // order. The order of the source pairs them; only the switch differs.
-        let old = blocks(&[&["switchInt(_1) -> [0: bb1, otherwise: bb2]"], &["_0 = const u32 = 1", "return"], &["_0 = Add(_1, const u32 = 2)", "return"]]);
-        let new = blocks(&[&["_2 = Not(_1)", "switchInt(_2) -> [0: bb1, otherwise: bb2]"], &["_0 = Add(_1, const u32 = 2)", "return"], &["_0 = const u32 = 1", "return"]]);
+        let old = blocks(&[
+            &["switchInt(_1) -> [0: bb1, otherwise: bb2]"],
+            &["_0 = const u32 = 1", "return"],
+            &["_0 = Add(_1, const u32 = 2)", "return"],
+        ]);
+        let new = blocks(&[
+            &["_2 = Not(_1)", "switchInt(_2) -> [0: bb1, otherwise: bb2]"],
+            &["_0 = Add(_1, const u32 = 2)", "return"],
+            &["_0 = const u32 = 1", "return"],
+        ]);
         let found = super::diff((&old, &record_at(&[0, 10, 12, 30, 32])), (&new, &record_at(&[0, 0, 30, 32, 10, 12]))).unwrap();
-        let starts = |list: &[Element]| -> Vec<usize> { list.iter().filter_map(|element| element.tokens.as_ref().map(|place| place.start)).collect() };
+        let starts = |list: &[Element]| -> Vec<usize> {
+            list.iter()
+                .filter_map(|element| element.tokens.as_ref().map(|place| place.start))
+                .collect()
+        };
         assert_eq!((starts(&found.old), starts(&found.new)), (vec![0], vec![0, 0]), "{found:?}");
         // The same switch with the old targets now goes to the other value: it differs.
-        let swapped = blocks(&[&["switchInt(_1) -> [0: bb1, otherwise: bb2]"], &["_0 = Add(_1, const u32 = 2)", "return"], &["_0 = const u32 = 1", "return"]]);
+        let swapped = blocks(&[
+            &["switchInt(_1) -> [0: bb1, otherwise: bb2]"],
+            &["_0 = Add(_1, const u32 = 2)", "return"],
+            &["_0 = const u32 = 1", "return"],
+        ]);
         let found = super::diff((&old, &record_at(&[0, 10, 12, 30, 32])), (&swapped, &record_at(&[0, 30, 32, 10, 12]))).unwrap();
         assert_eq!((starts(&found.old), starts(&found.new)), (vec![0], vec![0]), "{found:?}");
     }
@@ -2168,7 +2660,11 @@ mod tests {
         let old = text(&["_2 = Add(_1, const u32 = 1)", "_3 = Add(_1, const u32 = 1)", "_0 = Mul(_3, _3)", "return"]);
         let new = text(&["_2 = Add(_1, const u32 = 1)", "_0 = Mul(_2, _2)", "return"]);
         let found = super::diff((&old, &record_at(&[0, 10, 20, 30])), (&new, &record_at(&[0, 10, 20]))).unwrap();
-        let starts = |list: &[Element]| -> Vec<usize> { list.iter().filter_map(|element| element.tokens.as_ref().map(|place| place.start)).collect() };
+        let starts = |list: &[Element]| -> Vec<usize> {
+            list.iter()
+                .filter_map(|element| element.tokens.as_ref().map(|place| place.start))
+                .collect()
+        };
         assert_eq!((starts(&found.old), found.new.len()), (vec![0], 0), "{found:?}");
     }
 
@@ -2183,7 +2679,10 @@ mod tests {
         assert!(found.old.is_empty() && found.new.is_empty(), "{found:?}");
         // The tie rule for a text that the verifier changes after the print.
         assert_eq!(symmetric_order("_101 = CheckedAdd(_100, _99)"), "_101 = CheckedAdd(_99, _100)");
-        assert_eq!(symmetric_order("assert(!(_101.1: bool), overflow Add(_100, _99)) -> [success: bb72]"), "assert(!(_101.1: bool), overflow Add(_99, _100)) -> [success: bb72]");
+        assert_eq!(
+            symmetric_order("assert(!(_101.1: bool), overflow Add(_100, _99)) -> [success: bb72]"),
+            "assert(!(_101.1: bool), overflow Add(_99, _100)) -> [success: bb72]"
+        );
         assert_eq!(symmetric_order("_3 = Sub(_10, _9)"), "_3 = Sub(_10, _9)");
         assert_eq!(symmetric_order("_3 = Add(_10, const u32 = 1)"), "_3 = Add(_10, const u32 = 1)");
         // Negative: a swap of the operands that the printer keeps is a change (`Sub`, or an
@@ -2213,7 +2712,10 @@ mod tests {
 
     /// A record with an element at each start (length 5) and the declarations of the locals.
     fn record_with(starts: &[usize], declarations: Vec<Vec<i64>>) -> RecordElements {
-        RecordElements { l: declarations, ..record_at(starts) }
+        RecordElements {
+            l: declarations,
+            ..record_at(starts)
+        }
     }
 
     #[test]
@@ -2222,10 +2724,22 @@ mod tests {
         // and the last element with no range took an empty key and sorted first. Now the order
         // key takes the place of the owner rule: the next element of its own block, else the
         // next element (an `opaque` call ends its block), else the element before it.
-        let at = |start: usize| (Some(Place { file: "a.rs".into(), start, end: start + 2 }), None);
+        let at = |start: usize| {
+            (
+                Some(Place {
+                    file: "a.rs".into(),
+                    start,
+                    end: start + 2,
+                }),
+                None,
+            )
+        };
         let ranges = vec![(None, None), at(30), at(10), (None, None), (None, None)];
         let blocks = [0, 1, 1, 1, 2];
-        assert_eq!((near(&blocks, &ranges, 0), near(&blocks, &ranges, 3), near(&blocks, &ranges, 4)), (1, 2, 2));
+        assert_eq!(
+            (near(&blocks, &ranges, 0), near(&blocks, &ranges, 3), near(&blocks, &ranges, 4)),
+            (1, 2, 2)
+        );
         assert_eq!(source_order(&blocks, &ranges, &[None; 5]), vec![2, 3, 4, 0, 1]);
         let within = vec![(None, None), at(30), at(10)];
         assert_eq!(near(&[0, 1, 0], &within, 0), 2);
@@ -2238,15 +2752,46 @@ mod tests {
         // replaced (test 2); the cast reads `_2` (test 1). Each takes the sources of `_2`: the
         // declaration and the writer. The element that reads the cast is the same.
         let call = |ty: &str| format!("_2 = const fn(u8) -> {ty} {{<u8 as std::convert::Into<{ty}>>::into}}(_1) -> [return: bb1, unwind continue]");
-        let body = |ty: &str| typed_body("fn _(_1: u8) -> u64", &[(0, "u64"), (2, ty), (3, "u64")], &[&[&call(ty)], &["_3 = _2 as u64 (IntToInt)", "_0 = Add(_3, const u64 = 1)", "return"]]);
+        let body = |ty: &str| {
+            typed_body(
+                "fn _(_1: u8) -> u64",
+                &[(0, "u64"), (2, ty), (3, "u64")],
+                &[&[&call(ty)], &["_3 = _2 as u64 (IntToInt)", "_0 = Add(_3, const u64 = 1)", "return"]],
+            )
+        };
         let declarations = vec![vec![0], vec![1], vec![2, 0, 40, 41, 0, 43, 46], vec![3, 0, 60, 70]];
         let (old, new) = (body("u32"), body("u16"));
-        let found = super::diff((&old, &record_with(&[50, 60, 80, 90], declarations.clone())), (&new, &record_with(&[50, 60, 80, 90], declarations))).unwrap();
+        let found = super::diff(
+            (&old, &record_with(&[50, 60, 80, 90], declarations.clone())),
+            (&new, &record_with(&[50, 60, 80, 90], declarations)),
+        )
+        .unwrap();
         assert_eq!((found.old.len(), found.new.len()), (2, 2), "{found:?}");
-        let declaration = Source::Declaration(0, Place { file: "src/lib.rs".into(), start: 43, end: 46 });
+        let declaration = Source::Declaration(
+            0,
+            Place {
+                file: "src/lib.rs".into(),
+                start: 43,
+                end: 46,
+            },
+        );
         for element in found.old.iter().chain(&found.new) {
-            assert!(element.sources.iter().flat_map(|group| &group.sources).any(|source| *source == declaration), "{element:?}");
-            assert!(element.sources.iter().flat_map(|group| &group.sources).any(|source| matches!(source, Source::Element(1, Some(place), _) if place.start == 50)), "{element:?}");
+            assert!(
+                element
+                    .sources
+                    .iter()
+                    .flat_map(|group| &group.sources)
+                    .any(|source| *source == declaration),
+                "{element:?}"
+            );
+            assert!(
+                element
+                    .sources
+                    .iter()
+                    .flat_map(|group| &group.sources)
+                    .any(|source| matches!(source, Source::Element(1, Some(place), _) if place.start == 50)),
+                "{element:?}"
+            );
         }
     }
 
@@ -2254,8 +2799,16 @@ mod tests {
     fn a_read_of_a_different_value_is_no_dependence() {
         // Design 45: `t - a` → `t - k` with a new local `k`. The local of the old side has its
         // partner: the element reads a different value, and no changed local explains it.
-        let old = typed_body("fn _(_1: u32) -> u32", &[(0, "u32"), (2, "u32")], &[&["_2 = Add(_1, const u32 = 1)", "_0 = Sub(_2, _1)", "return"]]);
-        let new = typed_body("fn _(_1: u32) -> u32", &[(0, "u32"), (2, "u32"), (3, "u32")], &[&["_2 = Add(_1, const u32 = 1)", "_3 = Add(_1, const u32 = 7)", "_0 = Sub(_2, _3)", "return"]]);
+        let old = typed_body(
+            "fn _(_1: u32) -> u32",
+            &[(0, "u32"), (2, "u32")],
+            &[&["_2 = Add(_1, const u32 = 1)", "_0 = Sub(_2, _1)", "return"]],
+        );
+        let new = typed_body(
+            "fn _(_1: u32) -> u32",
+            &[(0, "u32"), (2, "u32"), (3, "u32")],
+            &[&["_2 = Add(_1, const u32 = 1)", "_3 = Add(_1, const u32 = 7)", "_0 = Sub(_2, _3)", "return"]],
+        );
         let found = super::diff((&old, &record_at(&[0, 10, 20])), (&new, &record_at(&[0, 5, 10, 20]))).unwrap();
         assert!(found.old.iter().chain(&found.new).all(|element| element.sources.is_empty()), "{found:?}");
         assert!(!found.new.is_empty());
@@ -2267,16 +2820,35 @@ mod tests {
         let changed = BTreeSet::from([4, 5]);
         let (text, tags) = unprojected("_0 = Lt(_3, (_4.0: usize))", &changed);
         assert_eq!(text, "_0 = Lt(_3, _4)");
-        assert_eq!(tags, vec![(0, None), (3, None), (4, Some(("(_.0: ?T)".to_string(), "usize".to_string())))]);
-        let (text, tags) = unprojected("_3 = f(((_5 as std::ops::ControlFlow::Continue).std::ops::ControlFlow::Continue.0: u32)) -> [return: bb1, unwind continue]", &changed);
+        assert_eq!(
+            tags,
+            vec![(0, None), (3, None), (4, Some(("(_.0: ?T)".to_string(), "usize".to_string())))]
+        );
+        let (text, tags) = unprojected(
+            "_3 = f(((_5 as std::ops::ControlFlow::Continue).std::ops::ControlFlow::Continue.0: u32)) -> [return: bb1, unwind continue]",
+            &changed,
+        );
         assert_eq!(text, "_3 = f(_5) -> [return: bb1, unwind continue]");
-        assert_eq!(tags[1].1, Some(("((_ as std::ops::ControlFlow::Continue).std::ops::ControlFlow::Continue.0: ?T)".to_string(), "u32".to_string())));
+        assert_eq!(
+            tags[1].1,
+            Some((
+                "((_ as std::ops::ControlFlow::Continue).std::ops::ControlFlow::Continue.0: ?T)".to_string(),
+                "u32".to_string()
+            ))
+        );
         // Two fields of one local: each place keeps its own projection.
         let (text, tags) = unprojected("_8 = Eq((_4.0: usize), (_4.1: usize))", &changed);
         assert_eq!(text, "_8 = Eq(_4, _4)");
-        assert!(tags[1].1.as_ref().is_some_and(|(tag, _)| tag == "(_.0: ?T)") && tags[2].1.as_ref().is_some_and(|(tag, _)| tag == "(_.1: ?T)"), "{tags:?}");
+        assert!(
+            tags[1].1.as_ref().is_some_and(|(tag, _)| tag == "(_.0: ?T)") && tags[2].1.as_ref().is_some_and(|(tag, _)| tag == "(_.1: ?T)"),
+            "{tags:?}"
+        );
         // A deref, a local that is not changed, and the parenthesis of a call stay.
-        for text in ["_0 = ((*_4).0: u32)", "_0 = Lt(_3, (_6.0: usize))", "_2 = f(_4, _5) -> [return: bb1, unwind continue]"] {
+        for text in [
+            "_0 = ((*_4).0: u32)",
+            "_0 = Lt(_3, (_6.0: usize))",
+            "_2 = f(_4, _5) -> [return: bb1, unwind continue]",
+        ] {
             let (out, tags) = unprojected(text, &changed);
             assert!(out == text && tags.iter().all(|(_, tag)| tag.is_none()), "{text}: {out} {tags:?}");
         }
@@ -2287,25 +2859,96 @@ mod tests {
         // Fix round 1 of design 46, test 2b: `let n = a / 2;` → `let n = a * 2;` with the use
         // `a < n`. The new binding copies a place (`(_2.0: usize)`), and rule 3c forwards it
         // into the use on that side only.
-        let old = typed_body("fn _(_1: usize) -> bool", &[(0, "bool"), (2, "usize")], &[&["_2 = Div(_1, const usize = 2)", "_0 = Lt(_1, _2)", "return"]]);
-        let new = typed_body("fn _(_1: usize) -> bool", &[(0, "bool"), (2, "(usize, bool)")], &[&["_2 = CheckedMul(_1, const usize = 2)", "assert(!(_2.1: bool), \"x\") -> [success: bb1, unwind continue]"], &["_0 = Lt(_1, (_2.0: usize))", "return"]]);
+        let old = typed_body(
+            "fn _(_1: usize) -> bool",
+            &[(0, "bool"), (2, "usize")],
+            &[&["_2 = Div(_1, const usize = 2)", "_0 = Lt(_1, _2)", "return"]],
+        );
+        let new = typed_body(
+            "fn _(_1: usize) -> bool",
+            &[(0, "bool"), (2, "(usize, bool)")],
+            &[
+                &[
+                    "_2 = CheckedMul(_1, const usize = 2)",
+                    "assert(!(_2.1: bool), \"x\") -> [success: bb1, unwind continue]",
+                ],
+                &["_0 = Lt(_1, (_2.0: usize))", "return"],
+            ],
+        );
         let found = super::diff((&old, &record_at(&[0, 10, 20])), (&new, &record_at(&[0, 5, 10, 20]))).unwrap();
-        let at = |list: &[Element], start: usize| list.iter().find(|element| element.tokens.as_ref().is_some_and(|place| place.start == start)).cloned().unwrap_or_else(|| panic!("{start}: {found:?}"));
+        let at = |list: &[Element], start: usize| {
+            list.iter()
+                .find(|element| element.tokens.as_ref().is_some_and(|place| place.start == start))
+                .cloned()
+                .unwrap_or_else(|| panic!("{start}: {found:?}"))
+        };
         let (use_old, use_new) = (at(&found.old, 10), at(&found.new, 10));
         assert_eq!(use_old.sources, use_new.sources, "{found:?}");
-        let writers = [Source::Element(0, Some(Place { file: "src/lib.rs".into(), start: 0, end: 5 }), None), Source::Element(1, Some(Place { file: "src/lib.rs".into(), start: 0, end: 5 }), None)];
-        assert!(writers.iter().all(|writer| use_new.sources.iter().any(|group| group.sources.contains(writer))), "{use_new:?}");
+        let writers = [
+            Source::Element(
+                0,
+                Some(Place {
+                    file: "src/lib.rs".into(),
+                    start: 0,
+                    end: 5,
+                }),
+                None,
+            ),
+            Source::Element(
+                1,
+                Some(Place {
+                    file: "src/lib.rs".into(),
+                    start: 0,
+                    end: 5,
+                }),
+                None,
+            ),
+        ];
+        assert!(
+            writers
+                .iter()
+                .all(|writer| use_new.sources.iter().any(|group| group.sources.contains(writer))),
+            "{use_new:?}"
+        );
         // Negative: the place is a field of a parameter, which is not changed (`let (n, _) =
         // pair;`). The use reads a different value: no cause.
-        let old = typed_body("fn _(_1: usize, _2: (usize, usize)) -> bool", &[(0, "bool"), (3, "usize")], &[&["_3 = Div(_1, const usize = 2)", "_0 = Lt(_1, _3)", "return"]]);
-        let new = typed_body("fn _(_1: usize, _2: (usize, usize)) -> bool", &[(0, "bool")], &[&["_0 = Lt(_1, (_2.0: usize))", "return"]]);
+        let old = typed_body(
+            "fn _(_1: usize, _2: (usize, usize)) -> bool",
+            &[(0, "bool"), (3, "usize")],
+            &[&["_3 = Div(_1, const usize = 2)", "_0 = Lt(_1, _3)", "return"]],
+        );
+        let new = typed_body(
+            "fn _(_1: usize, _2: (usize, usize)) -> bool",
+            &[(0, "bool")],
+            &[&["_0 = Lt(_1, (_2.0: usize))", "return"]],
+        );
         let found = super::diff((&old, &record_at(&[0, 10, 20])), (&new, &record_at(&[10, 20]))).unwrap();
-        assert!(at(&found.old, 10).sources.is_empty() && at(&found.new, 10).sources.is_empty(), "{found:?}");
+        assert!(
+            at(&found.old, 10).sources.is_empty() && at(&found.new, 10).sources.is_empty(),
+            "{found:?}"
+        );
         // Negative: two different fields of changed locals. The projections do not agree.
-        let old = typed_body("fn _(_1: usize) -> bool", &[(0, "bool"), (2, "(usize, usize)")], &[&["_2 = f(_1) -> [return: bb1, unwind continue]"], &["_0 = Lt(_1, (_2.0: usize))", "return"]]);
-        let new = typed_body("fn _(_1: usize) -> bool", &[(0, "bool"), (2, "(usize, usize, usize)")], &[&["_2 = g(_1) -> [return: bb1, unwind continue]"], &["_0 = Lt(_1, (_2.1: usize))", "return"]]);
+        let old = typed_body(
+            "fn _(_1: usize) -> bool",
+            &[(0, "bool"), (2, "(usize, usize)")],
+            &[
+                &["_2 = f(_1) -> [return: bb1, unwind continue]"],
+                &["_0 = Lt(_1, (_2.0: usize))", "return"],
+            ],
+        );
+        let new = typed_body(
+            "fn _(_1: usize) -> bool",
+            &[(0, "bool"), (2, "(usize, usize, usize)")],
+            &[
+                &["_2 = g(_1) -> [return: bb1, unwind continue]"],
+                &["_0 = Lt(_1, (_2.1: usize))", "return"],
+            ],
+        );
         let found = super::diff((&old, &record_at(&[0, 10, 20])), (&new, &record_at(&[0, 10, 20]))).unwrap();
-        assert!(at(&found.old, 10).sources.is_empty() && at(&found.new, 10).sources.is_empty(), "{found:?}");
+        assert!(
+            at(&found.old, 10).sources.is_empty() && at(&found.new, 10).sources.is_empty(),
+            "{found:?}"
+        );
     }
 
     #[test]
@@ -2314,33 +2957,121 @@ mod tests {
         // has no counterpart; it writes a changed temporary that the changed call reads.
         // `_2` has a type annotation: its group does not follow its reader.
         let declarations = vec![vec![0], vec![1], vec![2, 0, 1, 2, 0, 3, 4], vec![3, 0, 30, 37], vec![3, 0, 30, 31]];
-        let old = typed_body("fn _(_1: u32) -> u32", &[(0, "u32"), (2, "W"), (3, "u32"), (4, "&W")], &[&["_2 = adt W fields {W.0: _1}", "_4 = &shared _2", "_3 = const fn(&W) -> u32 {W::get}(_4) -> [return: bb1, unwind continue]"], &["_0 = _3", "return"]]);
-        let new = typed_body("fn _(_1: u32) -> u32", &[(0, "u32"), (2, "&W"), (3, "u32")], &[&["_2 = make(_1) -> [return: bb1, unwind continue]"], &["_3 = const fn(&W) -> u32 {W::get}(_2) -> [return: bb2, unwind continue]"], &["_0 = _3", "return"]]);
-        let found = super::diff((&old, &record_with(&[0, 30, 32, 40, 45], declarations.clone())), (&new, &record_with(&[0, 32, 40, 45], declarations))).unwrap();
-        let at = |list: &[Element], start: usize| list.iter().find(|element| element.tokens.as_ref().is_some_and(|place| place.start == start)).cloned().unwrap_or_else(|| panic!("{start}: {found:?}"));
+        let old = typed_body(
+            "fn _(_1: u32) -> u32",
+            &[(0, "u32"), (2, "W"), (3, "u32"), (4, "&W")],
+            &[
+                &[
+                    "_2 = adt W fields {W.0: _1}",
+                    "_4 = &shared _2",
+                    "_3 = const fn(&W) -> u32 {W::get}(_4) -> [return: bb1, unwind continue]",
+                ],
+                &["_0 = _3", "return"],
+            ],
+        );
+        let new = typed_body(
+            "fn _(_1: u32) -> u32",
+            &[(0, "u32"), (2, "&W"), (3, "u32")],
+            &[
+                &["_2 = make(_1) -> [return: bb1, unwind continue]"],
+                &["_3 = const fn(&W) -> u32 {W::get}(_2) -> [return: bb2, unwind continue]"],
+                &["_0 = _3", "return"],
+            ],
+        );
+        let found = super::diff(
+            (&old, &record_with(&[0, 30, 32, 40, 45], declarations.clone())),
+            (&new, &record_with(&[0, 32, 40, 45], declarations)),
+        )
+        .unwrap();
+        let at = |list: &[Element], start: usize| {
+            list.iter()
+                .find(|element| element.tokens.as_ref().is_some_and(|place| place.start == start))
+                .cloned()
+                .unwrap_or_else(|| panic!("{start}: {found:?}"))
+        };
         // The temporary `_4` pairs with the new `_2` (the same type): the call is the same, and
         // the borrow takes the sources of the borrowed local `_2` of the old side.
         let borrow = at(&found.old, 30);
         assert_eq!(borrow.sources.len(), 1, "{borrow:?}");
-        assert!(!borrow.sources[0].follows && borrow.sources[0].sources.contains(&Source::Declaration(0, Place { file: "src/lib.rs".into(), start: 1, end: 2 })), "{borrow:?}");
-        assert!(borrow.sources[0].sources.contains(&Source::Element(0, Some(Place { file: "src/lib.rs".into(), start: 0, end: 5 }), None)), "{borrow:?}");
+        assert!(
+            !borrow.sources[0].follows
+                && borrow.sources[0].sources.contains(&Source::Declaration(
+                    0,
+                    Place {
+                        file: "src/lib.rs".into(),
+                        start: 1,
+                        end: 2
+                    }
+                )),
+            "{borrow:?}"
+        );
+        assert!(
+            borrow.sources[0].sources.contains(&Source::Element(
+                0,
+                Some(Place {
+                    file: "src/lib.rs".into(),
+                    start: 0,
+                    end: 5
+                }),
+                None
+            )),
+            "{borrow:?}"
+        );
         // An unwind edge of one side only goes to a cleanup block whose first element differs.
-        let old = blocks(&[&["_2 = Add(_1, const u32 = 1)", "assert(!_2, \"x\") -> [success: bb1, unwind: bb2]"], &["_0 = _2", "return"], &["drop(_4) -> [return: bb3, unwind terminate]"], &["resume"]]);
-        let new = blocks(&[&["_2 = Add(_1, const u32 = 1)", "assert(!_2, \"x\") -> [success: bb1, unwind continue]"], &["_0 = _2", "return"]]);
+        let old = blocks(&[
+            &["_2 = Add(_1, const u32 = 1)", "assert(!_2, \"x\") -> [success: bb1, unwind: bb2]"],
+            &["_0 = _2", "return"],
+            &["drop(_4) -> [return: bb3, unwind terminate]"],
+            &["resume"],
+        ]);
+        let new = blocks(&[
+            &["_2 = Add(_1, const u32 = 1)", "assert(!_2, \"x\") -> [success: bb1, unwind continue]"],
+            &["_0 = _2", "return"],
+        ]);
         let found = super::diff((&old, &record_at(&[0, 10, 20, 30, 40, 50])), (&new, &record_at(&[0, 10, 20, 30]))).unwrap();
         let check = at(&found.old, 10);
-        assert_eq!(check.sources, vec![Group { follows: false, sources: vec![Source::Element(0, Some(Place { file: "src/lib.rs".into(), start: 40, end: 45 }), None)] }], "{found:?}");
+        assert_eq!(
+            check.sources,
+            vec![Group {
+                follows: false,
+                sources: vec![Source::Element(
+                    0,
+                    Some(Place {
+                        file: "src/lib.rs".into(),
+                        start: 40,
+                        end: 45
+                    }),
+                    None
+                )]
+            }],
+            "{found:?}"
+        );
     }
 
     #[test]
     fn the_shape_of_an_element_replaces_the_types_of_its_changed_locals() {
-        assert_eq!(shape("_ = <u8 as Into<u32>>::into(copy _, const 3_u32)", &["u32"]), "_ = <u8 as Into<?T>>::into(copy _, const 3_?T)");
-        assert_eq!(shape("_ = <Wrapping<u32> as PartialEq>::eq(_, _) -> [return: bb, unwind: bb]", &["&Wrapping<u32>"]), "_ = <?T as PartialEq>::eq(_, _) -> [return: bb, unwind ?]");
+        assert_eq!(
+            shape("_ = <u8 as Into<u32>>::into(copy _, const 3_u32)", &["u32"]),
+            "_ = <u8 as Into<?T>>::into(copy _, const 3_?T)"
+        );
+        assert_eq!(
+            shape(
+                "_ = <Wrapping<u32> as PartialEq>::eq(_, _) -> [return: bb, unwind: bb]",
+                &["&Wrapping<u32>"]
+            ),
+            "_ = <?T as PartialEq>::eq(_, _) -> [return: bb, unwind ?]"
+        );
         // A word that only contains the type is not the type.
         assert_eq!(shape("_ = u320(_)", &["u32"]), "_ = u320(_)");
         // The form of a type in a path (fix round 1).
-        assert_eq!(shape("_ = std::vec::Vec::<u8>::new() -> [return: bb, unwind continue]", &["std::vec::Vec<u8>"]), "_ = ?T::new() -> [return: bb, unwind ?]");
-        assert_eq!(projected("_0 = (_9.std::num::Wrapping.0: u32) as u64 (IntToInt)", &BTreeSet::from([9])), "_0 = (_9.std::num::Wrapping.0: ?T) as u64 (IntToInt)");
+        assert_eq!(
+            shape("_ = std::vec::Vec::<u8>::new() -> [return: bb, unwind continue]", &["std::vec::Vec<u8>"]),
+            "_ = ?T::new() -> [return: bb, unwind ?]"
+        );
+        assert_eq!(
+            projected("_0 = (_9.std::num::Wrapping.0: u32) as u64 (IntToInt)", &BTreeSet::from([9])),
+            "_0 = (_9.std::num::Wrapping.0: ?T) as u64 (IntToInt)"
+        );
         assert_eq!(written("(_3.0: u32) = Add(_1, _2)"), Some(3));
         assert_eq!(written("drop(_3) -> [return: bb1, unwind continue]"), None);
     }
@@ -2348,10 +3079,17 @@ mod tests {
     #[test]
     fn the_record_gives_the_kind_and_the_declaration_ranges_of_each_local() {
         // Design 45, part 1: `[kind, file, start, end]`, then the type annotation.
-        let record = RecordElements { f: vec!["src/lib.rs".into()], l: vec![vec![0], vec![2, 0, 4, 5, 0, 7, 10], vec![3, 0, 12, 20], vec![3, 9, 1, 2]], ..Default::default() };
+        let record = RecordElements {
+            f: vec!["src/lib.rs".into()],
+            l: vec![vec![0], vec![2, 0, 4, 5, 0, 7, 10], vec![3, 0, 12, 20], vec![3, 9, 1, 2]],
+            ..Default::default()
+        };
         let found = record.declarations();
         assert_eq!(found[0], (0, Vec::new()));
-        assert_eq!(found[1].1.iter().map(|place| (place.start, place.end)).collect::<Vec<_>>(), vec![(4, 5), (7, 10)]);
+        assert_eq!(
+            found[1].1.iter().map(|place| (place.start, place.end)).collect::<Vec<_>>(),
+            vec![(4, 5), (7, 10)]
+        );
         assert_eq!((found[2].0, found[2].1.len()), (LOCAL_TEMPORARY, 1));
         // A file index that is not valid gives no range.
         assert!(found[3].1.is_empty());
@@ -2364,6 +3102,3 @@ mod tests {
         assert_eq!(numbers.len(), 3);
     }
 }
-
-
-

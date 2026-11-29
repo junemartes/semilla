@@ -63,7 +63,11 @@ fn query(trees: [&Workspace; 2], paths: &[String]) -> MapQuery {
     for path in paths {
         for (side, tree) in trees.iter().enumerate() {
             if let Some(item) = tree.items.get(path) {
-                if side == 0 { out.old.push(path.clone()) } else { out.new.push(path.clone()) }
+                if side == 0 {
+                    out.old.push(path.clone())
+                } else {
+                    out.new.push(path.clone())
+                }
                 // A public item: a different crate can call it, so it is a root.
                 if item.vis == "pub" {
                     out.roots[side].push(path.clone());
@@ -94,10 +98,14 @@ struct Found {
 fn found(answer: &MapAnswer, trees: [&Workspace; 2]) -> Found {
     let mut out = Found::default();
     if !answer.missing.is_empty() {
-        out.refused = Some(format!("no compiled body of {} on its side", answer.missing.iter().map(|path| format!("`{path}`")).collect::<Vec<_>>().join(", ")));
+        out.refused = Some(format!(
+            "no compiled body of {} on its side",
+            answer.missing.iter().map(|path| format!("`{path}`")).collect::<Vec<_>>().join(", ")
+        ));
     }
     if answer.roots.is_empty() && out.refused.is_none() {
-        out.refused = Some("no member of the set is a body of the two sides that a member outside the set can call (name the callers too)".to_string());
+        out.refused =
+            Some("no member of the set is a body of the two sides that a member outside the set can call (name the callers too)".to_string());
     }
     for root in &answer.roots {
         if let Some(cause) = &root.refused {
@@ -116,8 +124,16 @@ fn found(answer: &MapAnswer, trees: [&Workspace; 2]) -> Found {
                 out.explained[side].insert(place.clone());
             }
             for (callee, at) in &root.calls[side] {
-                let line = at.as_ref().and_then(|place| crate::transforms::line_of(trees[side], &place.0, place.1)).map(|line| format!(", line {line}")).unwrap_or_default();
-                out.calls.push(format!("`{callee}` in the {} `{}`{line}", if side == 0 { "old" } else { "new" }, root.name));
+                let line = at
+                    .as_ref()
+                    .and_then(|place| crate::transforms::line_of(trees[side], &place.0, place.1))
+                    .map(|line| format!(", line {line}"))
+                    .unwrap_or_default();
+                out.calls.push(format!(
+                    "`{callee}` in the {} `{}`{line}",
+                    if side == 0 { "old" } else { "new" },
+                    root.name
+                ));
                 // The place of a call that the check put in: the code of the callee is there.
                 if let Some(place) = at {
                     out.calls_at[side].insert(place.clone());
@@ -160,7 +176,12 @@ fn set_nodes(input: &StepInput, outcome: &StepOutcome, paths: &[String], map: &F
     let index_of = crate::checks::BodyIndex::new(&outcome.bodies, input.after, input.before);
     let mut out = Vec::new();
     for (index, edit) in outcome.edits.iter().enumerate().filter(|(_, edit)| crate::astmap::is_node(edit)) {
-        let item = edit.after.as_ref().or(edit.before.as_ref()).map(|anchor| anchor.item.clone()).unwrap_or_default();
+        let item = edit
+            .after
+            .as_ref()
+            .or(edit.before.as_ref())
+            .map(|anchor| anchor.item.clone())
+            .unwrap_or_default();
         let old_item = edit.before.as_ref().map(|anchor| anchor.item.clone()).unwrap_or_default();
         if !paths.iter().any(|path| under(&item, path) || under(&old_item, path)) {
             continue;
@@ -168,14 +189,25 @@ fn set_nodes(input: &StepInput, outcome: &StepOutcome, paths: &[String], map: &F
         let Some(mir) = outcome.report.node_mir.get(&index) else { continue };
         let places = &mir.places;
         let whole = matches!(edit.kind, EditKind::ItemAdded | EditKind::ItemRemoved);
-        let covered = (0..2).all(|side| places[side].iter().all(|place| map.explained[side].contains(place) && !map.left[side].contains(place)));
+        let covered = (0..2).all(|side| {
+            places[side]
+                .iter()
+                .all(|place| map.explained[side].contains(place) && !map.left[side].contains(place))
+        });
         let some = places.iter().any(|list| !list.is_empty()) || whole;
         // An added or a removed member: no place in its body differs after the check, and the
         // check put some of its code in (an element of its body is explained).
         let member_clean = !whole || {
             let side = if edit.kind == EditKind::ItemAdded { 1 } else { 0 };
-            let member = if side == 1 { &edit.after } else { &edit.before }.as_ref().map(|anchor| anchor.item.clone()).unwrap_or_default();
-            let of_member: Vec<&crate::BodyComparison> = outcome.bodies.iter().filter(|body| index_of.item_of(body).is_some_and(|item| under(&item, &member))).collect();
+            let member = if side == 1 { &edit.after } else { &edit.before }
+                .as_ref()
+                .map(|anchor| anchor.item.clone())
+                .unwrap_or_default();
+            let of_member: Vec<&crate::BodyComparison> = outcome
+                .bodies
+                .iter()
+                .filter(|body| index_of.item_of(body).is_some_and(|item| under(&item, &member)))
+                .collect();
             let inside = |place: &MirPlace| of_member.iter().any(|body| crate::transforms::inside(place, Some(body)));
             !of_member.is_empty() && !map.left[side].iter().any(inside) && map.explained[side].iter().any(inside)
         };
@@ -187,7 +219,11 @@ fn set_nodes(input: &StepInput, outcome: &StepOutcome, paths: &[String], map: &F
 /// The text of the sets of a statement.
 fn sets_text(body: &str, callee: &str, inline: bool) -> String {
     let quote = |text: &str| list(text).iter().map(|path| format!("`{path}`")).collect::<Vec<_>>().join(", ");
-    if inline { format!("the new {} with the code of the old {}", quote(body), quote(callee)) } else { format!("the old {} into the new {}", quote(body), quote(callee)) }
+    if inline {
+        format!("the new {} with the code of the old {}", quote(body), quote(callee))
+    } else {
+        format!("the old {} into the new {}", quote(body), quote(callee))
+    }
 }
 
 /// [R104.4-1] [R104.5-1] [R104.6-1] The statements of the step that the map check reads: each
@@ -195,7 +231,10 @@ fn sets_text(body: &str, callee: &str, inline: bool) -> String {
 pub(crate) fn plan(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut StepOutcome) {
     let trees = [input.before, input.after];
     let statements = crate::transforms::statements(input);
-    let open: Vec<(bool, String, String)> = statements.into_iter().filter(|key| key.1.contains(',') || key.2.contains(',') || outcome.transforms.failed.contains_key(key)).collect();
+    let open: Vec<(bool, String, String)> = statements
+        .into_iter()
+        .filter(|key| key.1.contains(',') || key.2.contains(',') || outcome.transforms.failed.contains_key(key))
+        .collect();
     let renames = crate::checks::body_renames(&outcome.renames.items, input.before, input.after);
     if !open.is_empty() {
         let mut paths: Vec<Vec<String>> = Vec::new();
@@ -211,7 +250,14 @@ pub(crate) fn plan(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut Ste
             let (inline, body, callee) = key;
             let answer = answers.as_ref().and_then(|list| list.get(at));
             let Some(answer) = answer else {
-                outcome.transforms.failed.insert(key.clone(), with_first(&before, key, format!("not checked ({RULE_LIMIT}): the step has no compiled code for the map check")));
+                outcome.transforms.failed.insert(
+                    key.clone(),
+                    with_first(
+                        &before,
+                        key,
+                        format!("not checked ({RULE_LIMIT}): the step has no compiled code for the map check"),
+                    ),
+                );
                 continue;
             };
             let map = found(answer, trees);
@@ -220,12 +266,43 @@ pub(crate) fn plan(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut Ste
                 continue;
             }
             // [R94.5-1] [R104.4-3] A member with `#[track_caller]` is no callee that goes in.
-            if let Some(member) = answer.inner.iter().enumerate().flat_map(|(side, list)| list.iter().map(move |name| (side, name))).find(|(side, name)| trees[*side].items.get(*name).is_some_and(|item| item.attrs.iter().any(|attr| attr.contains("track_caller")))) {
-                outcome.transforms.failed.insert(key.clone(), with_first(&before, key, format!("not checked ({RULE_LIMIT}): the member `{}` has `#[track_caller]`: the caller location is a value that the call gives", member.1)));
+            if let Some(member) = answer
+                .inner
+                .iter()
+                .enumerate()
+                .flat_map(|(side, list)| list.iter().map(move |name| (side, name)))
+                .find(|(side, name)| {
+                    trees[*side]
+                        .items
+                        .get(*name)
+                        .is_some_and(|item| item.attrs.iter().any(|attr| attr.contains("track_caller")))
+                })
+            {
+                outcome.transforms.failed.insert(
+                    key.clone(),
+                    with_first(
+                        &before,
+                        key,
+                        format!(
+                            "not checked ({RULE_LIMIT}): the member `{}` has `#[track_caller]`: the caller location is a value that the call gives",
+                            member.1
+                        ),
+                    ),
+                );
                 continue;
             }
             if map.moved == 0 {
-                outcome.transforms.failed.insert(key.clone(), with_first(&before, key, format!("the map check finds no moved code: no element of {} is equal under the maps ({RULE_MAP})", sets_text(body, callee, *inline))));
+                outcome.transforms.failed.insert(
+                    key.clone(),
+                    with_first(
+                        &before,
+                        key,
+                        format!(
+                            "the map check finds no moved code: no element of {} is equal under the maps ({RULE_MAP})",
+                            sets_text(body, callee, *inline)
+                        ),
+                    ),
+                );
                 continue;
             }
             let nodes = set_nodes(input, outcome, &paths[at], &map);
@@ -233,24 +310,69 @@ pub(crate) fn plan(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut Ste
             // the map (the map check reads the same code with each member in at its call).
             let members = &paths[at];
             let of_members = |text: &str| list(text).iter().all(|path| members.contains(path));
-            let mut edits: Vec<usize> = nodes.iter().filter(|(_, covered)| *covered).map(|(edit, _)| *edit).filter(|edit| outcome.transforms.nodes.get(edit).is_none_or(|kind| matches!(kind.kind, EntryKind::Extract | EntryKind::Inline) && kind.rule != RULE_MAP && kind.rule != RULE_DERIVED)).collect();
+            let mut edits: Vec<usize> = nodes
+                .iter()
+                .filter(|(_, covered)| *covered)
+                .map(|(edit, _)| *edit)
+                .filter(|edit| {
+                    outcome.transforms.nodes.get(edit).is_none_or(|kind| {
+                        matches!(kind.kind, EntryKind::Extract | EntryKind::Inline) && kind.rule != RULE_MAP && kind.rule != RULE_DERIVED
+                    })
+                })
+                .collect();
             if !edits.is_empty() {
-                outcome.transforms.applied.retain(|applied| !(of_members(&applied.body) && of_members(&applied.callee) && !applied.body.contains(',') && !applied.callee.contains(',')));
-                outcome.transforms.left.retain(|left| !(members.contains(&left.body) && members.contains(&left.callee)));
+                outcome.transforms.applied.retain(|applied| {
+                    !(of_members(&applied.body) && of_members(&applied.callee) && !applied.body.contains(',') && !applied.callee.contains(','))
+                });
+                outcome
+                    .transforms
+                    .left
+                    .retain(|left| !(members.contains(&left.body) && members.contains(&left.callee)));
                 outcome.transforms.joins.retain(|(a, b)| !edits.contains(a) && !edits.contains(b));
             }
             edits.sort();
             if edits.is_empty() {
-                outcome.transforms.failed.insert(key.clone(), with_first(&before, key, format!("the map check explains no changed node of {} ({RULE_MAP})", sets_text(body, callee, *inline))));
+                outcome.transforms.failed.insert(
+                    key.clone(),
+                    with_first(
+                        &before,
+                        key,
+                        format!(
+                            "the map check explains no changed node of {} ({RULE_MAP})",
+                            sets_text(body, callee, *inline)
+                        ),
+                    ),
+                );
                 continue;
             }
             let left = map.left[0].len() + map.left[1].len();
-            let calls = if map.calls.is_empty() { "no call".to_string() } else { format!("{} call(s): {}", map.calls.len(), map.calls.join(", ")) };
-            let rest = if left == 0 { String::new() } else { format!("; {left} element place(s) differ: real edits inside the map ({RULE_INSIDE})") };
-            let check = format!("the map of code of {} ({RULE_ENTRY}): {} element place(s) are moved code (equal under the maps); the check put in {calls}{rest}", sets_text(body, callee, *inline), map.moved);
+            let calls = if map.calls.is_empty() {
+                "no call".to_string()
+            } else {
+                format!("{} call(s): {}", map.calls.len(), map.calls.join(", "))
+            };
+            let rest = if left == 0 {
+                String::new()
+            } else {
+                format!("; {left} element place(s) differ: real edits inside the map ({RULE_INSIDE})")
+            };
+            let check = format!(
+                "the map of code of {} ({RULE_ENTRY}): {} element place(s) are moved code (equal under the maps); the check put in {calls}{rest}",
+                sets_text(body, callee, *inline),
+                map.moved
+            );
             let kind = if *inline { EntryKind::Inline } else { EntryKind::Extract };
             for edit in &edits {
-                outcome.transforms.nodes.insert(*edit, NodeKind { kind, syntax_only: false, rule: RULE_MAP, check: check.clone(), order: None });
+                outcome.transforms.nodes.insert(
+                    *edit,
+                    NodeKind {
+                        kind,
+                        syntax_only: false,
+                        rule: RULE_MAP,
+                        check: check.clone(),
+                        order: None,
+                    },
+                );
                 outcome.transforms.stated.insert(*edit);
             }
             for edit in edits.iter().skip(1) {
@@ -263,16 +385,43 @@ pub(crate) fn plan(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut Ste
             for edit in &inside {
                 let Some(mir) = outcome.report.node_mir.get(edit) else { continue };
                 let roots_of = &map.roots_of;
-                let roots: BTreeSet<String> = (0..2).flat_map(|side| mir.places[side].iter().filter_map(move |place| roots_of.get(&(side, place.clone())))).flatten().cloned().collect();
+                let roots: BTreeSet<String> = (0..2)
+                    .flat_map(|side| mir.places[side].iter().filter_map(move |place| roots_of.get(&(side, place.clone()))))
+                    .flatten()
+                    .cloned()
+                    .collect();
                 if roots.is_empty() {
                     continue;
                 }
                 let names: Vec<String> = roots.iter().map(|name| format!("`{name}`")).collect();
-                outcome.transforms.possible.insert(*edit, format!("a real edit inside the map of code ({RULE_INSIDE}): after the check, this code differs in {}", names.join(", ")));
+                outcome.transforms.possible.insert(
+                    *edit,
+                    format!(
+                        "a real edit inside the map of code ({RULE_INSIDE}): after the check, this code differs in {}",
+                        names.join(", ")
+                    ),
+                );
             }
-            outcome.transforms.applied.retain(|applied| (applied.inline, &applied.body, &applied.callee) != (*inline, body, callee));
-            outcome.transforms.applied.push(Applied { inline: *inline, body: body.clone(), callee: callee.clone(), edits: edits.clone(), explained: map.moved, left });
-            outcome.transforms.maps.push(MapEntry { inline: *inline, body: body.clone(), callee: callee.clone(), first: edits[0], inside, source: String::new() });
+            outcome
+                .transforms
+                .applied
+                .retain(|applied| (applied.inline, &applied.body, &applied.callee) != (*inline, body, callee));
+            outcome.transforms.applied.push(Applied {
+                inline: *inline,
+                body: body.clone(),
+                callee: callee.clone(),
+                edits: edits.clone(),
+                explained: map.moved,
+                left,
+            });
+            outcome.transforms.maps.push(MapEntry {
+                inline: *inline,
+                body: body.clone(),
+                callee: callee.clone(),
+                first: edits[0],
+                inside,
+                source: String::new(),
+            });
         }
     }
 }
@@ -306,7 +455,12 @@ fn derive_moves(input: &StepInput, bodies: &dyn BodyOracle, renames: &BTreeMap<S
     let trees = [input.before, input.after];
     let mut removed: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     let mut added: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    for (index, edit) in outcome.edits.iter().enumerate().filter(|(index, edit)| crate::astmap::is_node(edit) && !outcome.transforms.nodes.contains_key(index)) {
+    for (index, edit) in outcome
+        .edits
+        .iter()
+        .enumerate()
+        .filter(|(index, edit)| crate::astmap::is_node(edit) && !outcome.transforms.nodes.contains_key(index))
+    {
         match (edit.kind, edit.before.as_ref(), edit.after.as_ref()) {
             (EditKind::Deleted, Some(anchor), _) if !anchor.path.is_empty() => removed.entry(anchor.item.clone()).or_default().push(index),
             (EditKind::Inserted, _, Some(anchor)) if !anchor.path.is_empty() => added.entry(anchor.item.clone()).or_default().push(index),
@@ -317,7 +471,12 @@ fn derive_moves(input: &StepInput, bodies: &dyn BodyOracle, renames: &BTreeMap<S
     for from in removed.keys() {
         for to in added.keys() {
             let same = outcome.renames.items.get(from).unwrap_or(from) == to;
-            if !same && trees[0].items.contains_key(from) && trees[1].items.contains_key(to) && trees[1].items.contains_key(from) && trees[0].items.contains_key(to) {
+            if !same
+                && trees[0].items.contains_key(from)
+                && trees[1].items.contains_key(to)
+                && trees[1].items.contains_key(from)
+                && trees[0].items.contains_key(to)
+            {
                 pairs.push((from.clone(), to.clone()));
             }
         }
@@ -329,12 +488,15 @@ fn derive_moves(input: &StepInput, bodies: &dyn BodyOracle, renames: &BTreeMap<S
         return;
     }
     let queries: Vec<MapQuery> = pairs.iter().map(|(from, to)| query(trees, &[from.clone(), to.clone()])).collect();
-    let Some(answers) = bodies.code_maps(input.step, renames, &queries) else { return };
+    let Some(answers) = bodies.code_maps(input.step, renames, &queries) else {
+        return;
+    };
     // Each removed node and each added node: the maps that explain it.
     let mut fits: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     let mut results: Vec<Option<(Found, Vec<usize>)>> = Vec::new();
     for (at, ((from, to), answer)) in pairs.iter().zip(&answers).enumerate() {
-        let crossed: Vec<&(String, String, Vec<MirPlace>, Vec<MirPlace>)> = answer.crossed.iter().filter(|(_, _, old, _)| old.len() >= MOVE_ELEMENTS).collect();
+        let crossed: Vec<&(String, String, Vec<MirPlace>, Vec<MirPlace>)> =
+            answer.crossed.iter().filter(|(_, _, old, _)| old.len() >= MOVE_ELEMENTS).collect();
         if crossed.is_empty() || answer.roots.iter().any(|root| root.refused.is_some()) {
             results.push(None);
             continue;
@@ -345,7 +507,11 @@ fn derive_moves(input: &StepInput, bodies: &dyn BodyOracle, renames: &BTreeMap<S
             let Some(mir) = outcome.report.node_mir.get(edit) else { continue };
             let old_side = outcome.edits[*edit].kind == EditKind::Deleted;
             let places = &mir.places[if old_side { 0 } else { 1 }];
-            let hit = crossed.iter().any(|(_, _, old, new)| places.iter().all(|place| if old_side { old.contains(place) } else { new.contains(place) }));
+            let hit = crossed.iter().any(|(_, _, old, new)| {
+                places
+                    .iter()
+                    .all(|place| if old_side { old.contains(place) } else { new.contains(place) })
+            });
             if !places.is_empty() && hit {
                 covered.push(*edit);
                 fits.entry(*edit).or_default().push(at);
@@ -361,16 +527,36 @@ fn derive_moves(input: &StepInput, bodies: &dyn BodyOracle, renames: &BTreeMap<S
         let only = covered.iter().all(|edit| fits.get(edit).is_some_and(|list| list.len() == 1));
         let template = crate::transforms::template(false, from, to);
         if has_old && has_new && only {
-            let check = format!("the map of code of the old `{from}` into the new `{to}`: {} element place(s) are moved code (equal under one map of the locals); Semilla derives it alone (the only map that fits); to refuse it: `semilla pair refuse {from} {to} --reason '…'` ({})", map.moved, crate::identity::RULE_REFUSED);
+            let check = format!(
+                "the map of code of the old `{from}` into the new `{to}`: {} element place(s) are moved code (equal under one map of the locals); Semilla derives it alone (the only map that fits); to refuse it: `semilla pair refuse {from} {to} --reason '…'` ({})",
+                map.moved,
+                crate::identity::RULE_REFUSED
+            );
             let mut edits = covered.clone();
             edits.sort();
             for edit in &edits {
-                outcome.transforms.nodes.insert(*edit, NodeKind { kind: EntryKind::Extract, syntax_only: false, rule: RULE_DERIVED, check: check.clone(), order: None });
+                outcome.transforms.nodes.insert(
+                    *edit,
+                    NodeKind {
+                        kind: EntryKind::Extract,
+                        syntax_only: false,
+                        rule: RULE_DERIVED,
+                        check: check.clone(),
+                        order: None,
+                    },
+                );
             }
             for edit in edits.iter().skip(1) {
                 outcome.transforms.joins.push((*edit, edits[0]));
             }
-            outcome.transforms.maps.push(MapEntry { inline: false, body: from.clone(), callee: to.clone(), first: edits[0], inside: Vec::new(), source: "Semilla".into() });
+            outcome.transforms.maps.push(MapEntry {
+                inline: false,
+                body: from.clone(),
+                callee: to.clone(),
+                first: edits[0],
+                inside: Vec::new(),
+                source: "Semilla".into(),
+            });
         } else if has_old || has_new {
             // [R104.7-2] Not sure: the hunks stay, with the statement of the map as the hint.
             outcome.transforms.notes.push(format!("`{from}` → `{to}`: a possible move of code across methods ({RULE_HINT}): the map check finds equal code in the two bodies, and Semilla is not sure (another map fits, or a part of a region differs); the statement of the map explains it"));
@@ -387,8 +573,16 @@ fn derive_moves(input: &StepInput, bodies: &dyn BodyOracle, renames: &BTreeMap<S
 pub(crate) fn finish(outcome: &mut StepOutcome) {
     let maps = outcome.transforms.maps.clone();
     for entry in maps {
-        let Some(first) = outcome.fact_of.get(entry.first).copied().flatten() else { continue };
-        let mut links: Vec<String> = entry.inside.iter().filter_map(|edit| outcome.fact_of.get(*edit).copied().flatten()).filter(|fact| *fact != first).filter_map(|fact| outcome.report.facts.get(fact).map(|fact| fact.id.clone())).collect();
+        let Some(first) = outcome.fact_of.get(entry.first).copied().flatten() else {
+            continue;
+        };
+        let mut links: Vec<String> = entry
+            .inside
+            .iter()
+            .filter_map(|edit| outcome.fact_of.get(*edit).copied().flatten())
+            .filter(|fact| *fact != first)
+            .filter_map(|fact| outcome.report.facts.get(fact).map(|fact| fact.id.clone()))
+            .collect();
         links.sort();
         links.dedup();
         if links.is_empty() {

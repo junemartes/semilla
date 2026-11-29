@@ -90,7 +90,10 @@ pub fn replace_field(text: &str, field: &str, replace: &str) -> (String, usize) 
     let mut last = 0;
     let previous = |at: usize| -> (Option<u8>, &str) {
         let head = text[..at].trim_end();
-        let word_start = head.rfind(|c: char| !(c.is_alphanumeric() || c == '_' || c == '(' || c == ')')).map(|i| i + 1).unwrap_or(0);
+        let word_start = head
+            .rfind(|c: char| !(c.is_alphanumeric() || c == '_' || c == '(' || c == ')'))
+            .map(|i| i + 1)
+            .unwrap_or(0);
         (head.bytes().last(), &head[word_start..])
     };
     while index < bytes.len() {
@@ -120,7 +123,10 @@ pub fn replace_field(text: &str, field: &str, replace: &str) -> (String, usize) 
             let rest = text[index + field.len()..].trim_start();
             let (prev, prev_word) = previous(index);
             let access = prev == Some(b'.') && !text[..index].trim_end().ends_with("..") && !rest.starts_with('(') && !rest.starts_with("::");
-            let member = brackets.last() == Some(&b'{') && rest.starts_with(':') && !rest.starts_with("::") && (matches!(prev, Some(b'{') | Some(b',')) || prev_word.starts_with("pub"));
+            let member = brackets.last() == Some(&b'{')
+                && rest.starts_with(':')
+                && !rest.starts_with("::")
+                && (matches!(prev, Some(b'{') | Some(b',')) || prev_word.starts_with("pub"));
             if access || member {
                 out.push_str(&text[last..index]);
                 out.push_str(replace);
@@ -194,7 +200,9 @@ fn collapse_expression_claims(claims: &mut Vec<semilla_core::Claim>, after: &Wor
             .filter(|(j, c)| *j != index && expression(&c.op) && c.at.as_ref().is_some_and(|a| a != &at && at.contains(a)))
             .map(|(j, _)| j)
             .collect();
-        let block_free = semilla_syntax::resolve_node(before, &at).or_else(|| semilla_syntax::resolve_node(after, &at)).is_some_and(|node| !node.has_block());
+        let block_free = semilla_syntax::resolve_node(before, &at)
+            .or_else(|| semilla_syntax::resolve_node(after, &at))
+            .is_some_and(|node| !node.has_block());
         if inside.is_empty() || !block_free {
             index += 1;
             continue;
@@ -216,8 +224,17 @@ fn collapse_expression_claims(claims: &mut Vec<semilla_core::Claim>, after: &Wor
 fn draft_intent(claims: &[semilla_core::Claim]) -> Option<String> {
     let item = |claim: &semilla_core::Claim| claim.at.as_ref().map(|a| a.item.clone());
     let short = |path: &str| path.rsplit("::").next().unwrap_or(path).to_string();
-    let added: Vec<String> = claims.iter().filter(|c| c.op == "add-item").filter_map(item).filter(|p| !p.contains("use#")).collect();
-    let added: Vec<String> = added.iter().filter(|p| !added.iter().any(|q| p.starts_with(&format!("{q}::")))).cloned().collect();
+    let added: Vec<String> = claims
+        .iter()
+        .filter(|c| c.op == "add-item")
+        .filter_map(item)
+        .filter(|p| !p.contains("use#"))
+        .collect();
+    let added: Vec<String> = added
+        .iter()
+        .filter(|p| !added.iter().any(|q| p.starts_with(&format!("{q}::"))))
+        .cloned()
+        .collect();
     let removed: Vec<String> = claims.iter().filter(|c| c.op == "remove-item").filter_map(item).collect();
     let mut changed: Vec<String> = Vec::new();
     for path in claims.iter().filter(|c| c.op != "add-item" && c.op != "remove-item").filter_map(item) {
@@ -225,7 +242,11 @@ fn draft_intent(claims: &[semilla_core::Claim]) -> Option<String> {
             changed.push(path);
         }
     }
-    let files: Vec<String> = claims.iter().filter(|c| c.at.is_none()).filter_map(|c| c.arg_str("file").map(str::to_string)).collect();
+    let files: Vec<String> = claims
+        .iter()
+        .filter(|c| c.at.is_none())
+        .filter_map(|c| c.arg_str("file").map(str::to_string))
+        .collect();
     let list = |items: &[String]| items.iter().map(|i| format!("`{}`", short(i))).collect::<Vec<_>>().join(", ");
     let mut parts = Vec::new();
     for (verb, items) in [("add", &added), ("change", &changed), ("remove", &removed), ("change", &files)] {
@@ -270,7 +291,11 @@ pub fn map_line(hunks: &[Hunk], line: usize) -> Option<usize> {
         if hunk.old_count > 0 && hunk.old_start <= line && line < hunk.old_start + hunk.old_count {
             return None;
         }
-        let ends_before = if hunk.old_count == 0 { hunk.old_start < line } else { hunk.old_start + hunk.old_count <= line };
+        let ends_before = if hunk.old_count == 0 {
+            hunk.old_start < line
+        } else {
+            hunk.old_start + hunk.old_count <= line
+        };
         if ends_before {
             offset += hunk.new_count as isize - hunk.old_count as isize;
         }
@@ -282,7 +307,9 @@ pub fn map_line(hunks: &[Hunk], line: usize) -> Option<usize> {
 fn parse_position(text: &str) -> Result<(String, usize, Option<usize>)> {
     let parts: Vec<&str> = text.rsplitn(3, ':').collect();
     match parts.as_slice() {
-        [column, line, file] if line.parse::<usize>().is_ok() && column.parse::<usize>().is_ok() => Ok((file.to_string(), line.parse()?, Some(column.parse()?))),
+        [column, line, file] if line.parse::<usize>().is_ok() && column.parse::<usize>().is_ok() => {
+            Ok((file.to_string(), line.parse()?, Some(column.parse()?)))
+        }
         [line, rest @ ..] if line.parse::<usize>().is_ok() => {
             let file = rest.iter().rev().cloned().collect::<Vec<_>>().join(":");
             Ok((file, line.parse()?, None))
@@ -306,19 +333,28 @@ impl App {
         let (tree, line) = match side {
             "base" => {
                 let hunks = self.repo.hunks(base, before, Some(&file))?;
-                (before, map_line(&hunks, line).with_context(|| format!("{at}: an earlier step changed this line; use a `before:` position"))?)
+                (
+                    before,
+                    map_line(&hunks, line).with_context(|| format!("{at}: an earlier step changed this line; use a `before:` position"))?,
+                )
             }
             "target" => {
                 let hunks = self.repo.hunks(target, after, Some(&file))?;
-                (after, map_line(&hunks, line).with_context(|| format!("{at}: this line is not in the tree after the step yet"))?)
+                (
+                    after,
+                    map_line(&hunks, line).with_context(|| format!("{at}: this line is not in the tree after the step yet"))?,
+                )
             }
             "before" => (before, line),
             _ => (after, line),
         };
         let ws = self.workspace(tree)?;
-        let mut anchor = semilla_syntax::anchor_at(&ws, &file, line, column.map(|c| c.saturating_sub(1))).with_context(|| format!("{at}: no item at {file}:{line}"))?;
+        let mut anchor = semilla_syntax::anchor_at(&ws, &file, line, column.map(|c| c.saturating_sub(1)))
+            .with_context(|| format!("{at}: no item at {file}:{line}"))?;
         for _ in 0..claim.up {
-            anchor = anchor.parent().with_context(|| format!("{at}: the anchor has no parent inside its item"))?;
+            anchor = anchor
+                .parent()
+                .with_context(|| format!("{at}: the anchor has no parent inside its item"))?;
         }
         Ok(Some(anchor.to_string()))
     }
@@ -326,7 +362,10 @@ impl App {
     /// Writes a draft plan for the remaining replay: from the base to the target.
     pub fn replay_plan(&mut self) -> Result<Plan> {
         let session = self.load_session()?;
-        let replay = session.replay.clone().context("no replay is in progress; start one with `semilla replay begin`")?;
+        let replay = session
+            .replay
+            .clone()
+            .context("no replay is in progress; start one with `semilla replay begin`")?;
         let base = session.changeset.base_tree.clone();
         let target = replay.target.clone();
         let (base_ws, target_ws) = (self.workspace(&base)?, self.workspace(&target)?);
@@ -383,11 +422,27 @@ impl App {
         //    signature change go with the changed items whose hunks use the name.
         let name = |path: &str| path.rsplit("::").next().unwrap_or(path).to_string();
         let words = |hunks: &[&Hunk]| -> BTreeSet<String> {
-            hunks.iter().flat_map(|h| h.lines.iter()).flat_map(|line| line.split(|c: char| !(c.is_alphanumeric() || c == '_')).map(str::to_string).collect::<Vec<_>>()).collect()
+            hunks
+                .iter()
+                .flat_map(|h| h.lines.iter())
+                .flat_map(|line| {
+                    line.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                        .map(str::to_string)
+                        .collect::<Vec<_>>()
+                })
+                .collect()
         };
         let keys: Vec<String> = parent.keys().cloned().collect();
-        let removed: Vec<String> = keys.iter().filter(|u| base_ws.items.contains_key(*u) && !target_ws.items.contains_key(*u)).cloned().collect();
-        let added: Vec<String> = keys.iter().filter(|u| target_ws.items.contains_key(*u) && !base_ws.items.contains_key(*u)).cloned().collect();
+        let removed: Vec<String> = keys
+            .iter()
+            .filter(|u| base_ws.items.contains_key(*u) && !target_ws.items.contains_key(*u))
+            .cloned()
+            .collect();
+        let added: Vec<String> = keys
+            .iter()
+            .filter(|u| target_ws.items.contains_key(*u) && !base_ws.items.contains_key(*u))
+            .cloned()
+            .collect();
         let mut candidates: Vec<(f64, String, String)> = Vec::new();
         for old in &removed {
             for new in added.iter().filter(|new| base_ws.items[old].kind == target_ws.items[*new].kind) {
@@ -409,7 +464,11 @@ impl App {
         let owner = |path: &str| path.rsplit_once("::").map(|(p, _)| p.to_string()).unwrap_or_default();
         // A pair with one parent is a rename: its own step renames the item and all its users,
         // so the users do not join the pair, and the pair is one changed item (not new, not removed).
-        let renamed: Vec<(String, String)> = pairs.iter().filter(|(old, new, _)| owner(old) == owner(new)).map(|(old, new, _)| (old.clone(), new.clone())).collect();
+        let renamed: Vec<(String, String)> = pairs
+            .iter()
+            .filter(|(old, new, _)| owner(old) == owner(new))
+            .map(|(old, new, _)| (old.clone(), new.clone()))
+            .collect();
         let is_pair_old = |u: &String| renamed.iter().any(|(old, _)| old == u);
         let is_pair_new = |u: &String| renamed.iter().any(|(_, new)| new == u);
         for (old, new, _) in &pairs {
@@ -420,7 +479,17 @@ impl App {
                 }
             }
         }
-        let signature_changes: Vec<String> = keys.iter().filter(|u| base_ws.items.get(*u).zip(target_ws.items.get(*u)).is_some_and(|(a, b)| a.signature != b.signature)).cloned().collect();
+        let signature_changes: Vec<String> = keys
+            .iter()
+            .filter(|u| {
+                base_ws
+                    .items
+                    .get(*u)
+                    .zip(target_ws.items.get(*u))
+                    .is_some_and(|(a, b)| a.signature != b.signature)
+            })
+            .cloned()
+            .collect();
         for item in &signature_changes {
             for user in users(&name(item)) {
                 join(&mut parent, item, &user);
@@ -454,8 +523,20 @@ impl App {
             // A field changes at its field positions only, so a local variable with the same name
             // and the comments keep the old name (the rename step must have no other change).
             let field = base_ws.items.get(old).is_some_and(|item| item.kind == semilla_syntax::ItemKind::Field);
-            let short = |path: &str| if field { path.rsplit_once('.').map(|(_, f)| f.to_string()).unwrap_or_else(|| name(path)) } else { name(path) };
-            let rename = PlanEdit { file: "*".into(), find: short(old), replace: short(new), word: !field, field };
+            let short = |path: &str| {
+                if field {
+                    path.rsplit_once('.').map(|(_, f)| f.to_string()).unwrap_or_else(|| name(path))
+                } else {
+                    name(path)
+                }
+            };
+            let rename = PlanEdit {
+                file: "*".into(),
+                find: short(old),
+                replace: short(new),
+                word: !field,
+                field,
+            };
             drafts.push((0, format!("rename `{}` to `{}`", name(old), name(new)), Vec::new(), vec![rename]));
         }
         for members in components.into_values() {
@@ -463,21 +544,50 @@ impl App {
             let is_removed = |u: &String| base_ws.items.contains_key(u) && !target_ws.items.contains_key(u) && !is_pair_old(u);
             if let Some((old, new, score)) = pairs.iter().find(|(old, new, _)| members.contains(old) && owner(old) != owner(new)) {
                 // A pair with the same text has no change for a later step.
-                let rest = if *score >= 0.9995 { "the move in a step with no other change" } else { "the move and its other changes; each other change is its own fact" };
-                drafts.push((1, format!("move `{old}` to `{new}` ({:.0}% similar: {rest})", score * 100.0), members, Vec::new()));
+                let rest = if *score >= 0.9995 {
+                    "the move in a step with no other change"
+                } else {
+                    "the move and its other changes; each other change is its own fact"
+                };
+                drafts.push((
+                    1,
+                    format!("move `{old}` to `{new}` ({:.0}% similar: {rest})", score * 100.0),
+                    members,
+                    Vec::new(),
+                ));
             } else if let Some(item) = members.iter().find(|m| signature_changes.contains(m)) {
-                drafts.push((2, format!("change the signature of `{}` and its call sites", name(item)), members, Vec::new()));
+                drafts.push((
+                    2,
+                    format!("change the signature of `{}` and its call sites", name(item)),
+                    members,
+                    Vec::new(),
+                ));
             } else if members.iter().all(is_new) {
                 let file = target_ws.items[&members[0]].file.clone();
                 new_by_file.entry(file).or_default().extend(members);
             } else if members.iter().all(is_removed) {
                 drafts.push((4, format!("remove {}", list(&members)), members, Vec::new()));
             } else if members.iter().all(|m| m.starts_with("file:") && !m.ends_with(".rs")) {
-                drafts.push((5, format!("change {}", members.iter().map(|m| format!("`{}`", &m[5..])).collect::<Vec<_>>().join(", ")), members, Vec::new()));
+                drafts.push((
+                    5,
+                    format!(
+                        "change {}",
+                        members.iter().map(|m| format!("`{}`", &m[5..])).collect::<Vec<_>>().join(", ")
+                    ),
+                    members,
+                    Vec::new(),
+                ));
             } else {
-                let (new, gone): (Vec<String>, Vec<String>) = (members.iter().filter(|m| is_new(m)).cloned().collect(), members.iter().filter(|m| is_removed(m)).cloned().collect());
+                let (new, gone): (Vec<String>, Vec<String>) = (
+                    members.iter().filter(|m| is_new(m)).cloned().collect(),
+                    members.iter().filter(|m| is_removed(m)).cloned().collect(),
+                );
                 // The old item of a renamed pair is the new item, under its old name.
-                let changed: Vec<String> = members.iter().filter(|m| !is_new(m) && !is_removed(m) && !is_pair_old(m)).cloned().collect();
+                let changed: Vec<String> = members
+                    .iter()
+                    .filter(|m| !is_new(m) && !is_removed(m) && !is_pair_old(m))
+                    .cloned()
+                    .collect();
                 let mut parts = Vec::new();
                 if !new.is_empty() {
                     parts.push(format!("add {}", list(&new)));
@@ -514,7 +624,12 @@ impl App {
             if take.is_empty() && edits.is_empty() {
                 continue;
             }
-            let step = PlanStep { intent, take, edits, ..Default::default() };
+            let step = PlanStep {
+                intent,
+                take,
+                edits,
+                ..Default::default()
+            };
             let (changed, problems) = self.step_contents(&current_tree, &target, &step)?;
             if !problems.is_empty() {
                 bail!("the draft of step `{}` failed: {}", step.intent, problems.join("; "));
@@ -526,8 +641,22 @@ impl App {
             let plain = semilla_syntax::diff(&before_ws, &after_ws, &Default::default());
             let renames = semilla_verify::hints::likely_renames(&plain, &before_ws, &after_ws);
             let mut claims = semilla_verify::hints::suggest_claims_with_renames(&[], &[], &renames);
-            claims.extend(semilla_verify::hints::local_rename_claims(&semilla_verify::hints::likely_local_renames(&plain, &before_ws, &after_ws)));
-            let rename_step = semilla_core::Step { index: 0, intent: String::new(), claims: claims.clone(), tree_before: String::new(), tree_after: String::new(), reasons: Default::default(), syntax_only: false, build_check: None, agent: Default::default(), tags: Vec::new(), configurations: None };
+            claims.extend(semilla_verify::hints::local_rename_claims(&semilla_verify::hints::likely_local_renames(
+                &plain, &before_ws, &after_ws,
+            )));
+            let rename_step = semilla_core::Step {
+                index: 0,
+                intent: String::new(),
+                claims: claims.clone(),
+                tree_before: String::new(),
+                tree_after: String::new(),
+                reasons: Default::default(),
+                syntax_only: false,
+                build_check: None,
+                agent: Default::default(),
+                tags: Vec::new(),
+                configurations: None,
+            };
             let mut map = semilla_verify::checks::renames(&rename_step, &before_ws);
             semilla_verify::sites::resolve(&mut map, &before_ws, &after_ws);
             let edits = semilla_syntax::diff(&before_ws, &after_ws, &map);
@@ -537,22 +666,50 @@ impl App {
             claims.extend(rest);
             let mut todo: Vec<String> = edits
                 .iter()
-                .filter(|edit| { let hint = semilla_verify::hints::suggest(edit); hint.starts_with("rename (") || hint.starts_with("move-item (") })
-                .map(|edit| format!("{}: {} (at {})", semilla_verify::hints::suggest(edit), semilla_verify::hints::describe(edit), edit.before.as_ref().or(edit.after.as_ref()).map(|a| a.to_string()).unwrap_or_default()))
+                .filter(|edit| {
+                    let hint = semilla_verify::hints::suggest(edit);
+                    hint.starts_with("rename (") || hint.starts_with("move-item (")
+                })
+                .map(|edit| {
+                    format!(
+                        "{}: {} (at {})",
+                        semilla_verify::hints::suggest(edit),
+                        semilla_verify::hints::describe(edit),
+                        edit.before.as_ref().or(edit.after.as_ref()).map(|a| a.to_string()).unwrap_or_default()
+                    )
+                })
                 .collect();
             for edit in edits.iter().filter(|e| e.kind == semilla_syntax::EditKind::ItemAdded) {
-                let Some(item) = edit.after.as_ref().and_then(|a| after_ws.items.get(&a.item)) else { continue };
+                let Some(item) = edit.after.as_ref().and_then(|a| after_ws.items.get(&a.item)) else {
+                    continue;
+                };
                 if item.body.is_some() && !item.test {
-                    todo.push(format!("new function `{}`: add the property claims that are true (no-panic, no-unsafe, no-io, calls-only, tested-by)", item.path));
+                    todo.push(format!(
+                        "new function `{}`: add the property claims that are true (no-panic, no-unsafe, no-io, calls-only, tested-by)",
+                        item.path
+                    ));
                 }
             }
             // The intent names the items of the claims: the units name only the innermost items.
-            let intent = if step.edits.is_empty() { draft_intent(&claims).unwrap_or(step.intent.clone()) } else { step.intent.clone() };
+            let intent = if step.edits.is_empty() {
+                draft_intent(&claims).unwrap_or(step.intent.clone())
+            } else {
+                step.intent.clone()
+            };
             plan.steps.push(PlanStep {
                 intent,
                 // Design 24.2: only the claims that stay go into the plan. Semilla derives the rest,
                 // also the renames and the moves of a step with no other change.
-                claims: claims.into_iter().filter(|c| crate::onestep::CLAIMS.contains(&c.op.as_str())).map(|c| PlanClaim { op: c.op, at: c.at.map(|a| a.to_string()), up: 0, args: c.args }).collect(),
+                claims: claims
+                    .into_iter()
+                    .filter(|c| crate::onestep::CLAIMS.contains(&c.op.as_str()))
+                    .map(|c| PlanClaim {
+                        op: c.op,
+                        at: c.at.map(|a| a.to_string()),
+                        up: 0,
+                        args: c.args,
+                    })
+                    .collect(),
                 todo,
                 ..step
             });
@@ -638,13 +795,24 @@ impl App {
             if chosen.is_empty() {
                 continue;
             }
-            let content = if chosen.len() == hunks.len() { new } else { Some(apply_hunks(old.as_deref().unwrap_or(""), new.as_deref().unwrap_or(""), &chosen)) };
+            let content = if chosen.len() == hunks.len() {
+                new
+            } else {
+                Some(apply_hunks(old.as_deref().unwrap_or(""), new.as_deref().unwrap_or(""), &chosen))
+            };
             contents.insert(file, content);
         }
         // The hand edits work on the result of the takes.
         for edit in &step.edits {
             let files: Vec<String> = if edit.file == "*" {
-                before_ws.rust_files.keys().cloned().chain(contents.keys().filter(|f| f.ends_with(".rs")).cloned()).collect::<BTreeSet<_>>().into_iter().collect()
+                before_ws
+                    .rust_files
+                    .keys()
+                    .cloned()
+                    .chain(contents.keys().filter(|f| f.ends_with(".rs")).cloned())
+                    .collect::<BTreeSet<_>>()
+                    .into_iter()
+                    .collect()
             } else {
                 vec![edit.file.clone()]
             };
@@ -661,7 +829,11 @@ impl App {
                     continue;
                 };
                 if edit.word || edit.field {
-                    let (changed, count) = if edit.field { replace_field(&current, &edit.find, &edit.replace) } else { replace_word(&current, &edit.find, &edit.replace) };
+                    let (changed, count) = if edit.field {
+                        replace_field(&current, &edit.find, &edit.replace)
+                    } else {
+                        replace_word(&current, &edit.find, &edit.replace)
+                    };
                     if count > 0 {
                         total += count;
                         contents.insert(file, Some(changed));
@@ -673,12 +845,19 @@ impl App {
                             contents.insert(file, Some(current.replacen(&edit.find, &edit.replace, 1)));
                         }
                         0 => problems.push(format!("edit {file}: the `find` text is not in the file")),
-                        count => problems.push(format!("edit {file}: the `find` text occurs {count} times; make it unique, or set `word: true`")),
+                        count => problems.push(format!(
+                            "edit {file}: the `find` text occurs {count} times; make it unique, or set `word: true`"
+                        )),
                     }
                 }
             }
             if (edit.word || edit.field) && total == 0 {
-                problems.push(format!("edit {}: no {} `{}`", edit.file, if edit.field { "field use of" } else { "whole-word" }, edit.find));
+                problems.push(format!(
+                    "edit {}: no {} `{}`",
+                    edit.file,
+                    if edit.field { "field use of" } else { "whole-word" },
+                    edit.find
+                ));
             }
         }
         Ok((contents, problems))
@@ -688,12 +867,17 @@ impl App {
     /// the change set (phase 1, or both phases with `full`).
     pub fn replay_apply(&mut self, plan: &Plan, full: bool) -> Result<Applied> {
         let mut session = self.load_session()?;
-        let replay = session.replay.clone().context("no replay is in progress; start one with `semilla replay begin`")?;
+        let replay = session
+            .replay
+            .clone()
+            .context("no replay is in progress; start one with `semilla replay begin`")?;
         let base = session.changeset.base_tree.clone();
         // Start again from the base: the plan is the whole replay. A file that the target does not
         // have would be lost, so it stops the apply.
         let current = self.repo.write_tree()?;
-        let foreign = self.repo.git(&["diff", "--name-only", "--no-renames", "--diff-filter=A", &replay.target, &current])?;
+        let foreign = self
+            .repo
+            .git(&["diff", "--name-only", "--no-renames", "--diff-filter=A", &replay.target, &current])?;
         if !foreign.is_empty() {
             bail!(
                 "the working tree has files that the target does not have: {}; move them out of the repository or into `.semilla/` (for example `.semilla/plan.json`), because the apply starts again from the base",
@@ -758,9 +942,16 @@ impl App {
             }
             // Design 54: the facts of the agent of the step. The check of the change set
             // checks each fact; a fact with a wrong form is a problem of the plan.
-            let agent = semilla_core::AgentFacts { same: step.same.clone(), change: step.change.clone(), ..Default::default() };
+            let agent = semilla_core::AgentFacts {
+                same: step.same.clone(),
+                change: step.change.clone(),
+                ..Default::default()
+            };
             // Design 55.3: the tags of the step. A tag with a wrong form is a problem of the plan.
-            let tag_form = step.tag.iter().find_map(|tag| semilla_core::report::parse_tag(tag).err().map(|error| format!("tag `{tag}`: {error}")));
+            let tag_form = step
+                .tag
+                .iter()
+                .find_map(|tag| semilla_core::report::parse_tag(tag).err().map(|error| format!("tag `{tag}`: {error}")));
             match semilla_verify::agent::check_form(&agent).and(tag_form.map_or(Ok(()), Err)) {
                 Ok(()) => {
                     let mut session = self.load_session()?;
@@ -840,17 +1031,41 @@ impl App {
         // a false fact of the agent, a claim that is not correct, or an error has the mark `✗`
         // and one line for each problem.
         for (index, (step, (mut lines, build_text, notes))) in plan.steps.iter().zip(plan_lines).enumerate() {
-            if let Some(report) = result.report.steps.iter().find(|report| report.step == index).filter(|report| crate::app::hard_problem(report)) {
-                let wrong = |status: &semilla_core::ClaimStatus| !(status.is_verified() || status.is_pending() || matches!(status, semilla_core::ClaimStatus::NotChecked { .. }));
-                lines.extend(report.agent_facts.iter().filter(|fact| !fact.holds).map(|fact| format!("✗ fact {} of the agent is false: `--{} '{}'`", fact.id, fact.kind, fact.options.join("', '"))));
-                lines.extend(report.claims.iter().filter(|claim| wrong(&claim.status)).map(|claim| format!("✗ claim {} is {}", claim.claim, claim.status.text())));
+            if let Some(report) = result
+                .report
+                .steps
+                .iter()
+                .find(|report| report.step == index)
+                .filter(|report| crate::app::hard_problem(report))
+            {
+                let wrong = |status: &semilla_core::ClaimStatus| {
+                    !(status.is_verified() || status.is_pending() || matches!(status, semilla_core::ClaimStatus::NotChecked { .. }))
+                };
+                lines.extend(report.agent_facts.iter().filter(|fact| !fact.holds).map(|fact| {
+                    format!(
+                        "✗ fact {} of the agent is false: `--{} '{}'`",
+                        fact.id,
+                        fact.kind,
+                        fact.options.join("', '")
+                    )
+                }));
+                lines.extend(
+                    report
+                        .claims
+                        .iter()
+                        .filter(|claim| wrong(&claim.status))
+                        .map(|claim| format!("✗ claim {} is {}", claim.claim, claim.status.text())),
+                );
                 lines.extend(report.tags.iter().filter_map(|tag| tag.error.as_ref()).map(|error| format!("✗ {error}")));
                 if lines.is_empty() {
                     lines.push("✗ the step is rejected: see the result below".to_string());
                 }
             }
             let mark = if lines.is_empty() { "✓" } else { "✗" };
-            put_line(&mut text, &format!("{mark} plan step {index}: {}", semilla_core::text::quoted(&step.intent)));
+            put_line(
+                &mut text,
+                &format!("{mark} plan step {index}: {}", semilla_core::text::quoted(&step.intent)),
+            );
             for line in lines {
                 put_line(&mut text, &format!("    {line}"));
             }
@@ -866,10 +1081,18 @@ impl App {
         text.push('\n');
         text.push_str(&result.text);
         put_line(&mut text, &format!("replay: {remaining}"));
-        let checked = if full { result.report.accepted } else { crate::phase1_ok(&result.report) };
+        let checked = if full {
+            result.report.accepted
+        } else {
+            crate::phase1_ok(&result.report)
+        };
         let ok = problems == 0 && at_target && checked;
         text.push_str(&if ok {
-            if full { "the plan is accepted; run `semilla replay end`\n".to_string() } else { "phase 1 passed; `semilla status` shows phase 2. Then run `semilla replay end`\n".to_string() }
+            if full {
+                "the plan is accepted; run `semilla replay end`\n".to_string()
+            } else {
+                "phase 1 passed; `semilla status` shows phase 2. Then run `semilla replay end`\n".to_string()
+            }
         } else {
             let build = match build_stops {
                 (0, 0) => "",
@@ -887,7 +1110,14 @@ mod tests {
     use super::*;
 
     fn hunk(old_start: usize, old_count: usize, new_start: usize, new_count: usize) -> Hunk {
-        Hunk { file: "f".into(), old_start, old_count, new_start, new_count, lines: Vec::new() }
+        Hunk {
+            file: "f".into(),
+            old_start,
+            old_count,
+            new_start,
+            new_count,
+            lines: Vec::new(),
+        }
     }
 
     #[test]
@@ -903,7 +1133,10 @@ mod tests {
 
     #[test]
     fn words_replace_whole() {
-        assert_eq!(replace_word("scale(v, 2); rescale(v); scale_x; x.scale", "scale", "multiply"), ("multiply(v, 2); rescale(v); scale_x; x.multiply".to_string(), 2));
+        assert_eq!(
+            replace_word("scale(v, 2); rescale(v); scale_x; x.scale", "scale", "multiply"),
+            ("multiply(v, 2); rescale(v); scale_x; x.multiply".to_string(), 2)
+        );
     }
 
     #[test]
@@ -923,7 +1156,13 @@ mod field_tests {
         let text = "pub struct A {\n    pub balance: u64,\n}\n/// The new balance.\nfn f(balance: u64, a: &mut A) -> u64 {\n    let b = A { balance: 0 };\n    a.balance += balance;\n    let A { balance: x } = b;\n    a.balance() + x + \"balance\".len() as u64\n}\n";
         let (out, count) = replace_field(text, "balance", "cents");
         assert_eq!(count, 4, "{out}");
-        assert!(out.contains("pub cents: u64") && out.contains("A { cents: 0 }") && out.contains("a.cents += balance;") && out.contains("A { cents: x }"), "{out}");
-        assert!(out.contains("fn f(balance: u64") && out.contains("The new balance.") && out.contains("a.balance()") && out.contains("\"balance\""), "{out}");
+        assert!(
+            out.contains("pub cents: u64") && out.contains("A { cents: 0 }") && out.contains("a.cents += balance;") && out.contains("A { cents: x }"),
+            "{out}"
+        );
+        assert!(
+            out.contains("fn f(balance: u64") && out.contains("The new balance.") && out.contains("a.balance()") && out.contains("\"balance\""),
+            "{out}"
+        );
     }
 }

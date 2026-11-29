@@ -22,7 +22,12 @@ fn ensure_driver(scratch: &Path) -> PathBuf {
         return path;
     }
     let target = scratch.join("driver-target");
-    let status = Command::new("cargo").args(["build", "-p", "semilla-mir", "--target-dir"]).arg(&target).current_dir(semilla_normal::cargo::semilla_workspace()).status().expect("cargo runs");
+    let status = Command::new("cargo")
+        .args(["build", "-p", "semilla-mir", "--target-dir"])
+        .arg(&target)
+        .current_dir(semilla_normal::cargo::semilla_workspace())
+        .status()
+        .expect("cargo runs");
     assert!(status.success(), "cannot build the driver");
     target.join("debug/semilla-mir-driver")
 }
@@ -31,12 +36,19 @@ fn ensure_driver(scratch: &Path) -> PathBuf {
 fn records(scratch: &Path, name: &str, source: &str) -> Vec<semilla_normal::BodyRecord> {
     let root = scratch.join(name);
     let _ = std::fs::remove_dir_all(&root);
-    write(&root.join("Cargo.toml"), "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n");
+    write(
+        &root.join("Cargo.toml"),
+        "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    );
     write(&root.join("src/lib.rs"), source);
     let out = scratch.join(format!("records-{name}"));
     let _ = std::fs::remove_dir_all(&out);
     semilla_normal::run_cargo_check(&root, "n0", &out, &scratch.join(format!("target-{name}"))).unwrap_or_else(|error| panic!("{error:#}"));
-    semilla_normal::read_records(&out).unwrap().into_iter().filter(|record| record.level == "n0").collect()
+    semilla_normal::read_records(&out)
+        .unwrap()
+        .into_iter()
+        .filter(|record| record.level == "n0")
+        .collect()
 }
 
 fn form(record: &semilla_normal::BodyRecord) -> Arc<Ir> {
@@ -45,7 +57,11 @@ fn form(record: &semilla_normal::BodyRecord) -> Arc<Ir> {
 
 fn std_forms(record: &semilla_normal::BodyRecord) -> BTreeMap<String, Arc<Ir>> {
     let Some(text) = record.qx.as_deref() else { return BTreeMap::new() };
-    serde_json::from_str::<BTreeMap<String, Ir>>(text).unwrap().into_iter().map(|(text, form)| (text, Arc::new(form))).collect()
+    serde_json::from_str::<BTreeMap<String, Ir>>(text)
+        .unwrap()
+        .into_iter()
+        .map(|(text, form)| (text, Arc::new(form)))
+        .collect()
 }
 
 /// Checks the body `name` of the two versions. The changed bodies are the bodies with a
@@ -53,10 +69,20 @@ fn std_forms(record: &semilla_normal::BodyRecord) -> BTreeMap<String, Arc<Ir>> {
 fn verdict(old: &[semilla_normal::BodyRecord], new: &[semilla_normal::BodyRecord], name: &str) -> Verdict {
     let solver = semilla_smt::Solver::find().expect("a Z3 solver");
     let find = |records: &[semilla_normal::BodyRecord], name: &str| records.iter().find(|record| record.name == name).cloned();
-    let (a, b) = (find(old, name).unwrap_or_else(|| panic!("an old body {name}")), find(new, name).unwrap_or_else(|| panic!("a new body {name}")));
-    let texts = |records: &[semilla_normal::BodyRecord]| -> BTreeMap<String, String> { records.iter().map(|record| (record.name.clone(), record.text.clone())).collect() };
+    let (a, b) = (
+        find(old, name).unwrap_or_else(|| panic!("an old body {name}")),
+        find(new, name).unwrap_or_else(|| panic!("a new body {name}")),
+    );
+    let texts = |records: &[semilla_normal::BodyRecord]| -> BTreeMap<String, String> {
+        records.iter().map(|record| (record.name.clone(), record.text.clone())).collect()
+    };
     let (ta, tb) = (texts(old), texts(new));
-    let changed: BTreeSet<String> = ta.keys().chain(tb.keys()).filter(|name| ta.get(*name) != tb.get(*name)).cloned().collect();
+    let changed: BTreeSet<String> = ta
+        .keys()
+        .chain(tb.keys())
+        .filter(|name| ta.get(*name) != tb.get(*name))
+        .cloned()
+        .collect();
     let names: Vec<String> = changed.iter().cloned().collect();
     let is_changed = |name: &str| changed.contains(name);
     // The forms of the standard library of each body (the callees of an inlined body too).
@@ -65,9 +91,22 @@ fn verdict(old: &[semilla_normal::BodyRecord], new: &[semilla_normal::BodyRecord
     let wa = |name: &str| find(old, name).map(|record| form(&record));
     let wb = |name: &str| find(new, name).map(|record| form(&record));
     let same = |text: &str| text.to_string();
-    let step = Step { changed: &is_changed, changed_names: &names };
-    let old_side = Side { ir: form(&a), workspace: &wa, std: &sa, rename: &same };
-    let new_side = Side { ir: form(&b), workspace: &wb, std: &sb, rename: &same };
+    let step = Step {
+        changed: &is_changed,
+        changed_names: &names,
+    };
+    let old_side = Side {
+        ir: form(&a),
+        workspace: &wa,
+        std: &sa,
+        rename: &same,
+    };
+    let new_side = Side {
+        ir: form(&b),
+        workspace: &wb,
+        std: &sb,
+        rename: &same,
+    };
     check_bodies(&solver, &old_side, &new_side, &step).verdict
 }
 
@@ -298,20 +337,35 @@ fn each_effect_keeps_the_order_of_a_call_and_a_call_with_no_effect_is_a_value() 
     let driver = ensure_driver(&scratch);
     // SAFETY: this is the only test in this binary, so no other thread reads the environment.
     unsafe { std::env::set_var("SEMILLA_MIR_DRIVER", &driver) };
-    let (old, new) = (records(&scratch, "old", &format!("{HELPERS}{OLD}")), records(&scratch, "new", &format!("{HELPERS}{NEW}")));
+    let (old, new) = (
+        records(&scratch, "old", &format!("{HELPERS}{OLD}")),
+        records(&scratch, "new", &format!("{HELPERS}{NEW}")),
+    );
     // Each pair: the body, the kind of its result, and a part of the cause or the input.
     let expected: &[(&str, &str, &str)] = &[
         ("shop::pure_pair", "equivalent", ""),
         ("shop::two_muts", "equivalent", ""),
         ("shop::one_mut", "different", "a = &"),
-        ("shop::one_mut_loop", "not decided", "the order of the calls changes: shop::spin, shop::twist"),
+        (
+            "shop::one_mut_loop",
+            "not decided",
+            "the order of the calls changes: shop::spin, shop::twist",
+        ),
         ("shop::read_other", "equivalent", ""),
         ("shop::read_same", "different", "a = &"),
         // R69.3-1: the message of a panic is a part of its outcome, so two panics in another
         // order are a sure difference when their messages differ.
-        ("shop::two_panics", "different", "before: \"panics (`std::rt::panic_fmt` with the message \\\"too large\\\")\", after: \"panics (`std::rt::panic_fmt` with the message \\\"odd\\\")"),
+        (
+            "shop::two_panics",
+            "different",
+            "before: \"panics (`std::rt::panic_fmt` with the message \\\"too large\\\")\", after: \"panics (`std::rt::panic_fmt` with the message \\\"odd\\\")",
+        ),
         ("shop::panic_and_pure", "equivalent", ""),
-        ("shop::panic_and_write", "different", "with `*a` = 3\", after: \"panics (`std::rt::panic_fmt` with the message \\\"too large\\\") with `*a` = 4"),
+        (
+            "shop::panic_and_write",
+            "different",
+            "with `*a` = 3\", after: \"panics (`std::rt::panic_fmt` with the message \\\"too large\\\") with `*a` = 4",
+        ),
         ("shop::two_cells", "not decided", "the order of the calls changes: shop::touch"),
         ("shop::static_hits", "equivalent", ""),
         ("shop::static_twice", "not decided", ""),
@@ -325,7 +379,11 @@ fn each_effect_keeps_the_order_of_a_call_and_a_call_with_no_effect_is_a_value() 
         ("shop::exit_pure", "equivalent", ""),
         ("shop::exit_io", "not decided", ""),
         ("shop::behind_ref", "not decided", ""),
-        ("shop::push_two", "different", "returns () with `*v` = [1, 2]\", after: \"returns () with `*v` = [2, 1]"),
+        (
+            "shop::push_two",
+            "different",
+            "returns () with `*v` = [1, 2]\", after: \"returns () with `*v` = [2, 1]",
+        ),
         ("shop::push_same", "equivalent", ""),
         ("shop::push_pair", "equivalent", ""),
         ("shop::len_other", "equivalent", ""),
@@ -360,7 +418,11 @@ fn each_effect_keeps_the_order_of_a_call_and_a_call_with_no_effect_is_a_value() 
         ("shop::scope_drop", "not decided", "the order of the calls changes"),
         ("shop::free_drop", "equivalent", ""),
         ("shop::cells", "not decided", "the order of the calls changes: shop::mark, shop::touch"),
-        ("shop::pairs", "not decided", "the order of the calls changes: std::vec::Vec::<(u32, u32)>::push"),
+        (
+            "shop::pairs",
+            "not decided",
+            "the order of the calls changes: std::vec::Vec::<(u32, u32)>::push",
+        ),
         ("shop::total", "not decided", ""),
         // R65.3-8: a panic is a callee that never returns and has `#[track_caller]`, not a name
         // prefix. `catch_unwind` runs its closure (`hit()` writes a static), so the order of the
@@ -388,15 +450,35 @@ fn each_effect_keeps_the_order_of_a_call_and_a_call_with_no_effect_is_a_value() 
     assert!(problems.is_empty(), "{}", problems.join("\n"));
     // R64.2-2: a `&mut` reference inside a value of an argument (a capture by `&mut`) gives the
     // world; a `&mut` argument at the top does not.
-    let form_text = |name: &str| old.iter().find(|record| record.name == name).and_then(|record| record.q.cloned()).unwrap_or_default();
-    assert!(form_text("shop::bump_with").contains("an argument with a `&mut` reference inside a value"), "{}", form_text("shop::bump_with"));
+    let form_text = |name: &str| {
+        old.iter()
+            .find(|record| record.name == name)
+            .and_then(|record| record.q.cloned())
+            .unwrap_or_default()
+    };
+    assert!(
+        form_text("shop::bump_with").contains("an argument with a `&mut` reference inside a value"),
+        "{}",
+        form_text("shop::bump_with")
+    );
     assert!(!form_text("shop::two_muts").contains("an argument with a `&mut` reference inside a value"));
     // R65.3-8: `catch_unwind` runs its closure, and `take_hook` writes the global hook: each one
     // is a world effect, not a stop with no effect (the old prefix `std::panicking::`).
-    assert!(form_text("shop::caught_twice").contains("\"p\":\"std::panic::catch_unwind::<fn() -> u32 {shop::hit}, u32>\",\"e\":{\"w\":"), "{}", form_text("shop::caught_twice"));
-    assert!(form_text("shop::hook_pure").contains("\"p\":\"std::panic::take_hook\",\"e\":{\"w\":"), "{}", form_text("shop::hook_pure"));
+    assert!(
+        form_text("shop::caught_twice").contains("\"p\":\"std::panic::catch_unwind::<fn() -> u32 {shop::hit}, u32>\",\"e\":{\"w\":"),
+        "{}",
+        form_text("shop::caught_twice")
+    );
+    assert!(
+        form_text("shop::hook_pure").contains("\"p\":\"std::panic::take_hook\",\"e\":{\"w\":"),
+        "{}",
+        form_text("shop::hook_pure")
+    );
     // A function that never returns and has `#[track_caller]` is a stop with no world effect.
-    assert!(form_text("shop::fail_order").contains("\"p\":\"shop::give_up\",\"w\":\"shop::give_up\",\"e\":{\"p\":true}"), "{}", form_text("shop::fail_order"));
+    assert!(
+        form_text("shop::fail_order").contains("\"p\":\"shop::give_up\",\"w\":\"shop::give_up\",\"e\":{\"p\":true}"),
+        "{}",
+        form_text("shop::fail_order")
+    );
     let _ = std::fs::remove_dir_all(&scratch);
 }
-

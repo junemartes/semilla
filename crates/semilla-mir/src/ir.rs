@@ -18,12 +18,12 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use rustc_public::CrateDef;
 use rustc_public::mir::{
-    AggregateKind, AssertMessage, BinOp, Body, BorrowKind, CastKind, Operand, Place, ProjectionElem, Rvalue, StatementKind,
-    TerminatorKind, UnOp, UnwindAction,
+    AggregateKind, AssertMessage, BinOp, Body, BorrowKind, CastKind, Operand, Place, ProjectionElem, Rvalue, StatementKind, TerminatorKind, UnOp,
+    UnwindAction,
 };
 use rustc_public::ty::{AdtKind, ConstantKind, GenericArgKind, RigidTy, Ty, TyKind};
-use rustc_public::CrateDef;
 use rustc_public_bridge::IndexedVal;
 use serde::Serialize;
 
@@ -83,7 +83,10 @@ pub enum IrTy {
     /// A reference: true for `&mut`, the type of the target.
     Ref(bool, u32),
     /// A type that the check does not model: the name, and true if a value needs a drop.
-    Opaque { n: String, d: bool },
+    Opaque {
+        n: String,
+        d: bool,
+    },
     /// A sequence of scalars (design 64, part C): a `Vec` (`k` = "v"), a slice ("s"), or an
     /// array ("a", with its length `n`). `e` is the type of an element.
     Seq {
@@ -264,9 +267,15 @@ impl Gen {
         // `SEMILLA_TEST_RULE_OFF=R69.1-1`, the driver keeps each optional overflow check, as the
         // driver before batch 11a did. Only the run check of the test suite sets it.
         if std::env::var("SEMILLA_TEST_RULE_OFF").is_ok_and(|rule| rule == "R69.1-1") {
-            return Gen { overflow_checks: true, abort: !tcx.sess.panic_strategy().unwinds() };
+            return Gen {
+                overflow_checks: true,
+                abort: !tcx.sess.panic_strategy().unwinds(),
+            };
         }
-        Gen { overflow_checks: tcx.sess.overflow_checks(), abort: !tcx.sess.panic_strategy().unwinds() }
+        Gen {
+            overflow_checks: tcx.sess.overflow_checks(),
+            abort: !tcx.sess.panic_strategy().unwinds(),
+        }
     }
 
     /// The settings of the code of an instance: the session, or no settings if the compiler takes
@@ -329,13 +338,25 @@ fn assert_message(msg: &AssertMessage) -> Option<String> {
 /// The one text constant (`&str`) that the MIR of a panic function passes to a call.
 fn panic_text(tcx: rustc_middle::ty::TyCtxt<'_>, item: rustc_attr_ir::LangItem) -> Option<String> {
     let def = tcx.lang_items().get(item)?;
-    let body = if tcx.is_const_fn(def) { tcx.mir_for_ctfe(def) } else if tcx.is_mir_available(def) { tcx.optimized_mir(def) } else { return None };
+    let body = if tcx.is_const_fn(def) {
+        tcx.mir_for_ctfe(def)
+    } else if tcx.is_mir_available(def) {
+        tcx.optimized_mir(def)
+    } else {
+        return None;
+    };
     let mut texts = Vec::new();
     for block in body.basic_blocks.iter() {
-        let rustc_middle::mir::TerminatorKind::Call { args, .. } = &block.terminator().kind else { continue };
+        let rustc_middle::mir::TerminatorKind::Call { args, .. } = &block.terminator().kind else {
+            continue;
+        };
         for arg in args.iter() {
-            let rustc_middle::mir::Operand::Constant(constant) = &arg.node else { continue };
-            let rustc_middle::mir::Const::Val(value, ty) = constant.const_ else { continue };
+            let rustc_middle::mir::Operand::Constant(constant) = &arg.node else {
+                continue;
+            };
+            let rustc_middle::mir::Const::Val(value, ty) = constant.const_ else {
+                continue;
+            };
             if !(ty.is_ref() && ty.peel_refs().is_str()) {
                 continue;
             }
@@ -459,16 +480,31 @@ pub fn build(body: &Body, item: Option<rustc_public::DefId>, settings: Option<Ge
         if let Some(def) = local
             && def.as_local().is_some_and(|local| tcx.coroutine_kind(local.to_def_id()).is_some())
         {
-            return Ir { u: Some("a coroutine body".into()), ..Ir::default() };
+            return Ir {
+                u: Some("a coroutine body".into()),
+                ..Ir::default()
+            };
         }
         if body.blocks.len() > MAX_BLOCKS {
-            return Ir { u: Some(format!("a body with more than {MAX_BLOCKS} blocks")), ..Ir::default() };
+            return Ir {
+                u: Some(format!("a body with more than {MAX_BLOCKS} blocks")),
+                ..Ir::default()
+            };
         }
         let typing = match local {
             Some(def) => rustc_middle::ty::TypingEnv::post_analysis(tcx, def),
             None => rustc_middle::ty::TypingEnv::fully_monomorphized(),
         };
-        let mut builder = Builder { body, tcx, typing, types: Vec::new(), ids: HashMap::new(), files: Vec::new(), item, settings };
+        let mut builder = Builder {
+            body,
+            tcx,
+            typing,
+            types: Vec::new(),
+            ids: HashMap::new(),
+            files: Vec::new(),
+            item,
+            settings,
+        };
         let locals: Vec<u32> = body.locals().iter().map(|decl| builder.ty(decl.ty, 0)).collect();
         let blocks = body.blocks.iter().map(|block| builder.block(block)).collect();
         let args = body.arg_locals().len();
@@ -487,7 +523,15 @@ pub fn build(body: &Body, item: Option<rustc_public::DefId>, settings: Option<Ge
         if local.is_some_and(|def| tcx.is_closure_like(def)) && names.first().is_some_and(|name| name == "_1") {
             names[0] = "captures".to_string();
         }
-        Ir { a: args, l: locals, t: builder.types, b: blocks, f: builder.files, n: names, u: None }
+        Ir {
+            a: args,
+            l: locals,
+            t: builder.types,
+            b: blocks,
+            f: builder.files,
+            n: names,
+            u: None,
+        }
     })
 }
 
@@ -507,7 +551,10 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
     fn opaque(&self, ty: Ty) -> IrTy {
         let internal = rustc_public::rustc_internal::internal(self.tcx, ty);
         let drop = crate::safe::needs_drop(self.tcx, self.typing, internal);
-        IrTy::Opaque { n: format!("{internal}"), d: drop }
+        IrTy::Opaque {
+            n: format!("{internal}"),
+            d: drop,
+        }
     }
 
     fn ty_kind(&mut self, ty: Ty, depth: usize) -> IrTy {
@@ -524,15 +571,27 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
             }
             TyKind::RigidTy(RigidTy::Tuple(items)) if items.is_empty() => IrTy::Unit,
             TyKind::RigidTy(RigidTy::Tuple(items)) => IrTy::Tuple(items.iter().map(|item| self.ty(*item, depth + 1)).collect()),
-            TyKind::RigidTy(RigidTy::Ref(_, inner, mutability)) => IrTy::Ref(matches!(mutability, rustc_public::mir::Mutability::Mut), self.ty(inner, depth + 1)),
-            // A sequence of scalars (design 64, part C).
-            TyKind::RigidTy(RigidTy::Slice(item)) if crate::effects::is_scalar(item) => IrTy::Seq { e: self.ty(item, depth + 1), n: None, k: "s".into() },
-            TyKind::RigidTy(RigidTy::Array(item, length)) if crate::effects::is_scalar(item) && length.eval_target_usize().is_ok() => {
-                IrTy::Seq { e: self.ty(item, depth + 1), n: length.eval_target_usize().ok(), k: "a".into() }
+            TyKind::RigidTy(RigidTy::Ref(_, inner, mutability)) => {
+                IrTy::Ref(matches!(mutability, rustc_public::mir::Mutability::Mut), self.ty(inner, depth + 1))
             }
+            // A sequence of scalars (design 64, part C).
+            TyKind::RigidTy(RigidTy::Slice(item)) if crate::effects::is_scalar(item) => IrTy::Seq {
+                e: self.ty(item, depth + 1),
+                n: None,
+                k: "s".into(),
+            },
+            TyKind::RigidTy(RigidTy::Array(item, length)) if crate::effects::is_scalar(item) && length.eval_target_usize().is_ok() => IrTy::Seq {
+                e: self.ty(item, depth + 1),
+                n: length.eval_target_usize().ok(),
+                k: "a".into(),
+            },
             TyKind::RigidTy(RigidTy::Adt(def, args)) if crate::effects::scalar_vec(def, &args).is_some() => {
                 let item = crate::effects::scalar_vec(def, &args).unwrap();
-                IrTy::Seq { e: self.ty(item, depth + 1), n: None, k: "v".into() }
+                IrTy::Seq {
+                    e: self.ty(item, depth + 1),
+                    n: None,
+                    k: "v".into(),
+                }
             }
             // A closure (design 66, part A): the captures, and the name and the key of its body.
             TyKind::RigidTy(RigidTy::Closure(..)) => match closure_info(ty) {
@@ -542,7 +601,14 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
                     let d = crate::safe::needs_drop(self.tcx, self.typing, internal);
                     let s = info.std;
                     let q = info.inner.clone();
-                    IrTy::Clo { n: info.name, v, g: info.instance.then_some(info.key), d, s, q }
+                    IrTy::Clo {
+                        n: info.name,
+                        v,
+                        g: info.instance.then_some(info.key),
+                        d,
+                        s,
+                        q,
+                    }
                 }
                 _ => self.opaque(ty),
             },
@@ -557,7 +623,10 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
                     field_names.push(variant.fields().iter().map(|field| field.name.to_string()).collect::<Vec<String>>());
                     // A field type with a projection that the environment cannot normalize
                     // makes the type opaque (design 61.9, part 0).
-                    let Some(types) = (0..variant.fields().len()).map(|field_index| crate::safe::field_ty(self.tcx, self.typing, def, variant.idx(), field_index, &args)).collect::<Option<Vec<_>>>() else {
+                    let Some(types) = (0..variant.fields().len())
+                        .map(|field_index| crate::safe::field_ty(self.tcx, self.typing, def, variant.idx(), field_index, &args))
+                        .collect::<Option<Vec<_>>>()
+                    else {
                         return self.opaque(ty);
                     };
                     let fields: Vec<u32> = types.into_iter().map(|field| self.ty(field, depth + 1)).collect();
@@ -570,7 +639,15 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
                     }
                 }
                 let dt = discr_ty.map(|ty| self.ty(ty, depth + 1));
-                IrTy::Adt { n: format!("{}", rustc_public::rustc_internal::internal(self.tcx, ty)), v: variants, vn: names, d: discriminants, dt, e: enum_like, fs: field_names }
+                IrTy::Adt {
+                    n: format!("{}", rustc_public::rustc_internal::internal(self.tcx, ty)),
+                    v: variants,
+                    vn: names,
+                    d: discriminants,
+                    dt,
+                    e: enum_like,
+                    fs: field_names,
+                }
             }
             _ => self.opaque(ty),
         }
@@ -584,7 +661,19 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
             return false;
         }
         let name = def.name();
-        if matches!(name.as_str(), "core::option::Option" | "std::option::Option" | "core::result::Result" | "std::result::Result" | "core::cmp::Ordering" | "std::cmp::Ordering" | "core::ops::ControlFlow" | "std::ops::ControlFlow" | "core::ops::Range" | "std::ops::Range") {
+        if matches!(
+            name.as_str(),
+            "core::option::Option"
+                | "std::option::Option"
+                | "core::result::Result"
+                | "std::result::Result"
+                | "core::cmp::Ordering"
+                | "std::cmp::Ordering"
+                | "core::ops::ControlFlow"
+                | "std::ops::ControlFlow"
+                | "core::ops::Range"
+                | "std::ops::Range"
+        ) {
             return true;
         }
         let krate = def.krate().name;
@@ -616,7 +705,16 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
             TerminatorKind::Assert { msg, .. } => assert_message(msg),
             _ => None,
         };
-        IrBlock { s: statements, t: IrTerm { k: self.terminator(&block.terminator.kind), r, c, o, m } }
+        IrBlock {
+            s: statements,
+            t: IrTerm {
+                k: self.terminator(&block.terminator.kind),
+                r,
+                c,
+                o,
+                m,
+            },
+        }
     }
 
     fn place(&mut self, place: &Place) -> IrPlace {
@@ -707,7 +805,8 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
                         Some(def) => rustc_middle::ty::TypingEnv::post_analysis(tcx, def),
                         None => rustc_middle::ty::TypingEnv::fully_monomorphized(),
                     };
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| internal.eval(tcx, typing, rustc_span::DUMMY_SP).is_ok())).unwrap_or(false)
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| internal.eval(tcx, typing, rustc_span::DUMMY_SP).is_ok()))
+                        .unwrap_or(false)
                 });
                 if evaluated {
                     return None;
@@ -740,15 +839,23 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
     /// A constant reference to an array of scalars (`&[1, 2]`, design 64, part C): the bits of
     /// each element, from the bytes of the allocation that the reference points to.
     fn array_constant(&mut self, constant: &rustc_public::ty::MirConst) -> Option<IrConst> {
-        let TyKind::RigidTy(RigidTy::Ref(_, inner, _)) = constant.ty().kind() else { return None };
-        let TyKind::RigidTy(RigidTy::Array(item, length)) = inner.kind() else { return None };
+        let TyKind::RigidTy(RigidTy::Ref(_, inner, _)) = constant.ty().kind() else {
+            return None;
+        };
+        let TyKind::RigidTy(RigidTy::Array(item, length)) = inner.kind() else {
+            return None;
+        };
         if !crate::effects::is_scalar(item) {
             return None;
         }
         let length = length.eval_target_usize().ok()? as usize;
         let ConstantKind::Allocated(alloc) = constant.kind() else { return None };
-        let [(0, provenance)] = alloc.provenance.ptrs.as_slice() else { return None };
-        let rustc_public::mir::alloc::GlobalAlloc::Memory(target) = rustc_public::mir::alloc::GlobalAlloc::from(provenance.0) else { return None };
+        let [(0, provenance)] = alloc.provenance.ptrs.as_slice() else {
+            return None;
+        };
+        let rustc_public::mir::alloc::GlobalAlloc::Memory(target) = rustc_public::mir::alloc::GlobalAlloc::from(provenance.0) else {
+            return None;
+        };
         let (width, _) = match item.kind() {
             TyKind::RigidTy(RigidTy::Bool) => (8, false),
             TyKind::RigidTy(RigidTy::Char) => (32, false),
@@ -777,7 +884,9 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
     /// constant (design 61.12, C4). No value for a type with a parameter or a projection, or a
     /// field that is not a scalar.
     fn adt_constant(&mut self, constant: &rustc_public::ty::MirConst) -> Option<IrConst> {
-        let TyKind::RigidTy(RigidTy::Adt(def, _)) = constant.ty().kind() else { return None };
+        let TyKind::RigidTy(RigidTy::Adt(def, _)) = constant.ty().kind() else {
+            return None;
+        };
         if !self.modeled(def) || matches!(constant.kind(), ConstantKind::ZeroSized) {
             return None;
         }
@@ -792,7 +901,10 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
         let variant = found.variant.map(|index| index.as_usize()).unwrap_or(0);
         let mut fields = Vec::new();
         for (field, field_ty) in found.fields {
-            let scalar = matches!(field_ty.kind(), rustc_middle::ty::Int(_) | rustc_middle::ty::Uint(_) | rustc_middle::ty::Bool | rustc_middle::ty::Char);
+            let scalar = matches!(
+                field_ty.kind(),
+                rustc_middle::ty::Int(_) | rustc_middle::ty::Uint(_) | rustc_middle::ty::Bool | rustc_middle::ty::Char
+            );
             if !scalar {
                 return None;
             }
@@ -822,11 +934,21 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
                 IrRvalue::Cast(self.operand(value), to)
             }
             // An array as a slice (design 64, part C): the same sequence.
-            Rvalue::Cast(CastKind::PointerCoercion(rustc_public::mir::PointerCoercion::Unsize), value, to) if crate::effects::scalar_slice_ref(*to) => IrRvalue::Use(self.operand(value)),
+            Rvalue::Cast(CastKind::PointerCoercion(rustc_public::mir::PointerCoercion::Unsize), value, to)
+                if crate::effects::scalar_slice_ref(*to) =>
+            {
+                IrRvalue::Use(self.operand(value))
+            }
             // A function pointer of a closure with no capture or of a function item (design 66,
             // part A): the value of the closure or of the item. The check does not compare two
             // function pointers exactly (one address can have two functions).
-            Rvalue::Cast(CastKind::PointerCoercion(rustc_public::mir::PointerCoercion::ClosureFnPointer(_) | rustc_public::mir::PointerCoercion::ReifyFnPointer(_)), value, _) => IrRvalue::Un("fnptr".into(), self.operand(value)),
+            Rvalue::Cast(
+                CastKind::PointerCoercion(
+                    rustc_public::mir::PointerCoercion::ClosureFnPointer(_) | rustc_public::mir::PointerCoercion::ReifyFnPointer(_),
+                ),
+                value,
+                _,
+            ) => IrRvalue::Un("fnptr".into(), self.operand(value)),
             Rvalue::Cast(kind, _, _) => IrRvalue::U(format!("a cast ({})", crate::print::cast_kind_text(kind))),
             Rvalue::Aggregate(kind, operands) => match kind {
                 AggregateKind::Tuple => IrRvalue::Agg(IrAgg::T, operands.iter().map(|operand| self.operand(operand)).collect()),
@@ -835,7 +957,10 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
                         return IrRvalue::U("a value of a type that the compiler does not normalize here".into());
                     };
                     let ty = self.ty(ty, 0);
-                    IrRvalue::Agg(IrAgg::A(ty, variant.to_index()), operands.iter().map(|operand| self.operand(operand)).collect())
+                    IrRvalue::Agg(
+                        IrAgg::A(ty, variant.to_index()),
+                        operands.iter().map(|operand| self.operand(operand)).collect(),
+                    )
                 }
                 // [R80.2-1] A struct or an enum of a type that the check does not model (a type
                 // of the standard library): the type, the variant, and the operands. A union keeps
@@ -845,7 +970,10 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
                         return IrRvalue::U("a value of a type that the compiler does not normalize here".into());
                     };
                     let ty = self.ty(ty, 0);
-                    IrRvalue::Agg(IrAgg::O(ty, variant.to_index()), operands.iter().map(|operand| self.operand(operand)).collect())
+                    IrRvalue::Agg(
+                        IrAgg::O(ty, variant.to_index()),
+                        operands.iter().map(|operand| self.operand(operand)).collect(),
+                    )
                 }
                 AggregateKind::Adt(..) => IrRvalue::U("a value of a type that the check does not model".into()),
                 // A closure is its captures and the identity of its body (design 66, part A).
@@ -901,7 +1029,12 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
                 let mut block = *start;
                 for _ in 0..self.body.blocks.len() + 1 {
                     let current = &self.body.blocks[block];
-                    if current.statements.iter().any(|statement| !matches!(statement.kind, StatementKind::StorageDead(_) | StatementKind::StorageLive(_) | StatementKind::Nop)) {
+                    if current.statements.iter().any(|statement| {
+                        !matches!(
+                            statement.kind,
+                            StatementKind::StorageDead(_) | StatementKind::StorageLive(_) | StatementKind::Nop
+                        )
+                    }) {
                         return IrUnwind::U("a cleanup path with a statement".into());
                     }
                     match &current.terminator.kind {
@@ -943,11 +1076,20 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
                 if !self.needs_drop(place) {
                     return IrTermKind::Goto(*target);
                 }
-                let text = place.ty(self.body.locals()).map(|ty| format!("{}", rustc_public::rustc_internal::internal(self.tcx, ty))).unwrap_or_default();
+                let text = place
+                    .ty(self.body.locals())
+                    .map(|ty| format!("{}", rustc_public::rustc_internal::internal(self.tcx, ty)))
+                    .unwrap_or_default();
                 let uw = self.unwind(Some(unwind));
                 IrTermKind::Drop(self.place(place), *target, text, uw)
             }
-            TerminatorKind::Assert { cond, expected, msg, target, unwind } => {
+            TerminatorKind::Assert {
+                cond,
+                expected,
+                msg,
+                target,
+                unwind,
+            } => {
                 // [R69.1-1] The code generation of a session with no overflow checks removes an
                 // optional overflow check (also in the code of another crate that the session
                 // builds, such as a `#[rustc_inherit_overflow_checks]` helper of `core`).
@@ -957,12 +1099,36 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
                 let uw = self.unwind(Some(unwind));
                 IrTermKind::Assert(self.operand(cond), *expected, assert_name(msg), *target, uw)
             }
-            TerminatorKind::Call { func, args, destination, target, unwind } => {
+            TerminatorKind::Call {
+                func,
+                args,
+                destination,
+                target,
+                unwind,
+            } => {
                 if crate::is_opaque_wrap(func) {
                     // The opaque wrap of the driver (`black_box`) is the identity.
                     let value = args.first().map(|arg| self.operand(arg));
                     return match (value, target) {
-                        (Some(value), Some(target)) => IrTermKind::Call(IrCallee { p: "black_box".into(), w: None, k: Some("black_box".into()), m: None, g: false, e: Some(crate::effects::IrEff::default()), s: None, c: None, q: Vec::new(), f: None, a: false }, vec![value], self.place(destination), Some(*target), IrUnwind::Drops(Vec::new())),
+                        (Some(value), Some(target)) => IrTermKind::Call(
+                            IrCallee {
+                                p: "black_box".into(),
+                                w: None,
+                                k: Some("black_box".into()),
+                                m: None,
+                                g: false,
+                                e: Some(crate::effects::IrEff::default()),
+                                s: None,
+                                c: None,
+                                q: Vec::new(),
+                                f: None,
+                                a: false,
+                            },
+                            vec![value],
+                            self.place(destination),
+                            Some(*target),
+                            IrUnwind::Drops(Vec::new()),
+                        ),
                         _ => IrTermKind::U("an opaque wrap".into()),
                     };
                 }
@@ -984,16 +1150,39 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
 
     /// The span of a terminator of the body.
     fn span_of(&self, kind: &TerminatorKind) -> rustc_span::Span {
-        let found = self.body.blocks.iter().find(|block| std::ptr::eq(&block.terminator.kind, kind)).map(|block| block.terminator.source_info.span).unwrap_or(self.body.span);
+        let found = self
+            .body
+            .blocks
+            .iter()
+            .find(|block| std::ptr::eq(&block.terminator.kind, kind))
+            .map(|block| block.terminator.source_info.span)
+            .unwrap_or(self.body.span);
         rustc_public::rustc_internal::internal(self.tcx, found)
     }
 
     fn callee(&mut self, func: &Operand, span: rustc_span::Span) -> IrCallee {
-        let typing = self.item.and_then(|item| rustc_public::rustc_internal::internal(self.tcx, item).as_local()).map(|local| rustc_middle::ty::TypingEnv::post_analysis(self.tcx, local.to_def_id()));
+        let typing = self
+            .item
+            .and_then(|item| rustc_public::rustc_internal::internal(self.tcx, item).as_local())
+            .map(|local| rustc_middle::ty::TypingEnv::post_analysis(self.tcx, local.to_def_id()));
         let (text, mark) = crate::graph::callee_text(self.tcx, typing.or(Some(self.typing)), self.body, func, span);
-        let mut callee = IrCallee { p: text, w: None, k: None, m: mark.map(str::to_string), g: false, e: None, s: None, c: None, q: Vec::new(), f: None, a: false };
+        let mut callee = IrCallee {
+            p: text,
+            w: None,
+            k: None,
+            m: mark.map(str::to_string),
+            g: false,
+            e: None,
+            s: None,
+            c: None,
+            q: Vec::new(),
+            f: None,
+            a: false,
+        };
         let Ok(ty) = func.ty(self.body.locals()) else { return callee };
-        let TyKind::RigidTy(RigidTy::FnDef(def, args)) = ty.kind() else { return callee };
+        let TyKind::RigidTy(RigidTy::FnDef(def, args)) = ty.kind() else {
+            return callee;
+        };
         // A call of a closure whose body the check knows (design 66, part A).
         if mark == Some("closure")
             && let Some((info, mode)) = crate::guarded(|| closure_call(self.body, func)).flatten()
@@ -1011,7 +1200,11 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
         }
         if !concrete(&args) {
             // A call that stays generic (a trait method on a type parameter).
-            if args.0.iter().any(|arg| matches!(arg, GenericArgKind::Type(ty) if matches!(ty.kind(), TyKind::Param(_)))) {
+            if args
+                .0
+                .iter()
+                .any(|arg| matches!(arg, GenericArgKind::Type(ty) if matches!(ty.kind(), TyKind::Param(_))))
+            {
                 callee.m = Some("param".into());
             }
             return callee;
@@ -1036,7 +1229,11 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
             }
             Err(_) => {
                 // A call that stays generic (a trait method on a type parameter).
-                if args.0.iter().any(|arg| matches!(arg, GenericArgKind::Type(ty) if matches!(ty.kind(), TyKind::Param(_)))) {
+                if args
+                    .0
+                    .iter()
+                    .any(|arg| matches!(arg, GenericArgKind::Type(ty) if matches!(ty.kind(), TyKind::Param(_))))
+                {
                     callee.m = Some("param".into());
                 }
             }
@@ -1053,7 +1250,9 @@ fn message_call(body: &Body, func: &Operand, args: &[Operand], destination: &Pla
         return false;
     }
     let Ok(ty) = func.ty(body.locals()) else { return false };
-    let TyKind::RigidTy(RigidTy::FnDef(def, _)) = ty.kind() else { return false };
+    let TyKind::RigidTy(RigidTy::FnDef(def, _)) = ty.kind() else {
+        return false;
+    };
     let Ok(result) = destination.ty(body.locals()) else { return false };
     rustc_middle::ty::tls::with(|tcx| {
         let def = rustc_public::rustc_internal::internal(tcx, def.def_id());
@@ -1069,7 +1268,9 @@ fn message_call(body: &Body, func: &Operand, args: &[Operand], destination: &Pla
 pub fn concrete(args: &rustc_public::ty::GenericArgs) -> bool {
     rustc_middle::ty::tls::with(|tcx| {
         let internal = rustc_public::rustc_internal::internal(tcx, args);
-        !rustc_middle::ty::TypeVisitableExt::has_param(&internal) && !rustc_middle::ty::TypeVisitableExt::has_escaping_bound_vars(&internal) && !rustc_middle::ty::TypeVisitableExt::has_aliases(&internal)
+        !rustc_middle::ty::TypeVisitableExt::has_param(&internal)
+            && !rustc_middle::ty::TypeVisitableExt::has_escaping_bound_vars(&internal)
+            && !rustc_middle::ty::TypeVisitableExt::has_aliases(&internal)
     })
 }
 
@@ -1130,13 +1331,16 @@ pub fn std_callees(ir: &Ir, body: &Body) -> BTreeMap<String, Ir> {
     thread_local! {
         static FORMS: std::cell::RefCell<HashMap<FormKey, Option<(Body, Ir)>>> = std::cell::RefCell::new(HashMap::new());
     }
-    let memo = |key: FormKey, make: &dyn Fn() -> Option<(Body, Ir)>| -> Option<(Body, Ir)> { FORMS.with(|forms| crate::parts::kept(forms, key, make)) };
+    let memo =
+        |key: FormKey, make: &dyn Fn() -> Option<(Body, Ir)>| -> Option<(Body, Ir)> { FORMS.with(|forms| crate::parts::kept(forms, key, make)) };
     let mut found: BTreeMap<String, Ir> = BTreeMap::new();
     let mut todo: Vec<(Body, usize)> = vec![(body.clone(), 0)];
     let _ = ir;
     while let Some((current, depth)) = todo.pop() {
         for block in &current.blocks {
-            let TerminatorKind::Call { func, .. } = &block.terminator.kind else { continue };
+            let TerminatorKind::Call { func, .. } = &block.terminator.kind else {
+                continue;
+            };
             // A call of a closure of an instance: the form of the closure body with the
             // arguments of the instance, by the key of the closure (design 66, part A).
             if let Some((info, _)) = crate::guarded(|| closure_call(&current, func)).flatten() {
@@ -1159,11 +1363,15 @@ pub fn std_callees(ir: &Ir, body: &Body) -> BTreeMap<String, Ir> {
                 continue;
             }
             let Ok(ty) = func.ty(current.locals()) else { continue };
-            let TyKind::RigidTy(RigidTy::FnDef(def, args)) = ty.kind() else { continue };
+            let TyKind::RigidTy(RigidTy::FnDef(def, args)) = ty.kind() else {
+                continue;
+            };
             if !concrete(&args) {
                 continue;
             }
-            let Ok(instance) = rustc_public::mir::mono::Instance::resolve(def, &args) else { continue };
+            let Ok(instance) = rustc_public::mir::mono::Instance::resolve(def, &args) else {
+                continue;
+            };
             let in_std = crate::stdlib::is_std_name(instance.def.krate().name.as_str());
             if instance.intrinsic_name().is_some() || (!in_std && instance.args().0.is_empty()) {
                 continue;
@@ -1270,7 +1478,9 @@ pub fn const_values(item: rustc_public::CrateItem) -> Vec<(String, String)> {
             }
             return;
         }
-        let ConstantKind::Unevaluated(unevaluated) = constant.kind() else { return };
+        let ConstantKind::Unevaluated(unevaluated) = constant.kind() else {
+            return;
+        };
         if unevaluated.promoted.is_some() {
             return;
         }
@@ -1282,7 +1492,9 @@ pub fn const_values(item: rustc_public::CrateItem) -> Vec<(String, String)> {
                 let internal = rustc_public::rustc_internal::internal(tcx, constant);
                 rustc_middle::ty::TypeVisitableExt::has_param(&internal) || rustc_middle::ty::TypeVisitableExt::has_aliases(&internal)
             });
-            if generic && let Some(digest) = crate::guarded(|| crate::consts::definition_digest(rustc_public::CrateDef::def_id(&unevaluated.def), None)) {
+            if generic
+                && let Some(digest) = crate::guarded(|| crate::consts::definition_digest(rustc_public::CrateDef::def_id(&unevaluated.def), None))
+            {
                 for entry in crate::consts::digest_values(&unevaluated.def.name(), &digest) {
                     if !found.contains(&entry) {
                         found.push(entry);
@@ -1291,7 +1503,13 @@ pub fn const_values(item: rustc_public::CrateItem) -> Vec<(String, String)> {
             }
             return;
         };
-        let value = if s && w < 128 { (((v << (128 - w)) as i128) >> (128 - w)).to_string() } else if w == 1 { (v == 1).to_string() } else { v.to_string() };
+        let value = if s && w < 128 {
+            (((v << (128 - w)) as i128) >> (128 - w)).to_string()
+        } else if w == 1 {
+            (v == 1).to_string()
+        } else {
+            v.to_string()
+        };
         let entry = (unevaluated.def.name(), value);
         if !found.contains(&entry) {
             found.push(entry);
@@ -1361,19 +1579,30 @@ pub struct CloInfo {
 
 /// The facts of a closure type (design 66, part A). No facts for a type that is not a closure.
 pub fn closure_info(ty: Ty) -> Option<CloInfo> {
-    let TyKind::RigidTy(RigidTy::Closure(def, args)) = ty.kind() else { return None };
+    let TyKind::RigidTy(RigidTy::Closure(def, args)) = ty.kind() else {
+        return None;
+    };
     rustc_middle::ty::tls::with(|tcx| {
         use rustc_middle::ty::TypeVisitableExt;
         let internal = rustc_public::rustc_internal::internal(tcx, ty);
-        let rustc_middle::ty::Closure(def_id, closure_args) = internal.kind() else { return None };
+        let rustc_middle::ty::Closure(def_id, closure_args) = internal.kind() else {
+            return None;
+        };
         let closure = closure_args.as_closure();
         let name = def.name();
         let in_std = crate::stdlib::is_sysroot_crate(tcx, def_id.krate);
         // The generic arguments of the parent item, with no lifetime (MIR erases them).
         let parent: Vec<rustc_middle::ty::GenericArg<'_>> = closure.parent_args().iter().copied().filter(|arg| arg.as_region().is_none()).collect();
         let concrete = !internal.has_param() && !internal.has_aliases() && !internal.has_escaping_bound_vars();
-        let identity: Vec<rustc_middle::ty::GenericArg<'_>> = rustc_middle::ty::GenericArgs::identity_for_item(tcx, tcx.typeck_root_def_id(*def_id)).iter().filter(|arg| arg.as_region().is_none()).collect();
-        let key = if parent.is_empty() { name.clone() } else { format!("{name}::<{}>", parent.iter().map(|arg| arg.to_string()).collect::<Vec<_>>().join(", ")) };
+        let identity: Vec<rustc_middle::ty::GenericArg<'_>> = rustc_middle::ty::GenericArgs::identity_for_item(tcx, tcx.typeck_root_def_id(*def_id))
+            .iter()
+            .filter(|arg| arg.as_region().is_none())
+            .collect();
+        let key = if parent.is_empty() {
+            name.clone()
+        } else {
+            format!("{name}::<{}>", parent.iter().map(|arg| arg.to_string()).collect::<Vec<_>>().join(", "))
+        };
         let instance = concrete && (!parent.is_empty() || in_std);
         let known = instance || (!in_std && (parent.is_empty() || parent == identity));
         let kind = closure.kind();
@@ -1391,7 +1620,18 @@ pub fn closure_info(ty: Ty) -> Option<CloInfo> {
                 }
             }
         }
-        Some(CloInfo { name, key, instance, known, captures, kind, def, args, inner, std: in_std })
+        Some(CloInfo {
+            name,
+            key,
+            instance,
+            known,
+            captures,
+            kind,
+            def,
+            args,
+            inner,
+            std: in_std,
+        })
     })
 }
 
@@ -1401,7 +1641,9 @@ pub fn closure_info(ty: Ty) -> Option<CloInfo> {
 /// an impl of the standard library) and for each other call.
 pub fn closure_call(body: &Body, func: &Operand) -> Option<(CloInfo, u8)> {
     let ty = func.ty(body.locals()).ok()?;
-    let TyKind::RigidTy(RigidTy::FnDef(def, args)) = ty.kind() else { return None };
+    let TyKind::RigidTy(RigidTy::FnDef(def, args)) = ty.kind() else {
+        return None;
+    };
     let GenericArgKind::Type(self_ty) = args.0.first()? else { return None };
     let info = closure_info(*self_ty)?;
     let requested = rustc_middle::ty::tls::with(|tcx| {
@@ -1431,7 +1673,9 @@ pub fn closure_body(info: &CloInfo) -> Option<Body> {
 /// path, the same in the two versions; its value has its own identity.
 fn closure_keys(func: &Operand, body: &Body) -> Vec<(String, String)> {
     let Ok(ty) = func.ty(body.locals()) else { return Vec::new() };
-    let TyKind::RigidTy(RigidTy::FnDef(_, args)) = ty.kind() else { return Vec::new() };
+    let TyKind::RigidTy(RigidTy::FnDef(_, args)) = ty.kind() else {
+        return Vec::new();
+    };
     let mut found: Vec<(String, String)> = Vec::new();
     rustc_middle::ty::tls::with(|tcx| {
         let internal = rustc_public::rustc_internal::internal(tcx, &args);

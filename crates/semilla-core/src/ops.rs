@@ -109,7 +109,10 @@ impl Category {
     /// True if the text of the change gives no cause for different compiled code. Such a fact
     /// with the result `code different` gets the mismatch mark (design 35.2).
     pub fn expects_equal(self) -> bool {
-        matches!(self, Category::Rename | Category::Move | Category::Visibility | Category::Import | Category::Docs | Category::Layout | Category::Attribute)
+        matches!(
+            self,
+            Category::Rename | Category::Move | Category::Visibility | Category::Import | Category::Docs | Category::Layout | Category::Attribute
+        )
     }
 
     /// The table of design 54.2, column 1: true if an edit with this category can change the
@@ -117,8 +120,23 @@ impl Category {
     /// edit. `added` and `removed` are not in the column: the code is new, or it is gone.
     pub fn can_change_behavior(self) -> bool {
         match self {
-            Category::Semantics | Category::Macro | Category::Text | Category::Declaration | Category::Attribute | Category::Manifest | Category::File | Category::BuildCode | Category::Indirect => true,
-            Category::Rename | Category::Move | Category::Visibility | Category::Import | Category::Docs | Category::Layout | Category::Added | Category::Removed => false,
+            Category::Semantics
+            | Category::Macro
+            | Category::Text
+            | Category::Declaration
+            | Category::Attribute
+            | Category::Manifest
+            | Category::File
+            | Category::BuildCode
+            | Category::Indirect => true,
+            Category::Rename
+            | Category::Move
+            | Category::Visibility
+            | Category::Import
+            | Category::Docs
+            | Category::Layout
+            | Category::Added
+            | Category::Removed => false,
         }
     }
 
@@ -129,8 +147,23 @@ impl Category {
     /// body or the declaration of an item.
     pub fn changes_item(self) -> bool {
         match self {
-            Category::Semantics | Category::Macro | Category::Text | Category::Declaration | Category::Attribute | Category::Visibility | Category::Import | Category::Rename => true,
-            Category::Docs | Category::Layout | Category::Added | Category::Removed | Category::Move | Category::Manifest | Category::File | Category::BuildCode | Category::Indirect => false,
+            Category::Semantics
+            | Category::Macro
+            | Category::Text
+            | Category::Declaration
+            | Category::Attribute
+            | Category::Visibility
+            | Category::Import
+            | Category::Rename => true,
+            Category::Docs
+            | Category::Layout
+            | Category::Added
+            | Category::Removed
+            | Category::Move
+            | Category::Manifest
+            | Category::File
+            | Category::BuildCode
+            | Category::Indirect => false,
         }
     }
 
@@ -207,7 +240,14 @@ impl Compare {
 
     /// Each compare result, in the order of the result line. [`Compare::Off`] is not a compare
     /// result.
-    pub const ALL: &'static [Compare] = &[Compare::CodeDifferent, Compare::CodeEqual, Compare::NoCompare, Compare::Pending, Compare::NotChecked, Compare::NoCode];
+    pub const ALL: &'static [Compare] = &[
+        Compare::CodeDifferent,
+        Compare::CodeEqual,
+        Compare::NoCompare,
+        Compare::Pending,
+        Compare::NotChecked,
+        Compare::NoCode,
+    ];
 
     /// The text of the compare result in each output.
     pub fn name(self) -> &'static str {
@@ -403,8 +443,17 @@ pub fn optional_args(name: &str) -> Vec<&'static str> {
         "rewrite-pattern" => &["sites"][..],
         "rewrite-item" => &["new"][..],
         "rename-local" => &["from"][..],
-        "extract-variable" | "inline-variable" | "change-mutability" | "change-type-annotation" | "invert-if" | "swap-branches" | "if-to-match" | "match-to-if"
-        | "guard-clause" | "reorder-statements" | "question-mark" => &["count"][..],
+        "extract-variable"
+        | "inline-variable"
+        | "change-mutability"
+        | "change-type-annotation"
+        | "invert-if"
+        | "swap-branches"
+        | "if-to-match"
+        | "match-to-if"
+        | "guard-clause"
+        | "reorder-statements"
+        | "question-mark" => &["count"][..],
         _ => &[][..],
     });
     args
@@ -412,7 +461,15 @@ pub fn optional_args(name: &str) -> Vec<&'static str> {
 
 /// The ops that facts replace (design 22.7). The diff determines these changes, so Semilla
 /// derives them as facts, and the agent writes no claim.
-pub const RETIRED: &[&str] = &["change-visibility", "add-struct-field", "add-enum-variant", "change-attribute", "add-trait-impl", "edit-config", "bump-dependency"];
+pub const RETIRED: &[&str] = &[
+    "change-visibility",
+    "add-struct-field",
+    "add-enum-variant",
+    "change-attribute",
+    "add-trait-impl",
+    "edit-config",
+    "bump-dependency",
+];
 
 /// The error for a retired op, or `None` for an op that is not retired.
 /// The message for a retired argument, or `None`. `affects` is retired: Semilla derives the
@@ -422,7 +479,9 @@ pub fn retired_arg(name: &str) -> Option<String> {
 }
 
 pub fn retired(name: &str) -> Option<String> {
-    RETIRED.contains(&name).then(|| format!("the op `{name}` is retired: Semilla derives the fact from the diff (the output of `semilla step` shows it); remove the claim"))
+    RETIRED.contains(&name).then(|| {
+        format!("the op `{name}` is retired: Semilla derives the fact from the diff (the output of `semilla step` shows it); remove the claim")
+    })
 }
 
 #[cfg(test)]
@@ -448,11 +507,23 @@ mod tests {
 
     #[test]
     fn retired_ops_give_a_clear_error() {
-        for name in ["change-visibility", "add-struct-field", "add-enum-variant", "change-attribute", "add-trait-impl"] {
+        for name in [
+            "change-visibility",
+            "add-struct-field",
+            "add-enum-variant",
+            "change-attribute",
+            "add-trait-impl",
+        ] {
             assert!(op(name).is_none(), "{name} is retired");
-            assert!(retired(name).is_some_and(|message| message.contains("Semilla derives the fact")), "{name}");
+            assert!(
+                retired(name).is_some_and(|message| message.contains("Semilla derives the fact")),
+                "{name}"
+            );
         }
-        assert!(op("change-signature").is_some(), "change-signature stays for the edits that no fact covers");
+        assert!(
+            op("change-signature").is_some(),
+            "change-signature stays for the edits that no fact covers"
+        );
         assert!(retired("add-if").is_none());
     }
 
@@ -485,11 +556,19 @@ mod tests {
             assert_eq!(Category::from_name(name), Some(Category::Semantics), "{name}");
         }
         for name in ["value", "logic", "control_flow", "semantics"] {
-            assert_eq!(serde_json::from_str::<Category>(&format!("\"{name}\"")).unwrap(), Category::Semantics, "{name}");
+            assert_eq!(
+                serde_json::from_str::<Category>(&format!("\"{name}\"")).unwrap(),
+                Category::Semantics,
+                "{name}"
+            );
         }
         assert_eq!(serde_json::to_string(&Category::Semantics).unwrap(), "\"semantics\"");
         assert_eq!(Category::Semantics.name(), "semantics");
-        assert!(!Category::ALL.iter().any(|category| ["value", "logic", "control flow"].contains(&category.name())));
+        assert!(
+            !Category::ALL
+                .iter()
+                .any(|category| ["value", "logic", "control flow"].contains(&category.name()))
+        );
         // No mismatch mark, the role `Core`, and the highest weight of the three old names.
         assert!(!Category::Semantics.expects_equal());
         assert_eq!(Category::Semantics.role(), Role::Core);

@@ -13,9 +13,9 @@
 //!   no type: the caller then uses an opaque type.
 
 use rustc_middle::ty::{self, TypeVisitableExt};
-use rustc_public_bridge::IndexedVal;
 use rustc_public::mir::Body;
 use rustc_public::mir::mono::{Instance, InstanceKind};
+use rustc_public_bridge::IndexedVal;
 
 /// The cause of the extraction step that failed, for the mark "no form: <cause>".
 pub fn no_form(cause: &str) -> String {
@@ -45,7 +45,14 @@ pub fn instance_body(instance: &Instance) -> Option<Body> {
 }
 
 /// The type of a field of an ADT variant with the arguments.
-pub fn field_ty<'tcx>(tcx: ty::TyCtxt<'tcx>, typing: ty::TypingEnv<'tcx>, adt: rustc_public::ty::AdtDef, variant: rustc_public::ty::VariantIdx, field: usize, args: &rustc_public::ty::GenericArgs) -> Option<rustc_public::ty::Ty> {
+pub fn field_ty<'tcx>(
+    tcx: ty::TyCtxt<'tcx>,
+    typing: ty::TypingEnv<'tcx>,
+    adt: rustc_public::ty::AdtDef,
+    variant: rustc_public::ty::VariantIdx,
+    field: usize,
+    args: &rustc_public::ty::GenericArgs,
+) -> Option<rustc_public::ty::Ty> {
     let adt = rustc_public::rustc_internal::internal(tcx, adt);
     let variant = adt.variants().iter().nth(variant.to_index())?;
     let did = variant.fields.iter().nth(field)?.did;
@@ -53,14 +60,24 @@ pub fn field_ty<'tcx>(tcx: ty::TyCtxt<'tcx>, typing: ty::TypingEnv<'tcx>, adt: r
 }
 
 /// The type of an ADT with the arguments.
-pub fn def_ty_with_args<'tcx>(tcx: ty::TyCtxt<'tcx>, typing: ty::TypingEnv<'tcx>, def: rustc_public::DefId, args: &rustc_public::ty::GenericArgs) -> Option<rustc_public::ty::Ty> {
+pub fn def_ty_with_args<'tcx>(
+    tcx: ty::TyCtxt<'tcx>,
+    typing: ty::TypingEnv<'tcx>,
+    def: rustc_public::DefId,
+    args: &rustc_public::ty::GenericArgs,
+) -> Option<rustc_public::ty::Ty> {
     normalized(tcx, typing, rustc_public::rustc_internal::internal(tcx, def), args)
 }
 
 /// The type of a definition with the arguments, normalized in the typing environment `typing`
 /// with the `try_` form. No type if the normalization fails, or if the type still has a
 /// projection, or a parameter that the environment does not know.
-fn normalized<'tcx>(tcx: ty::TyCtxt<'tcx>, typing: ty::TypingEnv<'tcx>, def: rustc_hir::def_id::DefId, args: &rustc_public::ty::GenericArgs) -> Option<rustc_public::ty::Ty> {
+fn normalized<'tcx>(
+    tcx: ty::TyCtxt<'tcx>,
+    typing: ty::TypingEnv<'tcx>,
+    def: rustc_hir::def_id::DefId,
+    args: &rustc_public::ty::GenericArgs,
+) -> Option<rustc_public::ty::Ty> {
     let args = rustc_public::rustc_internal::internal(tcx, args);
     let raw = tcx.type_of(def).instantiate(tcx, args);
     let found = tcx.try_normalize_erasing_regions(typing, raw).ok()?;
@@ -80,7 +97,12 @@ fn normalized<'tcx>(tcx: ty::TyCtxt<'tcx>, typing: ty::TypingEnv<'tcx>, def: rus
 /// form there. Such a type stays as the declaration gives it, with the arguments in place. The
 /// text is then a function of the declaration and the arguments, as the text of a generic
 /// layout (`declared_layout`).
-pub fn field_ty_with_args(adt: rustc_public::ty::AdtDef, variant: rustc_public::ty::VariantIdx, field: usize, args: &rustc_public::ty::GenericArgs) -> Option<rustc_public::ty::Ty> {
+pub fn field_ty_with_args(
+    adt: rustc_public::ty::AdtDef,
+    variant: rustc_public::ty::VariantIdx,
+    field: usize,
+    args: &rustc_public::ty::GenericArgs,
+) -> Option<rustc_public::ty::Ty> {
     rustc_middle::ty::tls::with(|tcx| {
         let adt = rustc_public::rustc_internal::internal(tcx, adt);
         let did = adt.variants().iter().nth(variant.to_index())?.fields.iter().nth(field)?.did;

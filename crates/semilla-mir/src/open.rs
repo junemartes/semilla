@@ -51,7 +51,12 @@ static OTHER: OnceLock<Option<fn(&rustc_session::Session, &mut rustc_middle::uti
 /// tree: no change).
 pub fn folders_from_env() -> Option<Vec<PathBuf>> {
     let text = std::env::var(OPEN_VARIABLE).ok()?;
-    Some(text.lines().filter(|line| !line.trim().is_empty()).map(|line| canonical(PathBuf::from(line.trim()))).collect())
+    Some(
+        text.lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| canonical(PathBuf::from(line.trim())))
+            .collect(),
+    )
 }
 
 fn canonical(path: PathBuf) -> PathBuf {
@@ -89,7 +94,12 @@ pub fn is_open(tcx: TyCtxt<'_>, krate: CrateNum) -> bool {
     if FOLDERS.get().is_none() || krate == rustc_span::def_id::LOCAL_CRATE {
         return false;
     }
-    if let Some(known) = OPEN.lock().unwrap_or_else(|error| error.into_inner()).as_ref().and_then(|map| map.get(&krate)) {
+    if let Some(known) = OPEN
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .as_ref()
+        .and_then(|map| map.get(&krate))
+    {
         return *known;
     }
     let folders = FOLDERS.get().map(Vec::as_slice).unwrap_or(&[]);
@@ -98,7 +108,10 @@ pub fn is_open(tcx: TyCtxt<'_>, krate: CrateNum) -> bool {
         let file = canonical(file.clone());
         file.parent().is_some_and(|parent| folders.iter().any(|folder| folder == parent))
     });
-    OPEN.lock().unwrap_or_else(|error| error.into_inner()).get_or_insert_with(HashMap::new).insert(krate, open);
+    OPEN.lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .get_or_insert_with(HashMap::new)
+        .insert(krate, open);
     open
 }
 
@@ -135,7 +148,12 @@ fn adt_def<'tcx>(tcx: TyCtxt<'tcx>, def_id: DefId) -> ty::AdtDef<'tcx> {
             for field in variant.fields.iter() {
                 // SAFETY: the intent compile runs on one thread, no reader has the value yet, and
                 // the write keeps a valid value of the field type.
-                unsafe { std::ptr::write(&field.vis as *const ty::Visibility<ModId> as *mut ty::Visibility<ModId>, ty::Visibility::Public) };
+                unsafe {
+                    std::ptr::write(
+                        &field.vis as *const ty::Visibility<ModId> as *mut ty::Visibility<ModId>,
+                        ty::Visibility::Public,
+                    )
+                };
             }
         }
     }
@@ -178,9 +196,14 @@ pub fn is_prelude(tcx: TyCtxt<'_>, krate: CrateNum) -> bool {
     if FOLDERS.get().is_none() || krate == rustc_span::def_id::LOCAL_CRATE {
         return false;
     }
-    let Some(folder) = std::env::var_os(PRELUDE_VARIABLE).map(|folder| canonical(PathBuf::from(folder))) else { return false };
+    let Some(folder) = std::env::var_os(PRELUDE_VARIABLE).map(|folder| canonical(PathBuf::from(folder))) else {
+        return false;
+    };
     let source = tcx.used_crate_source(krate);
-    [&source.rmeta, &source.rlib, &source.dylib].into_iter().flatten().any(|file| canonical(file.clone()).parent() == Some(folder.as_path()))
+    [&source.rmeta, &source.rlib, &source.dylib]
+        .into_iter()
+        .flatten()
+        .any(|file| canonical(file.clone()).parent() == Some(folder.as_path()))
 }
 
 /// [R78.2-1] Makes the ADT data of each struct, enum, and union of each open crate through the
@@ -198,9 +221,15 @@ pub fn open_adts(tcx: TyCtxt<'_>) {
         }
         let count = rustc_metadata::creader::CStore::from_tcx(tcx).num_def_ids_untracked(krate);
         for index in 0..count {
-            let def_id = DefId { krate, index: rustc_span::def_id::DefIndex::from_usize(index) };
+            let def_id = DefId {
+                krate,
+                index: rustc_span::def_id::DefIndex::from_usize(index),
+            };
             let kind = rustc_metadata::creader::CStore::from_tcx(tcx).def_kind_untracked(def_id);
-            if matches!(kind, rustc_hir::def::DefKind::Struct | rustc_hir::def::DefKind::Enum | rustc_hir::def::DefKind::Union) {
+            if matches!(
+                kind,
+                rustc_hir::def::DefKind::Struct | rustc_hir::def::DefKind::Enum | rustc_hir::def::DefKind::Union
+            ) {
                 let _ = tcx.adt_def(def_id);
             }
         }
@@ -257,7 +286,11 @@ fn members(tcx: TyCtxt<'_>, def_id: DefId) -> Vec<Member> {
     };
     let member = |def_id: DefId, owner: Option<String>| -> Member {
         let name = name_of(def_id);
-        Member { visible: visible(def_id, &name), name, owner }
+        Member {
+            visible: visible(def_id, &name),
+            name,
+            owner,
+        }
     };
     // The functions of the inherent impls of a type, in the order of the definitions.
     let methods = |adt: DefId, public_only: bool| -> Vec<Member> {
@@ -300,7 +333,12 @@ fn members(tcx: TyCtxt<'_>, def_id: DefId) -> Vec<Member> {
                     if tcx.impl_trait_id(impl_id) != def_id {
                         continue;
                     }
-                    let owner = tcx.type_of(impl_id).instantiate_identity().skip_norm_wip().ty_adt_def().map(|adt| name_of(adt.did()));
+                    let owner = tcx
+                        .type_of(impl_id)
+                        .instantiate_identity()
+                        .skip_norm_wip()
+                        .ty_adt_def()
+                        .map(|adt| name_of(adt.did()));
                     for item in tcx.associated_items(impl_id).in_definition_order() {
                         if is_fn(item.def_id) {
                             found.push(member(item.def_id, owner.clone()));
@@ -335,11 +373,23 @@ pub fn links(tcx: TyCtxt<'_>) -> Vec<Link> {
         // [R80.3-1] The scope paths of the two versions, and a trait path of a scope
         // `impl TRAIT for …` (a path of the intent file).
         let is_trait = |path: &str| get(path, Namespace::TypeNS).is_some_and(|def_id| matches!(tcx.def_kind(def_id), DefKind::Trait));
-        let paths: std::collections::BTreeSet<String> = map.keys().map(|(path, _)| path.to_string()).filter(|path| path.starts_with("before::") || path.starts_with("after::") || is_trait(path)).collect();
+        let paths: std::collections::BTreeSet<String> = map
+            .keys()
+            .map(|(path, _)| path.to_string())
+            .filter(|path| path.starts_with("before::") || path.starts_with("after::") || is_trait(path))
+            .collect();
         for path in paths {
-            let direct = get(&path, Namespace::ValueNS).or_else(|| get(&path, Namespace::TypeNS)).or_else(|| get(&path, Namespace::MacroNS));
+            let direct = get(&path, Namespace::ValueNS)
+                .or_else(|| get(&path, Namespace::TypeNS))
+                .or_else(|| get(&path, Namespace::MacroNS));
             if let Some(def_id) = direct {
-                found.push(Link { path, resolved: Some(name_of(def_id)), near: Vec::new(), members: members(tcx, def_id), also: Vec::new() });
+                found.push(Link {
+                    path,
+                    resolved: Some(name_of(def_id)),
+                    near: Vec::new(),
+                    members: members(tcx, def_id),
+                    also: Vec::new(),
+                });
                 continue;
             }
             // A type-relative path: the last part is an item of the resolved type or trait.
@@ -358,14 +408,34 @@ pub fn links(tcx: TyCtxt<'_>) -> Vec<Link> {
                 if near.is_empty()
                     && let Some(module) = get(prefix, Namespace::TypeNS)
                 {
-                    near = tcx.module_children(module).iter().map(|child| format!("{prefix}::{}", child.ident)).collect();
+                    near = tcx
+                        .module_children(module)
+                        .iter()
+                        .map(|child| format!("{prefix}::{}", child.ident))
+                        .collect();
                 }
-                found.push(Link { path, resolved: None, near, members: Vec::new(), also: Vec::new() });
+                found.push(Link {
+                    path,
+                    resolved: None,
+                    near,
+                    members: Vec::new(),
+                    also: Vec::new(),
+                });
                 continue;
             };
             if matches!(tcx.def_kind(owner), DefKind::Mod) {
-                let near = tcx.module_children(owner).iter().map(|child| format!("{prefix}::{}", child.ident)).collect();
-                found.push(Link { path, resolved: None, near, members: Vec::new(), also: Vec::new() });
+                let near = tcx
+                    .module_children(owner)
+                    .iter()
+                    .map(|child| format!("{prefix}::{}", child.ident))
+                    .collect();
+                found.push(Link {
+                    path,
+                    resolved: None,
+                    near,
+                    members: Vec::new(),
+                    also: Vec::new(),
+                });
                 continue;
             }
             let symbol = rustc_span::Symbol::intern(last);
@@ -383,11 +453,42 @@ pub fn links(tcx: TyCtxt<'_>) -> Vec<Link> {
                 }
                 _ => {}
             }
-            let item = owners.iter().find_map(|owner| tcx.associated_items(*owner).filter_by_name_unhygienic(symbol).next().map(|item| item.def_id));
-            let near = if item.is_none() { owners.iter().flat_map(|owner| tcx.associated_items(*owner).in_definition_order().map(|item| format!("{prefix}::{}", item.name()))).collect() } else { Vec::new() };
-            let also: Vec<String> = owners.iter().flat_map(|owner| tcx.associated_items(*owner).filter_by_name_unhygienic(symbol).map(|item| item.def_id).collect::<Vec<_>>()).map(name_of).collect();
+            let item = owners.iter().find_map(|owner| {
+                tcx.associated_items(*owner)
+                    .filter_by_name_unhygienic(symbol)
+                    .next()
+                    .map(|item| item.def_id)
+            });
+            let near = if item.is_none() {
+                owners
+                    .iter()
+                    .flat_map(|owner| {
+                        tcx.associated_items(*owner)
+                            .in_definition_order()
+                            .map(|item| format!("{prefix}::{}", item.name()))
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let also: Vec<String> = owners
+                .iter()
+                .flat_map(|owner| {
+                    tcx.associated_items(*owner)
+                        .filter_by_name_unhygienic(symbol)
+                        .map(|item| item.def_id)
+                        .collect::<Vec<_>>()
+                })
+                .map(name_of)
+                .collect();
             let also = if also.len() > 1 { also } else { Vec::new() };
-            found.push(Link { path, resolved: item.map(name_of), near, members: Vec::new(), also });
+            found.push(Link {
+                path,
+                resolved: item.map(name_of),
+                near,
+                members: Vec::new(),
+                also,
+            });
         }
     }
     found

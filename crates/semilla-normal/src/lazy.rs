@@ -27,12 +27,18 @@ pub static LOADED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 impl LazyText {
     /// A known text.
     pub fn known(value: Option<Arc<String>>) -> LazyText {
-        LazyText { value: OnceLock::from(value), place: None }
+        LazyText {
+            value: OnceLock::from(value),
+            place: None,
+        }
     }
 
     /// A text at a place of a file.
     pub fn at(place: Place) -> LazyText {
-        LazyText { value: OnceLock::new(), place: Some(Arc::new(place)) }
+        LazyText {
+            value: OnceLock::new(),
+            place: Some(Arc::new(place)),
+        }
     }
 
     /// The text: from memory, or a read of its place. A place that does not read as a JSON text

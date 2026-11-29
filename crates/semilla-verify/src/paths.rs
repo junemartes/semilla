@@ -49,9 +49,18 @@ impl Name {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Part {
     /// A name: a crate, a module, an item, a field (`.name`), a macro (`name!`).
-    Plain { name: String, arguments: Option<String>, twin: Option<String> },
+    Plain {
+        name: String,
+        arguments: Option<String>,
+        twin: Option<String>,
+    },
     /// `<TYPE as TRAIT>`, `<impl TRAIT for TYPE>`, `<TYPE>`. With `block`: the `impl` block.
-    Impl { ty: Name, tr: Option<Name>, block: bool, twin: Option<String> },
+    Impl {
+        ty: Name,
+        tr: Option<Name>,
+        block: bool,
+        twin: Option<String>,
+    },
 }
 
 /// True if the shorter list is the end of the longer list.
@@ -157,12 +166,18 @@ fn name_of(text: &str) -> Name {
     let text: String = text.chars().filter(|c| !c.is_whitespace()).collect();
     let text = text.strip_prefix("::").unwrap_or(&text);
     let (head, arguments) = match text.find('<') {
-        Some(at) if text.ends_with('>') && close_of(text, at) == Some(text.len() - 1) => (&text[..at], Some(text[at + 1..text.len() - 1].to_string())),
+        Some(at) if text.ends_with('>') && close_of(text, at) == Some(text.len() - 1) => {
+            (&text[..at], Some(text[at + 1..text.len() - 1].to_string()))
+        }
         _ => (text, None),
     };
     let is_path = !head.is_empty() && head.split("::").all(|segment| !segment.is_empty() && segment.chars().all(word));
     if !is_path {
-        return Name { segments: vec![text.to_string()], arguments: None, start: Vec::new() };
+        return Name {
+            segments: vec![text.to_string()],
+            arguments: None,
+            start: Vec::new(),
+        };
     }
     let mut segments: Vec<String> = head.split("::").map(str::to_string).collect();
     // `crate::money::Price` and `self::Price`: the start names no module of its own.
@@ -261,7 +276,10 @@ pub(crate) fn parse(text: &str) -> Vec<Part> {
             continue;
         }
         let mut twin = None;
-        if let Some((rest, number)) = segment.rsplit_once('#').filter(|(_, number)| !number.is_empty() && number.chars().all(|c| c.is_ascii_digit())) {
+        if let Some((rest, number)) = segment
+            .rsplit_once('#')
+            .filter(|(_, number)| !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()))
+        {
             (segment, twin) = (rest, Some(number.to_string()));
         }
         if let Some(rest) = impl_rest(segment) {
@@ -283,10 +301,17 @@ pub(crate) fn parse(text: &str) -> Vec<Part> {
             }
         } else {
             let (name, arguments) = match segment.find('<') {
-                Some(at) if at > 0 && close_of(segment, at) == Some(segment.len() - 1) => (&segment[..at], Some(segment[at + 1..segment.len() - 1].chars().filter(|c| !c.is_whitespace()).collect())),
+                Some(at) if at > 0 && close_of(segment, at) == Some(segment.len() - 1) => (
+                    &segment[..at],
+                    Some(segment[at + 1..segment.len() - 1].chars().filter(|c| !c.is_whitespace()).collect()),
+                ),
                 _ => (segment, None),
             };
-            parts.push(Part::Plain { name: name.chars().filter(|c| !c.is_whitespace()).collect(), arguments, twin });
+            parts.push(Part::Plain {
+                name: name.chars().filter(|c| !c.is_whitespace()).collect(),
+                arguments,
+                twin,
+            });
         }
     }
     parts
@@ -298,8 +323,12 @@ pub(crate) fn parse(text: &str) -> Vec<Part> {
 /// target. An exact path comes first, so `depot::first` is the item of the library if the
 /// library has one.
 fn names_target(name: &str, root: &str) -> bool {
-    let Some((package, target)) = root.split_once('(').filter(|(_, target)| target.ends_with("\")")) else { return false };
-    let Some((_, target_name)) = target[..target.len() - 2].split_once('"') else { return false };
+    let Some((package, target)) = root.split_once('(').filter(|(_, target)| target.ends_with("\")")) else {
+        return false;
+    };
+    let Some((_, target_name)) = target[..target.len() - 2].split_once('"') else {
+        return false;
+    };
     name == package || name == target_name.replace('-', "_")
 }
 
@@ -357,8 +386,21 @@ impl<'a> Index<'a> {
         let mut entries = Vec::new();
         for item in workspace.items.values().filter(|item| item.kind != ItemKind::Use) {
             let mut parts = parse(&item.path);
-            if matches!(item.kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Type | ItemKind::Trait | ItemKind::Other) && parts.iter().all(|part| matches!(part, Part::Plain { .. })) {
-                let segments: Vec<String> = parts.iter().map(|part| if let Part::Plain { name, .. } = part { name.clone() } else { String::new() }).collect();
+            if matches!(
+                item.kind,
+                ItemKind::Struct | ItemKind::Enum | ItemKind::Type | ItemKind::Trait | ItemKind::Other
+            ) && parts.iter().all(|part| matches!(part, Part::Plain { .. }))
+            {
+                let segments: Vec<String> = parts
+                    .iter()
+                    .map(|part| {
+                        if let Part::Plain { name, .. } = part {
+                            name.clone()
+                        } else {
+                            String::new()
+                        }
+                    })
+                    .collect();
                 if let Some(last) = segments.last() {
                     types.entry(last.clone()).or_default().push(segments.clone());
                 }
@@ -370,7 +412,10 @@ impl<'a> Index<'a> {
                     Some(item)
                 } else {
                     let inside = |block: &&&Item| block.line_start <= item.line_start && block.line_end >= item.line_end;
-                    blocks.get(item.file.as_str()).and_then(|list| list.iter().filter(inside).min_by_key(|block| block.line_end - block.line_start)).copied()
+                    blocks
+                        .get(item.file.as_str())
+                        .and_then(|list| list.iter().filter(inside).min_by_key(|block| block.line_end - block.line_start))
+                        .copied()
                 };
                 own_block = block;
                 let found = block.and_then(|block| header(&block.display.signature).or_else(|| header(&block.signature)));
@@ -401,14 +446,28 @@ impl<'a> Index<'a> {
                     }
                 }
             }
-            entries.push(Entry { item, parts, label, block: own_block });
+            entries.push(Entry {
+                item,
+                parts,
+                label,
+                block: own_block,
+            });
         }
-        Index { entries, types, workspace, lookups: Default::default() }
+        Index {
+            entries,
+            types,
+            workspace,
+            lookups: Default::default(),
+        }
     }
 
     /// The path of an item for a message: with the generic arguments of its `impl` block.
     pub(crate) fn label(&self, path: &str) -> String {
-        self.entries.iter().find(|entry| entry.item.path == path).map(|entry| entry.label.clone()).unwrap_or_else(|| path.to_string())
+        self.entries
+            .iter()
+            .find(|entry| entry.item.path == path)
+            .map(|entry| entry.label.clone())
+            .unwrap_or_else(|| path.to_string())
     }
 
     /// The parts of the path of an item with no twin mark (`#0`, `#1`), and with the generic
@@ -435,7 +494,11 @@ impl<'a> Index<'a> {
         if let Some(known) = self.lookups.borrow().get(&key) {
             return known.clone();
         }
-        let path: Vec<&str> = root.then_some(semilla_syntax::sites::ROOT).into_iter().chain(segments.iter().map(String::as_str)).collect();
+        let path: Vec<&str> = root
+            .then_some(semilla_syntax::sites::ROOT)
+            .into_iter()
+            .chain(segments.iter().map(String::as_str))
+            .collect();
         let found = crate::sites::path_item(self.workspace, &block.path, &path);
         self.lookups.borrow_mut().insert(key, found.clone());
         found
@@ -459,14 +522,18 @@ impl<'a> Index<'a> {
             // path of the item, or the end of the text of the header.
             None => {
                 let full: Vec<String> = found.split("::").map(str::to_string).collect();
-                ends_agree(&query.segments, &full) && query.segments.len() <= full.len() || ends_agree(&query.segments, &item.segments) && query.segments.len() <= item.segments.len()
+                ends_agree(&query.segments, &full) && query.segments.len() <= full.len()
+                    || ends_agree(&query.segments, &item.segments) && query.segments.len() <= item.segments.len()
             }
         })
     }
 
     /// True if the trait of the query agrees with the trait of a part of the item.
     fn trait_agrees(&self, query: &Name, item: &Name, block: Option<&Item>) -> bool {
-        arguments_agree(&query.arguments, &item.arguments) && self.same_item(query, item, block).unwrap_or_else(|| ends_agree(&query.segments, &item.segments))
+        arguments_agree(&query.arguments, &item.arguments)
+            && self
+                .same_item(query, item, block)
+                .unwrap_or_else(|| ends_agree(&query.segments, &item.segments))
     }
 
     /// True if the type of the query agrees with the type of a part of the item. `module`: the
@@ -503,12 +570,42 @@ impl<'a> Index<'a> {
     /// True if one part of the query agrees with one part of the item.
     fn part_agrees(&self, query: &Part, item: &Part, module: &[String], block: Option<&Item>) -> bool {
         match (query, item) {
-            (Part::Plain { name, arguments, twin }, Part::Plain { name: other, arguments: other_arguments, twin: other_twin }) => {
-                (bare(name) == bare(other) || names_target(name, other)) && arguments_agree(arguments, other_arguments) && twin_agrees(twin, other_twin)
+            (
+                Part::Plain { name, arguments, twin },
+                Part::Plain {
+                    name: other,
+                    arguments: other_arguments,
+                    twin: other_twin,
+                },
+            ) => {
+                (bare(name) == bare(other) || names_target(name, other))
+                    && arguments_agree(arguments, other_arguments)
+                    && twin_agrees(twin, other_twin)
             }
             // `Price::fmt` for `<Price as Display>::fmt`.
-            (Part::Plain { name, arguments, twin }, Part::Impl { ty, block: false, twin: other_twin, .. }) => name == ty.last() && arguments_agree(arguments, &ty.arguments) && twin_agrees(twin, other_twin),
-            (Part::Impl { ty, tr, block: block_only, twin }, Part::Impl { ty: other_ty, tr: other_tr, block: other_block, twin: other_twin }) => {
+            (
+                Part::Plain { name, arguments, twin },
+                Part::Impl {
+                    ty,
+                    block: false,
+                    twin: other_twin,
+                    ..
+                },
+            ) => name == ty.last() && arguments_agree(arguments, &ty.arguments) && twin_agrees(twin, other_twin),
+            (
+                Part::Impl {
+                    ty,
+                    tr,
+                    block: block_only,
+                    twin,
+                },
+                Part::Impl {
+                    ty: other_ty,
+                    tr: other_tr,
+                    block: other_block,
+                    twin: other_twin,
+                },
+            ) => {
                 let traits = match (tr, other_tr) {
                     (Some(a), Some(b)) => self.trait_agrees(a, b, block),
                     (None, None) => true,
@@ -517,10 +614,26 @@ impl<'a> Index<'a> {
                 (!*block_only || *other_block) && traits && self.type_agrees(ty, other_ty, module, block) && twin_agrees(twin, other_twin)
             }
             // `<Price>::new` for `Price::new`.
-            (Part::Impl { ty, tr: None, block: false, twin }, Part::Plain { name, arguments, twin: other_twin }) => {
+            (
+                Part::Impl {
+                    ty,
+                    tr: None,
+                    block: false,
+                    twin,
+                },
+                Part::Plain {
+                    name,
+                    arguments,
+                    twin: other_twin,
+                },
+            ) => {
                 let mut own: Vec<String> = module.to_vec();
                 own.push(name.clone());
-                ty.last() == name && ends_agree(&ty.segments, &own) && ty.segments.len() <= own.len() && arguments_agree(&ty.arguments, arguments) && twin_agrees(twin, other_twin)
+                ty.last() == name
+                    && ends_agree(&ty.segments, &own)
+                    && ty.segments.len() <= own.len()
+                    && arguments_agree(&ty.arguments, arguments)
+                    && twin_agrees(twin, other_twin)
             }
             _ => false,
         }
@@ -528,7 +641,10 @@ impl<'a> Index<'a> {
 
     /// The plain names of the parts before `end`.
     fn module(parts: &[Part], end: usize) -> Vec<String> {
-        parts[..end].iter().filter_map(|part| if let Part::Plain { name, .. } = part { Some(name.clone()) } else { None }).collect()
+        parts[..end]
+            .iter()
+            .filter_map(|part| if let Part::Plain { name, .. } = part { Some(name.clone()) } else { None })
+            .collect()
     }
 
     /// True if each part of the query agrees with the part of the item at the same place from
@@ -538,7 +654,10 @@ impl<'a> Index<'a> {
             return false;
         }
         let shift = entry.parts.len() - query.len();
-        query.iter().enumerate().all(|(index, part)| self.part_agrees(part, &entry.parts[shift + index], &Self::module(&entry.parts, shift + index), entry.block))
+        query
+            .iter()
+            .enumerate()
+            .all(|(index, part)| self.part_agrees(part, &entry.parts[shift + index], &Self::module(&entry.parts, shift + index), entry.block))
     }
 
     /// The count of the parts of the query that agree with the item, for the order of the
@@ -549,8 +668,16 @@ impl<'a> Index<'a> {
             let Some(at) = entry.parts.len().checked_sub(back + 1) else { break };
             let module = Self::module(&entry.parts, at);
             score += match (part, &entry.parts[at]) {
-                (Part::Impl { ty, tr, .. }, Part::Impl { ty: other_ty, tr: other_tr, .. }) => {
-                    let traits = tr.as_ref().zip(other_tr.as_ref()).is_some_and(|(a, b)| self.trait_agrees(a, b, entry.block));
+                (
+                    Part::Impl { ty, tr, .. },
+                    Part::Impl {
+                        ty: other_ty, tr: other_tr, ..
+                    },
+                ) => {
+                    let traits = tr
+                        .as_ref()
+                        .zip(other_tr.as_ref())
+                        .is_some_and(|(a, b)| self.trait_agrees(a, b, entry.block));
                     usize::from(self.type_agrees(ty, other_ty, &module, entry.block)) + usize::from(traits)
                 }
                 (Part::Impl { ty, .. }, Part::Plain { name, .. }) => usize::from(ty.last() == name),
@@ -583,7 +710,11 @@ impl<'a> Index<'a> {
     /// The count of the parts of a path of the agent that agree with the item `path`.
     pub(crate) fn rank(&self, query: &str, path: &str) -> usize {
         let parts = parse(query);
-        self.entries.iter().find(|entry| entry.item.path == path).map(|entry| self.score(&parts, entry)).unwrap_or(0)
+        self.entries
+            .iter()
+            .find(|entry| entry.item.path == path)
+            .map(|entry| self.score(&parts, entry))
+            .unwrap_or(0)
     }
 
     fn ordered(&self, parts: &[Part], mut found: Vec<&Entry<'a>>) -> Vec<&'a str> {
@@ -598,7 +729,12 @@ impl<'a> Index<'a> {
         let Some(last) = parts.last() else { return Vec::new() };
         let same_name = |entry: &&Entry| match (last, entry.parts.last()) {
             (Part::Plain { name, .. }, Some(Part::Plain { name: other, .. })) => bare(name) == bare(other),
-            (Part::Impl { ty, tr, .. }, Some(Part::Impl { ty: other_ty, tr: other_tr, .. })) => ty.last() == other_ty.last() || tr.as_ref().zip(other_tr.as_ref()).is_some_and(|(a, b)| a.last() == b.last()),
+            (
+                Part::Impl { ty, tr, .. },
+                Some(Part::Impl {
+                    ty: other_ty, tr: other_tr, ..
+                }),
+            ) => ty.last() == other_ty.last() || tr.as_ref().zip(other_tr.as_ref()).is_some_and(|(a, b)| a.last() == b.last()),
             (Part::Impl { ty, .. }, Some(Part::Plain { name, .. })) => ty.last() == name,
             _ => false,
         };
@@ -625,8 +761,16 @@ impl<'a> Index<'a> {
         }
         names.retain(|name| !name.is_empty() && name.chars().all(word));
         let mut found = Vec::new();
-        for entry in self.entries.iter().filter(|entry| entry.item.kind == ItemKind::Macro && entry.item.path.rsplit("::").next().is_some_and(|last| last.contains("!#"))) {
-            let has = |name: &String| entry.item.text.match_indices(name.as_str()).any(|(at, _)| !entry.item.text[..at].chars().last().is_some_and(word) && !entry.item.text[at + name.len()..].chars().next().is_some_and(word));
+        for entry in self
+            .entries
+            .iter()
+            .filter(|entry| entry.item.kind == ItemKind::Macro && entry.item.path.rsplit("::").next().is_some_and(|last| last.contains("!#")))
+        {
+            let has = |name: &String| {
+                entry.item.text.match_indices(name.as_str()).any(|(at, _)| {
+                    !entry.item.text[..at].chars().last().is_some_and(word) && !entry.item.text[at + name.len()..].chars().next().is_some_and(word)
+                })
+            };
             if let Some(name) = names.iter().find(|name| has(name)) {
                 found.push((entry.item.path.as_str(), name.clone()));
             }

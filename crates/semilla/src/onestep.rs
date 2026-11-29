@@ -31,19 +31,34 @@ pub(crate) fn remaining_end(step: &semilla_core::StepReport) -> Option<String> {
     }
     let explained = semilla_core::explain::explain(step);
     let line = semilla_core::explain::remaining_line(step, &explained);
-    Some(if step.remaining.is_empty() { line } else { format!("{line} (`{}` prints it)", semilla_verify::views::remaining_command(step.step)) })
+    Some(if step.remaining.is_empty() {
+        line
+    } else {
+        format!("{line} (`{}` prints it)", semilla_verify::views::remaining_command(step.step))
+    })
 }
 
 pub fn retired_claim(op: &str) -> Option<String> {
     // Design 35.3: Semilla derives each rename and each move. A claim cannot add to the fact.
     if matches!(op, "rename" | "move-item") {
-        return Some(format!("the claim `{op}` is gone: Semilla derives each rename and each move as a fact; remove the claim, or state the fact with `--same 'rename OLD NEW'` or `--same 'move FROM TO'` (the claims that stay: {})", CLAIMS.join(", ")));
+        return Some(format!(
+            "the claim `{op}` is gone: Semilla derives each rename and each move as a fact; remove the claim, or state the fact with `--same 'rename OLD NEW'` or `--same 'move FROM TO'` (the claims that stay: {})",
+            CLAIMS.join(", ")
+        ));
     }
     // Design 54.3: a pattern is a `same` fact of the agent.
     if STORED_CLAIMS.contains(&op) {
-        return Some(format!("the claim `{op}` is gone: state the pattern as a fact of the step, `--same 'rewrite FROM => TO'` (the claims that stay: {})", CLAIMS.join(", ")));
+        return Some(format!(
+            "the claim `{op}` is gone: state the pattern as a fact of the step, `--same 'rewrite FROM => TO'` (the claims that stay: {})",
+            CLAIMS.join(", ")
+        ));
     }
-    (!CLAIMS.contains(&op) && semilla_core::ops::op(op).is_some()).then(|| format!("the claim `{op}` is retired: Semilla derives this change as a fact; remove the claim (the claims that stay: {})", CLAIMS.join(", ")))
+    (!CLAIMS.contains(&op) && semilla_core::ops::op(op).is_some()).then(|| {
+        format!(
+            "the claim `{op}` is retired: Semilla derives this change as a fact; remove the claim (the claims that stay: {})",
+            CLAIMS.join(", ")
+        )
+    })
 }
 
 /// The input of one `step` command.
@@ -98,8 +113,19 @@ pub(crate) fn fact_keys(fact: &semilla_core::report::Fact) -> Vec<String> {
 ///
 /// Returns the split of each text whose key is not the text before the first `=`, and true if
 /// the check must run again: a split that is not the split of its text gave a reason to a fact.
-fn reason_splits(report: &semilla_core::report::StepReport, claim_anchors: &[String], first: &[(String, String, String)], others: &[ReasonSplit]) -> (BTreeMap<usize, ReasonSplit>, bool) {
-    let open = |key: &str, reason: &str| claim_anchors.iter().any(|anchor| anchor == key) || report.facts.iter().any(|fact| fact.reason.as_deref() == Some(reason) && fact_keys(fact).iter().any(|found| found == key));
+fn reason_splits(
+    report: &semilla_core::report::StepReport,
+    claim_anchors: &[String],
+    first: &[(String, String, String)],
+    others: &[ReasonSplit],
+) -> (BTreeMap<usize, ReasonSplit>, bool) {
+    let open = |key: &str, reason: &str| {
+        claim_anchors.iter().any(|anchor| anchor == key)
+            || report
+                .facts
+                .iter()
+                .any(|fact| fact.reason.as_deref() == Some(reason) && fact_keys(fact).iter().any(|found| found == key))
+    };
     let mut chosen: BTreeMap<usize, ReasonSplit> = BTreeMap::new();
     let mut again = false;
     for (index, (_, first_key, first_reason)) in first.iter().enumerate() {
@@ -108,7 +134,14 @@ fn reason_splits(report: &semilla_core::report::StepReport, claim_anchors: &[Str
         splits.sort_by_key(|split| std::cmp::Reverse(split.key.len()));
         let fits: Vec<&ReasonSplit> = splits.into_iter().filter(|split| open(&split.key, &split.reason)).collect();
         let Some(longest) = fits.first() else { continue };
-        chosen.insert(index, ReasonSplit { text: index, key: longest.key.clone(), reason: longest.reason.clone() });
+        chosen.insert(
+            index,
+            ReasonSplit {
+                text: index,
+                key: longest.key.clone(),
+                reason: longest.reason.clone(),
+            },
+        );
         // The first split and each shorter split are not the split of the text.
         again |= fits.len() > 1 || open(first_key, first_reason);
     }
@@ -123,9 +156,16 @@ fn reason_splits(report: &semilla_core::report::StepReport, claim_anchors: &[Str
 pub(crate) fn missing_reasons(report: &semilla_core::report::StepReport) -> Vec<String> {
     let mut missing = Vec::new();
     let kind_of = |fact: &semilla_core::report::Fact| fact.kind().filter(|kind| *kind != semilla_core::report::BUILD_CODE_KIND);
-    let open_kinds: Vec<&str> = report.facts.iter().filter(|f| f.spotlight && f.reason.is_none()).filter_map(kind_of).collect();
+    let open_kinds: Vec<&str> = report
+        .facts
+        .iter()
+        .filter(|f| f.spotlight && f.reason.is_none())
+        .filter_map(kind_of)
+        .collect();
     for fact in report.facts.iter().filter(|f| f.spotlight && f.reason.is_none()) {
-        if let Some(kind) = kind_of(fact).filter(|kind| open_kinds.iter().filter(|open| *open == kind).count() >= semilla_core::report::KIND_REASON_MIN) {
+        if let Some(kind) =
+            kind_of(fact).filter(|kind| open_kinds.iter().filter(|open| *open == kind).count() >= semilla_core::report::KIND_REASON_MIN)
+        {
             let entry = format!("{}{kind}=<why>", semilla_core::report::KIND_KEY);
             if !missing.contains(&entry) {
                 missing.push(entry);
@@ -155,7 +195,15 @@ impl StepRequest {
         if let Some(group) = &self.group {
             parts.push(format!("--group {}", quote(group)));
         }
-        parts.extend(semilla_core::AgentFacts { same: self.same.clone(), change: self.change.clone(), intent: self.intent_files.clone(), ..Default::default() }.options());
+        parts.extend(
+            semilla_core::AgentFacts {
+                same: self.same.clone(),
+                change: self.change.clone(),
+                intent: self.intent_files.clone(),
+                ..Default::default()
+            }
+            .options(),
+        );
         for tag in &self.tags {
             parts.push(format!("--tag {}", quote(tag)));
         }
@@ -189,7 +237,10 @@ fn fast_step_lines(session: &Session, route: Option<String>) -> String {
         None => {
             if let Some(first) = session.fast_steps.iter().find(|(_, state)| state.is_some()).map(|(step, _)| *step) {
                 let count = session.changeset.steps.iter().filter(|step| step.index >= first).count();
-                put_line(&mut text, &format!("to fix step {first}: run `semilla undo` {count} time(s) (the files stay), then store each removed step again"));
+                put_line(
+                    &mut text,
+                    &format!("to fix step {first}: run `semilla undo` {count} time(s) (the files stay), then store each removed step again"),
+                );
             }
         }
     }
@@ -215,7 +266,16 @@ fn with_complete_calls(written: &str, complete: &[String]) -> (String, Vec<Strin
     let added = complete.iter().filter(|entry| !old.contains(&entry.as_str())).cloned().collect();
     let list = serde_json::to_string(complete).unwrap_or_default();
     // A word with the target of a path has its own quotes (design 56.1).
-    let words: Vec<String> = words.into_iter().map(|word| if word.contains(char::is_whitespace) && !word.contains('"') { format!("\"{word}\"") } else { word }).collect();
+    let words: Vec<String> = words
+        .into_iter()
+        .map(|word| {
+            if word.contains(char::is_whitespace) && !word.contains('"') {
+                format!("\"{word}\"")
+            } else {
+                word
+            }
+        })
+        .collect();
     (format!("{} calls={list}", words.join(" ")), added)
 }
 
@@ -353,10 +413,14 @@ impl App {
         // The record of a rejected step is for the last `semilla step` only.
         session.rejected = None;
         if session.open.is_some() {
-            bail!("a step of the old protocol is open (the hidden command `old-step`, for the replay); end it with `semilla old-step end`, or remove it with `semilla old-step drop`");
+            bail!(
+                "a step of the old protocol is open (the hidden command `old-step`, for the replay); end it with `semilla old-step end`, or remove it with `semilla old-step drop`"
+            );
         }
         if session.replay.is_some() {
-            bail!("a replay is in progress, and `semilla step` does not work in a replay; `semilla replay apply` runs the plan, and `semilla replay abort` stops the replay");
+            bail!(
+                "a replay is in progress, and `semilla step` does not work in a replay; `semilla replay apply` runs the plan, and `semilla replay abort` stops the replay"
+            );
         }
         // The result of the background check for the stored steps, if it is complete (D7).
         let background = crate::background::stored_for(self, "session", &crate::background::changeset_hash(&session.changeset));
@@ -372,7 +436,10 @@ impl App {
         self.work_tree = Some(tree.clone());
         drop(start_span);
         let before = if session.changeset.steps.is_empty() {
-            let head = self.repo.commit_tree("HEAD").context("the repository has no commit; commit the base first")?;
+            let head = self
+                .repo
+                .commit_tree("HEAD")
+                .context("the repository has no commit; commit the base first")?;
             session.changeset.base_tree = head.clone();
             head
         } else {
@@ -382,7 +449,12 @@ impl App {
             bail!("the working tree has no change since the last step (tree {tree}); edit the code first");
         }
         // The form of each fact of the agent (design 54). The check of the facts comes later.
-        let agent = semilla_core::AgentFacts { same: request.same.clone(), change: request.change.clone(), intent: request.intent_files.clone(), ..Default::default() };
+        let agent = semilla_core::AgentFacts {
+            same: request.same.clone(),
+            change: request.change.clone(),
+            intent: request.intent_files.clone(),
+            ..Default::default()
+        };
         if let Err(message) = semilla_verify::agent::check_form(&agent) {
             bail!("{message}");
         }
@@ -398,7 +470,14 @@ impl App {
         let mut claim_texts: Vec<(String, String)> = Vec::new();
         // The claim ids count the stored claims of the change set (trial 4, D14): a rejected step
         // stores no claim, so its ids are free again. The first stored claim is `c1`.
-        let highest = session.changeset.steps.iter().flat_map(|s| &s.claims).filter_map(|c| c.id.strip_prefix('c').and_then(|n| n.parse::<usize>().ok())).max().unwrap_or(0);
+        let highest = session
+            .changeset
+            .steps
+            .iter()
+            .flat_map(|s| &s.claims)
+            .filter_map(|c| c.id.strip_prefix('c').and_then(|n| n.parse::<usize>().ok()))
+            .max()
+            .unwrap_or(0);
         for (offset, text) in request.claims.iter().enumerate() {
             let words = split_words(text);
             let Some(op) = words.first() else { bail!("an empty `--claim`") };
@@ -429,7 +508,12 @@ impl App {
                 bail!("`{op}` needs the argument `{missing}`; `semilla ops {op}` shows an example");
             }
             claim_texts.push((format!("c{}", highest + offset + 1), text.clone()));
-            claims.push(Claim { id: format!("c{}", highest + offset + 1), op: op.to_string(), at, args });
+            claims.push(Claim {
+                id: format!("c{}", highest + offset + 1),
+                op: op.to_string(),
+                at,
+                args,
+            });
         }
         let mut reasons = BTreeMap::new();
         // Each `--reason` text with its key, to find a reason that no fact uses.
@@ -456,7 +540,11 @@ impl App {
                 if reason.is_empty() || first_keys.contains(key) {
                     continue;
                 }
-                other_splits.push(ReasonSplit { text: index, key: key.to_string(), reason: reason.to_string() });
+                other_splits.push(ReasonSplit {
+                    text: index,
+                    key: key.to_string(),
+                    reason: reason.to_string(),
+                });
             }
         }
         for split in &other_splits {
@@ -466,14 +554,26 @@ impl App {
         // B1: phase 2 runs in the command, so the result is final: phase 2 can reject a step (an
         // indirect change with no known cause). With `--fast`, phase 2 runs now only when a
         // property claim or an identity candidate needs it.
-        let property = claims.iter().find(|c| semilla_core::ops::op(&c.op).is_some_and(|i| i.kind == semilla_core::OpKind::Property)).map(|c| c.op.clone());
+        let property = claims
+            .iter()
+            .find(|c| semilla_core::ops::op(&c.op).is_some_and(|i| i.kind == semilla_core::OpKind::Property))
+            .map(|c| c.op.clone());
         // Design 83: each step builds the two trees and has their MIR (the compiled check: the
         // build, the MIR compare, a compare result on each fact).
         let mut full = !request.fast || property.is_some();
         let index = session.changeset.steps.len();
         let claim_count = claims.len();
         let claim_anchors: Vec<String> = claims.iter().filter_map(|claim| claim.at.as_ref().map(|at| at.to_string())).collect();
-        session.open = Some(OpenStep { intent: request.intent.clone(), tree_before: before.clone(), claims, reasons, build_check: None, agent, tags: request.tags.clone(), configurations: Some(request.configurations.clone()) });
+        session.open = Some(OpenStep {
+            intent: request.intent.clone(),
+            tree_before: before.clone(),
+            claims,
+            reasons,
+            build_check: None,
+            agent,
+            tags: request.tags.clone(),
+            configurations: Some(request.configurations.clone()),
+        });
         // The session to restore when the step is not stored: the counter of the stored claims.
         let mut saved = session.clone();
         saved.last_claim = highest;
@@ -491,7 +591,12 @@ impl App {
         // on the time line (design 99).
         let _end_span = semilla_core::tasks::span("the end of the step command");
         // A candidate pair for a derived identity: only phase 2 can derive it (design 24.2, rule 4).
-        if !full && !no_bodies && result.as_ref().is_ok_and(|r| r.report.steps.first().is_some_and(|s| s.identity_candidates)) {
+        if !full
+            && !no_bodies
+            && result
+                .as_ref()
+                .is_ok_and(|r| r.report.steps.first().is_some_and(|s| s.identity_candidates))
+        {
             full = true;
             self.no_bodies = false;
             result = self.check(Some(index), false);
@@ -537,7 +642,11 @@ impl App {
         let report = result.report.steps.first().cloned().unwrap_or_default();
         // R76.1-1: the step that the check used (the open step of the session), for the record
         // of the printed text and for the full-text commands after a rejected step.
-        let checked = self.current_changeset().ok().and_then(|set| set.steps.last().cloned()).filter(|step| step.index == index);
+        let checked = self
+            .current_changeset()
+            .ok()
+            .and_then(|set| set.steps.last().cloned())
+            .filter(|step| step.index == index);
         // Design 55.3: a line number of a tag after the last line of its file is an error of
         // the form of the command, as a tag with no name.
         if let Some(error) = report.tags.iter().filter(|tag| tag.form).find_map(|tag| tag.error.clone()) {
@@ -552,7 +661,11 @@ impl App {
         // result of a tree that builds is in the cache: the next command does not build again.
         // Rule 9: a compiled check of this command that does not accept the step built the new
         // tree, or it has a different cause for the reject. No second build runs.
-        let build = if !request.fast && !accepted { None } else { Some(self.build_check_with(&before, &tree, early.take())) };
+        let build = if !request.fast && !accepted {
+            None
+        } else {
+            Some(self.build_check_with(&before, &tree, early.take()))
+        };
         let (build_record, build_lines, build_stop) = match build {
             None => (None, Vec::new(), None),
             Some(crate::buildcheck::Outcome::Stored { record, lines }) => (Some(record), lines, None),
@@ -565,10 +678,27 @@ impl App {
         let body = body.lines().skip(1).collect::<Vec<_>>().join("\n");
         // Design 54.4: a rejected step is not stored, so `semilla fact` has no step for the
         // gaps. The line gives the options for the command of the step.
-        let body = if accepted { body } else { body.lines().map(|line| match line.trim_start().strip_prefix(semilla_core::report::GAP_COMMAND) { Some(rest) => format!("  {} {}", semilla_core::report::GAP_OPTIONS, rest.split_once(' ').map(|(_, options)| options).unwrap_or_default()), None => line.to_string() }).collect::<Vec<_>>().join("\n") };
+        let body = if accepted {
+            body
+        } else {
+            body.lines()
+                .map(|line| match line.trim_start().strip_prefix(semilla_core::report::GAP_COMMAND) {
+                    Some(rest) => format!(
+                        "  {} {}",
+                        semilla_core::report::GAP_OPTIONS,
+                        rest.split_once(' ').map(|(_, options)| options).unwrap_or_default()
+                    ),
+                    None => line.to_string(),
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
         let mut text = String::new();
         if let Some(commit) = &closed {
-            put_line(&mut text, &format!("the change set of {commit} is tagged and closed; a new change set starts at HEAD"));
+            put_line(
+                &mut text,
+                &format!("the change set of {commit} is tagged and closed; a new change set starts at HEAD"),
+            );
         }
         // A reason that no fact and no claim uses (brief 5f, A4): a partial or wrong anchor. The
         // step tells it, and the command to run again omits it.
@@ -611,13 +741,26 @@ impl App {
                 .facts
                 .iter()
                 .filter(|fact| fact.spotlight && fact.reason.is_none())
-                .filter(|fact| fact.description == *key || (fact.at.is_none() && fact.part.strip_prefix(key.as_str()).is_some_and(|rest| rest.starts_with(':') && rest.len() > 1)))
+                .filter(|fact| {
+                    fact.description == *key
+                        || (fact.at.is_none()
+                            && fact
+                                .part
+                                .strip_prefix(key.as_str())
+                                .is_some_and(|rest| rest.starts_with(':') && rest.len() > 1))
+                })
                 .map(|fact| format!("`{}`", fact.reason_place()))
                 .collect();
             let hint = if !keys.is_empty() {
-                format!(". `{key}` is a body of a fact with a spotlight: the key of the reason is {}", keys.join(", "))
+                format!(
+                    ". `{key}` is a body of a fact with a spotlight: the key of the reason is {}",
+                    keys.join(", ")
+                )
             } else if !file_keys.is_empty() {
-                format!(". `{key}` is not the key of a reason. Each fact has its own key: {}", file_keys.join(", "))
+                format!(
+                    ". `{key}` is not the key of a reason. Each fact has its own key: {}",
+                    file_keys.join(", ")
+                )
             } else if let Some(kind) = key.strip_prefix(semilla_core::report::KIND_KEY) {
                 // Design 37.19: a kind reason for a kind with no open spotlight in this step.
                 if kind == semilla_core::report::BUILD_CODE_KIND {
@@ -629,7 +772,9 @@ impl App {
                 }
             } else if let Some(kind) = wide_keys.get(key) {
                 // Batch 5x, part D: a module path and a crate name are not a key of a reason.
-                format!(". `{key}` is a {kind}, and a {kind} is not a valid key of a reason. A key is the path of an item (a function, a method, a constant, a static, a type, a trait), the exact key of a spotlight, or a file key (`path/to/file:`)")
+                format!(
+                    ". `{key}` is a {kind}, and a {kind} is not a valid key of a reason. A key is the path of an item (a function, a method, a constant, a static, a type, a trait), the exact key of a spotlight, or a file key (`path/to/file:`)"
+                )
             } else {
                 String::new()
             };
@@ -637,7 +782,13 @@ impl App {
         };
         // The first step of a change set states its base commit after the result line (design
         // 25.2). A change set with no step: its base commit is HEAD.
-        let base_line = if index == 0 { self.base_notice(&semilla_core::ChangeSet::default(), None).map(|notice| format!("{notice}\n")).unwrap_or_default() } else { String::new() };
+        let base_line = if index == 0 {
+            self.base_notice(&semilla_core::ChangeSet::default(), None)
+                .map(|notice| format!("{notice}\n"))
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
         // A build with a limit of the sandbox missing (design 27), and a file of the records
         // folder that is not a record (design 28.8): each result says so.
         let sandbox_line: String = crate::oracle::build_warnings().iter().map(|warning| format!("  ! {warning}\n")).collect();
@@ -646,18 +797,52 @@ impl App {
         let mut outside: Vec<String> = Vec::new();
         // Build code that the change set changes (design 28): the step that changes it has the
         // full line, and each later step has the short form.
-        outside.extend(result.report.build_code.as_ref().and_then(|note| note.step_line_with(index, semilla_normal::sandbox::missing().map(|missing| missing.state()).as_deref())).map(|line| format!("  {line}")));
+        outside.extend(
+            result
+                .report
+                .build_code
+                .as_ref()
+                .and_then(|note| note.step_line_with(index, semilla_normal::sandbox::missing().map(|missing| missing.state()).as_deref()))
+                .map(|line| format!("  {line}")),
+        );
         // A configuration of the default list with no check in this step (batch 5s, B1): one
         // line. A step with a check in each configuration has no line.
         // [R85.4-3] A step with a list that is not the full list (design 85) has the line of
         // the checked configurations too.
-        outside.extend(result.report.configs.iter().filter(|note| note.partial).map(|note| format!("  {}", note.checked_line())));
-        outside.extend(result.report.configs.iter().flat_map(|note| note.gap_lines(1).into_iter().chain(note.feature_line())).map(|line| format!("  {line}")));
+        outside.extend(
+            result
+                .report
+                .configs
+                .iter()
+                .filter(|note| note.partial)
+                .map(|note| format!("  {}", note.checked_line())),
+        );
+        outside.extend(
+            result
+                .report
+                .configs
+                .iter()
+                .flat_map(|note| note.gap_lines(1).into_iter().chain(note.feature_line()))
+                .map(|line| format!("  {line}")),
+        );
         // A configuration that Semilla added for a joint state of this step (batch 5u, part C): one line.
-        outside.extend(result.report.configs.iter().flat_map(|note| note.added_line()).map(|line| format!("  {line}")));
+        outside.extend(
+            result
+                .report
+                .configs
+                .iter()
+                .flat_map(|note| note.added_line())
+                .map(|line| format!("  {line}")),
+        );
         // R76.1-1: a cut line names the command of the full text of the step.
         let step_command = semilla_core::budget::step_text_command(index);
-        let sandbox_line = format!("{sandbox_line}{}", outside.iter().map(|line| format!("{}\n", semilla_verify::views::fit_line(line, &step_command))).collect::<String>());
+        let sandbox_line = format!(
+            "{sandbox_line}{}",
+            outside
+                .iter()
+                .map(|line| format!("{}\n", semilla_verify::views::fit_line(line, &step_command)))
+                .collect::<String>()
+        );
         // R76.1-1: the record of the printed text of the step, stored or rejected.
         if let Some(step) = &checked {
             self.store_printed(step, &report, &outside);
@@ -675,9 +860,18 @@ impl App {
             // Design 53: a check that cannot run is not a result of the code. The first line
             // does not say "rejected" if this is the only cause.
             if accepted && matches!(build_stop, Some((false, _))) {
-                put_line(&mut text, &format!("not stored: step {index} {}: the build check cannot run on this machine", semilla_core::text::quoted(&request.intent)));
+                put_line(
+                    &mut text,
+                    &format!(
+                        "not stored: step {index} {}: the build check cannot run on this machine",
+                        semilla_core::text::quoted(&request.intent)
+                    ),
+                );
             } else {
-                put_line(&mut text, &format!("rejected: step {index} {} is not stored", semilla_core::text::quoted(&request.intent)));
+                put_line(
+                    &mut text,
+                    &format!("rejected: step {index} {} is not stored", semilla_core::text::quoted(&request.intent)),
+                );
             }
             // The errors of the compiler come before the facts of the syntax phase. A check
             // with a good result has its line too: the build is not the cause of the reject.
@@ -691,7 +885,10 @@ impl App {
             text.push_str(&sandbox_line);
             if closed.is_none() {
                 for earlier in restore.fast_steps.keys().copied().collect::<Vec<_>>() {
-                    match background.as_ref().and_then(|stored| stored.report.steps.iter().find(|step| step.step == earlier)) {
+                    match background
+                        .as_ref()
+                        .and_then(|stored| stored.report.steps.iter().find(|step| step.step == earlier))
+                    {
                         Some(step) if !step.accepted() => {
                             restore.fast_steps.insert(earlier, Some(crate::app::step_problems(step).join("; ")));
                         }
@@ -718,7 +915,15 @@ impl App {
             for claim in report.claims.iter().filter(|c| !c.status.is_verified()) {
                 let written = claim_texts.iter().find(|(id, _)| *id == claim.claim).map(|(_, text)| text.clone());
                 let label = written.as_ref().map(|w| format!(" (`{w}`)")).unwrap_or_default();
-                put_line(&mut text, &format!("  ✗ claim {}{label} is {}{}", claim.claim, claim.status.text(), claim.hint.as_ref().map(|h| format!("; {h}")).unwrap_or_default()));
+                put_line(
+                    &mut text,
+                    &format!(
+                        "  ✗ claim {}{label} is {}{}",
+                        claim.claim,
+                        claim.status.text(),
+                        claim.hint.as_ref().map(|h| format!("; {h}")).unwrap_or_default()
+                    ),
+                );
                 match written {
                     // A `calls-only` claim with missing entries: the command has the claim with
                     // the complete list (design 26.3). This changes the claim, and the text says so.
@@ -737,10 +942,25 @@ impl App {
             // command to run again omits the fact: the gap list then names its items.
             let false_facts: Vec<&semilla_core::AgentFact> = report.agent_facts.iter().filter(|fact| !fact.holds).collect();
             // [R102.9-3] A false fact of an intent file: the option is not in the command (D9).
-            let from_file = |fact: &&semilla_core::AgentFact| !fact.options.iter().any(|option| request.same.contains(option) || request.change.contains(option));
-            let intent_only = !request.intent_files.is_empty() && (report.intent_claims.iter().any(|claim| claim.blocks()) || false_facts.iter().any(from_file)) && false_facts.iter().all(from_file);
+            let from_file = |fact: &&semilla_core::AgentFact| {
+                !fact
+                    .options
+                    .iter()
+                    .any(|option| request.same.contains(option) || request.change.contains(option))
+            };
+            let intent_only = !request.intent_files.is_empty()
+                && (report.intent_claims.iter().any(|claim| claim.blocks()) || false_facts.iter().any(from_file))
+                && false_facts.iter().all(from_file);
             for fact in &false_facts {
-                put_line(&mut text, &format!("  ✗ fact {} of the agent is false: `--{} '{}'`", fact.id, fact.kind, fact.options.join("', '")));
+                put_line(
+                    &mut text,
+                    &format!(
+                        "  ✗ fact {} of the agent is false: `--{} '{}'`",
+                        fact.id,
+                        fact.kind,
+                        fact.options.join("', '")
+                    ),
+                );
                 corrected.same.retain(|option| fact.kind != "same" || !fact.options.contains(option));
                 corrected.change.retain(|option| fact.kind != "change" || !fact.options.contains(option));
             }
@@ -748,17 +968,27 @@ impl App {
             // below shows the input or the error. The claim or the code must change.
             for claim in report.intent_claims.iter().filter(|claim| claim.blocks()) {
                 put_line(&mut text, &format!("  ✗ the intent claim {}", claim.line()));
-                blocked.push(format!("the intent claim {} is {}: correct the claim or the code", claim.id, claim.result.word()));
+                blocked.push(format!(
+                    "the intent claim {} is {}: correct the claim or the code",
+                    claim.id,
+                    claim.result.word()
+                ));
             }
             // Design 55.3: a tag with a position that has no edit. The body below shows the
             // cause. The command to run again omits the tag: a tag changes no fact.
             let bad_tags: Vec<&semilla_core::report::Tag> = report.tags.iter().filter(|tag| tag.error.is_some()).collect();
             for (tag, option) in report.tags.iter().zip(&request.tags).filter(|(tag, _)| tag.error.is_some()) {
-                put_line(&mut text, &format!("  ✗ tag `{}` has a position with no edit: `--tag '{option}'`", tag.name));
+                put_line(
+                    &mut text,
+                    &format!("  ✗ tag `{}` has a position with no edit: `--tag '{option}'`", tag.name),
+                );
                 corrected.tags.retain(|other| other != option);
             }
             if !bad_tags.is_empty() {
-                put_line(&mut text, "correct the positions of the tag and run the step again. Or run the step without the tag (the command below): a tag changes no fact, no gap, and no result.");
+                put_line(
+                    &mut text,
+                    "correct the positions of the tag and run the step again. Or run the step without the tag (the command below): a tag changes no fact, no gap, and no result.",
+                );
             }
             for error in &report.errors {
                 // The body below shows each error one time. The top summary does not repeat it
@@ -776,19 +1006,33 @@ impl App {
                 text.push('\n');
             }
             let mut again = None;
-            let only_intent = intent_only && blocked.iter().all(|cause| cause.starts_with("the intent claim ")) && build_stop.is_none() && report.errors.is_empty() && report.uncovered.is_empty();
+            let only_intent = intent_only
+                && blocked.iter().all(|cause| cause.starts_with("the intent claim "))
+                && build_stop.is_none()
+                && report.errors.is_empty()
+                && report.uncovered.is_empty();
             if only_intent {
                 // [R102.9-3] An error of the intent file only (D9): the last line names the file and
                 // the command to run again with it.
                 let files: Vec<String> = request.intent_files.iter().map(|file| format!("`{}`", file.path)).collect();
                 let first = request.intent_files.first().map(|file| file.path.clone()).unwrap_or_default();
                 let command = corrected.command(&missing);
-                put_line(&mut text, &format!("correct the intent file {} (each error and each false statement is above; `semilla intent check {first}` checks the references and the types), then run: {command}", files.join(", ")));
+                put_line(
+                    &mut text,
+                    &format!(
+                        "correct the intent file {} (each error and each false statement is above; `semilla intent check {first}` checks the references and the types), then run: {command}",
+                        files.join(", ")
+                    ),
+                );
                 again = Some(command);
             } else if let (Some((fails, _)), true) = (&build_stop, blocked.is_empty()) {
                 // Design 53: the way out. The command has each missing reason, as the command to
                 // run again. Design 83: no option turns the build check off.
-                let first = if *fails { "the code after the step does not build: correct the code" } else { "correct the environment (the cause is above)" };
+                let first = if *fails {
+                    "the code after the step does not build: correct the code"
+                } else {
+                    "correct the environment (the cause is above)"
+                };
                 put_line(&mut text, &format!("{first}, then run: {}", corrected.command(&missing)));
             } else if blocked.is_empty() {
                 let what = match (corrected.claims.len() < request.claims.len(), !widened.is_empty()) {
@@ -798,7 +1042,10 @@ impl App {
                     (false, false) => "",
                 };
                 if !false_facts.is_empty() {
-                    put_line(&mut text, "correct each false fact and run the step again. Or run the step with no false fact: Semilla then shows the edits of its items as facts, and the gap list names the items that can change the behavior.");
+                    put_line(
+                        &mut text,
+                        "correct each false fact and run the step again. Or run the step with no false fact: Semilla then shows the edits of its items as facts, and the gap list names the items that can change the behavior.",
+                    );
                 }
                 let what = match (what, false_facts.is_empty()) {
                     (what, true) => what.to_string(),
@@ -823,13 +1070,21 @@ impl App {
             let failed = report.claims.iter().filter(|c| !c.status.is_verified()).count();
             let mut causes = Vec::new();
             if !missing.is_empty() {
-                causes.push(format!("{} spotlight{} with no reason", missing.len(), if missing.len() == 1 { "" } else { "s" }));
+                causes.push(format!(
+                    "{} spotlight{} with no reason",
+                    missing.len(),
+                    if missing.len() == 1 { "" } else { "s" }
+                ));
             }
             if failed > 0 {
                 causes.push(format!("{failed} claim{} not verified", if failed == 1 { "" } else { "s" }));
             }
             if !false_facts.is_empty() {
-                causes.push(format!("{} false fact{} of the agent", false_facts.len(), if false_facts.len() == 1 { "" } else { "s" }));
+                causes.push(format!(
+                    "{} false fact{} of the agent",
+                    false_facts.len(),
+                    if false_facts.len() == 1 { "" } else { "s" }
+                ));
             }
             if let Some(error) = blocked.iter().find(|error| !error.starts_with("claim ")) {
                 causes.push(error.lines().next().unwrap_or("").chars().take(200).collect());
@@ -842,7 +1097,12 @@ impl App {
             if causes.is_empty() {
                 causes.push("the result of the step says the cause".to_string());
             }
-            restore.rejected = Some(crate::app::RejectedStep { intent: request.intent.clone(), cause: causes.join("; "), command: again, step: checked.clone() });
+            restore.rejected = Some(crate::app::RejectedStep {
+                intent: request.intent.clone(),
+                cause: causes.join("; "),
+                command: again,
+                step: checked.clone(),
+            });
             self.save_session(&restore)?;
             return Ok((text, false));
         }
@@ -871,7 +1131,12 @@ impl App {
         let step_kind = semilla_verify::organize::derived_kind(&[&report]).unwrap_or(GroupKind::Change);
         let found = session.changeset.groups.iter().find(|g| g.title == title).cloned();
         let (id, kind, why, mut steps) = match found {
-            Some(group) => (group.id, semilla_verify::organize::merge_kinds(group.kind, step_kind), group.why, group.steps),
+            Some(group) => (
+                group.id,
+                semilla_verify::organize::merge_kinds(group.kind, step_kind),
+                group.why,
+                group.steps,
+            ),
             None => (format!("G{}", session.changeset.groups.len() + 1), step_kind, String::new(), Vec::new()),
         };
         steps.push(index);
@@ -906,7 +1171,10 @@ impl App {
                     Some(base) => format!("; before `semilla tag`, run `git reset --soft {base}` and make one commit"),
                     None => String::new(),
                 };
-                put_line(&mut text, &format!("note: HEAD moved since the change set began (do not commit between steps){route}"));
+                put_line(
+                    &mut text,
+                    &format!("note: HEAD moved since the change set began (do not commit between steps){route}"),
+                );
             }
         }
         // D7 (brief 5h, C2): a step of `--fast` has no final result. Each later step prints the
@@ -920,14 +1188,18 @@ impl App {
                 match self.check(Some(earlier), false) {
                     Ok(result) => result.report.steps.first().cloned(),
                     Err(error) => {
-                        session.fast_steps.insert(earlier, Some(format!("{error:#}").lines().next().unwrap_or_default().to_string()));
+                        session
+                            .fast_steps
+                            .insert(earlier, Some(format!("{error:#}").lines().next().unwrap_or_default().to_string()));
                         continue;
                     }
                 }
             } else {
                 // A step of `--fast` runs no phase 2. The background check has the result when
                 // it is complete for the change set before this step.
-                background.as_ref().and_then(|stored| stored.report.steps.iter().find(|step| step.step == earlier).cloned())
+                background
+                    .as_ref()
+                    .and_then(|stored| stored.report.steps.iter().find(|step| step.step == earlier).cloned())
             };
             match report {
                 Some(step) if !step.accepted() => {
@@ -948,8 +1220,19 @@ impl App {
             session.fast_steps.insert(index, None);
         }
         self.save_session(&session)?;
-        let result_line = if full { "accepted" } else { "accepted (phase 1; phase 2 runs in the background: `semilla status`)" };
-        put_line(&mut text, &format!("{result_line}: step {index} {} stored in group {id} {}", semilla_core::text::quoted(&request.intent), semilla_core::text::quoted(&title)));
+        let result_line = if full {
+            "accepted"
+        } else {
+            "accepted (phase 1; phase 2 runs in the background: `semilla status`)"
+        };
+        put_line(
+            &mut text,
+            &format!(
+                "{result_line}: step {index} {} stored in group {id} {}",
+                semilla_core::text::quoted(&request.intent),
+                semilla_core::text::quoted(&title)
+            ),
+        );
         for line in &build_lines {
             put_line(&mut text, line);
         }
@@ -984,7 +1267,16 @@ impl App {
     /// the step do not change, so the stored result of the build check stays, and no build
     /// check runs. Only the check of the facts runs again. A false fact stores nothing.
     /// Returns the text, and true if the facts are stored.
-    pub fn add_facts(&mut self, step: Option<usize>, same: &[String], change: &[String], tags: &[String], reasons: &[String], intent: &[semilla_core::IntentFile], again: bool) -> Result<(String, bool)> {
+    pub fn add_facts(
+        &mut self,
+        step: Option<usize>,
+        same: &[String],
+        change: &[String],
+        tags: &[String],
+        reasons: &[String],
+        intent: &[semilla_core::IntentFile],
+        again: bool,
+    ) -> Result<(String, bool)> {
         let previous = self.load_session()?;
         if previous.open.is_some() || previous.replay.is_some() {
             bail!("a step of the old protocol or a replay is open; `semilla fact` adds facts to a stored step of `semilla step`");
@@ -992,14 +1284,26 @@ impl App {
         if previous.tagged.is_some() {
             bail!("the change set is tagged and closed; a fact cannot go to a tagged step");
         }
-        let last = previous.changeset.steps.len().checked_sub(1).context("no stored step; give the facts to the step: `semilla step \"<intent>\" --same '…' --change '…'`")?;
+        let last = previous
+            .changeset
+            .steps
+            .len()
+            .checked_sub(1)
+            .context("no stored step; give the facts to the step: `semilla step \"<intent>\" --same '…' --change '…'`")?;
         let index = step.unwrap_or(last);
         if index > last {
             bail!("no step {index}; the last stored step is step {last}");
         }
-        let added = semilla_core::AgentFacts { same: same.to_vec(), change: change.to_vec(), intent: intent.to_vec(), ..Default::default() };
+        let added = semilla_core::AgentFacts {
+            same: same.to_vec(),
+            change: change.to_vec(),
+            intent: intent.to_vec(),
+            ..Default::default()
+        };
         if added.is_empty() && tags.is_empty() && reasons.is_empty() && !again {
-            bail!("give one fact or more: `semilla fact --same 'rewrite FROM => TO'` or `semilla fact --change 'ITEM=TEXT'`; or give a tag: `semilla fact --tag 'PLACE=NAME'`; or give a reason: `semilla fact --reason 'KEY=TEXT'`");
+            bail!(
+                "give one fact or more: `semilla fact --same 'rewrite FROM => TO'` or `semilla fact --change 'ITEM=TEXT'`; or give a tag: `semilla fact --tag 'PLACE=NAME'`; or give a reason: `semilla fact --reason 'KEY=TEXT'`"
+            );
         }
         // R68.11-1: a reason for a spotlight of a stored step, as `semilla step --reason`.
         let splits = crate::aftertag::reason_splits(reasons)?;
@@ -1083,13 +1387,30 @@ impl App {
                 Err(unused) => {
                     self.save_session(&previous)?;
                     let mut text = String::new();
-                    put_line(&mut text, &format!("rejected: nothing is added to step {index} {}", semilla_core::text::quoted(&intent)));
+                    put_line(
+                        &mut text,
+                        &format!("rejected: nothing is added to step {index} {}", semilla_core::text::quoted(&intent)),
+                    );
                     for reason in &unused {
-                        put_line(&mut text, &format!("  ✗ the reason `--reason '{reason}'` belongs to no fact of step {index}: its key is not the key of a spotlight"));
+                        put_line(
+                            &mut text,
+                            &format!(
+                                "  ✗ the reason `--reason '{reason}'` belongs to no fact of step {index}: its key is not the key of a spotlight"
+                            ),
+                        );
                     }
                     let open: Vec<String> = missing_reasons(&report);
                     if !open.is_empty() {
-                        put_line(&mut text, &format!("the keys of the open spotlights: {}", open.iter().map(|entry| format!("`{}`", entry.trim_end_matches("=<why>"))).collect::<Vec<_>>().join(", ")));
+                        put_line(
+                            &mut text,
+                            &format!(
+                                "the keys of the open spotlights: {}",
+                                open.iter()
+                                    .map(|entry| format!("`{}`", entry.trim_end_matches("=<why>")))
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            ),
+                        );
                     }
                     return Ok((text, false));
                 }
@@ -1109,7 +1430,13 @@ impl App {
         }
         if report.tags.iter().any(|tag| tag.error.is_some()) {
             self.save_session(&previous)?;
-            put_line(&mut text, &format!("rejected: no fact and no tag is added to step {index} {}", semilla_core::text::quoted(&intent)));
+            put_line(
+                &mut text,
+                &format!(
+                    "rejected: no fact and no tag is added to step {index} {}",
+                    semilla_core::text::quoted(&intent)
+                ),
+            );
             for line in &lines {
                 put_line(&mut text, line);
             }
@@ -1119,23 +1446,43 @@ impl App {
         // Design 67: a false claim or an error of an intent file stores nothing.
         if report.intent_claims.iter().any(|claim| claim.blocks()) {
             self.save_session(&previous)?;
-            put_line(&mut text, &format!("rejected: nothing is added to step {index} {}", semilla_core::text::quoted(&intent)));
+            put_line(
+                &mut text,
+                &format!("rejected: nothing is added to step {index} {}", semilla_core::text::quoted(&intent)),
+            );
             for line in &lines {
                 put_line(&mut text, line);
             }
-            put_line(&mut text, "correct each false claim and each error of the intent file (or the code), then run the command again. `semilla intent check FILE` checks the references and the types.");
+            put_line(
+                &mut text,
+                "correct each false claim and each error of the intent file (or the code), then run the command again. `semilla intent check FILE` checks the references and the types.",
+            );
             return Ok((text, false));
         }
         if report.agent_facts.iter().any(|fact| !fact.holds) {
             self.save_session(&previous)?;
-            put_line(&mut text, &format!("rejected: no fact is added to step {index} {}", semilla_core::text::quoted(&intent)));
+            put_line(
+                &mut text,
+                &format!("rejected: no fact is added to step {index} {}", semilla_core::text::quoted(&intent)),
+            );
             for fact in report.agent_facts.iter().filter(|fact| !fact.holds) {
-                put_line(&mut text, &format!("  ✗ fact {} of the agent is false: `--{} '{}'`", fact.id, fact.kind, fact.options.join("', '")));
+                put_line(
+                    &mut text,
+                    &format!(
+                        "  ✗ fact {} of the agent is false: `--{} '{}'`",
+                        fact.id,
+                        fact.kind,
+                        fact.options.join("', '")
+                    ),
+                );
             }
             for line in &lines {
                 put_line(&mut text, line);
             }
-            put_line(&mut text, "correct each false fact, then run the command again. A missing fact is not a reject: the gap list names the items.");
+            put_line(
+                &mut text,
+                "correct each false fact, then run the command again. A missing fact is not a reject: the gap list names the items.",
+            );
             return Ok((text, false));
         }
         // The stored result of a step is for the old record: this process stores the result of
@@ -1143,10 +1490,28 @@ impl App {
         if self.no_bodies || self.store_session_result(&session.changeset).is_err() {
             self.queue_session(&session.changeset)?;
         }
-        let new_tags = if tags.is_empty() { String::new() } else { format!(" and {tag_count} new tag(s)") };
-        let new_reasons = if reasons.is_empty() { String::new() } else { format!(", {reason_count} new reason(s)") };
-        let new_tags = if again { format!("{new_tags}; the claims of the intent files are checked again") } else { new_tags };
-        put_line(&mut text, &format!("stored: {count} new fact(s) of the agent{new_reasons}{new_tags} in step {index} {}; no build check runs again (the trees of the step are the same)", semilla_core::text::quoted(&intent)));
+        let new_tags = if tags.is_empty() {
+            String::new()
+        } else {
+            format!(" and {tag_count} new tag(s)")
+        };
+        let new_reasons = if reasons.is_empty() {
+            String::new()
+        } else {
+            format!(", {reason_count} new reason(s)")
+        };
+        let new_tags = if again {
+            format!("{new_tags}; the claims of the intent files are checked again")
+        } else {
+            new_tags
+        };
+        put_line(
+            &mut text,
+            &format!(
+                "stored: {count} new fact(s) of the agent{new_reasons}{new_tags} in step {index} {}; no build check runs again (the trees of the step are the same)",
+                semilla_core::text::quoted(&intent)
+            ),
+        );
         for line in &lines {
             put_line(&mut text, line);
         }
@@ -1162,7 +1527,10 @@ impl App {
         if let Some(step) = self.load_session()?.changeset.steps.get(index) {
             self.store_printed(step, &report, &[]);
         }
-        put_line(&mut text, &format!("For each fact of the step, run `{}`.", semilla_core::budget::step_text_command(index)));
+        put_line(
+            &mut text,
+            &format!("For each fact of the step, run `{}`.", semilla_core::budget::step_text_command(index)),
+        );
         // [R102.7-3] The last line: the size of the remaining diff (design 102).
         if let Some(line) = remaining_end(&report) {
             put_line(&mut text, &line);
@@ -1193,7 +1561,9 @@ impl App {
         // C9: the exact command that also restores the files, and the trap of `git checkout .`.
         Ok(format!(
             "step {} {} is removed; the working tree keeps its changes\nto also restore the files of the step before: `git restore --source={} --worktree -- .` (a file that the step added stays: remove it by hand)\ndo not use `git checkout .`: it goes back to HEAD, not to the last step",
-            step.index, semilla_core::text::quoted(&step.intent), step.tree_before
+            step.index,
+            semilla_core::text::quoted(&step.intent),
+            step.tree_before
         ))
     }
 }
@@ -1209,11 +1579,18 @@ mod tests {
     #[test]
     fn a_step_command_leaves_no_tree_for_a_later_command() {
         let dir = tempfile::tempdir().unwrap();
-        let status = std::process::Command::new("git").current_dir(dir.path()).args(["init", "-q"]).status().unwrap();
+        let status = std::process::Command::new("git")
+            .current_dir(dir.path())
+            .args(["init", "-q"])
+            .status()
+            .unwrap();
         assert!(status.success());
         let mut app = crate::app::App::open(dir.path()).unwrap();
         app.work_tree = Some("a tree of an earlier command".into());
-        let request = super::StepRequest { intent: " ".into(), ..Default::default() };
+        let request = super::StepRequest {
+            intent: " ".into(),
+            ..Default::default()
+        };
         assert!(app.step_once(&request).is_err());
         assert!(app.work_tree.is_none());
     }
@@ -1222,15 +1599,33 @@ mod tests {
     fn a_claim_accepts_each_anchor_that_semilla_prints() {
         // Batch 5w, D2: the anchor of an impl item has spaces between angle brackets.
         let words = split_words("tested-by humantime::duration::<FormattedDuration as fmt::Display>::fmt test=t_fmt");
-        assert_eq!(words, ["tested-by", "humantime::duration::<FormattedDuration as fmt::Display>::fmt", "test=t_fmt"]);
-        assert_eq!(split_words("no-panic <Unit as FromStr>::from_str/S0/arm[1].pat"), ["no-panic", "<Unit as FromStr>::from_str/S0/arm[1].pat"]);
-        assert_eq!(split_words("calls-only a::<W<T> as From<Vec<T>>>::from calls=[\"core::\",\"std::\"]"), ["calls-only", "a::<W<T> as From<Vec<T>>>::from", "calls=[\"core::\",\"std::\"]"]);
-        assert_eq!(split_words("tested-by a::f test=<T as Checks>::t_f"), ["tested-by", "a::f", "test=<T as Checks>::t_f"]);
+        assert_eq!(
+            words,
+            ["tested-by", "humantime::duration::<FormattedDuration as fmt::Display>::fmt", "test=t_fmt"]
+        );
+        assert_eq!(
+            split_words("no-panic <Unit as FromStr>::from_str/S0/arm[1].pat"),
+            ["no-panic", "<Unit as FromStr>::from_str/S0/arm[1].pat"]
+        );
+        assert_eq!(
+            split_words("calls-only a::<W<T> as From<Vec<T>>>::from calls=[\"core::\",\"std::\"]"),
+            ["calls-only", "a::<W<T> as From<Vec<T>>>::from", "calls=[\"core::\",\"std::\"]"]
+        );
+        assert_eq!(
+            split_words("tested-by a::f test=<T as Checks>::t_f"),
+            ["tested-by", "a::f", "test=<T as Checks>::t_f"]
+        );
         // The quotes work as before.
         assert_eq!(split_words("no-panic \"a::<T as B>::f\""), ["no-panic", "a::<T as B>::f"]);
         // The target of a path is a part of the word (design 56.1).
-        assert_eq!(split_words("pure depot (test \"list\")::first note=x"), ["pure", "depot (test \"list\")::first", "note=x"]);
-        assert_eq!(split_words("move-item a::f to=depot (bin \"depot\")::f"), ["move-item", "a::f", "to=depot (bin \"depot\")::f"]);
+        assert_eq!(
+            split_words("pure depot (test \"list\")::first note=x"),
+            ["pure", "depot (test \"list\")::first", "note=x"]
+        );
+        assert_eq!(
+            split_words("move-item a::f to=depot (bin \"depot\")::f"),
+            ["move-item", "a::f", "to=depot (bin \"depot\")::f"]
+        );
         // A text in parentheses that is not a target ends the word.
         assert_eq!(split_words("pure depot (test list)::first"), ["pure", "depot", "(test", "list)::first"]);
         assert_eq!(split_words("pure depot (lib \"x\")::f"), ["pure", "depot", "(lib", "x)::f"]);
@@ -1247,33 +1642,58 @@ mod reason_tests {
     use semilla_core::report::{Fact, StepReport};
 
     fn fact(part: &str, reason: Option<&str>) -> Fact {
-        Fact { id: "f1".into(), part: part.into(), spotlight: true, reason: reason.map(str::to_string), ..Fact::default() }
+        Fact {
+            id: "f1".into(),
+            part: part.into(),
+            spotlight: true,
+            reason: reason.map(str::to_string),
+            ..Fact::default()
+        }
     }
 
     #[test]
     fn the_longest_open_key_is_the_key_of_a_reason_text() {
         // Design 37.6. The text `a=b=c` can have the key `a` or the key `a=b`.
         let first = vec![("a=b=c".to_string(), "a".to_string(), "b=c".to_string())];
-        let others = vec![ReasonSplit { text: 0, key: "a=b".into(), reason: "c".into() }];
+        let others = vec![ReasonSplit {
+            text: 0,
+            key: "a=b".into(),
+            reason: "c".into(),
+        }];
         // Only `a` is open: the first `=` splits the text, and no check runs again.
-        let report = StepReport { facts: vec![fact("a", Some("b=c")), fact("z", None)], ..StepReport::default() };
+        let report = StepReport {
+            facts: vec![fact("a", Some("b=c")), fact("z", None)],
+            ..StepReport::default()
+        };
         let (chosen, again) = reason_splits(&report, &[], &first, &others);
         assert!(chosen.is_empty() && !again);
         // Only `a=b` is open: it is the key, and the result is already the result of this key.
-        let report = StepReport { facts: vec![fact("a=b", Some("c"))], ..StepReport::default() };
+        let report = StepReport {
+            facts: vec![fact("a=b", Some("c"))],
+            ..StepReport::default()
+        };
         let (chosen, again) = reason_splits(&report, &[], &first, &others);
         assert!(chosen[&0].key == "a=b" && chosen[&0].reason == "c" && !again);
         // The two keys are open: the longest key is the key. The fact `a` got a reason that is
         // not its reason, so the check runs again.
-        let report = StepReport { facts: vec![fact("a", Some("b=c")), fact("a=b", Some("c"))], ..StepReport::default() };
+        let report = StepReport {
+            facts: vec![fact("a", Some("b=c")), fact("a=b", Some("c"))],
+            ..StepReport::default()
+        };
         let (chosen, again) = reason_splits(&report, &[], &first, &others);
         assert!(chosen[&0].key == "a=b" && again);
         // No key is open: the first `=` splits the text.
-        let report = StepReport { facts: vec![fact("z", None)], ..StepReport::default() };
+        let report = StepReport {
+            facts: vec![fact("z", None)],
+            ..StepReport::default()
+        };
         let (chosen, again) = reason_splits(&report, &[], &first, &others);
         assert!(chosen.is_empty() && !again);
         // A fact with the same reason text and a different key does not make a key open.
-        let report = StepReport { facts: vec![fact("z", Some("c"))], ..StepReport::default() };
+        let report = StepReport {
+            facts: vec![fact("z", Some("c"))],
+            ..StepReport::default()
+        };
         let (chosen, again) = reason_splits(&report, &[], &first, &others);
         assert!(chosen.is_empty() && !again);
         // The anchor of a claim is a key too.

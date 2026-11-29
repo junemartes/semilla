@@ -45,7 +45,14 @@ pub struct StdMacro {
 }
 
 const fn m(name: &'static str, expressions: bool, panics: bool, reads_file: bool, place: bool) -> StdMacro {
-    StdMacro { name, expressions, panics, reads_file, place, code: false }
+    StdMacro {
+        name,
+        expressions,
+        panics,
+        reads_file,
+        place,
+        code: false,
+    }
 }
 
 /// The macros of the standard prelude (design 38.7): the names that each crate can call with
@@ -82,7 +89,14 @@ pub const STD_MACROS: &[StdMacro] = &[
     m("cfg", false, false, false, false),
     m("env", false, false, false, false),
     m("option_env", false, false, false, false),
-    StdMacro { name: "include", expressions: false, panics: false, reads_file: true, place: false, code: true },
+    StdMacro {
+        name: "include",
+        expressions: false,
+        panics: false,
+        reads_file: true,
+        place: false,
+        code: true,
+    },
     m("include_str", false, false, true, false),
     m("include_bytes", false, false, true, false),
     m("compile_error", false, false, false, false),
@@ -198,9 +212,40 @@ mod tests {
         // The old lists of batch 10c and before, as views of the shared lists: each old entry
         // keeps its answer, and a name that no list had stays out.
         let old_std = [
-            "assert", "assert_eq", "assert_ne", "debug_assert", "debug_assert_eq", "debug_assert_ne", "matches", "vec", "format", "format_args", "write", "writeln", "print", "println", "eprint",
-            "eprintln", "panic", "unreachable", "unimplemented", "todo", "concat", "stringify", "line", "column", "file", "module_path", "cfg", "env", "option_env", "include", "include_str",
-            "include_bytes", "compile_error", "dbg",
+            "assert",
+            "assert_eq",
+            "assert_ne",
+            "debug_assert",
+            "debug_assert_eq",
+            "debug_assert_ne",
+            "matches",
+            "vec",
+            "format",
+            "format_args",
+            "write",
+            "writeln",
+            "print",
+            "println",
+            "eprint",
+            "eprintln",
+            "panic",
+            "unreachable",
+            "unimplemented",
+            "todo",
+            "concat",
+            "stringify",
+            "line",
+            "column",
+            "file",
+            "module_path",
+            "cfg",
+            "env",
+            "option_env",
+            "include",
+            "include_str",
+            "include_bytes",
+            "compile_error",
+            "dbg",
         ];
         for name in old_std {
             assert!(is_std_macro(name), "{name}");
@@ -208,8 +253,26 @@ mod tests {
             assert_eq!(cfg_free_macro(name), name != "include", "{name}");
         }
         let old_expressions = [
-            "println", "print", "eprintln", "eprint", "format", "format_args", "write", "writeln", "panic", "assert", "assert_eq", "assert_ne", "debug_assert", "debug_assert_eq", "debug_assert_ne",
-            "vec", "dbg", "todo", "unimplemented", "unreachable",
+            "println",
+            "print",
+            "eprintln",
+            "eprint",
+            "format",
+            "format_args",
+            "write",
+            "writeln",
+            "panic",
+            "assert",
+            "assert_eq",
+            "assert_ne",
+            "debug_assert",
+            "debug_assert_eq",
+            "debug_assert_ne",
+            "vec",
+            "dbg",
+            "todo",
+            "unimplemented",
+            "unreachable",
         ];
         for name in old_std {
             assert_eq!(has_expressions(name), old_expressions.contains(&name), "{name}");
@@ -222,14 +285,48 @@ mod tests {
         }
         // The panic macros: the union of the two old lists, with the `debug_assert` macros
         // (they panic in the dev profile), which the two old lists missed.
-        for name in ["panic", "unreachable", "todo", "unimplemented", "assert", "assert_eq", "assert_ne", "debug_assert", "debug_assert_eq", "debug_assert_ne"] {
+        for name in [
+            "panic",
+            "unreachable",
+            "todo",
+            "unimplemented",
+            "assert",
+            "assert_eq",
+            "assert_ne",
+            "debug_assert",
+            "debug_assert_eq",
+            "debug_assert_ne",
+        ] {
             assert!(panics(name), "{name}");
         }
-        let no_mir = ["doc", "allow", "warn", "deny", "forbid", "expect", "must_use", "inline", "cold", "rustfmt::skip", "deprecated"];
+        let no_mir = [
+            "doc",
+            "allow",
+            "warn",
+            "deny",
+            "forbid",
+            "expect",
+            "must_use",
+            "inline",
+            "cold",
+            "rustfmt::skip",
+            "deprecated",
+        ];
         for name in no_mir {
             assert!(attribute_no_mir(name) && attribute_no_cfg(name), "{name}");
         }
-        for name in ["test", "should_panic", "ignore", "derive", "repr", "non_exhaustive", "track_caller", "automatically_derived", "default", "macro_export"] {
+        for name in [
+            "test",
+            "should_panic",
+            "ignore",
+            "derive",
+            "repr",
+            "non_exhaustive",
+            "track_caller",
+            "automatically_derived",
+            "default",
+            "macro_export",
+        ] {
             assert!(!attribute_no_mir(name) && attribute_no_cfg(name), "{name}");
         }
         for name in ["Drop", "Deref", "DerefMut"] {
@@ -237,7 +334,10 @@ mod tests {
         }
         // The negative case: names that no list has.
         for name in ["my_assert", "serde", "cfg_attr", "path", "Display", "hashbrown"] {
-            assert!(!is_std_macro(name) && !attribute_no_mir(name) && !attribute_no_cfg(name) && !is_implicit_trait(name) && !is_std_crate(name), "{name}");
+            assert!(
+                !is_std_macro(name) && !attribute_no_mir(name) && !attribute_no_cfg(name) && !is_implicit_trait(name) && !is_std_crate(name),
+                "{name}"
+            );
         }
     }
 }

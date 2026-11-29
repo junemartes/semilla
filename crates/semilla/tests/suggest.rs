@@ -20,7 +20,12 @@ fn workspace_root() -> PathBuf {
 }
 
 fn git(repo: &Path, args: &[&str]) {
-    let output = Command::new("git").current_dir(repo).args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args).output().unwrap();
+    let output = Command::new("git")
+        .current_dir(repo)
+        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+        .args(args)
+        .output()
+        .unwrap();
     assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
 }
 
@@ -30,14 +35,21 @@ fn semilla(dir: &Path, repo: &Path, args: &[&str]) -> String {
     let mut command = Command::new(env!("CARGO_BIN_EXE_semilla"));
     command.current_dir(repo).args(args);
     command.env("SEMILLA_MIR_DRIVER", root.join("target/debug/semilla-mir-driver"));
-    command.env("SEMILLA_CACHE_DIR", dir.join("cache")).env_remove("SEMILLA_COMPILED").env_remove("SEMILLA_TEST_RULE_OFF");
+    command
+        .env("SEMILLA_CACHE_DIR", dir.join("cache"))
+        .env_remove("SEMILLA_COMPILED")
+        .env_remove("SEMILLA_TEST_RULE_OFF");
     let z3 = root.join(".semilla/tools/z3");
     if z3.exists() {
         command.env("SEMILLA_Z3", z3);
     }
     let output = command.output().unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    assert!(output.status.code().is_some_and(|code| code <= 1), "{stdout}\n{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.code().is_some_and(|code| code <= 1),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     stdout
 }
 
@@ -59,12 +71,26 @@ fn step(dir: &Path, old: &str, new: &str, args: &[&str]) -> String {
 
 /// The line of the empty `#[same]` claim of an item (see [`same_claims`]).
 fn body_line<'a>(output: &'a str, name: &str) -> &'a str {
-    output.lines().find(|line| line.contains(&format!("`#[same({name})] fn "))).unwrap_or_else(|| panic!("no claim line of {name}:\n{output}"))
+    output
+        .lines()
+        .find(|line| line.contains(&format!("`#[same({name})] fn ")))
+        .unwrap_or_else(|| panic!("no claim line of {name}:\n{output}"))
 }
 
 /// The items of the main step: each one has an empty `#[same]` claim, the full compare of the
 /// item (design 78).
-const ITEMS: &[&str] = &["depot::add", "depot::shift", "depot::pick", "depot::bump", "depot::private_step", "depot::Hidden::get", "depot::push_two", "depot::inner::deep", "depot::tables::TABLE", "depot::guard"];
+const ITEMS: &[&str] = &[
+    "depot::add",
+    "depot::shift",
+    "depot::pick",
+    "depot::bump",
+    "depot::private_step",
+    "depot::Hidden::get",
+    "depot::push_two",
+    "depot::inner::deep",
+    "depot::tables::TABLE",
+    "depot::guard",
+];
 
 /// An intent file in `dir` with one empty `#[same]` claim for each item, and the arguments of the
 /// step that read it.
@@ -178,21 +204,46 @@ fn main_output() -> &'static (String, common::TestDir) {
 #[test]
 fn each_sure_difference_names_its_suggested_test_and_the_step_gives_its_text() {
     let (output, _) = main_output();
-    for name in ["depot::add", "depot::shift", "depot::pick", "depot::bump", "depot::private_step", "depot::Hidden::get", "depot::push_two", "depot::inner::deep", "depot::tables::TABLE"] {
+    for name in [
+        "depot::add",
+        "depot::shift",
+        "depot::pick",
+        "depot::bump",
+        "depot::private_step",
+        "depot::Hidden::get",
+        "depot::push_two",
+        "depot::inner::deep",
+        "depot::tables::TABLE",
+    ] {
         let line = body_line(output, name);
         assert!(line.contains("suggested test `semilla_test_"), "{line}");
     }
     assert!(!output.contains("by a run") && !output.contains("the model and the run"), "{output}");
     let tests = suggested(output);
-    let add = tests.iter().find(|test| test.function == "depot::add").unwrap_or_else(|| panic!("{output}"));
-    assert!(add.text.contains("#[should_panic(expected = \"attempt to add with overflow\")]") && add.text.contains("crate::add("), "{}", add.text);
+    let add = tests
+        .iter()
+        .find(|test| test.function == "depot::add")
+        .unwrap_or_else(|| panic!("{output}"));
+    assert!(
+        add.text.contains("#[should_panic(expected = \"attempt to add with overflow\")]") && add.text.contains("crate::add("),
+        "{}",
+        add.text
+    );
     // A private function and an input with a private field: the test is in the module of the
     // function, so it can call it and build the value.
     let get = tests.iter().find(|test| test.function == "depot::Hidden::get").unwrap();
-    assert!(get.text.contains("let arg1 = crate::Hidden { v: 0 };") && get.text.contains("crate::Hidden::get(&arg1)"), "{}", get.text);
+    assert!(
+        get.text.contains("let arg1 = crate::Hidden { v: 0 };") && get.text.contains("crate::Hidden::get(&arg1)"),
+        "{}",
+        get.text
+    );
     // A static in a private module: the test reads its value.
     let table = tests.iter().find(|test| test.function == "depot::tables::TABLE").unwrap();
-    assert!(table.text.contains("let got = &crate::tables::TABLE;") && table.text.contains("assert!(matches!(got[..], [1, 2, 3, 4]));"), "{}", table.text);
+    assert!(
+        table.text.contains("let got = &crate::tables::TABLE;") && table.text.contains("assert!(matches!(got[..], [1, 2, 3, 4]));"),
+        "{}",
+        table.text
+    );
     let push = tests.iter().find(|test| test.function == "depot::push_two").unwrap();
     assert!(push.text.contains("assert!(matches!(v[..], ["), "{}", push.text);
 }
@@ -210,10 +261,21 @@ fn the_suggested_tests_pass_on_the_old_tree_and_fail_on_the_new_tree() {
     let half_old = "pub fn half(x: i32) -> i32 {\n    x / 2\n}\n";
     let half_new = "pub fn half(x: i32) -> i32 {\n    x >> 1\n}\n";
     let claim_output = step(claim_dir.path(), half_old, half_new, &["--intent", &intent.display().to_string()]);
-    let claim_line = claim_output.lines().find(|line| line.contains("✗ i1 ")).unwrap_or_else(|| panic!("{claim_output}"));
-    assert!(claim_line.contains("false: for x = -1:") && claim_line.contains("suggested test `semilla_test_half_"), "{claim_line}");
+    let claim_line = claim_output
+        .lines()
+        .find(|line| line.contains("✗ i1 "))
+        .unwrap_or_else(|| panic!("{claim_output}"));
+    assert!(
+        claim_line.contains("false: for x = -1:") && claim_line.contains("suggested test `semilla_test_half_"),
+        "{claim_line}"
+    );
     let claim_tests = suggested(&claim_output);
-    assert!(claim_tests.iter().any(|test| test.text.contains("fn call_1()") && test.text.contains("crate::half(")), "{claim_output}");
+    assert!(
+        claim_tests
+            .iter()
+            .any(|test| test.text.contains("fn call_1()") && test.text.contains("crate::half(")),
+        "{claim_output}"
+    );
     assert!(tests.len() >= 8, "{output}");
     let old = passing(dir.path(), "old", OLD, &tests);
     let new = passing(dir.path(), "new", NEW, &tests);
@@ -236,7 +298,10 @@ fn a_difference_that_a_test_cannot_see_gets_no_test_with_the_cause() {
     // Two panics: `#[should_panic(expected = "too big")]` takes a part of the message, and the
     // new message "x is too big" has it.
     let line = body_line(output, "depot::guard");
-    assert!(line.contains("false: for x = 10: before panics") && line.contains("no suggested test: the two versions panic"), "{line}");
+    assert!(
+        line.contains("false: for x = 10: before panics") && line.contains("no suggested test: the two versions panic"),
+        "{line}"
+    );
 }
 
 // rule- R75.1-2
@@ -258,7 +323,11 @@ fn a_false_claim_with_no_call_of_a_version_has_no_test() {
     let new = "pub fn half(x: i32) -> i32 {\n    x >> 1\n}\n";
     let dir = common::TestDir::new();
     let intent = dir.path().join("intent.rs");
-    std::fs::write(&intent, "use semilla_intent::prelude::*;\n\n#[same(depot::half)]\nfn never(x: i32) -> bool {\n    x != x\n}\n").unwrap();
+    std::fs::write(
+        &intent,
+        "use semilla_intent::prelude::*;\n\n#[same(depot::half)]\nfn never(x: i32) -> bool {\n    x != x\n}\n",
+    )
+    .unwrap();
     let output = step(dir.path(), old, new, &["--intent", &intent.display().to_string()]);
     let line = output.lines().find(|line| line.contains("✗ i1 ")).unwrap_or_else(|| panic!("{output}"));
     assert!(line.contains("false: ") && !line.contains("suggested test"), "{line}");
@@ -272,7 +341,10 @@ fn the_text_of_a_test_is_the_same_in_each_view_and_in_each_run() {
     let (output, _) = main_output();
     let tests = suggested(output);
     let first = &tests[0];
-    assert!(body_line(output, &first.function).contains(&format!("suggested test `{}`", first.name)), "{output}");
+    assert!(
+        body_line(output, &first.function).contains(&format!("suggested test `{}`", first.name)),
+        "{output}"
+    );
     // A second step on the same change gives the same tests.
     let again = common::TestDir::new();
     let args = same_claims(again.path(), ITEMS);

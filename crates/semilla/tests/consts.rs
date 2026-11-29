@@ -22,7 +22,12 @@ fn ensure_driver(scratch: &Path) -> PathBuf {
         return path;
     }
     let target = scratch.join("driver-target");
-    let status = Command::new("cargo").args(["build", "-p", "semilla-mir", "--target-dir"]).arg(&target).current_dir(semilla_normal::cargo::semilla_workspace()).status().expect("cargo runs");
+    let status = Command::new("cargo")
+        .args(["build", "-p", "semilla-mir", "--target-dir"])
+        .arg(&target)
+        .current_dir(semilla_normal::cargo::semilla_workspace())
+        .status()
+        .expect("cargo runs");
     assert!(status.success(), "cannot build the driver");
     target.join("debug/semilla-mir-driver")
 }
@@ -32,14 +37,24 @@ fn ensure_driver(scratch: &Path) -> PathBuf {
 fn records(scratch: &Path, name: &str, source: &str) -> Vec<semilla_normal::BodyRecord> {
     let root = scratch.join(name);
     let _ = std::fs::remove_dir_all(&root);
-    write(&root.join("Cargo.toml"), "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\ndepot = { path = \"depot\" }\n\n[workspace]\n");
+    write(
+        &root.join("Cargo.toml"),
+        "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\ndepot = { path = \"depot\" }\n\n[workspace]\n",
+    );
     write(&root.join("src/lib.rs"), source);
-    write(&root.join("depot/Cargo.toml"), "[package]\nname = \"depot\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+    write(
+        &root.join("depot/Cargo.toml"),
+        "[package]\nname = \"depot\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
     write(&root.join("depot/src/lib.rs"), DEPOT);
     let out = scratch.join(format!("records-{name}"));
     let _ = std::fs::remove_dir_all(&out);
     semilla_normal::run_cargo_check(&root, "n0", &out, &scratch.join(format!("target-{name}"))).unwrap_or_else(|error| panic!("{error:#}"));
-    semilla_normal::read_records(&out).unwrap().into_iter().filter(|record| record.level == "n0").collect()
+    semilla_normal::read_records(&out)
+        .unwrap()
+        .into_iter()
+        .filter(|record| record.level == "n0")
+        .collect()
 }
 
 fn form(record: &semilla_normal::BodyRecord) -> Arc<Ir> {
@@ -48,7 +63,11 @@ fn form(record: &semilla_normal::BodyRecord) -> Arc<Ir> {
 
 fn std_forms(record: &semilla_normal::BodyRecord) -> BTreeMap<String, Arc<Ir>> {
     let Some(text) = record.qx.as_deref() else { return BTreeMap::new() };
-    serde_json::from_str::<BTreeMap<String, Ir>>(text).unwrap().into_iter().map(|(text, form)| (text, Arc::new(form))).collect()
+    serde_json::from_str::<BTreeMap<String, Ir>>(text)
+        .unwrap()
+        .into_iter()
+        .map(|(text, form)| (text, Arc::new(form)))
+        .collect()
 }
 
 /// Checks the body `name` of the two versions. The changed bodies are the bodies with a
@@ -56,10 +75,20 @@ fn std_forms(record: &semilla_normal::BodyRecord) -> BTreeMap<String, Arc<Ir>> {
 fn verdict(old: &[semilla_normal::BodyRecord], new: &[semilla_normal::BodyRecord], name: &str) -> Verdict {
     let solver = semilla_smt::Solver::find().expect("a Z3 solver");
     let find = |records: &[semilla_normal::BodyRecord], name: &str| records.iter().find(|record| record.name == name).cloned();
-    let (a, b) = (find(old, name).unwrap_or_else(|| panic!("an old body {name}")), find(new, name).unwrap_or_else(|| panic!("a new body {name}")));
-    let texts = |records: &[semilla_normal::BodyRecord]| -> BTreeMap<String, String> { records.iter().map(|record| (record.name.clone(), record.text.clone())).collect() };
+    let (a, b) = (
+        find(old, name).unwrap_or_else(|| panic!("an old body {name}")),
+        find(new, name).unwrap_or_else(|| panic!("a new body {name}")),
+    );
+    let texts = |records: &[semilla_normal::BodyRecord]| -> BTreeMap<String, String> {
+        records.iter().map(|record| (record.name.clone(), record.text.clone())).collect()
+    };
     let (ta, tb) = (texts(old), texts(new));
-    let changed: BTreeSet<String> = ta.keys().chain(tb.keys()).filter(|name| ta.get(*name) != tb.get(*name)).cloned().collect();
+    let changed: BTreeSet<String> = ta
+        .keys()
+        .chain(tb.keys())
+        .filter(|name| ta.get(*name) != tb.get(*name))
+        .cloned()
+        .collect();
     let names: Vec<String> = changed.iter().cloned().collect();
     let is_changed = |name: &str| changed.contains(name);
     let all_std = |records: &[semilla_normal::BodyRecord]| records.iter().flat_map(std_forms).collect::<BTreeMap<_, _>>();
@@ -67,9 +96,22 @@ fn verdict(old: &[semilla_normal::BodyRecord], new: &[semilla_normal::BodyRecord
     let wa = |name: &str| find(old, name).map(|record| form(&record));
     let wb = |name: &str| find(new, name).map(|record| form(&record));
     let same = |text: &str| text.to_string();
-    let step = Step { changed: &is_changed, changed_names: &names };
-    let old_side = Side { ir: form(&a), workspace: &wa, std: &sa, rename: &same };
-    let new_side = Side { ir: form(&b), workspace: &wb, std: &sb, rename: &same };
+    let step = Step {
+        changed: &is_changed,
+        changed_names: &names,
+    };
+    let old_side = Side {
+        ir: form(&a),
+        workspace: &wa,
+        std: &sa,
+        rename: &same,
+    };
+    let new_side = Side {
+        ir: form(&b),
+        workspace: &wb,
+        std: &sb,
+        rename: &same,
+    };
     check_bodies(&solver, &old_side, &new_side, &step).verdict
 }
 
@@ -175,12 +217,24 @@ fn limit_helpers() -> String {
     text.push_str("pub struct Big<T>(pub T);\nimpl<T> Big<T> {\n    pub const FAR: usize = k0() * core::mem::size_of::<T>();\n    pub const NEAR: usize = j0() * core::mem::size_of::<T>();\n}\n");
     // A chain of 7 trait constants: deeper than the limit of the depth (4); a chain of 2.
     for index in 0..7 {
-        let value = if index == 6 { "7".to_string() } else { format!("<u8 as L{}>::X + 1", index + 1) };
-        text.push_str(&format!("pub trait L{index} {{ const X: u32; }}\nimpl L{index} for u8 {{ const X: u32 = {value}; }}\n"));
+        let value = if index == 6 {
+            "7".to_string()
+        } else {
+            format!("<u8 as L{}>::X + 1", index + 1)
+        };
+        text.push_str(&format!(
+            "pub trait L{index} {{ const X: u32; }}\nimpl L{index} for u8 {{ const X: u32 = {value}; }}\n"
+        ));
     }
     for index in 0..2 {
-        let value = if index == 1 { "7".to_string() } else { format!("<u8 as M{}>::X + 1", index + 1) };
-        text.push_str(&format!("pub trait M{index} {{ const X: u32; }}\nimpl M{index} for u8 {{ const X: u32 = {value}; }}\n"));
+        let value = if index == 1 {
+            "7".to_string()
+        } else {
+            format!("<u8 as M{}>::X + 1", index + 1)
+        };
+        text.push_str(&format!(
+            "pub trait M{index} {{ const X: u32; }}\nimpl M{index} for u8 {{ const X: u32 = {value}; }}\n"
+        ));
     }
     text
 }
@@ -232,7 +286,10 @@ fn a_constant_has_the_value_of_its_definition_and_a_small_helper_is_inlined() {
     // R66.10-1: the build of each version passes (`records` stops the test if it fails), also
     // with a digest that reaches a limit of the driver.
     let limits = limit_helpers();
-    let (old, new) = (records(&scratch, "old", &format!("{HELPERS}{OLD}{limits}{LIMIT_OLD}")), records(&scratch, "new", &format!("{HELPERS}{NEW}{limits}{LIMIT_NEW}")));
+    let (old, new) = (
+        records(&scratch, "old", &format!("{HELPERS}{OLD}{limits}{LIMIT_OLD}")),
+        records(&scratch, "new", &format!("{HELPERS}{NEW}{limits}{LIMIT_NEW}")),
+    );
     if std::env::var_os("SEMILLA_TEST_SHOW").is_some() {
         for record in old.iter().chain(new.iter()).filter(|record| !record.cv.is_empty()) {
             eprintln!("{}: {:?}", record.name, record.cv);
@@ -247,7 +304,11 @@ fn a_constant_has_the_value_of_its_definition_and_a_small_helper_is_inlined() {
         ("shop::cols_changed", "not decided", "shop::unit"),
         ("shop::size_same", "equivalent", ""),
         // R66.11-4, the negative case: two known digests that differ are a change.
-        ("shop::size_changed", "not decided", "a constant that the compiler does not evaluate here changes: `shop::Size::N::<T>` (changed: `shop::Size::N for u32`)"),
+        (
+            "shop::size_changed",
+            "not decided",
+            "a constant that the compiler does not evaluate here changes: `shop::Size::N::<T>` (changed: `shop::Size::N for u32`)",
+        ),
         // An impl of one version only is a new type, not a change of an old one; an impl that
         // takes the default value in place of its own value is a change.
         ("shop::depth_added", "equivalent", ""),
@@ -272,8 +333,16 @@ fn a_constant_has_the_value_of_its_definition_and_a_small_helper_is_inlined() {
         // value: the limit of the digest, the limit of the depth. A digest under the limits keeps
         // its proof. R66.11-4: the cause says that the check cannot compare the constant (not
         // that it changes), with the cause of the part.
-        ("shop::digest_far", "not decided", "{ cause: \"a constant that the check cannot compare: `shop::Big::<T>::FAR::<T>` (the limit of the digest)\" }"),
-        ("shop::depth_far", "not decided", "{ cause: \"a constant that the check cannot compare: `shop::L0::X::<T>` (the limit of the depth of the digest)\" }"),
+        (
+            "shop::digest_far",
+            "not decided",
+            "{ cause: \"a constant that the check cannot compare: `shop::Big::<T>::FAR::<T>` (the limit of the digest)\" }",
+        ),
+        (
+            "shop::depth_far",
+            "not decided",
+            "{ cause: \"a constant that the check cannot compare: `shop::L0::X::<T>` (the limit of the depth of the digest)\" }",
+        ),
         ("shop::digest_near", "equivalent", ""),
         ("shop::depth_near", "equivalent", ""),
         ("shop::inline_const", "equivalent", ""),

@@ -110,7 +110,12 @@ const MOST_SLOTS: usize = 8;
 
 impl<'a> OpaqueBases<'a> {
     pub(crate) fn new(before: &'a semilla_syntax::Workspace, after: &'a semilla_syntax::Workspace) -> OpaqueBases<'a> {
-        OpaqueBases { sides: [before, after], made: RefCell::new(Vec::new()), store: None, stored: RefCell::new(None) }
+        OpaqueBases {
+            sides: [before, after],
+            made: RefCell::new(Vec::new()),
+            store: None,
+            stored: RefCell::new(None),
+        }
     }
 
     /// The bases with a store of the constructions (R89.1-1).
@@ -135,10 +140,19 @@ impl<'a> OpaqueBases<'a> {
             let key = semilla_core::timing::phase(STORE_PHASE, || OpaqueBases::key(store.as_ref(), self.sides[0], self.sides[1]));
             let mut slots = Vec::new();
             while slots.len() < MOST_SLOTS {
-                let Some(payload) = store.get(crate::PhaseKind::Opaque, &format!("{key} {}", slots.len())) else { break };
+                let Some(payload) = store.get(crate::PhaseKind::Opaque, &format!("{key} {}", slots.len())) else {
+                    break;
+                };
                 // The first line has the queries; a payload of another form ends the list.
-                let Some(end) = payload.iter().position(|byte| *byte == b'\n') else { break };
-                let Some(queries) = serde_json::from_slice::<Vec<crate::cfgcond::StoredQuery>>(&payload[..end]).ok().and_then(|list| list.iter().map(crate::cfgcond::StoredQuery::query).collect::<Option<Vec<_>>>()) else { break };
+                let Some(end) = payload.iter().position(|byte| *byte == b'\n') else {
+                    break;
+                };
+                let Some(queries) = serde_json::from_slice::<Vec<crate::cfgcond::StoredQuery>>(&payload[..end])
+                    .ok()
+                    .and_then(|list| list.iter().map(crate::cfgcond::StoredQuery::query).collect::<Option<Vec<_>>>())
+                else {
+                    break;
+                };
                 slots.push((queries, payload[end + 1..].to_vec()));
             }
             *stored = Some(StoredBases { key, slots });
@@ -164,8 +178,12 @@ impl<'a> OpaqueBases<'a> {
         if stored.slots.len() >= MOST_SLOTS {
             return;
         }
-        let Some(list) = queries.iter().map(crate::cfgcond::Query::stored).collect::<Option<Vec<_>>>() else { return };
-        let (Ok(mut payload), Ok(opaque)) = (serde_json::to_vec(&list), serde_json::to_vec(&made.stored())) else { return };
+        let Some(list) = queries.iter().map(crate::cfgcond::Query::stored).collect::<Option<Vec<_>>>() else {
+            return;
+        };
+        let (Ok(mut payload), Ok(opaque)) = (serde_json::to_vec(&list), serde_json::to_vec(&made.stored())) else {
+            return;
+        };
         payload.push(b'\n');
         payload.extend_from_slice(&opaque);
         let key = format!("{} {}", stored.key, stored.slots.len());
@@ -203,7 +221,9 @@ impl<'a> OpaqueBases<'a> {
             semilla_core::timing::count(semilla_core::timing::WORK_PHASE, crate::OPAQUE_FROM_STORE, 1);
             return made;
         }
-        let (made, queries) = semilla_core::timing::phase(OPAQUE_PHASE, || crate::cfgcond::logged(|| crate::opaque::Opaque::new(self.sides[0], self.sides[1])));
+        let (made, queries) = semilla_core::timing::phase(OPAQUE_PHASE, || {
+            crate::cfgcond::logged(|| crate::opaque::Opaque::new(self.sides[0], self.sides[1]))
+        });
         semilla_core::timing::count(semilla_core::timing::WORK_PHASE, crate::OPAQUE_COMPUTED, 1);
         self.to_store(&queries, &made);
         self.made.borrow_mut().push((queries, made.clone()));
@@ -219,7 +239,11 @@ impl<'a> OpaqueBases<'a> {
 
 impl<'a, 'b> Recorder<'a, 'b> {
     pub(crate) fn new(bases: &'b OpaqueBases<'a>) -> Recorder<'a, 'b> {
-        Recorder { opaque: std::cell::OnceCell::new(), bodies: RefCell::default(), bases }
+        Recorder {
+            opaque: std::cell::OnceCell::new(),
+            bodies: RefCell::default(),
+            bases,
+        }
     }
 
     /// The opaque inputs of the step.
@@ -250,7 +274,10 @@ impl crate::OpaqueInputs for Recorder<'_, '_> {
     }
 
     fn body(&self, after: bool, name: &str, span: Option<&(String, usize)>, config: usize, target: &str) {
-        self.bodies.borrow_mut()[usize::from(after)].entry(name.to_string()).or_default().add(span, config, target);
+        self.bodies.borrow_mut()[usize::from(after)]
+            .entry(name.to_string())
+            .or_default()
+            .add(span, config, target);
     }
 
     fn prepare(&self) {
@@ -321,7 +348,11 @@ fn show(atom: &str) -> String {
 
 /// The name of the `dev` configuration of an added selection, as `Configuration::name` gives it.
 fn selection_name(selection: &Selection) -> String {
-    format!("dev{}, features {}", if selection.no_default { ", no default features" } else { "" }, selection.features.join(","))
+    format!(
+        "dev{}, features {}",
+        if selection.no_default { ", no default features" } else { "" },
+        selection.features.join(",")
+    )
 }
 
 /// The name of a feature atom.
@@ -341,7 +372,12 @@ fn feature_table(manifest: Option<&String>) -> BTreeMap<String, BTreeSet<String>
                 .map(|(name, list)| {
                     // A plain name is a feature of this package. An entry with `/` or `dep:`
                     // is not a feature of this package.
-                    let plain = list.as_array().into_iter().flatten().filter_map(|entry| entry.as_str()).filter(|entry| !entry.contains('/') && !entry.contains(':'));
+                    let plain = list
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|entry| entry.as_str())
+                        .filter(|entry| !entry.contains('/') && !entry.contains(':'));
                     (name.clone(), plain.map(str::to_string).collect())
                 })
                 .collect()
@@ -386,20 +422,32 @@ impl Joint<'_> {
             for (config, target) in list {
                 units.push((*config, self.truths[side].get(*config)?.units.iter().find(|unit| unit.target == *target)?));
             }
-            places.push(Place { units, own: self.own(side, span.as_ref()) });
+            places.push(Place {
+                units,
+                own: self.own(side, span.as_ref()),
+            });
         }
         places.iter().any(|place| !place.units.is_empty()).then_some(places)
     }
 
     /// Each unit of a body in one tree.
     fn units(&self, side: usize, name: &str) -> Option<Vec<&Unit>> {
-        Some(self.places(side, name)?.iter().flat_map(|place| place.units.iter().map(|(_, unit)| *unit)).collect())
+        Some(
+            self.places(side, name)?
+                .iter()
+                .flat_map(|place| place.units.iter().map(|(_, unit)| *unit))
+                .collect(),
+        )
     }
 
     /// The manifest of a package folder in one tree.
     fn manifest(&self, side: usize, folder: &str) -> Option<&String> {
         let folder = folder.trim_matches('/');
-        let path = if folder.is_empty() || folder == "." { "Cargo.toml".to_string() } else { format!("{folder}/Cargo.toml") };
+        let path = if folder.is_empty() || folder == "." {
+            "Cargo.toml".to_string()
+        } else {
+            format!("{folder}/Cargo.toml")
+        };
         self.sides[side].other_files.get(&path)
     }
 
@@ -407,9 +455,17 @@ impl Joint<'_> {
     /// item must have the full line.
     fn own(&self, side: usize, span: Option<&(String, usize)>) -> Vec<Pred> {
         let Some((file, line)) = span else { return Vec::new() };
-        let text = self.sides[side].rust_files.get(file).and_then(|source| source.lines().nth(line.saturating_sub(1)));
-        let around = self.sides[side].items.values().filter(|item| item.file == *file && item.line_start <= *line && *line <= item.line_end && full_line(item, *line, text));
-        around.flat_map(|item| item.attrs.iter().flat_map(|attr| cfgcond::own_conditions(attr))).collect()
+        let text = self.sides[side]
+            .rust_files
+            .get(file)
+            .and_then(|source| source.lines().nth(line.saturating_sub(1)));
+        let around = self.sides[side]
+            .items
+            .values()
+            .filter(|item| item.file == *file && item.line_start <= *line && *line <= item.line_end && full_line(item, *line, text));
+        around
+            .flat_map(|item| item.attrs.iter().flat_map(|attr| cfgcond::own_conditions(attr)))
+            .collect()
     }
 
     /// The files of the crate of a body: each unit of the body reads them in each tree that
@@ -419,7 +475,11 @@ impl Joint<'_> {
         for side in 0..2 {
             let tree = &self.sides[side].rust_files;
             files.retain(|file| !tree.contains_key(file) || units[side].iter().all(|unit| unit.files.contains(file)));
-            for unit in self.truths[side].iter().flat_map(|config| config.units.iter()).filter(|unit| unit.root != root) {
+            for unit in self.truths[side]
+                .iter()
+                .flat_map(|config| config.units.iter())
+                .filter(|unit| unit.root != root)
+            {
                 files.retain(|file| !unit.files.contains(file));
             }
         }
@@ -437,7 +497,14 @@ impl Joint<'_> {
     ///
     /// `missing` gets each valuation that can occur and that no checked unit has. The gap of
     /// the result is the first of them.
-    fn check(&self, name: &str, trees: [bool; 2], atoms: &BTreeSet<String>, missing: &mut Vec<Vec<(String, bool)>>, only: &mut dyn FnMut(&BTreeSet<String>, &BTreeSet<String>) -> bool) -> Result<(), Gap> {
+    fn check(
+        &self,
+        name: &str,
+        trees: [bool; 2],
+        atoms: &BTreeSet<String>,
+        missing: &mut Vec<Vec<(String, bool)>>,
+        only: &mut dyn FnMut(&BTreeSet<String>, &BTreeSet<String>) -> bool,
+    ) -> Result<(), Gap> {
         if atoms.is_empty() {
             return Err(Gap::NoAtom);
         }
@@ -447,7 +514,13 @@ impl Joint<'_> {
         if trees == [false, false] {
             return Err(Gap::NoUnit);
         }
-        let side_places = |side: usize, name: &str| if trees[side] { self.places(side, name).ok_or(Gap::NoUnit) } else { Ok(Vec::new()) };
+        let side_places = |side: usize, name: &str| {
+            if trees[side] {
+                self.places(side, name).ok_or(Gap::NoUnit)
+            } else {
+                Ok(Vec::new())
+            }
+        };
         let mut places = [side_places(0, &self.name_before(name))?, side_places(1, name)?];
         let units: [Vec<&Unit>; 2] = [0, 1].map(|side| places[side].iter().flat_map(|place| place.units.iter().map(|(_, unit)| *unit)).collect());
         // One crate: each unit has the same root file.
@@ -463,7 +536,11 @@ impl Joint<'_> {
         // place of the body.
         let outside = |places: &[Vec<Place>; 2]| -> BTreeSet<String> {
             let mut all = BTreeSet::new();
-            places.iter().flatten().flat_map(|place| place.own.iter()).for_each(|pred| cfgcond::atoms(pred, &mut all));
+            places
+                .iter()
+                .flatten()
+                .flat_map(|place| place.own.iter())
+                .for_each(|pred| cfgcond::atoms(pred, &mut all));
             all.retain(|atom| !atoms.contains(atom));
             all
         };
@@ -490,7 +567,12 @@ impl Joint<'_> {
             let values: Vec<bool> = (0..atoms.len()).map(|at| bits >> at & 1 == 1).collect();
             // The checked configurations with a unit that has these values and the body at a place.
             let configs = |place: &Place| -> BTreeSet<usize> {
-                place.units.iter().filter(|(_, unit)| atoms.iter().zip(&values).all(|(atom, value)| unit.cfg.contains(*atom) == *value)).map(|(config, _)| *config).collect()
+                place
+                    .units
+                    .iter()
+                    .filter(|(_, unit)| atoms.iter().zip(&values).all(|(atom, value)| unit.cfg.contains(*atom) == *value))
+                    .map(|(config, _)| *config)
+                    .collect()
             };
             for more in 0..(1usize << extra.len()) {
                 let mut valuation: Vec<(String, bool)> = atoms.iter().map(|atom| (*atom).clone()).zip(values.iter().copied()).collect();
@@ -499,16 +581,32 @@ impl Joint<'_> {
                 let cfg: BTreeSet<String> = valuation.iter().filter(|(_, value)| *value).map(|(atom, _)| atom.clone()).collect();
                 let on = |atom: &str| valuation.iter().find(|(name, _)| name == atom).map(|(_, value)| *value);
                 // The feature table excludes the build: a feature is on, and a feature that it sets is off.
-                let table = |side: usize| cfg.iter().filter_map(|atom| feature(atom)).any(|name| tables[side].get(name).into_iter().flatten().any(|next| on(&format!("feature=\"{next}\"")) == Some(false)));
+                let table = |side: usize| {
+                    cfg.iter().filter_map(|atom| feature(atom)).any(|name| {
+                        tables[side]
+                            .get(name)
+                            .into_iter()
+                            .flatten()
+                            .any(|next| on(&format!("feature=\"{next}\"")) == Some(false))
+                    })
+                };
                 // The places of the body in a build with these values: no attribute is false.
-                let found = [0, 1].map(|side| places[side].iter().filter(|place| !place.own.iter().any(|pred| cfgcond::eval(pred, &cfg) == Some(false))).collect::<Vec<_>>());
+                let found = [0, 1].map(|side| {
+                    places[side]
+                        .iter()
+                        .filter(|place| !place.own.iter().any(|pred| cfgcond::eval(pred, &cfg) == Some(false)))
+                        .collect::<Vec<_>>()
+                });
                 // No tree has the body in this build, or the build cannot occur.
                 if (0..2).all(|side| !trees[side] || table(side) || found[side].is_empty()) {
                     continue;
                 }
                 // One checked configuration has the body at these places with these values.
                 let checked = if trees == [true, true] {
-                    found.iter().all(|side| !side.is_empty()) && found[0].iter().all(|before| found[1].iter().all(|after| !configs(before).is_disjoint(&configs(after))))
+                    found.iter().all(|side| !side.is_empty())
+                        && found[0]
+                            .iter()
+                            .all(|before| found[1].iter().all(|after| !configs(before).is_disjoint(&configs(after))))
                 } else {
                     // One tree: a checked unit has the body at each place with these values.
                     found[first].iter().all(|place| !configs(place).is_empty())
@@ -536,7 +634,10 @@ impl Joint<'_> {
             Gap::Many(count) => format!("{GAP}this compare uses {count} build conditions (the limit is {LIMIT})"),
             Gap::Outside => format!("{GAP}this compare uses a build condition of a different crate, or of a file that a different crate also reads"),
             Gap::Valuation(valuation) => {
-                let state: Vec<String> = valuation.iter().map(|(atom, value)| format!("{} {}", show(atom), if *value { "on" } else { "off" })).collect();
+                let state: Vec<String> = valuation
+                    .iter()
+                    .map(|(atom, value)| format!("{} {}", show(atom), if *value { "on" } else { "off" }))
+                    .collect();
                 let selection = self.selection(name, valuation);
                 let fix = match &selection {
                     // [R85.5-1] A list that is not the full list: the options of the state.
@@ -545,7 +646,10 @@ impl Joint<'_> {
                         format!(". To check it: `{start}--features {}`", selection.features.join(","))
                     }
                     // The added configuration is in the list, and the gap stays.
-                    Some(selection) if added.contains(selection) => format!(". Semilla added the configuration `{}` for this state. The configuration does not build before the step, or it does not give this state", selection_name(selection)),
+                    Some(selection) if added.contains(selection) => format!(
+                        ". Semilla added the configuration `{}` for this state. The configuration does not build before the step, or it does not give this state",
+                        selection_name(selection)
+                    ),
                     // An entry of `feature-sets` adds its features to the default features.
                     Some(selection) if !selection.no_default => {
                         let set: Vec<String> = selection.features.iter().map(|name| format!("\"{name}\"")).collect();
@@ -566,19 +670,33 @@ impl Joint<'_> {
     /// joint check reads the true values of the units of the configuration from the compiler.
     fn selection(&self, name: &str, valuation: &[(String, bool)]) -> Option<Selection> {
         let units = self.units(1, name)?;
-        let on: Vec<&str> = valuation.iter().filter(|(_, value)| *value).filter_map(|(atom, _)| feature(atom)).collect();
-        let off: Vec<&str> = valuation.iter().filter(|(_, value)| !*value).filter_map(|(atom, _)| feature(atom)).collect();
+        let on: Vec<&str> = valuation
+            .iter()
+            .filter(|(_, value)| *value)
+            .filter_map(|(atom, _)| feature(atom))
+            .collect();
+        let off: Vec<&str> = valuation
+            .iter()
+            .filter(|(_, value)| !*value)
+            .filter_map(|(atom, _)| feature(atom))
+            .collect();
         if on.is_empty() {
             return None;
         }
         // A checked unit of the body has this feature state: a selection does not help.
         let features: Vec<&(String, bool)> = valuation.iter().filter(|(atom, _)| feature(atom).is_some()).collect();
-        if units.iter().any(|unit| features.iter().all(|(atom, value)| unit.cfg.contains(atom) == *value)) {
+        if units
+            .iter()
+            .any(|unit| features.iter().all(|(atom, value)| unit.cfg.contains(atom) == *value))
+        {
             return None;
         }
         // The other atoms: a checked unit of the body must have their values.
         let other: Vec<&(String, bool)> = valuation.iter().filter(|(atom, _)| feature(atom).is_none()).collect();
-        if !units.iter().any(|unit| other.iter().all(|(atom, value)| unit.cfg.contains(atom) == *value)) {
+        if !units
+            .iter()
+            .any(|unit| other.iter().all(|(atom, value)| unit.cfg.contains(atom) == *value))
+        {
             return None;
         }
         let table = feature_table(self.manifest(1, &units[0].package));
@@ -592,7 +710,10 @@ impl Joint<'_> {
         let mut default = set("default");
         default.remove("default");
         let no_default = off.iter().any(|name| default.contains(*name));
-        Some(Selection { no_default, features: on.iter().map(|name| name.to_string()).collect() })
+        Some(Selection {
+            no_default,
+            features: on.iter().map(|name| name.to_string()).collect(),
+        })
     }
 
     /// The result of the step. `plain`: the result with the rule off for each covered
@@ -610,7 +731,14 @@ impl Joint<'_> {
     /// `added`: the feature selections that Semilla added for this step. The second part of
     /// the result is each other selection that gives a state of a gap (batch 5u, part C), in
     /// the order of the bodies and of their states.
-    pub(crate) fn settle(&self, plain: Vec<BodyComparison>, atoms: &BTreeSet<String>, property: bool, added: &[Selection], run: &dyn Fn(&Mode) -> anyhow::Result<Vec<BodyComparison>>) -> anyhow::Result<(Vec<BodyComparison>, Vec<Selection>)> {
+    pub(crate) fn settle(
+        &self,
+        plain: Vec<BodyComparison>,
+        atoms: &BTreeSet<String>,
+        property: bool,
+        added: &[Selection],
+        run: &dyn Fn(&Mode) -> anyhow::Result<Vec<BodyComparison>>,
+    ) -> anyhow::Result<(Vec<BodyComparison>, Vec<Selection>)> {
         if atoms.is_empty() {
             return Ok((plain, Vec::new()));
         }
@@ -634,7 +762,8 @@ impl Joint<'_> {
             }
             map
         };
-        let result = |map: &BTreeMap<Key, Option<BodyComparison>>, body: &BodyComparison| -> Option<BodyComparison> { map.get(&key(body)).cloned().flatten() };
+        let result =
+            |map: &BTreeMap<Key, Option<BodyComparison>>, body: &BodyComparison| -> Option<BodyComparison> { map.get(&key(body)).cloned().flatten() };
         // R86.5-1: each run of the body compare in a mode of the rule.
         let run = |mode: &Mode| {
             semilla_core::timing::count(SETTLE_PHASE, "compare runs", 1);
@@ -642,7 +771,12 @@ impl Joint<'_> {
         };
         let strict = by_name(run(&Mode::Strict)?);
         let proved = |body: &BodyComparison| property || matches!(body.status, BodyStatus::Equal { .. });
-        let open: Vec<usize> = plain.iter().enumerate().filter(|(_, body)| proved(body) && result(&strict, body).as_ref() != Some(*body)).map(|(at, _)| at).collect();
+        let open: Vec<usize> = plain
+            .iter()
+            .enumerate()
+            .filter(|(_, body)| proved(body) && result(&strict, body).as_ref() != Some(*body))
+            .map(|(at, _)| at)
+            .collect();
         if open.is_empty() {
             return Ok((plain, Vec::new()));
         }
@@ -655,14 +789,22 @@ impl Joint<'_> {
         let mut wanted: Vec<Selection> = Vec::new();
         for at in open {
             let body = &out[at];
-            let used: BTreeSet<String> = single.iter().filter(|(_, found)| result(found, body).as_ref() != Some(body)).map(|(atom, _)| (*atom).clone()).collect();
+            let used: BTreeSet<String> = single
+                .iter()
+                .filter(|(_, found)| result(found, body).as_ref() != Some(body))
+                .map(|(atom, _)| (*atom).clone())
+                .collect();
             let mut only = |atoms: &BTreeSet<String>, files: &BTreeSet<String>| {
-                let found = groups.entry((atoms.clone(), files.clone())).or_insert_with(|| run(&Mode::Only(atoms.clone(), files.clone())).ok().map(by_name));
+                let found = groups
+                    .entry((atoms.clone(), files.clone()))
+                    .or_insert_with(|| run(&Mode::Only(atoms.clone(), files.clone())).ok().map(by_name));
                 found.as_ref().is_some_and(|found| result(found, body).as_ref() == Some(body))
             };
             let trees = [body.status != BodyStatus::AfterOnly, body.status != BodyStatus::BeforeOnly];
             let mut missing = Vec::new();
-            let Err(gap) = self.check(&body.name, trees, &used, &mut missing, &mut only) else { continue };
+            let Err(gap) = self.check(&body.name, trees, &used, &mut missing, &mut only) else {
+                continue;
+            };
             for selection in missing.iter().filter_map(|valuation| self.selection(&body.name, valuation)) {
                 if !added.contains(&selection) && !wanted.contains(&selection) {
                     wanted.push(selection);
@@ -671,7 +813,10 @@ impl Joint<'_> {
             let text = self.text(&body.name, &gap, added);
             let mut body = match result(&strict, body) {
                 Some(body) => body,
-                None => BodyComparison { status: BodyStatus::Different { cfg_changed: true }, ..body.clone() },
+                None => BodyComparison {
+                    status: BodyStatus::Different { cfg_changed: true },
+                    ..body.clone()
+                },
             };
             body.config.push(text);
             out[at] = body;
@@ -695,26 +840,52 @@ mod tests {
     fn load_source(features: &str, source: &str) -> (tempfile::TempDir, Workspace) {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("src")).unwrap();
-        std::fs::write(dir.path().join("Cargo.toml"), format!("[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[features]\n{features}")).unwrap();
+        std::fs::write(
+            dir.path().join("Cargo.toml"),
+            format!("[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[features]\n{features}"),
+        )
+        .unwrap();
         std::fs::write(dir.path().join(LIB), source).unwrap();
         let ws = Workspace::load(dir.path()).unwrap();
         (dir, ws)
     }
 
     fn atom(name: &str) -> String {
-        if name.len() == 2 { format!("feature=\"{name}\"") } else { name.to_string() }
+        if name.len() == 2 {
+            format!("feature=\"{name}\"")
+        } else {
+            name.to_string()
+        }
     }
 
     /// One configuration with one library unit for each list of true names.
     fn truths(list: &[&[&str]]) -> Vec<ConfigTruth> {
-        let unit = |names: &[&str]| Unit { target: "demo.lib".to_string(), package: String::new(), cfg: names.iter().map(|name| atom(name)).collect(), files: [LIB.to_string()].into(), root: LIB.to_string() };
-        list.iter().enumerate().map(|(at, names)| ConfigTruth { name: format!("c{at}"), units: vec![unit(names)], known: true }).collect()
+        let unit = |names: &[&str]| Unit {
+            target: "demo.lib".to_string(),
+            package: String::new(),
+            cfg: names.iter().map(|name| atom(name)).collect(),
+            files: [LIB.to_string()].into(),
+            root: LIB.to_string(),
+        };
+        list.iter()
+            .enumerate()
+            .map(|(at, names)| ConfigTruth {
+                name: format!("c{at}"),
+                units: vec![unit(names)],
+                known: true,
+            })
+            .collect()
     }
 
     /// The body `demo::m::cut` at line 4, in each configuration.
     fn bodies(count: usize) -> Bodies {
-        let seen = Seen { places: BTreeMap::from([(Some((LIB.to_string(), 4)), (0..count).map(|at| (at, "demo.lib".to_string())).collect())]) };
-        [BTreeMap::from([(BODY.to_string(), seen.clone())]), BTreeMap::from([(BODY.to_string(), seen)])]
+        let seen = Seen {
+            places: BTreeMap::from([(Some((LIB.to_string(), 4)), (0..count).map(|at| (at, "demo.lib".to_string())).collect())]),
+        };
+        [
+            BTreeMap::from([(BODY.to_string(), seen.clone())]),
+            BTreeMap::from([(BODY.to_string(), seen)]),
+        ]
     }
 
     fn set(names: &[&str]) -> BTreeSet<String> {
@@ -726,7 +897,13 @@ mod tests {
         let (_dir, ws) = load(features);
         let truths = [truths(list), truths(list)];
         let bodies = bodies(list.len());
-        let joint = Joint { sides: [&ws, &ws], truths: &truths, bodies: &bodies, renames: &BTreeMap::new(), options: false };
+        let joint = Joint {
+            sides: [&ws, &ws],
+            truths: &truths,
+            bodies: &bodies,
+            renames: &BTreeMap::new(),
+            options: false,
+        };
         joint.check(BODY, [true, true], &set(atoms), &mut Vec::new(), &mut |_, files| files.contains(LIB))
     }
 
@@ -736,7 +913,8 @@ mod tests {
 
     #[test]
     fn the_feature_table_has_each_chain() {
-        let manifest = "[features]\ndefault = [\"std\"]\nstd = [\"alloc\"]\nalloc = []\nfull = [\"std\", \"dep:serde\", \"serde/derive\"]\n".to_string();
+        let manifest =
+            "[features]\ndefault = [\"std\"]\nstd = [\"alloc\"]\nalloc = []\nfull = [\"std\", \"dep:serde\", \"serde/derive\"]\n".to_string();
         let table = feature_table(Some(&manifest));
         let names = |name: &str| table[name].iter().map(String::as_str).collect::<Vec<_>>();
         assert_eq!(names("default"), ["alloc", "std"]);
@@ -750,30 +928,54 @@ mod tests {
         let table = "fa = []\nfb = []\nfc = []\n";
         // Probe d11e: each feature is covered, and the list has no unit with only one of them.
         assert_eq!(check(table, &[&[], &["fa", "fb"]], &["fa", "fb"]), gap(&[("fa", true), ("fb", false)]));
-        assert_eq!(check(table, &[&[], &["fa", "fb"], &["fa"]], &["fa", "fb"]), gap(&[("fa", false), ("fb", true)]));
+        assert_eq!(
+            check(table, &[&[], &["fa", "fb"], &["fa"]], &["fa", "fb"]),
+            gap(&[("fa", false), ("fb", true)])
+        );
         assert_eq!(check(table, &[&[], &["fa", "fb"], &["fa"], &["fb"]], &["fa", "fb"]), Ok(()));
         // One atom: the rule of batch 5s.
         assert_eq!(check(table, &[&[], &["fa", "fb"]], &["fa"]), Ok(()));
         assert_eq!(check(table, &[&["fa"], &["fa", "fb"]], &["fa"]), gap(&[("fa", false)]));
         // A profile atom with a feature: four valuations.
         let three: &[&[&str]] = &[&["debug_assertions"], &[], &["debug_assertions", "fa"]];
-        assert_eq!(check(table, three, &["debug_assertions", "fa"]), gap(&[("debug_assertions", false), ("fa", true)]));
-        assert_eq!(check(table, &[three[0], three[1], three[2], &["fa"]], &["debug_assertions", "fa"]), Ok(()));
+        assert_eq!(
+            check(table, three, &["debug_assertions", "fa"]),
+            gap(&[("debug_assertions", false), ("fa", true)])
+        );
+        assert_eq!(
+            check(table, &[three[0], three[1], three[2], &["fa"]], &["debug_assertions", "fa"]),
+            Ok(())
+        );
     }
 
     #[test]
     fn only_an_exact_cause_excludes_a_valuation() {
         // The feature table: `fa` sets `fb`, also through a chain.
-        assert_eq!(check("fa = [\"fb\"]\nfb = []\n", &[&[], &["fa", "fb"]], &["fa", "fb"]), gap(&[("fa", false), ("fb", true)]));
+        assert_eq!(
+            check("fa = [\"fb\"]\nfb = []\n", &[&[], &["fa", "fb"]], &["fa", "fb"]),
+            gap(&[("fa", false), ("fb", true)])
+        );
         assert_eq!(check("fa = [\"fb\"]\nfb = []\n", &[&[], &["fa", "fb"], &["fb"]], &["fa", "fb"]), Ok(()));
-        assert_eq!(check("fa = [\"fx\"]\nfx = [\"fb\"]\nfb = []\n", &[&[], &["fa", "fb"], &["fb"]], &["fa", "fb"]), Ok(()));
+        assert_eq!(
+            check("fa = [\"fx\"]\nfx = [\"fb\"]\nfb = []\n", &[&[], &["fa", "fb"], &["fb"]], &["fa", "fb"]),
+            Ok(())
+        );
         // An entry for a feature of a dependency excludes no valuation.
-        assert_eq!(check("fa = [\"dep/fb\"]\nfb = []\n", &[&[], &["fa", "fb"], &["fb"]], &["fa", "fb"]), gap(&[("fa", true), ("fb", false)]));
+        assert_eq!(
+            check("fa = [\"dep/fb\"]\nfb = []\n", &[&[], &["fa", "fb"], &["fb"]], &["fa", "fb"]),
+            gap(&[("fa", true), ("fb", false)])
+        );
         // The module of the body has `#[cfg(feature = "fc")]`: no build with `fc` off has the body.
         assert_eq!(check("fa = []\nfc = []\n", &[&["fc"], &["fa", "fc"]], &["fa", "fc"]), Ok(()));
-        assert_eq!(check("fa = []\nfc = []\n", &[&["fa", "fc"]], &["fa", "fc"]), gap(&[("fa", false), ("fc", true)]));
+        assert_eq!(
+            check("fa = []\nfc = []\n", &[&["fa", "fc"]], &["fa", "fc"]),
+            gap(&[("fa", false), ("fc", true)])
+        );
         // The condition of the module has an atom out of the set: a build with `fc` on has the body.
-        assert_eq!(check("fa = []\nfb = []\n", &[&["fc"], &["fa", "fb", "fc"]], &["fa", "fb"]), gap(&[("fa", true), ("fb", false)]));
+        assert_eq!(
+            check("fa = []\nfb = []\n", &[&["fc"], &["fa", "fb", "fc"]], &["fa", "fb"]),
+            gap(&[("fa", true), ("fb", false)])
+        );
     }
 
     /// The check of a body at a line of a source text. Each checked unit has `fc`. The
@@ -788,8 +990,16 @@ mod tests {
             let units = seen.places.pop_first().unwrap().1;
             seen.places.insert(Some((LIB.to_string(), line)), units);
         }
-        let joint = Joint { sides: [&ws, &ws], truths: &truths, bodies: &bodies, renames: &BTreeMap::new(), options: false };
-        joint.check(BODY, [true, true], &set(&["fa", "fc"]), &mut Vec::new(), &mut |_, files| files.contains(LIB))
+        let joint = Joint {
+            sides: [&ws, &ws],
+            truths: &truths,
+            bodies: &bodies,
+            renames: &BTreeMap::new(),
+            options: false,
+        };
+        joint.check(BODY, [true, true], &set(&["fa", "fc"]), &mut Vec::new(), &mut |_, files| {
+            files.contains(LIB)
+        })
     }
 
     #[test]
@@ -797,17 +1007,32 @@ mod tests {
         let open = gap(&[("fa", false), ("fc", false)]);
         assert_eq!(check_at(SOURCE, 4), Ok(()));
         // Probe w2: an item under `cfg` is on the line of the body. The body is in each build.
-        assert_eq!(check_at("#[cfg(feature = \"fc\")] pub fn z() {} pub fn cut(a: u64) -> u64 { a }\n", 1), open);
+        assert_eq!(
+            check_at("#[cfg(feature = \"fc\")] pub fn z() {} pub fn cut(a: u64) -> u64 { a }\n", 1),
+            open
+        );
         // Probe w2e: a module under `cfg` ends on the line of the body.
-        assert_eq!(check_at("#[cfg(feature = \"fc\")]\npub mod z {\n} pub fn cut(a: u64) -> u64 { a }\n", 3), open);
+        assert_eq!(
+            check_at("#[cfg(feature = \"fc\")]\npub mod z {\n} pub fn cut(a: u64) -> u64 { a }\n", 3),
+            open
+        );
         // Probe w2s: a module under `cfg` starts on the line of the body.
         let after = "pub fn cut(a: u64) -> u64 { a } #[cfg(feature = \"fc\")] pub mod z {\n    pub fn in_z() {}\n}\n";
         assert_eq!(check_at(after, 1), open);
         assert_eq!(check_at(after, 2), Ok(()));
         // The item has the full line: the attribute is on the line, and a line comment is after it.
-        assert_eq!(check_at("#[cfg(feature = \"fc\")] pub fn cut(a: u64) -> u64 { a } // one line\n", 1), Ok(()));
-        assert_eq!(check_at("pub fn top() {}\n    #[cfg(feature = \"fc\")]\n    pub fn cut(a: u64) -> u64 { a }\n", 3), Ok(()));
-        assert_eq!(check_at("#[cfg(feature = \"fc\")] pub fn cut(a: u64) -> u64 { a } /* c */ pub fn top() {}\n", 1), open);
+        assert_eq!(
+            check_at("#[cfg(feature = \"fc\")] pub fn cut(a: u64) -> u64 { a } // one line\n", 1),
+            Ok(())
+        );
+        assert_eq!(
+            check_at("pub fn top() {}\n    #[cfg(feature = \"fc\")]\n    pub fn cut(a: u64) -> u64 { a }\n", 3),
+            Ok(())
+        );
+        assert_eq!(
+            check_at("#[cfg(feature = \"fc\")] pub fn cut(a: u64) -> u64 { a } /* c */ pub fn top() {}\n", 1),
+            open
+        );
         // A line that the tree does not have gives no exclusion.
         assert_eq!(check_at("#[cfg(feature = \"fc\")] pub fn cut(a: u64) -> u64 { a }\n", 7), open);
     }
@@ -832,8 +1057,17 @@ mod tests {
         for (at, (line, _)) in list.iter().enumerate() {
             seen.add(Some(&(LIB.to_string(), *line)), at, "demo.lib");
         }
-        let bodies = [BTreeMap::from([(BODY.to_string(), seen.clone())]), BTreeMap::from([(BODY.to_string(), seen)])];
-        let joint = Joint { sides: [&ws, &ws], truths: &truths, bodies: &bodies, renames: &BTreeMap::new(), options: false };
+        let bodies = [
+            BTreeMap::from([(BODY.to_string(), seen.clone())]),
+            BTreeMap::from([(BODY.to_string(), seen)]),
+        ];
+        let joint = Joint {
+            sides: [&ws, &ws],
+            truths: &truths,
+            bodies: &bodies,
+            renames: &BTreeMap::new(),
+            options: false,
+        };
         joint.check(BODY, [true, true], &set(atoms), &mut Vec::new(), &mut |_, files| files.contains(LIB))
     }
 
@@ -844,7 +1078,10 @@ mod tests {
         assert_eq!(check_twins(&[(3, &[]), (5, &["fa", "fb"])], &["fb"]), gap(&[("fa", true), ("fb", false)]));
         assert_eq!(check_twins(&[(3, &[]), (5, &["fa", "fb"]), (5, &["fa"])], &["fb"]), Ok(()));
         // The two atoms in the set give the same result.
-        assert_eq!(check_twins(&[(3, &[]), (5, &["fa", "fb"])], &["fa", "fb"]), gap(&[("fa", true), ("fb", false)]));
+        assert_eq!(
+            check_twins(&[(3, &[]), (5, &["fa", "fb"])], &["fa", "fb"]),
+            gap(&[("fa", true), ("fb", false)])
+        );
         // Only one twin has a unit: the other twin has no place.
         assert_eq!(check_twins(&[(5, &["fa", "fb"]), (5, &["fa"])], &["fb"]), Ok(()));
         // The units with one name at two places are two places.
@@ -861,12 +1098,21 @@ mod tests {
         let (_dir, ws) = load("fa = []\n");
         let bodies = bodies(2);
         let same = [truths(&[&[], &["fa"]]), truths(&[&[], &["fa"]])];
-        let joint = Joint { sides: [&ws, &ws], truths: &same, bodies: &bodies, renames: &BTreeMap::new(), options: false };
+        let joint = Joint {
+            sides: [&ws, &ws],
+            truths: &same,
+            bodies: &bodies,
+            renames: &BTreeMap::new(),
+            options: false,
+        };
         assert_eq!(joint.check(BODY, [true, true], &set(&["fa"]), &mut Vec::new(), &mut |_, _| true), Ok(()));
         // The step changes the features of each configuration: no configuration has `fa` off in the two trees.
         let moved = [truths(&[&[], &["fa"]]), truths(&[&["fa"], &[]])];
         let joint = Joint { truths: &moved, ..joint };
-        assert_eq!(joint.check(BODY, [true, true], &set(&["fa"]), &mut Vec::new(), &mut |_, _| true), gap(&[("fa", false)]));
+        assert_eq!(
+            joint.check(BODY, [true, true], &set(&["fa"]), &mut Vec::new(), &mut |_, _| true),
+            gap(&[("fa", false)])
+        );
     }
 
     #[test]
@@ -878,22 +1124,44 @@ mod tests {
         let (_dir, ws) = load(table);
         let sides = [truths(list), truths(list)];
         let seen = bodies(2);
-        let joint = Joint { sides: [&ws, &ws], truths: &sides, bodies: &seen, renames: &BTreeMap::new(), options: false };
+        let joint = Joint {
+            sides: [&ws, &ws],
+            truths: &sides,
+            bodies: &seen,
+            renames: &BTreeMap::new(),
+            options: false,
+        };
         // The proof uses a condition that the unit of the body does not evaluate.
-        assert_eq!(joint.check(BODY, [true, true], &set(&["fa"]), &mut Vec::new(), &mut |_, _| false), Err(Gap::Outside));
+        assert_eq!(
+            joint.check(BODY, [true, true], &set(&["fa"]), &mut Vec::new(), &mut |_, _| false),
+            Err(Gap::Outside)
+        );
         // A body with no record of its units.
-        assert_eq!(joint.check("demo::none", [true, true], &set(&["fa"]), &mut Vec::new(), &mut |_, _| true), Err(Gap::NoUnit));
+        assert_eq!(
+            joint.check("demo::none", [true, true], &set(&["fa"]), &mut Vec::new(), &mut |_, _| true),
+            Err(Gap::NoUnit)
+        );
         // The units of the body are units of two crates.
         let mut two = sides.clone();
         two[1][1].units[0].root = "tests/it.rs".to_string();
         let joint = Joint { truths: &two, ..joint };
-        assert_eq!(joint.check(BODY, [true, true], &set(&["fa"]), &mut Vec::new(), &mut |_, _| true), Err(Gap::NoUnit));
+        assert_eq!(
+            joint.check(BODY, [true, true], &set(&["fa"]), &mut Vec::new(), &mut |_, _| true),
+            Err(Gap::NoUnit)
+        );
         // A unit of a different crate reads the file: the file is not a file of one crate.
         let mut shared = sides.clone();
-        let other = Unit { target: "it.test".to_string(), root: "tests/it.rs".to_string(), ..shared[0][0].units[0].clone() };
+        let other = Unit {
+            target: "it.test".to_string(),
+            root: "tests/it.rs".to_string(),
+            ..shared[0][0].units[0].clone()
+        };
         shared[0][0].units.push(other);
         let joint = Joint { truths: &shared, ..joint };
-        assert_eq!(joint.check(BODY, [true, true], &set(&["fa"]), &mut Vec::new(), &mut |_, files| files.contains(LIB)), Err(Gap::Outside));
+        assert_eq!(
+            joint.check(BODY, [true, true], &set(&["fa"]), &mut Vec::new(), &mut |_, files| files.contains(LIB)),
+            Err(Gap::Outside)
+        );
     }
 
     // rule+ R85.5-1
@@ -901,8 +1169,22 @@ mod tests {
     #[test]
     fn a_proof_with_a_gap_gets_the_strict_result_and_the_gap_text() {
         let (_dir, ws) = load("fa = []\nfb = []\n");
-        let body = |name: &str, status: BodyStatus| BodyComparison { graphs: Vec::new(), name: name.to_string(), status, config: Vec::new(), differs_in: Vec::new(), equal_in: Vec::new(), stopped: Vec::new(), span: None, range: None, elements: None };
-        let equal = |level: &str| BodyStatus::Equal { level: level.to_string(), proof: Vec::new() };
+        let body = |name: &str, status: BodyStatus| BodyComparison {
+            graphs: Vec::new(),
+            name: name.to_string(),
+            status,
+            config: Vec::new(),
+            differs_in: Vec::new(),
+            equal_in: Vec::new(),
+            stopped: Vec::new(),
+            span: None,
+            range: None,
+            elements: None,
+        };
+        let equal = |level: &str| BodyStatus::Equal {
+            level: level.to_string(),
+            proof: Vec::new(),
+        };
         let plain = vec![body(BODY, equal("n3")), body("demo::top", equal("n0"))];
         let stopped = vec![body(BODY, BodyStatus::Different { cfg_changed: false }), body("demo::top", equal("n0"))];
         let runs = RefCell::new(Vec::new());
@@ -916,19 +1198,33 @@ mod tests {
         let settle_with = |list: &[&[&str]], options: bool| {
             let truths = [truths(list), truths(list)];
             let bodies = bodies(list.len());
-            let joint = Joint { sides: [&ws, &ws], truths: &truths, bodies: &bodies, renames: &BTreeMap::new(), options };
+            let joint = Joint {
+                sides: [&ws, &ws],
+                truths: &truths,
+                bodies: &bodies,
+                renames: &BTreeMap::new(),
+                options,
+            };
             joint.settle(plain.clone(), &set(&["fa", "fb"]), false, &[], &run).unwrap().0
         };
         let settle = |list: &[&[&str]]| settle_with(list, false);
         // R85.5-1: a list that is not the full list (design 85) names the options of the state;
         // Semilla adds no configuration.
         let out = settle_with(&[&[], &["fa", "fb"]], true);
-        assert_eq!(out[0].config, ["not checked together: `feature = \"fa\"` on with `feature = \"fb\"` off. To check it: `--features fa`"]);
+        assert_eq!(
+            out[0].config,
+            ["not checked together: `feature = \"fa\"` on with `feature = \"fb\"` off. To check it: `--features fa`"]
+        );
         runs.borrow_mut().clear();
         // R85.5-1, the negative case: the full list keeps the text of batch 5u.
         let out = settle(&[&[], &["fa", "fb"]]);
         assert_eq!(out[0].status, BodyStatus::Different { cfg_changed: false });
-        assert_eq!(out[0].config, ["not checked together: `feature = \"fa\"` on with `feature = \"fb\"` off. Add `feature-sets = [[\"fa\"]]` to `[workspace.metadata.semilla]`"]);
+        assert_eq!(
+            out[0].config,
+            [
+                "not checked together: `feature = \"fa\"` on with `feature = \"fb\"` off. Add `feature-sets = [[\"fa\"]]` to `[workspace.metadata.semilla]`"
+            ]
+        );
         assert_eq!(out[1], plain[1]);
         assert_eq!(runs.borrow().len(), 4, "{:?}", runs.borrow());
         // Each valuation is in the list: the plain result stands.
@@ -936,7 +1232,13 @@ mod tests {
         // No covered atom, or a strict result that is equal: no more runs.
         let truths = [truths(&[&[]]), truths(&[&[]])];
         let bodies = bodies(1);
-        let joint = Joint { sides: [&ws, &ws], truths: &truths, bodies: &bodies, renames: &BTreeMap::new(), options: false };
+        let joint = Joint {
+            sides: [&ws, &ws],
+            truths: &truths,
+            bodies: &bodies,
+            renames: &BTreeMap::new(),
+            options: false,
+        };
         runs.borrow_mut().clear();
         assert_eq!(joint.settle(plain.clone(), &BTreeSet::new(), false, &[], &run).unwrap().0, plain);
         assert!(runs.borrow().is_empty());
@@ -952,12 +1254,32 @@ mod tests {
     #[test]
     fn two_bodies_with_one_key_never_get_the_result_of_the_other() {
         let (_dir, ws) = load("fa = []\nfb = []\n");
-        let equal = BodyStatus::Equal { level: "n0".to_string(), proof: Vec::new() };
-        let body = |line: usize, range: (usize, usize)| BodyComparison { graphs: Vec::new(), name: BODY.to_string(), status: equal.clone(), config: Vec::new(), differs_in: Vec::new(), equal_in: Vec::new(), stopped: Vec::new(), span: Some((LIB.to_string(), line)), range: Some(range), elements: None };
+        let equal = BodyStatus::Equal {
+            level: "n0".to_string(),
+            proof: Vec::new(),
+        };
+        let body = |line: usize, range: (usize, usize)| BodyComparison {
+            graphs: Vec::new(),
+            name: BODY.to_string(),
+            status: equal.clone(),
+            config: Vec::new(),
+            differs_in: Vec::new(),
+            equal_in: Vec::new(),
+            stopped: Vec::new(),
+            span: Some((LIB.to_string(), line)),
+            range: Some(range),
+            elements: None,
+        };
         let list: &[&[&str]] = &[&[], &["fa", "fb"], &["fa"], &["fb"]];
         let truths = [truths(list), truths(list)];
         let bodies = bodies(list.len());
-        let joint = Joint { sides: [&ws, &ws], truths: &truths, bodies: &bodies, renames: &BTreeMap::new(), options: false };
+        let joint = Joint {
+            sides: [&ws, &ws],
+            truths: &truths,
+            bodies: &bodies,
+            renames: &BTreeMap::new(),
+            options: false,
+        };
         let settle = |plain: Vec<BodyComparison>| {
             let runs = RefCell::new(0);
             let run = |_: &Mode| -> anyhow::Result<Vec<BodyComparison>> {
@@ -968,7 +1290,11 @@ mod tests {
             (out, runs.into_inner())
         };
         let (out, _) = settle(vec![body(4, (1, 2)), body(4, (3, 4))]);
-        assert_eq!(out.iter().map(|body| body.range).collect::<Vec<_>>(), [Some((1, 2)), Some((3, 4))], "{out:?}");
+        assert_eq!(
+            out.iter().map(|body| body.range).collect::<Vec<_>>(),
+            [Some((1, 2)), Some((3, 4))],
+            "{out:?}"
+        );
         assert!(out.iter().all(|body| !matches!(body.status, BodyStatus::Equal { .. })), "{out:?}");
         // The negative case: two places, two keys: the plain results stand after the strict run.
         let plain = vec![body(4, (1, 2)), body(9, (3, 4))];
@@ -985,19 +1311,34 @@ mod tests {
         let full = truths(&[&["fc"], &["fa", "fc"]]);
         let part = truths(&[&["fa", "fc"], &["fa", "fc"]]);
         let sides = [part.clone(), full.clone()];
-        let joint = Joint { sides: [&ws, &ws], truths: &sides, bodies: &after_only, renames: &BTreeMap::new(), options: false };
+        let joint = Joint {
+            sides: [&ws, &ws],
+            truths: &sides,
+            bodies: &after_only,
+            renames: &BTreeMap::new(),
+            options: false,
+        };
         // The tree after the step has each state. The tree before the step has no part.
         assert_eq!(joint.check(BODY, [false, true], &set(&["fa"]), &mut Vec::new(), &mut |_, _| true), Ok(()));
         // The state is only in the tree with no body: the gap stays.
         let sides = [full, part];
         let joint = Joint { truths: &sides, ..joint };
         let mut missing = Vec::new();
-        assert_eq!(joint.check(BODY, [false, true], &set(&["fa"]), &mut missing, &mut |_, _| true), gap(&[("fa", false)]));
+        assert_eq!(
+            joint.check(BODY, [false, true], &set(&["fa"]), &mut missing, &mut |_, _| true),
+            gap(&[("fa", false)])
+        );
         assert_eq!(missing.len(), 1);
         // No tree has the body: no answer.
-        assert_eq!(joint.check(BODY, [false, false], &set(&["fa"]), &mut Vec::new(), &mut |_, _| true), Err(Gap::NoUnit));
+        assert_eq!(
+            joint.check(BODY, [false, false], &set(&["fa"]), &mut Vec::new(), &mut |_, _| true),
+            Err(Gap::NoUnit)
+        );
         // The check of two trees needs the record of the body in each tree.
-        assert_eq!(joint.check(BODY, [true, true], &set(&["fa"]), &mut Vec::new(), &mut |_, _| true), Err(Gap::NoUnit));
+        assert_eq!(
+            joint.check(BODY, [true, true], &set(&["fa"]), &mut Vec::new(), &mut |_, _| true),
+            Err(Gap::NoUnit)
+        );
     }
 
     #[test]
@@ -1005,18 +1346,43 @@ mod tests {
         // Batch 5u, part B: the body is not equal in the plain run. The rule changes only the
         // flag of the status. The list has a gap for the two atoms.
         let (_dir, ws) = load("fa = []\nfb = []\n");
-        let body = |status: BodyStatus| BodyComparison { graphs: Vec::new(), name: BODY.to_string(), status, config: Vec::new(), differs_in: Vec::new(), equal_in: Vec::new(), stopped: Vec::new(), span: None, range: None, elements: None };
+        let body = |status: BodyStatus| BodyComparison {
+            graphs: Vec::new(),
+            name: BODY.to_string(),
+            status,
+            config: Vec::new(),
+            differs_in: Vec::new(),
+            equal_in: Vec::new(),
+            stopped: Vec::new(),
+            span: None,
+            range: None,
+            elements: None,
+        };
         let list: &[&[&str]] = &[&[], &["fa", "fb"]];
         let truths = [truths(list), truths(list)];
         let bodies = bodies(list.len());
-        let joint = Joint { sides: [&ws, &ws], truths: &truths, bodies: &bodies, renames: &BTreeMap::new(), options: false };
-        for status in [BodyStatus::Different { cfg_changed: false }, BodyStatus::AfterOnly, BodyStatus::BeforeOnly] {
+        let joint = Joint {
+            sides: [&ws, &ws],
+            truths: &truths,
+            bodies: &bodies,
+            renames: &BTreeMap::new(),
+            options: false,
+        };
+        for status in [
+            BodyStatus::Different { cfg_changed: false },
+            BodyStatus::AfterOnly,
+            BodyStatus::BeforeOnly,
+        ] {
             let plain = vec![body(status.clone())];
             let strict = vec![body(BodyStatus::Different { cfg_changed: true })];
             let runs = RefCell::new(Vec::new());
             let run = |mode: &Mode| -> anyhow::Result<Vec<BodyComparison>> {
                 runs.borrow_mut().push(mode.clone());
-                Ok(if matches!(mode, Mode::Plain | Mode::Only(..)) { plain.clone() } else { strict.clone() })
+                Ok(if matches!(mode, Mode::Plain | Mode::Only(..)) {
+                    plain.clone()
+                } else {
+                    strict.clone()
+                })
             };
             // No property claim: the plain result stands, with no gap and no selection.
             let (out, wanted) = joint.settle(plain.clone(), &set(&["fa", "fb"]), false, &[], &run).unwrap();
@@ -1037,15 +1403,29 @@ mod tests {
             let (_dir, ws) = load(features);
             let truths = [truths(list), truths(list)];
             let bodies = bodies(list.len());
-            let joint = Joint { sides: [&ws, &ws], truths: &truths, bodies: &bodies, renames: &BTreeMap::new(), options: false };
+            let joint = Joint {
+                sides: [&ws, &ws],
+                truths: &truths,
+                bodies: &bodies,
+                renames: &BTreeMap::new(),
+                options: false,
+            };
             let valuation: Vec<(String, bool)> = valuation.iter().map(|(name, value)| (atom(name), *value)).collect();
             joint.selection(BODY, &valuation)
         };
-        let some = |no_default: bool, features: &[&str]| Some(Selection { no_default, features: features.iter().map(|name| name.to_string()).collect() });
+        let some = |no_default: bool, features: &[&str]| {
+            Some(Selection {
+                no_default,
+                features: features.iter().map(|name| name.to_string()).collect(),
+            })
+        };
         let table = "fa = []\nfb = []\nfc = []\n";
         let list: &[&[&str]] = &[&[], &["fa", "fb", "fc"]];
         assert_eq!(pick(table, list, &[("fa", true), ("fb", false)]), some(false, &["fa"]));
-        assert_eq!(pick(table, list, &[("fa", true), ("fb", false), ("fc", true)]), some(false, &["fa", "fc"]));
+        assert_eq!(
+            pick(table, list, &[("fa", true), ("fb", false), ("fc", true)]),
+            some(false, &["fa", "fc"])
+        );
         // No feature is on: the build with no default features is a part of the default list.
         assert_eq!(pick(table, list, &[("fa", false), ("fb", false)]), None);
         // A checked unit has the state: a selection does not help.
@@ -1053,12 +1433,24 @@ mod tests {
         // A feature that is on sets a feature that is off: no build has the state.
         assert_eq!(pick("fa = [\"fb\"]\nfb = []\n", list, &[("fa", true), ("fb", false)]), None);
         // A default feature is off: the selection has no default features.
-        assert_eq!(pick("default = [\"fb\"]\nfa = []\nfb = []\n", list, &[("fa", true), ("fb", false)]), some(true, &["fa"]));
-        assert_eq!(pick("default = [\"fc\"]\nfa = []\nfb = []\nfc = []\n", list, &[("fa", true), ("fb", false)]), some(false, &["fa"]));
+        assert_eq!(
+            pick("default = [\"fb\"]\nfa = []\nfb = []\n", list, &[("fa", true), ("fb", false)]),
+            some(true, &["fa"])
+        );
+        assert_eq!(
+            pick("default = [\"fc\"]\nfa = []\nfb = []\nfc = []\n", list, &[("fa", true), ("fb", false)]),
+            some(false, &["fa"])
+        );
         // An atom that is not a feature: a selection cannot set it. A checked unit must have it.
         assert_eq!(pick(table, list, &[("fa", true), ("fb", false), ("unix", true)]), None);
-        assert_eq!(pick(table, &[&["unix"], &["fa", "fb", "unix"]], &[("fa", true), ("fb", false), ("unix", true)]), some(false, &["fa"]));
-        assert_eq!(selection_name(&some(true, &["fa", "fc"]).unwrap()), "dev, no default features, features fa,fc");
+        assert_eq!(
+            pick(table, &[&["unix"], &["fa", "fb", "unix"]], &[("fa", true), ("fb", false), ("unix", true)]),
+            some(false, &["fa"])
+        );
+        assert_eq!(
+            selection_name(&some(true, &["fa", "fc"]).unwrap()),
+            "dev, no default features, features fa,fc"
+        );
         assert_eq!(selection_name(&some(false, &["fa"]).unwrap()), "dev, features fa");
     }
 
@@ -1067,8 +1459,22 @@ mod tests {
         // Batch 5u, part C: the list of the selections for the caller, and the text of a gap
         // that stays with the added configuration.
         let (_dir, ws) = load("fa = []\nfb = []\n");
-        let body = |name: &str, status: BodyStatus| BodyComparison { graphs: Vec::new(), name: name.to_string(), status, config: Vec::new(), differs_in: Vec::new(), equal_in: Vec::new(), stopped: Vec::new(), span: None, range: None, elements: None };
-        let equal = BodyStatus::Equal { level: "n3".to_string(), proof: Vec::new() };
+        let body = |name: &str, status: BodyStatus| BodyComparison {
+            graphs: Vec::new(),
+            name: name.to_string(),
+            status,
+            config: Vec::new(),
+            differs_in: Vec::new(),
+            equal_in: Vec::new(),
+            stopped: Vec::new(),
+            span: None,
+            range: None,
+            elements: None,
+        };
+        let equal = BodyStatus::Equal {
+            level: "n3".to_string(),
+            proof: Vec::new(),
+        };
         let plain = vec![body(BODY, equal)];
         let stopped = vec![body(BODY, BodyStatus::Different { cfg_changed: false })];
         let run = |mode: &Mode| -> anyhow::Result<Vec<BodyComparison>> {
@@ -1080,8 +1486,17 @@ mod tests {
         let list: &[&[&str]] = &[&[], &["fa", "fb"]];
         let truths = [truths(list), truths(list)];
         let bodies = bodies(list.len());
-        let joint = Joint { sides: [&ws, &ws], truths: &truths, bodies: &bodies, renames: &BTreeMap::new(), options: false };
-        let pick = |name: &str| Selection { no_default: false, features: vec![name.to_string()] };
+        let joint = Joint {
+            sides: [&ws, &ws],
+            truths: &truths,
+            bodies: &bodies,
+            renames: &BTreeMap::new(),
+            options: false,
+        };
+        let pick = |name: &str| Selection {
+            no_default: false,
+            features: vec![name.to_string()],
+        };
         let (out, wanted) = joint.settle(plain.clone(), &set(&["fa", "fb"]), false, &[], &run).unwrap();
         assert_eq!(wanted, [pick("fa"), pick("fb")]);
         assert!(out[0].config[0].contains("Add `feature-sets = [[\"fa\"]]`"), "{:?}", out[0].config);
@@ -1090,7 +1505,12 @@ mod tests {
         let (out, wanted) = joint.settle(plain.clone(), &set(&["fa", "fb"]), false, &[pick("fa")], &run).unwrap();
         assert_eq!(wanted, [pick("fb")]);
         assert_eq!(out[0].status, BodyStatus::Different { cfg_changed: false });
-        assert_eq!(out[0].config, ["not checked together: `feature = \"fa\"` on with `feature = \"fb\"` off. Semilla added the configuration `dev, features fa` for this state. The configuration does not build before the step, or it does not give this state"]);
+        assert_eq!(
+            out[0].config,
+            [
+                "not checked together: `feature = \"fa\"` on with `feature = \"fb\"` off. Semilla added the configuration `dev, features fa` for this state. The configuration does not build before the step, or it does not give this state"
+            ]
+        );
     }
 
     /// Design 61.15 (R61.15-2): the runs of one check share the construction of the opaque
@@ -1110,7 +1530,14 @@ mod tests {
         let span = Some(("src/lib.rs".to_string(), 2));
         let types = vec!["cfg demo::cut".to_string()];
         // The answers of a run: the opaque inputs of the body `demo::top`, for the two sides.
-        let answers = |opaque: &dyn OpaqueInputs| [false, true].map(|after| (opaque.callee(after, "demo::cut", span.as_ref(), &types), opaque.layout(after, "demo::cut", span.as_ref(), &types)));
+        let answers = |opaque: &dyn OpaqueInputs| {
+            [false, true].map(|after| {
+                (
+                    opaque.callee(after, "demo::cut", span.as_ref(), &types),
+                    opaque.layout(after, "demo::cut", span.as_ref(), &types),
+                )
+            })
+        };
         let first = Recorder::new(&bases);
         let plain = answers(&first);
         assert_eq!(bases.made(), 1);
@@ -1153,7 +1580,14 @@ mod tests {
         let (_dir, ws) = load_source("fa = []\n", source);
         let span = Some(("src/lib.rs".to_string(), 2));
         let types = vec!["cfg demo::cut".to_string()];
-        let answers = |opaque: &dyn OpaqueInputs| [false, true].map(|after| (opaque.callee(after, "demo::cut", span.as_ref(), &types), opaque.layout(after, "demo::cut", span.as_ref(), &types)));
+        let answers = |opaque: &dyn OpaqueInputs| {
+            [false, true].map(|after| {
+                (
+                    opaque.callee(after, "demo::cut", span.as_ref(), &types),
+                    opaque.layout(after, "demo::cut", span.as_ref(), &types),
+                )
+            })
+        };
         let guess = |bases: &OpaqueBases| {
             let truths = truths(&[&["fa"], &[]]);
             let _scope = crate::cfgcond::enter(crate::cfgcond::Cover::new(&[(&ws, &truths), (&ws, &truths)]));
@@ -1195,7 +1629,11 @@ mod tests {
     impl crate::PhaseStore for MemoryStore {
         fn key(&self, _kind: crate::PhaseKind, inputs: &[&[u8]]) -> String {
             // The test key is the full text of the inputs, with their lengths.
-            inputs.iter().map(|input| format!("{}:{}", input.len(), String::from_utf8_lossy(input))).collect::<Vec<_>>().join("|")
+            inputs
+                .iter()
+                .map(|input| format!("{}:{}", input.len(), String::from_utf8_lossy(input)))
+                .collect::<Vec<_>>()
+                .join("|")
         }
         fn get(&self, _kind: crate::PhaseKind, key: &str) -> Option<Vec<u8>> {
             let found = self.entries.lock().unwrap().get(key).cloned();
@@ -1214,13 +1652,21 @@ mod tests {
     /// The answers of the opaque inputs for each item of the workspace, with each list of
     /// the entries of the driver of the test.
     fn all_answers(opaque: &dyn crate::OpaqueInputs, ws: &Workspace) -> Vec<(bool, bool)> {
-        let lists: Vec<Vec<String>> = vec![Vec::new(), vec!["cfg demo::cut".to_string()], vec!["demo::Hold".to_string()], vec!["touch demo::Hold".to_string()]];
+        let lists: Vec<Vec<String>> = vec![
+            Vec::new(),
+            vec!["cfg demo::cut".to_string()],
+            vec!["demo::Hold".to_string()],
+            vec!["touch demo::Hold".to_string()],
+        ];
         let mut out = Vec::new();
         for item in ws.items.values() {
             let span = Some((item.file.clone(), item.line_start));
             for types in &lists {
                 for after in [false, true] {
-                    out.push((opaque.callee(after, &item.path, span.as_ref(), types), opaque.layout(after, &item.path, span.as_ref(), types)));
+                    out.push((
+                        opaque.callee(after, &item.path, span.as_ref(), types),
+                        opaque.layout(after, &item.path, span.as_ref(), types),
+                    ));
                 }
             }
         }
@@ -1244,8 +1690,15 @@ mod tests {
         assert_eq!(store.found.load(std::sync::atomic::Ordering::SeqCst), 0);
         let second = OpaqueBases::new(&ws, &ws).with_store(Some(store.clone()));
         let stored = second.get();
-        assert_eq!(store.found.load(std::sync::atomic::Ordering::SeqCst), 1, "the second check takes the construction from the store");
-        assert_eq!(serde_json::to_string(&stored.stored()).unwrap(), serde_json::to_string(&made.stored()).unwrap());
+        assert_eq!(
+            store.found.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "the second check takes the construction from the store"
+        );
+        assert_eq!(
+            serde_json::to_string(&stored.stored()).unwrap(),
+            serde_json::to_string(&made.stored()).unwrap()
+        );
         assert_eq!(all_answers(&stored, &ws), all_answers(&crate::opaque::Opaque::new(&ws, &ws), &ws));
         // The two constructions of the passes of the joint rule: each mode with other answers
         // has its own slot, and a later check takes each one from the store.

@@ -250,7 +250,13 @@ fn parse_text(text: &str, record: &RecordElements) -> Option<Text> {
         }
         arg_types.push(ty.to_string());
     }
-    let mut out = Text { arg_types, ret: rest.to_string(), generics, locals: BTreeMap::new(), blocks: Vec::new() };
+    let mut out = Text {
+        arg_types,
+        ret: rest.to_string(),
+        generics,
+        locals: BTreeMap::new(),
+        blocks: Vec::new(),
+    };
     let mut index = 0usize;
     let mut ended = false;
     for line in lines {
@@ -261,7 +267,13 @@ fn parse_text(text: &str, record: &RecordElements) -> Option<Text> {
             let (_, list) = out.blocks.last_mut()?;
             let (tokens, call) = ranges.get(index)?.clone();
             let text = element.strip_suffix(';').unwrap_or(element).to_string();
-            list.push(Elem { text, tokens, call, symbols: symbols.get(index).cloned().unwrap_or_default(), callee: false });
+            list.push(Elem {
+                text,
+                tokens,
+                call,
+                symbols: symbols.get(index).cloned().unwrap_or_default(),
+                callee: false,
+            });
             index += 1;
         } else if let Some(rest) = line.strip_prefix("    let _") {
             let (number, ty) = rest.split_once(": ")?;
@@ -282,7 +294,9 @@ fn parse_text(text: &str, record: &RecordElements) -> Option<Text> {
 fn record_symbols(record: &RecordElements) -> Vec<Vec<usize>> {
     let mut out = vec![Vec::new(); record.n];
     for run in &record.y {
-        let (Some(first), Some(count)) = (run.first(), run.get(1)) else { continue };
+        let (Some(first), Some(count)) = (run.first(), run.get(1)) else {
+            continue;
+        };
         for index in *first as usize..(*first as usize).saturating_add(*count as usize) {
             if let Some(slot) = out.get_mut(index) {
                 *slot = run[2..].iter().map(|symbol| *symbol as usize).collect();
@@ -313,9 +327,18 @@ impl Text {
     /// The canonical text, with the blocks in the order of their numbers.
     fn print(&self) -> String {
         let mut out = String::new();
-        let args: Vec<String> = self.arg_types.iter().enumerate().map(|(index, ty)| format!("_{}: {ty}", index + 1)).collect();
+        let args: Vec<String> = self
+            .arg_types
+            .iter()
+            .enumerate()
+            .map(|(index, ty)| format!("_{}: {ty}", index + 1))
+            .collect();
         let generics: Vec<String> = self.generics.iter().map(|(name, index)| format!("{name}#{index}")).collect();
-        let generics = if generics.is_empty() { String::new() } else { format!(" generics <{}>", generics.join(", ")) };
+        let generics = if generics.is_empty() {
+            String::new()
+        } else {
+            format!(" generics <{}>", generics.join(", "))
+        };
         out.push_str(&format!("fn _({}) -> {}{generics} {{\n", args.join(", "), self.ret));
         for (local, ty) in &self.locals {
             out.push_str(&format!("    let _{local}: {ty};\n"));
@@ -342,8 +365,23 @@ impl Text {
 
     /// The element ranges of the printed text, with the symbols of `table` (a list of symbol
     /// entries of the two records), the files, and the declarations of the locals.
-    fn record(&self, files: &[String], table: &[elements::RecordSymbol], own: Option<u32>, version: u8, evaluated: bool, declarations: &BTreeMap<usize, Vec<i64>>) -> RecordElements {
-        let mut out = RecordElements { f: files.to_vec(), s: table.to_vec(), v: version, o: own, c: evaluated, ..Default::default() };
+    fn record(
+        &self,
+        files: &[String],
+        table: &[elements::RecordSymbol],
+        own: Option<u32>,
+        version: u8,
+        evaluated: bool,
+        declarations: &BTreeMap<usize, Vec<i64>>,
+    ) -> RecordElements {
+        let mut out = RecordElements {
+            f: files.to_vec(),
+            s: table.to_vec(),
+            v: version,
+            o: own,
+            c: evaluated,
+            ..Default::default()
+        };
         let file_index = |file: &str| files.iter().position(|known| known == file).map_or(-1, |at| at as i64);
         for (index, element) in self.printed().into_iter().enumerate() {
             let mut run = vec![index as i64, 1];
@@ -544,21 +582,56 @@ pub fn call_facts(form: &str) -> Option<CallFacts> {
     if value.get("u").is_some_and(|cause| !cause.is_null()) {
         return None;
     }
-    let files: Vec<String> = value.get("f")?.as_array().map(|list| list.iter().filter_map(|file| file.as_str().map(str::to_string)).collect()).unwrap_or_default();
+    let files: Vec<String> = value
+        .get("f")?
+        .as_array()
+        .map(|list| list.iter().filter_map(|file| file.as_str().map(str::to_string)).collect())
+        .unwrap_or_default();
     let mut out: CallFacts = BTreeMap::new();
     for block in value.get("b")?.as_array()? {
         let Some(term) = block.get("t") else { continue };
-        let Some(call) = term.get("k").and_then(|kind| kind.get("Call")).and_then(|call| call.get(0)) else { continue };
-        let Some([file, start, end]) = term.get("r").and_then(|place| place.as_array()).map(|place| place.iter().map(|part| part.as_i64()).collect::<Vec<_>>()).as_deref().map(|place| [place.first().copied().flatten(), place.get(1).copied().flatten(), place.get(2).copied().flatten()]) else { continue };
-        let (Some(file), Some(start), Some(end)) = (file.and_then(|file| usize::try_from(file).ok()).and_then(|file| files.get(file)), start.and_then(|start| usize::try_from(start).ok()), end.and_then(|end| usize::try_from(end).ok())) else { continue };
+        let Some(call) = term.get("k").and_then(|kind| kind.get("Call")).and_then(|call| call.get(0)) else {
+            continue;
+        };
+        let Some([file, start, end]) = term
+            .get("r")
+            .and_then(|place| place.as_array())
+            .map(|place| place.iter().map(|part| part.as_i64()).collect::<Vec<_>>())
+            .as_deref()
+            .map(|place| {
+                [
+                    place.first().copied().flatten(),
+                    place.get(1).copied().flatten(),
+                    place.get(2).copied().flatten(),
+                ]
+            })
+        else {
+            continue;
+        };
+        let (Some(file), Some(start), Some(end)) = (
+            file.and_then(|file| usize::try_from(file).ok()).and_then(|file| files.get(file)),
+            start.and_then(|start| usize::try_from(start).ok()),
+            end.and_then(|end| usize::try_from(end).ok()),
+        ) else {
+            continue;
+        };
         let summary = call.get("e").filter(|summary| summary.is_object());
         let fact = CallFact {
             summary: summary.is_some(),
-            world: summary.and_then(|summary| summary.get("w")).and_then(|cause| cause.as_str()).map(str::to_string),
+            world: summary
+                .and_then(|summary| summary.get("w"))
+                .and_then(|cause| cause.as_str())
+                .map(str::to_string),
             panics: summary.is_none_or(|summary| summary.get("p").and_then(|stop| stop.as_bool()).unwrap_or(false)),
             resolved: call.get("w").and_then(|name| name.as_str()).map(str::to_string),
         };
-        out.entry(Place { file: file.clone(), start, end }).or_default().push(fact);
+        out.entry(Place {
+            file: file.clone(),
+            start,
+            end,
+        })
+        .or_default()
+        .push(fact);
     }
     Some(out)
 }
@@ -579,7 +652,9 @@ fn summary_at(facts: Option<&CallFacts>, place: Option<&Place>) -> Option<(bool,
 
 /// The primitive types of the language (a language fact): a generic parameter with such a name
 /// hides the type in the text, so the check does not replace it.
-const PRIMITIVES: &[&str] = &["bool", "char", "str", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f16", "f32", "f64", "f128"];
+const PRIMITIVES: &[&str] = &[
+    "bool", "char", "str", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f16", "f32", "f64", "f128",
+];
 
 fn ident_char(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'_'
@@ -682,13 +757,23 @@ pub fn bind_args(call: &str, name: &str, params: &[String]) -> Option<Vec<String
         j += 1;
     }
     let rest = &call[i..];
-    let trailing: Vec<String> = if rest.is_empty() { Vec::new() } else { split_list(rest.strip_prefix("::<")?.strip_suffix('>')?).into_iter().filter(|arg| !arg.starts_with('\'')).collect() };
+    let trailing: Vec<String> = if rest.is_empty() {
+        Vec::new()
+    } else {
+        split_list(rest.strip_prefix("::<")?.strip_suffix('>')?)
+            .into_iter()
+            .filter(|arg| !arg.starts_with('\''))
+            .collect()
+    };
     let open = params.iter().filter(|param| !bound.contains_key(param.as_str())).count();
     if open != trailing.len() {
         return None;
     }
     let mut trailing = trailing.into_iter();
-    params.iter().map(|param| bound.get(param.as_str()).cloned().or_else(|| trailing.next())).collect()
+    params
+        .iter()
+        .map(|param| bound.get(param.as_str()).cloned().or_else(|| trailing.next()))
+        .collect()
 }
 
 /// The text with each whole word `from` replaced by `to` (not a part of a path, a field, a
@@ -739,7 +824,11 @@ fn replace_param(text: &str, from: &str, index: usize, to: &str) -> String {
 /// `param N#k`. `Err`: the cause why the check does not replace them.
 fn substitute(text: &Text, args: &[String]) -> Result<Text, String> {
     if args.len() != text.generics.len() {
-        return Err(format!("the call has {} generic argument(s), and the callee has {} generic parameter(s)", args.len(), text.generics.len()));
+        return Err(format!(
+            "the call has {} generic argument(s), and the callee has {} generic parameter(s)",
+            args.len(),
+            text.generics.len()
+        ));
     }
     for (name, _) in &text.generics {
         if name.is_empty() {
@@ -749,7 +838,12 @@ fn substitute(text: &Text, args: &[String]) -> Result<Text, String> {
             return Err(format!("the generic parameter `{name}` has the name of a primitive type"));
         }
     }
-    let all = |line: &str| -> String { text.generics.iter().zip(args).fold(line.to_string(), |line, ((name, index), arg)| replace_param(&line, name, *index, arg)) };
+    let all = |line: &str| -> String {
+        text.generics
+            .iter()
+            .zip(args)
+            .fold(line.to_string(), |line, ((name, index), arg)| replace_param(&line, name, *index, arg))
+    };
     let mut out = text.clone();
     out.generics.clear();
     out.arg_types = text.arg_types.iter().map(|ty| all(ty)).collect();
@@ -770,7 +864,13 @@ fn substitute(text: &Text, args: &[String]) -> Result<Text, String> {
 /// reference, a raw pointer, a function pointer, and a tuple or an array of such types.
 fn no_drop_glue(ty: &str) -> bool {
     let ty = ty.trim();
-    if PRIMITIVES.contains(&ty) && ty != "str" || matches!(ty, "()" | "!") || ty.starts_with('&') || ty.starts_with("*const ") || ty.starts_with("*mut ") || ty.starts_with("fn(") {
+    if PRIMITIVES.contains(&ty) && ty != "str"
+        || matches!(ty, "()" | "!")
+        || ty.starts_with('&')
+        || ty.starts_with("*const ")
+        || ty.starts_with("*mut ")
+        || ty.starts_with("fn(")
+    {
         return true;
     }
     if let Some(inner) = ty.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
@@ -787,8 +887,18 @@ fn no_drop_glue(ty: &str) -> bool {
 /// `resume` is `unwind continue`, and a drop of a local whose type has no destructor (after the
 /// replacement) is a jump to its target.
 fn instance_form(text: &mut Text) {
-    let resumes: BTreeSet<usize> = text.blocks.iter().filter(|(_, list)| list.len() == 1 && list[0].text == "resume").map(|(number, _)| *number).collect();
-    let types: BTreeMap<usize, String> = text.locals.clone().into_iter().chain(text.arg_types.iter().enumerate().map(|(index, ty)| (index + 1, ty.clone()))).collect();
+    let resumes: BTreeSet<usize> = text
+        .blocks
+        .iter()
+        .filter(|(_, list)| list.len() == 1 && list[0].text == "resume")
+        .map(|(number, _)| *number)
+        .collect();
+    let types: BTreeMap<usize, String> = text
+        .locals
+        .clone()
+        .into_iter()
+        .chain(text.arg_types.iter().enumerate().map(|(index, ty)| (index + 1, ty.clone())))
+        .collect();
     for (_, list) in text.blocks.iter_mut() {
         for element in list.iter_mut() {
             for block in &resumes {
@@ -917,17 +1027,29 @@ fn parse_call(text: &str, path: &str) -> Result<Call, String> {
     let open = at + marker.len() - 1;
     let close = matching(text, open).ok_or_else(|| "no direct call".to_string())?;
     let rest = &text[close + 1..];
-    let tail = rest.strip_prefix(" -> [return: bb").ok_or_else(|| "a call with no normal return".to_string())?;
+    let tail = rest
+        .strip_prefix(" -> [return: bb")
+        .ok_or_else(|| "a call with no normal return".to_string())?;
     let (target, unwind) = tail.split_once(", ").ok_or_else(|| "a call with no normal return".to_string())?;
     let target = target.parse().map_err(|_| "a call with no normal return".to_string())?;
     let unwind = match unwind {
         "unwind continue]" => None,
-        other => match other.strip_prefix("unwind: bb").and_then(|rest| rest.strip_suffix(']')).and_then(|number| number.parse().ok()) {
+        other => match other
+            .strip_prefix("unwind: bb")
+            .and_then(|rest| rest.strip_suffix(']'))
+            .and_then(|number| number.parse().ok())
+        {
             Some(block) => Some(block),
             None => return Err(format!("a call with the unwind action `{}`", other.trim_end_matches(']'))),
         },
     };
-    Ok(Call { dest: dest.to_string(), fn_ty: fn_ty.to_string(), args: split_list(&text[open + 1..close]), target, unwind })
+    Ok(Call {
+        dest: dest.to_string(),
+        fn_ty: fn_ty.to_string(),
+        args: split_list(&text[open + 1..close]),
+        target,
+        unwind,
+    })
 }
 
 /// A function type with no lifetimes: no binder `for<'a> ` and no lifetime name (`&'a T` is
@@ -1016,7 +1138,11 @@ fn operand_place(text: &str) -> Option<(String, usize)> {
 
 /// The locals of a text that something borrows.
 fn borrowed(text: &Text) -> BTreeSet<usize> {
-    text.elements().flat_map(|element| uses(&element.text)).filter(|(_, kind)| *kind == Use::Borrow).map(|(local, _)| local).collect()
+    text.elements()
+        .flat_map(|element| uses(&element.text))
+        .filter(|(_, kind)| *kind == Use::Borrow)
+        .map(|(local, _)| local)
+        .collect()
 }
 
 /// True if a block of `text` calls `path` directly.
@@ -1035,10 +1161,19 @@ fn order_keys(text: &Text) -> Vec<OrderKey> {
     let mut post: Vec<usize> = Vec::new();
     // An iterative depth-first walk: (block, index of the next successor).
     let successors = |block: usize| -> Vec<usize> {
-        by_number.get(&block).and_then(|list| list.last()).map(|last| numbers(&last.text).into_iter().filter_map(|(_, _, number)| match number {
-            Num::Block(target) => Some(target),
-            Num::Local(_) => None,
-        }).collect()).unwrap_or_default()
+        by_number
+            .get(&block)
+            .and_then(|list| list.last())
+            .map(|last| {
+                numbers(&last.text)
+                    .into_iter()
+                    .filter_map(|(_, _, number)| match number {
+                        Num::Block(target) => Some(target),
+                        Num::Local(_) => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
     };
     if let Some((entry, _)) = text.blocks.first() {
         let mut stack: Vec<(usize, usize)> = vec![(*entry, 0)];
@@ -1089,7 +1224,13 @@ struct Inlined {
 /// [R94.1-1] Puts the callee `path` (its text and ranges) in at the call element `at` (block
 /// index, element index) of `caller`. The new elements of the callee take the place of the call
 /// in the order of the alignment. `Err`: the cause why the check cannot put it in.
-fn inline(caller: (&Text, &RecordElements), at: (usize, usize), callee: (&Text, &RecordElements), target: &Target, caller_path: &str) -> Result<Inlined, String> {
+fn inline(
+    caller: (&Text, &RecordElements),
+    at: (usize, usize),
+    callee: (&Text, &RecordElements),
+    target: &Target,
+    caller_path: &str,
+) -> Result<Inlined, String> {
     let (outer, outer_record) = caller;
     let (generic, inner_record) = callee;
     let path = target.path.as_str();
@@ -1109,7 +1250,10 @@ fn inline(caller: (&Text, &RecordElements), at: (usize, usize), callee: (&Text, 
     };
     let signature = format!("fn({}) -> {}", inner.arg_types.join(", "), inner.ret);
     if plain_fn_type(&call.fn_ty) != plain_fn_type(&signature) {
-        return Err(format!("the type of the call `{}` is not the signature of the callee `{signature}`", call.fn_ty));
+        return Err(format!(
+            "the type of the call `{}` is not the signature of the callee `{signature}`",
+            call.fn_ty
+        ));
     }
     if call.args.len() != inner.args() {
         return Err("the count of the arguments is not the count of the parameters".into());
@@ -1117,7 +1261,12 @@ fn inline(caller: (&Text, &RecordElements), at: (usize, usize), callee: (&Text, 
     // A recursive callee: a call of the callee or of the caller, also with other generic
     // arguments (the same path with no generic arguments).
     let own = [skeleton(&target.name), skeleton(path), skeleton(caller_path)];
-    if calls(inner, path) || calls(inner, caller_path) || inner.elements().any(|element| called_paths(&element.text).iter().any(|called| own.contains(&skeleton(called)))) {
+    if calls(inner, path)
+        || calls(inner, caller_path)
+        || inner
+            .elements()
+            .any(|element| called_paths(&element.text).iter().any(|called| own.contains(&skeleton(called))))
+    {
         return Err("a recursive callee".into());
     }
     let dest = plain_local(&call.dest).ok_or_else(|| "the call writes a place that is not a local".to_string())?;
@@ -1151,7 +1300,17 @@ fn inline(caller: (&Text, &RecordElements), at: (usize, usize), callee: (&Text, 
         // copy when the caller does not read the local after the call: the argument is a plain
         // local, the caller does not borrow it, no other operand of the call names it, and no
         // element that the call reaches names it. The write is then not visible to the caller.
-        let dead = plain_local(arg.strip_prefix("move ").unwrap_or(arg)).filter(|local| !outer_borrowed.contains(local) && *local != dest && !after_call.contains(local) && call.args.iter().filter(|other| numbers(other).iter().any(|(_, _, number)| *number == Num::Local(*local))).count() == 1);
+        let dead = plain_local(arg.strip_prefix("move ").unwrap_or(arg)).filter(|local| {
+            !outer_borrowed.contains(local)
+                && *local != dest
+                && !after_call.contains(local)
+                && call
+                    .args
+                    .iter()
+                    .filter(|other| numbers(other).iter().any(|(_, _, number)| *number == Num::Local(*local)))
+                    .count()
+                    == 1
+        });
         match operand_place(arg) {
             Some((place, local)) if read_only && !outer_borrowed.contains(&local) => {
                 substitute.insert(param, place);
@@ -1201,11 +1360,26 @@ fn inline(caller: (&Text, &RecordElements), at: (usize, usize), callee: (&Text, 
     let symbol_base = table.len();
     for symbol in &inner_record.s {
         let elements::RecordSymbol(path, file, start, end) = symbol.clone();
-        let file = usize::try_from(file).ok().and_then(|file| file_map.get(file)).map_or(file, |file| *file as i64);
+        let file = usize::try_from(file)
+            .ok()
+            .and_then(|file| file_map.get(file))
+            .map_or(file, |file| *file as i64);
         table.push(elements::RecordSymbol(path, file, start, end));
     }
-    let glue = |text: String| Elem { text, tokens: call_element.tokens.clone(), call: call_element.call.clone(), symbols: Vec::new(), callee: false };
-    let mut out = Text { arg_types: outer.arg_types.clone(), ret: outer.ret.clone(), generics: outer.generics.clone(), locals, blocks: Vec::new() };
+    let glue = |text: String| Elem {
+        text,
+        tokens: call_element.tokens.clone(),
+        call: call_element.call.clone(),
+        symbols: Vec::new(),
+        callee: false,
+    };
+    let mut out = Text {
+        arg_types: outer.arg_types.clone(),
+        ret: outer.ret.clone(),
+        generics: outer.generics.clone(),
+        locals,
+        blocks: Vec::new(),
+    };
     let mut declarations: BTreeMap<usize, Vec<i64>> = outer_record.l.iter().enumerate().map(|(local, entry)| (local, entry.clone())).collect();
     for (local, entry) in inner_record.l.iter().enumerate() {
         if local > inner.args() {
@@ -1242,15 +1416,33 @@ fn inline(caller: (&Text, &RecordElements), at: (usize, usize), callee: (&Text, 
                 other => renumber(other, &local_of, &|block| block_base + block).replace("unwind continue", &unwind_text),
             };
             let symbols = element.symbols.iter().map(|symbol| symbol_base + symbol).collect();
-            translated.push(Elem { text, tokens: element.tokens.clone(), call: element.call.clone(), symbols, callee: true });
+            translated.push(Elem {
+                text,
+                tokens: element.tokens.clone(),
+                call: element.call.clone(),
+                symbols,
+                callee: true,
+            });
         }
         out.blocks.push((block_base + number, translated));
     }
-    let passed: Vec<usize> = call.args.iter().filter_map(|arg| plain_local(arg.strip_prefix("move ").unwrap_or(arg))).collect();
+    let passed: Vec<usize> = call
+        .args
+        .iter()
+        .filter_map(|arg| plain_local(arg.strip_prefix("move ").unwrap_or(arg)))
+        .collect();
     let (folded, units) = normal_form(&mut out, dest, &fresh.iter().map(|(local, _)| *local).collect::<Vec<_>>());
     reborrows(&mut out, &passed);
     canonical_symmetric(&mut out);
-    Ok(Inlined { written, folded, units, text: out, files, table, declarations })
+    Ok(Inlined {
+        written,
+        folded,
+        units,
+        text: out,
+        files,
+        table,
+        declarations,
+    })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1287,7 +1479,14 @@ fn mentions_of(text: &Text, local: usize) -> Vec<(usize, usize)> {
 /// The one element that writes a local, with its value text (after ` = `).
 fn one_write(text: &Text, local: usize) -> Option<((usize, usize), String)> {
     let head = format!("_{local} = ");
-    let writes: Vec<(usize, usize)> = mentions_of(text, local).into_iter().filter(|(block, index)| uses(&text.blocks[*block].1[*index].text).iter().any(|(found, kind)| *found == local && *kind == Use::Write)).collect();
+    let writes: Vec<(usize, usize)> = mentions_of(text, local)
+        .into_iter()
+        .filter(|(block, index)| {
+            uses(&text.blocks[*block].1[*index].text)
+                .iter()
+                .any(|(found, kind)| *found == local && *kind == Use::Write)
+        })
+        .collect();
     let [at] = writes[..] else { return None };
     let value = text.blocks[at.0].1[at.1].text.strip_prefix(&head)?.to_string();
     Some((at, value))
@@ -1301,15 +1500,26 @@ fn written_after(text: &Text, at: (usize, usize), local: usize) -> bool {
     if list.iter().skip(at.1 + 1).any(touched) {
         return true;
     }
-    let successors: Vec<usize> = list.last().map(|last| numbers(&last.text).into_iter().filter_map(|(_, _, number)| match number {
-        Num::Block(next) => Some(next),
-        Num::Local(_) => None,
-    }).collect()).unwrap_or_default();
+    let successors: Vec<usize> = list
+        .last()
+        .map(|last| {
+            numbers(&last.text)
+                .into_iter()
+                .filter_map(|(_, _, number)| match number {
+                    Num::Block(next) => Some(next),
+                    Num::Local(_) => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     let mut reached = BTreeSet::new();
     for next in successors {
         reached.extend(reached_blocks(text, next));
     }
-    text.blocks.iter().filter(|(number, _)| reached.contains(number)).any(|(_, list)| list.iter().any(touched))
+    text.blocks
+        .iter()
+        .filter(|(number, _)| reached.contains(number))
+        .any(|(_, list)| list.iter().any(touched))
 }
 
 /// The cause of a closure call of an other closure body (not a candidate).
@@ -1333,7 +1543,9 @@ fn prepare_closure(outer: &Text, at: (usize, usize), inner: &Text, name: &str, p
     } else {
         return Err("a call of a closure through a trait method that is not `call`, `call_mut`, or `call_once`".into());
     };
-    let [self_arg, tuple_arg] = &call.args[..] else { return Err("a closure call with no argument tuple".into()) };
+    let [self_arg, tuple_arg] = &call.args[..] else {
+        return Err("a closure call with no argument tuple".into());
+    };
     let leaves = || "the closure leaves the body: a use of the closure value that is not its call (R95.6-1)".to_string();
     let self_local = plain_local(self_arg.strip_prefix("move ").unwrap_or(self_arg)).ok_or_else(leaves)?;
     let closure = match by_ref {
@@ -1354,7 +1566,10 @@ fn prepare_closure(outer: &Text, at: (usize, usize), inner: &Text, name: &str, p
     // Each other mention of the closure value: its borrow for the call (or the call), and drops.
     for (block, index) in mentions_of(outer, closure) {
         let text = &outer.blocks[block].1[index].text;
-        let fits = (block, index) == made || text.starts_with(&format!("drop(_{closure})")) || (by_ref.is_some() && text.starts_with(&format!("_{self_local} = "))) || (by_ref.is_none() && (block, index) == at);
+        let fits = (block, index) == made
+            || text.starts_with(&format!("drop(_{closure})"))
+            || (by_ref.is_some() && text.starts_with(&format!("_{self_local} = ")))
+            || (by_ref.is_none() && (block, index) == at);
         if !fits {
             return Err(leaves());
         }
@@ -1363,24 +1578,43 @@ fn prepare_closure(outer: &Text, at: (usize, usize), inner: &Text, name: &str, p
     let close = matching(rest, open).ok_or_else(leaves)?;
     let captures = split_list(&rest[open + 1..close]);
     // The argument tuple.
-    let tuple_local = plain_local(tuple_arg.strip_prefix("move ").unwrap_or(tuple_arg)).ok_or_else(|| "an argument tuple that is not a local".to_string())?;
+    let tuple_local =
+        plain_local(tuple_arg.strip_prefix("move ").unwrap_or(tuple_arg)).ok_or_else(|| "an argument tuple that is not a local".to_string())?;
     let (_, tuple) = one_write(outer, tuple_local).ok_or_else(|| "an argument tuple with more than one write".to_string())?;
     if mentions_of(outer, tuple_local).len() != 2 {
         return Err("an argument tuple with an other use".into());
     }
-    let fields = if tuple == "const ()" { Vec::new() } else { split_list(tuple.strip_prefix("tuple(").and_then(|rest| rest.strip_suffix(')')).ok_or_else(|| "an argument tuple that is not a tuple value".to_string())?) };
+    let fields = if tuple == "const ()" {
+        Vec::new()
+    } else {
+        split_list(
+            tuple
+                .strip_prefix("tuple(")
+                .and_then(|rest| rest.strip_suffix(')'))
+                .ok_or_else(|| "an argument tuple that is not a tuple value".to_string())?,
+        )
+    };
     if inner.args() != fields.len() + 1 {
         return Err("the count of the elements of the argument tuple is not the count of the parameters of the closure".into());
     }
     // The capture types, from the locals of the caller. A capture by value (no reference) is a
     // copy at the place of the closure: the body must not write it before the call.
-    let typed = |local: usize| -> Option<String> { outer.locals.get(&local).cloned().or_else(|| local.checked_sub(1).and_then(|index| outer.arg_types.get(index)).cloned()) };
+    let typed = |local: usize| -> Option<String> {
+        outer
+            .locals
+            .get(&local)
+            .cloned()
+            .or_else(|| local.checked_sub(1).and_then(|index| outer.arg_types.get(index)).cloned())
+    };
     let mut capture_types = Vec::new();
     for capture in &captures {
-        let local = plain_local(capture.strip_prefix("move ").unwrap_or(capture)).ok_or_else(|| format!("a capture `{capture}` that is not a local"))?;
+        let local =
+            plain_local(capture.strip_prefix("move ").unwrap_or(capture)).ok_or_else(|| format!("a capture `{capture}` that is not a local"))?;
         let ty = typed(local).ok_or_else(|| format!("a capture `{capture}` with no type"))?;
         if !ty.starts_with('&') && written_after(outer, made, local) {
-            return Err(format!("a capture by value of `_{local}` that the body writes or borrows after the closure is made (the closure has the old value)"));
+            return Err(format!(
+                "a capture by value of `_{local}` that the body writes or borrows after the closure is made (the closure has the old value)"
+            ));
         }
         capture_types.push(ty);
     }
@@ -1396,26 +1630,39 @@ fn prepare_closure(outer: &Text, at: (usize, usize), inner: &Text, name: &str, p
             while let Some(found) = text.find(access) {
                 let close = matching(&text, found).ok_or("a capture access that the check does not read")?;
                 let inside = &text[found + access.len()..close];
-                let index: usize = inside.split(':').next().and_then(|digits| digits.parse().ok()).ok_or("a capture access that the check does not read")?;
+                let index: usize = inside
+                    .split(':')
+                    .next()
+                    .and_then(|digits| digits.parse().ok())
+                    .ok_or("a capture access that the check does not read")?;
                 if index >= count {
                     return Err("a capture access with no capture".into());
                 }
                 text = format!("{}_{}{}", &text[..found], CAPTURE + index, &text[close + 1..]);
             }
-            element.text = renumber(&text, &|local| match local {
-                0 => "_0".to_string(),
-                1 => "_SELF".to_string(),
-                _ if local >= CAPTURE => format!("_{}", local - CAPTURE + 1),
-                _ if local <= params + 1 => format!("_{}", count + local - 1),
-                _ => format!("_{}", local + count - 1),
-            }, &|block| block);
+            element.text = renumber(
+                &text,
+                &|local| match local {
+                    0 => "_0".to_string(),
+                    1 => "_SELF".to_string(),
+                    _ if local >= CAPTURE => format!("_{}", local - CAPTURE + 1),
+                    _ if local <= params + 1 => format!("_{}", count + local - 1),
+                    _ => format!("_{}", local + count - 1),
+                },
+                &|block| block,
+            );
             if element.text.contains("_SELF") {
                 return Err("a use of the closure value in its body that is not a capture access".into());
             }
         }
     }
     body.arg_types = capture_types.iter().cloned().chain(inner.arg_types.iter().skip(1).cloned()).collect();
-    body.locals = inner.locals.iter().map(|(local, ty)| (if *local == 0 { 0 } else { local + count - 1 }, ty.clone())).filter(|(local, _)| *local == 0 || *local > count + params).collect();
+    body.locals = inner
+        .locals
+        .iter()
+        .map(|(local, ty)| (if *local == 0 { 0 } else { local + count - 1 }, ty.clone()))
+        .filter(|(local, _)| *local == 0 || *local > count + params)
+        .collect();
     // The caller: the call of the closure is a call of the body with the captures and the
     // elements of the tuple.
     let mut caller = outer.clone();
@@ -1424,7 +1671,14 @@ fn prepare_closure(outer: &Text, at: (usize, usize), inner: &Text, name: &str, p
         Some(block) => format!("unwind: bb{block}"),
     };
     let operands: Vec<String> = captures.iter().cloned().chain(fields.iter().cloned()).collect();
-    caller.blocks[at.0].1[at.1].text = format!("{} = const fn({}) -> {} {{{name}}}({}) -> [return: bb{}, {unwind}]", call.dest, body.arg_types.join(", "), body.ret, operands.join(", "), call.target);
+    caller.blocks[at.0].1[at.1].text = format!(
+        "{} = const fn({}) -> {} {{{name}}}({}) -> [return: bb{}, {unwind}]",
+        call.dest,
+        body.arg_types.join(", "),
+        body.ret,
+        operands.join(", "),
+        call.target
+    );
     Ok((caller, body))
 }
 
@@ -1435,7 +1689,14 @@ fn prepare_closure(outer: &Text, at: (usize, usize), inner: &Text, name: &str, p
 /// such derefs, is the place `P` (the borrow rules keep `P` from a change while the borrow
 /// lives).
 fn closure_cleanup(text: &mut Text) {
-    let quiet = |value: &str| value.starts_with("&shared ") || value.starts_with("&mut ") || value.starts_with("closure ") || value.starts_with("tuple(") || value.starts_with("no_retag ") || value == "const ()";
+    let quiet = |value: &str| {
+        value.starts_with("&shared ")
+            || value.starts_with("&mut ")
+            || value.starts_with("closure ")
+            || value.starts_with("tuple(")
+            || value.starts_with("no_retag ")
+            || value == "const ()"
+    };
     loop {
         let mut changed = false;
         let top = text.top_local();
@@ -1456,13 +1717,23 @@ fn closure_cleanup(text: &mut Text) {
                 text.blocks[at.0].1.remove(at.1);
                 for (_, list) in text.blocks.iter_mut() {
                     for element in list.iter_mut() {
-                        element.text = renumber(&element.text, &|found| if found == local { format!("_{source}") } else { format!("_{found}") }, &|block| block);
+                        element.text = renumber(
+                            &element.text,
+                            &|found| if found == local { format!("_{source}") } else { format!("_{found}") },
+                            &|block| block,
+                        );
                     }
                 }
                 changed = true;
                 break;
             }
-            let place = value.strip_prefix("&shared ").or_else(|| value.strip_prefix("&mut ")).filter(|place| place_local(place).is_some() || place.strip_prefix("(*_").and_then(|rest| rest.strip_suffix(')')).is_some_and(|digits| digits.parse::<usize>().is_ok()));
+            let place = value.strip_prefix("&shared ").or_else(|| value.strip_prefix("&mut ")).filter(|place| {
+                place_local(place).is_some()
+                    || place
+                        .strip_prefix("(*_")
+                        .and_then(|rest| rest.strip_suffix(')'))
+                        .is_some_and(|digits| digits.parse::<usize>().is_ok())
+            });
             if let Some(place) = place {
                 let deref = format!("(*_{local})");
                 let only_derefs = found.iter().filter(|spot| **spot != at).all(|(block, index)| {
@@ -1500,7 +1771,9 @@ fn closure_cleanup(text: &mut Text) {
 /// the callee new numbers, so the order of the callee text can differ from the order that the
 /// driver gives the same code. A symmetric operation has the same value in each order.
 fn canonical_symmetric(text: &mut Text) {
-    let Some(entry) = text.blocks.first().map(|(number, _)| *number) else { return };
+    let Some(entry) = text.blocks.first().map(|(number, _)| *number) else {
+        return;
+    };
     let by_number: BTreeMap<usize, usize> = text.blocks.iter().enumerate().map(|(at, (number, _))| (*number, at)).collect();
     let mut order = Vec::new();
     let mut seen = BTreeSet::new();
@@ -1511,10 +1784,19 @@ fn canonical_symmetric(text: &mut Text) {
         }
         order.push(block);
         let Some(at) = by_number.get(&block) else { continue };
-        let successors: Vec<usize> = text.blocks[*at].1.last().map(|last| numbers(&last.text).into_iter().filter_map(|(_, _, number)| match number {
-            Num::Block(next) => Some(next),
-            Num::Local(_) => None,
-        }).collect()).unwrap_or_default();
+        let successors: Vec<usize> = text.blocks[*at]
+            .1
+            .last()
+            .map(|last| {
+                numbers(&last.text)
+                    .into_iter()
+                    .filter_map(|(_, _, number)| match number {
+                        Num::Block(next) => Some(next),
+                        Num::Local(_) => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         for next in successors.into_iter().rev() {
             if !seen.contains(&next) {
                 stack.push(next);
@@ -1542,7 +1824,12 @@ fn canonical_symmetric(text: &mut Text) {
     }
     // The integers, `bool`, and `char`: a primitive type that is not `str` and not a float.
     let exact = |ty: &str| PRIMITIVES.contains(&ty) && ty != "str" && !ty.starts_with('f');
-    let types: BTreeMap<usize, String> = text.locals.clone().into_iter().chain(text.arg_types.iter().enumerate().map(|(index, ty)| (index + 1, ty.clone()))).collect();
+    let types: BTreeMap<usize, String> = text
+        .locals
+        .clone()
+        .into_iter()
+        .chain(text.arg_types.iter().enumerate().map(|(index, ty)| (index + 1, ty.clone())))
+        .collect();
     let operand_type = |operand: &str| -> Option<String> {
         if let Some(local) = plain_local(operand) {
             return types.get(&local).cloned();
@@ -1625,22 +1912,49 @@ fn normal_form(text: &mut Text, dest: usize, fresh: &[usize]) -> (usize, usize) 
     }
     // [R95.5-1] A write of `()` into a local of the callee that no element reads has no effect
     // (the value of an `if` with no `else` before an early `return`).
-    let mentions = |text: &Text, local: usize| text.elements().flat_map(|element| numbers(&element.text)).filter(|(_, _, number)| *number == Num::Local(local)).count();
-    let units: Vec<usize> = text.elements().filter(|element| element.callee).filter_map(|element| element.text.strip_suffix(" = const ()").and_then(plain_local)).filter(|local| *local != dest && mentions(text, *local) == 1).collect();
+    let mentions = |text: &Text, local: usize| {
+        text.elements()
+            .flat_map(|element| numbers(&element.text))
+            .filter(|(_, _, number)| *number == Num::Local(local))
+            .count()
+    };
+    let units: Vec<usize> = text
+        .elements()
+        .filter(|element| element.callee)
+        .filter_map(|element| element.text.strip_suffix(" = const ()").and_then(plain_local))
+        .filter(|local| *local != dest && mentions(text, *local) == 1)
+        .collect();
     let before = text.elements().count();
     for (_, list) in text.blocks.iter_mut() {
-        list.retain(|element| !(element.callee && element.text.strip_suffix(" = const ()").and_then(plain_local).is_some_and(|local| units.contains(&local))));
+        list.retain(|element| {
+            !(element.callee
+                && element
+                    .text
+                    .strip_suffix(" = const ()")
+                    .and_then(plain_local)
+                    .is_some_and(|local| units.contains(&local)))
+        });
     }
     let units_removed = before - text.elements().count();
     loop {
         let mut changed = false;
         // Rule 3: a block with only a `goto` (not the entry block).
-        if let Some(at) = text.blocks.iter().position(|(number, list)| Some(*number) != entry && list.len() == 1 && list[0].text.strip_prefix("goto -> bb").and_then(|rest| rest.parse::<usize>().ok()).is_some_and(|target| target != *number)) {
+        if let Some(at) = text.blocks.iter().position(|(number, list)| {
+            Some(*number) != entry
+                && list.len() == 1
+                && list[0]
+                    .text
+                    .strip_prefix("goto -> bb")
+                    .and_then(|rest| rest.parse::<usize>().ok())
+                    .is_some_and(|target| target != *number)
+        }) {
             let (from, list) = text.blocks.remove(at);
             let target: usize = list[0].text["goto -> bb".len()..].parse().unwrap_or(from);
             for (_, list) in text.blocks.iter_mut() {
                 for element in list.iter_mut() {
-                    element.text = renumber(&element.text, &|local| format!("_{local}"), &|block| if block == from { target } else { block });
+                    element.text = renumber(&element.text, &|local| format!("_{local}"), &|block| {
+                        if block == from { target } else { block }
+                    });
                 }
             }
             changed = true;
@@ -1692,8 +2006,12 @@ fn fold_into_place(text: &mut Text, local: usize) -> bool {
         return false;
     }
     let list = &text.blocks[block].1;
-    let Some(value) = list[first].text.strip_prefix(&format!("_{local} = ")) else { return false };
-    let Some(place) = list[second].text.strip_suffix(&format!(" = _{local}")) else { return false };
+    let Some(value) = list[first].text.strip_prefix(&format!("_{local} = ")) else {
+        return false;
+    };
+    let Some(place) = list[second].text.strip_suffix(&format!(" = _{local}")) else {
+        return false;
+    };
     // A value with an edge (a call) is a terminator, and a place that names the local is no fold.
     if value.contains("-> [") || numbers(place).iter().any(|(_, _, number)| *number == Num::Local(local)) || assigned(&list[second].text).is_none() {
         return false;
@@ -1709,12 +2027,26 @@ fn fold_into_place(text: &mut Text, local: usize) -> bool {
 /// Rule 3c of the normal form for one local (see `normal_form`): true if the copy went forward.
 fn forward_copy(text: &mut Text, local: usize) -> bool {
     let borrowed = borrowed(text);
-    let mentions: Vec<(usize, usize, Use)> = text.blocks.iter().enumerate().flat_map(|(block, (_, list))| list.iter().enumerate().flat_map(move |(index, element)| uses(&element.text).into_iter().filter(move |(found, _)| *found == local).map(move |(_, kind)| (block, index, kind)))).collect();
+    let mentions: Vec<(usize, usize, Use)> = text
+        .blocks
+        .iter()
+        .enumerate()
+        .flat_map(|(block, (_, list))| {
+            list.iter().enumerate().flat_map(move |(index, element)| {
+                uses(&element.text)
+                    .into_iter()
+                    .filter(move |(found, _)| *found == local)
+                    .map(move |(_, kind)| (block, index, kind))
+            })
+        })
+        .collect();
     let writes: Vec<&(usize, usize, Use)> = mentions.iter().filter(|(_, _, kind)| *kind != Use::Read).collect();
     let [(block, index, Use::Write)] = writes[..] else { return false };
     let (block, index) = (*block, *index);
     let element = &text.blocks[block].1[index].text;
-    let Some(value) = element.strip_prefix(&format!("_{local} = ")) else { return false };
+    let Some(value) = element.strip_prefix(&format!("_{local} = ")) else {
+        return false;
+    };
     let Some((place, source)) = operand_place(value) else { return false };
     if borrowed.contains(&local) || borrowed.contains(&source) || source == local {
         return false;
@@ -1727,14 +2059,19 @@ fn forward_copy(text: &mut Text, local: usize) -> bool {
     let list = &text.blocks[block].1;
     // No element between the copy and the last read writes the local of P, or names it in a
     // call or a drop (the last read can be such an element: it reads P first).
-    let blocked = (index + 1..last).any(|at| uses(&list[at].text).iter().any(|(found, kind)| *found == source && *kind != Use::Read)) || (index + 1..=last).any(|at| uses(&list[at].text).iter().any(|(found, kind)| *found == source && *kind == Use::Write));
+    let blocked = (index + 1..last).any(|at| uses(&list[at].text).iter().any(|(found, kind)| *found == source && *kind != Use::Read))
+        || (index + 1..=last).any(|at| uses(&list[at].text).iter().any(|(found, kind)| *found == source && *kind == Use::Write));
     if blocked {
         return false;
     }
     let place = place.clone();
     let list = &mut text.blocks[block].1;
     for element in list.iter_mut().skip(index + 1).take(last - index) {
-        element.text = renumber(&element.text, &|found| if found == local { place.clone() } else { format!("_{found}") }, &|block| block);
+        element.text = renumber(
+            &element.text,
+            &|found| if found == local { place.clone() } else { format!("_{found}") },
+            &|block| block,
+        );
     }
     list.remove(index);
     true
@@ -1757,7 +2094,11 @@ fn reborrows(text: &mut Text, passed: &[usize]) {
                     let text = &element.text;
                     if start == 0 && end < text.len() && text[end..].starts_with(" = &") {
                         let value = &text[end + 3..];
-                        let source = ["&shared (*_", "&mut (*_"].iter().find_map(|marker| value.strip_prefix(marker)).and_then(|rest| rest.strip_suffix(')')).and_then(|digits| digits.parse::<usize>().ok());
+                        let source = ["&shared (*_", "&mut (*_"]
+                            .iter()
+                            .find_map(|marker| value.strip_prefix(marker))
+                            .and_then(|rest| rest.strip_suffix(')'))
+                            .and_then(|digits| digits.parse::<usize>().ok());
                         match (source, write) {
                             (Some(source), None) => write = Some((block, index, source)),
                             _ => fits = false,
@@ -1768,8 +2109,13 @@ fn reborrows(text: &mut Text, passed: &[usize]) {
                 }
             }
         }
-        let Some((block, index, source)) = write.filter(|_| fits) else { continue };
-        let written = text.elements().flat_map(|element| uses(&element.text)).any(|(found, kind)| found == source && kind == Use::Write);
+        let Some((block, index, source)) = write.filter(|_| fits) else {
+            continue;
+        };
+        let written = text
+            .elements()
+            .flat_map(|element| uses(&element.text))
+            .any(|(found, kind)| found == source && kind == Use::Write);
         if written {
             continue;
         }
@@ -1801,23 +2147,62 @@ fn places(list: &[Element]) -> BTreeSet<(Option<Place>, Option<Place>)> {
 /// `at` (1 for an extract: the new body; 0 for an inline: the old body), then the alignment with
 /// the other side. `before` is the element diff of the body pair before the check.
 pub fn check(sides: [&Side; 2], callee: &Side, kind: Kind, before: &ElementDiff) -> Vec<Transform> {
-    check_target(sides, callee, &Target { path: callee.name.to_string(), name: callee.name.to_string(), args: Vec::new(), closure: false }, kind, before, None)
+    check_target(
+        sides,
+        callee,
+        &Target {
+            path: callee.name.to_string(),
+            name: callee.name.to_string(),
+            args: Vec::new(),
+            closure: false,
+        },
+        kind,
+        before,
+        None,
+    )
 }
 
 /// [R95.3-1] The names of the generic parameters of the signature line of a canonical text.
 pub fn generic_names(text: &str) -> Vec<String> {
-    let Some(list) = text.lines().next().and_then(|line| line.split_once(" generics <")).and_then(|(_, list)| list.strip_suffix("> {")) else { return Vec::new() };
-    split_list(list).into_iter().map(|part| part.rsplit_once('#').map_or(part.clone(), |(name, _)| name.to_string())).collect()
+    let Some(list) = text
+        .lines()
+        .next()
+        .and_then(|line| line.split_once(" generics <"))
+        .and_then(|(_, list)| list.strip_suffix("> {"))
+    else {
+        return Vec::new();
+    };
+    split_list(list)
+        .into_iter()
+        .map(|part| part.rsplit_once('#').map_or(part.clone(), |(name, _)| name.to_string()))
+        .collect()
 }
 
 /// [R95.3-1] [R95.4-1] [`check`] for a callee whose call text is not its name: a generic callee
 /// with the generic arguments of the call, or an impl method that rustc resolves for a trait
 /// method on a concrete type.
-pub fn check_target(sides: [&Side; 2], callee: &Side, target: &Target, kind: Kind, before: &ElementDiff, facts: Option<&CallFacts>) -> Vec<Transform> {
+pub fn check_target(
+    sides: [&Side; 2],
+    callee: &Side,
+    target: &Target,
+    kind: Kind,
+    before: &ElementDiff,
+    facts: Option<&CallFacts>,
+) -> Vec<Transform> {
     let at = if kind == Kind::Extract { 1 } else { 0 };
     let other = 1 - at;
-    let refused = |cause: String, call: Option<Place>| Transform { kind, callee: callee.name.to_string(), call, refused: Some(cause), ..Default::default() };
-    let (Some(outer), Some(generic), Some(peer)) = (parse_text(sides[at].text, sides[at].record), parse_text(callee.text, callee.record), parse_text(sides[other].text, sides[other].record)) else {
+    let refused = |cause: String, call: Option<Place>| Transform {
+        kind,
+        callee: callee.name.to_string(),
+        call,
+        refused: Some(cause),
+        ..Default::default()
+    };
+    let (Some(outer), Some(generic), Some(peer)) = (
+        parse_text(sides[at].text, sides[at].record),
+        parse_text(callee.text, callee.record),
+        parse_text(sides[other].text, sides[other].record),
+    ) else {
         return vec![refused("a text that the check does not read".into(), None)];
     };
     // [R95.3-1] The quick test reads the text of the instance of the call.
@@ -1848,7 +2233,12 @@ pub fn check_target(sides: [&Side; 2], callee: &Side, target: &Target, kind: Kin
     let other_keys: BTreeSet<String> = peer.elements().map(|element| key_of(&element.text)).collect();
     // An element that names a parameter or the return place can change its key in the inline
     // (a parameter becomes a place of the caller): it counts as equal here.
-    let open_key = |text: &str| matches!(text, "return" | "resume") || numbers(text).iter().any(|(_, _, number)| matches!(number, Num::Local(local) if *local <= inner.args()));
+    let open_key = |text: &str| {
+        matches!(text, "return" | "resume")
+            || numbers(text)
+                .iter()
+                .any(|(_, _, number)| matches!(number, Num::Local(local) if *local <= inner.args()))
+    };
     let mut by_place: BTreeMap<(Option<Place>, Option<Place>), bool> = BTreeMap::new();
     for element in inner.elements().filter(|element| element.tokens.is_some() || element.call.is_some()) {
         let entry = by_place.entry((element.tokens.clone(), element.call.clone())).or_insert(true);
@@ -1860,8 +2250,26 @@ pub fn check_target(sides: [&Side; 2], callee: &Side, target: &Target, kind: Kin
     let marker = format!(" {{{}}}(", target.path);
     // [R95.6-1] The calls of a closure: a call of `Fn::call`, `FnMut::call_mut`, or
     // `FnOnce::call_once` on a closure type (the closure value names the body).
-    let is_call = |text: &str| if target.closure { called_paths(text).iter().any(|path| path.starts_with("<{closure#") && path.contains(" as std::ops::Fn")) } else { text.contains(&marker) };
-    let calls: Vec<(usize, usize)> = outer.blocks.iter().enumerate().flat_map(|(block, (_, list))| list.iter().enumerate().filter(|(_, element)| is_call(&element.text)).map(move |(index, _)| (block, index))).collect();
+    let is_call = |text: &str| {
+        if target.closure {
+            called_paths(text)
+                .iter()
+                .any(|path| path.starts_with("<{closure#") && path.contains(" as std::ops::Fn"))
+        } else {
+            text.contains(&marker)
+        }
+    };
+    let calls: Vec<(usize, usize)> = outer
+        .blocks
+        .iter()
+        .enumerate()
+        .flat_map(|(block, (_, list))| {
+            list.iter()
+                .enumerate()
+                .filter(|(_, element)| is_call(&element.text))
+                .map(move |(index, _)| (block, index))
+        })
+        .collect();
     let mut out = Vec::new();
     let before_places = [places(&before.old), places(&before.new)];
     for (block, index) in calls.into_iter().take(MOST_CANDIDATES) {
@@ -1875,16 +2283,31 @@ pub fn check_target(sides: [&Side; 2], callee: &Side, target: &Target, kind: Kin
         // only if the driver resolves the instance of this call to that body (a concrete self
         // type: no trait object, no type parameter of the caller).
         if target.path.starts_with('<') {
-            let resolved: Vec<&CallFact> = element.tokens.as_ref().and_then(|place| facts?.get(place)).map(|list| list.iter().collect()).unwrap_or_default();
+            let resolved: Vec<&CallFact> = element
+                .tokens
+                .as_ref()
+                .and_then(|place| facts?.get(place))
+                .map(|list| list.iter().collect())
+                .unwrap_or_default();
             if resolved.is_empty() || resolved.iter().any(|fact| fact.resolved.as_deref() != Some(target.name.as_str())) {
-                out.push(refused(format!("the records do not resolve the call of the trait method `{}` to the impl method `{}`", target.path, target.name), call_place));
+                out.push(refused(
+                    format!(
+                        "the records do not resolve the call of the trait method `{}` to the impl method `{}`",
+                        target.path, target.name
+                    ),
+                    call_place,
+                ));
                 continue;
             }
         }
         // [R95.6-1] A closure call is a call of the closure body with the captures and the
         // elements of the argument tuple; the parts that the closure call leaves go after it.
         let prepared = if target.closure {
-            let path = called_paths(&element.text).into_iter().find(|path| path.starts_with("<{closure#")).unwrap_or_default().to_string();
+            let path = called_paths(&element.text)
+                .into_iter()
+                .find(|path| path.starts_with("<{closure#"))
+                .unwrap_or_default()
+                .to_string();
             match prepare_closure(&outer, (block, index), &generic, &target.name, &path) {
                 Ok(pair) => Some(pair),
                 Err(cause) if cause == OTHER_CLOSURE => continue,
@@ -1896,14 +2319,32 @@ pub fn check_target(sides: [&Side; 2], callee: &Side, target: &Target, kind: Kin
         } else {
             None
         };
-        let closure_target = Target { path: target.name.clone(), name: target.name.clone(), args: Vec::new(), closure: false };
+        let closure_target = Target {
+            path: target.name.clone(),
+            name: target.name.clone(),
+            args: Vec::new(),
+            closure: false,
+        };
         let result = match &prepared {
-            Some((caller, body)) => inline((caller, sides[at].record), (block, index), (body, callee.record), &closure_target, sides[at].name).map(|mut inlined| {
+            Some((caller, body)) => inline(
+                (caller, sides[at].record),
+                (block, index),
+                (body, callee.record),
+                &closure_target,
+                sides[at].name,
+            )
+            .map(|mut inlined| {
                 closure_cleanup(&mut inlined.text);
                 canonical_symmetric(&mut inlined.text);
                 inlined
             }),
-            None => inline((&outer, sides[at].record), (block, index), (&generic, callee.record), target, sides[at].name),
+            None => inline(
+                (&outer, sides[at].record),
+                (block, index),
+                (&generic, callee.record),
+                target,
+                sides[at].name,
+            ),
         };
         let inlined = match result {
             Ok(inlined) => inlined,
@@ -1913,7 +2354,14 @@ pub fn check_target(sides: [&Side; 2], callee: &Side, target: &Target, kind: Kin
             }
         };
         let printed = inlined.text.print();
-        let record = inlined.text.record(&inlined.files, &inlined.table, sides[at].record.o, sides[at].record.v.min(callee.record.v), sides[at].record.c, &inlined.declarations);
+        let record = inlined.text.record(
+            &inlined.files,
+            &inlined.table,
+            sides[at].record.o,
+            sides[at].record.v.min(callee.record.v),
+            sides[at].record.c,
+            &inlined.declarations,
+        );
         let keys = order_keys(&inlined.text);
         let peer_keys = order_keys(&peer);
         let found = if at == 1 {
@@ -1926,15 +2374,31 @@ pub fn check_target(sides: [&Side; 2], callee: &Side, target: &Target, kind: Kin
             continue;
         };
         let after_places = [places(&after.old), places(&after.new)];
-        let explained: Vec<Place> = before_places[other].difference(&after_places[other]).filter_map(|(tokens, _)| tokens.clone()).collect();
-        let callee_places: BTreeSet<(Option<Place>, Option<Place>)> = inlined.text.elements().filter(|element| element.callee && (element.tokens.is_some() || element.call.is_some())).map(|element| (element.tokens.clone(), element.call.clone())).collect();
+        let explained: Vec<Place> = before_places[other]
+            .difference(&after_places[other])
+            .filter_map(|(tokens, _)| tokens.clone())
+            .collect();
+        let callee_places: BTreeSet<(Option<Place>, Option<Place>)> = inlined
+            .text
+            .elements()
+            .filter(|element| element.callee && (element.tokens.is_some() || element.call.is_some()))
+            .map(|element| (element.tokens.clone(), element.call.clone()))
+            .collect();
         let callee_equal = callee_places.iter().filter(|place| !after_places[at].contains(place)).count();
         // Each element of the callee that differs has an element of the same form that differs on
         // the other side (the form: the text with no number of a local, a block, or a value): a
         // changed operand, not new code. A callee with new code is no extract.
         let form = |text: &str| -> String { key_of(text).chars().filter(|c| !c.is_ascii_digit()).collect() };
-        let other_forms: BTreeSet<String> = peer.elements().filter(|element| after_places[other].contains(&(element.tokens.clone(), element.call.clone()))).map(|element| form(&element.text)).collect();
-        let alone = inlined.text.elements().filter(|element| element.callee && after_places[at].contains(&(element.tokens.clone(), element.call.clone()))).any(|element| !other_forms.contains(&form(&element.text)));
+        let other_forms: BTreeSet<String> = peer
+            .elements()
+            .filter(|element| after_places[other].contains(&(element.tokens.clone(), element.call.clone())))
+            .map(|element| form(&element.text))
+            .collect();
+        let alone = inlined
+            .text
+            .elements()
+            .filter(|element| element.callee && after_places[at].contains(&(element.tokens.clone(), element.call.clone())))
+            .any(|element| !other_forms.contains(&form(&element.text)));
         let holds = !explained.is_empty() && !callee_places.is_empty() && 2 * callee_equal >= callee_places.len() && !alone;
         out.push(Transform {
             kind,
@@ -1950,7 +2414,14 @@ pub fn check_target(sides: [&Side; 2], callee: &Side, target: &Target, kind: Kin
             callee_at: callee_places.iter().filter_map(|(tokens, _)| tokens.clone()).collect(),
             left: [after.old.clone(), after.new.clone()],
             equal: after.old.is_empty() && after.new.is_empty() && !after.other,
-            via: via(target, &generic, prepared.as_ref().map(|(_, body)| body), &inlined.written, inlined.folded, inlined.units),
+            via: via(
+                target,
+                &generic,
+                prepared.as_ref().map(|(_, body)| body),
+                &inlined.written,
+                inlined.folded,
+                inlined.units,
+            ),
         });
     }
     out
@@ -1961,12 +2432,23 @@ pub fn check_target(sides: [&Side; 2], callee: &Side, target: &Target, kind: Kin
 fn via(target: &Target, callee: &Text, closure: Option<&Text>, written: &[(usize, usize)], folded: usize, units: usize) -> Vec<(String, String)> {
     let mut out = Vec::new();
     if let Some(body) = closure {
-        let by_ref = body.arg_types.iter().take(body.args().saturating_sub(callee.args().saturating_sub(1))).filter(|ty| ty.starts_with('&')).count();
+        let by_ref = body
+            .arg_types
+            .iter()
+            .take(body.args().saturating_sub(callee.args().saturating_sub(1)))
+            .filter(|ty| ty.starts_with('&'))
+            .count();
         let captures = body.args().saturating_sub(callee.args().saturating_sub(1));
-        out.push(("R95.6-1".to_string(), format!("the closure with {captures} capture(s), {by_ref} by reference, called in the body")));
+        out.push((
+            "R95.6-1".to_string(),
+            format!("the closure with {captures} capture(s), {by_ref} by reference, called in the body"),
+        ));
     }
     if target.path.starts_with('<') && !target.closure {
-        out.push(("R95.4-1".to_string(), format!("the impl method that rustc resolves for the call of `{}`", target.path)));
+        out.push((
+            "R95.4-1".to_string(),
+            format!("the impl method that rustc resolves for the call of `{}`", target.path),
+        ));
     }
     if !target.args.is_empty() {
         let names = callee.generics.iter().map(|(name, _)| name.as_str());
@@ -1974,14 +2456,28 @@ fn via(target: &Target, callee: &Text, closure: Option<&Text>, written: &[(usize
         out.push(("R95.3-1".to_string(), format!("the generic arguments of the call: {}", pairs.join(", "))));
     }
     for (param, local) in written {
-        out.push(("R95.5-2".to_string(), format!("the callee writes its parameter {param}, and the caller does not read `_{local}` after the call (no copy)")));
+        out.push((
+            "R95.5-2".to_string(),
+            format!("the callee writes its parameter {param}, and the caller does not read `_{local}` after the call (no copy)"),
+        ));
     }
     // An early `return`: the edges into the blocks with only `return` are the ways out of the
     // callee, and the value of the `if` before the `return` is a write of `()` with no reader.
     let counts = references(callee);
-    let ways: usize = callee.blocks.iter().filter(|(_, list)| list.len() == 1 && list[0].text == "return").map(|(number, _)| counts.get(number).copied().unwrap_or(0)).sum();
+    let ways: usize = callee
+        .blocks
+        .iter()
+        .filter(|(_, list)| list.len() == 1 && list[0].text == "return")
+        .map(|(number, _)| counts.get(number).copied().unwrap_or(0))
+        .sum();
     if units > 0 {
-        out.push(("R95.5-1".to_string(), format!("an early `return`: {} way(s) out of the callee, {units} write(s) of `()` with no reader", ways.max(1))));
+        out.push((
+            "R95.5-1".to_string(),
+            format!(
+                "an early `return`: {} way(s) out of the callee, {units} write(s) of `()` with no reader",
+                ways.max(1)
+            ),
+        ));
     }
     if folded > 0 {
         out.push(("R95.5-3".to_string(), format!("{folded} value(s) go to their place with no local")));
@@ -2044,14 +2540,20 @@ fn source_key(place: &Place) -> OrderKey {
 /// The key of a `switchInt` element with its values in one order: a switch on distinct values
 /// has the same meaning in each order of the values.
 fn sorted_switch(text: &str) -> String {
-    let Some((head, list)) = text.split_once(" -> [") else { return text.to_string() };
+    let Some((head, list)) = text.split_once(" -> [") else {
+        return text.to_string();
+    };
     if !head.starts_with("switchInt(") {
         return text.to_string();
     }
     let Some(list) = list.strip_suffix(']') else { return text.to_string() };
     let mut parts = split_list(list);
     let otherwise = parts.iter().position(|part| part.starts_with("otherwise: ")).map(|at| parts.remove(at));
-    parts.sort_by(|a, b| a.split_once(": ").map(|(value, _)| value).cmp(&b.split_once(": ").map(|(value, _)| value)));
+    parts.sort_by(|a, b| {
+        a.split_once(": ")
+            .map(|(value, _)| value)
+            .cmp(&b.split_once(": ").map(|(value, _)| value))
+    });
     parts.extend(otherwise);
     format!("{head} -> [{}]", parts.join(", "))
 }
@@ -2099,8 +2601,18 @@ fn symmetric_pairs(text: &str) -> Vec<(usize, usize)> {
             let parts = split_list(inner);
             let [a, b] = parts.as_slice() else { continue };
             let (a_start, b_start) = (open + 1, open + 1 + a.len() + 2);
-            let locals_in = |start: usize, end: usize| -> Vec<usize> { spans.iter().enumerate().filter(|(_, (s, _, number))| *s >= start && *s < end && matches!(number, Num::Local(_))).map(|(index, _)| index).collect() };
-            if let ([x], [y]) = (locals_in(a_start, a_start + a.len()).as_slice(), locals_in(b_start, b_start + b.len()).as_slice()) {
+            let locals_in = |start: usize, end: usize| -> Vec<usize> {
+                spans
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, (s, _, number))| *s >= start && *s < end && matches!(number, Num::Local(_)))
+                    .map(|(index, _)| index)
+                    .collect()
+            };
+            if let ([x], [y]) = (
+                locals_in(a_start, a_start + a.len()).as_slice(),
+                locals_in(b_start, b_start + b.len()).as_slice(),
+            ) {
                 // The index in the list of the numbers that the key keeps (each number).
                 out.push((*x, *y));
             }
@@ -2122,15 +2634,34 @@ fn items(text: &Text, facts: Option<&CallFacts>) -> Vec<Item> {
         let target = if let Some(rest) = text.strip_prefix("goto -> bb") {
             rest.parse().ok()
         } else {
-            ["-> [success: bb", "-> [return: bb"].iter().find_map(|marker| text.split_once(marker).map(|(_, rest)| rest.chars().take_while(char::is_ascii_digit).collect::<String>())).and_then(|digits| digits.parse().ok())
+            ["-> [success: bb", "-> [return: bb"]
+                .iter()
+                .find_map(|marker| {
+                    text.split_once(marker)
+                        .map(|(_, rest)| rest.chars().take_while(char::is_ascii_digit).collect::<String>())
+                })
+                .and_then(|digits| digits.parse().ok())
         };
         target.filter(|target| Some(*target) != entry && counts.get(target) == Some(&1))
     };
     let by_number: BTreeMap<usize, &Vec<Elem>> = text.blocks.iter().map(|(number, list)| (*number, list)).collect();
-    let next: BTreeMap<usize, usize> = text.blocks.iter().filter_map(|(number, list)| successor(list).filter(|target| target != number && by_number.contains_key(target)).map(|target| (*number, target))).collect();
+    let next: BTreeMap<usize, usize> = text
+        .blocks
+        .iter()
+        .filter_map(|(number, list)| {
+            successor(list)
+                .filter(|target| target != number && by_number.contains_key(target))
+                .map(|target| (*number, target))
+        })
+        .collect();
     let inner: BTreeSet<usize> = next.values().copied().collect();
     let mut chain_of: BTreeMap<usize, (usize, usize)> = BTreeMap::new();
-    let mut starts: Vec<usize> = text.blocks.iter().map(|(number, _)| *number).filter(|number| !inner.contains(number)).collect();
+    let mut starts: Vec<usize> = text
+        .blocks
+        .iter()
+        .map(|(number, _)| *number)
+        .filter(|number| !inner.contains(number))
+        .collect();
     starts.extend(text.blocks.iter().map(|(number, _)| *number).filter(|number| inner.contains(number)));
     let mut position_of: BTreeMap<usize, usize> = BTreeMap::new();
     for start in starts {
@@ -2152,7 +2683,10 @@ fn items(text: &Text, facts: Option<&CallFacts>) -> Vec<Item> {
     let mut out = Vec::new();
     for (number, list) in &text.blocks {
         let (chain, first) = chain_of.get(number).copied().unwrap_or((*number, 0));
-        let places: Vec<Option<OrderKey>> = list.iter().map(|element| elements::place_of(&(element.tokens.clone(), element.call.clone())).map(source_key)).collect();
+        let places: Vec<Option<OrderKey>> = list
+            .iter()
+            .map(|element| elements::place_of(&(element.tokens.clone(), element.call.clone())).map(source_key))
+            .collect();
         for (index, element) in list.iter().enumerate() {
             let text = sorted_switch(&element.text);
             let is_last = index + 1 == list.len();
@@ -2175,10 +2709,28 @@ fn items(text: &Text, facts: Option<&CallFacts>) -> Vec<Item> {
                 at = end;
             }
             key.push_str(&text[at..]);
-            let order = places[index].clone().or_else(|| places[index + 1..].iter().flatten().next().cloned()).or_else(|| places[..index].iter().rev().flatten().next().cloned()).unwrap_or_else(|| (String::new(), vec![(usize::MAX, 0)]));
+            let order = places[index]
+                .clone()
+                .or_else(|| places[index + 1..].iter().flatten().next().cloned())
+                .or_else(|| places[..index].iter().rev().flatten().next().cloned())
+                .unwrap_or_else(|| (String::new(), vec![(usize::MAX, 0)]));
             let swaps = symmetric_pairs(&text);
             let (effect, panics, memory, pure_call) = effect_facts(text_of, &element.text, facts, element.tokens.as_ref());
-            out.push(Item { key, numbers: found, chain, position: first + index, place: element.tokens.clone(), call: element.call.clone(), order, text: element.text.clone(), swaps, effect, panics, memory, pure_call });
+            out.push(Item {
+                key,
+                numbers: found,
+                chain,
+                position: first + index,
+                place: element.tokens.clone(),
+                call: element.call.clone(),
+                order,
+                text: element.text.clone(),
+                swaps,
+                effect,
+                panics,
+                memory,
+                pure_call,
+            });
         }
     }
     out
@@ -2193,10 +2745,25 @@ fn effect_facts(text: &Text, element: &str, facts: Option<&CallFacts>, place: Op
     let memory = reads_memory(element) || writes_memory(element);
     match class(element) {
         Class::Call => {
-            let typed = |local: usize| -> Option<&String> { text.locals.get(&local).or_else(|| local.checked_sub(1).and_then(|at| text.arg_types.get(at))) };
-            let args: Vec<usize> = element.find("}(").and_then(|at| matching(element, at + 1).map(|close| &element[at + 2..close])).map(|list| split_list(list).iter().filter_map(|arg| plain_local(arg.strip_prefix("move ").unwrap_or(arg))).collect()).unwrap_or_default();
+            let typed = |local: usize| -> Option<&String> {
+                text.locals
+                    .get(&local)
+                    .or_else(|| local.checked_sub(1).and_then(|at| text.arg_types.get(at)))
+            };
+            let args: Vec<usize> = element
+                .find("}(")
+                .and_then(|at| matching(element, at + 1).map(|close| &element[at + 2..close]))
+                .map(|list| {
+                    split_list(list)
+                        .iter()
+                        .filter_map(|arg| plain_local(arg.strip_prefix("move ").unwrap_or(arg)))
+                        .collect()
+                })
+                .unwrap_or_default();
             let types: Vec<&String> = args.iter().filter_map(|local| typed(*local)).collect();
-            let writes = types.iter().any(|ty| ty.starts_with("&mut ") || ty.starts_with("*mut ") || ty.starts_with("*const "));
+            let writes = types
+                .iter()
+                .any(|ty| ty.starts_with("&mut ") || ty.starts_with("*mut ") || ty.starts_with("*const "));
             let reads = types.iter().any(|ty| ty.starts_with('&'));
             match summary_at(facts, place) {
                 Some((true, panics)) if !writes && types.len() == args.len() => (false, panics, memory || reads, true),
@@ -2268,7 +2835,12 @@ pub fn permutation(old: (&str, &RecordElements), new: (&str, &RecordElements)) -
 /// check reads the moved parts, the parts between their two places (also a part of a real edit
 /// between them), and the dependences of these parts. `facts` gives the effect summary of each
 /// call of the two sides (R95.2-1). With no diff, the whole body must be a new order.
-pub fn permutation_with(old: (&str, &RecordElements), new: (&str, &RecordElements), facts: [Option<&CallFacts>; 2], diff: Option<&ElementDiff>) -> Option<Reorder> {
+pub fn permutation_with(
+    old: (&str, &RecordElements),
+    new: (&str, &RecordElements),
+    facts: [Option<&CallFacts>; 2],
+    diff: Option<&ElementDiff>,
+) -> Option<Reorder> {
     // A change that is only a new order keeps the check of the whole body (design 94).
     if diff.is_some()
         && let Some(found) = permutation_with(old, new, facts, None)
@@ -2287,7 +2859,10 @@ pub fn permutation_with(old: (&str, &RecordElements), new: (&str, &RecordElement
         if left.len() != right.len() {
             return None;
         }
-        let mut sorted = [left.iter().map(|item| item.key.as_str()).collect::<Vec<_>>(), right.iter().map(|item| item.key.as_str()).collect::<Vec<_>>()];
+        let mut sorted = [
+            left.iter().map(|item| item.key.as_str()).collect::<Vec<_>>(),
+            right.iter().map(|item| item.key.as_str()).collect::<Vec<_>>(),
+        ];
         sorted[0].sort_unstable();
         sorted[1].sort_unstable();
         if sorted[0] != sorted[1] {
@@ -2319,7 +2894,10 @@ pub fn permutation_with(old: (&str, &RecordElements), new: (&str, &RecordElement
     let open: Vec<usize> = order_a.iter().copied().filter(|at| partner[*at].is_none()).collect();
     for at in open {
         // An element that differs pairs with an element of its key that differs (a moved part).
-        let found = order_b.iter().copied().find(|other| !taken[*other] && right[*other].key == left[at].key && (diff.is_none() || differs(1, &right[*other])));
+        let found = order_b
+            .iter()
+            .copied()
+            .find(|other| !taken[*other] && right[*other].key == left[at].key && (diff.is_none() || differs(1, &right[*other])));
         match found {
             Some(found) if diff.is_none() || differs(0, &left[at]) => {
                 partner[at] = Some(found);
@@ -2352,7 +2930,12 @@ pub fn permutation_with(old: (&str, &RecordElements), new: (&str, &RecordElement
     if !bind(&mut chains, &mut chains_back, entry.0, entry.1) {
         return None;
     }
-    let typed = |text: &Text, local: usize| -> Option<String> { text.locals.get(&local).cloned().or_else(|| local.checked_sub(1).and_then(|at| text.arg_types.get(at)).cloned()) };
+    let typed = |text: &Text, local: usize| -> Option<String> {
+        text.locals
+            .get(&local)
+            .cloned()
+            .or_else(|| local.checked_sub(1).and_then(|at| text.arg_types.get(at)).cloned())
+    };
     // The elements with a symmetric operation come last: their operands can go in two orders.
     // Before them, the pairs that the map of design 90 keeps come first (their locals agree with
     // its map), then the pairs of the elements that differ. [R95.1-1] A pair of elements that differ whose
@@ -2393,7 +2976,10 @@ pub fn permutation_with(old: (&str, &RecordElements), new: (&str, &RecordElement
     }
     // [R95.1-1] The residue: each element with no partner. Each one must be an element that
     // differs in the map of design 90 (else the two alignments do not agree: no new order).
-    let residue: [Vec<usize>; 2] = [(0..left.len()).filter(|at| partner[*at].is_none()).collect(), (0..right.len()).filter(|at| !taken[*at]).collect()];
+    let residue: [Vec<usize>; 2] = [
+        (0..left.len()).filter(|at| partner[*at].is_none()).collect(),
+        (0..right.len()).filter(|at| !taken[*at]).collect(),
+    ];
     if residue[0].iter().any(|at| !differs(0, &left[*at])) || residue[1].iter().any(|at| !differs(1, &right[*at])) {
         return None;
     }
@@ -2420,7 +3006,9 @@ pub fn permutation_with(old: (&str, &RecordElements), new: (&str, &RecordElement
                 if !all && !moved.contains(x) && !moved.contains(y) {
                     continue;
                 }
-                let (Some(x_new), Some(y_new)) = (partner[*x], partner[*y]) else { continue };
+                let (Some(x_new), Some(y_new)) = (partner[*x], partner[*y]) else {
+                    continue;
+                };
                 if (left[*x].position < left[*y].position) == (right[x_new].position < right[y_new].position) {
                     continue;
                 }
@@ -2453,14 +3041,21 @@ pub fn permutation_with(old: (&str, &RecordElements), new: (&str, &RecordElement
     // A part with a partner at the place of a residue element is a part of the edit (an element
     // of a changed statement whose key did not change): its order to the moved parts is checked
     // by its pairs.
-    let edit_places: [BTreeSet<&Place>; 2] = [residue[0].iter().filter_map(|at| left[*at].place.as_ref()).collect(), residue[1].iter().filter_map(|at| right[*at].place.as_ref()).collect()];
+    let edit_places: [BTreeSet<&Place>; 2] = [
+        residue[0].iter().filter_map(|at| left[*at].place.as_ref()).collect(),
+        residue[1].iter().filter_map(|at| right[*at].place.as_ref()).collect(),
+    ];
     let mut budget = MOST_PAIRS;
     for x in 0..left.len() {
         let Some(x_new) = partner[x] else { continue };
-        if left[x].place.as_ref().is_some_and(|place| edit_places[0].contains(place)) || right[x_new].place.as_ref().is_some_and(|place| edit_places[1].contains(place)) {
+        if left[x].place.as_ref().is_some_and(|place| edit_places[0].contains(place))
+            || right[x_new].place.as_ref().is_some_and(|place| edit_places[1].contains(place))
+        {
             continue;
         }
-        let (Some(old_edit), Some(new_edit)) = (residue_of[0].get(&left[x].chain), residue_of[1].get(&right[x_new].chain)) else { continue };
+        let (Some(old_edit), Some(new_edit)) = (residue_of[0].get(&left[x].chain), residue_of[1].get(&right[x_new].chain)) else {
+            continue;
+        };
         let before_old = old_edit.iter().all(|r| left[x].position < left[*r].position);
         let after_old = old_edit.iter().all(|r| left[x].position > left[*r].position);
         let before_new = new_edit.iter().all(|r| right[x_new].position < right[*r].position);
@@ -2473,14 +3068,27 @@ pub fn permutation_with(old: (&str, &RecordElements), new: (&str, &RecordElement
         note(&mut out, &left[x].place);
         budget = budget.saturating_sub(old_edit.len() + new_edit.len());
         if budget == 0 {
-            out.dependent.push((left[x].place.clone(), None, "a part of an other edit, and the check reads no more pairs (the limit of the order check)".into()));
+            out.dependent.push((
+                left[x].place.clone(),
+                None,
+                "a part of an other edit, and the check reads no more pairs (the limit of the order check)".into(),
+            ));
             break;
         }
         // The places of `dependent` are places of the old side.
-        let causes: Vec<(Option<Place>, String)> = old_edit.iter().filter_map(|r| depends(&left[x], &left[*r]).map(|cause| (left[*r].place.clone(), cause))).chain(new_edit.iter().filter_map(|r| depends(&right[x_new], &right[*r]).map(|cause| (None, cause)))).collect();
+        let causes: Vec<(Option<Place>, String)> = old_edit
+            .iter()
+            .filter_map(|r| depends(&left[x], &left[*r]).map(|cause| (left[*r].place.clone(), cause)))
+            .chain(
+                new_edit
+                    .iter()
+                    .filter_map(|r| depends(&right[x_new], &right[*r]).map(|cause| (None, cause))),
+            )
+            .collect();
         for (place, cause) in causes {
             if out.dependent.len() < 4 {
-                out.dependent.push((left[x].place.clone(), place, format!("{cause}, with a part of an other edit")));
+                out.dependent
+                    .push((left[x].place.clone(), place, format!("{cause}, with a part of an other edit")));
             }
         }
     }
@@ -2563,7 +3171,10 @@ fn element_form(text: &str) -> (String, Vec<usize>) {
 /// [R104.4-1] Puts each call of an inner member (that `lookup` gives) in at its call, until no
 /// such call is left: the text, its record, and the calls that the check put in. `Err`: the
 /// cause why the check cannot put a callee in (the conditions of R94.5-1).
-fn put_in_members<'a>(root: MapBody<'a>, lookup: &dyn Fn(&str) -> Option<(MapBody<'a>, Target)>) -> Result<(Text, RecordElements, Vec<(String, Option<Place>)>), String> {
+fn put_in_members<'a>(
+    root: MapBody<'a>,
+    lookup: &dyn Fn(&str) -> Option<(MapBody<'a>, Target)>,
+) -> Result<(Text, RecordElements, Vec<(String, Option<Place>)>), String> {
     let mut text = parse_text(root.text, root.record).ok_or_else(|| format!("a text of `{}` that the check does not read", root.name))?;
     let mut record = root.record.clone();
     let mut calls = Vec::new();
@@ -2588,8 +3199,16 @@ fn put_in_members<'a>(root: MapBody<'a>, lookup: &dyn Fn(&str) -> Option<(MapBod
         }
         let callee = parse_text(body.text, body.record).ok_or_else(|| format!("a text of `{}` that the check does not read", body.name))?;
         let place = text.blocks[at.0].1[at.1].tokens.clone();
-        let inlined = inline((&text, &record), at, (&callee, body.record), &target, root.name).map_err(|cause| format!("`{}` cannot go in at its call in `{}`: {cause}", body.name, root.name))?;
-        record = inlined.text.record(&inlined.files, &inlined.table, record.o, record.v.min(body.record.v), record.c, &inlined.declarations);
+        let inlined = inline((&text, &record), at, (&callee, body.record), &target, root.name)
+            .map_err(|cause| format!("`{}` cannot go in at its call in `{}`: {cause}", body.name, root.name))?;
+        record = inlined.text.record(
+            &inlined.files,
+            &inlined.table,
+            record.o,
+            record.v.min(body.record.v),
+            record.c,
+            &inlined.declarations,
+        );
         text = inlined.text;
         canonical_symmetric(&mut text);
         calls.push((body.name.to_string(), place));
@@ -2602,7 +3221,10 @@ fn put_in_members<'a>(root: MapBody<'a>, lookup: &dyn Fn(&str) -> Option<(MapBod
 /// (`elements::diff_keyed`). An element that is equal on the two sides is equal under the maps
 /// of the alignment; each other element is an element that differs (a real edit).
 pub fn map_root<'a>(old: MapBody<'a>, new: MapBody<'a>, lookup: [&dyn Fn(&str) -> Option<(MapBody<'a>, Target)>; 2]) -> MapRoot {
-    let mut out = MapRoot { name: new.name.to_string(), ..Default::default() };
+    let mut out = MapRoot {
+        name: new.name.to_string(),
+        ..Default::default()
+    };
     let sides = match (put_in_members(old, lookup[0]), put_in_members(new, lookup[1])) {
         (Ok(a), Ok(b)) => [a, b],
         (Err(cause), _) | (_, Err(cause)) => {
@@ -2658,7 +3280,12 @@ pub fn map_root<'a>(old: MapBody<'a>, new: MapBody<'a>, lookup: [&dyn Fn(&str) -
 /// elements of an added region of another root (new side) under one map of the locals: the
 /// longest common run of forms, then one map of the locals that is one to one (an argument maps
 /// to the argument with the same number). The old and the new places of the matched elements.
-pub fn cross_match(old: &[(Option<Place>, String, Vec<usize>)], old_args: usize, new: &[(Option<Place>, String, Vec<usize>)], new_args: usize) -> Option<(Vec<Place>, Vec<Place>)> {
+pub fn cross_match(
+    old: &[(Option<Place>, String, Vec<usize>)],
+    old_args: usize,
+    new: &[(Option<Place>, String, Vec<usize>)],
+    new_args: usize,
+) -> Option<(Vec<Place>, Vec<Place>)> {
     if old.is_empty() || new.is_empty() || old.len() * new.len() > MOST_PAIRS {
         return None;
     }
@@ -2667,7 +3294,11 @@ pub fn cross_match(old: &[(Option<Place>, String, Vec<usize>)], old_args: usize,
     let mut table = vec![vec![0u32; m + 1]; n + 1];
     for i in (0..n).rev() {
         for j in (0..m).rev() {
-            table[i][j] = if old[i].1 == new[j].1 { table[i + 1][j + 1] + 1 } else { table[i + 1][j].max(table[i][j + 1]) };
+            table[i][j] = if old[i].1 == new[j].1 {
+                table[i + 1][j + 1] + 1
+            } else {
+                table[i + 1][j].max(table[i][j + 1])
+            };
         }
     }
     let (mut i, mut j) = (0, 0);
@@ -2699,6 +3330,11 @@ pub fn cross_match(old: &[(Option<Place>, String, Vec<usize>)], old_args: usize,
             }
         }
     }
-    let places = |list: &[(Option<Place>, String, Vec<usize>)], index: &mut dyn Iterator<Item = usize>| -> Vec<Place> { index.filter_map(|at| list[at].0.clone()).collect() };
-    Some((places(old, &mut pairs.iter().map(|(a, _)| *a)), places(new, &mut pairs.iter().map(|(_, b)| *b))))
+    let places = |list: &[(Option<Place>, String, Vec<usize>)], index: &mut dyn Iterator<Item = usize>| -> Vec<Place> {
+        index.filter_map(|at| list[at].0.clone()).collect()
+    };
+    Some((
+        places(old, &mut pairs.iter().map(|(a, _)| *a)),
+        places(new, &mut pairs.iter().map(|(_, b)| *b)),
+    ))
 }

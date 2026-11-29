@@ -9,7 +9,9 @@
 
 use std::ops::Range;
 
-pub use ra_ap_syntax::{AstNode, AstToken, Direction, Edition, NodeOrToken, SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, T, TextRange, TextSize, WalkEvent, ast};
+pub use ra_ap_syntax::{
+    AstNode, AstToken, Direction, Edition, NodeOrToken, SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, T, TextRange, TextSize, WalkEvent, ast,
+};
 
 use crate::tt;
 
@@ -24,7 +26,10 @@ impl Lines {
     pub fn new(text: &str) -> Lines {
         let mut starts = vec![0];
         starts.extend(text.match_indices('\n').map(|(at, _)| at + 1));
-        Lines { text: text.to_string(), starts }
+        Lines {
+            text: text.to_string(),
+            starts,
+        }
     }
 
     /// The line (from 1) and the column (in characters, from 0) of a byte offset.
@@ -94,7 +99,11 @@ pub fn parse_checked(text: &str, edition: Edition) -> (ast::SourceFile, Vec<(usi
     let parse = ast::SourceFile::parse(text, edition);
     let file = parse.tree();
     if !text.contains("\r\n") {
-        let errors = parse.errors().into_iter().map(|error| (usize::from(error.range().start()), error.to_string())).collect();
+        let errors = parse
+            .errors()
+            .into_iter()
+            .map(|error| (usize::from(error.range().start()), error.to_string()))
+            .collect();
         return (file, errors);
     }
     // The offsets (in the text with LF) of each LF that had a CR before it.
@@ -107,7 +116,11 @@ pub fn parse_checked(text: &str, edition: Edition) -> (ast::SourceFile, Vec<(usi
     }
     let original = |offset: usize| offset + removed.partition_point(|at| *at < offset);
     let checked = ast::SourceFile::parse(&normal, edition);
-    let mut errors: Vec<(usize, String)> = checked.errors().into_iter().map(|error| (original(usize::from(error.range().start())), error.to_string())).collect();
+    let mut errors: Vec<(usize, String)> = checked
+        .errors()
+        .into_iter()
+        .map(|error| (original(usize::from(error.range().start())), error.to_string()))
+        .collect();
     if let Some(error) = checked.tree().syntax().descendants().find(|node| node.kind() == SyntaxKind::ERROR) {
         errors.push((original(usize::from(error.text_range().start())), "unexpected text".to_string()));
     }
@@ -116,9 +129,19 @@ pub fn parse_checked(text: &str, edition: Edition) -> (ast::SourceFile, Vec<(usi
 
 /// True if the place is the end of a parameter with one pattern of a trait method.
 fn anonymous_parameter(file: &ast::SourceFile, offset: usize) -> bool {
-    let Some(token) = file.syntax().token_at_offset(TextSize::from(offset as u32)).left_biased() else { return false };
-    let Some(param) = token.parent_ancestors().find_map(ast::Param::cast) else { return false };
-    let in_trait = param.syntax().ancestors().find_map(ast::Fn::cast).and_then(|function| function.syntax().parent()).and_then(|list| list.parent()).is_some_and(|owner| owner.kind() == SyntaxKind::TRAIT);
+    let Some(token) = file.syntax().token_at_offset(TextSize::from(offset as u32)).left_biased() else {
+        return false;
+    };
+    let Some(param) = token.parent_ancestors().find_map(ast::Param::cast) else {
+        return false;
+    };
+    let in_trait = param
+        .syntax()
+        .ancestors()
+        .find_map(ast::Fn::cast)
+        .and_then(|function| function.syntax().parent())
+        .and_then(|list| list.parent())
+        .is_some_and(|owner| owner.kind() == SyntaxKind::TRAIT);
     in_trait && param.pat().is_some() && param.ty().is_none() && usize::from(param.syntax().text_range().end()) == offset
 }
 
@@ -137,7 +160,9 @@ pub fn code_range(node: &SyntaxNode) -> Range<usize> {
     while let Some(token) = last.clone().filter(|token| token.kind().is_trivia() && inside(token)) {
         last = token.prev_token();
     }
-    let start = first.filter(|token| inside(token)).map_or(range.start(), |token| token.text_range().start());
+    let start = first
+        .filter(|token| inside(token))
+        .map_or(range.start(), |token| token.text_range().start());
     let end = last.filter(|token| inside(token)).map_or(range.end(), |token| token.text_range().end());
     usize::from(start)..usize::from(end).max(usize::from(start))
 }
@@ -222,7 +247,12 @@ fn parse_fragment<N: AstNode>(text: &str, head: &str, tail: &str, accept: impl F
         }
         let (Some(first), Some(last)) = (first, last) else { return None };
         let want = usize::from(first.text_range().start())..usize::from(last.text_range().end());
-        let found = file.syntax().descendants().filter(|node| range.contains_range(node.text_range())).filter_map(N::cast).find(|node| code_range(node.syntax()) == want && accept(node));
+        let found = file
+            .syntax()
+            .descendants()
+            .filter(|node| range.contains_range(node.text_range()))
+            .filter_map(N::cast)
+            .find(|node| code_range(node.syntax()) == want && accept(node));
         if found.is_some() {
             return found;
         }
@@ -243,7 +273,9 @@ pub fn parse_expr(text: &str) -> Option<ast::Expr> {
     if text.trim().is_empty() {
         return None;
     }
-    let in_parens = fragment(text, "const _: () = (", "\n);", |expr: &ast::Expr| expr.syntax().parent().is_some_and(|parent| parent.kind() == SyntaxKind::PAREN_EXPR));
+    let in_parens = fragment(text, "const _: () = (", "\n);", |expr: &ast::Expr| {
+        expr.syntax().parent().is_some_and(|parent| parent.kind() == SyntaxKind::PAREN_EXPR)
+    });
     in_parens.or_else(|| {
         fragment(text, "fn _f() { if ", "\n {} }", |condition: &ast::Expr| {
             let is_condition = condition.syntax().parent().is_some_and(|parent| parent.kind() == SyntaxKind::IF_EXPR);
@@ -279,7 +311,9 @@ pub fn parse_generics(text: &str) -> Option<Option<ast::GenericParamList>> {
 
 /// Parses a block (`{ … }`).
 pub fn parse_block(text: &str) -> Option<ast::BlockExpr> {
-    fragment(text, "fn _f() ", "\n", |block: &ast::BlockExpr| block.syntax().parent().is_some_and(|parent| parent.kind() == SyntaxKind::FN))
+    fragment(text, "fn _f() ", "\n", |block: &ast::BlockExpr| {
+        block.syntax().parent().is_some_and(|parent| parent.kind() == SyntaxKind::FN)
+    })
 }
 
 /// The value of a string literal text (`"a\n"` gives `a` and a new line).
@@ -316,9 +350,17 @@ pub fn parse_use(text: &str) -> Option<UseItem> {
     let ast::Item::Use(item) = parse_item(text)? else { return None };
     let tree = item.use_tree()?;
     // A leading `::` is the first token of the tree (`use ::a::b;` and `use ::{a, b};`).
-    let first = tree.syntax().descendants_with_tokens().filter_map(|element| element.into_token()).find(|token| !token.kind().is_trivia());
+    let first = tree
+        .syntax()
+        .descendants_with_tokens()
+        .filter_map(|element| element.into_token())
+        .find(|token| !token.kind().is_trivia());
     let leading_colon = first.is_some_and(|token| token.kind() == T![::]);
-    Some(UseItem { vis: compare_opt(item.visibility().as_ref()), leading_colon, tree: use_tree(&tree)? })
+    Some(UseItem {
+        vis: compare_opt(item.visibility().as_ref()),
+        leading_colon,
+        tree: use_tree(&tree)?,
+    })
 }
 
 /// The `use` tree of a node.
@@ -345,7 +387,12 @@ fn wrap(path: Option<ast::Path>, mut tree: UseTree) -> UseTree {
     let mut segments: Vec<String> = Vec::new();
     let mut next = path;
     while let Some(path) = next {
-        segments.push(path.segment().and_then(|segment| segment.name_ref()).map(|name| name.text().to_string()).unwrap_or_default());
+        segments.push(
+            path.segment()
+                .and_then(|segment| segment.name_ref())
+                .map(|name| name.text().to_string())
+                .unwrap_or_default(),
+        );
         next = path.qualifier();
     }
     for segment in segments {
@@ -381,7 +428,17 @@ mod tests {
         let file = parse_file(text, Edition::Edition2021).unwrap();
         assert_eq!(file.syntax().text().to_string(), text);
         let function = file.syntax().descendants().find_map(ast::Fn::cast).unwrap();
-        assert_eq!(compare(&function), compare(&parse_file(&text.replace("\r\n", "\n"), Edition::Edition2021).unwrap().syntax().descendants().find_map(ast::Fn::cast).unwrap()));
+        assert_eq!(
+            compare(&function),
+            compare(
+                &parse_file(&text.replace("\r\n", "\n"), Edition::Edition2021)
+                    .unwrap()
+                    .syntax()
+                    .descendants()
+                    .find_map(ast::Fn::cast)
+                    .unwrap()
+            )
+        );
         assert!(compare(&function).starts_with("# [doc = \" One.\"]"), "{}", compare(&function));
         // A bare CR in a string is an error for `rustc` too, with the place in the text as written.
         let error = parse_file("fn f() {}\r\nconst A: &str = \"a\rb\";\r\n", Edition::Edition2021).unwrap_err();
@@ -426,7 +483,11 @@ mod tests {
         assert!(item.leading_colon && item.vis == "pub");
         assert!(!parse_use("use a::{b, c};").unwrap().leading_colon);
         assert!(!parse_use("use a::*;").unwrap().leading_colon);
-        let group = UseTree::Group(vec![UseTree::Rename("b".into(), "c".into()), UseTree::Path("d".into(), Box::new(UseTree::Glob)), UseTree::Name("self".into())]);
+        let group = UseTree::Group(vec![
+            UseTree::Rename("b".into(), "c".into()),
+            UseTree::Path("d".into(), Box::new(UseTree::Glob)),
+            UseTree::Name("self".into()),
+        ]);
         assert_eq!(item.tree, UseTree::Path("a".into(), Box::new(group)));
         assert!(matches!(parse_expr("let Some (x) = y"), Some(ast::Expr::LetExpr(_))));
         assert!(parse_expr("a && let Some(x) = y").is_some());

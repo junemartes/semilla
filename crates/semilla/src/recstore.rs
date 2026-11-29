@@ -120,7 +120,10 @@ impl RecordStore for FileStore {
     }
 
     fn key(&self, folder: &Path) -> Option<FolderKey> {
-        std::fs::metadata(folder.join(COMPLETE)).and_then(|file| file.modified()).ok().map(|time| (folder.to_path_buf(), time))
+        std::fs::metadata(folder.join(COMPLETE))
+            .and_then(|file| file.modified())
+            .ok()
+            .map(|time| (folder.to_path_buf(), time))
     }
 
     fn records(&self, folder: &Path) -> Result<semilla_normal::Records> {
@@ -150,22 +153,36 @@ impl RecordStore for FileStore {
     }
 
     fn units(&self, folder: &Path) -> Option<Arc<Vec<semilla_normal::UnitRecord>>> {
-        self.cached(folder, |memory| &mut memory.units, || {
-            semilla_core::timing::phase("read the unit records of a cache folder", || semilla_normal::read_units(folder).map(Arc::new))
-        })
+        self.cached(
+            folder,
+            |memory| &mut memory.units,
+            || {
+                semilla_core::timing::phase("read the unit records of a cache folder", || {
+                    semilla_normal::read_units(folder).map(Arc::new)
+                })
+            },
+        )
     }
 
     fn expansions(&self, folder: &Path) -> Option<Arc<Vec<semilla_verify::expand::ExpansionUnit>>> {
-        self.cached(folder, |memory| &mut memory.expansions, || semilla_core::timing::phase(EXPANSIONS_PHASE, || read_expansions(folder).map(Arc::new)))
+        self.cached(
+            folder,
+            |memory| &mut memory.expansions,
+            || semilla_core::timing::phase(EXPANSIONS_PHASE, || read_expansions(folder).map(Arc::new)),
+        )
     }
 
     fn made(&self, folder: &Path) -> Option<Arc<semilla_normal::Made>> {
-        self.cached(folder, |memory| &mut memory.made, || {
-            semilla_core::timing::phase("read the expanded items of a cache folder", || {
-                let mut made = semilla_normal::Made::default();
-                semilla_normal::read_made(folder, &mut made).then(|| Arc::new(made))
-            })
-        })
+        self.cached(
+            folder,
+            |memory| &mut memory.made,
+            || {
+                semilla_core::timing::phase("read the expanded items of a cache folder", || {
+                    let mut made = semilla_normal::Made::default();
+                    semilla_normal::read_made(folder, &mut made).then(|| Arc::new(made))
+                })
+            },
+        )
     }
 
     fn mark(&self, folder: &Path, name: &str) -> Option<String> {
@@ -284,11 +301,19 @@ impl Db {
         // transactions, but the database stays whole (the entries are data that Semilla can
         // make again). A stop of a process loses no committed transaction.
         let options = libmdbx::DatabaseOptions {
-            mode: libmdbx::Mode::ReadWrite(libmdbx::ReadWriteOptions { sync_mode: libmdbx::SyncMode::SafeNoSync, max_size: Some(MOST_BYTES), growth_step: Some(GROWTH), ..Default::default() }),
+            mode: libmdbx::Mode::ReadWrite(libmdbx::ReadWriteOptions {
+                sync_mode: libmdbx::SyncMode::SafeNoSync,
+                max_size: Some(MOST_BYTES),
+                growth_step: Some(GROWTH),
+                ..Default::default()
+            }),
             ..Default::default()
         };
         let env = libmdbx::Database::open_with_options(&dir, options)?;
-        Ok(Db { env, cache: cache.to_path_buf() })
+        Ok(Db {
+            env,
+            cache: cache.to_path_buf(),
+        })
     }
 
     /// The key of an entry in the database: the kind, then a digest of the key text (a key of
@@ -298,7 +323,6 @@ impl Db {
         out.extend_from_slice(&semilla_normal::index::digest(key));
         out
     }
-
 
     /// Reads the payload of an entry with `read`, in one read transaction. `None` if the entry
     /// is not there, has another format key or another key text, or `read` does not accept it.
@@ -482,7 +506,11 @@ pub(crate) fn clean_database(cache: &Path, live: &Live) -> Result<usize> {
     // [R93.4-1] The stored step results of a pair of trees that no stored step has, and each
     // body record that no records folder of a tree of a stored step uses.
     count += db.remove_where(Kind::Step, &|key| !keeps(key, &identity, live))?;
-    count += db.remove_where(Kind::Body, &|key| !key.strip_prefix(BODY_PHASE).and_then(|rest| rest.strip_prefix(' ')).is_some_and(|body| live.bodies.contains(body)))?;
+    count += db.remove_where(Kind::Body, &|key| {
+        !key.strip_prefix(BODY_PHASE)
+            .and_then(|rest| rest.strip_prefix(' '))
+            .is_some_and(|body| live.bodies.contains(body))
+    })?;
     Ok(count)
 }
 
@@ -607,7 +635,10 @@ impl PhaseDb {
     /// `None` (no database).
     pub(crate) fn of(cache: &Path, before: &str, after: &str) -> Option<Arc<dyn semilla_verify::PhaseStore>> {
         let db = database_for(cache)?;
-        Some(Arc::new(PhaseDb { db, pair: format!("{before}:{after}") }))
+        Some(Arc::new(PhaseDb {
+            db,
+            pair: format!("{before}:{after}"),
+        }))
     }
 
     fn kind(kind: semilla_verify::PhaseKind) -> (Kind, &'static str, &'static str) {
@@ -627,7 +658,10 @@ impl semilla_verify::PhaseStore for PhaseDb {
             all.extend_from_slice(&(input.len() as u64).to_le_bytes());
             all.extend_from_slice(input);
         }
-        let digest: String = semilla_normal::index::digest_bytes(&all).iter().map(|byte| format!("{byte:02x}")).collect();
+        let digest: String = semilla_normal::index::digest_bytes(&all)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
         format!("{} {digest} {} {}", PhaseDb::kind(kind).1, crate::store::binary_identity(), self.pair)
     }
 
@@ -645,7 +679,10 @@ impl semilla_verify::PhaseStore for PhaseDb {
 /// [R91.1-1] The text of a digest of the stored results of design 91: the first 16 bytes of
 /// SHA-256, as hexadecimal.
 pub(crate) fn hex_digest(bytes: &[u8]) -> String {
-    semilla_normal::index::digest_bytes(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+    semilla_normal::index::digest_bytes(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// [R93.1-1] The name of the kind of a stored step result in its key text.
@@ -658,7 +695,11 @@ pub(crate) const STEP_FORMAT: &str = "semilla-step-1";
 /// [R93.1-1] The key text of a stored step result: the pair of trees of the step (for the
 /// clean), the digest of each other input of the check, and the identity of the Semilla binary.
 pub(crate) fn step_key(before: &str, after: &str, inputs: &str) -> String {
-    format!("{STEP_PHASE} {before}:{after} {} {}", hex_digest(inputs.as_bytes()), crate::store::binary_identity())
+    format!(
+        "{STEP_PHASE} {before}:{after} {} {}",
+        hex_digest(inputs.as_bytes()),
+        crate::store::binary_identity()
+    )
 }
 
 /// [R93.3-1] The name of the kind of a body record in its key text: `body KEY`. The key of the
@@ -736,12 +777,20 @@ pub(crate) fn resolve_bodies(db: &Arc<Db>, file: &Path, keys: &Path) -> Result<(
         handle.read_to_string(&mut text)?;
         text
     };
-    let Ok(serde_json::Value::Object(tail)) = serde_json::from_str::<serde_json::Value>(tail.trim_end()) else { return Ok(()) };
-    let Some(serde_json::Value::Array(list)) = tail.get(KEYS_MEMBER) else { return Ok(()) };
+    let Ok(serde_json::Value::Object(tail)) = serde_json::from_str::<serde_json::Value>(tail.trim_end()) else {
+        return Ok(());
+    };
+    let Some(serde_json::Value::Array(list)) = tail.get(KEYS_MEMBER) else {
+        return Ok(());
+    };
     let list: Vec<Option<String>> = list.iter().map(|key| key.as_str().map(str::to_string)).collect();
     // [R99.8-1] The table of the items of the unit (design 99.8): a stored record moves by the
     // start of each item in this tree, and a new record goes into the store with its items.
-    let table = semilla_normal::anchors::Table::new(tail.get(ANCHORS_MEMBER).and_then(|found| serde_json::from_value::<Vec<semilla_normal::anchors::FileAnchors>>(found.clone()).ok()).unwrap_or_default());
+    let table = semilla_normal::anchors::Table::new(
+        tail.get(ANCHORS_MEMBER)
+            .and_then(|found| serde_json::from_value::<Vec<semilla_normal::anchors::FileAnchors>>(found.clone()).ok())
+            .unwrap_or_default(),
+    );
     drop(tail);
     // The first line is the unit record; each other line but the last is a body line.
     if count != list.len() + 2 {
@@ -759,7 +808,14 @@ pub(crate) fn resolve_bodies(db: &Arc<Db>, file: &Path, keys: &Path) -> Result<(
         reader.read_line(&mut line)?;
         let text = line.trim_end_matches('\n');
         let key = at.checked_sub(1).and_then(|at| list[at].clone());
-        let pointer = text.starts_with(&format!("{{\"{POINTER_MEMBER}\"")).then(|| serde_json::from_str::<serde_json::Value>(text).ok().and_then(|value| value.get(POINTER_MEMBER).and_then(|key| key.as_str()).map(str::to_string))).flatten();
+        let pointer = text
+            .starts_with(&format!("{{\"{POINTER_MEMBER}\""))
+            .then(|| {
+                serde_json::from_str::<serde_json::Value>(text)
+                    .ok()
+                    .and_then(|value| value.get(POINTER_MEMBER).and_then(|key| key.as_str()).map(str::to_string))
+            })
+            .flatten();
         match (pointer, key) {
             (Some(pointer), _) => {
                 // [R99.8-1] The stored record, with each place moved by the move of its item.
@@ -797,7 +853,10 @@ pub(crate) fn resolve_bodies(db: &Arc<Db>, file: &Path, keys: &Path) -> Result<(
     if let Some(parent) = keys.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(keys, list.iter().map(|key| format!("{}\n", key.as_deref().unwrap_or("-"))).collect::<String>())?;
+    std::fs::write(
+        keys,
+        list.iter().map(|key| format!("{}\n", key.as_deref().unwrap_or("-"))).collect::<String>(),
+    )?;
     store_fresh(db, table, fresh);
     semilla_core::timing::count(BODY_STORE_PHASE, "records from the store", from_store);
     semilla_core::timing::count(BODY_STORE_PHASE, "stored records moved to new places", moved);
@@ -905,7 +964,10 @@ pub(crate) fn unit_task(db: &Arc<Db>, file: &Path, keys: &Path) -> Result<()> {
     if plain_state(file) != Some(state) {
         return Ok(());
     }
-    UNIT_DONE.lock().unwrap_or_else(|error| error.into_inner()).insert(file.to_path_buf(), (state, index));
+    UNIT_DONE
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .insert(file.to_path_buf(), (state, index));
     semilla_core::timing::add(UNIT_PHASE, started);
     semilla_core::timing::count(UNIT_PHASE, "units done during the build", 1);
     Ok(())
@@ -920,7 +982,10 @@ pub(crate) fn resolved_by_task(file: &Path) -> bool {
 /// [R96.2-1] Forgets the unit tasks of the files of a records folder (a new build of the folder
 /// starts).
 pub(crate) fn forget_unit_tasks(folder: &Path) {
-    UNIT_DONE.lock().unwrap_or_else(|error| error.into_inner()).retain(|file, _| !file.starts_with(folder));
+    UNIT_DONE
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .retain(|file, _| !file.starts_with(folder));
 }
 
 /// [R96.2-1] The copy `to` of the record file `from` is in a cache folder: if a unit task made
@@ -932,7 +997,10 @@ pub(crate) fn index_for_copy(from: &Path, to: &Path) {
     if plain_state(from) != Some(state) {
         return;
     }
-    COPY_INDEX.lock().unwrap_or_else(|error| error.into_inner()).insert(to.to_path_buf(), (state[0], index));
+    COPY_INDEX
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .insert(to.to_path_buf(), (state[0], index));
 }
 
 /// [R96.2-1] The index of a unit task for a file of a cache folder, if the file has the size of
@@ -964,7 +1032,12 @@ const MOST_WAITING: usize = 4 << 20;
 impl FileSyntaxDb {
     /// The store of the database of a cache folder, or `None` (no database).
     pub(crate) fn of(cache: &Path) -> Option<FileSyntaxDb> {
-        Some(FileSyntaxDb { db: database_for(cache)?, puts: Default::default(), waiting: Default::default(), counts: Default::default() })
+        Some(FileSyntaxDb {
+            db: database_for(cache)?,
+            puts: Default::default(),
+            waiting: Default::default(),
+            counts: Default::default(),
+        })
     }
 
     /// [R91.2-1] The key text of the part of a file: the name of the phase, the digest of the
@@ -972,7 +1045,12 @@ impl FileSyntaxDb {
     /// state, the folder of the child modules, the edition, and the crate), and the identity of
     /// the Semilla binary (the version of the parser and of the loader).
     pub(crate) fn key(context: &str, text: &str) -> String {
-        format!("{FILE_PHASE} {} {} {}", hex_digest(text.as_bytes()), hex_digest(context.as_bytes()), crate::store::binary_identity())
+        format!(
+            "{FILE_PHASE} {} {} {}",
+            hex_digest(text.as_bytes()),
+            hex_digest(context.as_bytes()),
+            crate::store::binary_identity()
+        )
     }
 
     /// Writes the parts of the parsed files (one transaction), and gives the count of the files
@@ -985,12 +1063,19 @@ impl FileSyntaxDb {
 
 impl semilla_syntax::load::FileSyntaxStore for FileSyntaxDb {
     fn get(&self, context: &str, text: &str) -> Option<Vec<u8>> {
-        self.db.get(Kind::Item, &FileSyntaxDb::key(context, text), semilla_syntax::stored::FILE_FORMAT, |payload| Some(payload.to_vec()))
+        self.db.get(
+            Kind::Item,
+            &FileSyntaxDb::key(context, text),
+            semilla_syntax::stored::FILE_FORMAT,
+            |payload| Some(payload.to_vec()),
+        )
     }
 
     fn put(&self, context: &str, text: &str, bytes: Vec<u8>) {
         self.waiting.set(self.waiting.get() + bytes.len());
-        self.puts.borrow_mut().push((Kind::Item, FileSyntaxDb::key(context, text), semilla_syntax::stored::FILE_FORMAT, bytes));
+        self.puts
+            .borrow_mut()
+            .push((Kind::Item, FileSyntaxDb::key(context, text), semilla_syntax::stored::FILE_FORMAT, bytes));
         if self.waiting.get() > MOST_WAITING {
             self.waiting.set(0);
             let _ = self.db.put(self.puts.take());
@@ -1025,7 +1110,10 @@ pub(crate) fn open_database(cache: &Path) -> Option<Arc<Db>> {
             Some(db)
         }
         Err(error) => {
-            eprintln!("note: Semilla cannot open the database of the store in {} ({error:#}); it reads the record files with no index", cache.display());
+            eprintln!(
+                "note: Semilla cannot open the database of the store in {} ({error:#}); it reads the record files with no index",
+                cache.display()
+            );
             None
         }
     };
@@ -1037,7 +1125,10 @@ pub(crate) fn open_database(cache: &Path) -> Option<Arc<Db>> {
 /// start of the path), or `None`.
 pub(crate) fn database_for(path: &Path) -> Option<Arc<Db>> {
     let all = DATABASES.lock().unwrap_or_else(|error| error.into_inner());
-    all.iter().filter(|(dir, _)| path.starts_with(dir)).max_by_key(|(dir, _)| dir.as_os_str().len()).and_then(|(_, db)| db.clone())
+    all.iter()
+        .filter(|(dir, _)| path.starts_with(dir))
+        .max_by_key(|(dir, _)| dir.as_os_str().len())
+        .and_then(|(_, db)| db.clone())
 }
 
 /// The data that says if an index is the index of a record file now: the size and the time of
@@ -1094,8 +1185,16 @@ fn index_folder(db: &Arc<Db>, folder: &Path, key: &FolderKey) {
             },
         };
         if let Some(index) = index {
-            puts.push((Kind::Index, index_key(db, &file), semilla_normal::index::FORMAT, index_payload(state, &index)));
-            INDEXED.lock().unwrap_or_else(|error| error.into_inner()).insert(file.clone(), (state, Arc::new(index)));
+            puts.push((
+                Kind::Index,
+                index_key(db, &file),
+                semilla_normal::index::FORMAT,
+                index_payload(state, &index),
+            ));
+            INDEXED
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .insert(file.clone(), (state, Arc::new(index)));
         }
     }
     semilla_core::timing::count(INDEX_PHASE, "units indexed", puts.len() as u64);
@@ -1155,7 +1254,11 @@ fn read_indexed(db: &Arc<Db>, folder: &Path, key: Option<&FolderKey>) -> Result<
             Box::new(move || read_unit(&db, &file, key.as_ref())) as Box<dyn FnOnce() -> Result<UnitRead> + Send>
         })
         .collect();
-    let results: Vec<(usize, Result<UnitRead>)> = semilla_core::tasks::run_all(jobs).into_iter().map(|done| done.unwrap_or_else(|_| Err(anyhow::anyhow!("a read of a record file stopped")))).enumerate().collect();
+    let results: Vec<(usize, Result<UnitRead>)> = semilla_core::tasks::run_all(jobs)
+        .into_iter()
+        .map(|done| done.unwrap_or_else(|_| Err(anyhow::anyhow!("a read of a record file stopped"))))
+        .enumerate()
+        .collect();
     let mut records = Vec::new();
     let mut puts = Vec::new();
     let (mut from_index, mut indexed, mut full) = (0u64, 0u64, 0u64);
@@ -1195,7 +1298,11 @@ struct UnitRead {
 fn read_unit(db: &Db, file: &Path, key: Option<&FolderKey>) -> Result<UnitRead> {
     use anyhow::Context as _;
     let state = key.and_then(|key| file_state(file, key.1));
-    let handle = || std::fs::File::open(file).map(Arc::new).with_context(|| format!("cannot read {}", file.display()));
+    let handle = || {
+        std::fs::File::open(file)
+            .map(Arc::new)
+            .with_context(|| format!("cannot read {}", file.display()))
+    };
     // [R96.9-2] The index that this process made when the folder completed, if the file has
     // the same state. The read takes it (the memory of the store keeps the records of the
     // folder), so the index is not in memory for the rest of the command.
@@ -1206,25 +1313,50 @@ fn read_unit(db: &Db, file: &Path, key: Option<&FolderKey>) -> Result<UnitRead> 
     });
     if let Some(index) = made {
         if let Some(records) = semilla_normal::index::records(&index, Some(&handle()?)) {
-            return Ok(UnitRead { records, put: None, from_index: true, full: false });
+            return Ok(UnitRead {
+                records,
+                put: None,
+                from_index: true,
+                full: false,
+            });
         }
     }
     let stored = state.and_then(|state| {
         db.get(Kind::Index, &index_key(db, file), semilla_normal::index::FORMAT, |payload| {
             let (head, rest) = payload.split_at_checked(24)?;
-            let known: Vec<u64> = head.chunks(8).map(|chunk| u64::from_le_bytes(chunk.try_into().unwrap_or_default())).collect();
+            let known: Vec<u64> = head
+                .chunks(8)
+                .map(|chunk| u64::from_le_bytes(chunk.try_into().unwrap_or_default()))
+                .collect();
             (known == state).then(|| semilla_normal::index::decode(rest)).flatten()
         })
     });
     if let Some(index) = stored {
         if let Some(records) = semilla_normal::index::records(&index, Some(&handle()?)) {
-            return Ok(UnitRead { records, put: None, from_index: true, full: false });
+            return Ok(UnitRead {
+                records,
+                put: None,
+                from_index: true,
+                full: false,
+            });
         }
     }
     let bytes = std::fs::read(file).with_context(|| format!("cannot read {}", file.display()))?;
     if let Some((index, records)) = semilla_normal::index::build(&bytes, Some(&handle()?)) {
-        let put = state.map(|state| (Kind::Index, index_key(db, file), semilla_normal::index::FORMAT, index_payload(state, &index)));
-        return Ok(UnitRead { records, put, from_index: false, full: false });
+        let put = state.map(|state| {
+            (
+                Kind::Index,
+                index_key(db, file),
+                semilla_normal::index::FORMAT,
+                index_payload(state, &index),
+            )
+        });
+        return Ok(UnitRead {
+            records,
+            put,
+            from_index: false,
+            full: false,
+        });
     }
     let text = String::from_utf8(bytes).with_context(|| format!("cannot read {}", file.display()))?;
     let unit = semilla_normal::unit_settings(&text);
@@ -1232,7 +1364,12 @@ fn read_unit(db: &Db, file: &Path, key: Option<&FolderKey>) -> Result<UnitRead> 
     for record in records.iter_mut() {
         record.unit.clone_from(&unit);
     }
-    Ok(UnitRead { records, put: None, from_index: false, full: true })
+    Ok(UnitRead {
+        records,
+        put: None,
+        from_index: false,
+        full: true,
+    })
 }
 
 /// The phase name of the read of the expansions in the timing lines.
@@ -1263,7 +1400,12 @@ pub(crate) fn read_expansions(folder: &Path) -> Option<Vec<semilla_verify::expan
         unit: Unit,
     }
     let entries = std::fs::read_dir(folder).ok()?;
-    let files = semilla_normal::unit_order(entries.filter_map(|entry| entry.ok().map(|entry| entry.path())).filter(|path| path.extension().is_some_and(|extension| extension == "jsonl")).collect());
+    let files = semilla_normal::unit_order(
+        entries
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.extension().is_some_and(|extension| extension == "jsonl"))
+            .collect(),
+    );
     let mut out = Vec::new();
     for file in files {
         let reader = std::io::BufReader::new(std::fs::File::open(&file).ok()?);
@@ -1276,7 +1418,15 @@ pub(crate) fn read_expansions(folder: &Path) -> Option<Vec<semilla_verify::expan
             return generic_expansions(folder);
         };
         let unit = line.unit;
-        out.push(semilla_verify::expand::ExpansionUnit { config: String::new(), target: unit.target, package: unit.package, root: unit.root, cfg: unit.cfg, list: unit.expansions?, names: unit.names.map(Arc::new) });
+        out.push(semilla_verify::expand::ExpansionUnit {
+            config: String::new(),
+            target: unit.target,
+            package: unit.package,
+            root: unit.root,
+            cfg: unit.cfg,
+            list: unit.expansions?,
+            names: unit.names.map(Arc::new),
+        });
     }
     Some(out)
 }
@@ -1287,7 +1437,15 @@ fn generic_expansions(folder: &Path) -> Option<Vec<semilla_verify::expand::Expan
     Some(
         units
             .into_iter()
-            .map(|unit| semilla_verify::expand::ExpansionUnit { config: String::new(), target: unit.target, package: unit.package, root: unit.root, cfg: unit.cfg, list: unit.list.into_iter().filter_map(|value| serde_json::from_value(value).ok()).collect(), names: unit.names.and_then(|value| serde_json::from_value(value).ok()).map(Arc::new) })
+            .map(|unit| semilla_verify::expand::ExpansionUnit {
+                config: String::new(),
+                target: unit.target,
+                package: unit.package,
+                root: unit.root,
+                cfg: unit.cfg,
+                list: unit.list.into_iter().filter_map(|value| serde_json::from_value(value).ok()).collect(),
+                names: unit.names.and_then(|value| serde_json::from_value(value).ok()).map(Arc::new),
+            })
             .collect(),
     )
 }
@@ -1320,7 +1478,16 @@ mod tests {
     }
 
     fn entries(prefix: &str, count: usize) -> Vec<Put> {
-        (0..count).map(|at| (kind_of(at), format!("{prefix} {at}"), "test-format-1", format!("{prefix} payload {at}").repeat(50).into_bytes())).collect()
+        (0..count)
+            .map(|at| {
+                (
+                    kind_of(at),
+                    format!("{prefix} {at}"),
+                    "test-format-1",
+                    format!("{prefix} payload {at}").repeat(50).into_bytes(),
+                )
+            })
+            .collect()
     }
 
     /// [R89.1-1] The kind of the test entry with this number: the kinds of the tree entries in
@@ -1390,9 +1557,20 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
         db.put(vec![(Kind::Syntax, "k".to_string(), "test-format-0", b"old".to_vec())]).unwrap();
-        let before = semilla_core::timing::total(DB_PHASE).counts.get("entries of another format").copied().unwrap_or(0);
+        let before = semilla_core::timing::total(DB_PHASE)
+            .counts
+            .get("entries of another format")
+            .copied()
+            .unwrap_or(0);
         assert!(read(&db, "k").is_none());
-        assert!(semilla_core::timing::total(DB_PHASE).counts.get("entries of another format").copied().unwrap_or(0) > before);
+        assert!(
+            semilla_core::timing::total(DB_PHASE)
+                .counts
+                .get("entries of another format")
+                .copied()
+                .unwrap_or(0)
+                > before
+        );
     }
 
     /// The child of the stop test: a write of 5 entries that stops after the third one.
@@ -1418,7 +1596,9 @@ mod tests {
             let db = Db::open(dir.path()).unwrap();
             db.put(entries("old", 2)).unwrap();
         }
-        let status = child("recstore::tests::child_stop_in_the_middle_of_a_write", "stop-after-2", dir.path()).wait().unwrap();
+        let status = child("recstore::tests::child_stop_in_the_middle_of_a_write", "stop-after-2", dir.path())
+            .wait()
+            .unwrap();
         assert_eq!(status.code(), Some(0), "the child stops at its stop point");
         let db = open_database(dir.path()).unwrap();
         for at in 0..5 {
@@ -1433,7 +1613,9 @@ mod tests {
     #[test]
     fn a_write_that_completes_has_each_entry() {
         let dir = tempfile::tempdir().unwrap();
-        let status = child("recstore::tests::child_stop_in_the_middle_of_a_write", "stop-after-9", dir.path()).wait().unwrap();
+        let status = child("recstore::tests::child_stop_in_the_middle_of_a_write", "stop-after-9", dir.path())
+            .wait()
+            .unwrap();
         // No stop point: the child completes its write.
         assert_eq!(status.code(), Some(3));
         let db = open_database(dir.path()).unwrap();
@@ -1446,7 +1628,9 @@ mod tests {
     /// the other child that is there.
     #[test]
     fn child_of_two_processes() {
-        let (Ok(dir), Ok(role)) = (std::env::var("SEMILLA_RECSTORE_TEST_DIR"), std::env::var(CHILD)) else { return };
+        let (Ok(dir), Ok(role)) = (std::env::var("SEMILLA_RECSTORE_TEST_DIR"), std::env::var(CHILD)) else {
+            return;
+        };
         let Some(me) = role.strip_prefix("writer-") else { return };
         let db = open_database(Path::new(&dir)).unwrap();
         let other = if me == "a" { "b" } else { "a" };
@@ -1469,7 +1653,10 @@ mod tests {
     #[test]
     fn two_processes_write_and_read_one_database() {
         let dir = tempfile::tempdir().unwrap();
-        let mut children = vec![child("recstore::tests::child_of_two_processes", "writer-a", dir.path()), child("recstore::tests::child_of_two_processes", "writer-b", dir.path())];
+        let mut children = vec![
+            child("recstore::tests::child_of_two_processes", "writer-a", dir.path()),
+            child("recstore::tests::child_of_two_processes", "writer-b", dir.path()),
+        ];
         for child in &mut children {
             assert_eq!(child.wait().unwrap().code(), Some(0));
         }
@@ -1477,7 +1664,10 @@ mod tests {
         for me in ["a", "b"] {
             for round in 0..40 {
                 for at in 0..5 {
-                    assert_eq!(read(&db, &format!("{me} {round} {at}")).unwrap(), format!("{me} {round} payload {at}").repeat(50).into_bytes());
+                    assert_eq!(
+                        read(&db, &format!("{me} {round} {at}")).unwrap(),
+                        format!("{me} {round} payload {at}").repeat(50).into_bytes()
+                    );
                 }
             }
         }
@@ -1514,12 +1704,19 @@ mod tests {
         let folder = indexed_folder(dir.path(), RECORDS);
         let key = FileStore::default().key(&folder).unwrap();
         let file = folder.join("k.lib.1.jsonl");
-        let stored = db.get(Kind::Index, &index_key(&db, &file), semilla_normal::index::FORMAT, |payload| Some(payload.len()));
+        let stored = db.get(Kind::Index, &index_key(&db, &file), semilla_normal::index::FORMAT, |payload| {
+            Some(payload.len())
+        });
         assert!(stored.is_some(), "the index of the build");
         let read = read_unit(&db, &file, Some(&key)).unwrap();
         assert!(read.from_index && read.put.is_none());
         assert_eq!(read.records, semilla_normal::read_records(&folder).unwrap());
-        assert!(read.records.iter().all(|record| record.known.from_index().is_some_and(|facts| facts.text == semilla_normal::index::digest(&record.text))));
+        assert!(read.records.iter().all(|record| {
+            record
+                .known
+                .from_index()
+                .is_some_and(|facts| facts.text == semilla_normal::index::digest(&record.text))
+        }));
         assert_eq!(FileStore::default().records(&folder).unwrap()[1].name, "k::g");
     }
 
@@ -1532,7 +1729,12 @@ mod tests {
         // A new build of the folder: new records, a new time of `.complete`.
         let file = folder.join("k.lib.1.jsonl");
         std::fs::write(&file, RECORDS.replace("fn g() {}", "fn g() { 1 }")).unwrap();
-        std::fs::File::options().write(true).open(folder.join(COMPLETE)).unwrap().set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(5)).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(folder.join(COMPLETE))
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(5))
+            .unwrap();
         let key = FileStore::default().key(&folder).unwrap();
         let read = read_unit(&db, &file, Some(&key)).unwrap();
         assert!(!read.from_index && read.put.is_some(), "the stored index is of the earlier build");
@@ -1549,9 +1751,15 @@ mod tests {
 
     fn folder(unit_line: &str, seconds: u64) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("k.lib.1.jsonl"), format!("{unit_line}\n{{\"name\":\"k::f\",\"level\":\"n0\",\"text\":\"t\"}}\n")).unwrap();
+        std::fs::write(
+            dir.path().join("k.lib.1.jsonl"),
+            format!("{unit_line}\n{{\"name\":\"k::f\",\"level\":\"n0\",\"text\":\"t\"}}\n"),
+        )
+        .unwrap();
         let complete = std::fs::File::create(dir.path().join(COMPLETE)).unwrap();
-        complete.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds)).unwrap();
+        complete
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds))
+            .unwrap();
         dir
     }
 
@@ -1563,7 +1771,11 @@ mod tests {
     fn each_part_of_a_folder_is_read_one_time() {
         let store = FileStore::default();
         let dir = folder(UNIT, 1_000);
-        let (records, units, expansions) = (store.records(dir.path()).unwrap(), store.units(dir.path()).unwrap(), store.expansions(dir.path()).unwrap());
+        let (records, units, expansions) = (
+            store.records(dir.path()).unwrap(),
+            store.units(dir.path()).unwrap(),
+            store.expansions(dir.path()).unwrap(),
+        );
         // The files go away: each value comes from memory, with no copy.
         std::fs::remove_file(dir.path().join("k.lib.1.jsonl")).unwrap();
         assert!(store.records(dir.path()).unwrap().same_list(&records));
@@ -1579,8 +1791,20 @@ mod tests {
         assert_eq!(store.units(dir.path()).unwrap()[0].cfg.len(), 1);
         assert_eq!(store.records(dir.path()).unwrap()[0].text, "t");
         // A new build: the same size of the files, a new time of `.complete`.
-        std::fs::write(dir.path().join("k.lib.1.jsonl"), format!("{}\n{{\"name\":\"k::f\",\"level\":\"n0\",\"text\":\"u\"}}\n", UNIT.replace("unix", "unit"))).unwrap();
-        std::fs::File::options().write(true).open(dir.path().join(COMPLETE)).unwrap().set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(2_000)).unwrap();
+        std::fs::write(
+            dir.path().join("k.lib.1.jsonl"),
+            format!(
+                "{}\n{{\"name\":\"k::f\",\"level\":\"n0\",\"text\":\"u\"}}\n",
+                UNIT.replace("unix", "unit")
+            ),
+        )
+        .unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(dir.path().join(COMPLETE))
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(2_000))
+            .unwrap();
         assert!(store.units(dir.path()).unwrap()[0].cfg.contains("unit"));
         assert_eq!(store.records(dir.path()).unwrap()[0].text, "u");
         // A folder with no `.complete` file is never in memory.
@@ -1669,7 +1893,12 @@ mod tests {
         let dir = folder(MADE_UNIT, 1_000);
         assert!(store.made(dir.path()).is_some());
         std::fs::write(dir.path().join("k.lib.1.jsonl"), "{\"unit\":{\"target\":\"k.lib.1\"}}\n").unwrap();
-        std::fs::File::options().write(true).open(dir.path().join(COMPLETE)).unwrap().set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(2_000)).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(dir.path().join(COMPLETE))
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(2_000))
+            .unwrap();
         assert!(store.made(dir.path()).is_none());
     }
 
@@ -1702,7 +1931,11 @@ mod tests {
         assert_eq!(index_entries(&db, "index shared/k/mir/tree/n0-s1/"), 1);
         store.remove(&folder);
         assert_eq!(index_entries(&db, "index shared/k/mir/tree/n0-s1/"), 0);
-        assert_eq!(index_entries(&db, "index shared/k/mir/tree/n0-s1x/"), 1, "the entry of the other folder stays");
+        assert_eq!(
+            index_entries(&db, "index shared/k/mir/tree/n0-s1x/"),
+            1,
+            "the entry of the other folder stays"
+        );
     }
 
     /// The child of the stop test of a remove: it stops after the first removed entry.
@@ -1725,11 +1958,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         {
             let db = Db::open(dir.path()).unwrap();
-            let puts = (0..3).map(|at| (Kind::Index, format!("index shared/x/{at}.jsonl"), "test-format-1", b"p".to_vec())).collect();
+            let puts = (0..3)
+                .map(|at| (Kind::Index, format!("index shared/x/{at}.jsonl"), "test-format-1", b"p".to_vec()))
+                .collect();
             db.put(puts).unwrap();
             assert_eq!(db.remove_where(Kind::Index, &|key| key.starts_with("index shared/y/")).unwrap(), 0);
         }
-        let status = child("recstore::tests::child_stop_in_the_middle_of_a_remove", "stop-after-0", dir.path()).wait().unwrap();
+        let status = child("recstore::tests::child_stop_in_the_middle_of_a_remove", "stop-after-0", dir.path())
+            .wait()
+            .unwrap();
         assert_eq!(status.code(), Some(0), "the child stops at its stop point");
         let db = open_database(dir.path()).unwrap();
         assert_eq!(index_entries(&db, "index shared/x/"), 3);
@@ -1743,7 +1980,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
         let folder = indexed_folder(dir.path(), RECORDS);
-        db.put(vec![(Kind::Opaque, "opaque 00 other-binary".to_string(), OPAQUE_FORMAT, b"x".to_vec()), (Kind::Syntax, "syntax t m other-binary".to_string(), "f", b"x".to_vec())]).unwrap();
+        db.put(vec![
+            (Kind::Opaque, "opaque 00 other-binary".to_string(), OPAQUE_FORMAT, b"x".to_vec()),
+            (Kind::Syntax, "syntax t m other-binary".to_string(), "f", b"x".to_vec()),
+        ])
+        .unwrap();
         // The folder goes with no call of the store (as the clean of the build code cache).
         std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(clean_database(dir.path(), &Live::default()).unwrap(), 3);
@@ -1764,7 +2005,11 @@ mod tests {
         // construction).
         let own = format!("opaque 00 {} a:b 0", crate::store::binary_identity());
         db.put(vec![(Kind::Opaque, own.clone(), OPAQUE_FORMAT, b"x".to_vec())]).unwrap();
-        let live = Live { pairs: ["a:b".to_string()].into_iter().collect(), texts: Default::default(), bodies: Default::default() };
+        let live = Live {
+            pairs: ["a:b".to_string()].into_iter().collect(),
+            texts: Default::default(),
+            bodies: Default::default(),
+        };
         assert_eq!(clean_database(dir.path(), &live).unwrap(), 0);
         assert_eq!(index_entries(&db, "index "), 1);
         assert!(db.get(Kind::Opaque, &own, OPAQUE_FORMAT, |_| Some(())).is_some());
@@ -1774,7 +2019,8 @@ mod tests {
     /// the entry.
     fn file_entry(db: &Db, text: &str) -> String {
         let key = FileSyntaxDb::key("src/lib.rs\ndepot\nfalse\nsrc\nEdition2021\ndepot", text);
-        db.put(vec![(Kind::Item, key.clone(), semilla_syntax::stored::FILE_FORMAT, b"x".to_vec())]).unwrap();
+        db.put(vec![(Kind::Item, key.clone(), semilla_syntax::stored::FILE_FORMAT, b"x".to_vec())])
+            .unwrap();
         key
     }
 
@@ -1789,11 +2035,23 @@ mod tests {
         let identity = crate::store::binary_identity();
         let gone = format!("opaque 00 {identity} old:new 0");
         let other = format!("opaque 00 other-binary a:b 0");
-        db.put(vec![(Kind::Opaque, gone.clone(), OPAQUE_FORMAT, b"x".to_vec()), (Kind::Opaque, other.clone(), OPAQUE_FORMAT, b"x".to_vec())]).unwrap();
+        db.put(vec![
+            (Kind::Opaque, gone.clone(), OPAQUE_FORMAT, b"x".to_vec()),
+            (Kind::Opaque, other.clone(), OPAQUE_FORMAT, b"x".to_vec()),
+        ])
+        .unwrap();
         let file = file_entry(&db, "pub fn gone() {}\n");
-        let live = Live { pairs: ["a:b".to_string()].into_iter().collect(), texts: [hex_digest(b"pub fn kept() {}\n")].into_iter().collect(), bodies: Default::default() };
+        let live = Live {
+            pairs: ["a:b".to_string()].into_iter().collect(),
+            texts: [hex_digest(b"pub fn kept() {}\n")].into_iter().collect(),
+            bodies: Default::default(),
+        };
         assert_eq!(clean_database(dir.path(), &live).unwrap(), 3);
-        for (kind, key, format) in [(Kind::Opaque, &gone, OPAQUE_FORMAT), (Kind::Opaque, &other, OPAQUE_FORMAT), (Kind::Item, &file, semilla_syntax::stored::FILE_FORMAT)] {
+        for (kind, key, format) in [
+            (Kind::Opaque, &gone, OPAQUE_FORMAT),
+            (Kind::Opaque, &other, OPAQUE_FORMAT),
+            (Kind::Item, &file, semilla_syntax::stored::FILE_FORMAT),
+        ] {
             assert!(db.get(kind, key, format, |_| Some(())).is_none(), "{key}");
         }
     }
@@ -1808,7 +2066,11 @@ mod tests {
         let kept = format!("opaque 00 {} a:b 3", crate::store::binary_identity());
         db.put(vec![(Kind::Opaque, kept.clone(), OPAQUE_FORMAT, b"x".to_vec())]).unwrap();
         let file = file_entry(&db, "pub fn kept() {}\n");
-        let live = Live { pairs: ["a:b".to_string()].into_iter().collect(), texts: [hex_digest(b"pub fn kept() {}\n")].into_iter().collect(), bodies: Default::default() };
+        let live = Live {
+            pairs: ["a:b".to_string()].into_iter().collect(),
+            texts: [hex_digest(b"pub fn kept() {}\n")].into_iter().collect(),
+            bodies: Default::default(),
+        };
         assert_eq!(clean_database(dir.path(), &live).unwrap(), 0);
         assert!(db.get(Kind::Opaque, &kept, OPAQUE_FORMAT, |_| Some(())).is_some());
         assert!(db.get(Kind::Item, &file, semilla_syntax::stored::FILE_FORMAT, |_| Some(())).is_some());
@@ -1823,11 +2085,21 @@ mod tests {
         use semilla_verify::PhaseStore as _;
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
-        let store = PhaseDb { db: db.clone(), pair: "a:b".to_string() };
+        let store = PhaseDb {
+            db: db.clone(),
+            pair: "a:b".to_string(),
+        };
         let key = store.key(semilla_verify::PhaseKind::Opaque, &[b"ab", b"c"]);
         assert!(key.starts_with("opaque ") && key.ends_with(&format!(" {} a:b", crate::store::binary_identity())));
         // [R91.4-1] Another pair of trees gives another key.
-        assert_ne!(key, PhaseDb { db: db.clone(), pair: "a:c".to_string() }.key(semilla_verify::PhaseKind::Opaque, &[b"ab", b"c"]));
+        assert_ne!(
+            key,
+            PhaseDb {
+                db: db.clone(),
+                pair: "a:c".to_string()
+            }
+            .key(semilla_verify::PhaseKind::Opaque, &[b"ab", b"c"])
+        );
         assert_ne!(key, store.key(semilla_verify::PhaseKind::Opaque, &[b"a", b"bc"]));
         assert_ne!(key, store.key(semilla_verify::PhaseKind::Opaque, &[b"ab", b"d"]));
         store.put(semilla_verify::PhaseKind::Opaque, &key, b"payload".to_vec());
@@ -1848,7 +2120,15 @@ mod tests {
         let store = FileSyntaxDb::of(dir.path()).unwrap();
         let key = FileSyntaxDb::key("context", "text");
         let words: Vec<&str> = key.split(' ').collect();
-        assert_eq!(words, [FILE_PHASE, &hex_digest(b"text"), &hex_digest(b"context"), &crate::store::binary_identity()]);
+        assert_eq!(
+            words,
+            [
+                FILE_PHASE,
+                &hex_digest(b"text"),
+                &hex_digest(b"context"),
+                &crate::store::binary_identity()
+            ]
+        );
         store.put("context", "text", b"part".to_vec());
         assert_eq!(store.get("context", "text"), None, "a part is written at the end of the load");
         store.finish();
@@ -1871,14 +2151,24 @@ mod tests {
         assert_eq!(store.get("context", "text 2"), None);
         assert_eq!(store.get("context 2", "text"), None);
         assert_ne!(FileSyntaxDb::key("a", "bc"), FileSyntaxDb::key("ab", "c"));
-        db.put(vec![(Kind::Item, FileSyntaxDb::key("context", "text"), "semilla-file-syntax-0", b"old".to_vec())]).unwrap();
+        db.put(vec![(
+            Kind::Item,
+            FileSyntaxDb::key("context", "text"),
+            "semilla-file-syntax-0",
+            b"old".to_vec(),
+        )])
+        .unwrap();
         assert_eq!(store.get("context", "text"), None, "an entry of another format is not read");
     }
 
     /// The resident pages of the files that the process maps, in kB.
     fn file_pages() -> u64 {
         let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-        status.lines().find_map(|line| line.strip_prefix("RssFile:")).and_then(|rest| rest.trim().trim_end_matches(" kB").trim().parse().ok()).unwrap_or(0)
+        status
+            .lines()
+            .find_map(|line| line.strip_prefix("RssFile:"))
+            .and_then(|rest| rest.trim().trim_end_matches(" kB").trim().parse().ok())
+            .unwrap_or(0)
     }
 
     /// The two tests of the resident pages run one at a time: the measure is of the process.
@@ -1902,7 +2192,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (db, sum) = large_entry(dir.path());
         let before = file_pages();
-        let read = || db.get(Kind::Syntax, "large", "test-format-1", |payload| Some(payload.iter().map(|byte| u64::from(*byte)).sum::<u64>()));
+        let read = || {
+            db.get(Kind::Syntax, "large", "test-format-1", |payload| {
+                Some(payload.iter().map(|byte| u64::from(*byte)).sum::<u64>())
+            })
+        };
         assert_eq!(read(), Some(sum));
         let grown = file_pages().saturating_sub(before);
         assert!(grown < 16 << 10, "the map keeps {grown} kB");
@@ -1957,7 +2251,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
         let stored = r#"{"name":"k::old","level":"n0","text":"fn old() {}"}"#;
-        db.put(vec![(Kind::Body, format!("{BODY_PHASE} aa11"), BODY_FORMAT, stored_payload(stored))]).unwrap();
+        db.put(vec![(Kind::Body, format!("{BODY_PHASE} aa11"), BODY_FORMAT, stored_payload(stored))])
+            .unwrap();
         let file = keyed_file(dir.path(), "aa11");
         let keys = dir.path().join("keys/k.lib.1.jsonl");
         resolve_bodies(&db, &file, &keys).unwrap();
@@ -1966,7 +2261,10 @@ mod tests {
         assert_eq!(lines.len(), 4, "{text}");
         assert_eq!(lines[1], stored);
         assert!(lines[2].contains("k::new") && lines[3].contains("k::plain"), "{text}");
-        assert!(db.get(Kind::Body, &format!("{BODY_PHASE} 00ff"), BODY_FORMAT, |payload| Some(payload.to_vec())).is_some_and(|payload| payload == stored_payload(lines[2])));
+        assert!(
+            db.get(Kind::Body, &format!("{BODY_PHASE} 00ff"), BODY_FORMAT, |payload| Some(payload.to_vec()))
+                .is_some_and(|payload| payload == stored_payload(lines[2]))
+        );
         assert_eq!(std::fs::read_to_string(&keys).unwrap(), "aa11\n00ff\n-\n");
         // A file with no keys line does not change.
         resolve_bodies(&db, &file, &keys).unwrap();
@@ -1981,7 +2279,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
         let stored = r#"{"name":"k::old","level":"n0","text":"fn old() {}"}"#;
-        db.put(vec![(Kind::Body, format!("{BODY_PHASE} aa11"), BODY_FORMAT, stored_payload(stored))]).unwrap();
+        db.put(vec![(Kind::Body, format!("{BODY_PHASE} aa11"), BODY_FORMAT, stored_payload(stored))])
+            .unwrap();
         let file = keyed_file(dir.path(), "aa11");
         let keys = dir.path().join("keys/k.lib.1.jsonl");
         unit_task(&db, &file, &keys).unwrap();
@@ -1993,7 +2292,9 @@ mod tests {
         index_for_copy(&file, &copy);
         let size = std::fs::metadata(&copy).unwrap().len();
         let index = take_copy_index(&copy, size).expect("the index of the task").expect("a plain file");
-        let fresh = semilla_normal::index::build(&std::fs::read(&copy).unwrap(), None).map(|(index, _)| index).unwrap();
+        let fresh = semilla_normal::index::build(&std::fs::read(&copy).unwrap(), None)
+            .map(|(index, _)| index)
+            .unwrap();
         assert_eq!(semilla_normal::index::encode(&index), semilla_normal::index::encode(&fresh));
     }
 
@@ -2005,12 +2306,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
         let stored = r#"{"name":"k::old","level":"n0","text":"fn old() {}"}"#;
-        db.put(vec![(Kind::Body, format!("{BODY_PHASE} bb22"), BODY_FORMAT, stored_payload(stored))]).unwrap();
+        db.put(vec![(Kind::Body, format!("{BODY_PHASE} bb22"), BODY_FORMAT, stored_payload(stored))])
+            .unwrap();
         let file = keyed_file(dir.path(), "bb22");
         let keys = dir.path().join("keys/k.lib.1.jsonl");
         unit_task(&db, &file, &keys).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
-        std::fs::write(&file, format!("{text}{{\"name\":\"k::more\",\"level\":\"n0\",\"text\":\"fn more() {{}}\"}}\n")).unwrap();
+        std::fs::write(
+            &file,
+            format!("{text}{{\"name\":\"k::more\",\"level\":\"n0\",\"text\":\"fn more() {{}}\"}}\n"),
+        )
+        .unwrap();
         assert!(!resolved_by_task(&file));
         let copy = dir.path().join("cache/k.lib.1.jsonl");
         std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
@@ -2026,7 +2332,11 @@ mod tests {
         let folder = dir.join("mir/tree/n0");
         std::fs::create_dir_all(&folder).unwrap();
         let file = folder.join("k.lib.1.jsonl");
-        let lines = [r#"{"unit":{"target":"k.lib.1","cfg":[],"files":[]}}"#, r#"{"name":"k::a","level":"n0","text":"fn a() {}"}"#, r#"{"name":"k::b","level":"n0","text":"fn b() {}"}"#];
+        let lines = [
+            r#"{"unit":{"target":"k.lib.1","cfg":[],"files":[]}}"#,
+            r#"{"name":"k::a","level":"n0","text":"fn a() {}"}"#,
+            r#"{"name":"k::b","level":"n0","text":"fn b() {}"}"#,
+        ];
         std::fs::write(&file, lines.join("\n") + "\n").unwrap();
         std::fs::write(folder.join(COMPLETE), "").unwrap();
         let time = std::fs::metadata(folder.join(COMPLETE)).unwrap().modified().unwrap();
@@ -2046,7 +2356,10 @@ mod tests {
         db.remove_where(Kind::Index, &|_| true).unwrap();
         let read = read_unit(&db, &file, Some(&key)).unwrap();
         assert!(read.from_index && read.put.is_none(), "the read made a new index");
-        assert_eq!(read.records.iter().map(|record| record.name.as_str()).collect::<Vec<_>>(), ["k::a", "k::b"]);
+        assert_eq!(
+            read.records.iter().map(|record| record.name.as_str()).collect::<Vec<_>>(),
+            ["k::a", "k::b"]
+        );
     }
 
     // [R96.9-2] The negative case: a file that changed after the index takes a new index.
@@ -2091,8 +2404,13 @@ mod tests {
         for key in &steps {
             db.put(vec![(Kind::Step, key.clone(), STEP_FORMAT, b"{}".to_vec())]).unwrap();
         }
-        db.put(vec![(Kind::Body, format!("{BODY_PHASE} dead"), BODY_FORMAT, b"{}".to_vec())]).unwrap();
-        let live = Live { pairs: ["a:b".to_string()].into_iter().collect(), bodies: ["kept".to_string()].into_iter().collect(), ..Live::default() };
+        db.put(vec![(Kind::Body, format!("{BODY_PHASE} dead"), BODY_FORMAT, b"{}".to_vec())])
+            .unwrap();
+        let live = Live {
+            pairs: ["a:b".to_string()].into_iter().collect(),
+            bodies: ["kept".to_string()].into_iter().collect(),
+            ..Live::default()
+        };
         assert_eq!(clean_database(dir.path(), &live).unwrap(), 3);
         for key in &steps {
             assert!(db.get(Kind::Step, key, STEP_FORMAT, |_| Some(())).is_none(), "{key}");
@@ -2106,8 +2424,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
         let step = step_key("a", "b", "inputs");
-        db.put(vec![(Kind::Step, step.clone(), STEP_FORMAT, b"{}".to_vec()), (Kind::Body, format!("{BODY_PHASE} kept"), BODY_FORMAT, b"{}".to_vec())]).unwrap();
-        let live = Live { pairs: ["a:b".to_string()].into_iter().collect(), bodies: ["kept".to_string()].into_iter().collect(), ..Live::default() };
+        db.put(vec![
+            (Kind::Step, step.clone(), STEP_FORMAT, b"{}".to_vec()),
+            (Kind::Body, format!("{BODY_PHASE} kept"), BODY_FORMAT, b"{}".to_vec()),
+        ])
+        .unwrap();
+        let live = Live {
+            pairs: ["a:b".to_string()].into_iter().collect(),
+            bodies: ["kept".to_string()].into_iter().collect(),
+            ..Live::default()
+        };
         assert_eq!(clean_database(dir.path(), &live).unwrap(), 0);
         assert!(db.get(Kind::Step, &step, STEP_FORMAT, |_| Some(())).is_some());
         assert!(db.get(Kind::Body, &format!("{BODY_PHASE} kept"), BODY_FORMAT, |_| Some(())).is_some());
@@ -2122,7 +2448,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
         let key = step_key("a", "b", "inputs");
-        assert!(key.starts_with(&format!("{STEP_PHASE} a:b ")) && key.ends_with(&crate::store::binary_identity()), "{key}");
+        assert!(
+            key.starts_with(&format!("{STEP_PHASE} a:b ")) && key.ends_with(&crate::store::binary_identity()),
+            "{key}"
+        );
         db.put(vec![(Kind::Step, key.clone(), STEP_FORMAT, b"{}".to_vec())]).unwrap();
         assert!(db.get(Kind::Step, &key, STEP_FORMAT, |_| Some(())).is_some());
     }
@@ -2164,7 +2493,16 @@ mod tests {
     fn steady_points(no_sync: bool) -> i32 {
         let dir = tempfile::tempdir().unwrap();
         let mut command = std::process::Command::new(std::env::current_exe().unwrap());
-        command.args(["--exact", "recstore::tests::child_of_the_steady_point", "--nocapture", "--test-threads", "1"]).env(CHILD, "steady").env("SEMILLA_RECSTORE_TEST_DIR", dir.path());
+        command
+            .args([
+                "--exact",
+                "recstore::tests::child_of_the_steady_point",
+                "--nocapture",
+                "--test-threads",
+                "1",
+            ])
+            .env(CHILD, "steady")
+            .env("SEMILLA_RECSTORE_TEST_DIR", dir.path());
         command.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
         if no_sync {
             command.env(NO_BACKGROUND_SYNC, "1");

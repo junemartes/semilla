@@ -91,7 +91,11 @@ mod tests {
     // rule+ R93.1-1
     #[test]
     fn the_stored_form_has_each_member() {
-        let sample = Sample { shown: 1, kept: vec![2, 3], kind: "block" };
+        let sample = Sample {
+            shown: 1,
+            kept: vec![2, 3],
+            kind: "block",
+        };
         let text: &'static str = Box::leak(lossless(|| serde_json::to_string(&sample).unwrap()).into_boxed_str());
         assert_eq!(text, r#"{"shown":1,"kept":[2,3],"kind":"block"}"#);
         assert_eq!(serde_json::from_str::<Sample>(text).unwrap(), sample);
@@ -102,7 +106,11 @@ mod tests {
     // rule- R93.1-1
     #[test]
     fn the_output_form_leaves_out_the_stored_members() {
-        let sample = Sample { shown: 1, kept: vec![2, 3], kind: "block" };
+        let sample = Sample {
+            shown: 1,
+            kept: vec![2, 3],
+            kind: "block",
+        };
         let text: &'static str = Box::leak(serde_json::to_string(&sample).unwrap().into_boxed_str());
         assert_eq!(text, r#"{"shown":1,"kind":"block"}"#);
         assert_ne!(serde_json::from_str::<Sample>(text).unwrap(), sample);

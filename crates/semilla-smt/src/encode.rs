@@ -132,10 +132,7 @@ impl Infer {
             (x, y) => x.or(y),
         };
         let intlike = self.slots[a].intlike || self.slots[b].intlike;
-        let name = self.slots[a]
-            .name
-            .clone()
-            .or_else(|| self.slots[b].name.clone());
+        let name = self.slots[a].name.clone().or_else(|| self.slots[b].name.clone());
         self.slots[b].parent = a;
         self.slots[a].known = known;
         self.slots[a].intlike = intlike;
@@ -322,12 +319,7 @@ pub(crate) struct Problem {
 }
 
 impl Problem {
-    pub(crate) fn build(
-        before: &Side,
-        after: &Side,
-        env: &TypeEnv,
-        top: Top,
-    ) -> Result<Problem, Skip> {
+    pub(crate) fn build(before: &Side, after: &Side, env: &TypeEnv, top: Top) -> Result<Problem, Skip> {
         let mut before_root = before.root.clone();
         let mut after_root = after.root.clone();
         let mut infer = Infer::default();
@@ -374,34 +366,13 @@ impl Problem {
         }
         for sym in &encoder.syms {
             decls.push_str(&format!("; {} = {}\n", sym.name, sym.display));
-            decls.push_str(&format!(
-                "(declare-const {} {})\n",
-                sym.name,
-                sym.sort.smt()
-            ));
+            decls.push_str(&format!("(declare-const {} {})\n", sym.name, sym.sort.smt()));
         }
-        decls.push_str(&format!(
-            "(define-fun inputs_valid () Bool {})\n",
-            and(&encoder.domain)
-        ));
-        decls.push_str(&format!(
-            "(define-fun before () {} {})\n",
-            sort.smt(),
-            before_out.term
-        ));
-        decls.push_str(&format!(
-            "(define-fun after () {} {})\n",
-            sort.smt(),
-            after_out.term
-        ));
-        decls.push_str(&format!(
-            "(define-fun no_panic_before () Bool {})\n",
-            and(&before_out.no_panic)
-        ));
-        decls.push_str(&format!(
-            "(define-fun no_panic_after () Bool {})\n",
-            and(&after_out.no_panic)
-        ));
+        decls.push_str(&format!("(define-fun inputs_valid () Bool {})\n", and(&encoder.domain)));
+        decls.push_str(&format!("(define-fun before () {} {})\n", sort.smt(), before_out.term));
+        decls.push_str(&format!("(define-fun after () {} {})\n", sort.smt(), after_out.term));
+        decls.push_str(&format!("(define-fun no_panic_before () Bool {})\n", and(&before_out.no_panic)));
+        decls.push_str(&format!("(define-fun no_panic_after () Bool {})\n", and(&after_out.no_panic)));
         Ok(Problem {
             syms: encoder.syms,
             decls,
@@ -423,7 +394,11 @@ impl Problem {
     /// The inputs of an unknown integer type: a model can give them a width that Rust does not
     /// have, so a model with them is not a real example (B3).
     pub(crate) fn unknown_width_inputs(&self) -> Vec<String> {
-        self.syms.iter().filter(|sym| matches!(sym.sort, Sort::Int { .. })).map(|sym| sym.display.clone()).collect()
+        self.syms
+            .iter()
+            .filter(|sym| matches!(sym.sort, Sort::Int { .. }))
+            .map(|sym| sym.display.clone())
+            .collect()
     }
 
     pub(crate) fn sym_names(&self) -> Vec<String> {
@@ -432,27 +407,16 @@ impl Problem {
 
     /// Formats a model as `name = value` pairs.
     pub(crate) fn witness(&self, model: &[(String, String)]) -> String {
-        let values: HashMap<&str, &str> = model
-            .iter()
-            .map(|(name, value)| (name.as_str(), value.as_str()))
-            .collect();
+        let values: HashMap<&str, &str> = model.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect();
         let parts: Vec<String> = self
             .syms
             .iter()
             .filter_map(|sym| {
                 let value = values.get(sym.name.as_str())?;
-                Some(format!(
-                    "{} = {}",
-                    sym.display,
-                    format_value(value, sym.sort)
-                ))
+                Some(format!("{} = {}", sym.display, format_value(value, sym.sort)))
             })
             .collect();
-        if parts.is_empty() {
-            "any input".to_string()
-        } else {
-            parts.join(", ")
-        }
+        if parts.is_empty() { "any input".to_string() } else { parts.join(", ") }
     }
 }
 
@@ -502,13 +466,7 @@ impl Encoder {
         });
     }
 
-    fn leaf(
-        &mut self,
-        node: &Node,
-        leaf: &Leaf,
-        guard: &str,
-        out: &mut SideOut,
-    ) -> Result<String, Skip> {
+    fn leaf(&mut self, node: &Node, leaf: &Leaf, guard: &str, out: &mut SideOut) -> Result<String, Skip> {
         let sort = self.sort(node)?;
         if leaf.kind == LeafKind::Call {
             out.call_guards.push(guard.to_string());
@@ -598,11 +556,13 @@ impl Encoder {
                     (UnOp::Neg, Sort::Int { class }) => {
                         let result = format!("(- {term})");
                         let ok = self.in_range(class, &result);
-                        if self.overflow(out, guard, ok) { Ok(result) } else { Ok(self.wrapped(class, result)) }
+                        if self.overflow(out, guard, ok) {
+                            Ok(result)
+                        } else {
+                            Ok(self.wrapped(class, result))
+                        }
                     }
-                    _ => Err(Skip::Unsupported(format!(
-                        "the operator {op:?} on the type {sort:?}"
-                    ))),
+                    _ => Err(Skip::Unsupported(format!("the operator {op:?} on the type {sort:?}"))),
                 }
             }
             NodeKind::Binary(op, lhs, rhs) => self.binary(node, *op, lhs, rhs, guard, out),
@@ -633,31 +593,17 @@ impl Encoder {
                 Ok(bv(value, bits))
             }
             Sort::Int { class } => {
-                let term = if neg {
-                    format!("(- {mag})")
-                } else {
-                    mag.to_string()
-                };
+                let term = if neg { format!("(- {mag})") } else { mag.to_string() };
                 // The program compiles, so the literal fits in its type.
                 let fact = self.in_range(class, &term);
                 self.domain.push(fact);
                 Ok(term)
             }
-            sort => Err(Skip::Unsupported(format!(
-                "an integer literal of the type {sort:?}"
-            ))),
+            sort => Err(Skip::Unsupported(format!("an integer literal of the type {sort:?}"))),
         }
     }
 
-    fn binary(
-        &mut self,
-        node: &Node,
-        op: BinOp,
-        lhs: &Node,
-        rhs: &Node,
-        guard: &str,
-        out: &mut SideOut,
-    ) -> Result<String, Skip> {
+    fn binary(&mut self, node: &Node, op: BinOp, lhs: &Node, rhs: &Node, guard: &str, out: &mut SideOut) -> Result<String, Skip> {
         if matches!(op, BinOp::And | BinOp::Or) {
             let l = self.node(lhs, guard, out)?;
             // The right operand runs only when the left operand does not decide the result.
@@ -675,11 +621,7 @@ impl Encoder {
         let sort = self.sort(lhs)?;
         let l = self.node(lhs, guard, out)?;
         let r = self.node(rhs, guard, out)?;
-        let unsupported = || {
-            Err(Skip::Unsupported(format!(
-                "the operator {op:?} on the type {sort:?}"
-            )))
-        };
+        let unsupported = || Err(Skip::Unsupported(format!("the operator {op:?} on the type {sort:?}")));
         match sort {
             Sort::Bool => match op {
                 BinOp::BitAnd => Ok(format!("(and {l} {r})")),
@@ -720,9 +662,7 @@ impl Encoder {
                         let extra = if op == BinOp::Mul { bits } else { 1 };
                         let ext = if signed { "sign_extend" } else { "zero_extend" };
                         let result = format!("({smt_op} {l} {r})");
-                        let ok = format!(
-                            "(= ((_ {ext} {extra}) {result}) ({smt_op} ((_ {ext} {extra}) {l}) ((_ {ext} {extra}) {r})))"
-                        );
+                        let ok = format!("(= ((_ {ext} {extra}) {result}) ({smt_op} ((_ {ext} {extra}) {l}) ((_ {ext} {extra}) {r})))");
                         // The bit vector operation gives the wrapped result.
                         self.overflow(out, guard, ok);
                         Ok(result)
@@ -730,11 +670,7 @@ impl Encoder {
                     BinOp::Div | BinOp::Rem => {
                         let mut ok = format!("(not (= {r} {}))", bv(0, bits));
                         if signed {
-                            ok = format!(
-                                "(and {ok} (not (and (= {l} {}) (= {r} {}))))",
-                                signed_min(bits),
-                                bv(mask(bits), bits)
-                            );
+                            ok = format!("(and {ok} (not (and (= {l} {}) (= {r} {}))))", signed_min(bits), bv(mask(bits), bits));
                         }
                         self.no_panic(out, guard, ok);
                         let smt_op = match (op, signed) {
@@ -766,7 +702,11 @@ impl Encoder {
                     };
                     let result = format!("({smt_op} {l} {r})");
                     let ok = self.in_range(class, &result);
-                    if self.overflow(out, guard, ok) { Ok(result) } else { Ok(self.wrapped(class, result)) }
+                    if self.overflow(out, guard, ok) {
+                        Ok(result)
+                    } else {
+                        Ok(self.wrapped(class, result))
+                    }
                 }
                 BinOp::Div | BinOp::Rem => {
                     self.truncating_division();
@@ -775,37 +715,19 @@ impl Encoder {
                     // `MIN / -1` and `MIN % -1` panic.
                     let quotient = format!("(tdiv {l} {r})");
                     let negation = self.in_range(class, &format!("(- {l})"));
-                    self.no_panic(
-                        out,
-                        guard,
-                        format!("(and (not (= {r} 0)) (or (not (= {r} (- 1))) {negation}))"),
-                    );
-                    if op == BinOp::Div {
-                        Ok(quotient)
-                    } else {
-                        Ok(format!("(trem {l} {r})"))
-                    }
+                    self.no_panic(out, guard, format!("(and (not (= {r} 0)) (or (not (= {r} (- 1))) {negation}))"));
+                    if op == BinOp::Div { Ok(quotient) } else { Ok(format!("(trem {l} {r})")) }
                 }
                 _ => unsupported(),
             },
         }
     }
 
-    fn shift(
-        &mut self,
-        node: &Node,
-        op: BinOp,
-        lhs: &Node,
-        rhs: &Node,
-        guard: &str,
-        out: &mut SideOut,
-    ) -> Result<String, Skip> {
+    fn shift(&mut self, node: &Node, op: BinOp, lhs: &Node, rhs: &Node, guard: &str, out: &mut SideOut) -> Result<String, Skip> {
         let sort = self.sort(node)?;
         let l = self.node(lhs, guard, out)?;
         let literal = match rhs.kind {
-            NodeKind::Int {
-                mag, neg: false, ..
-            } => Some(mag),
+            NodeKind::Int { mag, neg: false, .. } => Some(mag),
             NodeKind::Int { neg: true, .. } => {
                 return Err(Skip::Unsupported("a shift by a negative amount".into()));
             }
@@ -820,9 +742,7 @@ impl Encoder {
                 let amount = match literal {
                     Some(k) => {
                         if k >= bits as u128 {
-                            return Err(Skip::Unsupported(format!(
-                                "a shift by {k} on a {bits}-bit value"
-                            )));
+                            return Err(Skip::Unsupported(format!("a shift by {k} on a {bits}-bit value")));
                         }
                         // Rust checks the type of the literal. Do not encode it.
                         bv(k, bits)
@@ -839,11 +759,7 @@ impl Encoder {
                                 let ok = if rs {
                                     let max = (1u128 << (m - 1)) - 1;
                                     if n <= max {
-                                        format!(
-                                            "(and (bvsge {r} {}) (bvslt {r} {}))",
-                                            bv(0, m),
-                                            bv(n, m)
-                                        )
+                                        format!("(and (bvsge {r} {}) (bvslt {r} {}))", bv(0, m), bv(n, m))
                                     } else {
                                         format!("(bvsge {r} {})", bv(0, m))
                                     }
@@ -861,14 +777,9 @@ impl Encoder {
                                 };
                                 (ok, amount)
                             }
-                            Sort::Int { .. } => (
-                                format!("(and (>= {r} 0) (< {r} {bits}))"),
-                                format!("((_ int2bv {bits}) {r})"),
-                            ),
+                            Sort::Int { .. } => (format!("(and (>= {r} 0) (< {r} {bits}))"), format!("((_ int2bv {bits}) {r})")),
                             other => {
-                                return Err(Skip::Unsupported(format!(
-                                    "a shift amount of the type {other:?}"
-                                )));
+                                return Err(Skip::Unsupported(format!("a shift amount of the type {other:?}")));
                             }
                         };
                         if self.overflow(out, guard, ok) {
@@ -888,9 +799,7 @@ impl Encoder {
             }
             Sort::Int { class } => {
                 let Some(k) = literal else {
-                    return Err(Skip::Unsupported(
-                        "a shift by a variable amount on a value of an unknown type".into(),
-                    ));
+                    return Err(Skip::Unsupported("a shift by a variable amount on a value of an unknown type".into()));
                 };
                 if k >= 128 {
                     return Err(Skip::Unsupported(format!("a shift by {k}")));
@@ -909,27 +818,17 @@ impl Encoder {
                     Ok(self.opaque("shl", class, &[&l, &k.to_string()]))
                 }
             }
-            other => Err(Skip::Unsupported(format!(
-                "a shift of a value of the type {other:?}"
-            ))),
+            other => Err(Skip::Unsupported(format!("a shift of a value of the type {other:?}"))),
         }
     }
 
-    fn cast(
-        &mut self,
-        inner: &Node,
-        target: RustType,
-        guard: &str,
-        out: &mut SideOut,
-    ) -> Result<String, Skip> {
+    fn cast(&mut self, inner: &Node, target: RustType, guard: &str, out: &mut SideOut) -> Result<String, Skip> {
         let source = self.sort(inner)?;
         let term = self.node(inner, guard, out)?;
         match target {
             RustType::Int { bits, .. } => match source {
                 Sort::Bool => Ok(format!("(ite {term} {} {})", bv(1, bits), bv(0, bits))),
-                Sort::Bv {
-                    bits: m, signed, ..
-                } => Ok(if m < bits {
+                Sort::Bv { bits: m, signed, .. } => Ok(if m < bits {
                     let ext = if signed { "sign_extend" } else { "zero_extend" };
                     format!("((_ {ext} {}) {term})", bits - m)
                 } else if m > bits {
@@ -947,9 +846,7 @@ impl Encoder {
                     is_char: false,
                 } => Ok(format!("((_ zero_extend 24) {term})")),
                 Sort::Bv { is_char: true, .. } => Ok(term),
-                _ => Err(Skip::Unsupported(
-                    "a cast to `char` from a type other than `u8`".into(),
-                )),
+                _ => Err(Skip::Unsupported("a cast to `char` from a type other than `u8`".into())),
             },
             RustType::Float => Err(Skip::Float),
             _ => Err(Skip::Unsupported(format!("a cast to {target:?}"))),
@@ -974,19 +871,11 @@ fn and_guard(guard: &str, cond: &str) -> String {
 }
 
 fn implies(guard: &str, ok: &str) -> String {
-    if guard == "true" {
-        ok.to_string()
-    } else {
-        format!("(=> {guard} {ok})")
-    }
+    if guard == "true" { ok.to_string() } else { format!("(=> {guard} {ok})") }
 }
 
 fn mask(bits: u32) -> u128 {
-    if bits >= 128 {
-        u128::MAX
-    } else {
-        (1u128 << bits) - 1
-    }
+    if bits >= 128 { u128::MAX } else { (1u128 << bits) - 1 }
 }
 
 fn bv(value: u128, bits: u32) -> String {
@@ -1004,18 +893,10 @@ pub(crate) fn format_value(text: &str, sort: Sort) -> String {
         return text.to_string();
     };
     match sort {
-        Sort::Bv {
-            bits,
-            signed,
-            is_char,
-        } => {
+        Sort::Bv { bits, signed, is_char } => {
             let raw = match &expr {
-                Sexp::Atom(atom) if atom.starts_with("#x") => {
-                    u128::from_str_radix(&atom[2..], 16).ok()
-                }
-                Sexp::Atom(atom) if atom.starts_with("#b") => {
-                    u128::from_str_radix(&atom[2..], 2).ok()
-                }
+                Sexp::Atom(atom) if atom.starts_with("#x") => u128::from_str_radix(&atom[2..], 16).ok(),
+                Sexp::Atom(atom) if atom.starts_with("#b") => u128::from_str_radix(&atom[2..], 2).ok(),
                 Sexp::List(items) if items.len() == 3 => match &items[1] {
                     Sexp::Atom(atom) => atom.strip_prefix("bv").and_then(|d| d.parse().ok()),
                     _ => None,
@@ -1081,10 +962,6 @@ mod tests {
             signed: true,
             is_char: false,
         };
-        assert_eq!(
-            format_value(&format!("(_ bv{} 128)", u128::MAX), i128s),
-            "-1"
-        );
+        assert_eq!(format_value(&format!("(_ bv{} 128)", u128::MAX), i128s), "-1");
     }
 }
-

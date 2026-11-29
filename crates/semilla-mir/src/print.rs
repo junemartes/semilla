@@ -46,14 +46,11 @@ use sha2::{Digest, Sha256};
 use rustc_public::mir::alloc::{AllocId, GlobalAlloc};
 use rustc_public::mir::visit::{Location, MirVisitor, PlaceContext};
 use rustc_public::mir::{
-    AggregateKind, AssertMessage, BasicBlock, BinOp, Body, BorrowKind, CastKind, InlineAsmOperand,
-    Local,
-    NonDivergingIntrinsic, Operand, Place, ProjectionElem, Rvalue, StatementKind, TerminatorKind,
-    UnwindAction,
+    AggregateKind, AssertMessage, BasicBlock, BinOp, Body, BorrowKind, CastKind, InlineAsmOperand, Local, NonDivergingIntrinsic, Operand, Place,
+    ProjectionElem, Rvalue, StatementKind, TerminatorKind, UnwindAction,
 };
 use rustc_public::ty::{
-    AdtDef, AdtKind, Allocation, ConstantKind, GenericArgKind, GenericArgs, MirConst, RigidTy, Ty,
-    TyConst, TyConstKind, TyKind, VariantIdx,
+    AdtDef, AdtKind, Allocation, ConstantKind, GenericArgKind, GenericArgs, MirConst, RigidTy, Ty, TyConst, TyConstKind, TyKind, VariantIdx,
 };
 use rustc_public::ty::{ConstDef, Promoted};
 use rustc_public::{CrateDef, rustc_internal};
@@ -151,7 +148,9 @@ pub fn field_name(base: Ty, variant: Option<VariantIdx>, index: usize) -> FieldN
         (AdtKind::Enum, None) => return FieldName::Member(unique("field")),
         _ => VariantIdx::to_val(0),
     };
-    let Some(found) = def.variant(variant) else { return FieldName::Member(unique("field")) };
+    let Some(found) = def.variant(variant) else {
+        return FieldName::Member(unique("field"));
+    };
     match found.fields().get(index) {
         Some(field) => FieldName::Member(format!("{}.{}", variant_path(def, variant), field.name)),
         None => FieldName::Member(unique("field")),
@@ -162,7 +161,9 @@ pub fn field_name(base: Ty, variant: Option<VariantIdx>, index: usize) -> FieldN
 fn opaque_locals(body: &Body) -> std::collections::HashSet<Local> {
     let mut found = std::collections::HashSet::new();
     for block in &body.blocks {
-        let TerminatorKind::Call { func, destination, .. } = &block.terminator.kind else { continue };
+        let TerminatorKind::Call { func, destination, .. } = &block.terminator.kind else {
+            continue;
+        };
         if !destination.projection.is_empty() || !crate::is_opaque_wrap(func) {
             continue;
         }
@@ -221,7 +222,9 @@ pub fn discriminant_uses(body: &Body) -> HashMap<Local, DiscriminantUse> {
     let mut casts: BTreeSet<Local> = BTreeSet::new();
     for block in &body.blocks {
         for statement in &block.statements {
-            let StatementKind::Assign(place, rvalue) = &statement.kind else { continue };
+            let StatementKind::Assign(place, rvalue) = &statement.kind else {
+                continue;
+            };
             if place.projection.is_empty() {
                 *assignments.entry(place.local).or_default() += 1;
             }
@@ -243,7 +246,9 @@ pub fn discriminant_uses(body: &Body) -> HashMap<Local, DiscriminantUse> {
     }
     let mut switches: HashMap<Local, (usize, bool)> = HashMap::new();
     for block in &body.blocks {
-        let TerminatorKind::SwitchInt { discr, targets } = &block.terminator.kind else { continue };
+        let TerminatorKind::SwitchInt { discr, targets } = &block.terminator.kind else {
+            continue;
+        };
         let Some(local) = plain(discr) else { continue };
         let Some(def) = enums.get(&local) else { continue };
         let table = discriminant_table(*def);
@@ -257,10 +262,10 @@ pub fn discriminant_uses(body: &Body) -> HashMap<Local, DiscriminantUse> {
         .map(|(local, def)| {
             let single = assignments.get(&local) == Some(&1);
             let use_ = match switches.get(&local) {
-                Some((count, true)) if single && mentions[local] == 1 + count => {
-                    DiscriminantUse::Switch(discriminant_table(def))
-                }
-                _ => DiscriminantUse::Value { cast: casts.contains(&local) },
+                Some((count, true)) if single && mentions[local] == 1 + count => DiscriminantUse::Switch(discriminant_table(def)),
+                _ => DiscriminantUse::Value {
+                    cast: casts.contains(&local),
+                },
             };
             (local, use_)
         })
@@ -336,7 +341,16 @@ impl Printer {
 
     /// The text of an opaque call (see `config.rs`): `_3 = opaque(const bool = true @cfg!(..))`.
     fn opaque_call(&mut self, terminator: &rustc_public::mir::Terminator) -> Option<String> {
-        let TerminatorKind::Call { func, args, destination, target: Some(target), .. } = &terminator.kind else { return None };
+        let TerminatorKind::Call {
+            func,
+            args,
+            destination,
+            target: Some(target),
+            ..
+        } = &terminator.kind
+        else {
+            return None;
+        };
         if args.len() != 1 || !crate::is_opaque_wrap(func) {
             return None;
         }
@@ -358,7 +372,11 @@ impl Printer {
     pub fn opaque_mark(&mut self, span: rustc_public::ty::Span, arg: &Operand) -> String {
         let source = rustc_middle::ty::tls::with(|tcx| {
             let span = rustc_internal::internal(tcx, span);
-            if span.is_dummy() { None } else { Some(crate::config::span_source(tcx, span)) }
+            if span.is_dummy() {
+                None
+            } else {
+                Some(crate::config::span_source(tcx, span))
+            }
         });
         match source {
             None => {
@@ -470,12 +488,10 @@ impl Printer {
             TerminatorKind::Goto { target } => format!("goto -> bb{target}"),
             TerminatorKind::SwitchInt { discr, targets } => {
                 let names = match discr {
-                    Operand::Copy(place) | Operand::Move(place) if place.projection.is_empty() => {
-                        match self.ctx.discriminants.get(&place.local) {
-                            Some(DiscriminantUse::Switch(table)) => Some(table.clone()),
-                            _ => None,
-                        }
-                    }
+                    Operand::Copy(place) | Operand::Move(place) if place.projection.is_empty() => match self.ctx.discriminants.get(&place.local) {
+                        Some(DiscriminantUse::Switch(table)) => Some(table.clone()),
+                        _ => None,
+                    },
                     _ => None,
                 };
                 let mut arms: Vec<String> = targets
@@ -500,13 +516,15 @@ impl Printer {
             TerminatorKind::Return => "return".to_string(),
             TerminatorKind::Unreachable => "unreachable".to_string(),
             TerminatorKind::Drop { place, target, unwind } => {
-                format!(
-                    "drop({}) -> [return: bb{target}, {}]",
-                    self.place(place),
-                    unwind_text(unwind)
-                )
+                format!("drop({}) -> [return: bb{target}, {}]", self.place(place), unwind_text(unwind))
             }
-            TerminatorKind::Call { func, args, destination, target, unwind } => {
+            TerminatorKind::Call {
+                func,
+                args,
+                destination,
+                target,
+                unwind,
+            } => {
                 let args: Vec<String> = args.iter().map(|arg| self.operand(arg)).collect();
                 let target = match target {
                     Some(target) => format!("return: bb{target}"),
@@ -521,7 +539,13 @@ impl Printer {
                     unwind_text(unwind)
                 )
             }
-            TerminatorKind::Assert { cond, expected, msg, target, unwind } => format!(
+            TerminatorKind::Assert {
+                cond,
+                expected,
+                msg,
+                target,
+                unwind,
+            } => format!(
                 "assert({}{}, {}) -> [success: bb{target}, {}]",
                 if *expected { "" } else { "!" },
                 self.operand(cond),
@@ -536,8 +560,7 @@ impl Printer {
                 destination,
                 unwind,
             } => {
-                let operands: Vec<String> =
-                    operands.iter().map(|operand| self.asm_operand(operand)).collect();
+                let operands: Vec<String> = operands.iter().map(|operand| self.asm_operand(operand)).collect();
                 let destination = match destination {
                     Some(target) => format!("return: bb{target}"),
                     None => "no return".to_string(),
@@ -602,7 +625,14 @@ impl Printer {
     /// The list has the types with an exact symmetric operation: the integers, `bool`, and
     /// `char`. Each other type (a float, a pointer) keeps the order of rustc.
     fn binary(&mut self, prefix: &str, op: &BinOp, left: &Operand, right: &Operand) -> String {
-        let exact = |ty: Option<Ty>| ty.is_some_and(|ty| matches!(ty.kind(), TyKind::RigidTy(RigidTy::Int(_) | RigidTy::Uint(_) | RigidTy::Bool | RigidTy::Char)));
+        let exact = |ty: Option<Ty>| {
+            ty.is_some_and(|ty| {
+                matches!(
+                    ty.kind(),
+                    TyKind::RigidTy(RigidTy::Int(_) | RigidTy::Uint(_) | RigidTy::Bool | RigidTy::Char)
+                )
+            })
+        };
         let exact = exact(self.operand_ty(left)) && exact(self.operand_ty(right));
         let (mut first, mut second) = (self.operand(left), self.operand(right));
         let mut name = format!("{op:?}");
@@ -612,7 +642,17 @@ impl Printer {
                     name = if matches!(op, BinOp::Gt) { "Lt" } else { "Le" }.to_string();
                     std::mem::swap(&mut first, &mut second);
                 }
-                BinOp::Add | BinOp::AddUnchecked | BinOp::Mul | BinOp::MulUnchecked | BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor | BinOp::Eq | BinOp::Ne if self.operand_key(left) > self.operand_key(right) => {
+                BinOp::Add
+                | BinOp::AddUnchecked
+                | BinOp::Mul
+                | BinOp::MulUnchecked
+                | BinOp::BitAnd
+                | BinOp::BitOr
+                | BinOp::BitXor
+                | BinOp::Eq
+                | BinOp::Ne
+                    if self.operand_key(left) > self.operand_key(right) =>
+                {
                     std::mem::swap(&mut first, &mut second);
                 }
                 _ => {}
@@ -687,7 +727,11 @@ impl Printer {
                     format!("({text}.{name}: {})", self.ty(*ty))
                 }
                 ProjectionElem::Index(local) => format!("{text}[{}]", self.local(*local)),
-                ProjectionElem::ConstantIndex { offset, min_length, from_end } => {
+                ProjectionElem::ConstantIndex {
+                    offset,
+                    min_length,
+                    from_end,
+                } => {
                     format!("{text}[{}{offset} of {min_length}]", if *from_end { "-" } else { "" })
                 }
                 ProjectionElem::Subslice { from, to, from_end } => {
@@ -724,16 +768,11 @@ impl Printer {
             Rvalue::AddressOf(kind, place) => format!("&raw {kind:?} {}", self.place(place)),
             Rvalue::Aggregate(kind, operands) => {
                 let head = self.aggregate_kind(kind);
-                let operands: Vec<String> =
-                    operands.iter().map(|operand| self.operand(operand)).collect();
+                let operands: Vec<String> = operands.iter().map(|operand| self.operand(operand)).collect();
                 match aggregate_fields(kind, operands.len()) {
                     Some(names) => {
                         // Sorted: the order of the operands has no effect (see the module doc).
-                        let mut parts: Vec<String> = names
-                            .iter()
-                            .zip(&operands)
-                            .map(|(name, operand)| format!("{name}: {operand}"))
-                            .collect();
+                        let mut parts: Vec<String> = names.iter().zip(&operands).map(|(name, operand)| format!("{name}: {operand}")).collect();
                         parts.sort();
                         format!("{head} fields {{{}}}", parts.join(", "))
                     }
@@ -971,15 +1010,9 @@ impl Printer {
     fn scalar_or_alloc(&mut self, ty: Ty, alloc: &Allocation) -> String {
         if alloc.provenance.ptrs.is_empty() && alloc.bytes.iter().all(Option::is_some) {
             let value = match ty.kind() {
-                TyKind::RigidTy(RigidTy::Int(_)) => {
-                    alloc.read_int().ok().map(|value| value.to_string())
-                }
-                TyKind::RigidTy(RigidTy::Uint(_)) => {
-                    alloc.read_uint().ok().map(|value| value.to_string())
-                }
-                TyKind::RigidTy(RigidTy::Bool) => {
-                    alloc.read_bool().ok().map(|value| value.to_string())
-                }
+                TyKind::RigidTy(RigidTy::Int(_)) => alloc.read_int().ok().map(|value| value.to_string()),
+                TyKind::RigidTy(RigidTy::Uint(_)) => alloc.read_uint().ok().map(|value| value.to_string()),
+                TyKind::RigidTy(RigidTy::Bool) => alloc.read_bool().ok().map(|value| value.to_string()),
                 _ => None,
             };
             if let Some(value) = value {
@@ -1019,7 +1052,10 @@ impl Printer {
             self.callees.extend(callees);
             return text;
         }
-        let mut inner = Printer { promoted_depth: self.promoted_depth, ..Printer::default() };
+        let mut inner = Printer {
+            promoted_depth: self.promoted_depth,
+            ..Printer::default()
+        };
         let mut text = inner.global_alloc_text(id, depth);
         if text.len() > MAX_ALLOC_TEXT {
             // A long text becomes its SHA-256 hash. Two allocations with the same hash have the
@@ -1047,11 +1083,7 @@ impl Printer {
                 let trait_text = match trait_ref {
                     Some(binder) => {
                         let trait_ref = binder.skip_binder();
-                        format!(
-                            "{}{}",
-                            trait_ref.def_id.name(),
-                            self.generic_args(&trait_ref.generic_args)
-                        )
+                        format!("{}{}", trait_ref.def_id.name(), self.generic_args(&trait_ref.generic_args))
                     }
                     None => "auto".to_string(),
                 };
@@ -1067,7 +1099,9 @@ impl Printer {
 /// The field paths of the operands of an ADT aggregate, in the order of the operands, or `None`
 /// for an aggregate whose operands have positions only (a tuple, an array, a closure).
 pub fn aggregate_fields(kind: &AggregateKind, count: usize) -> Option<Vec<String>> {
-    let AggregateKind::Adt(def, variant, _, _, active_field) = kind else { return None };
+    let AggregateKind::Adt(def, variant, _, _, active_field) = kind else {
+        return None;
+    };
     let path = variant_path(*def, *variant);
     let fields = match def.variant(*variant) {
         Some(found) => found.fields(),
@@ -1103,14 +1137,15 @@ fn discriminant_call_note(func: &Operand) -> String {
         return String::new();
     };
     let name = def.name();
-    let reads = ["std::", "core::"].iter().any(|krate| {
-        name == format!("{krate}mem::discriminant")
-            || name == format!("{krate}intrinsics::discriminant_value")
-    });
+    let reads = ["std::", "core::"]
+        .iter()
+        .any(|krate| name == format!("{krate}mem::discriminant") || name == format!("{krate}intrinsics::discriminant_value"));
     if !reads {
         return String::new();
     }
-    let Some(GenericArgKind::Type(ty)) = args.0.first() else { return String::new() };
+    let Some(GenericArgKind::Type(ty)) = args.0.first() else {
+        return String::new();
+    };
     match enum_of(*ty) {
         Some(adt) => format!(" reads the values of {} {}", adt.name(), table_text(&discriminant_table(adt))),
         None => String::new(),
@@ -1147,7 +1182,9 @@ fn local_adts(ty: Ty, found: &mut Vec<Ty>, seen: &mut BTreeSet<String>) -> bool 
                 for variant in def.variants_iter() {
                     for index in 0..variant.fields().len() {
                         // No type: a field that the compiler cannot give (an opaque layout).
-                        let Some(field) = crate::safe::field_ty_with_args(def, variant.idx(), index, &args) else { return false };
+                        let Some(field) = crate::safe::field_ty_with_args(def, variant.idx(), index, &args) else {
+                            return false;
+                        };
                         if !local_adts(field, found, seen) {
                             return false;
                         }
@@ -1156,12 +1193,9 @@ fn local_adts(ty: Ty, found: &mut Vec<Ty>, seen: &mut BTreeSet<String>) -> bool 
             }
             true
         }
-        TyKind::RigidTy(
-            RigidTy::Ref(_, inner, _)
-            | RigidTy::RawPtr(inner, _)
-            | RigidTy::Array(inner, _)
-            | RigidTy::Slice(inner),
-        ) => local_adts(inner, found, seen),
+        TyKind::RigidTy(RigidTy::Ref(_, inner, _) | RigidTy::RawPtr(inner, _) | RigidTy::Array(inner, _) | RigidTy::Slice(inner)) => {
+            local_adts(inner, found, seen)
+        }
         TyKind::RigidTy(RigidTy::Tuple(items)) => items.iter().all(|item| local_adts(*item, found, seen)),
         _ => true,
     }
@@ -1185,7 +1219,9 @@ fn layout_note(ty: Ty) -> String {
         let parts: Vec<String> = found
             .iter()
             .map(|adt| {
-                let TyKind::RigidTy(RigidTy::Adt(def, args)) = adt.kind() else { unreachable!("an ADT") };
+                let TyKind::RigidTy(RigidTy::Adt(def, args)) = adt.kind() else {
+                    unreachable!("an ADT")
+                };
                 let variants: Vec<String> = def
                     .variants_iter()
                     .map(|variant| {
@@ -1225,7 +1261,9 @@ fn declared_layout(def: &AdtDef, args: &GenericArgs) -> String {
     let types: Vec<String> = def
         .variants_iter()
         .map(|variant| {
-            let fields: Vec<String> = (0..variant.fields().len()).map(|index| crate::safe::field_ty_with_args(*def, variant.idx(), index, args).map_or_else(|| unique("field"), |ty| ty.to_string())).collect();
+            let fields: Vec<String> = (0..variant.fields().len())
+                .map(|index| crate::safe::field_ty_with_args(*def, variant.idx(), index, args).map_or_else(|| unique("field"), |ty| ty.to_string()))
+                .collect();
             format!("({})", fields.join(", "))
         })
         .collect();
@@ -1262,11 +1300,7 @@ pub fn unique(what: &str) -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|time| time.as_nanos())
         .unwrap_or_default();
-    format!(
-        "unknown_{what}#{}.{}.{nanos}",
-        std::process::id(),
-        UNIQUE.fetch_add(1, Ordering::Relaxed)
-    )
+    format!("unknown_{what}#{}.{}.{nanos}", std::process::id(), UNIQUE.fetch_add(1, Ordering::Relaxed))
 }
 
 /// The counter of [`unique`].

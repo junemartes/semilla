@@ -62,7 +62,11 @@ pub fn const_bits(constant: &rustc_public::ty::MirConst, item: Option<rustc_publ
             None => rustc_middle::ty::TypingEnv::fully_monomorphized(),
         };
         let int = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| internal.try_eval_scalar_int(tcx, typing))).ok()??;
-        Some(Val::Bits { v: int.to_bits_unchecked() & mask(w), w, s })
+        Some(Val::Bits {
+            v: int.to_bits_unchecked() & mask(w),
+            w,
+            s,
+        })
     })
 }
 
@@ -90,7 +94,11 @@ impl Consts {
         let mut writes = Writes(vec![0; decls.len()]);
         writes.visit_body(body);
         let args = body.arg_locals().len();
-        let mut consts = Consts { known: vec![None; decls.len()], item, decls };
+        let mut consts = Consts {
+            known: vec![None; decls.len()],
+            item,
+            decls,
+        };
         // A parameter that the body never writes keeps the input value.
         for index in 1..=args {
             if writes.0.get(index) == Some(&0) {
@@ -102,8 +110,14 @@ impl Consts {
             let mut changed = false;
             for block in &body.blocks {
                 for statement in &block.statements {
-                    let StatementKind::Assign(place, value) = &statement.kind else { continue };
-                    if !place.projection.is_empty() || place.local <= args || writes.0.get(place.local) != Some(&1) || consts.known[place.local].is_some() {
+                    let StatementKind::Assign(place, value) = &statement.kind else {
+                        continue;
+                    };
+                    if !place.projection.is_empty()
+                        || place.local <= args
+                        || writes.0.get(place.local) != Some(&1)
+                        || consts.known[place.local].is_some()
+                    {
                         continue;
                     }
                     if let Some(found) = consts.rvalue(value) {
@@ -134,7 +148,11 @@ impl Consts {
             ([], value) => Some(value),
             ([ProjectionElem::Field(index, _)], Val::Pair { v, w, s, o }) => match index {
                 0 => Some(Val::Bits { v, w, s }),
-                1 => Some(Val::Bits { v: o as u128, w: 1, s: false }),
+                1 => Some(Val::Bits {
+                    v: o as u128,
+                    w: 1,
+                    s: false,
+                }),
                 _ => None,
             },
             _ => None,
@@ -149,23 +167,35 @@ impl Consts {
                 let Val::Bits { v, w, s } = self.operand(value)? else { return None };
                 match op {
                     UnOp::Not => Some(Val::Bits { v: !v & mask(w), w, s }),
-                    UnOp::Neg if s => Some(Val::Bits { v: v.wrapping_neg() & mask(w), w, s }),
+                    UnOp::Neg if s => Some(Val::Bits {
+                        v: v.wrapping_neg() & mask(w),
+                        w,
+                        s,
+                    }),
                     _ => None,
                 }
             }
             Rvalue::BinaryOp(op, left, right) => {
-                let (Val::Bits { v: a, w, s }, Val::Bits { v: b, w: wb, .. }) = (self.operand(left)?, self.operand(right)?) else { return None };
+                let (Val::Bits { v: a, w, s }, Val::Bits { v: b, w: wb, .. }) = (self.operand(left)?, self.operand(right)?) else {
+                    return None;
+                };
                 binary(*op, a, b, w, wb, s).map(|(v, w, s, _)| Val::Bits { v, w, s })
             }
             Rvalue::CheckedBinaryOp(op, left, right) => {
-                let (Val::Bits { v: a, w, s }, Val::Bits { v: b, w: wb, .. }) = (self.operand(left)?, self.operand(right)?) else { return None };
+                let (Val::Bits { v: a, w, s }, Val::Bits { v: b, w: wb, .. }) = (self.operand(left)?, self.operand(right)?) else {
+                    return None;
+                };
                 binary(*op, a, b, w, wb, s).map(|(v, w, s, o)| Val::Pair { v, w, s, o })
             }
             Rvalue::Cast(rustc_public::mir::CastKind::IntToInt, value, to) => {
                 let Val::Bits { v, w, s } = self.operand(value)? else { return None };
                 let (tw, ts) = int_of(*to)?;
                 let wide = if s { signed(v, w) as u128 } else { v };
-                Some(Val::Bits { v: wide & mask(tw), w: tw, s: ts })
+                Some(Val::Bits {
+                    v: wide & mask(tw),
+                    w: tw,
+                    s: ts,
+                })
             }
             _ => None,
         }
@@ -194,7 +224,9 @@ impl Consts {
         if let Some(Val::Param(index)) = self.operand(discr) {
             return Some(format!("p{index}"));
         }
-        let (Operand::Copy(place) | Operand::Move(place)) = discr else { return None };
+        let (Operand::Copy(place) | Operand::Move(place)) = discr else {
+            return None;
+        };
         if !place.projection.is_empty() {
             return None;
         }
@@ -290,10 +322,18 @@ mod tests {
     // rule- R66.10-1
     #[test]
     fn a_part_that_the_driver_cannot_compute_is_never_equal_to_another_value() {
-        let (a, b) = (not_known("an item of the crate with no MIR"), not_known("an item of the crate with no MIR"));
+        let (a, b) = (
+            not_known("an item of the crate with no MIR"),
+            not_known("an item of the crate with no MIR"),
+        );
         assert_ne!(a, b);
         assert!(a.starts_with(NOT_KNOWN));
-        let list = |value: &str| vec![("shop::unit".to_string(), "4f1c".to_string()), ("shop::Grid::ROWS".to_string(), value.to_string())];
+        let list = |value: &str| {
+            vec![
+                ("shop::unit".to_string(), "4f1c".to_string()),
+                ("shop::Grid::ROWS".to_string(), value.to_string()),
+            ]
+        };
         let (first, second) = (digest_text(&list(&a)), digest_text(&list(&b)));
         assert_ne!(first, second);
         assert!(first.starts_with("definition not known: an item of the crate with no MIR"), "{first}");
@@ -308,8 +348,16 @@ mod tests {
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         for entry in std::fs::read_dir(&folder).unwrap().flatten() {
             let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
-            let code: String = text.lines().filter(|line| !line.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
-            assert!(!code.contains(&query) && !code.contains(&short), "{} asks for the hash of the local crate", entry.path().display());
+            let code: String = text
+                .lines()
+                .filter(|line| !line.trim_start().starts_with("//"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(
+                !code.contains(&query) && !code.contains(&short),
+                "{} asks for the hash of the local crate",
+                entry.path().display()
+            );
         }
     }
 }
@@ -464,11 +512,17 @@ fn digest_of(tcx: rustc_middle::ty::TyCtxt<'_>, def: rustc_hir::def_id::DefId, p
         }
         let body: Option<rustc_public::mir::Body> = match index {
             Some(index) => {
-                if !tcx.is_mir_available(item) && !matches!(tcx.def_kind(item), DefKind::Const | DefKind::AssocConst | DefKind::AnonConst | DefKind::Static { .. }) {
+                if !tcx.is_mir_available(item)
+                    && !matches!(
+                        tcx.def_kind(item),
+                        DefKind::Const | DefKind::AssocConst | DefKind::AnonConst | DefKind::Static { .. }
+                    )
+                {
                     None
                 } else {
                     let all = tcx.promoted_mir(item);
-                    all.get(rustc_middle::mir::Promoted::from_u32(index)).map(rustc_public::rustc_internal::stable)
+                    all.get(rustc_middle::mir::Promoted::from_u32(index))
+                        .map(rustc_public::rustc_internal::stable)
                 }
             }
             None => {
@@ -487,14 +541,21 @@ fn digest_of(tcx: rustc_middle::ty::TyCtxt<'_>, def: rustc_hir::def_id::DefId, p
         let text = crate::print::Printer::default().body(&crate::normalize::canonical_body(&body));
         found.push((name, short_hash(&text)));
         // The functions, the constants, and the types of the body.
-        let internal_body = |b: &rustc_public::mir::Body| b.locals().iter().map(|decl| rustc_public::rustc_internal::internal(tcx, decl.ty)).collect::<Vec<_>>();
+        let internal_body = |b: &rustc_public::mir::Body| {
+            b.locals()
+                .iter()
+                .map(|decl| rustc_public::rustc_internal::internal(tcx, decl.ty))
+                .collect::<Vec<_>>()
+        };
         let mut types = internal_body(&body);
         for block in &body.blocks {
             let mut operands: Vec<&Operand> = Vec::new();
             for statement in &block.statements {
                 if let StatementKind::Assign(_, value) = &statement.kind {
                     match value {
-                        Rvalue::Use(operand, _) | Rvalue::UnaryOp(_, operand) | Rvalue::Cast(_, operand, _) | Rvalue::Repeat(operand, _) => operands.push(operand),
+                        Rvalue::Use(operand, _) | Rvalue::UnaryOp(_, operand) | Rvalue::Cast(_, operand, _) | Rvalue::Repeat(operand, _) => {
+                            operands.push(operand)
+                        }
                         Rvalue::BinaryOp(_, a, b) | Rvalue::CheckedBinaryOp(_, a, b) => {
                             operands.push(a);
                             operands.push(b);
@@ -534,8 +595,16 @@ fn digest_of(tcx: rustc_middle::ty::TyCtxt<'_>, def: rustc_hir::def_id::DefId, p
                     && adt.did().is_local()
                     && adts.insert(adt.did())
                 {
-                    let fields: Vec<String> = adt.all_fields().map(|field| format!("{}: {}", field.name, tcx.type_of(field.did).instantiate_identity().skip_norm_wip())).collect();
-                    let text = format!("{} {:?} {}", repr_text(&adt.repr()), adt.variants().iter().map(|variant| format!("{:?}", variant.discr)).collect::<Vec<_>>(), fields.join(", "));
+                    let fields: Vec<String> = adt
+                        .all_fields()
+                        .map(|field| format!("{}: {}", field.name, tcx.type_of(field.did).instantiate_identity().skip_norm_wip()))
+                        .collect();
+                    let text = format!(
+                        "{} {:?} {}",
+                        repr_text(&adt.repr()),
+                        adt.variants().iter().map(|variant| format!("{:?}", variant.discr)).collect::<Vec<_>>(),
+                        fields.join(", ")
+                    );
                     found.push((format!("the declaration of {}", tcx.def_path_str(adt.did())), short_hash(&text)));
                 }
             }
@@ -553,7 +622,14 @@ fn digest_of(tcx: rustc_middle::ty::TyCtxt<'_>, def: rustc_hir::def_id::DefId, p
 /// The pattern names each field: a new field of the compiler type is a build error here, so the
 /// text never drops a part of the source without a decision.
 fn repr_text(repr: &rustc_abi::ReprOptions) -> String {
-    let rustc_abi::ReprOptions { int, align, pack, flags, scalable, field_shuffle_seed: _ } = repr;
+    let rustc_abi::ReprOptions {
+        int,
+        align,
+        pack,
+        flags,
+        scalable,
+        field_shuffle_seed: _,
+    } = repr;
     format!("int {int:?} align {align:?} pack {pack:?} flags {flags:?} scalable {scalable:?}")
 }
 
@@ -609,7 +685,9 @@ fn typed_value(ty: Ty, alloc: &rustc_public::ty::Allocation, offset: usize) -> O
         };
         return Some((text, size));
     }
-    let TyKind::RigidTy(RigidTy::Array(elem, len)) = ty.kind() else { return None };
+    let TyKind::RigidTy(RigidTy::Array(elem, len)) = ty.kind() else {
+        return None;
+    };
     let count = len.eval_target_usize().ok()?;
     if count > MAX_STATIC_ELEMENTS {
         return None;

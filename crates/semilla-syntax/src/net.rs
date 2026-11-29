@@ -52,7 +52,10 @@ struct FileTokens {
 impl Files {
     /// The tokens of a file whose start is in `start..end`.
     fn tokens(&mut self, workspace: &Workspace, file: &str, start: (usize, usize), end: (usize, usize)) -> impl Iterator<Item = &Token> {
-        let tokens = self.tokens.entry(file.to_string()).or_insert_with(|| file_tokens(workspace.rust_files.get(file).map(|text| text.as_str()).unwrap_or("")));
+        let tokens = self
+            .tokens
+            .entry(file.to_string())
+            .or_insert_with(|| file_tokens(workspace.rust_files.get(file).map(|text| text.as_str()).unwrap_or("")));
         let range = match tokens.sorted {
             true => tokens.list.partition_point(|token| token.at < start)..tokens.list.partition_point(|token| token.at < end),
             false => 0..tokens.list.len(),
@@ -127,10 +130,18 @@ fn flatten(stream: TokenStream, out: &mut Vec<Token>) {
                     Delimiter::None => ("", ""),
                 };
                 let (start, after) = (group.span_open().start(), group.span_open().end());
-                out.push(Token { text: open.to_string(), at: (start.line, start.column), end: (after.line, after.column) });
+                out.push(Token {
+                    text: open.to_string(),
+                    at: (start.line, start.column),
+                    end: (after.line, after.column),
+                });
                 flatten(group.stream(), out);
                 let (end, after) = (group.span_close().start(), group.span_close().end());
-                out.push(Token { text: close.to_string(), at: (end.line, end.column), end: (after.line, after.column) });
+                out.push(Token {
+                    text: close.to_string(),
+                    at: (end.line, end.column),
+                    end: (after.line, after.column),
+                });
             }
             TokenTree::Punct(punct) => {
                 if punct.as_char() == ',' {
@@ -145,11 +156,19 @@ fn flatten(stream: TokenStream, out: &mut Vec<Token>) {
                     }
                 }
                 let (start, after) = (punct.span().start(), punct.span().end());
-                out.push(Token { text: punct.as_char().to_string(), at: (start.line, start.column), end: (after.line, after.column) });
+                out.push(Token {
+                    text: punct.as_char().to_string(),
+                    at: (start.line, start.column),
+                    end: (after.line, after.column),
+                });
             }
             other => {
                 let (start, after) = (other.span().start(), other.span().end());
-                out.push(Token { text: other.to_string(), at: (start.line, start.column), end: (after.line, after.column) });
+                out.push(Token {
+                    text: other.to_string(),
+                    at: (start.line, start.column),
+                    end: (after.line, after.column),
+                });
             }
         }
     }
@@ -162,8 +181,18 @@ fn span(item: &Item) -> Span {
 /// The tokens of an item that belong to no nested item and to no function body.
 fn own_tokens(files: &mut Files, workspace: &Workspace, item: &Item) -> Vec<Token> {
     let (start, end) = span(item);
-    let nested: Vec<Span> = files.spans(workspace, &item.file).iter().filter(|(_, path)| *path != item.path).map(|(span, _)| *span).filter(|(from, to)| *from >= start && *to <= end && (*from, *to) != (start, end)).collect();
-    let mut out: Vec<Token> = files.tokens(workspace, &item.file, start, end).filter(|token| !nested.iter().any(|(from, to)| token.at >= *from && token.at < *to)).cloned().collect();
+    let nested: Vec<Span> = files
+        .spans(workspace, &item.file)
+        .iter()
+        .filter(|(_, path)| *path != item.path)
+        .map(|(span, _)| *span)
+        .filter(|(from, to)| *from >= start && *to <= end && (*from, *to) != (start, end))
+        .collect();
+    let mut out: Vec<Token> = files
+        .tokens(workspace, &item.file, start, end)
+        .filter(|token| !nested.iter().any(|(from, to)| token.at >= *from && token.at < *to))
+        .cloned()
+        .collect();
     // The body of a function and the content of an inline module: the last brace group, which
     // ends at the end of the item.
     let has_block = (item.kind == ItemKind::Fn && item.body.is_some()) || item.kind == ItemKind::Mod;
@@ -204,7 +233,11 @@ fn shown(files: &mut Files, workspace: &Workspace, item: &Item, own: &[Token]) -
             next += 1;
             cut = false;
         } else if !cut {
-            out.push(Token { text: crate::tree::CHILD_MARK.to_string(), at: token.at, end: token.at });
+            out.push(Token {
+                text: crate::tree::CHILD_MARK.to_string(),
+                at: token.at,
+                end: token.at,
+            });
             cut = true;
         }
     }
@@ -216,7 +249,9 @@ fn shown(files: &mut Files, workspace: &Workspace, item: &Item, own: &[Token]) -
 fn join(tokens: &[Token]) -> String {
     let mut out = String::new();
     for (index, token) in tokens.iter().enumerate() {
-        if index > 0 && (tokens[index - 1].end != token.at || token.text == crate::tree::CHILD_MARK || tokens[index - 1].text == crate::tree::CHILD_MARK) {
+        if index > 0
+            && (tokens[index - 1].end != token.at || token.text == crate::tree::CHILD_MARK || tokens[index - 1].text == crate::tree::CHILD_MARK)
+        {
             out.push(' ');
         }
         out.push_str(&token.text);
@@ -251,11 +286,29 @@ fn text_edit(before: &Item, after: &Item, old: String, new: String, line: usize)
 }
 
 /// The edits for the changed tokens of an item pair that no edit of the pair has in its text.
-pub(crate) fn uncovered(files: &mut (Files, Files), before_ws: &Workspace, after_ws: &Workspace, before: &Item, after: &Item, renames: &Renames, pair_edits: &[Edit]) -> Vec<Edit> {
-    general(files, before_ws, after_ws, before, after, renames, pair_edits).into_iter().collect()
+pub(crate) fn uncovered(
+    files: &mut (Files, Files),
+    before_ws: &Workspace,
+    after_ws: &Workspace,
+    before: &Item,
+    after: &Item,
+    renames: &Renames,
+    pair_edits: &[Edit],
+) -> Vec<Edit> {
+    general(files, before_ws, after_ws, before, after, renames, pair_edits)
+        .into_iter()
+        .collect()
 }
 
-fn general(files: &mut (Files, Files), before_ws: &Workspace, after_ws: &Workspace, before: &Item, after: &Item, renames: &Renames, pair_edits: &[Edit]) -> Option<Edit> {
+fn general(
+    files: &mut (Files, Files),
+    before_ws: &Workspace,
+    after_ws: &Workspace,
+    before: &Item,
+    after: &Item,
+    renames: &Renames,
+    pair_edits: &[Edit],
+) -> Option<Edit> {
     if before.file == after.file && before_ws.rust_files.get(&before.file) == after_ws.rust_files.get(&after.file) {
         return None;
     }
@@ -290,7 +343,16 @@ fn general(files: &mut (Files, Files), before_ws: &Workspace, after_ws: &Workspa
     }
     // The name of a renamed item is not in the rename map of the identifiers (a field, a
     // variant): the pair gives it.
-    let own_name = |item: &Item| item.path.rsplit(['.', ':']).next().unwrap_or("").split('#').next().unwrap_or("").to_string();
+    let own_name = |item: &Item| {
+        item.path
+            .rsplit(['.', ':'])
+            .next()
+            .unwrap_or("")
+            .split('#')
+            .next()
+            .unwrap_or("")
+            .to_string()
+    };
     let (old_name, new_name) = (own_name(before), own_name(after));
     let renamed: Vec<String> = if renames.exact() {
         // The map of references (design section 51) needs the place of each token: it reads the
@@ -311,24 +373,53 @@ fn general(files: &mut (Files, Files), before_ws: &Workspace, after_ws: &Workspa
             }
         }
         // The declaration of the item: the first token with the old name.
-        if let Some(index) = old_texts.iter().position(|text| *text == old_name).filter(|index| out[*index] == old_name) {
+        if let Some(index) = old_texts
+            .iter()
+            .position(|text| *text == old_name)
+            .filter(|index| out[*index] == old_name)
+        {
             out[index] = new_name.clone();
         }
         out
     } else {
-        old_texts.iter().map(|text| if *text == old_name { new_name.clone() } else { renames.apply(&before.path, text) }).collect()
+        old_texts
+            .iter()
+            .map(|text| {
+                if *text == old_name {
+                    new_name.clone()
+                } else {
+                    renames.apply(&before.path, text)
+                }
+            })
+            .collect()
     };
-    let with_name: Vec<Token> = old.iter().zip(&renamed).map(|(token, text)| Token { text: text.clone(), ..token.clone() }).collect();
+    let with_name: Vec<Token> = old
+        .iter()
+        .zip(&renamed)
+        .map(|(token, text)| Token {
+            text: text.clone(),
+            ..token.clone()
+        })
+        .collect();
     // A label with no `:` (`S { a }`) becomes `S { b : a }` in one token: the compare ignores
     // the white space.
     let squash = |text: String| text.chars().filter(|c| !c.is_whitespace()).collect::<String>();
-    let same_text = if renames.exact() { squash(join(&with_name)) == squash(join(&new)) } else { renames.apply(&before.path, &join(&with_name)) == join(&new) };
+    let same_text = if renames.exact() {
+        squash(join(&with_name)) == squash(join(&new))
+    } else {
+        renames.apply(&before.path, &join(&with_name)) == join(&new)
+    };
     if renamed == new_texts || same_text {
         return None;
     }
     // The common start and the common end keep the table of the compare small.
     let head = renamed.iter().zip(&new_texts).take_while(|(a, b)| a == b).count();
-    let tail = renamed[head..].iter().rev().zip(new_texts[head..].iter().rev()).take_while(|(a, b)| a == b).count();
+    let tail = renamed[head..]
+        .iter()
+        .rev()
+        .zip(new_texts[head..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
     let (old_mid, new_mid) = (&renamed[head..renamed.len() - tail], &new_texts[head..new_texts.len() - tail]);
     let same = crate::diff::lcs(old_mid, new_mid, |a, b| a == b);
     let runs = |length: usize, kept: Vec<usize>| -> Vec<(usize, usize)> {
@@ -350,12 +441,24 @@ fn general(files: &mut (Files, Files), before_ws: &Workspace, after_ws: &Workspa
         // item. (`#[doc(hidden)]` is an attribute edit since batch 6b, part 1.)
         let text = |edit: &Edit| -> Option<String> {
             let text = text_of(edit)?;
-            Some(if edit.kind == EditKind::Comment { text.lines().filter(|line| line.starts_with('#')).collect::<Vec<_>>().join("\n") } else { text.clone() })
+            Some(if edit.kind == EditKind::Comment {
+                text.lines().filter(|line| line.starts_with('#')).collect::<Vec<_>>().join("\n")
+            } else {
+                text.clone()
+            })
         };
-        pair_edits.iter().filter_map(text).chain(order.then(|| item.signature.clone())).any(|text| compact(&text).contains(&run))
+        pair_edits
+            .iter()
+            .filter_map(text)
+            .chain(order.then(|| item.signature.clone()))
+            .any(|text| compact(&text).contains(&run))
     };
-    let old_open = runs(old_mid.len(), same.iter().map(|(a, _)| *a).collect()).into_iter().any(|run| !covered(&old, run, before, &|edit| edit.text_before.as_ref()));
-    let new_open = runs(new_mid.len(), same.iter().map(|(_, b)| *b).collect()).into_iter().any(|run| !covered(&new, run, after, &|edit| edit.text_after.as_ref()));
+    let old_open = runs(old_mid.len(), same.iter().map(|(a, _)| *a).collect())
+        .into_iter()
+        .any(|run| !covered(&old, run, before, &|edit| edit.text_before.as_ref()));
+    let new_open = runs(new_mid.len(), same.iter().map(|(_, b)| *b).collect())
+        .into_iter()
+        .any(|run| !covered(&new, run, after, &|edit| edit.text_after.as_ref()));
     if !old_open && !new_open {
         return None;
     }
@@ -364,9 +467,23 @@ fn general(files: &mut (Files, Files), before_ws: &Workspace, after_ws: &Workspa
     if !order && renamed == old_texts && explained(&compact(&join(&old)), &compact(&join(&new)), pair_edits) {
         return None;
     }
-    let full = |own: &[Token], is_new: bool| -> Vec<Token> { own.iter().cloned().chain(popped.iter().filter(|(side, _)| *side == is_new).map(|(_, token)| token.clone())).collect() };
-    let (old_shown, new_shown) = (shown(&mut files.0, before_ws, before, &full(&old, false)), shown(&mut files.1, after_ws, after, &full(&new, true)));
-    Some(text_edit(before, after, old_shown, new_shown, new.get(head).map(|token| token.at.0).unwrap_or(after.line_start)))
+    let full = |own: &[Token], is_new: bool| -> Vec<Token> {
+        own.iter()
+            .cloned()
+            .chain(popped.iter().filter(|(side, _)| *side == is_new).map(|(_, token)| token.clone()))
+            .collect()
+    };
+    let (old_shown, new_shown) = (
+        shown(&mut files.0, before_ws, before, &full(&old, false)),
+        shown(&mut files.1, after_ws, after, &full(&new, true)),
+    );
+    Some(text_edit(
+        before,
+        after,
+        old_shown,
+        new_shown,
+        new.get(head).map(|token| token.at.0).unwrap_or(after.line_start),
+    ))
 }
 
 /// The answer to "do the texts of the edits make the new text from the old text?". Each edit
@@ -379,7 +496,11 @@ fn explained(old: &str, new: &str, edits: &[Edit]) -> bool {
         .map(|edit| {
             let text = |text: &Option<String>| {
                 let text = text.as_deref().unwrap_or("");
-                compact(&if edit.kind == EditKind::Comment { text.lines().filter(|line| line.starts_with('#')).collect::<Vec<_>>().join("\n") } else { text.to_string() })
+                compact(&if edit.kind == EditKind::Comment {
+                    text.lines().filter(|line| line.starts_with('#')).collect::<Vec<_>>().join("\n")
+                } else {
+                    text.to_string()
+                })
             };
             (text(&edit.text_before), text(&edit.text_after))
         })
@@ -389,7 +510,11 @@ fn explained(old: &str, new: &str, edits: &[Edit]) -> bool {
         return false;
     }
     fn places(text: &str, part: &str) -> Vec<Option<usize>> {
-        if part.is_empty() { vec![None] } else { text.match_indices(part).map(|(at, _)| Some(at)).collect() }
+        if part.is_empty() {
+            vec![None]
+        } else {
+            text.match_indices(part).map(|(at, _)| Some(at)).collect()
+        }
     }
     fn put(text: &str, at: Option<usize>, length: usize, mark: &str) -> String {
         match at {
@@ -407,10 +532,20 @@ fn explained(old: &str, new: &str, edits: &[Edit]) -> bool {
             return plain(old) == plain(new);
         };
         // An edit with one text only (an added or a removed part) leaves a mark with no name.
-        let mark = if a.is_empty() || b.is_empty() { "\u{0}".to_string() } else { format!("\u{1}{index}\u{1}") };
+        let mark = if a.is_empty() || b.is_empty() {
+            "\u{0}".to_string()
+        } else {
+            format!("\u{1}{index}\u{1}")
+        };
         for at_old in places(old, a) {
             for at_new in places(new, b) {
-                if search(&put(old, at_old, a.len(), &mark), &put(new, at_new, b.len(), &mark), texts, index + 1, budget) {
+                if search(
+                    &put(old, at_old, a.len(), &mark),
+                    &put(new, at_new, b.len(), &mark),
+                    texts,
+                    index + 1,
+                    budget,
+                ) {
                     return true;
                 }
             }

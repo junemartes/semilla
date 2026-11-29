@@ -31,10 +31,21 @@ fn default_method(ws: &Workspace, method: &str) -> Option<String> {
     let (impl_path, short, name) = parts(method)?;
     let item = ws.items.get(&impl_path)?;
     let crate_name = &item.crate_name;
-    let mut found = ws.items.values().filter(|other| other.kind == ItemKind::Trait && &other.crate_name == crate_name && other.path.rsplit("::").next().and_then(|own| own.split('#').next()) == Some(short.as_str())).filter_map(|tr| {
-        let path = format!("{}::{name}", tr.path);
-        ws.items.get(&path).filter(|found| found.kind == ItemKind::Fn && found.body.is_some()).map(|_| path)
-    });
+    let mut found = ws
+        .items
+        .values()
+        .filter(|other| {
+            other.kind == ItemKind::Trait
+                && &other.crate_name == crate_name
+                && other.path.rsplit("::").next().and_then(|own| own.split('#').next()) == Some(short.as_str())
+        })
+        .filter_map(|tr| {
+            let path = format!("{}::{name}", tr.path);
+            ws.items
+                .get(&path)
+                .filter(|found| found.kind == ItemKind::Fn && found.body.is_some())
+                .map(|_| path)
+        });
     let first = found.next()?;
     found.next().is_none().then_some(first)
 }
@@ -60,10 +71,16 @@ pub(crate) fn override_text(before: &Workspace, after: &Workspace, method: &str,
     let own = with.items.get(method)?;
     // The default body of a trait of the workspace, in the tree without the method: the impl
     // used it there.
-    let base = crate::records::item_of_def(without, &default).or_else(|| without.items.contains_key(&default).then(|| default.clone())).and_then(|path| without.items.get(&path));
+    let base = crate::records::item_of_def(without, &default)
+        .or_else(|| without.items.contains_key(&default).then(|| default.clone()))
+        .and_then(|path| without.items.get(&path));
     let text = match base {
         Some(base) => {
-            let (old, new) = if added { (&base.source, &own.source) } else { (&own.source, &base.source) };
+            let (old, new) = if added {
+                (&base.source, &own.source)
+            } else {
+                (&own.source, &base.source)
+            };
             let sides = crate::edits::sides_text(old, new);
             if added {
                 format!("`{method}` now overrides the default body of `{default}`: {sides}")
@@ -74,9 +91,13 @@ pub(crate) fn override_text(before: &Workspace, after: &Workspace, method: &str,
         None => {
             let body = format!("`{}`", semilla_syntax::tree::one_line(&own.source));
             if added {
-                format!("`{method}` now overrides the default body of `{default}` (a trait of another crate: Semilla does not show its default body): {body}")
+                format!(
+                    "`{method}` now overrides the default body of `{default}` (a trait of another crate: Semilla does not show its default body): {body}"
+                )
             } else {
-                format!("`{method}` is removed: the impl now uses the default body of `{default}` (a trait of another crate: Semilla does not show its default body); the removed body: {body}")
+                format!(
+                    "`{method}` is removed: the impl now uses the default body of `{default}` (a trait of another crate: Semilla does not show its default body); the removed body: {body}"
+                )
             }
         }
     };

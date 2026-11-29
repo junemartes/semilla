@@ -93,7 +93,10 @@ pub(crate) enum Decision {
 /// text answer of each tree (`text[0]`: before, `text[1]`: after). A tree whose place has no
 /// record uses its text answer.
 pub(crate) fn spotlight(edit: &Edit, trees: [&Workspace; 2], text: [bool; 2], ask: &dyn Fn(&NameIndex, &str, usize, usize) -> bool) -> Decision {
-    let answers = [side_answer(trees[0], edit, edit.before.as_ref(), ask), side_answer(trees[1], edit, edit.after.as_ref(), ask)];
+    let answers = [
+        side_answer(trees[0], edit, edit.before.as_ref(), ask),
+        side_answer(trees[1], edit, edit.after.as_ref(), ask),
+    ];
     if answers.contains(&Some(true)) {
         return Decision::Yes;
     }
@@ -171,7 +174,9 @@ pub(crate) fn inert_attributes(trees: [&Workspace; 2], anchors: [Option<&Anchor>
     for (workspace, anchor) in trees.into_iter().zip(anchors) {
         let Some(anchor) = anchor else { continue };
         let Some(names) = workspace.names.get() else { continue };
-        let Some(def) = item_def(workspace, &names, &anchor.item) else { continue };
+        let Some(def) = item_def(workspace, &names, &anchor.item) else {
+            continue;
+        };
         answered = true;
         found.extend(def.inert);
     }
@@ -182,7 +187,11 @@ pub(crate) fn inert_attributes(trees: [&Workspace; 2], anchors: [Option<&Anchor>
 /// record. `None`: the record has no such definition with a place (a trait of another crate).
 pub(crate) fn trait_default(workspace: &Workspace, def_path: &str) -> Option<bool> {
     let names = workspace.names.get()?;
-    names.defs.iter().find(|def| def.path == def_path && def.span.is_some()).map(|def| def.of_default)
+    names
+        .defs
+        .iter()
+        .find(|def| def.path == def_path && def.span.is_some())
+        .map(|def| def.of_default)
 }
 
 /// The item of the syntax tree of a definition of the record, by its def path: the smallest item
@@ -234,8 +243,15 @@ pub(crate) fn cfg_use(trees: [&Workspace; 2], path: &str, entry: &str) -> Option
     let [first, second] = trees;
     let named = |workspace: &Workspace| -> bool {
         let rest = entry.strip_prefix("static ").unwrap_or(entry);
-        let name = rest.strip_prefix('`').and_then(|tail| tail.split_once("` (")).map(|(name, _)| name).unwrap_or("");
-        workspace.items.get(path).is_some_and(|item| ident_count(&item.text, name).unwrap_or(0) > 0)
+        let name = rest
+            .strip_prefix('`')
+            .and_then(|tail| tail.split_once("` ("))
+            .map(|(name, _)| name)
+            .unwrap_or("");
+        workspace
+            .items
+            .get(path)
+            .is_some_and(|item| ident_count(&item.text, name).unwrap_or(0) > 0)
     };
     let workspace = if !named(first) && named(second) { second } else { first };
     cfg_use_in(workspace, path, entry)
@@ -248,28 +264,39 @@ fn cfg_use_in(workspace: &Workspace, path: &str, entry: &str) -> Option<String> 
         return keep();
     }
     let rest = entry.strip_prefix("static ").unwrap_or(entry);
-    let Some((name, _)) = rest.strip_prefix('`').and_then(|tail| tail.split_once("` (")) else { return keep() };
+    let Some((name, _)) = rest.strip_prefix('`').and_then(|tail| tail.split_once("` (")) else {
+        return keep();
+    };
     if name.is_empty() || name.contains(['!', '#', '(', '"']) {
         return keep();
     }
-    let say = |why: &str| Some(match entry.rfind(')') {
-        Some(at) => format!("{}; {why}){}", &entry[..at], &entry[at + 1..]),
-        None => format!("{entry} ({why})"),
-    });
+    let say = |why: &str| {
+        Some(match entry.rfind(')') {
+            Some(at) => format!("{}; {why}){}", &entry[..at], &entry[at + 1..]),
+            None => format!("{entry} ({why})"),
+        })
+    };
     if name.contains("::") {
         // A definition that the driver resolved in this configuration. A type keeps its use if
         // the syntax tree has a part of it with a `cfg` that the record does not have: code
         // that this configuration does not build (an `impl Drop` under a false `cfg`).
         let names = workspace.names.get()?;
-        return unbuilt_part(workspace, &names, name.split('<').next().unwrap_or(name).trim()).then(|| say("the configuration does not build a part of it")).flatten();
+        return unbuilt_part(workspace, &names, name.split('<').next().unwrap_or(name).trim())
+            .then(|| say("the configuration does not build a part of it"))
+            .flatten();
     }
     let said = || say("the record of the compiler does not resolve each use of the name");
     let names = workspace.names.get()?;
     let Some(item) = workspace.items.get(path) else { return keep() };
-    let Some((file, start, end)) = item_place(workspace, item) else { return said() };
+    let Some((file, start, end)) = item_place(workspace, item) else {
+        return said();
+    };
     // The uses of the name in the text: its identifiers less the names of the definitions in
     // the item (the name of the item itself is no use).
-    let defined = names.defs_in(&file).filter(|def| def.name == name && def.ident.is_some_and(|(s, e)| start <= s && e <= end)).count();
+    let defined = names
+        .defs_in(&file)
+        .filter(|def| def.name == name && def.ident.is_some_and(|(s, e)| start <= s && e <= end))
+        .count();
     let count = ident_count(&item.text, name).unwrap_or(usize::MAX).saturating_sub(defined);
     if count == 0 {
         // No use in the text: the driver named code of the body (the type check or the
@@ -280,7 +307,11 @@ fn cfg_use_in(workspace: &Workspace, path: &str, entry: &str) -> Option<String> 
         if found.is_empty() {
             return said();
         }
-        return found.iter().any(|def| unbuilt_part(workspace, &names, &def.path)).then(|| say("the configuration does not build a part of it")).flatten();
+        return found
+            .iter()
+            .any(|def| unbuilt_part(workspace, &names, &def.path))
+            .then(|| say("the configuration does not build a part of it"))
+            .flatten();
     }
     match meanings(workspace, &file, start, end, name) {
         Some(found) if found.len() >= count => None,
@@ -305,9 +336,15 @@ fn unbuilt_part(workspace: &Workspace, names: &NameIndex, path: &str) -> bool {
         let has_cfg = item.attrs.iter().any(|attr| crate::facts::attribute_name(attr).as_deref() == Some("cfg"));
         let part = match item.kind {
             semilla_syntax::ItemKind::Impl => head(&item.path).as_deref() == Some(name),
-            _ => item.path.strip_prefix(path).is_some_and(|rest| rest.starts_with('.') || rest.starts_with("::")),
+            _ => item
+                .path
+                .strip_prefix(path)
+                .is_some_and(|rest| rest.starts_with('.') || rest.starts_with("::")),
         };
-        has_cfg && part && item_def(workspace, names, &item.path).is_none() && item_place(workspace, item).is_none_or(|(file, start, end)| !names.built(&file, start, end))
+        has_cfg
+            && part
+            && item_def(workspace, names, &item.path).is_none()
+            && item_place(workspace, item).is_none_or(|(file, start, end)| !names.built(&file, start, end))
     })
 }
 
@@ -317,7 +354,9 @@ pub(crate) fn meanings(workspace: &Workspace, file: &str, start: usize, end: usi
     let names = workspace.names.get()?;
     // The place of an item of the syntax tree starts at its doc comments and attributes; the
     // place of the definition starts after them.
-    let inner = names.defs_in(file).any(|def| def.kind != "module" && def.span.is_some_and(|(s, e)| start <= s && e <= end));
+    let inner = names
+        .defs_in(file)
+        .any(|def| def.kind != "module" && def.span.is_some_and(|(s, e)| start <= s && e <= end));
     if !names.built(file, start, end) && !names.built(file, start, start + 1) && !inner {
         return None;
     }
@@ -373,15 +412,38 @@ pub(crate) mod testing {
                 semilla_syntax::ItemKind::Trait => "trait",
                 _ => "struct",
             };
-            let mut entry = RecordDef { p: def.item.to_string(), n: super::own_name(def.item).to_string(), k: kind.to_string(), s: Some([f, start as i64, end as i64]), i: Some([f, start as i64, end as i64]), v: if def.public { "e".into() } else { String::new() }, u: def.unsafe_def, c: def.under_cfg, t: def.trait_ref.map(str::to_string), o: def.of.is_some_and(|(_, default)| default), h: def.inert.iter().map(|name| name.to_string()).collect(), ..RecordDef::default() };
+            let mut entry = RecordDef {
+                p: def.item.to_string(),
+                n: super::own_name(def.item).to_string(),
+                k: kind.to_string(),
+                s: Some([f, start as i64, end as i64]),
+                i: Some([f, start as i64, end as i64]),
+                v: if def.public { "e".into() } else { String::new() },
+                u: def.unsafe_def,
+                c: def.under_cfg,
+                t: def.trait_ref.map(str::to_string),
+                o: def.of.is_some_and(|(_, default)| default),
+                h: def.inert.iter().map(|name| name.to_string()).collect(),
+                ..RecordDef::default()
+            };
             if let Some((of, _)) = def.of {
-                record.d.push(RecordDef { p: of.to_string(), k: "associated function".into(), ..RecordDef::default() });
+                record.d.push(RecordDef {
+                    p: of.to_string(),
+                    k: "associated function".into(),
+                    ..RecordDef::default()
+                });
                 entry.r = Some(record.d.len() - 1);
             }
             record.d.push(entry);
         }
         for name in removed {
-            record.c.push(RecordCfg { r: [0, 0, 0], v: false, k: "cfg".into(), t: "unix".into(), s: name.to_string() });
+            record.c.push(RecordCfg {
+                r: [0, 0, 0],
+                v: false,
+                k: "cfg".into(),
+                t: "unix".into(),
+                s: name.to_string(),
+            });
         }
         if record.f.is_empty() {
             record.f.push("src/lib.rs".into());

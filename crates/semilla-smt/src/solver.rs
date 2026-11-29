@@ -72,7 +72,13 @@ impl Solver {
     /// current folder or its parents.
     pub fn find_for(tool_dirs: &[PathBuf], repository: Option<&Path>) -> Result<Solver> {
         let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(TOOLS_PATH);
-        Solver::at(locate(std::env::var_os(SOLVER_ENV), tool_dirs, std::env::var_os("PATH"), Some(&own), repository)?)
+        Solver::at(locate(
+            std::env::var_os(SOLVER_ENV),
+            tool_dirs,
+            std::env::var_os("PATH"),
+            Some(&own),
+            repository,
+        )?)
     }
 
     /// [R84.7-1] The path of the solver binary by the search of [`Solver::find_for`], with no run
@@ -205,7 +211,11 @@ impl Solver {
                         Answer::Unknown(budget::QUERY_LIMIT_CAUSE.into())
                     }
                     Answer::Unknown(reason) if reason == budget::QUERY_LIMIT_CAUSE || reason == "canceled" || reason == "timeout" => {
-                        if started.elapsed() >= self.timeout { Answer::Unknown(budget::SAFETY_CAUSE.into()) } else { Answer::Unknown(reason) }
+                        if started.elapsed() >= self.timeout {
+                            Answer::Unknown(budget::SAFETY_CAUSE.into())
+                        } else {
+                            Answer::Unknown(reason)
+                        }
                     }
                     other => other,
                 };
@@ -238,9 +248,7 @@ impl Solver {
             let _ = stdout.read_to_string(&mut text);
             text
         });
-        stdin
-            .write_all(query.as_bytes())
-            .context("cannot write the query to the SMT solver")?;
+        stdin.write_all(query.as_bytes()).context("cannot write the query to the SMT solver")?;
         drop(stdin);
 
         // The solver stops itself at the soft time limit. Kill it if it does not stop.
@@ -258,15 +266,15 @@ impl Solver {
             }
             std::thread::sleep(Duration::from_millis(2));
         }
-        let text = reader
-            .join()
-            .map_err(|_| anyhow!("the solver output thread failed"))?;
+        let text = reader.join().map_err(|_| anyhow!("the solver output thread failed"))?;
         if killed {
             return Ok((Answer::Unknown(crate::budget::SAFETY_CAUSE.into()), 0));
         }
         let cost = rlimit_count(&text);
         let answer = match parse_output(&text, query)? {
-            Answer::Unknown(reason) if reason.contains("resource limit") || reason.contains("rlimit") => Answer::Unknown(crate::budget::QUERY_LIMIT_CAUSE.into()),
+            Answer::Unknown(reason) if reason.contains("resource limit") || reason.contains("rlimit") => {
+                Answer::Unknown(crate::budget::QUERY_LIMIT_CAUSE.into())
+            }
             other => other,
         };
         Ok((answer, cost))
@@ -286,17 +294,23 @@ pub(crate) fn locate(
         if is_executable(&path) {
             return Ok(path);
         }
-        bail!(
-            "{SOLVER_ENV} is set to {}, but that is not an executable file",
-            path.display()
-        );
+        bail!("{SOLVER_ENV} is set to {}, but that is not an executable file", path.display());
     }
     // A candidate in the checked repository is never the solver: the agent can write it.
     let real = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let repository = repository.map(real);
-    let allowed = |candidate: &Path| is_executable(candidate) && repository.as_ref().is_none_or(|repository| !real(candidate).starts_with(repository));
-    let on_path = path_var.iter().flat_map(std::env::split_paths).filter(|dir| dir.is_absolute()).collect::<Vec<_>>();
-    let candidates = tool_dirs.iter().chain(&on_path).map(|dir| dir.join("z3")).chain(build_time.map(Path::to_path_buf));
+    let allowed =
+        |candidate: &Path| is_executable(candidate) && repository.as_ref().is_none_or(|repository| !real(candidate).starts_with(repository));
+    let on_path = path_var
+        .iter()
+        .flat_map(std::env::split_paths)
+        .filter(|dir| dir.is_absolute())
+        .collect::<Vec<_>>();
+    let candidates = tool_dirs
+        .iter()
+        .chain(&on_path)
+        .map(|dir| dir.join("z3"))
+        .chain(build_time.map(Path::to_path_buf));
     for candidate in candidates {
         if allowed(&candidate) {
             return Ok(candidate);
@@ -319,7 +333,12 @@ fn is_executable(path: &Path) -> bool {
 /// [R77.2-1] The solver steps of one query: the value of `(get-info :rlimit)` in the output.
 fn rlimit_count(text: &str) -> u64 {
     let Some(at) = text.find("(:rlimit ") else { return 0 };
-    text[at + "(:rlimit ".len()..].chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0)
+    text[at + "(:rlimit ".len()..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .unwrap_or(0)
 }
 
 /// Reads the output of one query.
@@ -352,9 +371,7 @@ fn parse_output(text: &str, query: &str) -> Result<Answer> {
             }
             Ok(Answer::Unknown(reason))
         }
-        other => Err(anyhow!(
-            "the SMT solver did not accept the query: {other}\nquery:\n{query}"
-        )),
+        other => Err(anyhow!("the SMT solver did not accept the query: {other}\nquery:\n{query}")),
     }
 }
 
@@ -524,13 +541,8 @@ mod tests {
 
     #[test]
     fn a_bad_env_value_is_an_error() {
-        let error = locate(Some("/nonexistent/z3".into()), &[], None, None, None)
-            .unwrap_err()
-            .to_string();
-        assert!(
-            error.contains("SEMILLA_Z3 is set to /nonexistent/z3"),
-            "{error}"
-        );
+        let error = locate(Some("/nonexistent/z3".into()), &[], None, None, None).unwrap_err().to_string();
+        assert!(error.contains("SEMILLA_Z3 is set to /nonexistent/z3"), "{error}");
     }
 
     /// Batch 5h, A1: the agent controls the repository folder. A solver there is never used:
@@ -551,7 +563,9 @@ mod tests {
         inside.iter().for_each(|path| program(path));
         let path_var = std::env::join_paths([repo.join("bin"), PathBuf::from("relative")]).unwrap();
         let tool_dirs = [repo.join(".semilla/tools")];
-        let error = locate(None, &tool_dirs, Some(path_var.clone()), Some(&inside[0]), Some(&repo)).unwrap_err().to_string();
+        let error = locate(None, &tool_dirs, Some(path_var.clone()), Some(&inside[0]), Some(&repo))
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("never takes a solver from the repository"), "{error}");
         // A link from outside into the repository is in the repository also.
         std::os::unix::fs::symlink(repo.join("bin"), base.join("link")).unwrap();
@@ -559,7 +573,10 @@ mod tests {
         // A solver outside the repository is found: in a tool folder first, then on `PATH`.
         let outside = base.join("cache/tools/z3");
         program(&outside);
-        assert_eq!(locate(None, &[base.join("cache/tools")], Some(path_var.clone()), None, Some(&repo)).unwrap(), outside);
+        assert_eq!(
+            locate(None, &[base.join("cache/tools")], Some(path_var.clone()), None, Some(&repo)).unwrap(),
+            outside
+        );
         let on_path = std::env::join_paths([repo.join("bin"), base.join("cache/tools")]).unwrap();
         assert_eq!(locate(None, &[], Some(on_path), None, Some(&repo)).unwrap(), outside);
         let _ = std::fs::remove_dir_all(&base);
@@ -573,17 +590,10 @@ mod tests {
 
     #[test]
     fn parse_solver_output() {
-        let answer = parse_output(
-            "sat\n(:reason-unknown \"\")\n((v0 #x00000005)\n (v1 true))\n",
-            "",
-        )
-        .unwrap();
+        let answer = parse_output("sat\n(:reason-unknown \"\")\n((v0 #x00000005)\n (v1 true))\n", "").unwrap();
         assert_eq!(
             answer,
-            Answer::Sat(vec![
-                ("v0".into(), "#x00000005".into()),
-                ("v1".into(), "true".into())
-            ])
+            Answer::Sat(vec![("v0".into(), "#x00000005".into()), ("v1".into(), "true".into())])
         );
         let answer = parse_output(
             "unknown\n(:reason-unknown \"timeout\")\n(error \"line 7 column 14: model is not available\")\n",
@@ -591,10 +601,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(answer, Answer::Unknown("timeout".into()));
-        assert_eq!(
-            parse_output("unsat\n(error \"x\")", "").unwrap(),
-            Answer::Unsat
-        );
+        assert_eq!(parse_output("unsat\n(error \"x\")", "").unwrap(), Answer::Unsat);
         assert!(parse_output("(error \"bad\")\nsat", "").is_err());
     }
 }

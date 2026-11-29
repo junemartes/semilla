@@ -73,7 +73,13 @@ pub fn elements(body: &Body, item: Option<rustc_public::DefId>, original: Option
     let spans: Vec<rustc_public::ty::Span> = body
         .blocks
         .iter()
-        .flat_map(|block| block.statements.iter().map(|statement| statement.source_info.span).chain(std::iter::once(block.terminator.source_info.span)))
+        .flat_map(|block| {
+            block
+                .statements
+                .iter()
+                .map(|statement| statement.source_info.span)
+                .chain(std::iter::once(block.terminator.source_info.span))
+        })
         .collect();
     out.n = spans.len();
     rustc_middle::ty::tls::with(|tcx| {
@@ -85,7 +91,9 @@ pub fn elements(body: &Body, item: Option<rustc_public::DefId>, original: Option
                 last = None;
                 continue;
             }
-            if last == Some(ranges) && let Some(run) = out.r.last_mut() {
+            if last == Some(ranges)
+                && let Some(run) = out.r.last_mut()
+            {
                 run[1] += 1;
                 continue;
             }
@@ -168,7 +176,10 @@ fn locals(body: &Body, original: &Body, order: &[usize], item: Option<rustc_publ
             let mut entry = vec![kind];
             if let Some((file, start, end)) = range(tcx, span, files) {
                 entry.extend([file, start, end]);
-                let annotation = typed.iter().filter(|(pattern, _)| kind != TEMPORARY && pattern.contains(span)).min_by_key(|(pattern, _)| pattern.hi() - pattern.lo());
+                let annotation = typed
+                    .iter()
+                    .filter(|(pattern, _)| kind != TEMPORARY && pattern.contains(span))
+                    .min_by_key(|(pattern, _)| pattern.hi() - pattern.lo());
                 if let Some((file, start, end)) = annotation.and_then(|(_, ty)| range(tcx, *ty, files)) {
                     entry.extend([file, start, end]);
                 }

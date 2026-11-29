@@ -32,7 +32,12 @@ const NO_PLACE: [&str; 9] = ["name", "level", "text", "shape", "term", "target",
 pub(crate) fn walk(record: &mut Value, visit: &mut dyn FnMut(Kind, &str, &mut i64)) -> bool {
     let mut changed = false;
     let Value::Object(map) = record else { return false };
-    let span_file = map.get("span").and_then(|span| span.get("file")).and_then(Value::as_str).unwrap_or_default().to_string();
+    let span_file = map
+        .get("span")
+        .and_then(|span| span.get("file"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
     for (key, value) in map.iter_mut() {
         match key.as_str() {
             "span" => {
@@ -87,13 +92,24 @@ fn number(value: Option<&mut Value>, kind: Kind, file: &str, visit: &mut dyn FnM
 
 /// The file names of a list `f`.
 fn files(object: &serde_json::Map<String, Value>) -> Vec<String> {
-    object.get("f").and_then(Value::as_array).map(|list| list.iter().map(|file| file.as_str().unwrap_or_default().to_string()).collect()).unwrap_or_default()
+    object
+        .get("f")
+        .and_then(Value::as_array)
+        .map(|list| list.iter().map(|file| file.as_str().unwrap_or_default().to_string()).collect())
+        .unwrap_or_default()
 }
 
 /// The range `[file, start, end]` at `at` of a list (the file is an index into `files`; `-1`:
 /// no range).
 fn range(list: &mut [Value], at: usize, files: &[String], visit: &mut dyn FnMut(Kind, &str, &mut i64)) -> bool {
-    let Some(file) = list.get(at).and_then(Value::as_i64).and_then(|index| usize::try_from(index).ok()).and_then(|index| files.get(index)) else { return false };
+    let Some(file) = list
+        .get(at)
+        .and_then(Value::as_i64)
+        .and_then(|index| usize::try_from(index).ok())
+        .and_then(|index| files.get(index))
+    else {
+        return false;
+    };
     let file = file.clone();
     let mut changed = false;
     for offset in [at + 1, at + 2] {
@@ -164,7 +180,9 @@ fn graph(value: &mut Value, visit: &mut dyn FnMut(Kind, &str, &mut i64)) -> bool
 /// A form of the equivalence check as a JSON text (`q`; `qx` is a map of forms).
 fn inner(value: &mut Value, map: bool, visit: &mut dyn FnMut(Kind, &str, &mut i64)) -> bool {
     let Value::String(text) = value else { return false };
-    let Ok(mut parsed) = serde_json::from_str::<Value>(text) else { return false };
+    let Ok(mut parsed) = serde_json::from_str::<Value>(text) else {
+        return false;
+    };
     let changed = if map {
         let mut changed = false;
         if let Value::Object(forms) = &mut parsed {
@@ -350,10 +368,25 @@ mod tests {
 
     fn table(shift: i64, lines: i64) -> Table {
         let anchors = vec![
-            Anchor { id: "body".into(), lo: 100 + shift, hi: 200 + shift, line_lo: 10 + lines, line_hi: 20 + lines },
-            Anchor { id: "type".into(), lo: 0, hi: 50, line_lo: 1, line_hi: 5 },
+            Anchor {
+                id: "body".into(),
+                lo: 100 + shift,
+                hi: 200 + shift,
+                line_lo: 10 + lines,
+                line_hi: 20 + lines,
+            },
+            Anchor {
+                id: "type".into(),
+                lo: 0,
+                hi: 50,
+                line_lo: 1,
+                line_hi: 5,
+            },
         ];
-        Table::new(vec![FileAnchors { names: vec!["src/lib.rs".into()], anchors }])
+        Table::new(vec![FileAnchors {
+            names: vec!["src/lib.rs".into()],
+            anchors,
+        }])
     }
 
     /// A record whose body moves by `shift` bytes and `lines` lines, with a type above it that
@@ -393,9 +426,21 @@ mod tests {
     fn a_stored_record_with_an_unknown_item_or_other_places_does_not_move() {
         let old = record(0, 0);
         let used = used(&old, &table(0, 0)).unwrap();
-        let other = Table::new(vec![FileAnchors { names: vec!["src/lib.rs".into()], anchors: vec![Anchor { id: "type".into(), lo: 3, hi: 50, line_lo: 1, line_hi: 5 }] }]);
+        let other = Table::new(vec![FileAnchors {
+            names: vec!["src/lib.rs".into()],
+            anchors: vec![Anchor {
+                id: "type".into(),
+                lo: 3,
+                hi: 50,
+                line_lo: 1,
+                line_hi: 5,
+            }],
+        }]);
         assert!(relocate(&old, &used, &other).is_err());
-        let short = Used { a: used.a.clone(), m: vec![(0, 1)] };
+        let short = Used {
+            a: used.a.clone(),
+            m: vec![(0, 1)],
+        };
         assert!(relocate(&old, &short, &table(5, 1)).is_err());
     }
 }

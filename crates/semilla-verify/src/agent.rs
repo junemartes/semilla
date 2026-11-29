@@ -107,29 +107,45 @@ fn parse_same(text: &str) -> Result<Same, String> {
         (!arrow && words.len() == 2).then(|| (words[0].clone(), words[1].clone()))
     };
     match kind {
-        "rename" => sides(false).map(|(old, new)| Same::Rename(old, new)).ok_or_else(|| format!("`--same '{text}'`: write `rename OLD NEW` (for a path with a space: `rename OLD => NEW`)")),
-        "move" => sides(false).map(|(old, new)| Same::Move(old, new)).ok_or_else(|| format!("`--same '{text}'`: write `move FROM TO` (for a path with a space: `move FROM => TO`)")),
+        "rename" => sides(false)
+            .map(|(old, new)| Same::Rename(old, new))
+            .ok_or_else(|| format!("`--same '{text}'`: write `rename OLD NEW` (for a path with a space: `rename OLD => NEW`)")),
+        "move" => sides(false)
+            .map(|(old, new)| Same::Move(old, new))
+            .ok_or_else(|| format!("`--same '{text}'`: write `move FROM TO` (for a path with a space: `move FROM => TO`)")),
         "rewrite" if rest.starts_with("fn ") && !rest.contains(" => ") => {
-            let (name, file) = rest["fn ".len()..].split_once(" in ").ok_or_else(|| format!("`--same '{text}'`: the closure form is `rewrite fn NAME in FILE` (a statement of an intent file)"))?;
+            let (name, file) = rest["fn ".len()..]
+                .split_once(" in ")
+                .ok_or_else(|| format!("`--same '{text}'`: the closure form is `rewrite fn NAME in FILE` (a statement of an intent file)"))?;
             Ok(Same::Closure(name.trim().to_string(), file.trim().to_string()))
         }
         "rewrite" => {
-            let (from, to) = sides(true).ok_or_else(|| format!("`--same '{text}'`: write `rewrite FROM => TO`, with a space on each side of `=>`"))?;
+            let (from, to) =
+                sides(true).ok_or_else(|| format!("`--same '{text}'`: write `rewrite FROM => TO`, with a space on each side of `=>`"))?;
             // Design 54.16: a form error gives the correct form, if a repair of the text has one.
             if let Err(error) = Pattern::parse(&from, &to) {
                 return Err(match repair(&from, &to) {
-                    Some((from, to, cause)) => format!("{error}. {cause}. The correct form: `--same {}`", shell_quote(&format!("rewrite {from} => {to}"))),
+                    Some((from, to, cause)) => format!(
+                        "{error}. {cause}. The correct form: `--same {}`",
+                        shell_quote(&format!("rewrite {from} => {to}"))
+                    ),
                     None => error,
                 });
             }
             Ok(Same::Rewrite(from, to))
         }
         "relation" if rest.starts_with("fn ") => {
-            let (name, file) = rest["fn ".len()..].split_once(" in ").ok_or_else(|| format!("`--same '{text}'`: the pair of types is `relation fn NAME in FILE` (a statement of an intent file)"))?;
+            let (name, file) = rest["fn ".len()..]
+                .split_once(" in ")
+                .ok_or_else(|| format!("`--same '{text}'`: the pair of types is `relation fn NAME in FILE` (a statement of an intent file)"))?;
             Ok(Same::Relation(name.trim().to_string(), file.trim().to_string()))
         }
-        "extract" => sides(false).map(|(body, callee)| Same::Extract(body, callee)).ok_or_else(|| format!("`--same '{text}'`: write `extract BODY CALLEE` (the old body and the new callee)")),
-        "inline" => sides(false).map(|(body, callee)| Same::Inline(body, callee)).ok_or_else(|| format!("`--same '{text}'`: write `inline BODY CALLEE` (the new body and the old callee)")),
+        "extract" => sides(false)
+            .map(|(body, callee)| Same::Extract(body, callee))
+            .ok_or_else(|| format!("`--same '{text}'`: write `extract BODY CALLEE` (the old body and the new callee)")),
+        "inline" => sides(false)
+            .map(|(body, callee)| Same::Inline(body, callee))
+            .ok_or_else(|| format!("`--same '{text}'`: write `inline BODY CALLEE` (the new body and the old callee)")),
         _ => Err(format!("`--same '{text}'`: `{kind}` is not a kind of a `same` fact; {SAME_FORMS}")),
     }
 }
@@ -142,25 +158,69 @@ fn transformation(check: &Check, plan: &crate::transforms::Plan, inline: bool, b
     result.text = format!("{word} `{body}` {} `{callee}`", if inline { "from" } else { "into" });
     let key = (inline, body.to_string(), callee.to_string());
     if let Some(cause) = plan.failed.get(&key) {
-        result.result = format!("false: the check of the {word} does not hold ({}): {cause}", crate::transforms::RULE_STATEMENT);
+        result.result = format!(
+            "false: the check of the {word} does not hold ({}): {cause}",
+            crate::transforms::RULE_STATEMENT
+        );
         return Vec::new();
     }
-    let Some(applied) = plan.applied.iter().find(|applied| (applied.inline, &applied.body, &applied.callee) == (inline, &key.1, &key.2)) else {
-        result.result = format!("false: Semilla has no {word} `{body}` → `{callee}` in the map ({})", crate::transforms::RULE_STATEMENT);
+    let Some(applied) = plan
+        .applied
+        .iter()
+        .find(|applied| (applied.inline, &applied.body, &applied.callee) == (inline, &key.1, &key.2))
+    else {
+        result.result = format!(
+            "false: Semilla has no {word} `{body}` → `{callee}` in the map ({})",
+            crate::transforms::RULE_STATEMENT
+        );
         return Vec::new();
     };
     result.holds = true;
     // [R104.6-1] A statement of a map of code across functions (design 104).
-    if let Some(map) = plan.maps.iter().find(|map| (map.inline, &map.body, &map.callee) == (inline, &key.1, &key.2) && map.source.is_empty()) {
+    if let Some(map) = plan
+        .maps
+        .iter()
+        .find(|map| (map.inline, &map.body, &map.callee) == (inline, &key.1, &key.2) && map.source.is_empty())
+    {
         let _ = map;
-        result.text = format!("{word} `{}` {} `{}`", body.replace(',', "`, `"), if inline { "from" } else { "into" }, callee.replace(',', "`, `"));
-        let left = if applied.left == 0 { String::new() } else { format!("; {} element place(s) differ: real edits inside the map ({})", applied.left, crate::codemap::RULE_INSIDE) };
-        result.result = format!("holds: the map check finds {} element place(s) of moved code (equal under the maps){left} ({})", applied.explained, crate::codemap::RULE_MAP);
-        return (0..check.units.len()).filter(|unit| check.units[*unit].edit.is_some_and(|edit| applied.edits.contains(&edit))).collect();
+        result.text = format!(
+            "{word} `{}` {} `{}`",
+            body.replace(',', "`, `"),
+            if inline { "from" } else { "into" },
+            callee.replace(',', "`, `")
+        );
+        let left = if applied.left == 0 {
+            String::new()
+        } else {
+            format!(
+                "; {} element place(s) differ: real edits inside the map ({})",
+                applied.left,
+                crate::codemap::RULE_INSIDE
+            )
+        };
+        result.result = format!(
+            "holds: the map check finds {} element place(s) of moved code (equal under the maps){left} ({})",
+            applied.explained,
+            crate::codemap::RULE_MAP
+        );
+        return (0..check.units.len())
+            .filter(|unit| check.units[*unit].edit.is_some_and(|edit| applied.edits.contains(&edit)))
+            .collect();
     }
-    let left = if applied.left == 0 { String::new() } else { format!("; {} element place(s) differ: a real edit of its own", applied.left) };
-    result.result = format!("holds: the MIR of `{callee}` put in at the call explains {} element place(s) of the {} body{left} ({})", applied.explained, if inline { "new" } else { "old" }, crate::transforms::RULE_STATEMENT);
-    (0..check.units.len()).filter(|unit| check.units[*unit].edit.is_some_and(|edit| applied.edits.contains(&edit))).collect()
+    let left = if applied.left == 0 {
+        String::new()
+    } else {
+        format!("; {} element place(s) differ: a real edit of its own", applied.left)
+    };
+    result.result = format!(
+        "holds: the MIR of `{callee}` put in at the call explains {} element place(s) of the {} body{left} ({})",
+        applied.explained,
+        if inline { "new" } else { "old" },
+        crate::transforms::RULE_STATEMENT
+    );
+    (0..check.units.len())
+        .filter(|unit| check.units[*unit].edit.is_some_and(|edit| applied.edits.contains(&edit)))
+        .collect()
 }
 
 /// [R97.2-2] [R97.5-1] The check of a closure form of `#[rewrite]` (design 97): the statement
@@ -169,24 +229,67 @@ fn transformation(check: &Check, plan: &crate::transforms::Plan, inline: bool, b
 /// candidates.
 fn closure_statement(check: &Check, plan: &crate::transforms::Plan, name: &str, file: &str, result: &mut AgentFact) -> Vec<usize> {
     result.text = format!("rewrite `fn {name}` (the closure form, {file})");
-    let Some(statement) = plan.rewrites.statements.iter().find(|statement| statement.function == name && statement.file == file) else {
-        result.result = format!("false: the intent file `{file}` has no closure form `fn {name}` of `#[rewrite]` ({})", crate::rewrites::RULE_FORM);
+    let Some(statement) = plan
+        .rewrites
+        .statements
+        .iter()
+        .find(|statement| statement.function == name && statement.file == file)
+    else {
+        result.result = format!(
+            "false: the intent file `{file}` has no closure form `fn {name}` of `#[rewrite]` ({})",
+            crate::rewrites::RULE_FORM
+        );
         return Vec::new();
     };
     if let Some(cause) = &statement.error {
-        let near = if statement.nearest.is_empty() { String::new() } else { format!("; the nearest candidates: {}", statement.nearest.join("; ")) };
+        let near = if statement.nearest.is_empty() {
+            String::new()
+        } else {
+            format!("; the nearest candidates: {}", statement.nearest.join("; "))
+        };
         result.result = format!("false: {cause}{near}");
         return Vec::new();
     }
     result.holds = true;
     let same = statement.sites.iter().filter(|site| site.same).count();
-    let sites: Vec<String> = statement.sites.iter().map(|site| format!("`{}` ({}:{})", site.body, site.file, site.line)).collect();
-    let kept = if statement.kept.is_empty() { String::new() } else { format!("; {} place(s) keep the old form with no edit ({})", statement.kept.len(), crate::rewrites::RULE_KEPT) };
-    let same = if same == 0 { String::new() } else { format!("; {same} with the same compiled code ({})", crate::rewrites::RULE_ENTRY) };
+    let sites: Vec<String> = statement
+        .sites
+        .iter()
+        .map(|site| format!("`{}` ({}:{})", site.body, site.file, site.line))
+        .collect();
+    let kept = if statement.kept.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "; {} place(s) keep the old form with no edit ({})",
+            statement.kept.len(),
+            crate::rewrites::RULE_KEPT
+        )
+    };
+    let same = if same == 0 {
+        String::new()
+    } else {
+        format!("; {same} with the same compiled code ({})", crate::rewrites::RULE_ENTRY)
+    };
     // [R106.2-4] A site of two statements belongs to one of them.
-    let given = if statement.given.is_empty() { String::new() } else { format!("; {} site(s) belong to another statement (R106.2-4): {}", statement.given.len(), statement.given.join("; ")) };
-    result.result = format!("holds: the closure pair fits {} site(s), each with one binding ({}): {}{same}{kept}{given}", statement.sites.len(), crate::rewrites::RULE_SITE, sites.join(", "));
-    (0..check.units.len()).filter(|unit| check.units[*unit].edit.is_some_and(|edit| statement.edits.contains(&edit))).collect()
+    let given = if statement.given.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "; {} site(s) belong to another statement (R106.2-4): {}",
+            statement.given.len(),
+            statement.given.join("; ")
+        )
+    };
+    result.result = format!(
+        "holds: the closure pair fits {} site(s), each with one binding ({}): {}{same}{kept}{given}",
+        statement.sites.len(),
+        crate::rewrites::RULE_SITE,
+        sites.join(", ")
+    );
+    (0..check.units.len())
+        .filter(|unit| check.units[*unit].edit.is_some_and(|edit| statement.edits.contains(&edit)))
+        .collect()
 }
 
 /// [R103.1-1] [R103.4-1] The check of a pair of types `#[relation]` (design 103): the statement
@@ -195,7 +298,10 @@ fn closure_statement(check: &Check, plan: &crate::transforms::Plan, name: &str, 
 fn relation_statement(check: &Check, plan: &crate::transforms::Plan, name: &str, file: &str, result: &mut AgentFact) -> Vec<usize> {
     result.text = format!("relation `fn {name}` (the pair of types, {file})");
     let Some(pair) = plan.types.iter().find(|pair| pair.function == name && pair.file == file && !pair.derived) else {
-        result.result = format!("false: the intent file `{file}` has no pair of types `fn {name}` ({})", crate::typepair::RULE_FORM);
+        result.result = format!(
+            "false: the intent file `{file}` has no pair of types `fn {name}` ({})",
+            crate::typepair::RULE_FORM
+        );
         return Vec::new();
     };
     if let Some(cause) = &pair.error {
@@ -203,8 +309,18 @@ fn relation_statement(check: &Check, plan: &crate::transforms::Plan, name: &str,
         return Vec::new();
     }
     result.holds = true;
-    result.result = format!("holds: `{}` → `{}`, {} field line(s); {} node(s) follow in {} body(ies) ({})", pair.old, pair.new, pair.lines.len(), pair.follows.len(), pair.bodies.len(), crate::typepair::RULE_FOLLOWS);
-    (0..check.units.len()).filter(|unit| check.units[*unit].edit.is_some_and(|edit| pair.edits.contains(&edit))).collect()
+    result.result = format!(
+        "holds: `{}` → `{}`, {} field line(s); {} node(s) follow in {} body(ies) ({})",
+        pair.old,
+        pair.new,
+        pair.lines.len(),
+        pair.follows.len(),
+        pair.bodies.len(),
+        crate::typepair::RULE_FOLLOWS
+    );
+    (0..check.units.len())
+        .filter(|unit| check.units[*unit].edit.is_some_and(|edit| pair.edits.contains(&edit)))
+        .collect()
 }
 
 /// The text of an option value for a shell: in single quote marks.
@@ -218,7 +334,9 @@ fn shell_quote(text: &str) -> String {
 /// the repaired text is not a pattern.
 fn repair(from: &str, to: &str) -> Option<(String, String, String)> {
     // A variable name that the pattern does not have.
-    let name = ('a'..='z').map(|c| format!("${c}")).find(|name| !from.contains(name.as_str()) && !to.contains(name.as_str()))?;
+    let name = ('a'..='z')
+        .map(|c| format!("${c}"))
+        .find(|name| !from.contains(name.as_str()) && !to.contains(name.as_str()))?;
     let mut causes: Vec<String> = Vec::new();
     let mut side = |text: &str| {
         let mut text = text.trim().to_string();
@@ -228,7 +346,9 @@ fn repair(from: &str, to: &str) -> Option<(String, String, String)> {
         }
         if text.starts_with('.') && !text.starts_with("..") {
             text = format!("{name}{text}");
-            causes.push(format!("A side that starts with `.` has no receiver: write a variable (`{name}`) for the receiver"));
+            causes.push(format!(
+                "A side that starts with `.` has no receiver: write a variable (`{name}`) for the receiver"
+            ));
         }
         text
     };
@@ -248,7 +368,13 @@ fn with_variable(text: &str, name: &str) -> String {
         let before = text[..start].trim_end();
         let after = text[end..].trim_start();
         let inside = text[..start].chars().next_back().is_some_and(word) || text[end..].chars().next().is_some_and(word);
-        let fixed = before.ends_with('.') || before.ends_with("::") || before.ends_with('$') || after.starts_with("::") || after.starts_with('(') || after.starts_with('!') || (after.starts_with(':') && !after.starts_with("::"));
+        let fixed = before.ends_with('.')
+            || before.ends_with("::")
+            || before.ends_with('$')
+            || after.starts_with("::")
+            || after.starts_with('(')
+            || after.starts_with('!')
+            || (after.starts_with(':') && !after.starts_with("::"));
         out.push_str(&text[at..start]);
         if !inside && !fixed {
             out.push('$');
@@ -264,7 +390,12 @@ fn with_variable(text: &str, name: &str) -> String {
 /// with a small letter.
 fn plain_names(node: &Node, out: &mut Vec<String>) {
     let name = node.text.as_str();
-    if node.kind == "path" && name.chars().next().is_some_and(|c| c.is_lowercase() || c == '_') && name.chars().all(|c| c.is_alphanumeric() || c == '_') && !matches!(name, "self" | "true" | "false" | "_") && !out.iter().any(|other| other == name) {
+    if node.kind == "path"
+        && name.chars().next().is_some_and(|c| c.is_lowercase() || c == '_')
+        && name.chars().all(|c| c.is_alphanumeric() || c == '_')
+        && !matches!(name, "self" | "true" | "false" | "_")
+        && !out.iter().any(|other| other == name)
+    {
         out.push(name.to_string());
     }
     node.children.iter().for_each(|child| plain_names(child, out));
@@ -307,7 +438,10 @@ pub fn check_form(facts: &semilla_core::AgentFacts) -> Result<(), String> {
     }
     // Design 67: the parse errors of each intent file, each with its place.
     if let Err(errors) = crate::intent::parse_files(&facts.intent) {
-        return Err(format!("the intent file has errors:\n{}", errors.iter().map(|error| format!("  {error}")).collect::<Vec<_>>().join("\n")));
+        return Err(format!(
+            "the intent file has errors:\n{}",
+            errors.iter().map(|error| format!("  {error}")).collect::<Vec<_>>().join("\n")
+        ));
     }
     Ok(())
 }
@@ -379,19 +513,30 @@ pub(crate) struct Pattern {
 impl Pattern {
     /// Parses the two sides. The error is the message for the agent.
     pub(crate) fn parse(from: &str, to: &str) -> Result<Pattern, String> {
-        let side = |text: &str| crate::pattern::parse_pattern(text).ok_or_else(|| format!("`{text}` is not an expression of Rust with variables (`$name`): a `rewrite` pattern is an expression on each side of `=>`"));
-        let pattern = Pattern { from: side(from)?, to: side(to)? };
+        let side = |text: &str| {
+            crate::pattern::parse_pattern(text).ok_or_else(|| {
+                format!("`{text}` is not an expression of Rust with variables (`$name`): a `rewrite` pattern is an expression on each side of `=>`")
+            })
+        };
+        let pattern = Pattern {
+            from: side(from)?,
+            to: side(to)?,
+        };
         if pattern.from.text == pattern.to.text {
             return Err(format!("the two sides of the pattern are equal (`{from}`): the pattern states no change"));
         }
         if variable(&pattern.from).is_some() {
-            return Err(format!("the side `{from}` of the pattern is only a variable: it names each expression. Give the form of the old code"));
+            return Err(format!(
+                "the side `{from}` of the pattern is only a variable: it names each expression. Give the form of the old code"
+            ));
         }
         let (mut old, mut new) = (BTreeSet::new(), BTreeSet::new());
         names(&pattern.from, &mut old);
         names(&pattern.to, &mut new);
         if let Some(name) = new.difference(&old).next() {
-            return Err(format!("the variable `${name}` is only in the new side of the pattern: each variable of `{to}` must have a value from the old code (`{from}`)"));
+            return Err(format!(
+                "the variable `${name}` is only in the new side of the pattern: each variable of `{to}` must have a value from the old code (`{from}`)"
+            ));
         }
         Ok(pattern)
     }
@@ -406,16 +551,29 @@ impl Pattern {
             // of the new side, or the pattern covers the difference of the two values.
             let mut inner = 0;
             // [R77.3-6] Two values are equal by the syntax tree: the parentheses do not count.
-            if new_values.iter().all(|(name, new)| old_values.get(name).is_some_and(|old| old.text == new.text || same_form(old, new) || self.covers(old, new, &mut inner))) {
+            if new_values.iter().all(|(name, new)| {
+                old_values
+                    .get(name)
+                    .is_some_and(|old| old.text == new.text || same_form(old, new) || self.covers(old, new, &mut inner))
+            }) {
                 *sites += 1 + inner;
                 return true;
             }
         }
-        if old.kind != new.kind || old.attr != new.attr || old.children.is_empty() || old.children.len() != new.children.len() || old.own_text(&[]) != new.own_text(&[]) {
+        if old.kind != new.kind
+            || old.attr != new.attr
+            || old.children.is_empty()
+            || old.children.len() != new.children.len()
+            || old.own_text(&[]) != new.own_text(&[])
+        {
             return false;
         }
         let mut inner = 0;
-        let covered = old.children.iter().zip(&new.children).all(|(a, b)| a.role == b.role && (a.text == b.text || self.covers(a, b, &mut inner)));
+        let covered = old
+            .children
+            .iter()
+            .zip(&new.children)
+            .all(|(a, b)| a.role == b.role && (a.text == b.text || self.covers(a, b, &mut inner)));
         *sites += if covered { inner } else { 0 };
         covered && inner > 0
     }
@@ -425,7 +583,9 @@ impl Pattern {
 fn variable(node: &Node) -> Option<&str> {
     // [R77.3-6] `($a)` is the variable `$a`: the parentheses are not a part of the form.
     let text = without_parens(&node.text);
-    (node.kind == "path" && !text.contains(' ')).then(|| text.strip_prefix(crate::pattern::META)).flatten()
+    (node.kind == "path" && !text.contains(' '))
+        .then(|| text.strip_prefix(crate::pattern::META))
+        .flatten()
 }
 
 /// The names of the variables of a pattern.
@@ -456,7 +616,11 @@ fn bind<'a>(pattern: &Node, node: &'a Node, values: &mut BTreeMap<String, &'a No
     if pattern.children.is_empty() {
         return without_parens(&pattern.text) == without_parens(&node.text);
     }
-    pattern.children.iter().zip(&node.children).all(|(p, n)| p.role == n.role && bind(p, n, values))
+    pattern
+        .children
+        .iter()
+        .zip(&node.children)
+        .all(|(p, n)| p.role == n.role && bind(p, n, values))
 }
 
 /// [R77.3-6] The text of a leaf with no parentheses around it.
@@ -527,18 +691,33 @@ fn generalize(old: &Node, new: &Node, old_file: &str, new_file: &str) -> Option<
             texts.push(&node.text);
         }
     }
-    let name = |text: &str| texts.iter().position(|t| *t == text).map(|index| format!("${}", (b'a' + (index % 26) as u8) as char));
+    let name = |text: &str| {
+        texts
+            .iter()
+            .position(|t| *t == text)
+            .map(|index| format!("${}", (b'a' + (index % 26) as u8) as char))
+    };
     // The text of a side, with the name of the variable in place of each picked part.
     // [R77.3-6] A variable in the place of a receiver or an operand gets parentheses when its
     // value is an expression of a lower rank (a binary operation, a cast): the text of the
     // pattern is then valid Rust for each value.
-    fn replace(node: &Node, root: bool, source: &str, start: usize, name: &dyn Fn(&str) -> Option<String>, out: &mut Vec<(usize, usize, String)>, parent: Option<&str>) {
+    fn replace(
+        node: &Node,
+        root: bool,
+        source: &str,
+        start: usize,
+        name: &dyn Fn(&str) -> Option<String>,
+        out: &mut Vec<(usize, usize, String)>,
+        parent: Option<&str>,
+    ) {
         if let Some(name) = name(&node.text).filter(|_| !root && node.span.1 > node.span.0) {
             let text = if needs_parens(&node.kind, parent) { format!("({name})") } else { name };
             out.push((node.span.0.saturating_sub(start), node.span.1.saturating_sub(start), text));
             return;
         }
-        node.children.iter().for_each(|child| replace(child, false, source, start, name, out, Some(&*node.kind)));
+        node.children
+            .iter()
+            .for_each(|child| replace(child, false, source, start, name, out, Some(&*node.kind)));
     }
     let side = |node: &Node, text: &str| -> Option<String> {
         let mut changes = Vec::new();
@@ -556,7 +735,12 @@ fn generalize(old: &Node, new: &Node, old_file: &str, new_file: &str) -> Option<
         out.push_str(text.get(at..)?);
         Some(semilla_syntax::tree::one_line(&out))
     };
-    let check = |from: String, to: String| Pattern::parse(&from, &to).ok().filter(|pattern| pattern.covers(old, new, &mut 0)).map(|_| (from, to));
+    let check = |from: String, to: String| {
+        Pattern::parse(&from, &to)
+            .ok()
+            .filter(|pattern| pattern.covers(old, new, &mut 0))
+            .map(|_| (from, to))
+    };
     side(old, &old_source)
         .zip(side(new, &new_source))
         .and_then(|(from, to)| check(from, to))
@@ -625,7 +809,11 @@ fn candidate_lines(query: &str, trees: &[&Index]) -> Vec<String> {
         lines.push(format!("candidates: {}", crate::paths::list(&labels)));
     }
     let word = |c: char| c.is_alphanumeric() || c == '_';
-    let has = |label: &String, name: &str| label.match_indices(name).any(|(at, _)| !label[..at].chars().last().is_some_and(word) && !label[at + name.len()..].chars().next().is_some_and(word));
+    let has = |label: &String, name: &str| {
+        label
+            .match_indices(name)
+            .any(|(at, _)| !label[..at].chars().last().is_some_and(word) && !label[at + name.len()..].chars().next().is_some_and(word))
+    };
     // The calls of each macro name: the first call, the name in its input, and the count.
     let mut makers: Vec<(String, &str, String, usize)> = Vec::new();
     let mut seen: Vec<&str> = Vec::new();
@@ -667,13 +855,17 @@ impl<'a> Check<'a> {
 
     /// True if the item is in a test or in a bench.
     fn is_test(&self, path: &str) -> bool {
-        self.item(path).is_some_and(|item| item.test || bench_file(&item.file) || item.attrs.iter().any(|attr| attr.replace(' ', "") == "#[bench]"))
+        self.item(path)
+            .is_some_and(|item| item.test || bench_file(&item.file) || item.attrs.iter().any(|attr| attr.replace(' ', "") == "#[bench]"))
     }
 
     /// True if a unit is in a test or in a bench.
     fn test_unit(&self, unit: &Unit) -> bool {
         if unit.items.is_empty() {
-            return unit.file.as_deref().is_some_and(|file| bench_file(file) || file.split('/').any(|part| part == "tests"));
+            return unit
+                .file
+                .as_deref()
+                .is_some_and(|file| bench_file(file) || file.split('/').any(|part| part == "tests"));
         }
         unit.items.iter().all(|item| self.is_test(item))
     }
@@ -701,7 +893,14 @@ impl<'a> Check<'a> {
             (true, false) => Some("removed"),
             _ => None,
         };
-        Target { name: file.to_string(), scope, file: Some(file.to_string()), one_side, old: Vec::new(), mark: None }
+        Target {
+            name: file.to_string(),
+            scope,
+            file: Some(file.to_string()),
+            one_side,
+            old: Vec::new(),
+            mark: None,
+        }
     }
 
     /// The file of a target that Semilla does not parse (design 54.20). The first segment of
@@ -718,7 +917,11 @@ impl<'a> Check<'a> {
             }
         }
         // A target with two files or more: the path names the one file that the step changes.
-        let changed: Vec<&str> = files.keys().copied().filter(|file| self.units.iter().any(|unit| unit.file.as_deref() == Some(*file))).collect();
+        let changed: Vec<&str> = files
+            .keys()
+            .copied()
+            .filter(|file| self.units.iter().any(|unit| unit.file.as_deref() == Some(*file)))
+            .collect();
         let (file, code) = match (files.len(), &changed[..]) {
             (0, _) => return None,
             (1, _) => files.iter().next()?,
@@ -727,13 +930,19 @@ impl<'a> Check<'a> {
                 let role = files.values().next()?.role();
                 let list: Vec<String> = files.keys().map(|file| file.to_string()).collect();
                 return Some(Err(vec![
-                    format!("`{query}` starts with the name of {role}. Semilla does not parse the {count} files of this target, and the step changes {} of them: give the path of the file", changed.len()),
+                    format!(
+                        "`{query}` starts with the name of {role}. Semilla does not parse the {count} files of this target, and the step changes {} of them: give the path of the file",
+                        changed.len()
+                    ),
                     format!("candidates: {}", crate::paths::list(&list)),
                 ]));
             }
         };
         let mut target = self.file_target(file);
-        target.mark = Some(format!("Semilla does not parse `{file}`, a file of {}: the fact covers the full file", code.role()));
+        target.mark = Some(format!(
+            "Semilla does not parse `{file}`, a file of {}: the fact covers the full file",
+            code.role()
+        ));
         Some(Ok(target))
     }
 
@@ -743,7 +952,12 @@ impl<'a> Check<'a> {
         let file = name.strip_prefix("./").unwrap_or(&name);
         // A loose file path: the last parts of one file path of the two trees.
         let files: BTreeSet<&String> = if name.ends_with(".rs") || name.ends_with(".toml") || name.contains('/') {
-            self.before.files.keys().chain(self.after.files.keys()).filter(|path| path.as_str() == file || path.ends_with(&format!("/{file}"))).collect()
+            self.before
+                .files
+                .keys()
+                .chain(self.after.files.keys())
+                .filter(|path| path.as_str() == file || path.ends_with(&format!("/{file}")))
+                .collect()
         } else {
             BTreeSet::new()
         };
@@ -752,7 +966,12 @@ impl<'a> Check<'a> {
             lines.extend(files.iter().map(|path| format!("candidate: `{path}`")));
             return Err(lines);
         }
-        let file = files.iter().find(|path| path.as_str() == file).or(files.iter().next()).map(|path| path.as_str()).unwrap_or(file);
+        let file = files
+            .iter()
+            .find(|path| path.as_str() == file)
+            .or(files.iter().next())
+            .map(|path| path.as_str())
+            .unwrap_or(file);
         if self.before.files.contains_key(file) || self.after.files.contains_key(file) {
             return Ok(self.file_target(file));
         }
@@ -768,7 +987,15 @@ impl<'a> Check<'a> {
         // (design 54.10).
         let exact = |ws: &Workspace| ws.items.get(&name).is_some_and(|item| item.kind != ItemKind::Use);
         let (old_found, new_found): (Vec<&str>, Vec<&str>) = if exact(self.before) || exact(self.after) {
-            (self.before.items.get_key_value(&name).map(|(path, _)| path.as_str()).into_iter().collect(), self.after.items.get_key_value(&name).map(|(path, _)| path.as_str()).into_iter().collect())
+            (
+                self.before
+                    .items
+                    .get_key_value(&name)
+                    .map(|(path, _)| path.as_str())
+                    .into_iter()
+                    .collect(),
+                self.after.items.get_key_value(&name).map(|(path, _)| path.as_str()).into_iter().collect(),
+            )
         } else {
             (self.old_paths().find(&name), self.new_paths().find(&name))
         };
@@ -777,7 +1004,13 @@ impl<'a> Check<'a> {
             add(&mut found, (Some(path.to_string()), new));
         }
         for path in new_found {
-            let old = self.renames.items.iter().find(|(_, new)| new.as_str() == path).map(|(old, _)| old.clone()).or_else(|| self.before.items.contains_key(path).then(|| path.to_string()));
+            let old = self
+                .renames
+                .items
+                .iter()
+                .find(|(_, new)| new.as_str() == path)
+                .map(|(old, _)| old.clone())
+                .or_else(|| self.before.items.contains_key(path).then(|| path.to_string()));
             add(&mut found, (old, Some(path.to_string())));
         }
         // A candidate shows the generic arguments of its `impl` block: a twin number alone
@@ -789,7 +1022,11 @@ impl<'a> Check<'a> {
             (None, None) => String::new(),
         };
         let same_form = || {
-            let form = |(old, new): &(Option<String>, Option<String>)| new.as_ref().and_then(|path| self.new_paths().normal(path)).or_else(|| old.as_ref().and_then(|path| self.old_paths().normal(path)));
+            let form = |(old, new): &(Option<String>, Option<String>)| {
+                new.as_ref()
+                    .and_then(|path| self.new_paths().normal(path))
+                    .or_else(|| old.as_ref().and_then(|path| self.old_paths().normal(path)))
+            };
             let first = form(&found[0]);
             first.is_some() && found.iter().all(|pair| form(pair) == first)
         };
@@ -808,11 +1045,18 @@ impl<'a> Check<'a> {
             count if count == 1 || same_form() => {
                 let mut scope = BTreeSet::new();
                 for (ws, path) in found.iter().flat_map(|(old, new)| [(self.before, old), (self.after, new)]) {
-                    let Some(root) = path.as_ref().and_then(|path| ws.items.get(path)) else { continue };
+                    let Some(root) = path.as_ref().and_then(|path| ws.items.get(path)) else {
+                        continue;
+                    };
                     for item in ws.items.values() {
                         let inside = item.path == root.path
-                            || [("::"), ("."), ("#")].iter().any(|sep| item.path.starts_with(&format!("{}{sep}", root.path)))
-                            || (matches!(root.kind, ItemKind::Impl | ItemKind::Mod | ItemKind::Trait) && item.file == root.file && item.line_start >= root.line_start && item.line_end <= root.line_end);
+                            || [("::"), ("."), ("#")]
+                                .iter()
+                                .any(|sep| item.path.starts_with(&format!("{}{sep}", root.path)))
+                            || (matches!(root.kind, ItemKind::Impl | ItemKind::Mod | ItemKind::Trait)
+                                && item.file == root.file
+                                && item.line_start >= root.line_start
+                                && item.line_end <= root.line_end);
                         if inside {
                             scope.insert(item.path.clone());
                         }
@@ -828,17 +1072,32 @@ impl<'a> Check<'a> {
                 let (old, new) = &found[0];
                 let name = new.clone().or(old.clone()).unwrap_or_default();
                 let name = if count == 1 { name } else { crate::paths::no_twin(&name) };
-                Ok(Target { name, scope, file: None, one_side, old: found.iter().filter_map(|(old, _)| old.clone()).collect(), mark: (count > 1).then(|| format!("{count} items with this path")) })
+                Ok(Target {
+                    name,
+                    scope,
+                    file: None,
+                    one_side,
+                    old: found.iter().filter_map(|(old, _)| old.clone()).collect(),
+                    mark: (count > 1).then(|| format!("{count} items with this path")),
+                })
             }
             count => {
                 // The best candidate first: the item with the most parts that agree.
-                let rank = |(old, new): &(Option<String>, Option<String>)| new.as_ref().map(|path| self.new_paths().rank(&name, path)).or_else(|| old.as_ref().map(|path| self.old_paths().rank(&name, path))).unwrap_or(0);
+                let rank = |(old, new): &(Option<String>, Option<String>)| {
+                    new.as_ref()
+                        .map(|path| self.new_paths().rank(&name, path))
+                        .or_else(|| old.as_ref().map(|path| self.old_paths().rank(&name, path)))
+                        .unwrap_or(0)
+                };
                 found.sort_by_key(|pair| std::cmp::Reverse(rank(pair)));
                 let mut list = found.iter().take(8).map(label).collect::<Vec<_>>().join(", ");
                 if count > 8 {
                     list.push_str(&format!(", and {} more", count - 8));
                 }
-                Err(vec![format!("`{query}` names {count} items: give more of the path"), format!("candidates: {list}")])
+                Err(vec![
+                    format!("`{query}` names {count} items: give more of the path"),
+                    format!("candidates: {list}"),
+                ])
             }
         }
     }
@@ -870,7 +1129,10 @@ impl<'a> Check<'a> {
             }
             count => {
                 let labels: Vec<String> = found.iter().map(|path| tree.label(path)).collect();
-                vec![format!("`{query}` names {count} items of the {side} tree: give more of the path"), format!("candidates: {}", crate::paths::list(&labels))]
+                vec![
+                    format!("`{query}` names {count} items of the {side} tree: give more of the path"),
+                    format!("candidates: {}", crate::paths::list(&labels)),
+                ]
             }
         }
     }
@@ -884,7 +1146,12 @@ impl<'a> Check<'a> {
         let (olds, news) = (self.old_paths().find(old), self.new_paths().find(new));
         let old_is = |path: &str| olds.contains(&path) || loose(path, old);
         let new_is = |path: &str| news.contains(&path) || loose(path, new);
-        let holds = |fact: &Fact| fact.category == category && pairs(&fact.description).iter().any(|(a, b)| old_is(a) && (new_is(b) || (category == Category::Move && new_is(&parent(b)))));
+        let holds = |fact: &Fact| {
+            fact.category == category
+                && pairs(&fact.description)
+                    .iter()
+                    .any(|(a, b)| old_is(a) && (new_is(b) || (category == Category::Move && new_is(&parent(b)))))
+        };
         let found: Vec<usize> = (0..self.facts.len()).filter(|&index| holds(&self.facts[index])).collect();
         if found.is_empty() {
             result.result = format!("false: Semilla derives no {word} `{old}` → `{new}` from the syntax tree");
@@ -898,10 +1165,18 @@ impl<'a> Check<'a> {
             }
             // Design 54.16: an identity fact of one of the two items is a fact that holds.
             let mut near: Vec<String> = Vec::new();
-            for fact in self.facts.iter().filter(|fact| matches!(fact.category, Category::Rename | Category::Move)) {
+            for fact in self
+                .facts
+                .iter()
+                .filter(|fact| matches!(fact.category, Category::Rename | Category::Move))
+            {
                 for (a, b) in pairs(&fact.description).into_iter().filter(|(a, b)| old_is(a) || new_is(b)) {
                     let kind = if fact.category == Category::Rename { "rename" } else { "move" };
-                    let sides = if a.contains(' ') || b.contains(' ') { format!("{a} => {b}") } else { format!("{a} {b}") };
+                    let sides = if a.contains(' ') || b.contains(' ') {
+                        format!("{a} => {b}")
+                    } else {
+                        format!("{a} {b}")
+                    };
                     let line = format!("a fact that holds: `--same {}`", shell_quote(&format!("{kind} {sides}")));
                     if !near.contains(&line) {
                         near.push(line);
@@ -910,17 +1185,34 @@ impl<'a> Check<'a> {
             }
             result.notes.extend(near.into_iter().take(3));
             // The cause: the facts that Semilla derives for the two names.
-            let names = |fact: &Fact| quoted(&fact.description).iter().any(|text| old_is(text) || new_is(text)) || fact.at.as_ref().is_some_and(|at| old_is(&at.item) || new_is(&at.item));
+            let names = |fact: &Fact| {
+                quoted(&fact.description).iter().any(|text| old_is(text) || new_is(text))
+                    || fact.at.as_ref().is_some_and(|at| old_is(&at.item) || new_is(&at.item))
+            };
             let seen: Vec<usize> = (0..self.facts.len()).filter(|&index| names(&self.facts[index])).collect();
             for &fact in seen.iter().take(6) {
                 result.notes.push(format!("Semilla sees: {}", self.fact_text(fact)));
             }
             if seen.len() > 6 {
-                result.notes.push(format!("and {} more fact(s) with one of the two names", seen.len() - 6));
+                result
+                    .notes
+                    .push(format!("and {} more fact(s) with one of the two names", seen.len() - 6));
             }
             if seen.is_empty() {
-                let side = |tree: &Index, query: &str, word: &str| if !tree.find(query).is_empty() { format!("the {word} tree has `{query}`") } else { format!("the {word} tree has no item `{query}`") };
-                result.notes.push(format!("Semilla sees no fact with one of the two names: {}, {}, {}, {}", side(self.old_paths(), old, "old"), side(self.new_paths(), old, "new"), side(self.old_paths(), new, "old"), side(self.new_paths(), new, "new")));
+                let side = |tree: &Index, query: &str, word: &str| {
+                    if !tree.find(query).is_empty() {
+                        format!("the {word} tree has `{query}`")
+                    } else {
+                        format!("the {word} tree has no item `{query}`")
+                    }
+                };
+                result.notes.push(format!(
+                    "Semilla sees no fact with one of the two names: {}, {}, {}, {}",
+                    side(self.old_paths(), old, "old"),
+                    side(self.new_paths(), old, "new"),
+                    side(self.old_paths(), new, "old"),
+                    side(self.new_paths(), new, "new")
+                ));
             }
             return Vec::new();
         }
@@ -928,13 +1220,21 @@ impl<'a> Check<'a> {
         result.result = format!("holds: Semilla derives the {word} from the syntax tree");
         // The fact, and the note of its public API change: the note names only the paths of
         // the pair (design 31.8), so it is text about the same identity fact.
-        let names: BTreeSet<String> = found.iter().flat_map(|&index| pairs(&self.facts[index].description)).flat_map(|(a, b)| [a, b]).collect();
-        let note = |fact: &Fact| fact.is_api_note() && {
-            // The text in parentheses at the end is advice, not a path.
-            let paths = quoted(fact.description.split(" (").next().unwrap_or_default());
-            !paths.is_empty() && paths.iter().all(|path| names.contains(*path))
+        let names: BTreeSet<String> = found
+            .iter()
+            .flat_map(|&index| pairs(&self.facts[index].description))
+            .flat_map(|(a, b)| [a, b])
+            .collect();
+        let note = |fact: &Fact| {
+            fact.is_api_note() && {
+                // The text in parentheses at the end is advice, not a path.
+                let paths = quoted(fact.description.split(" (").next().unwrap_or_default());
+                !paths.is_empty() && paths.iter().all(|path| names.contains(*path))
+            }
         };
-        (0..self.units.len()).filter(|&index| found.contains(&self.units[index].fact) || note(&self.facts[self.units[index].fact])).collect()
+        (0..self.units.len())
+            .filter(|&index| found.contains(&self.units[index].fact) || note(&self.facts[self.units[index].fact]))
+            .collect()
     }
 
     /// The nodes of the two sides of an edit, at the edit or at `up` levels above it.
@@ -949,7 +1249,10 @@ impl<'a> Check<'a> {
         if old.path.is_empty() || new.path.is_empty() {
             return None;
         }
-        let (a, b) = (semilla_syntax::resolve_node(self.before, &old)?, semilla_syntax::resolve_node(self.after, &new)?);
+        let (a, b) = (
+            semilla_syntax::resolve_node(self.before, &old)?,
+            semilla_syntax::resolve_node(self.after, &new)?,
+        );
         Some((old, new, a, b))
     }
 
@@ -959,7 +1262,11 @@ impl<'a> Check<'a> {
         let mut sites: Vec<(Anchor, Anchor, usize)> = Vec::new();
         // A site is an edit in place. A statement with a new position has a difference that the
         // pattern does not state (the position), so a node with a moved statement is not a site.
-        let moved = |old: &Anchor| self.edits.iter().any(|edit| edit.kind == semilla_syntax::EditKind::Moved && edit.before.as_ref().is_some_and(|at| old.contains(at)));
+        let moved = |old: &Anchor| {
+            self.edits
+                .iter()
+                .any(|edit| edit.kind == semilla_syntax::EditKind::Moved && edit.before.as_ref().is_some_and(|at| old.contains(at)))
+        };
         for edit in self.edits {
             if edit.before.as_ref().is_some_and(|at| sites.iter().any(|(old, _, _)| old.contains(at))) {
                 continue;
@@ -988,7 +1295,12 @@ impl<'a> Check<'a> {
         }
         let pattern = Pattern::parse(from, to).ok()?;
         let count: usize = self.sites(&pattern).iter().map(|(_, _, count)| count).sum();
-        (count > 0).then(|| format!("a fact that holds: `--same {}` ({count} site(s))", shell_quote(&format!("rewrite {from} => {to}"))))
+        (count > 0).then(|| {
+            format!(
+                "a fact that holds: `--same {}` ({count} site(s))",
+                shell_quote(&format!("rewrite {from} => {to}"))
+            )
+        })
     }
 
     /// The check of a `rewrite` claim (design 54.3).
@@ -1011,12 +1323,30 @@ impl<'a> Check<'a> {
         // The words say what Semilla checks (design 54.12): the form of the edit only.
         result.result = format!("the form holds: {count} site(s) have exactly this edit. Semilla does not check that the behavior is the same");
         // Each edit in a site: the pattern is the full difference of the site.
-        let inside = |edit: &Edit| sites.iter().any(|(old, new, _)| edit.before.as_ref().is_some_and(|at| old.contains(at)) || edit.after.as_ref().is_some_and(|at| new.contains(at)));
-        let covered: Vec<usize> = (0..self.units.len()).filter(|&index| self.units[index].edit.is_some_and(|edit| inside(&self.edits[edit]))).collect();
+        let inside = |edit: &Edit| {
+            sites.iter().any(|(old, new, _)| {
+                edit.before.as_ref().is_some_and(|at| old.contains(at)) || edit.after.as_ref().is_some_and(|at| new.contains(at))
+            })
+        };
+        let covered: Vec<usize> = (0..self.units.len())
+            .filter(|&index| self.units[index].edit.is_some_and(|edit| inside(&self.edits[edit])))
+            .collect();
         // A site whose edit is below a claim of the step has no fact: the claim shows it.
-        let of_claim = sites.iter().filter(|(old, new, _)| !covered.iter().any(|&index| self.units[index].edit.is_some_and(|edit| self.edits[edit].before.as_ref().is_some_and(|at| old.contains(at)) || self.edits[edit].after.as_ref().is_some_and(|at| new.contains(at))))).count();
+        let of_claim = sites
+            .iter()
+            .filter(|(old, new, _)| {
+                !covered.iter().any(|&index| {
+                    self.units[index].edit.is_some_and(|edit| {
+                        self.edits[edit].before.as_ref().is_some_and(|at| old.contains(at))
+                            || self.edits[edit].after.as_ref().is_some_and(|at| new.contains(at))
+                    })
+                })
+            })
+            .count();
         if of_claim > 0 {
-            result.notes.push(format!("    {of_claim} of the site(s) are below a claim of the step: the claim shows them"));
+            result.notes.push(format!(
+                "    {of_claim} of the site(s) are below a claim of the step: the claim shows them"
+            ));
         }
         covered
     }
@@ -1061,17 +1391,30 @@ impl<'a> Check<'a> {
         for (index, edit) in self.edits.iter().enumerate() {
             let Some((old_at, new_at, a, b)) = self.nodes(edit, 0) else { continue };
             let cause = match (has(&pattern.from, a), has(&pattern.to, b)) {
-                (true, true) => format!("the old code has the form `{from}` and the new code has the form `{to}`, but the edit changes more than the pattern"),
+                (true, true) => {
+                    format!("the old code has the form `{from}` and the new code has the form `{to}`, but the edit changes more than the pattern")
+                }
                 (true, false) => format!("the old code has the form `{from}`, but the new code does not have the form `{to}`"),
                 (false, true) => format!("the new code has the form `{to}`, but the old code does not have the form `{from}`"),
                 (false, false) => continue,
             };
             near += 1;
             if near <= 3 {
-                let fact = self.units.iter().find(|unit| unit.edit == Some(index)).map(|unit| format!(" ({})", self.facts[unit.fact].id)).unwrap_or_default();
+                let fact = self
+                    .units
+                    .iter()
+                    .find(|unit| unit.edit == Some(index))
+                    .map(|unit| format!(" ({})", self.facts[unit.fact].id))
+                    .unwrap_or_default();
                 result.notes.push(format!("nearest edit at `{new_at}`{fact}: {cause}"));
-                result.notes.push(format!("    - {}", semilla_syntax::tree::one_line(edit.source_before.as_deref().unwrap_or(&a.text))));
-                result.notes.push(format!("    + {}", semilla_syntax::tree::one_line(edit.source_after.as_deref().unwrap_or(&b.text))));
+                result.notes.push(format!(
+                    "    - {}",
+                    semilla_syntax::tree::one_line(edit.source_before.as_deref().unwrap_or(&a.text))
+                ));
+                result.notes.push(format!(
+                    "    + {}",
+                    semilla_syntax::tree::one_line(edit.source_after.as_deref().unwrap_or(&b.text))
+                ));
                 // The pattern of the near edit, if it holds (design 54.16).
                 let file = |ws: &'_ Workspace, at: &Anchor| ws.items.get(&at.item).and_then(|item| ws.rust_files.get(&item.file)).cloned();
                 let option = file(self.before, &old_at)
@@ -1092,10 +1435,14 @@ impl<'a> Check<'a> {
             let mut count = 0;
             for item in self.before.items.values() {
                 if let Some(body) = &item.body {
-                    body.walk(&mut Vec::new(), &mut |_, node| count += usize::from(bind(&pattern.from, node, &mut BTreeMap::new())));
+                    body.walk(&mut Vec::new(), &mut |_, node| {
+                        count += usize::from(bind(&pattern.from, node, &mut BTreeMap::new()))
+                    });
                 }
             }
-            result.notes.push(format!("no edit of the step has the old form or the new form; the old tree has the form `{from}` at {count} place(s)"));
+            result.notes.push(format!(
+                "no edit of the step has the old form or the new form; the old tree has the form `{from}` at {count} place(s)"
+            ));
         }
     }
 
@@ -1116,7 +1463,11 @@ impl<'a> Check<'a> {
                 }
             };
             if let Some(mark) = &target.mark {
-                marks.push(if items.len() == 1 { mark.clone() } else { format!("`{}`: {mark}", plain(query)) });
+                marks.push(if items.len() == 1 {
+                    mark.clone()
+                } else {
+                    format!("`{}`: {mark}", plain(query))
+                });
             }
             // [R102.6-1] The scope of the sentence: each item in it, and its file.
             for item in &target.scope {
@@ -1131,15 +1482,26 @@ impl<'a> Check<'a> {
                 result.scope_files.push(file.clone());
             }
             let units = self.units_of(&target);
-            let behavior: Vec<usize> = units.iter().copied().filter(|&unit| self.facts[self.units[unit].fact].category.can_change_behavior()).collect();
+            let behavior: Vec<usize> = units
+                .iter()
+                .copied()
+                .filter(|&unit| self.facts[self.units[unit].fact].category.can_change_behavior())
+                .collect();
             let sided = |category: Category| units.iter().any(|&unit| self.facts[self.units[unit].fact].category == category);
             if !behavior.is_empty() {
                 held += 1;
                 covered.extend(behavior);
-            } else if let Some(side) = target.one_side.or(sided(Category::Added).then_some("added")).or(sided(Category::Removed).then_some("removed")) {
+            } else if let Some(side) = target
+                .one_side
+                .or(sided(Category::Added).then_some("added"))
+                .or(sided(Category::Removed).then_some("removed"))
+            {
                 // No reject: the code is new, or it is gone. It is not existing code.
                 held += 1;
-                result.notes.push(format!("note: Semilla shows `{}` as {side}: the fact covers no existing code", target.name));
+                result.notes.push(format!(
+                    "note: Semilla shows `{}` as {side}: the fact covers no existing code",
+                    target.name
+                ));
                 // [R92.5-1] The item is a place of the fact: the fact names the entry of the
                 // addition or the removal (design 90, R90.5-2).
                 if !result.places.contains(&target.name) {
@@ -1148,13 +1510,22 @@ impl<'a> Check<'a> {
             } else {
                 let mut facts: Vec<usize> = units.iter().map(|&unit| self.units[unit].fact).collect();
                 facts.dedup();
-                let sites: usize = target.old.iter().filter_map(|old| self.renames.sites.as_ref().and_then(|sites| sites.get(old))).map(|sites| sites.len()).sum();
+                let sites: usize = target
+                    .old
+                    .iter()
+                    .filter_map(|old| self.renames.sites.as_ref().and_then(|sites| sites.get(old)))
+                    .map(|sites| sites.len())
+                    .sum();
                 if facts.is_empty() && sites == 0 {
                     result.notes.push(format!("Semilla sees no edit in `{}`", target.name));
                 } else {
-                    result.notes.push(format!("Semilla sees only edits that keep the behavior in `{}`:", target.name));
+                    result
+                        .notes
+                        .push(format!("Semilla sees only edits that keep the behavior in `{}`:", target.name));
                     if sites > 0 {
-                        result.notes.push(format!("    {sites} site(s) of a rename (the name changes, the item that the name gives does not)"));
+                        result.notes.push(format!(
+                            "    {sites} site(s) of a rename (the name changes, the item that the name gives does not)"
+                        ));
                     }
                     for fact in facts.iter().take(6) {
                         result.notes.push(format!("    {}", self.fact_text(*fact)));
@@ -1171,7 +1542,11 @@ impl<'a> Check<'a> {
         } else if items.len() == 1 {
             "false: the tag `change` does not agree with the edit that Semilla sees".to_string()
         } else {
-            format!("false: the tag `change` does not agree with the edit that Semilla sees in {} of {} items", items.len() - held, items.len())
+            format!(
+                "false: the tag `change` does not agree with the edit that Semilla sees in {} of {} items",
+                items.len() - held,
+                items.len()
+            )
         };
         if covered.is_empty() && result.holds {
             result.result = "holds: no reject".to_string();
@@ -1205,7 +1580,9 @@ pub(crate) fn stated_pairs(input: &StepInput) -> (Vec<(usize, Candidate)>, BTree
         let new_path = match &new_tree.find(&new)[..] {
             &[path] if op == "move-item" && module(path) && name(path) != name(old_path) => format!("{path}::{}", name(old_path)),
             &[path] => path.to_string(),
-            [] if op == "move-item" && input.after.crates.iter().any(|krate| krate.name == plain(&new)) => format!("{}::{}", plain(&new), name(old_path)),
+            [] if op == "move-item" && input.after.crates.iter().any(|krate| krate.name == plain(&new)) => {
+                format!("{}::{}", plain(&new), name(old_path))
+            }
             _ => continue,
         };
         let Some(old_item) = input.before.items.get(old_path) else { continue };
@@ -1214,17 +1591,29 @@ pub(crate) fn stated_pairs(input: &StepInput) -> (Vec<(usize, Candidate)>, BTree
             continue;
         };
         let cause = if let Some((_, other)) = pairs.iter().find(|(_, other)| (other.old == old_path) != (other.new == new_path)) {
-            Some(format!("a different fact states `{}` → `{}`, and an item is in one pair only", other.old, other.new))
+            Some(format!(
+                "a different fact states `{}` → `{}`, and an item is in one pair only",
+                other.old, other.new
+            ))
         } else if input.after.items.contains_key(old_path) {
             Some(format!("the new tree has the item `{old_path}` too"))
         } else if input.before.items.contains_key(&new_path) {
             Some(format!("the old tree has the item `{new_path}` too"))
         } else if old_item.kind != new_item.kind {
-            Some(format!("`{old_path}` is a {} and `{new_path}` is a {}", kind_name(old_item.kind), kind_name(new_item.kind)))
+            Some(format!(
+                "`{old_path}` is a {} and `{new_path}` is a {}",
+                kind_name(old_item.kind),
+                kind_name(new_item.kind)
+            ))
         } else if !pair_kind(old_item.kind) || old_path.contains('<') || new_path.contains('<') {
-            Some(format!("the rename rule has no pair for an `impl` block, a method of a trait impl, a macro, or a `use` line (`{old_path}`): state the rename or the move of the type, the trait, or the trait method"))
+            Some(format!(
+                "the rename rule has no pair for an `impl` block, a method of a trait impl, a macro, or a `use` line (`{old_path}`): state the rename or the move of the type, the trait, or the trait method"
+            ))
         } else if op == "rename" && name(old_path) == name(&new_path) {
-            Some(format!("the two items have the name `{}`: a rename gives a new name. For a new module, write `--same 'move {old} {new}'`", name(old_path)))
+            Some(format!(
+                "the two items have the name `{}`: a rename gives a new name. For a new module, write `--same 'move {old} {new}'`",
+                name(old_path)
+            ))
         // [R104.1-1] A move with a new name is a rename plus a move: one pair, and the new name
         // with the new place is a difference inside it (draft 5, M1).
         } else if op == "move-item" && (owner(old_path) == owner(&new_path) || matches!(old_item.kind, ItemKind::Field | ItemKind::Variant)) {
@@ -1237,7 +1626,14 @@ pub(crate) fn stated_pairs(input: &StepInput) -> (Vec<(usize, Candidate)>, BTree
                 causes.insert(option, cause);
             }
             None if pairs.iter().any(|(_, other)| other.old == old_path) => {}
-            None => pairs.push((option, Candidate { old: old_path.to_string(), new: new_path, op })),
+            None => pairs.push((
+                option,
+                Candidate {
+                    old: old_path.to_string(),
+                    new: new_path,
+                    op,
+                },
+            )),
         }
     }
     (pairs, causes)
@@ -1257,32 +1653,81 @@ fn bench_file(file: &str) -> bool {
 /// Checks the facts of the agent of a step, sets the origin of each fact, and makes the gap
 /// list (design 54). The pass is the last pass of a step check.
 pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
-    let StepOutcome { report, edits, fact_of, renames, stated_causes, explained, transforms, .. } = outcome;
+    let StepOutcome {
+        report,
+        edits,
+        fact_of,
+        renames,
+        stated_causes,
+        explained,
+        transforms,
+        ..
+    } = outcome;
     let transforms = &*transforms;
     let explained = &*explained;
     // The units: each edit of a fact, and the place of each fact with no edit.
     let mut units: Vec<Unit> = Vec::new();
     for (index, edit) in edits.iter().enumerate() {
-        let Some(fact) = fact_of.get(index).copied().flatten().filter(|fact| *fact < report.facts.len()) else { continue };
+        let Some(fact) = fact_of.get(index).copied().flatten().filter(|fact| *fact < report.facts.len()) else {
+            continue;
+        };
         let mut items: Vec<String> = edit.before.iter().chain(&edit.after).map(|at| at.item.clone()).collect();
         items.dedup();
-        let place = edit.after.as_ref().or(edit.before.as_ref()).map(|at| at.to_string()).or_else(|| edit.file.clone()).unwrap_or_default();
-        units.push(Unit { fact, items, file: edit.file.clone(), place, edit: Some(index) });
+        let place = edit
+            .after
+            .as_ref()
+            .or(edit.before.as_ref())
+            .map(|at| at.to_string())
+            .or_else(|| edit.file.clone())
+            .unwrap_or_default();
+        units.push(Unit {
+            fact,
+            items,
+            file: edit.file.clone(),
+            place,
+            edit: Some(index),
+        });
     }
     for (index, fact) in report.facts.iter().enumerate() {
         if units.iter().any(|unit| unit.fact == index) {
             continue;
         }
-        let place = fact.at.as_ref().map(|at| at.to_string()).or_else(|| fact.file.clone()).unwrap_or_else(|| fact.part.clone());
-        units.push(Unit { fact: index, items: fact.at.iter().map(|at| at.item.clone()).collect(), file: fact.file.clone(), place, edit: None });
+        let place = fact
+            .at
+            .as_ref()
+            .map(|at| at.to_string())
+            .or_else(|| fact.file.clone())
+            .unwrap_or_else(|| fact.part.clone());
+        units.push(Unit {
+            fact: index,
+            items: fact.at.iter().map(|at| at.item.clone()).collect(),
+            file: fact.file.clone(),
+            place,
+            edit: None,
+        });
     }
     let facts = std::mem::take(&mut report.facts);
-    let check = Check { before: input.before, after: input.after, edits, facts: &facts, renames, units, old_paths: Default::default(), new_paths: Default::default(), stated_causes };
+    let check = Check {
+        before: input.before,
+        after: input.after,
+        edits,
+        facts: &facts,
+        renames,
+        units,
+        old_paths: Default::default(),
+        new_paths: Default::default(),
+        stated_causes,
+    };
 
     // The agent facts. Two `change` facts with one item set are one fact with two sentences.
     let mut results: Vec<(AgentFact, Vec<usize>)> = Vec::new();
     for (option, text) in input.step.agent.same.iter().enumerate() {
-        let mut result = AgentFact { kind: "same".into(), text: text.trim().to_string(), options: vec![text.clone()], ..Default::default() };
+        let mut result = AgentFact {
+            kind: "same".into(),
+            text: text.trim().to_string(),
+            options: vec![text.clone()],
+            ..Default::default()
+        };
         let covered = match parse_same(text) {
             Ok(Same::Rename(old, new)) => check.identity(option, Category::Rename, &old, &new, &mut result),
             Ok(Same::Move(old, new)) => check.identity(option, Category::Move, &old, &new, &mut result),
@@ -1307,20 +1752,38 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
         let (items, sentence) = match parse_change(text) {
             Ok(parsed) => parsed,
             Err(error) => {
-                results.push((AgentFact { kind: "change".into(), text: text.clone(), result: format!("false: {error}"), options: vec![text.clone()], ..Default::default() }, Vec::new()));
+                results.push((
+                    AgentFact {
+                        kind: "change".into(),
+                        text: text.clone(),
+                        result: format!("false: {error}"),
+                        options: vec![text.clone()],
+                        ..Default::default()
+                    },
+                    Vec::new(),
+                ));
                 item_sets.push(BTreeSet::new());
                 continue;
             }
         };
         // The key of the item set: the resolved names, so two forms of one path are one item.
-        let key: BTreeSet<String> = items.iter().map(|item| check.resolve(item).map(|target| target.name).unwrap_or_else(|_| plain(item))).collect();
+        let key: BTreeSet<String> = items
+            .iter()
+            .map(|item| check.resolve(item).map(|target| target.name).unwrap_or_else(|_| plain(item)))
+            .collect();
         if let Some(index) = item_sets.iter().position(|set| *set == key) {
             let fact = &mut results[first_change + index].0;
             fact.sentences.push(sentence);
             fact.options.push(text.clone());
             continue;
         }
-        let mut result = AgentFact { kind: "change".into(), text: items.iter().map(|item| format!("`{}`", plain(item))).collect::<Vec<_>>().join(", "), sentences: vec![sentence], options: vec![text.clone()], ..Default::default() };
+        let mut result = AgentFact {
+            kind: "change".into(),
+            text: items.iter().map(|item| format!("`{}`", plain(item))).collect::<Vec<_>>().join(", "),
+            sentences: vec![sentence],
+            options: vec![text.clone()],
+            ..Default::default()
+        };
         let covered = check.change(&items, &mut result);
         results.push((result, covered));
         item_sets.push(key);
@@ -1379,20 +1842,33 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
     for (index, unit) in check.units.iter().enumerate() {
         let fact = &facts[unit.fact];
         // [R77.1-3] A unit of an item whose changed bodies a proved claim explains has no line.
-        if covered_by[index].is_some() || !fact.category.agent_states() || check.test_unit(unit) || !check.existing(unit) || unit.items.last().is_some_and(|item| explained.contains(item)) {
+        if covered_by[index].is_some()
+            || !fact.category.agent_states()
+            || check.test_unit(unit)
+            || !check.existing(unit)
+            || unit.items.last().is_some_and(|item| explained.contains(item))
+        {
             continue;
         }
         // The edit without the place: the text of a fold, or the text of the fact.
         let text = match fact.sites.iter().find(|group| fact.folds(group)) {
             Some(group) => group.edit.clone(),
-            None => fact.at.as_ref().and_then(|at| fact.description.strip_suffix(&format!(" at `{at}`"))).unwrap_or(&fact.description).to_string(),
+            None => fact
+                .at
+                .as_ref()
+                .and_then(|at| fact.description.strip_suffix(&format!(" at `{at}`")))
+                .unwrap_or(&fact.description)
+                .to_string(),
         };
         let pattern = unit.edit.and_then(|edit| {
             let (old, new, a, b) = check.nodes(&check.edits[edit], 0)?;
             let file = |ws: &'_ Workspace, at: &Anchor| ws.items.get(&at.item).and_then(|item| ws.rust_files.get(&item.file)).cloned();
             generalize(a, b, &file(check.before, &old)?, &file(check.after, &new)?)
         });
-        let form = unit.edit.map(|edit| (check.edits[edit].text_before.clone(), check.edits[edit].text_after.clone())).unwrap_or_default();
+        let form = unit
+            .edit
+            .map(|edit| (check.edits[edit].text_before.clone(), check.edits[edit].text_after.clone()))
+            .unwrap_or_default();
         let key = |line: &Line| match (&line.pattern, &pattern) {
             (Some(a), Some(b)) => a == b,
             (None, None) => line.text == text && line.form == form,
@@ -1403,7 +1879,13 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
                 line.same_text &= line.text == text;
                 line.units.push(index);
             }
-            None => lines.push(Line { pattern, text, form, same_text: true, units: vec![index] }),
+            None => lines.push(Line {
+                pattern,
+                text,
+                form,
+                same_text: true,
+                units: vec![index],
+            }),
         }
     }
     let mut gaps: Vec<Gap> = Vec::new();
@@ -1423,7 +1905,10 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
         let quote = shell_quote;
         // R71.3-1: the concrete pattern of the edit, also for one place: the form of a line that
         // the check did not decide gives it ("if it does not change, --same 'rewrite …'").
-        gap.same = line.pattern.as_ref().map(|(from, to)| format!("--same {}", quote(&format!("rewrite {from} => {to}"))));
+        gap.same = line
+            .pattern
+            .as_ref()
+            .map(|(from, to)| format!("--same {}", quote(&format!("rewrite {from} => {to}"))));
         match line.pattern.filter(|_| line.units.len() > 1) {
             // One pattern covers each place of the group: the option that explains the most.
             Some((from, to)) => {
@@ -1446,10 +1931,14 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
         // The edits of one item that are in no group of equal edits make one line: one
         // `change` fact of the item states them all.
         let single = |gap: &Gap| gap.places.len() == 1 && gap.option.starts_with("--change ");
-        match gaps.iter_mut().find(|other| single(&gap) && other.items == gap.items && other.option == gap.option && (single(other) || other.text.ends_with(DIFFERENT))) {
+        match gaps.iter_mut().find(|other| {
+            single(&gap) && other.items == gap.items && other.option == gap.option && (single(other) || other.text.ends_with(DIFFERENT))
+        }) {
             Some(other) => {
                 other.places.extend(gap.places);
-                other.facts.extend(gap.facts.into_iter().filter(|fact| !other.facts.contains(fact)).collect::<Vec<_>>());
+                other
+                    .facts
+                    .extend(gap.facts.into_iter().filter(|fact| !other.facts.contains(fact)).collect::<Vec<_>>());
                 other.text = format!("{} {DIFFERENT}", other.places.len());
                 // R71.3-1: the patterns of the edits of the line, each one time; an edit with
                 // no pattern adds the general words.
@@ -1481,7 +1970,13 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
     for gap in &mut gaps {
         let decided_different = |line: &String| line.starts_with("different") || line.contains("; the body: different");
         gap.undecided = !gap.facts.is_empty()
-            && gap.facts.iter().all(|id| report.flow.as_ref().and_then(|flow| flow.equivalence.get(id)).is_some_and(|lines| !lines.is_empty() && !lines.iter().any(decided_different)));
+            && gap.facts.iter().all(|id| {
+                report
+                    .flow
+                    .as_ref()
+                    .and_then(|flow| flow.equivalence.get(id))
+                    .is_some_and(|lines| !lines.is_empty() && !lines.iter().any(decided_different))
+            });
         if gap.option.starts_with("--same ") {
             gap.same = Some(gap.option.clone());
         }
@@ -1539,19 +2034,46 @@ mod tests {
     fn a_gap_line_keeps_each_concrete_pattern_of_its_edits() {
         let a = Some("--same 'rewrite $a => $a + 1'".to_string());
         let b = Some("--same 'rewrite 2 => 3'".to_string());
-        assert_eq!(merge_patterns(a.clone(), b.clone()).as_deref(), Some("--same 'rewrite $a => $a + 1' --same 'rewrite 2 => 3'"));
-        assert_eq!(merge_patterns(merge_patterns(a.clone(), b.clone()), a.clone()).as_deref(), Some("--same 'rewrite $a => $a + 1' --same 'rewrite 2 => 3'"));
-        assert_eq!(merge_patterns(a.clone(), None), Some(format!("--same 'rewrite $a => $a + 1'{MORE_EDITS}")));
+        assert_eq!(
+            merge_patterns(a.clone(), b.clone()).as_deref(),
+            Some("--same 'rewrite $a => $a + 1' --same 'rewrite 2 => 3'")
+        );
+        assert_eq!(
+            merge_patterns(merge_patterns(a.clone(), b.clone()), a.clone()).as_deref(),
+            Some("--same 'rewrite $a => $a + 1' --same 'rewrite 2 => 3'")
+        );
+        assert_eq!(
+            merge_patterns(a.clone(), None),
+            Some(format!("--same 'rewrite $a => $a + 1'{MORE_EDITS}"))
+        );
     }
 
     // rule- R71.3-1
     #[test]
     fn a_gap_line_with_no_pattern_has_the_general_words() {
         assert_eq!(merge_patterns(None, None), None);
-        let gap = semilla_core::report::Gap { items: vec!["shop::f".into()], option: "--change 'shop::f=TEXT'".into(), undecided: true, same: None, ..Default::default() };
-        assert!(gap.suggestion().ends_with("if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit"), "{}", gap.suggestion());
-        let gap = semilla_core::report::Gap { same: Some("--same 'rewrite 2 => 3'".into()), ..gap };
-        assert!(gap.suggestion().ends_with("if it does not change, --same 'rewrite 2 => 3'"), "{}", gap.suggestion());
+        let gap = semilla_core::report::Gap {
+            items: vec!["shop::f".into()],
+            option: "--change 'shop::f=TEXT'".into(),
+            undecided: true,
+            same: None,
+            ..Default::default()
+        };
+        assert!(
+            gap.suggestion()
+                .ends_with("if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit"),
+            "{}",
+            gap.suggestion()
+        );
+        let gap = semilla_core::report::Gap {
+            same: Some("--same 'rewrite 2 => 3'".into()),
+            ..gap
+        };
+        assert!(
+            gap.suggestion().ends_with("if it does not change, --same 'rewrite 2 => 3'"),
+            "{}",
+            gap.suggestion()
+        );
         // A line that the check decided keeps its option.
         let decided = semilla_core::report::Gap { undecided: false, ..gap };
         assert_eq!(decided.suggestion(), "--change 'shop::f=TEXT'");
@@ -1560,10 +2082,19 @@ mod tests {
     #[test]
     fn the_forms_of_a_same_claim() {
         assert_eq!(parse_same("rename a::Old New"), Ok(Same::Rename("a::Old".into(), "New".into())));
-        assert_eq!(parse_same("move <A as B>::f => m::<A as B>::f"), Ok(Same::Move("<A as B>::f".into(), "m::<A as B>::f".into())));
-        assert_eq!(parse_same("rewrite $c.inner => $c.raw()"), Ok(Same::Rewrite("$c.inner".into(), "$c.raw()".into())));
+        assert_eq!(
+            parse_same("move <A as B>::f => m::<A as B>::f"),
+            Ok(Same::Move("<A as B>::f".into(), "m::<A as B>::f".into()))
+        );
+        assert_eq!(
+            parse_same("rewrite $c.inner => $c.raw()"),
+            Ok(Same::Rewrite("$c.inner".into(), "$c.raw()".into()))
+        );
         // The target of a path is a part of its word (design 56.1).
-        assert_eq!(parse_same("rename depot (test \"list\")::old depot (test \"list\")::new"), Ok(Same::Rename("depot (test \"list\")::old".into(), "depot (test \"list\")::new".into())));
+        assert_eq!(
+            parse_same("rename depot (test \"list\")::old depot (test \"list\")::new"),
+            Ok(Same::Rename("depot (test \"list\")::old".into(), "depot (test \"list\")::new".into()))
+        );
         // The negative cases: each one has a message for the agent.
         assert!(parse_same("rename depot (lib \"list\")::old new").unwrap_err().contains("rename OLD NEW"));
         assert!(parse_same("rename a").unwrap_err().contains("rename OLD NEW"));
@@ -1574,13 +2105,20 @@ mod tests {
         assert!(parse_same("swap a b").unwrap_err().contains("is not a kind"));
         assert!(parse_same("rewrite $c.inner").unwrap_err().contains("FROM => TO"));
         assert!(parse_same("rewrite $c => $c.raw()").unwrap_err().contains("only a variable"));
-        assert!(parse_same("rewrite $c.get() => $c.get($d)").unwrap_err().contains("`$d` is only in the new side"));
+        assert!(
+            parse_same("rewrite $c.get() => $c.get($d)")
+                .unwrap_err()
+                .contains("`$d` is only in the new side")
+        );
         assert!(parse_same("rewrite let x = => 1").unwrap_err().contains("is not an expression"));
     }
 
     #[test]
     fn the_form_of_a_change_fact() {
-        assert_eq!(parse_change("a::f, <A<B, C> as T>::g = the limit is inclusive"), Ok((vec!["a::f".into(), "<A<B, C> as T>::g".into()], "the limit is inclusive".into())));
+        assert_eq!(
+            parse_change("a::f, <A<B, C> as T>::g = the limit is inclusive"),
+            Ok((vec!["a::f".into(), "<A<B, C> as T>::g".into()], "the limit is inclusive".into()))
+        );
         assert!(parse_change("a::f").is_err());
         assert!(parse_change("a::f=  ").is_err());
         assert!(parse_change(",a::f=text").is_err());
@@ -1598,7 +2136,10 @@ mod tests {
 
     #[test]
     fn the_pairs_of_a_fact_text() {
-        assert_eq!(pairs("renamed `a::b` → `a::c`, with 2 `use` line(s)"), vec![("a::b".to_string(), "a::c".to_string())]);
+        assert_eq!(
+            pairs("renamed `a::b` → `a::c`, with 2 `use` line(s)"),
+            vec![("a::b".to_string(), "a::c".to_string())]
+        );
         assert!(pairs("removed `a::b` (a function)").is_empty());
     }
 

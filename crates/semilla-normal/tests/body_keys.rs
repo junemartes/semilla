@@ -18,7 +18,12 @@ fn ensure_driver(scratch: &Path) -> PathBuf {
         return path;
     }
     let target = scratch.join("driver-target");
-    let status = Command::new("cargo").args(["build", "-p", "semilla-mir", "--target-dir"]).arg(&target).current_dir(semilla_normal::cargo::semilla_workspace()).status().expect("cargo runs");
+    let status = Command::new("cargo")
+        .args(["build", "-p", "semilla-mir", "--target-dir"])
+        .arg(&target)
+        .current_dir(semilla_normal::cargo::semilla_workspace())
+        .status()
+        .expect("cargo runs");
     assert!(status.success(), "cannot build the driver");
     target.join("debug/semilla-mir-driver")
 }
@@ -33,15 +38,30 @@ fn keys(scratch: &Path, lib: &str, known: &[String]) -> (BTreeMap<String, Option
 
 /// [`keys`] with a second crate of the workspace (`user`, a user of `keys`), a feature list,
 /// and the unit of the record file to read.
-fn keys_of(scratch: &Path, lib: &str, user: Option<&str>, features: &[String], known: &[String], unit: &str) -> (BTreeMap<String, Option<String>>, usize) {
+fn keys_of(
+    scratch: &Path,
+    lib: &str,
+    user: Option<&str>,
+    features: &[String],
+    known: &[String],
+    unit: &str,
+) -> (BTreeMap<String, Option<String>>, usize) {
     let root = scratch.join("ws");
     let members = if user.is_some() { "members = [\".\", \"user\"]\n" } else { "" };
-    write(&root.join("Cargo.toml"), &format!("[package]\nname = \"keys\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\npath = \"src/lib.rs\"\n\n[features]\nextra = []\n\n[workspace]\n{members}"));
+    write(
+        &root.join("Cargo.toml"),
+        &format!(
+            "[package]\nname = \"keys\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\npath = \"src/lib.rs\"\n\n[features]\nextra = []\n\n[workspace]\n{members}"
+        ),
+    );
     write(&root.join("src/lib.rs"), lib);
     // The members change between the builds: the build writes a new lock file.
     let _ = std::fs::remove_file(root.join("Cargo.lock"));
     if let Some(user) = user {
-        write(&root.join("user/Cargo.toml"), "[package]\nname = \"user\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nkeys = { path = \"..\" }\n");
+        write(
+            &root.join("user/Cargo.toml"),
+            "[package]\nname = \"user\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nkeys = { path = \"..\" }\n",
+        );
         write(&root.join("user/src/lib.rs"), user);
     }
     let out = scratch.join("out");
@@ -52,10 +72,31 @@ fn keys_of(scratch: &Path, lib: &str, user: Option<&str>, features: &[String], k
     semilla_normal::cargo::set_known_file(&target, Some(&file));
     semilla_normal::run_cargo_check_delta_features(&root, "n0", &out, &target, features).unwrap_or_else(|error| panic!("{error:#}"));
     semilla_normal::cargo::set_known_file(&target, None);
-    let path = std::fs::read_dir(&out).unwrap().flatten().map(|entry| entry.path()).find(|path| path.file_name().is_some_and(|name| name.to_string_lossy().starts_with(unit.trim_start_matches('.').split('.').next().filter(|first| *first == "user").map(|_| "user.lib").unwrap_or("keys.lib"))) && path.extension().is_some_and(|extension| extension == "jsonl")).expect("a record file");
+    let path = std::fs::read_dir(&out)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| {
+            path.file_name().is_some_and(|name| {
+                name.to_string_lossy().starts_with(
+                    unit.trim_start_matches('.')
+                        .split('.')
+                        .next()
+                        .filter(|first| *first == "user")
+                        .map(|_| "user.lib")
+                        .unwrap_or("keys.lib"),
+                )
+            }) && path.extension().is_some_and(|extension| extension == "jsonl")
+        })
+        .expect("a record file");
     let text = std::fs::read_to_string(path).unwrap();
     let lines: Vec<serde_json::Value> = text.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
-    let list = lines.last().and_then(|last| last.get("semilla-keys")).and_then(|keys| keys.as_array()).expect("a keys line").clone();
+    let list = lines
+        .last()
+        .and_then(|last| last.get("semilla-keys"))
+        .and_then(|keys| keys.as_array())
+        .expect("a keys line")
+        .clone();
     let mut found = BTreeMap::new();
     let mut pointers = 0;
     for (line, key) in lines[1..lines.len() - 1].iter().zip(list) {
@@ -82,9 +123,17 @@ fn record_of_b(scratch: &Path, deep: bool) -> String {
     );
     keys(scratch, &lib, &[]);
     let out = scratch.join("out");
-    let path = std::fs::read_dir(&out).unwrap().flatten().map(|entry| entry.path()).find(|path| path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("keys.lib"))).expect("a record file");
+    let path = std::fs::read_dir(&out)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("keys.lib")))
+        .expect("a record file");
     let text = std::fs::read_to_string(path).unwrap();
-    text.lines().find(|line| line.contains("\"name\":\"keys::b\"")).expect("a record of b").to_string()
+    text.lines()
+        .find(|line| line.contains("\"name\":\"keys::b\""))
+        .expect("a record of b")
+        .to_string()
 }
 
 fn key_of(keys: &BTreeMap<String, Option<String>>, name: &str) -> String {
@@ -128,7 +177,9 @@ fn a_change_of_an_input_gives_a_new_key_and_an_equal_tree_gives_pointers() {
     assert_ne!(key_of(&first, "keys::reads"), key_of(&second, "keys::reads"));
     // A constant of a trait with no default: the value of the local impl is a part of the key
     // of its reader (and the key asks the compiler for no body of the trait constant).
-    let traited = format!("{BASE}\npub trait K {{\n    const Q: bool;\n}}\n\nimpl K for u64 {{\n    const Q: bool = true;\n}}\n\npub fn gate() -> u32 {{\n    if <u64 as K>::Q {{ 1 }} else {{ 0 }}\n}}\n");
+    let traited = format!(
+        "{BASE}\npub trait K {{\n    const Q: bool;\n}}\n\nimpl K for u64 {{\n    const Q: bool = true;\n}}\n\npub fn gate() -> u32 {{\n    if <u64 as K>::Q {{ 1 }} else {{ 0 }}\n}}\n"
+    );
     let (first, _) = keys(&scratch, &traited, &[]);
     let (second, _) = keys(&scratch, &traited.replace("= true;", "= !!!true;"), &[]);
     assert_ne!(key_of(&first, "keys::gate"), key_of(&second, "keys::gate"));
@@ -166,7 +217,9 @@ fn a_change_of_an_input_gives_a_new_key_and_an_equal_tree_gives_pointers() {
     // A line between a callee and its caller moves the caller only: a non-generic callee keeps
     // its key.
     // An impl that resolves a call: a new body of the method gives the caller a new key.
-    let resolved = format!("{BASE}\npub struct W;\n\nimpl Clone for W {{\n    fn clone(&self) -> W {{\n        W\n    }}\n}}\n\npub fn copy(w: &W) -> W {{\n    w.clone()\n}}\n");
+    let resolved = format!(
+        "{BASE}\npub struct W;\n\nimpl Clone for W {{\n    fn clone(&self) -> W {{\n        W\n    }}\n}}\n\npub fn copy(w: &W) -> W {{\n    w.clone()\n}}\n"
+    );
     let (first, _) = keys(&scratch, &resolved, &[]);
     let (second, _) = keys(&scratch, &resolved.replace("        W\n", "        let w = W;\n        w\n"), &[]);
     assert_ne!(key_of(&first, "keys::copy"), key_of(&second, "keys::copy"));
@@ -184,7 +237,14 @@ fn a_change_of_an_input_gives_a_new_key_and_an_equal_tree_gives_pointers() {
     let (plain, _) = keys_of(&scratch, &lib.replace("x * 3", "x * 4"), Some(user), &[], &[], "user");
     assert_eq!(key_of(&first, "user::uses"), key_of(&plain, "user::uses"));
     assert_eq!(key_of(&first, "user::alone"), key_of(&plain, "user::alone"));
-    let (generic, _) = keys_of(&scratch, &lib.replace("    x\n}", "    let y = x;\n    y\n}"), Some(user), &[], &[], "user");
+    let (generic, _) = keys_of(
+        &scratch,
+        &lib.replace("    x\n}", "    let y = x;\n    y\n}"),
+        Some(user),
+        &[],
+        &[],
+        "user",
+    );
     assert_eq!(key_of(&first, "user::uses"), key_of(&generic, "user::uses"));
     let (typed, _) = keys_of(&scratch, &lib.replace("pub b: u8,", "pub b: i8,"), Some(user), &[], &[], "user");
     assert_ne!(key_of(&first, "user::alone"), key_of(&typed, "user::alone"));

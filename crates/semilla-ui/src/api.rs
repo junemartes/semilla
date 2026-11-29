@@ -48,7 +48,11 @@ impl<T: serde::Serialize> IntoResponse for Json<T> {
 fn json_hidden(body: &str) -> String {
     let mut out = String::with_capacity(body.len());
     for c in body.chars() {
-        if semilla_core::text::is_hidden(c) && c != '\n' { out.push_str(&format!("\\u{:04x}", c as u32)) } else { out.push(c) }
+        if semilla_core::text::is_hidden(c) && c != '\n' {
+            out.push_str(&format!("\\u{:04x}", c as u32))
+        } else {
+            out.push(c)
+        }
     }
     out
 }
@@ -70,7 +74,11 @@ type ApiResult = Result<Json<Value>, ApiError>;
 
 pub fn router(ctx: Ctx, review_file: PathBuf) -> Router {
     let review = ReviewFile::load(&review_file);
-    let state = Arc::new(AppState { ctx, review: Mutex::new(review), review_file });
+    let state = Arc::new(AppState {
+        ctx,
+        review: Mutex::new(review),
+        review_file,
+    });
     Router::new()
         .route("/api/changeset", get(changeset))
         .route("/api/group/{id}", get(group))
@@ -99,7 +107,9 @@ async fn changeset(State(state): State<Shared>) -> ApiResult {
 
 async fn group(State(state): State<Shared>, Path(id): Path<String>) -> ApiResult {
     let review = review_of(&state);
-    summary::group_detail(&state.ctx, &review, &id).map(Json).ok_or_else(|| not_found(format!("group {id}")))
+    summary::group_detail(&state.ctx, &review, &id)
+        .map(Json)
+        .ok_or_else(|| not_found(format!("group {id}")))
 }
 
 #[derive(Deserialize)]
@@ -156,7 +166,10 @@ fn node_info(ctx: &Ctx, review: &ReviewFile, id: &str) -> ApiResult {
     if graph_node.is_none() && tree_node.is_none() && source.is_none() && claims.is_empty() {
         return Err(not_found(format!("node {id}")));
     }
-    let (source_key, pair) = ctx.source(id).map(|(key, pair)| (Some(key.to_string()), Some(pair))).unwrap_or((None, None));
+    let (source_key, pair) = ctx
+        .source(id)
+        .map(|(key, pair)| (Some(key.to_string()), Some(pair)))
+        .unwrap_or((None, None));
     let label = graph_node
         .map(|node| node.label.clone())
         .or_else(|| tree_node.map(|node| node.label.clone()))
@@ -237,8 +250,14 @@ fn node_neighbors(ctx: &Ctx, id: &str) -> ApiResult {
         .filter(|edge| edge.kind == semilla_core::view::GraphEdgeKind::Depends && edge.to == id)
         .map(|edge| edge.from.clone())
         .collect();
-    let children: Vec<String> =
-        ctx.data.graph.nodes.iter().filter(|other| other.parent.as_deref() == Some(id)).map(|other| other.id.clone()).collect();
+    let children: Vec<String> = ctx
+        .data
+        .graph
+        .nodes
+        .iter()
+        .filter(|other| other.parent.as_deref() == Some(id))
+        .map(|other| other.id.clone())
+        .collect();
     let edges: Vec<_> = ctx.data.graph.edges.iter().filter(|edge| edge.from == id || edge.to == id).collect();
     let impact: Vec<String> = graph::transitive_callers(ctx, id).into_iter().collect();
     Ok(Json(json!({
@@ -263,7 +282,9 @@ fn flow_response(ctx: &Ctx, flow: &FlowGraph, synthetic: bool) -> Value {
         .filter_map(|node| {
             let target = node.anchor.clone()?;
             // The link opens another flow view only if the target is in another frame.
-            let frame = ctx.flow_function(&target).or_else(|| graph::synthetic_flow(ctx, item_of(&target)).map(|flow| flow.function));
+            let frame = ctx
+                .flow_function(&target)
+                .or_else(|| graph::synthetic_flow(ctx, item_of(&target)).map(|flow| flow.function));
             let other_frame = frame.is_some_and(|frame| frame != flow.function);
             Some((node.id.clone(), json!({ "target": target, "flow": other_frame })))
         })
@@ -347,7 +368,10 @@ async fn source(State(state): State<Shared>, Path(id): Path<String>, Query(param
     let id = id.trim_start_matches('/');
     let version = params.v.unwrap_or_else(|| "after".to_string());
     if version != "before" && version != "after" {
-        return Err(ApiError(StatusCode::BAD_REQUEST, format!("v must be `before` or `after`, not `{version}`")));
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            format!("v must be `before` or `after`, not `{version}`"),
+        ));
     }
     let pick = |before: Option<&String>, after: Option<&String>| if version == "before" { before.cloned() } else { after.cloned() };
     // 1. The exact anchor in the sources.
@@ -363,7 +387,9 @@ async fn source(State(state): State<Shared>, Path(id): Path<String>, Query(param
         .find(|result| result.before.is_some() || result.after.is_some());
     if let Some(result) = claim {
         let text = pick(result.before.as_ref(), result.after.as_ref());
-        return Ok(Json(json!({ "id": id, "version": version, "key": id, "from": "claim", "claim": result.claim, "text": text })));
+        return Ok(Json(
+            json!({ "id": id, "version": version, "key": id, "from": "claim", "claim": result.claim, "text": text }),
+        ));
     }
     // 3. The item of the anchor.
     if let Some((key, pair)) = ctx.source(id) {
@@ -386,7 +412,12 @@ async fn review_state(State(state): State<Shared>) -> ApiResult {
     let ctx = &state.ctx;
     let claims: BTreeMap<&str, review::ReviewState> = ctx
         .all_claims()
-        .map(|(_, claim)| (claim.id.as_str(), review.state(&claim.id, ctx.claim_hashes.get(&claim.id).map(String::as_str))))
+        .map(|(_, claim)| {
+            (
+                claim.id.as_str(),
+                review.state(&claim.id, ctx.claim_hashes.get(&claim.id).map(String::as_str)),
+            )
+        })
         .collect();
     Ok(Json(json!({ "file": state.review_file.display().to_string(), "claims": claims })))
 }
@@ -407,8 +438,18 @@ fn target_claims(ctx: &Ctx, target: &str) -> Option<(&'static str, Vec<String>)>
         }
         return Some(("group", claims));
     }
-    ctx.subgroup(target)
-        .map(|subgroup| ("subgroup", subgroup.subgroup.claims.iter().filter(|claim| ctx.claim(claim).is_some()).cloned().collect()))
+    ctx.subgroup(target).map(|subgroup| {
+        (
+            "subgroup",
+            subgroup
+                .subgroup
+                .claims
+                .iter()
+                .filter(|claim| ctx.claim(claim).is_some())
+                .cloned()
+                .collect(),
+        )
+    })
 }
 
 async fn review_mark(State(state): State<Shared>, Path(target): Path<String>) -> ApiResult {
@@ -434,9 +475,12 @@ fn review_change(state: &AppState, target: &str, mark: bool) -> ApiResult {
             review.unmark(claim);
         }
     }
-    review
-        .save(&state.review_file)
-        .map_err(|error| ApiError(StatusCode::INTERNAL_SERVER_ERROR, format!("cannot write {}: {error}", state.review_file.display())))?;
+    review.save(&state.review_file).map_err(|error| {
+        ApiError(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("cannot write {}: {error}", state.review_file.display()),
+        )
+    })?;
     Ok(Json(json!({ "target": target, "kind": kind, "claims": claims, "reviewed": mark })))
 }
 
@@ -458,13 +502,21 @@ async fn pair_decision(State(state): State<Shared>, Query(params): Query<PairPar
     let decision = match params.decision.as_str() {
         "accepted" | "dismissed" => Some(params.decision.as_str()),
         "clear" => None,
-        other => return Err(ApiError(StatusCode::BAD_REQUEST, format!("unknown decision `{other}`; use accepted, dismissed, or clear"))),
+        other => {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                format!("unknown decision `{other}`; use accepted, dismissed, or clear"),
+            ));
+        }
     };
     let mut review = review_of(&state);
     review.set_pair(&key, decision, review::now());
-    review
-        .save(&state.review_file)
-        .map_err(|error| ApiError(StatusCode::INTERNAL_SERVER_ERROR, format!("cannot write {}: {error}", state.review_file.display())))?;
+    review.save(&state.review_file).map_err(|error| {
+        ApiError(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("cannot write {}: {error}", state.review_file.display()),
+        )
+    })?;
     Ok(Json(json!({ "pair": key, "decision": decision })))
 }
 
@@ -474,7 +526,11 @@ async fn static_file(uri: Uri) -> Response {
         return not_found(format!("API route {path}")).into_response();
     }
     match assets::find(path) {
-        Some(asset) => ([(header::CONTENT_TYPE, asset.content_type), (header::CACHE_CONTROL, "no-cache")], asset.bytes).into_response(),
+        Some(asset) => (
+            [(header::CONTENT_TYPE, asset.content_type), (header::CACHE_CONTROL, "no-cache")],
+            asset.bytes,
+        )
+            .into_response(),
         None => (StatusCode::NOT_FOUND, [(header::CONTENT_TYPE, "text/plain; charset=utf-8")], "not found").into_response(),
     }
 }

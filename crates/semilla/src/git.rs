@@ -24,7 +24,10 @@ use crate::store::Store;
 
 /// The hash of the empty tree in a repository with SHA-1 and with SHA-256 (design 62). A git
 /// tree is its content, so a tree with no entry has exactly one of these hashes.
-pub const EMPTY_TREES: [&str; 2] = ["4b825dc642cb6eb9a060e54bf8d69288fbee4904", "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"];
+pub const EMPTY_TREES: [&str; 2] = [
+    "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+    "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321",
+];
 
 /// True for the empty tree (the tree before a root commit).
 pub fn is_empty_tree(tree: &str) -> bool {
@@ -78,7 +81,17 @@ pub const SAFE_ENV: &[(&str, &str)] = &[
 ];
 
 /// The variables that can point git at other data. Semilla removes them from each git command.
-const REMOVED_ENV: &[&str] = &["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_EXTERNAL_DIFF", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_NAMESPACE"];
+const REMOVED_ENV: &[&str] = &[
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_EXTERNAL_DIFF",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_NAMESPACE",
+];
 
 /// A git command with the safe configuration and the safe environment.
 fn git_command() -> Command {
@@ -107,7 +120,12 @@ pub struct Repo {
 impl Repo {
     /// Finds the repository that contains `dir`.
     pub fn discover(dir: &Path) -> Result<Repo> {
-        let output = git_command().arg("-C").arg(dir).args(["rev-parse", "--show-toplevel"]).output().context("run git")?;
+        let output = git_command()
+            .arg("-C")
+            .arg(dir)
+            .args(["rev-parse", "--show-toplevel"])
+            .output()
+            .context("run git")?;
         if !output.status.success() {
             bail!("{} is not in a git repository", dir.display());
         }
@@ -188,7 +206,11 @@ impl Repo {
     pub fn parent(&self, commit: &str) -> Result<Option<String>> {
         let hash = self.git(&["rev-parse", "--verify", &format!("{commit}^{{commit}}")])?;
         let text = self.git(&["cat-file", "commit", &hash])?;
-        Ok(text.lines().take_while(|line| !line.is_empty()).find_map(|line| line.strip_prefix("parent ")).map(str::to_string))
+        Ok(text
+            .lines()
+            .take_while(|line| !line.is_empty())
+            .find_map(|line| line.strip_prefix("parent "))
+            .map(str::to_string))
     }
 
     /// Each parent of a commit, in order, from the raw commit object (design 62). The first
@@ -196,7 +218,12 @@ impl Repo {
     pub fn parents(&self, commit: &str) -> Result<Vec<String>> {
         let hash = self.git(&["rev-parse", "--verify", &format!("{commit}^{{commit}}")])?;
         let text = self.git(&["cat-file", "commit", &hash])?;
-        Ok(text.lines().take_while(|line| !line.is_empty()).filter_map(|line| line.strip_prefix("parent ")).map(str::to_string).collect())
+        Ok(text
+            .lines()
+            .take_while(|line| !line.is_empty())
+            .filter_map(|line| line.strip_prefix("parent "))
+            .map(str::to_string)
+            .collect())
     }
 
     /// The hash of the empty tree. Git knows this tree also when the object store does not
@@ -250,9 +277,21 @@ impl Repo {
         if entries.is_empty() {
             return Ok(());
         }
-        let mut child = git_command().arg("-C").arg(&self.root).args(["cat-file", "--batch"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().context("run git cat-file --batch")?;
+        let mut child = git_command()
+            .arg("-C")
+            .arg(&self.root)
+            .args(["cat-file", "--batch"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .context("run git cat-file --batch")?;
         let mut stdin = child.stdin.take().context("no stdin of git cat-file")?;
-        let hashes: Vec<String> = entries.iter().filter(|(_, entry)| entry.mode != "160000").map(|(_, entry)| entry.hash.clone()).collect();
+        let hashes: Vec<String> = entries
+            .iter()
+            .filter(|(_, entry)| entry.mode != "160000")
+            .map(|(_, entry)| entry.hash.clone())
+            .collect();
         // A second thread writes the requests, so that a full pipe cannot stop both sides.
         let writer = std::thread::spawn(move || {
             for hash in hashes {
@@ -273,7 +312,8 @@ impl Repo {
                 let mut header = String::new();
                 stdout.read_line(&mut header)?;
                 let mut parts = header.split_whitespace();
-                let (Some(hash), Some("blob"), Some(size)) = (parts.next(), parts.next(), parts.next().and_then(|size| size.parse::<usize>().ok())) else {
+                let (Some(hash), Some("blob"), Some(size)) = (parts.next(), parts.next(), parts.next().and_then(|size| size.parse::<usize>().ok()))
+                else {
                     bail!("the tree entry `{path}` is not a blob that git can read ({})", header.trim());
                 };
                 anyhow::ensure!(hash == entry.hash, "git gave object {hash} for the entry `{path}` ({})", entry.hash);
@@ -283,7 +323,12 @@ impl Repo {
                 stdout.read_exact(&mut newline)?;
                 if entry.mode == "120000" {
                     #[cfg(unix)]
-                    std::os::unix::fs::symlink(std::ffi::OsStr::new(std::str::from_utf8(&content).with_context(|| format!("the link `{path}` has a target that is not text"))?), &file)?;
+                    std::os::unix::fs::symlink(
+                        std::ffi::OsStr::new(
+                            std::str::from_utf8(&content).with_context(|| format!("the link `{path}` has a target that is not text"))?,
+                        ),
+                        &file,
+                    )?;
                     #[cfg(not(unix))]
                     std::fs::write(&file, &content)?;
                     continue;
@@ -324,7 +369,14 @@ impl Repo {
         let _ = std::fs::remove_file(&record);
         std::fs::create_dir_all(dir)?;
         remove_unknown(dir, dir, &entries)?;
-        let stale: Vec<(&String, &FileEntry)> = entries.iter().filter(|(path, entry)| known.get(*path).is_none_or(|state| file_state(&dir.join(path.as_str()), entry).as_deref() != Some(state))).collect();
+        let stale: Vec<(&String, &FileEntry)> = entries
+            .iter()
+            .filter(|(path, entry)| {
+                known
+                    .get(*path)
+                    .is_none_or(|state| file_state(&dir.join(path.as_str()), entry).as_deref() != Some(state))
+            })
+            .collect();
         semilla_core::timing::count(crate::recstore::WORK_PHASE, "trees written", 1);
         self.write_files(dir, &stale)?;
         let mut text = String::new();
@@ -407,16 +459,33 @@ impl Repo {
             let (Some(mode), Some(_), Some(hash), size) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
                 bail!("bad ls-tree line: {record}");
             };
-            anyhow::ensure!(is_safe_path(path), "tree {tree} has the unsafe path `{path}`; Semilla does not read this tree");
-            anyhow::ensure!(matches!(mode, "100644" | "100755" | "120000" | "160000"), "tree {tree} has the mode {mode} for `{path}`; Semilla does not read this tree");
+            anyhow::ensure!(
+                is_safe_path(path),
+                "tree {tree} has the unsafe path `{path}`; Semilla does not read this tree"
+            );
+            anyhow::ensure!(
+                matches!(mode, "100644" | "100755" | "120000" | "160000"),
+                "tree {tree} has the mode {mode} for `{path}`; Semilla does not read this tree"
+            );
             let size = size.and_then(|s| s.parse().ok()).unwrap_or(0);
-            let entry = FileEntry { mode: mode.to_string(), hash: hash.to_string(), size };
-            anyhow::ensure!(entries.insert(path.to_string(), entry).is_none(), "tree {tree} has two entries for the path `{path}`; Semilla does not read this tree");
+            let entry = FileEntry {
+                mode: mode.to_string(),
+                hash: hash.to_string(),
+                size,
+            };
+            anyhow::ensure!(
+                entries.insert(path.to_string(), entry).is_none(),
+                "tree {tree} has two entries for the path `{path}`; Semilla does not read this tree"
+            );
         }
         for path in entries.keys() {
             let mut parent = Path::new(path).parent();
             while let Some(folder) = parent.filter(|folder| !folder.as_os_str().is_empty()) {
-                anyhow::ensure!(!entries.contains_key(&*folder.to_string_lossy()), "tree {tree} has a file and a folder with the path `{}`; Semilla does not read this tree", folder.display());
+                anyhow::ensure!(
+                    !entries.contains_key(&*folder.to_string_lossy()),
+                    "tree {tree} has a file and a folder with the path `{}`; Semilla does not read this tree",
+                    folder.display()
+                );
                 parent = folder.parent();
             }
         }
@@ -425,7 +494,11 @@ impl Repo {
 
     /// The files that differ between two trees.
     pub fn changed_files(&self, from: &str, to: &str) -> Result<Vec<String>> {
-        Ok(self.git(&["diff-tree", "-r", "--name-only", "--no-renames", from, to])?.lines().map(str::to_string).collect())
+        Ok(self
+            .git(&["diff-tree", "-r", "--name-only", "--no-renames", from, to])?
+            .lines()
+            .map(str::to_string)
+            .collect())
     }
 
     /// Stores a note on a commit, under `refs/notes/semilla`.
@@ -453,7 +526,11 @@ impl Repo {
 /// True if a tree path stays in the folder of the tree: it is relative, and no part is empty,
 /// `.`, `..`, or `.git`.
 fn is_safe_path(path: &str) -> bool {
-    !path.is_empty() && !path.contains('\\') && path.split('/').all(|part| !part.is_empty() && part != "." && part != ".." && !part.eq_ignore_ascii_case(".git"))
+    !path.is_empty()
+        && !path.contains('\\')
+        && path
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != ".." && !part.eq_ignore_ascii_case(".git"))
 }
 
 /// Makes the place of a tree entry ready: each parent is a real folder in `dir` (not a link),
@@ -487,7 +564,13 @@ fn prepare_place(dir: &Path, path: &str) -> Result<()> {
 /// change time of a file, so a build that edits a file changes this state.
 fn file_state(file: &Path, entry: &FileEntry) -> Option<String> {
     let meta = std::fs::symlink_metadata(file).ok()?;
-    let kind = if meta.file_type().is_symlink() { "link" } else if meta.is_dir() { "folder" } else { "file" };
+    let kind = if meta.file_type().is_symlink() {
+        "link"
+    } else if meta.is_dir() {
+        "folder"
+    } else {
+        "file"
+    };
     let expected = match entry.mode.as_str() {
         "120000" => "link",
         "160000" => "folder",
@@ -499,7 +582,14 @@ fn file_state(file: &Path, entry: &FileEntry) -> Option<String> {
     #[cfg(unix)]
     let times = {
         use std::os::unix::fs::MetadataExt;
-        format!("{}.{}-{}.{}-{:o}", meta.mtime(), meta.mtime_nsec(), meta.ctime(), meta.ctime_nsec(), meta.mode())
+        format!(
+            "{}.{}-{}.{}-{:o}",
+            meta.mtime(),
+            meta.mtime_nsec(),
+            meta.ctime(),
+            meta.ctime_nsec(),
+            meta.mode()
+        )
     };
     #[cfg(not(unix))]
     let times = format!("{:?}", meta.modified().ok());
@@ -570,7 +660,11 @@ pub fn parse_hunks(text: &str) -> Vec<Hunk> {
         if let Some(rest) = line.strip_prefix("--- ") {
             old_file = rest.strip_prefix("a/").unwrap_or(rest).to_string();
         } else if let Some(rest) = line.strip_prefix("+++ ") {
-            file = if rest == "/dev/null" { old_file.clone() } else { rest.strip_prefix("b/").unwrap_or(rest).to_string() };
+            file = if rest == "/dev/null" {
+                old_file.clone()
+            } else {
+                rest.strip_prefix("b/").unwrap_or(rest).to_string()
+            };
         } else if let Some(rest) = line.strip_prefix("@@ -") {
             let Some((ranges, _)) = rest.split_once(" @@") else { continue };
             let Some((old, new)) = ranges.split_once(" +") else { continue };
@@ -581,7 +675,14 @@ pub fn parse_hunks(text: &str) -> Vec<Hunk> {
                 }
             };
             let ((old_start, old_count), (new_start, new_count)) = (range(old), range(new));
-            hunks.push(Hunk { file: file.clone(), old_start, old_count, new_start, new_count, lines: Vec::new() });
+            hunks.push(Hunk {
+                file: file.clone(),
+                old_start,
+                old_count,
+                new_start,
+                new_count,
+                lines: Vec::new(),
+            });
         } else if (line.starts_with('-') || line.starts_with('+')) && !hunks.is_empty() {
             hunks.last_mut().unwrap().lines.push(line.to_string());
         } else if line.starts_with("diff --git") {
@@ -627,7 +728,18 @@ mod tests {
         for path in ["src/lib.rs", "a/b/c", "LICENSE", ".cargo/config.toml", "a..b/c"] {
             assert!(is_safe_path(path), "{path}");
         }
-        for path in ["", "/etc/passwd", "../x", "a/../../x", "a//b", "./a", "a/.", ".git/config", "a/.GIT/hooks/x", "a\\..\\b"] {
+        for path in [
+            "",
+            "/etc/passwd",
+            "../x",
+            "a/../../x",
+            "a//b",
+            "./a",
+            "a/.",
+            ".git/config",
+            "a/.GIT/hooks/x",
+            "a\\..\\b",
+        ] {
             assert!(!is_safe_path(path), "{path}");
         }
     }

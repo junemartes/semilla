@@ -19,7 +19,26 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The names of the checks. A line `known_failure: NAME: CAUSE` of a case names one of them.
-const CHECKS: &[&str] = &["expected", "exit", "must_match", "must_not_match", "same_facts", "cover", "empty_change", "same_result", "tags", "agent_facts", "reader", "comments", "equivalence", "after_commit", "full_text", "ast_map", "templates", "control_map"];
+const CHECKS: &[&str] = &[
+    "expected",
+    "exit",
+    "must_match",
+    "must_not_match",
+    "same_facts",
+    "cover",
+    "empty_change",
+    "same_result",
+    "tags",
+    "agent_facts",
+    "reader",
+    "comments",
+    "equivalence",
+    "after_commit",
+    "full_text",
+    "ast_map",
+    "templates",
+    "control_map",
+];
 
 /// A spotlight line of `semilla step` with no reason, in the form of a tag after the commit
 /// (design 62): `✗ spotlight…: TEXT; it needs a reason: --reason '…'` gives
@@ -27,14 +46,30 @@ const CHECKS: &[&str] = &["expected", "exit", "must_match", "must_not_match", "s
 fn open_spotlight(line: &str) -> String {
     let trimmed = line.trim_start();
     match (trimmed.strip_prefix("✗ spotlight"), line.rfind("; it needs a reason: --reason ")) {
-        (Some(_), Some(at)) => format!("{}! spotlight{}; open: no reason given", &line[..line.len() - trimmed.len()], &line[line.len() - trimmed.len() + "✗ spotlight".len()..at]),
+        (Some(_), Some(at)) => format!(
+            "{}! spotlight{}; open: no reason given",
+            &line[..line.len() - trimmed.len()],
+            &line[line.len() - trimmed.len() + "✗ spotlight".len()..at]
+        ),
         _ => line.to_string(),
     }
 }
 
 /// The line diff command of design 55.8. The test has its own copy of the options: it does not
 /// read them from the product.
-const LINE_DIFF: &[&str] = &["diff", "-U0", "--inter-hunk-context=0", "--diff-algorithm=myers", "--indent-heuristic", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-relative", "--text", "--no-color"];
+const LINE_DIFF: &[&str] = &[
+    "diff",
+    "-U0",
+    "--inter-hunk-context=0",
+    "--diff-algorithm=myers",
+    "--indent-heuristic",
+    "--no-renames",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-relative",
+    "--text",
+    "--no-color",
+];
 
 /// One case of the set.
 struct Case {
@@ -89,7 +124,23 @@ fn base64(text: &str) -> Result<Vec<u8>, String> {
 
 impl Case {
     fn parse(id: &str, file: &Path, text: &str) -> Result<Case, String> {
-        let mut case = Case { id: id.to_string(), file: file.to_path_buf(), options: Vec::new(), exit: None, must_match: Vec::new(), must_not_match: Vec::new(), different: Vec::new(), same_facts: false, refactor: false, known: Vec::new(), old: BTreeMap::new(), new: BTreeMap::new(), next: BTreeMap::new(), head: String::new(), expected: None };
+        let mut case = Case {
+            id: id.to_string(),
+            file: file.to_path_buf(),
+            options: Vec::new(),
+            exit: None,
+            must_match: Vec::new(),
+            must_not_match: Vec::new(),
+            different: Vec::new(),
+            same_facts: false,
+            refactor: false,
+            known: Vec::new(),
+            old: BTreeMap::new(),
+            new: BTreeMap::new(),
+            next: BTreeMap::new(),
+            head: String::new(),
+            expected: None,
+        };
         const EXPECTED: &str = "=== expected\n";
         let (head, expected) = match text.find(&format!("\n{EXPECTED}")) {
             Some(at) => (&text[..at + 1], Some(text[at + 1 + EXPECTED.len()..].to_string())),
@@ -136,7 +187,9 @@ impl Case {
                     "note" => {}
                     // A marker of the rule index (design 57.6): no test reads it now; the line stays.
                     "rule+" | "rule-" => {
-                        if value.split_whitespace().next().is_none() || !value.split_whitespace().all(|name| name.starts_with('R') && name.contains('-')) {
+                        if value.split_whitespace().next().is_none()
+                            || !value.split_whitespace().all(|name| name.starts_with('R') && name.contains('-'))
+                        {
                             return Err(format!("the marker `{line}` names no identity of a rule"));
                         }
                     }
@@ -230,7 +283,9 @@ mod pattern {
                 Some('+') => (1, None),
                 Some('?') => (0, Some(1)),
                 Some('{') => {
-                    let end = (self.at..self.chars.len()).find(|at| self.chars[*at] == '}').ok_or("a count `{` has no end")?;
+                    let end = (self.at..self.chars.len())
+                        .find(|at| self.chars[*at] == '}')
+                        .ok_or("a count `{` has no end")?;
                     let text: String = self.chars[self.at + 1..end].iter().collect();
                     let number = |text: &str| text.parse::<usize>().map_err(|_| format!("`{text}` is not a count"));
                     let range = match text.split_once(',') {
@@ -336,16 +391,30 @@ mod pattern {
 
     impl Pattern {
         pub fn new(text: &str) -> Result<Pattern, String> {
-            let mut pattern = Pattern { nodes: Vec::new(), fold: false, lines: false, dot_all: false };
+            let mut pattern = Pattern {
+                nodes: Vec::new(),
+                fold: false,
+                lines: false,
+                dot_all: false,
+            };
             let mut rest = text;
-            while let Some(flags) = rest.strip_prefix("(?").and_then(|tail| tail.split_once(')')).filter(|(flags, _)| !flags.is_empty() && flags.chars().all(|c| "ims".contains(c))) {
+            while let Some(flags) = rest
+                .strip_prefix("(?")
+                .and_then(|tail| tail.split_once(')'))
+                .filter(|(flags, _)| !flags.is_empty() && flags.chars().all(|c| "ims".contains(c)))
+            {
                 pattern.fold |= flags.0.contains('i');
                 pattern.lines |= flags.0.contains('m');
                 pattern.dot_all |= flags.0.contains('s');
                 rest = flags.1;
             }
-            let mut parser = Parser { chars: rest.chars().collect(), at: 0 };
-            pattern.nodes = parser.alternatives().map_err(|error| format!("the regular expression `{text}`: {error}"))?;
+            let mut parser = Parser {
+                chars: rest.chars().collect(),
+                at: 0,
+            };
+            pattern.nodes = parser
+                .alternatives()
+                .map_err(|error| format!("the regular expression `{text}`: {error}"))?;
             if parser.at != parser.chars.len() {
                 return Err(format!("the regular expression `{text}`: a `)` has no start"));
             }
@@ -371,9 +440,22 @@ mod pattern {
             }
         }
 
-        fn repeat(&self, inner: &Node, min: usize, max: Option<usize>, count: usize, text: &[char], at: usize, then: &mut dyn FnMut(usize) -> bool) -> bool {
+        fn repeat(
+            &self,
+            inner: &Node,
+            min: usize,
+            max: Option<usize>,
+            count: usize,
+            text: &[char],
+            at: usize,
+            then: &mut dyn FnMut(usize) -> bool,
+        ) -> bool {
             // The longest match first, as in the usual engines.
-            if max.is_none_or(|max| count < max) && self.sequence(std::slice::from_ref(inner), text, at, &mut |next| next > at && self.repeat(inner, min, max, count + 1, text, next, then)) {
+            if max.is_none_or(|max| count < max)
+                && self.sequence(std::slice::from_ref(inner), text, at, &mut |next| {
+                    next > at && self.repeat(inner, min, max, count + 1, text, next, then)
+                })
+            {
                 return true;
             }
             count >= min && then(at)
@@ -388,7 +470,11 @@ mod pattern {
                 Node::Char(c) => text.get(at).filter(|found| fold(**found) == fold(*c)).map(|_| at + 1),
                 Node::Set(ranges, not) => {
                     let found = *text.get(at)?;
-                    let inside = ranges.iter().any(|(low, high)| (*low..=*high).contains(&found) || (self.fold && ((*low..=*high).contains(&found.to_ascii_lowercase()) || (*low..=*high).contains(&found.to_ascii_uppercase()))));
+                    let inside = ranges.iter().any(|(low, high)| {
+                        (*low..=*high).contains(&found)
+                            || (self.fold
+                                && ((*low..=*high).contains(&found.to_ascii_lowercase()) || (*low..=*high).contains(&found.to_ascii_uppercase())))
+                    });
                     (inside != *not).then_some(at + 1)
                 }
                 Node::Group(_) | Node::Repeat(..) => unreachable!("the sequence takes these nodes"),
@@ -432,7 +518,16 @@ impl Run {
 /// The variables of git for each command of a case: no configuration of the user or of the
 /// system, and a fixed author and date. So each machine gets the same trees.
 fn git_env(command: &mut Command) {
-    for (key, value) in [("GIT_CONFIG_GLOBAL", "/dev/null"), ("GIT_CONFIG_NOSYSTEM", "1"), ("GIT_AUTHOR_NAME", "Case"), ("GIT_AUTHOR_EMAIL", "case@example.com"), ("GIT_COMMITTER_NAME", "Case"), ("GIT_COMMITTER_EMAIL", "case@example.com"), ("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z"), ("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")] {
+    for (key, value) in [
+        ("GIT_CONFIG_GLOBAL", "/dev/null"),
+        ("GIT_CONFIG_NOSYSTEM", "1"),
+        ("GIT_AUTHOR_NAME", "Case"),
+        ("GIT_AUTHOR_EMAIL", "case@example.com"),
+        ("GIT_COMMITTER_NAME", "Case"),
+        ("GIT_COMMITTER_EMAIL", "case@example.com"),
+        ("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z"),
+        ("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z"),
+    ] {
         command.env(key, value);
     }
 }
@@ -443,7 +538,18 @@ fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
     // a lock file in `.git` for a short time, and the copy of the repository can meet that file.
     command
         .current_dir(repo)
-        .args(["-c", "core.autocrlf=false", "-c", "core.quotePath=false", "-c", "core.safecrlf=false", "-c", "maintenance.auto=false", "-c", "gc.auto=0"])
+        .args([
+            "-c",
+            "core.autocrlf=false",
+            "-c",
+            "core.quotePath=false",
+            "-c",
+            "core.safecrlf=false",
+            "-c",
+            "maintenance.auto=false",
+            "-c",
+            "gc.auto=0",
+        ])
         .args(args);
     git_env(&mut command);
     let output = command.output().map_err(|error| format!("git does not start: {error}"))?;
@@ -457,7 +563,11 @@ fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
 /// folder of the repository, and the folder of the cache.
 fn normal(text: &str, folder: &Path) -> String {
     let mut text = text.to_string();
-    for (path, name) in [(folder.join("repo"), "<REPO>"), (folder.join("cache"), "<CACHE>"), (folder.to_path_buf(), "<FOLDER>")] {
+    for (path, name) in [
+        (folder.join("repo"), "<REPO>"),
+        (folder.join("cache"), "<CACHE>"),
+        (folder.to_path_buf(), "<FOLDER>"),
+    ] {
         text = text.replace(&path.to_string_lossy().to_string(), name);
     }
     let chars: Vec<char> = text.chars().collect();
@@ -483,9 +593,15 @@ fn normal(text: &str, folder: &Path) -> String {
     }
     // The time of a build check changes with each run: `build check: RESULT (1.2 s)`.
     out.lines()
-        .map(|line| match line.strip_prefix("build check: ").and_then(|rest| rest.strip_suffix(" s)")).and_then(|rest| rest.rsplit_once(" (")) {
-            Some((result, time)) if time.parse::<f64>().is_ok() => format!("build check: {result} (<TIME>)"),
-            _ => line.to_string(),
+        .map(|line| {
+            match line
+                .strip_prefix("build check: ")
+                .and_then(|rest| rest.strip_suffix(" s)"))
+                .and_then(|rest| rest.rsplit_once(" ("))
+            {
+                Some((result, time)) if time.parse::<f64>().is_ok() => format!("build check: {result} (<TIME>)"),
+                _ => line.to_string(),
+            }
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -541,8 +657,15 @@ fn blocks(text: &str, starts: &dyn Fn(&str) -> bool) -> Vec<Block> {
     let mut out = Vec::new();
     for (index, line) in lines.iter().enumerate() {
         if starts(line.trim_start()) {
-            let subs = lines[index + 1..].iter().take_while(|sub| !sub.trim().is_empty() && indent(sub) > indent(line)).map(|sub| sub.trim().to_string()).collect();
-            out.push(Block { head: line.trim().to_string(), subs });
+            let subs = lines[index + 1..]
+                .iter()
+                .take_while(|sub| !sub.trim().is_empty() && indent(sub) > indent(line))
+                .map(|sub| sub.trim().to_string())
+                .collect();
+            out.push(Block {
+                head: line.trim().to_string(),
+                subs,
+            });
         }
     }
     out
@@ -581,7 +704,9 @@ fn equivalence_problems(output: &str, different: &[String]) -> Vec<String> {
 fn reach_problems(output: &str) -> Vec<String> {
     let mut problems = Vec::new();
     let lines: Vec<&str> = output.lines().collect();
-    let Some(start) = lines.iter().position(|line| line.trim_start().starts_with("reached bodies: ")) else { return problems };
+    let Some(start) = lines.iter().position(|line| line.trim_start().starts_with("reached bodies: ")) else {
+        return problems;
+    };
     let indent = lines[start].len() - lines[start].trim_start().len();
     let mut reached: Vec<String> = Vec::new();
     for line in &lines[start + 1..] {
@@ -598,12 +723,18 @@ fn reach_problems(output: &str) -> Vec<String> {
             rest
         });
         let fold = text.contains(" bodies: ") && text.split(' ').next().is_some_and(|count| count.parse::<usize>().is_ok());
-        let result = if fold { text.split_once(" bodies: ").map(|(_, rest)| rest) } else { result };
+        let result = if fold {
+            text.split_once(" bodies: ").map(|(_, rest)| rest)
+        } else {
+            result
+        };
         let Some(result) = result else {
             problems.push(format!("a line of the reached bodies has no result: {text}"));
             continue;
         };
-        let known = result.starts_with("different through ") || result.starts_with("reached through ") || (result.starts_with("equivalent") && result.contains("(proved after inlining "));
+        let known = result.starts_with("different through ")
+            || result.starts_with("reached through ")
+            || (result.starts_with("equivalent") && result.contains("(proved after inlining "));
         if !known {
             problems.push(format!("a reached body has a result that is not a result of the walk: {text}"));
         }
@@ -641,7 +772,12 @@ fn fact_text(head: &str) -> String {
 /// The sub lines of a block without the lines that name a tag (design 55.3: "A gap line names
 /// its tag"). Each other sub line stays.
 fn no_tag_subs(block: &Block) -> Vec<String> {
-    block.subs.iter().filter(|sub| !sub.starts_with("tags: ") && !sub.starts_with("tag: ") && sub.as_str() != "not in a tag").cloned().collect()
+    block
+        .subs
+        .iter()
+        .filter(|sub| !sub.starts_with("tags: ") && !sub.starts_with("tag: ") && sub.as_str() != "not in a tag")
+        .cloned()
+        .collect()
 }
 
 /// The note below the first comment with no edit of an output (design 58.4).
@@ -662,7 +798,10 @@ struct Comment {
 /// Splits the sub lines of a fact (design 58.6): each sub line that is not a line of a comment,
 /// and the comments. The note of design 58.4 is in no list.
 fn comment_subs(subs: &[String]) -> (Vec<String>, Vec<Comment>) {
-    let is_head = |line: &str| (line.starts_with("docs ") || line.starts_with("comment ")) && (line.contains(NO_EDIT) || line.contains(" in this step: see f") || line.contains(", with no pair in the "));
+    let is_head = |line: &str| {
+        (line.starts_with("docs ") || line.starts_with("comment "))
+            && (line.contains(NO_EDIT) || line.contains(" in this step: see f") || line.contains(", with no pair in the "))
+    };
     let (mut other, mut comments) = (Vec::new(), Vec::new());
     let mut index = 0;
     while index < subs.len() {
@@ -680,11 +819,20 @@ fn comment_subs(subs: &[String]) -> (Vec<String>, Vec<Comment>) {
                 text.push(next.strip_prefix("| ").unwrap_or("").to_string());
                 index += 1;
             }
-            comments.push(Comment { head: head.to_string(), text: Some(text) });
+            comments.push(Comment {
+                head: head.to_string(),
+                text: Some(text),
+            });
         } else if let Some((head, text)) = line.split_once("): `").filter(|_| line.ends_with('`')) {
-            comments.push(Comment { head: format!("{head})"), text: Some(vec![text[..text.len() - 1].to_string()]) });
+            comments.push(Comment {
+                head: format!("{head})"),
+                text: Some(vec![text[..text.len() - 1].to_string()]),
+            });
         } else {
-            comments.push(Comment { head: line.clone(), text: None });
+            comments.push(Comment {
+                head: line.clone(),
+                text: None,
+            });
         }
     }
     (other, comments)
@@ -696,13 +844,19 @@ fn comment_subs(subs: &[String]) -> (Vec<String>, Vec<Comment>) {
 /// and a tag or a fact of the agent changes that order.
 fn comments_of(output: &str) -> Vec<Comment> {
     let facts = facts(output);
-    let texts: BTreeMap<&str, String> = facts.iter().filter_map(|fact| Some((fact.head.strip_prefix("◆ ")?.split(' ').next()?, fact_text(&fact.head)))).collect();
+    let texts: BTreeMap<&str, String> = facts
+        .iter()
+        .filter_map(|fact| Some((fact.head.strip_prefix("◆ ")?.split(' ').next()?, fact_text(&fact.head))))
+        .collect();
     let mut out = Vec::new();
     for fact in &facts {
         for mut comment in comment_subs(&fact.subs).1 {
             const SEE: &str = " in this step: see ";
             if let Some((start, ids)) = comment.head.clone().split_once(SEE) {
-                let names: Vec<String> = ids.split(", ").map(|id| texts.get(id).cloned().unwrap_or_else(|| id.to_string())).collect();
+                let names: Vec<String> = ids
+                    .split(", ")
+                    .map(|id| texts.get(id).cloned().unwrap_or_else(|| id.to_string()))
+                    .collect();
                 comment.head = format!("{start}{SEE}{}", names.join(" | "));
             }
             out.push(comment);
@@ -722,7 +876,14 @@ fn tree_comments(text: &str) -> Vec<(usize, usize, String)> {
     let mut out = Vec::new();
     for element in file.syntax().descendants_with_tokens() {
         let (range, part) = match &element {
-            NodeOrToken::Token(token) if matches!(token.kind(), SyntaxKind::COMMENT | SyntaxKind::OUTER_DOC_COMMENT | SyntaxKind::INNER_DOC_COMMENT) => (token.text_range(), token.text().to_string()),
+            NodeOrToken::Token(token)
+                if matches!(
+                    token.kind(),
+                    SyntaxKind::COMMENT | SyntaxKind::OUTER_DOC_COMMENT | SyntaxKind::INNER_DOC_COMMENT
+                ) =>
+            {
+                (token.text_range(), token.text().to_string())
+            }
             NodeOrToken::Node(node) if node.kind() == SyntaxKind::ATTR => {
                 let compact: String = node.text().to_string().chars().filter(|c| !c.is_whitespace()).collect();
                 if !compact.starts_with("#[doc=") && !compact.starts_with("#![doc=") {
@@ -735,7 +896,11 @@ fn tree_comments(text: &str) -> Vec<(usize, usize, String)> {
         let (start, end) = (usize::from(range.start()), usize::from(range.end()));
         // The line end is not a part of the text of a comment (design 58.1): the token of a
         // line comment in a file with CR LF line ends has the CR.
-        out.push((line(start), line(end.saturating_sub(1).max(start)), part.replace("\r\n", "\n").trim_end_matches('\r').to_string()));
+        out.push((
+            line(start),
+            line(end.saturating_sub(1).max(start)),
+            part.replace("\r\n", "\n").trim_end_matches('\r').to_string(),
+        ));
     }
     out
 }
@@ -748,7 +913,11 @@ fn comment_problems(output: &str, old: &BTreeMap<String, Vec<u8>>, new: &BTreeMa
     let mut problems = Vec::new();
     let mut seen: BTreeSet<Comment> = BTreeSet::new();
     // The lines of a text as an output shows them: a hidden character is an escape.
-    let shown = |text: &str| -> Vec<String> { text.split('\n').map(|line| semilla_core::text::inline(line).trim_end().to_string()).collect() };
+    let shown = |text: &str| -> Vec<String> {
+        text.split('\n')
+            .map(|line| semilla_core::text::inline(line).trim_end().to_string())
+            .collect()
+    };
     // The lines of the `docs` facts, for an output that shows the positions (`status --verbose`).
     let mut docs_lines: BTreeSet<Line> = BTreeSet::new();
     for fact in facts(output).iter().filter(|fact| fact.head.ends_with("[docs]")) {
@@ -778,7 +947,10 @@ fn comment_problems(output: &str, old: &BTreeMap<String, Vec<u8>>, new: &BTreeMa
             let lines = match position_lines(rest.strip_suffix(')').unwrap_or(rest)) {
                 Ok(lines) if !lines.is_empty() && lines.iter().all(|(file, old, _)| !old && *file == lines[0].0) => lines,
                 _ => {
-                    problems.push(format!("the position of a comment with no edit is not a range of lines of one file of the new tree: {}", comment.head));
+                    problems.push(format!(
+                        "the position of a comment with no edit is not a range of lines of one file of the new tree: {}",
+                        comment.head
+                    ));
                     continue;
                 }
             };
@@ -788,16 +960,32 @@ fn comment_problems(output: &str, old: &BTreeMap<String, Vec<u8>>, new: &BTreeMa
                 problems.push(format!("a `docs` fact has a line of a comment with no edit: {}", comment.head));
                 continue;
             }
-            let parts: Vec<(usize, usize, String)> = new.get(file).map(|bytes| tree_comments(&String::from_utf8_lossy(bytes))).unwrap_or_default().into_iter().filter(|(start, end, _)| first <= *start && *end <= last).collect();
+            let parts: Vec<(usize, usize, String)> = new
+                .get(file)
+                .map(|bytes| tree_comments(&String::from_utf8_lossy(bytes)))
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|(start, end, _)| first <= *start && *end <= last)
+                .collect();
             let in_tree: Vec<String> = parts.iter().flat_map(|(_, _, part)| shown(part)).collect();
             let in_output: Vec<String> = text.iter().map(|line| line.trim_end().to_string()).collect();
             // A cut text: its lines are the first lines of the comment, and the note gives the
             // count of the lines of the comment.
-            let number = |words: &str, before: &str| words.split(before).next().and_then(|head| head.rsplit(' ').next()).and_then(|word| word.parse::<usize>().ok());
+            let number = |words: &str, before: &str| {
+                words
+                    .split(before)
+                    .next()
+                    .and_then(|head| head.rsplit(' ').next())
+                    .and_then(|word| word.parse::<usize>().ok())
+            };
             let in_tree = match &cut {
                 Some(note) if number(note, " lines,") == Some(in_tree.len()) => in_tree.into_iter().take(in_output.len()).collect(),
                 Some(note) => {
-                    problems.push(format!("the note of a cut comment does not give the count of its lines ({}): {}", in_tree.len(), note));
+                    problems.push(format!(
+                        "the note of a cut comment does not give the count of its lines ({}): {}",
+                        in_tree.len(),
+                        note
+                    ));
                     continue;
                 }
                 None => in_tree,
@@ -816,14 +1004,23 @@ fn comment_problems(output: &str, old: &BTreeMap<String, Vec<u8>>, new: &BTreeMa
                 next == parts.len()
             });
             if !in_old {
-                problems.push(format!("no file of the old tree has the comment tokens of a comment with no edit: {}", comment.head));
+                problems.push(format!(
+                    "no file of the old tree has the comment tokens of a comment with no edit: {}",
+                    comment.head
+                ));
             }
         }
     }
     let stated: Vec<&str> = output.lines().map(str::trim).filter_map(|line| line.strip_prefix("comments: ")).collect();
-    let count = stated.first().and_then(|line| line.split(' ').next()).and_then(|word| word.parse::<usize>().ok());
+    let count = stated
+        .first()
+        .and_then(|line| line.split(' ').next())
+        .and_then(|word| word.parse::<usize>().ok());
     if stated.len() > 1 || count != (!seen.is_empty()).then_some(seen.len()) {
-        problems.push(format!("the output has {} comment(s) with no edit; the count line(s): {stated:?}", seen.len()));
+        problems.push(format!(
+            "the output has {} comment(s) with no edit; the count line(s): {stated:?}",
+            seen.len()
+        ));
     }
     problems
 }
@@ -894,7 +1091,11 @@ fn equal_token_problems(output: &str, old: &BTreeMap<String, Vec<u8>>, new: &BTr
             continue;
         };
         for (file, is_old, number) in lines {
-            let (own, other, other_file, range) = if is_old { (old, new, &new_file, (c, d)) } else { (new, old, &old_file, (a, b)) };
+            let (own, other, other_file, range) = if is_old {
+                (old, new, &new_file, (c, d))
+            } else {
+                (new, old, &old_file, (a, b))
+            };
             let (Some(own_text), Some(other_text)) = (text(own, &file), text(other, other_file)) else {
                 problems.push(format!("`{line}`: a tree has no file `{file}` or `{other_file}`"));
                 continue;
@@ -911,9 +1112,18 @@ fn equal_token_problems(output: &str, old: &BTreeMap<String, Vec<u8>>, new: &BTr
             for token in simple_tokens(here) {
                 *need.entry(token).or_default() += 1;
             }
-            let missing: Vec<String> = need.iter().filter(|(token, count)| pool.get(*token).copied().unwrap_or(0) < **count).map(|(token, _)| format!("`{token}`")).collect();
+            let missing: Vec<String> = need
+                .iter()
+                .filter(|(token, count)| pool.get(*token).copied().unwrap_or(0) < **count)
+                .map(|(token, _)| format!("`{token}`"))
+                .collect();
             if !missing.is_empty() {
-                problems.push(format!("`{line}`: the item of the other tree does not have the token(s) {} of the line {}{}:{number}", missing.join(", "), if is_old { "-" } else { "" }, file));
+                problems.push(format!(
+                    "`{line}`: the item of the other tree does not have the token(s) {} of the line {}{}:{number}",
+                    missing.join(", "),
+                    if is_old { "-" } else { "" },
+                    file
+                ));
             }
         }
     }
@@ -965,18 +1175,35 @@ fn full_text_problems(work: &mut Work, folder: &Path, output: &str, state: &str)
         let run = work.semilla(folder, &args)?;
         let text = run.all();
         if run.code != 0 || text.contains("no open change set") || run.stdout.trim().is_empty() {
-            problems.push(format!("{state}: `{command}` does not print the full text (exit {}):\n{}", run.code, text.lines().take(6).collect::<Vec<_>>().join("\n")));
+            problems.push(format!(
+                "{state}: `{command}` does not print the full text (exit {}):\n{}",
+                run.code,
+                text.lines().take(6).collect::<Vec<_>>().join("\n")
+            ));
             continue;
         }
         for line in output.lines().filter(|line| line.contains(&format!("`{command}` shows the full line"))) {
-            let (Some(first), Some(last)) = (line.find("… ("), line.rfind(") …")) else { continue };
-            let (before, after) = (tail_chars(line[..first].trim_end_matches(", "), 30), head_chars(line[last + ") …".len()..].trim_start_matches(", "), 30));
-            if !text.lines().any(|full| full.contains(before.trim()) && full.contains(after.trim()) && !full.contains("shows the full line")) {
-                problems.push(format!("{state}: the text of `{command}` has no full line for the cut line `{}`", line.trim()));
+            let (Some(first), Some(last)) = (line.find("… ("), line.rfind(") …")) else {
+                continue;
+            };
+            let (before, after) = (
+                tail_chars(line[..first].trim_end_matches(", "), 30),
+                head_chars(line[last + ") …".len()..].trim_start_matches(", "), 30),
+            );
+            if !text
+                .lines()
+                .any(|full| full.contains(before.trim()) && full.contains(after.trim()) && !full.contains("shows the full line"))
+            {
+                problems.push(format!(
+                    "{state}: the text of `{command}` has no full line for the cut line `{}`",
+                    line.trim()
+                ));
             }
         }
         if text.contains(&format!("the full text: {command})")) {
-            problems.push(format!("{state}: the text of `{command}` has a text over the budget that names the same command"));
+            problems.push(format!(
+                "{state}: the text of `{command}` has a text over the budget that names the same command"
+            ));
         }
     }
     Ok(problems)
@@ -1025,7 +1252,15 @@ fn line_counts(line: &str) -> Option<[usize; 6]> {
     let (_, rest) = rest.split_once("); remaining: ")?;
     let (remaining, rest) = rest.split_once(" (")?;
     let hunks = rest.split(' ').next()?;
-    Some([number(total)?, number(derived)?, number(stated)?, number(form)?, number(sentence)?, number(remaining)?]).filter(|_| number(hunks).is_some())
+    Some([
+        number(total)?,
+        number(derived)?,
+        number(stated)?,
+        number(form)?,
+        number(sentence)?,
+        number(remaining)?,
+    ])
+    .filter(|_| number(hunks).is_some())
 }
 
 /// Property 19 (R102.8-1, R102.7-1, design 102): each changed line is in exactly one group, and
@@ -1048,15 +1283,28 @@ fn partition_problems(work: &mut Work, folder: &Path, output: &str, state: &str)
         return Ok(problems);
     };
     let words: Vec<&str> = last.split([' ', ',']).filter(|word| !word.is_empty()).collect();
-    let (hunks, lines, all) = (words.first().and_then(|word| word.parse::<usize>().ok()), words.get(2).and_then(|word| word.parse::<usize>().ok()), words.get(4).and_then(|word| word.parse::<usize>().ok()));
+    let (hunks, lines, all) = (
+        words.first().and_then(|word| word.parse::<usize>().ok()),
+        words.get(2).and_then(|word| word.parse::<usize>().ok()),
+        words.get(4).and_then(|word| word.parse::<usize>().ok()),
+    );
     if lines != Some(remaining) || all != Some(total) {
-        problems.push(format!("{state}: the last line `remaining diff: {last}` does not agree with the coverage line ({remaining} of {total})"));
+        problems.push(format!(
+            "{state}: the last line `remaining diff: {last}` does not agree with the coverage line ({remaining} of {total})"
+        ));
     }
     let run = work.semilla(folder, &["remaining".to_string(), "--step".to_string(), "0".to_string()])?;
-    let marked = run.stdout.lines().filter(|line| (line.starts_with('-') && !line.starts_with("--- ")) || (line.starts_with('+') && !line.starts_with("+++ "))).count();
+    let marked = run
+        .stdout
+        .lines()
+        .filter(|line| (line.starts_with('-') && !line.starts_with("--- ")) || (line.starts_with('+') && !line.starts_with("+++ ")))
+        .count();
     let heads = run.stdout.lines().filter(|line| line.starts_with("@@ ")).count();
     if marked != remaining || Some(heads) != hunks {
-        problems.push(format!("{state}: `semilla remaining --step 0` has {marked} changed line(s) in {heads} hunk(s); the step has {remaining} in {hunks:?}:\n{}", run.all()));
+        problems.push(format!(
+            "{state}: `semilla remaining --step 0` has {marked} changed line(s) in {heads} hunk(s); the step has {remaining} in {hunks:?}:\n{}",
+            run.all()
+        ));
     }
     Ok(problems)
 }
@@ -1070,11 +1318,25 @@ fn template_problems(work: &mut Work, folder: &Path, state: &str) -> Result<Vec<
         return Ok(Vec::new());
     }
     let file = folder.join("templates.rs");
-    let text = format!("use semilla_intent::prelude::*;\n\n{}\n", found.iter().map(|template| template.replace('…', "true")).collect::<Vec<_>>().join("\n"));
+    let text = format!(
+        "use semilla_intent::prelude::*;\n\n{}\n",
+        found.iter().map(|template| template.replace('…', "true")).collect::<Vec<_>>().join("\n")
+    );
     std::fs::write(&file, &text).map_err(|error| error.to_string())?;
     let check = work.semilla(folder, &["intent".to_string(), "check".to_string(), file.display().to_string()])?;
     if check.code != 0 {
-        return Ok(vec![format!("{state}: the {} template(s) of the step do not pass `semilla intent check`:\n{}\n{}", found.len(), text, check.all().lines().filter(|line| line.starts_with("error") || line.contains("-->")).take(12).collect::<Vec<_>>().join("\n"))]);
+        return Ok(vec![format!(
+            "{state}: the {} template(s) of the step do not pass `semilla intent check`:\n{}\n{}",
+            found.len(),
+            text,
+            check
+                .all()
+                .lines()
+                .filter(|line| line.starts_with("error") || line.contains("-->"))
+                .take(12)
+                .collect::<Vec<_>>()
+                .join("\n")
+        )]);
     }
     Ok(Vec::new())
 }
@@ -1084,7 +1346,10 @@ fn template_problems(work: &mut Work, folder: &Path, state: &str) -> Result<Vec<
 fn closure_templates_of(text: &str) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     for line in text.lines() {
-        for piece in line.split('`').filter(|piece| piece.starts_with("#[rewrite") && piece.contains("fn ") && piece.contains('|')) {
+        for piece in line
+            .split('`')
+            .filter(|piece| piece.starts_with("#[rewrite") && piece.contains("fn ") && piece.contains('|'))
+        {
             if !found.iter().any(|known| known == piece) {
                 found.push(piece.to_string());
             }
@@ -1106,7 +1371,17 @@ fn closure_template_problems(work: &mut Work, folder: &Path, output: &str, state
     std::fs::write(&file, &text).map_err(|error| error.to_string())?;
     let check = work.semilla(folder, &["intent".to_string(), "check".to_string(), file.display().to_string()])?;
     if check.code != 0 {
-        return Ok(vec![format!("{state}: the {} template(s) of the closure form do not pass `semilla intent check` as they are:\n{}\n{}", found.len(), text, check.all().lines().filter(|line| line.starts_with("error") || line.contains("-->")).collect::<Vec<_>>().join("\n"))]);
+        return Ok(vec![format!(
+            "{state}: the {} template(s) of the closure form do not pass `semilla intent check` as they are:\n{}\n{}",
+            found.len(),
+            text,
+            check
+                .all()
+                .lines()
+                .filter(|line| line.starts_with("error") || line.contains("-->"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        )]);
     }
     Ok(Vec::new())
 }
@@ -1119,7 +1394,11 @@ static CLOSURE_TEMPLATES: AtomicUsize = AtomicUsize::new(0);
 fn map_counts(line: &str) -> Option<[usize; 5]> {
     // [R102.8-1] The coverage line of design 102 has the counts of the map after the counts of the
     // lines: `changed nodes: N in M entries, K real edits, J not mapped`.
-    if let Some((_, rest)) = line.trim_start().strip_prefix("changed lines: ").and_then(|rest| rest.split_once("; changed nodes: ")) {
+    if let Some((_, rest)) = line
+        .trim_start()
+        .strip_prefix("changed lines: ")
+        .and_then(|rest| rest.split_once("; changed nodes: "))
+    {
         let rest = rest.split("; control-flow changes: ").next().unwrap_or(rest);
         let (nodes, rest) = rest.split_once(" in ")?;
         let (entries, rest) = rest.split_once(" entries, ")?;
@@ -1145,8 +1424,15 @@ fn map_counts(line: &str) -> Option<[usize; 5]> {
 /// the section of R92.4-1.
 fn flow_counts(line: &str) -> Option<[usize; 4]> {
     let line = line.trim_start();
-    let line = line.strip_prefix("changed lines: ").and_then(|rest| rest.split_once("; changed nodes: ")).map_or(line, |(_, rest)| rest);
-    let rest = line.strip_prefix("changed nodes: ").unwrap_or(line).split_once("; control-flow changes: ")?.1;
+    let line = line
+        .strip_prefix("changed lines: ")
+        .and_then(|rest| rest.split_once("; changed nodes: "))
+        .map_or(line, |(_, rest)| rest);
+    let rest = line
+        .strip_prefix("changed nodes: ")
+        .unwrap_or(line)
+        .split_once("; control-flow changes: ")?
+        .1;
     let (entries, rest) = rest.split_once(" in entries (")?;
     let (inner, rest) = rest.split_once("), ")?;
     let implicit = inner.split(' ').next()?;
@@ -1169,12 +1455,24 @@ fn control_map_problems(output: &str, full: &str, state: &str) -> Vec<String> {
         }
         return problems;
     };
-    let total = full.lines().find_map(|line| line.trim_start().strip_prefix("each control-flow change (of ").and_then(|rest| rest.strip_suffix("):")).and_then(|count| count.parse::<usize>().ok()));
+    let total = full.lines().find_map(|line| {
+        line.trim_start()
+            .strip_prefix("each control-flow change (of ")
+            .and_then(|rest| rest.strip_suffix("):"))
+            .and_then(|count| count.parse::<usize>().ok())
+    });
     let Some(total) = total else {
-        problems.push(format!("{state}: the coverage line has the part `control-flow changes: …`, and the full text has no list of the control-flow changes"));
+        problems.push(format!(
+            "{state}: the coverage line has the part `control-flow changes: …`, and the full text has no list of the control-flow changes"
+        ));
         return problems;
     };
-    let entries: BTreeSet<String> = output.lines().map(str::trim_start).filter_map(|line| line.strip_prefix("◆ ").and_then(|rest| rest.split(' ').next())).map(str::to_string).collect();
+    let entries: BTreeSet<String> = output
+        .lines()
+        .map(str::trim_start)
+        .filter_map(|line| line.strip_prefix("◆ ").and_then(|rest| rest.split(' ').next()))
+        .map(str::to_string)
+        .collect();
     let mut seen: BTreeMap<usize, usize> = BTreeMap::new();
     let mut found = [0usize; 4];
     for line in full.lines() {
@@ -1196,7 +1494,9 @@ fn control_map_problems(output: &str, full: &str, state: &str) -> Vec<String> {
         };
         let named = output.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| word == id);
         if !entries.contains(id) && !named {
-            problems.push(format!("{state}: the control-flow change `g{number}` is in the entry {id}, and the step output has no such entry"));
+            problems.push(format!(
+                "{state}: the control-flow change `g{number}` is in the entry {id}, and the step output has no such entry"
+            ));
         }
         if entry.contains(" (R92.4-1)") {
             found[3] += 1;
@@ -1210,13 +1510,18 @@ fn control_map_problems(output: &str, full: &str, state: &str) -> Vec<String> {
     let missing: Vec<usize> = (1..=total).filter(|number| !seen.contains_key(number)).collect();
     let extra: Vec<usize> = seen.keys().filter(|number| **number == 0 || **number > total).copied().collect();
     if !twice.is_empty() || !missing.is_empty() || !extra.is_empty() {
-        problems.push(format!("{state}: each control-flow change must be in exactly one entry: two times {twice:?}, in no line {missing:?}, not a change {extra:?}"));
+        problems.push(format!(
+            "{state}: each control-flow change must be in exactly one entry: two times {twice:?}, in no line {missing:?}, not a change {extra:?}"
+        ));
     }
     if found != counts {
         problems.push(format!("{state}: the control-flow changes of the full text give the counts {found:?} (in entries, implicit, explained, in the section of R92.4-1), and the coverage line has {counts:?}"));
     }
     if counts[0] + counts[3] != total {
-        problems.push(format!("{state}: the coverage line has {} + {} control-flow changes, and the step has {total}", counts[0], counts[3]));
+        problems.push(format!(
+            "{state}: the coverage line has {} + {} control-flow changes, and the step has {total}",
+            counts[0], counts[3]
+        ));
     }
     problems
 }
@@ -1225,7 +1530,9 @@ fn control_map_problems(output: &str, full: &str, state: &str) -> Vec<String> {
 /// arrows of the first result of each body (design 60, R60.4-3). `None`: no control flow section.
 fn control_units(text: &str) -> Option<usize> {
     let lines: Vec<&str> = text.lines().collect();
-    let start = lines.iter().position(|line| line.starts_with("  control flow: ") && line.ends_with(['y', 's']))?;
+    let start = lines
+        .iter()
+        .position(|line| line.starts_with("  control flow: ") && line.ends_with(['y', 's']))?;
     let mut count = 0;
     // The count of the result lines of the current body.
     let mut results = 0;
@@ -1249,7 +1556,19 @@ fn control_units(text: &str) -> Option<usize> {
 }
 
 /// The kinds of the entries of the map (design 90).
-const ENTRY_KINDS: &[&str] = &["same code", "rename", "move", "replace", "add", "delete", "type change", "not mapped", "extract", "inline", "reorder"];
+const ENTRY_KINDS: &[&str] = &[
+    "same code",
+    "rename",
+    "move",
+    "replace",
+    "add",
+    "delete",
+    "type change",
+    "not mapped",
+    "extract",
+    "inline",
+    "reorder",
+];
 
 /// Property 15 (R90.7-1, R90.7-2, R90.7-3; before: R79.1-1): the map of the diff never hides an
 /// edit. The full text of the step (`semilla expand --step 0`) has the coverage line and one line
@@ -1263,7 +1582,9 @@ const ENTRY_KINDS: &[&str] = &["same code", "rename", "move", "replace", "add", 
 fn map_problems(work: &mut Work, folder: &Path, output: &str, state: &str, refactor: bool) -> Result<Vec<String>, String> {
     let mut problems = Vec::new();
     let Some(short) = output.lines().find_map(map_counts) else {
-        problems.push(format!("{state}: the step output has no coverage line `changed nodes: …` (or `changed lines: …; changed nodes: …`)"));
+        problems.push(format!(
+            "{state}: the step output has no coverage line `changed nodes: …` (or `changed lines: …; changed nodes: …`)"
+        ));
         return Ok(problems);
     };
     // Checked: each entry has a kind, a source, and a check: `◆ fN KIND (SOURCE; RULE, …): TEXT`.
@@ -1274,12 +1595,27 @@ fn map_problems(work: &mut Work, folder: &Path, output: &str, state: &str, refac
         entries.insert(id.to_string());
         // [R94.3-2] [R94.4-3] A transformation whose parts depend on each other has the mark
         // "the order can matter" after its kind.
-        let kind = ENTRY_KINDS.iter().find(|kind| rest.starts_with(&format!("{kind} (")) || rest.starts_with(&format!("{kind}, syntax only (")) || rest.starts_with(&format!("{kind}, the order can matter (")));
+        let kind = ENTRY_KINDS.iter().find(|kind| {
+            rest.starts_with(&format!("{kind} ("))
+                || rest.starts_with(&format!("{kind}, syntax only ("))
+                || rest.starts_with(&format!("{kind}, the order can matter ("))
+        });
         // [R92.4-1] [R92.3-1] [R94.1-1] [R95.1-1] [R97.3-1] [R103.4-1] The rules of designs 92, 94, 95, 97, and 103
         // check an entry too.
-        let checked = rest.split_once("): ").is_some_and(|(head, _)| head.contains("; R90.") || head.contains("; R92.") || head.contains("; R94.") || head.contains("; R95.") || head.contains("; R97.") || head.contains("; R103.") || head.contains("; R104."));
+        let checked = rest.split_once("): ").is_some_and(|(head, _)| {
+            head.contains("; R90.")
+                || head.contains("; R92.")
+                || head.contains("; R94.")
+                || head.contains("; R95.")
+                || head.contains("; R97.")
+                || head.contains("; R103.")
+                || head.contains("; R104.")
+        });
         if kind.is_none() || !checked {
-            problems.push(format!("{state}: the entry `{}` has no kind, no source, or no check", line.chars().take(120).collect::<String>()));
+            problems.push(format!(
+                "{state}: the entry `{}` has no kind, no source, or no check",
+                line.chars().take(120).collect::<String>()
+            ));
         }
     }
     // Minimal: a pure refactor has zero real edits.
@@ -1295,7 +1631,9 @@ fn map_problems(work: &mut Work, folder: &Path, output: &str, state: &str, refac
     // again with no data of the compiler (R76.1-1): its map can differ, and it says so.
     let again = run.stdout.contains("this machine has no record of the output of step");
     if full != short && !again {
-        problems.push(format!("{state}: the counts of the step output {short:?} are not the counts of the full text {full:?}"));
+        problems.push(format!(
+            "{state}: the counts of the step output {short:?} are not the counts of the full text {full:?}"
+        ));
     }
     let total = full[0];
     let mut seen: BTreeMap<usize, usize> = BTreeMap::new();
@@ -1314,7 +1652,10 @@ fn map_problems(work: &mut Work, folder: &Path, output: &str, state: &str, refac
             let rest = &tail[at + 3..];
             let name = ENTRY_KINDS.iter().find(|name| rest.starts_with(*name))?;
             let rest = rest[name.len()..].strip_prefix(", syntax only").unwrap_or(&rest[name.len()..]);
-            Some(rest.strip_prefix(" in ").map(|entry| entry.split([':', ' ']).next().unwrap_or("").to_string()))
+            Some(
+                rest.strip_prefix(" in ")
+                    .map(|entry| entry.split([':', ' ']).next().unwrap_or("").to_string()),
+            )
         });
         let Some(entry) = found else {
             problems.push(format!("{state}: the node line `n{number}` has no kind"));
@@ -1326,20 +1667,27 @@ fn map_problems(work: &mut Work, folder: &Path, output: &str, state: &str, refac
             // A merged fact line names the other facts: `× 2 (also f3)`.
             let named = output.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| word == entry);
             if entry.starts_with('f') && !again && !entries.contains(entry) && !named {
-                problems.push(format!("{state}: the node `n{number}` is in the entry {entry}, and the step output has no such entry"));
+                problems.push(format!(
+                    "{state}: the node `n{number}` is in the entry {entry}, and the step output has no such entry"
+                ));
             }
         } else if !again {
             problems.push(format!("{state}: the node `n{number}` is in no entry"));
         }
     }
     if open != full[4] {
-        problems.push(format!("{state}: {open} node line(s) are not mapped, and the coverage line has {}", full[4]));
+        problems.push(format!(
+            "{state}: {open} node line(s) are not mapped, and the coverage line has {}",
+            full[4]
+        ));
     }
     let twice: Vec<usize> = seen.iter().filter(|(_, count)| **count > 1).map(|(number, _)| *number).collect();
     let missing: Vec<usize> = (1..=total).filter(|number| !seen.contains_key(number)).collect();
     let extra: Vec<usize> = seen.keys().filter(|number| **number == 0 || **number > total).copied().collect();
     if !twice.is_empty() || !missing.is_empty() || !extra.is_empty() {
-        problems.push(format!("{state}: each changed node must be in exactly one entry: in two entries {twice:?}, in no entry {missing:?}, not a node {extra:?}"));
+        problems.push(format!(
+            "{state}: each changed node must be in exactly one entry: in two entries {twice:?}, in no entry {missing:?}, not a node {extra:?}"
+        ));
     }
     // Property 18 (R98.5-1): each graph change is in exactly one entry of the map.
     if !again {
@@ -1354,15 +1702,27 @@ fn map_problems(work: &mut Work, folder: &Path, output: &str, state: &str, refac
 fn flow_problems(text: &str) -> Vec<String> {
     let mut problems = Vec::new();
     let lines: Vec<&str> = text.lines().collect();
-    let Some(start) = lines.iter().position(|line| line.starts_with("  control flow: ") && line.ends_with(['y', 's'])) else { return problems };
-    let count: usize = lines[start].trim_start_matches("  control flow: ").split(' ').next().and_then(|word| word.parse().ok()).unwrap_or(usize::MAX);
+    let Some(start) = lines
+        .iter()
+        .position(|line| line.starts_with("  control flow: ") && line.ends_with(['y', 's']))
+    else {
+        return problems;
+    };
+    let count: usize = lines[start]
+        .trim_start_matches("  control flow: ")
+        .split(' ')
+        .next()
+        .and_then(|word| word.parse().ok())
+        .unwrap_or(usize::MAX);
     let mut bodies = 0;
     let mut index = start + 1;
     // The counts of one result: points added, removed, changed, arrows added, removed.
     let check = |head: &str, elements: &[&str], problems: &mut Vec<String>| {
         // R71.2-1: the counts end at the first `; ` (the words of the points that move between
         // the bodies of one item follow).
-        let summary = head.split_once(": ").map_or("", |(_, rest)| rest.split(" (in ").next().unwrap_or("").split("; ").next().unwrap_or(""));
+        let summary = head
+            .split_once(": ")
+            .map_or("", |(_, rest)| rest.split(" (in ").next().unwrap_or("").split("; ").next().unwrap_or(""));
         let mut want = [0usize; 5];
         let word = head.split([':', '(']).next().unwrap_or("").trim();
         for part in summary.split(", ") {
@@ -1370,7 +1730,11 @@ fn flow_problems(text: &str) -> Vec<String> {
             if word == "graph added" || word == "graph removed" {
                 let offset = if word == "graph added" { 0 } else { 1 };
                 if let Some(value) = number(part) {
-                    if part.contains("point") { want[offset] = value } else if part.contains("arrow") { want[3 + offset] = value }
+                    if part.contains("point") {
+                        want[offset] = value
+                    } else if part.contains("arrow") {
+                        want[3 + offset] = value
+                    }
                 }
                 continue;
             }
@@ -1389,11 +1753,25 @@ fn flow_problems(text: &str) -> Vec<String> {
             // R71.2-1: a point that moves to a different body of its item is not in the counts
             // of a diff; a full graph counts each of its points.
             let moved = element.starts_with("moved ");
-            let slot = if element.starts_with("+ arrow ") { 3 } else if element.starts_with("− arrow ") { 4 } else if element.starts_with("+ ") || (moved && word == "graph added") { 0 } else if element.starts_with("− ") || (moved && word == "graph removed") { 1 } else if element.starts_with("~ ") { 2 } else { continue };
+            let slot = if element.starts_with("+ arrow ") {
+                3
+            } else if element.starts_with("− arrow ") {
+                4
+            } else if element.starts_with("+ ") || (moved && word == "graph added") {
+                0
+            } else if element.starts_with("− ") || (moved && word == "graph removed") {
+                1
+            } else if element.starts_with("~ ") {
+                2
+            } else {
+                continue;
+            };
             have[slot] += 1;
         }
         if want != have {
-            problems.push(format!("the result `{head}` counts {want:?} (added, removed, changed points, added, removed arrows), and its lines give {have:?}"));
+            problems.push(format!(
+                "the result `{head}` counts {want:?} (added, removed, changed points, added, removed arrows), and its lines give {have:?}"
+            ));
         }
     };
     while index < lines.len() && lines[index].starts_with("    ") {
@@ -1403,7 +1781,9 @@ fn flow_problems(text: &str) -> Vec<String> {
             break;
         }
         // The one line of the budget of the step (R61.14-6, R77.2-3) is not a body line.
-        let stop = ["the equivalence check stopped", "the safety time limit stopped"].iter().any(|start| line.trim_start().starts_with(start));
+        let stop = ["the equivalence check stopped", "the safety time limit stopped"]
+            .iter()
+            .any(|start| line.trim_start().starts_with(start));
         if stop {
             index += 1;
             continue;
@@ -1432,7 +1812,10 @@ fn empty_change(line: &str) -> Option<String> {
     const ARROW: &str = "` → `";
     line.match_indices(ARROW).find_map(|(at, _)| {
         let (left, right) = (&line[..at], &line[at + ARROW.len()..]);
-        left.match_indices('`').map(|(start, _)| &left[start + 1..]).find(|old| right.strip_prefix(old).is_some_and(|rest| rest.starts_with('`'))).map(str::to_string)
+        left.match_indices('`')
+            .map(|(start, _)| &left[start + 1..])
+            .find(|old| right.strip_prefix(old).is_some_and(|rest| rest.starts_with('`')))
+            .map(str::to_string)
     })
 }
 
@@ -1459,7 +1842,12 @@ fn shell_words(text: &str) -> Vec<String> {
 
 /// A Markdown text and a fact line with no escape of Markdown, for a compare.
 fn no_escape(text: &str) -> String {
-    text.replace('\\', "").replace("&gt;", ">").replace("&lt;", "<").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
+    text.replace('\\', "")
+        .replace("&gt;", ">")
+        .replace("&lt;", "<")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
 }
 
 /// A line diff of two texts for a message.
@@ -1468,7 +1856,11 @@ fn difference(old: &str, new: &str) -> String {
     let mut table = vec![vec![0usize; b.len() + 1]; a.len() + 1];
     for i in (0..a.len()).rev() {
         for j in (0..b.len()).rev() {
-            table[i][j] = if a[i] == b[j] { table[i + 1][j + 1] + 1 } else { table[i + 1][j].max(table[i][j + 1]) };
+            table[i][j] = if a[i] == b[j] {
+                table[i + 1][j + 1] + 1
+            } else {
+                table[i + 1][j].max(table[i][j + 1])
+            };
         }
     }
     let (mut i, mut j, mut out) = (0, 0, String::new());
@@ -1497,7 +1889,11 @@ fn record_folders(cache: &Path) -> BTreeMap<String, Vec<PathBuf>> {
             if !path.is_dir() {
                 continue;
             }
-            let in_mir = path.parent().and_then(Path::parent).and_then(Path::file_name).is_some_and(|name| name == "mir");
+            let in_mir = path
+                .parent()
+                .and_then(Path::parent)
+                .and_then(Path::file_name)
+                .is_some_and(|name| name == "mir");
             if in_mir && path.join(".complete").is_file() {
                 out.entry(entry.file_name().to_string_lossy().into_owned()).or_default().push(path);
             } else {
@@ -1513,7 +1909,14 @@ fn record_folders(cache: &Path) -> BTreeMap<String, Vec<PathBuf>> {
 /// The records of a record folder with the facts of the index of each file (the read of the
 /// store), in the order of the full read.
 fn index_records(folder: &Path) -> Result<Vec<semilla_normal::BodyRecord>, String> {
-    let files = semilla_normal::unit_order(std::fs::read_dir(folder).map_err(|error| error.to_string())?.flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|extension| extension == "jsonl")).collect());
+    let files = semilla_normal::unit_order(
+        std::fs::read_dir(folder)
+            .map_err(|error| error.to_string())?
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|extension| extension == "jsonl"))
+            .collect(),
+    );
     let mut out = Vec::new();
     for file in files {
         let bytes = std::fs::read(&file).map_err(|error| error.to_string())?;
@@ -1523,10 +1926,15 @@ fn index_records(folder: &Path) -> Result<Vec<semilla_normal::BodyRecord>, Strin
             None => {
                 let text = String::from_utf8_lossy(&bytes);
                 let unit = semilla_normal::unit_settings(&text);
-                out.extend(semilla_normal::parse_records(&text).map_err(|error| error.to_string())?.into_iter().map(|mut record| {
-                    record.unit.clone_from(&unit);
-                    record
-                }));
+                out.extend(
+                    semilla_normal::parse_records(&text)
+                        .map_err(|error| error.to_string())?
+                        .into_iter()
+                        .map(|mut record| {
+                            record.unit.clone_from(&unit);
+                            record
+                        }),
+                );
             }
         }
     }
@@ -1546,7 +1954,10 @@ fn index_problems(cache: &Path) -> Vec<String> {
     for (name, folders) in record_folders(cache) {
         let mut sides = Vec::new();
         for folder in &folders {
-            match (semilla_normal::read_records(folder).map_err(|error| error.to_string()), index_records(folder)) {
+            match (
+                semilla_normal::read_records(folder).map_err(|error| error.to_string()),
+                index_records(folder),
+            ) {
                 (Ok(full), Ok(indexed)) => {
                     if full != indexed {
                         problems.push(format!("{name}: the records of the index are not the records of the full read"));
@@ -1569,19 +1980,30 @@ fn index_problems(cache: &Path) -> Vec<String> {
                     let full = semilla_normal::compare(&old_full_levels, &new_full_levels, &renames, &[]);
                     let by_index = semilla_normal::compare(&levels(old_index), &levels(new_index), &renames, &[]);
                     if full != by_index {
-                        problems.push(format!("{name}: the compare with the index is not the compare of the full read ({} renames)", renames.len()));
+                        problems.push(format!(
+                            "{name}: the compare with the index is not the compare of the full read ({} renames)",
+                            renames.len()
+                        ));
                     }
                     let pairs: Vec<(String, String)> = renames.iter().map(|(key, value)| (key.clone(), value.clone())).collect();
                     // The records of a name pair by the target without its hash: the hash can
                     // differ in the two trees.
-                    let new_by_key: BTreeMap<(&str, &str), &semilla_normal::BodyRecord> = new_index.iter().map(|record| ((record.name.as_str(), semilla_normal::target_stem(&record.target)), record)).collect();
+                    let new_by_key: BTreeMap<(&str, &str), &semilla_normal::BodyRecord> = new_index
+                        .iter()
+                        .map(|record| ((record.name.as_str(), semilla_normal::target_stem(&record.target)), record))
+                        .collect();
                     for old in old_index {
-                        let Some(new) = new_by_key.get(&(old.name.as_str(), semilla_normal::target_stem(&old.target))) else { continue };
+                        let Some(new) = new_by_key.get(&(old.name.as_str(), semilla_normal::target_stem(&old.target))) else {
+                            continue;
+                        };
                         if semilla_normal::same_text(old, new) != (old.text == new.text) {
                             problems.push(format!("{name}: `same_text` of the index is not the text compare for {}", old.name));
                         }
                         if semilla_normal::same_after_renames(old, new, &pairs) != (semilla_normal::paths::rename(&old.text, &pairs) == new.text) {
-                            problems.push(format!("{name}: the renamed text test of the index is not the text compare for {}", old.name));
+                            problems.push(format!(
+                                "{name}: the renamed text test of the index is not the text compare for {}",
+                                old.name
+                            ));
                         }
                     }
                 }
@@ -1628,7 +2050,14 @@ fn stored_path_problems(work: &mut Work, first: &Path, second: &Path, step: &Run
         _ => return Ok(Vec::new()),
     };
     STORED_CHECKS.fetch_add(1, Ordering::SeqCst);
-    Ok(if stored.stdout == full.stdout { Vec::new() } else { vec![format!("the check with the stored results is different:\n{}", difference(&full.text(), &stored.text()))] })
+    Ok(if stored.stdout == full.stdout {
+        Vec::new()
+    } else {
+        vec![format!(
+            "the check with the stored results is different:\n{}",
+            difference(&full.text(), &stored.text())
+        )]
+    })
 }
 
 /// [R91.7-1] The count of the commands with an empty database that the runner checked.
@@ -1638,7 +2067,10 @@ static EMPTY_CHECKS: AtomicUsize = AtomicUsize::new(0);
 /// over the lines of stderr. `None`: no such line.
 fn work_count(stderr: &str, name: &str) -> Option<u64> {
     let mut found = None;
-    for line in stderr.lines().filter_map(|line| line.strip_prefix("[timing] count of the new work of the command (")) {
+    for line in stderr
+        .lines()
+        .filter_map(|line| line.strip_prefix("[timing] count of the new work of the command ("))
+    {
         for part in line.trim_end_matches(')').split(", ") {
             if let Some((count, rest)) = part.split_once(' ')
                 && rest == name
@@ -1689,10 +2121,15 @@ fn stored_item_problems(case: &Case) -> Vec<String> {
     let store = MemoryFiles::default();
     let mut problems = Vec::new();
     for (name, files) in trees {
-        let Ok(dir) = tempfile::Builder::new().prefix("semilla-items-").tempdir() else { continue };
+        let Ok(dir) = tempfile::Builder::new().prefix("semilla-items-").tempdir() else {
+            continue;
+        };
         for (path, bytes) in &files {
             let full = dir.path().join(path);
-            if std::fs::create_dir_all(full.parent().unwrap()).and_then(|()| std::fs::write(&full, bytes)).is_err() {
+            if std::fs::create_dir_all(full.parent().unwrap())
+                .and_then(|()| std::fs::write(&full, bytes))
+                .is_err()
+            {
                 return vec![format!("the file `{path}` of the {name} tree cannot be written")];
             }
         }
@@ -1703,11 +2140,17 @@ fn stored_item_problems(case: &Case) -> Vec<String> {
         match (stored, full) {
             (Ok(stored), Ok(full)) => {
                 if semilla_syntax::stored::encode(&stored) != semilla_syntax::stored::encode(&full) {
-                    problems.push(format!("the syntax data of the {name} tree with the parts of the store is not the syntax data of a full load"));
+                    problems.push(format!(
+                        "the syntax data of the {name} tree with the parts of the store is not the syntax data of a full load"
+                    ));
                 }
             }
             (Err(_), Err(_)) => {}
-            (stored, full) => problems.push(format!("the load of the {name} tree with the store ({}) and the full load ({}) do not agree", stored.is_ok(), full.is_ok())),
+            (stored, full) => problems.push(format!(
+                "the load of the {name} tree with the store ({}) and the full load ({}) do not agree",
+                stored.is_ok(),
+                full.is_ok()
+            )),
         }
     }
     problems
@@ -1720,7 +2163,9 @@ fn next_step_problems(work: &mut Work, case: &Case) -> Result<Vec<String>, Strin
     let write = |folder: &Path| -> Result<(), String> {
         for (path, bytes) in &case.next {
             let full = folder.join("repo").join(path);
-            std::fs::create_dir_all(full.parent().unwrap()).and_then(|()| std::fs::write(&full, bytes)).map_err(|error| format!("the file `{path}`: {error}"))?;
+            std::fs::create_dir_all(full.parent().unwrap())
+                .and_then(|()| std::fs::write(&full, bytes))
+                .map_err(|error| format!("the file `{path}`: {error}"))?;
         }
         Ok(())
     };
@@ -1738,7 +2183,14 @@ fn next_step_problems(work: &mut Work, case: &Case) -> Result<Vec<String>, Strin
     write(&kept)?;
     let stored = work.step(&kept, &[])?;
     NEXT_STEPS.fetch_add(1, Ordering::SeqCst);
-    let mut problems = if stored.stdout == full.stdout { Vec::new() } else { vec![format!("the step after the step with the stored results is different:\n{}", difference(&full.text(), &stored.text()))] };
+    let mut problems = if stored.stdout == full.stdout {
+        Vec::new()
+    } else {
+        vec![format!(
+            "the step after the step with the stored results is different:\n{}",
+            difference(&full.text(), &stored.text())
+        )]
+    };
     // [R93.3-2] The records of the stored path (the pointers of the driver and the body records
     // of the store) are the records of the full path (a store with no body record).
     problems.extend(record_problems(&kept, &other));
@@ -1767,9 +2219,26 @@ fn record_files(copy: &Path) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for file in files {
         let parts: Vec<String> = file.components().map(|part| part.as_os_str().to_string_lossy().into_owned()).collect();
-        let Some(at) = parts.iter().position(|part| part == "mir") else { continue };
+        let Some(at) = parts.iter().position(|part| part == "mir") else {
+            continue;
+        };
         let Ok(text) = std::fs::read_to_string(&file) else { continue };
-        let masked: String = text.split("unknown_").enumerate().map(|(index, part)| if index == 0 { part.to_string() } else { format!("unknown_{}", part.split_once('#').map(|(word, rest)| format!("{word}#{}", rest.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.'))).unwrap_or_else(|| part.to_string())) }).collect();
+        let masked: String = text
+            .split("unknown_")
+            .enumerate()
+            .map(|(index, part)| {
+                if index == 0 {
+                    part.to_string()
+                } else {
+                    format!(
+                        "unknown_{}",
+                        part.split_once('#')
+                            .map(|(word, rest)| format!("{word}#{}", rest.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.')))
+                            .unwrap_or_else(|| part.to_string())
+                    )
+                }
+            })
+            .collect();
         out.insert(parts[at + 1..].join("/"), masked);
     }
     out
@@ -1819,14 +2288,20 @@ impl Work {
         // variable of the runner only: the product has no variable for the list.
         if let Ok(list) = std::env::var("SEMILLA_CASES_CONFIGURATION")
             && !list.is_empty()
-            && args.first().is_some_and(|name| ["step", "tag", "status", "review", "verify", "expand", "intent", "ui", "load"].contains(&name.as_str()))
+            && args
+                .first()
+                .is_some_and(|name| ["step", "tag", "status", "review", "verify", "expand", "intent", "ui", "load"].contains(&name.as_str()))
         {
             command.arg("--configuration").arg(list);
         }
         // One mode (design 83): each step builds the two trees, has their MIR, and runs the
         // build check. A removed variable of the mode in the environment of the test would be an
         // error, so the runner removes it.
-        command.env_remove("SEMILLA_MIR_DRIVER").env_remove("SEMILLA_COMPILED").env_remove("SEMILLA_NO_CHECK").env_remove("SEMILLA_OWN_LINE_DIFF");
+        command
+            .env_remove("SEMILLA_MIR_DRIVER")
+            .env_remove("SEMILLA_COMPILED")
+            .env_remove("SEMILLA_NO_CHECK")
+            .env_remove("SEMILLA_OWN_LINE_DIFF");
         command.env("SEMILLA_CACHE_DIR", folder.join("cache"));
         if TIMED.with(|timed| timed.get()) {
             command.env("SEMILLA_TIMING", "1");
@@ -1837,7 +2312,11 @@ impl Work {
         let output = command.output().map_err(|error| format!("semilla does not start: {error}"))?;
         self.runs += 1;
         let text = |bytes: &[u8]| normal(&String::from_utf8_lossy(bytes), folder);
-        Ok(Run { code: output.status.code().unwrap_or(-1), stdout: text(&output.stdout), stderr: text(&output.stderr) })
+        Ok(Run {
+            code: output.status.code().unwrap_or(-1),
+            stdout: text(&output.stdout),
+            stderr: text(&output.stderr),
+        })
     }
 
     /// [`Work::semilla`] with the timing lines on (stderr only).
@@ -1865,7 +2344,11 @@ fn changed_lines(case: &Case, folder: &Path) -> Result<BTreeSet<Line>, String> {
     let mut args: Vec<&str> = LINE_DIFF.to_vec();
     args.extend([old.as_str(), new.as_str()]);
     let diff = git(&repo, &args)?;
-    let text_file = |file: &str| [&case.old, &case.new].iter().all(|side| side.get(file).is_none_or(|bytes| std::str::from_utf8(bytes).is_ok()));
+    let text_file = |file: &str| {
+        [&case.old, &case.new]
+            .iter()
+            .all(|side| side.get(file).is_none_or(|bytes| std::str::from_utf8(bytes).is_ok()))
+    };
     hunk_lines(&diff, &text_file)
 }
 
@@ -1888,7 +2371,10 @@ fn hunk_lines(diff: &str, text_file: &dyn Fn(&str) -> bool) -> Result<BTreeSet<L
             let (old_range, new_range) = ranges.split_once(" +").ok_or(format!("the hunk `{line}` has no new range"))?;
             for (old_side, range) in [(true, old_range), (false, new_range)] {
                 let (start, count) = range.split_once(',').unwrap_or((range, "1"));
-                let (start, count): (usize, usize) = (start.parse().map_err(|_| format!("the hunk `{line}`"))?, count.parse().map_err(|_| format!("the hunk `{line}`"))?);
+                let (start, count): (usize, usize) = (
+                    start.parse().map_err(|_| format!("the hunk `{line}`"))?,
+                    count.parse().map_err(|_| format!("the hunk `{line}`"))?,
+                );
                 if text_file(&name) {
                     lines.extend((start..start + count).map(|number| (name.clone(), old_side, number)));
                 }
@@ -1915,14 +2401,23 @@ struct Outcome {
 }
 
 fn check(case: &Case) -> Result<Outcome, String> {
-    let temp = tempfile::Builder::new().prefix("semilla-case-").tempdir().map_err(|error| format!("no temporary folder: {error}"))?;
-    let mut work = Work { folder: temp.path().to_path_buf(), failed: Vec::new(), runs: 0 };
+    let temp = tempfile::Builder::new()
+        .prefix("semilla-case-")
+        .tempdir()
+        .map_err(|error| format!("no temporary folder: {error}"))?;
+    let mut work = Work {
+        folder: temp.path().to_path_buf(),
+        failed: Vec::new(),
+        runs: 0,
+    };
     // The old tree is the commit. The new tree is the working tree.
     let template = work.folder.join("template");
     let put = |files: &BTreeMap<String, Vec<u8>>| -> Result<(), String> {
         for (path, bytes) in files {
             let full = template.join(path);
-            std::fs::create_dir_all(full.parent().unwrap()).and_then(|()| std::fs::write(&full, bytes)).map_err(|error| format!("the file `{path}`: {error}"))?;
+            std::fs::create_dir_all(full.parent().unwrap())
+                .and_then(|()| std::fs::write(&full, bytes))
+                .map_err(|error| format!("the file `{path}`: {error}"))?;
         }
         Ok(())
     };
@@ -1955,7 +2450,10 @@ fn check(case: &Case) -> Result<Outcome, String> {
     for (check, patterns, want) in [("must_match", &case.must_match, true), ("must_not_match", &case.must_not_match, false)] {
         for pattern in patterns {
             if Pattern::new(pattern)?.finds(&output) != want {
-                work.fail(check, format!("the output {} `{pattern}`", if want { "has no match of" } else { "has a match of" }));
+                work.fail(
+                    check,
+                    format!("the output {} `{pattern}`", if want { "has no match of" } else { "has a match of" }),
+                );
             }
         }
     }
@@ -1981,7 +2479,11 @@ fn check(case: &Case) -> Result<Outcome, String> {
     // Property 14 (R76.1-1): each full-text command of the step works after the step (a stored
     // step, or a rejected step).
     if step.code != 2 {
-        let state = if step.code == 0 { "after the stored step" } else { "after the rejected step" };
+        let state = if step.code == 0 {
+            "after the stored step"
+        } else {
+            "after the rejected step"
+        };
         for problem in full_text_problems(&mut work, &first, &output, state)? {
             work.fail("full_text", problem);
         }
@@ -2012,7 +2514,10 @@ fn check(case: &Case) -> Result<Outcome, String> {
     let second = work.copy("b")?;
     let again = work.step(&second, &case.options)?;
     if again != step {
-        work.fail("same_result", format!("the second run is different:\n{}", difference(&step_text, &again.text())));
+        work.fail(
+            "same_result",
+            format!("the second run is different:\n{}", difference(&step_text, &again.text())),
+        );
     }
     // Property 15 (R89.6-1): the stored path equals the full path. A check that takes the
     // phase results of design 89 from the store gives the output of a check that computes each
@@ -2047,20 +2552,55 @@ fn check(case: &Case) -> Result<Outcome, String> {
     // not sub lines of the compare of the facts: they have their own compare.
     // [R92.5-1] The line "not stated" of an entry depends on the statements of the agent.
     // [R102.1-1] The state of an entry depends on the statements of the agent too (design 102).
-    let state_line = |sub: &str| ["not stated", "derived by Semilla", "stated by ", "remaining: ", "follows "].iter().any(|head| sub.starts_with(head));
-    let fact_set = |run: &Run| -> BTreeSet<(String, Vec<String>)> { facts(&run.all()).iter().map(|fact| (fact_text(&fact.head), comment_subs(&fact.subs).0.into_iter().filter(|sub| !state_line(sub)).collect())).collect() };
-    if case.same_facts && let Some(plain) = &plain {
+    let state_line = |sub: &str| {
+        ["not stated", "derived by Semilla", "stated by ", "remaining: ", "follows "]
+            .iter()
+            .any(|head| sub.starts_with(head))
+    };
+    let fact_set = |run: &Run| -> BTreeSet<(String, Vec<String>)> {
+        facts(&run.all())
+            .iter()
+            .map(|fact| {
+                (
+                    fact_text(&fact.head),
+                    comment_subs(&fact.subs).0.into_iter().filter(|sub| !state_line(sub)).collect(),
+                )
+            })
+            .collect()
+    };
+    if case.same_facts
+        && let Some(plain) = &plain
+    {
         let (with, without) = (fact_set(&step), fact_set(plain));
         if step.code == 2 {
             // A form error is no result of a step: it has no fact set to compare.
             if !with.is_empty() {
-                work.fail("same_facts", "the step has a form error (exit 2), but its output has a fact line".to_string());
+                work.fail(
+                    "same_facts",
+                    "the step has a form error (exit 2), but its output has a fact line".to_string(),
+                );
             }
         } else if with != without {
-            let only = |a: &BTreeSet<(String, Vec<String>)>, b: &BTreeSet<(String, Vec<String>)>| a.difference(b).map(|(text, subs)| format!("\n      {text} {subs:?}")).collect::<String>();
-            work.fail("same_facts", format!("the facts with the options are not the facts with no option;\n    only with the options:{}\n    only with no option:{}", only(&with, &without), only(&without, &with)));
+            let only = |a: &BTreeSet<(String, Vec<String>)>, b: &BTreeSet<(String, Vec<String>)>| {
+                a.difference(b).map(|(text, subs)| format!("\n      {text} {subs:?}")).collect::<String>()
+            };
+            work.fail(
+                "same_facts",
+                format!(
+                    "the facts with the options are not the facts with no option;\n    only with the options:{}\n    only with no option:{}",
+                    only(&with, &without),
+                    only(&without, &with)
+                ),
+            );
         } else if comments_of(&step.all()) != comments_of(&plain.all()) {
-            work.fail("same_facts", format!("the comments with the options are not the comments with no option:\n    with the options: {:?}\n    with no option: {:?}", comments_of(&step.all()), comments_of(&plain.all())));
+            work.fail(
+                "same_facts",
+                format!(
+                    "the comments with the options are not the comments with no option:\n    with the options: {:?}\n    with no option: {:?}",
+                    comments_of(&step.all()),
+                    comments_of(&plain.all())
+                ),
+            );
         }
     }
 
@@ -2086,17 +2626,35 @@ fn check(case: &Case) -> Result<Outcome, String> {
         let no_commit = |line: &str| {
             let mut out = line.to_string();
             while let Some(at) = out.find(" --commit ") {
-                out = format!("{}{}", &out[..at], out[at + " --commit ".len()..].trim_start_matches(|c: char| c.is_ascii_hexdigit()));
+                out = format!(
+                    "{}{}",
+                    &out[..at],
+                    out[at + " --commit ".len()..].trim_start_matches(|c: char| c.is_ascii_hexdigit())
+                );
             }
             out
         };
-        let open_set = |run: &Run| -> BTreeSet<(String, Vec<String>)> { fact_set(run).into_iter().map(|(text, subs)| (no_commit(&text), subs.iter().map(|sub| no_commit(&open_spotlight(sub))).collect())).collect() };
+        let open_set = |run: &Run| -> BTreeSet<(String, Vec<String>)> {
+            fact_set(run)
+                .into_iter()
+                .map(|(text, subs)| (no_commit(&text), subs.iter().map(|sub| no_commit(&open_spotlight(sub))).collect()))
+                .collect()
+        };
         if base.code != 2 && tagged.code == 2 {
             work.fail("after_commit", format!("the tag after the commit gives no result:\n{}", tagged.all()));
         } else if base.code != 2 && open_set(&tagged) != open_set(base) {
             let (with, without) = (open_set(&tagged), open_set(base));
-            let only = |a: &BTreeSet<(String, Vec<String>)>, b: &BTreeSet<(String, Vec<String>)>| a.difference(b).map(|(text, subs)| format!("\n      {text} {subs:?}")).collect::<String>();
-            work.fail("after_commit", format!("the facts of the tag after the commit are not the facts of the step;\n    only in the tag:{}\n    only in the step:{}", only(&with, &without), only(&without, &with)));
+            let only = |a: &BTreeSet<(String, Vec<String>)>, b: &BTreeSet<(String, Vec<String>)>| {
+                a.difference(b).map(|(text, subs)| format!("\n      {text} {subs:?}")).collect::<String>()
+            };
+            work.fail(
+                "after_commit",
+                format!(
+                    "the facts of the tag after the commit are not the facts of the step;\n    only in the tag:{}\n    only in the step:{}",
+                    only(&with, &without),
+                    only(&without, &with)
+                ),
+            );
         }
     }
 
@@ -2111,13 +2669,26 @@ fn check(case: &Case) -> Result<Outcome, String> {
     if step.code != 0 {
         let status = work.semilla(&first, &["status".to_string()])?;
         if !status.stdout.contains("no open change set") {
-            work.fail("agent_facts", format!("the step is rejected (exit {}), but `semilla status` shows a stored step:\n{}", step.code, status.stdout));
+            work.fail(
+                "agent_facts",
+                format!(
+                    "the step is rejected (exit {}), but `semilla status` shows a stored step:\n{}",
+                    step.code, status.stdout
+                ),
+            );
         }
     }
-    if let Some(plain) = &plain && output.lines().any(|line| line.trim_start().starts_with("✗ fact ") && line.contains("of the agent is false")) {
+    if let Some(plain) = &plain
+        && output
+            .lines()
+            .any(|line| line.trim_start().starts_with("✗ fact ") && line.contains("of the agent is false"))
+    {
         // The step with only the facts of the agent that hold: the command that the output
         // gives, or the step with no option. Each of its facts is a fact of the case.
-        let command = output.lines().find_map(|line| line.strip_prefix("run again (without the false fact): semilla ")).map(shell_words);
+        let command = output
+            .lines()
+            .find_map(|line| line.strip_prefix("run again (without the false fact): semilla "))
+            .map(shell_words);
         let honest = match command {
             Some(args) if args.len() > 2 => {
                 let folder = work.copy("f")?;
@@ -2128,7 +2699,10 @@ fn check(case: &Case) -> Result<Outcome, String> {
         let with: BTreeSet<String> = facts(&output).iter().map(|fact| fact_text(&fact.head)).collect();
         for fact in facts(&honest.all()) {
             if !with.contains(&fact_text(&fact.head)) {
-                work.fail("agent_facts", format!("a false fact of the agent removes a fact of Semilla: {}", fact.head));
+                work.fail(
+                    "agent_facts",
+                    format!("a false fact of the agent removes a fact of Semilla: {}", fact.head),
+                );
             }
         }
     }
@@ -2159,14 +2733,37 @@ fn check(case: &Case) -> Result<Outcome, String> {
             list.sort();
             list
         };
-        for (name, with, without) in [("fact", sorted(facts(&tagged_output)), sorted(facts(&output))), ("gap", sorted(gaps(&tagged_output)), sorted(gaps(&output)))] {
+        for (name, with, without) in [
+            ("fact", sorted(facts(&tagged_output)), sorted(facts(&output))),
+            ("gap", sorted(gaps(&tagged_output)), sorted(gaps(&output))),
+        ] {
             if with != without {
-                let show = |list: &[Block]| list.iter().map(|block| format!("{}\n{}", block.head, block.subs.iter().map(|sub| format!("    {sub}\n")).collect::<String>())).collect::<String>();
-                work.fail("tags", format!("a tag changes a {name} line:\n{}", difference(&show(&without), &show(&with))));
+                let show = |list: &[Block]| {
+                    list.iter()
+                        .map(|block| {
+                            format!(
+                                "{}\n{}",
+                                block.head,
+                                block.subs.iter().map(|sub| format!("    {sub}\n")).collect::<String>()
+                            )
+                        })
+                        .collect::<String>()
+                };
+                work.fail(
+                    "tags",
+                    format!("a tag changes a {name} line:\n{}", difference(&show(&without), &show(&with))),
+                );
             }
         }
         if comments_of(&tagged_output) != comments_of(&output) {
-            work.fail("tags", format!("a tag changes a comment of a changed item:\n    with the tag: {:?}\n    without it: {:?}", comments_of(&tagged_output), comments_of(&output)));
+            work.fail(
+                "tags",
+                format!(
+                    "a tag changes a comment of a changed item:\n    with the tag: {:?}\n    without it: {:?}",
+                    comments_of(&tagged_output),
+                    comments_of(&output)
+                ),
+            );
         }
         for problem in comment_problems(&tagged_output, &case.old, &case.new) {
             work.fail("comments", format!("with a tag: {problem}"));
@@ -2177,8 +2774,21 @@ fn check(case: &Case) -> Result<Outcome, String> {
         let no_position = tagged_output.lines().any(|line| line.trim().starts_with(NO_POSITION));
         let known: BTreeSet<&str> = output.lines().map(str::trim).collect();
         for line in tagged_output.lines().map(str::trim).filter(|line| !known.contains(line)) {
-            let of_tag = ["tags of the agent (", "tag `whole` (", "tag: `whole`", "tags: `whole`", "facts, in the groups of the tags below: ", NO_POSITION, "run again", "correct the intent file "].iter().any(|start| line.starts_with(start)) || (line == "not in a tag" && no_position);
-            let note = ["in part", "also in this tag", "✗ tag"].iter().any(|note| line.contains(note)) || (line.contains("not in a tag") && !no_position);
+            let of_tag = [
+                "tags of the agent (",
+                "tag `whole` (",
+                "tag: `whole`",
+                "tags: `whole`",
+                "facts, in the groups of the tags below: ",
+                NO_POSITION,
+                "run again",
+                "correct the intent file ",
+            ]
+            .iter()
+            .any(|start| line.starts_with(start))
+                || (line == "not in a tag" && no_position);
+            let note =
+                ["in part", "also in this tag", "✗ tag"].iter().any(|note| line.contains(note)) || (line.contains("not in a tag") && !no_position);
             if !of_tag || note {
                 work.fail("tags", format!("a tag gives a new line: {line}"));
             }
@@ -2199,9 +2809,17 @@ fn check(case: &Case) -> Result<Outcome, String> {
         }
         // The command that the output gives (with each reason), or the last command. Then the
         // options that the gap list asks for.
-        let again = last.lines().rev().find(|line| line.starts_with("run again") && line.contains(": semilla step ")).and_then(|line| line.split_once(": semilla ")).map(|(_, command)| shell_words(&command.replace("<why>", "the reason of the test")));
+        let again = last
+            .lines()
+            .rev()
+            .find(|line| line.starts_with("run again") && line.contains(": semilla step "))
+            .and_then(|line| line.split_once(": semilla "))
+            .map(|(_, command)| shell_words(&command.replace("<why>", "the reason of the test")));
         let mut next = again.unwrap_or_else(|| args.clone());
-        if let Some(more) = last.lines().find_map(|line| line.trim().strip_prefix("to state them, add these options to the command of the step: ")) {
+        if let Some(more) = last
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("to state them, add these options to the command of the step: "))
+        {
             next.extend(shell_words(&more.replace("=TEXT'", "=the text of the test'")));
         }
         if next == args {
@@ -2218,9 +2836,16 @@ fn check(case: &Case) -> Result<Outcome, String> {
     // Property 1: the cover. The count of the cover line is the count of the changed lines.
     // Each flagged line is a changed line. For an accepted step, each changed line is in the
     // position of a fact, or it is flagged.
-    let cover = output.lines().map(str::trim).find(|line| line.starts_with("cover: ") || line.starts_with("! cover: "));
+    let cover = output
+        .lines()
+        .map(str::trim)
+        .find(|line| line.starts_with("cover: ") || line.starts_with("! cover: "));
     let flagged_of = |text: &str| -> Result<BTreeSet<Line>, String> {
-        match text.lines().map(str::trim).find_map(|line| line.strip_prefix("! changed lines with no fact: ")) {
+        match text
+            .lines()
+            .map(str::trim)
+            .find_map(|line| line.strip_prefix("! changed lines with no fact: "))
+        {
             Some(list) => Ok(position_lines(list)?.into_iter().collect()),
             None => Ok(BTreeSet::new()),
         }
@@ -2228,17 +2853,36 @@ fn check(case: &Case) -> Result<Outcome, String> {
     let flagged = flagged_of(&output)?;
     if step.code != 2 {
         let words: Vec<&str> = cover.unwrap_or("").split(' ').collect();
-        let number = |before: &str| words.iter().position(|word| *word == before).and_then(|at| words.get(at + 1)).and_then(|word| word.parse::<usize>().ok());
+        let number = |before: &str| {
+            words
+                .iter()
+                .position(|word| *word == before)
+                .and_then(|at| words.get(at + 1))
+                .and_then(|word| word.parse::<usize>().ok())
+        };
         let (count, missing) = match cover {
             None => (0, 0),
             Some(line) if line.starts_with('!') => (number("the").unwrap_or(usize::MAX), number("cover:").unwrap_or(usize::MAX)),
             Some(_) => (number("the").unwrap_or(usize::MAX), 0),
         };
         if count != changed.len() {
-            work.fail("cover", format!("the cover line counts {count} changed line(s), the line diff of the test has {}: {}", changed.len(), cover.unwrap_or("(no cover line)")));
+            work.fail(
+                "cover",
+                format!(
+                    "the cover line counts {count} changed line(s), the line diff of the test has {}: {}",
+                    changed.len(),
+                    cover.unwrap_or("(no cover line)")
+                ),
+            );
         }
         if missing != flagged.len() {
-            work.fail("cover", format!("the cover line counts {missing} line(s) with no fact, the flagged list has {}", flagged.len()));
+            work.fail(
+                "cover",
+                format!(
+                    "the cover line counts {missing} line(s) with no fact, the flagged list has {}",
+                    flagged.len()
+                ),
+            );
         }
         for line in flagged.difference(&changed) {
             work.fail("cover", format!("the flagged line {} is not a changed line", line_text(line)));
@@ -2257,11 +2901,27 @@ fn check(case: &Case) -> Result<Outcome, String> {
     if let Some((folder, run)) = &accepted {
         let status = work.semilla(folder, &["status".to_string(), "--verbose".to_string()])?;
         if step.code != 0 {
-            let words: Vec<String> = args.iter().map(|word| if word.chars().all(|c| c.is_alphanumeric() || "-_=./:".contains(c)) { word.clone() } else { format!("'{}'", word.replace('\'', "'\\''")) }).collect();
-            text.push_str(&format!("the step is not accepted; the positions are from: semilla {}\n", words.join(" ")));
+            let words: Vec<String> = args
+                .iter()
+                .map(|word| {
+                    if word.chars().all(|c| c.is_alphanumeric() || "-_=./:".contains(c)) {
+                        word.clone()
+                    } else {
+                        format!("'{}'", word.replace('\'', "'\\''"))
+                    }
+                })
+                .collect();
+            text.push_str(&format!(
+                "the step is not accepted; the positions are from: semilla {}\n",
+                words.join(" ")
+            ));
         }
         for fact in facts(&status.stdout) {
-            let lines = fact.subs.iter().find(|sub| sub.starts_with("lines: ")).map_or("no position", String::as_str);
+            let lines = fact
+                .subs
+                .iter()
+                .find(|sub| sub.starts_with("lines: "))
+                .map_or("no position", String::as_str);
             text.push_str(&format!("{}\n    {lines}\n", fact.head));
         }
         let flagged = flagged_of(&run.all())?;
@@ -2271,13 +2931,27 @@ fn check(case: &Case) -> Result<Outcome, String> {
                 in_fact.extend(position_lines(list)?);
             }
         }
-        let open: Vec<String> = changed.iter().filter(|line| !in_fact.contains(*line) && !flagged.contains(*line)).map(line_text).collect();
+        let open: Vec<String> = changed
+            .iter()
+            .filter(|line| !in_fact.contains(*line) && !flagged.contains(*line))
+            .map(line_text)
+            .collect();
         if !open.is_empty() {
-            work.fail("cover", format!("{} changed line(s) are in no fact position and not in the flagged list: {}", open.len(), open.join(", ")));
+            work.fail(
+                "cover",
+                format!(
+                    "{} changed line(s) are in no fact position and not in the flagged list: {}",
+                    open.len(),
+                    open.join(", ")
+                ),
+            );
         }
         let wide: Vec<String> = in_fact.difference(&changed).map(line_text).collect();
         if !wide.is_empty() {
-            work.fail("cover", format!("{} line(s) of a fact position are not changed lines: {}", wide.len(), wide.join(", ")));
+            work.fail(
+                "cover",
+                format!("{} line(s) of a fact position are not changed lines: {}", wide.len(), wide.join(", ")),
+            );
         }
 
         // Property 6: the reader. `status --verbose` and the Markdown review have each fact
@@ -2292,18 +2966,31 @@ fn check(case: &Case) -> Result<Outcome, String> {
             }
             let line = no_escape(fact.head.strip_prefix("◆ ").unwrap_or(&fact.head));
             if review.code != 0 || !markdown.contains(&line) {
-                work.fail("reader", format!("the Markdown review (exit {}) does not have the fact line: {}", review.code, fact.head));
+                work.fail(
+                    "reader",
+                    format!("the Markdown review (exit {}) does not have the fact line: {}", review.code, fact.head),
+                );
             }
         }
         for fact in facts(&status.stdout) {
             if let Some(side) = empty_change(&fact.head) {
-                work.fail("empty_change", format!("the two sides of a fact of `status --verbose` are equal (`{side}`): {}", fact.head));
+                work.fail(
+                    "empty_change",
+                    format!("the two sides of a fact of `status --verbose` are equal (`{side}`): {}", fact.head),
+                );
             }
         }
         // The reader has each comment of the accepted step (design 58.9), and property 7 holds
         // for the text of `status --verbose`.
         if comments_of(&status.stdout) != comments_of(&run.all()) {
-            work.fail("reader", format!("the comments of `status --verbose` are not the comments of the step:\n    status: {:?}\n    the step: {:?}", comments_of(&status.stdout), comments_of(&run.all())));
+            work.fail(
+                "reader",
+                format!(
+                    "the comments of `status --verbose` are not the comments of the step:\n    status: {:?}\n    the step: {:?}",
+                    comments_of(&status.stdout),
+                    comments_of(&run.all())
+                ),
+            );
         }
         for problem in comment_problems(&status.stdout, &case.old, &case.new) {
             work.fail("comments", format!("`status --verbose`: {problem}"));
@@ -2322,12 +3009,21 @@ fn check(case: &Case) -> Result<Outcome, String> {
         if let (Some(units), Some(counts)) = (control_units(&status.stdout), run.all().lines().find_map(flow_counts))
             && units != counts[0] + counts[3]
         {
-            work.fail("control_map", format!("`status --verbose` has {units} graph change line(s), and the coverage line counts {} + {}", counts[0], counts[3]));
+            work.fail(
+                "control_map",
+                format!(
+                    "`status --verbose` has {units} graph change line(s), and the coverage line counts {} + {}",
+                    counts[0], counts[3]
+                ),
+            );
         }
         for comment in facts(&run.all()).iter().flat_map(|fact| comment_subs(&fact.subs).1) {
             let lines = std::iter::once(&comment.head).chain(comment.text.iter().flatten());
             for line in lines.filter(|line| !markdown.contains(no_escape(line).trim())) {
-                work.fail("reader", format!("the Markdown review does not have the line `{line}` of the comment: {}", comment.head));
+                work.fail(
+                    "reader",
+                    format!("the Markdown review does not have the line `{line}` of the comment: {}", comment.head),
+                );
             }
         }
     }
@@ -2345,7 +3041,12 @@ fn check(case: &Case) -> Result<Outcome, String> {
             }
         }
     }
-    Ok(Outcome { failed: work.failed, text, runs: work.runs, positions: accepted.is_some() })
+    Ok(Outcome {
+        failed: work.failed,
+        text,
+        runs: work.runs,
+        positions: accepted.is_some(),
+    })
 }
 
 fn cases_dir() -> PathBuf {
@@ -2355,13 +3056,27 @@ fn cases_dir() -> PathBuf {
 fn load_cases() -> Vec<Case> {
     let root = cases_dir();
     let mut cases = Vec::new();
-    let mut groups: Vec<PathBuf> = std::fs::read_dir(&root).unwrap().flatten().map(|entry| entry.path()).filter(|path| path.is_dir()).collect();
+    let mut groups: Vec<PathBuf> = std::fs::read_dir(&root)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect();
     groups.sort();
     for group in groups {
-        let mut files: Vec<PathBuf> = std::fs::read_dir(&group).unwrap().flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|extension| extension == "case")).collect();
+        let mut files: Vec<PathBuf> = std::fs::read_dir(&group)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|extension| extension == "case"))
+            .collect();
         files.sort();
         for file in files {
-            let id = format!("{}/{}", group.file_name().unwrap().to_string_lossy(), file.file_stem().unwrap().to_string_lossy());
+            let id = format!(
+                "{}/{}",
+                group.file_name().unwrap().to_string_lossy(),
+                file.file_stem().unwrap().to_string_lossy()
+            );
             let text = std::fs::read_to_string(&file).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
             cases.push(Case::parse(&id, &file, &text).unwrap_or_else(|error| panic!("{}: {error}", file.display())));
         }
@@ -2383,8 +3098,15 @@ fn each_case_gives_its_expected_text_and_keeps_the_properties() {
     let filter = std::env::var("SEMILLA_CASES").ok();
     let write = std::env::var("SEMILLA_CASES_WRITE").is_ok_and(|value| !value.is_empty() && value != "0");
     let all = load_cases();
-    assert!(all.len() >= 354, "the case set has {} cases; it had 354 at its start (design 57.3)", all.len());
-    let cases: Vec<&Case> = all.iter().filter(|case| filter.as_ref().is_none_or(|filter| filter.split(',').any(|part| case.id.contains(part)))).collect();
+    assert!(
+        all.len() >= 354,
+        "the case set has {} cases; it had 354 at its start (design 57.3)",
+        all.len()
+    );
+    let cases: Vec<&Case> = all
+        .iter()
+        .filter(|case| filter.as_ref().is_none_or(|filter| filter.split(',').any(|part| case.id.contains(part))))
+        .collect();
     let next = AtomicUsize::new(0);
     let results: Mutex<Vec<(usize, Result<Outcome, String>)>> = Mutex::new(Vec::new());
     let threads = std::thread::available_parallelism().map_or(4, |count| count.get());
@@ -2411,7 +3133,12 @@ fn each_case_gives_its_expected_text_and_keeps_the_properties() {
     let mut no_positions: Vec<&str> = Vec::new();
     for (index, result) in results {
         let case = cases[index];
-        let Outcome { mut failed, text, runs: count, positions } = match result {
+        let Outcome {
+            mut failed,
+            text,
+            runs: count,
+            positions,
+        } = match result {
             Ok(result) => result,
             Err(error) => {
                 problems.push(format!("{}: the runner cannot run the case: {error}", case.id));
@@ -2428,8 +3155,17 @@ fn each_case_gives_its_expected_text_and_keeps_the_properties() {
                 written += 1;
             } else {
                 match &case.expected {
-                    Some(expected) => failed.push(("expected", format!("the result is not the expected text (`-` expected, `+` now):\n{}", difference(expected, &text)))),
-                    None => failed.push(("expected", "the case has no expected text; run the test with `SEMILLA_CASES_WRITE=1` and review the text".to_string())),
+                    Some(expected) => failed.push((
+                        "expected",
+                        format!(
+                            "the result is not the expected text (`-` expected, `+` now):\n{}",
+                            difference(expected, &text)
+                        ),
+                    )),
+                    None => failed.push((
+                        "expected",
+                        "the case has no expected text; run the test with `SEMILLA_CASES_WRITE=1` and review the text".to_string(),
+                    )),
                 }
             }
         }
@@ -2437,7 +3173,10 @@ fn each_case_gives_its_expected_text_and_keeps_the_properties() {
             if failed.iter().any(|(name, _)| name == check) {
                 known_count += 1;
             } else {
-                problems.push(format!("{}: the known failure `{check}` ({cause}) passes now: remove the line `known_failure` from the case", case.id));
+                problems.push(format!(
+                    "{}: the known failure `{check}` ({cause}) passes now: remove the line `known_failure` from the case",
+                    case.id
+                ));
             }
         }
         for (check, message) in failed {
@@ -2446,22 +3185,57 @@ fn each_case_gives_its_expected_text_and_keeps_the_properties() {
             }
         }
     }
-    println!("case set: {} case(s), {runs} run(s) of semilla, {known_count} known failure(s), {written} expected text(s) written, {threads} thread(s), {:.1} s", cases.len(), start.elapsed().as_secs_f64());
-    println!("no accepted step, so no check of the fact positions, for {} case(s): {}", no_positions.len(), no_positions.join(", "));
-    println!("property 15 (the index): {} record folder(s), {} pair(s) of folders", INDEX_FOLDERS.load(Ordering::SeqCst), INDEX_PAIRS.load(Ordering::SeqCst));
-    println!("property 15 (the stored path, R89.6-1): {} compare(s) of a stored path and a full path", STORED_CHECKS.load(Ordering::SeqCst));
-    println!("property 15 (the stored items, R91.3-1): {} file(s) from the store, {} step(s) after a step", ITEM_FILES.load(Ordering::SeqCst), NEXT_STEPS.load(Ordering::SeqCst));
-    println!("property 15 (an empty database, R91.7-1): {} command(s) with an empty database", EMPTY_CHECKS.load(Ordering::SeqCst));
-    println!("property 15 (the body records, R93.3-2): {} record file(s) of a step after a step", RECORD_FILES.load(Ordering::SeqCst));
-    println!("property 17 (the closure templates, R97.8-1): {} template(s) checked as they are", CLOSURE_TEMPLATES.load(Ordering::SeqCst));
-    assert!(problems.is_empty(), "{} problem(s) in the case set:\n{}", problems.len(), problems.join("\n"));
+    println!(
+        "case set: {} case(s), {runs} run(s) of semilla, {known_count} known failure(s), {written} expected text(s) written, {threads} thread(s), {:.1} s",
+        cases.len(),
+        start.elapsed().as_secs_f64()
+    );
+    println!(
+        "no accepted step, so no check of the fact positions, for {} case(s): {}",
+        no_positions.len(),
+        no_positions.join(", ")
+    );
+    println!(
+        "property 15 (the index): {} record folder(s), {} pair(s) of folders",
+        INDEX_FOLDERS.load(Ordering::SeqCst),
+        INDEX_PAIRS.load(Ordering::SeqCst)
+    );
+    println!(
+        "property 15 (the stored path, R89.6-1): {} compare(s) of a stored path and a full path",
+        STORED_CHECKS.load(Ordering::SeqCst)
+    );
+    println!(
+        "property 15 (the stored items, R91.3-1): {} file(s) from the store, {} step(s) after a step",
+        ITEM_FILES.load(Ordering::SeqCst),
+        NEXT_STEPS.load(Ordering::SeqCst)
+    );
+    println!(
+        "property 15 (an empty database, R91.7-1): {} command(s) with an empty database",
+        EMPTY_CHECKS.load(Ordering::SeqCst)
+    );
+    println!(
+        "property 15 (the body records, R93.3-2): {} record file(s) of a step after a step",
+        RECORD_FILES.load(Ordering::SeqCst)
+    );
+    println!(
+        "property 17 (the closure templates, R97.8-1): {} template(s) checked as they are",
+        CLOSURE_TEMPLATES.load(Ordering::SeqCst)
+    );
+    assert!(
+        problems.is_empty(),
+        "{} problem(s) in the case set:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
 }
 
 #[test]
 fn the_pattern_matcher_knows_the_forms_of_the_cases() {
     let finds = |pattern: &str, text: &str| Pattern::new(pattern).unwrap().finds(text);
     assert!(finds("not stated: [1-9]", "  not stated: 3 item(s)") && !finds("not stated: [1-9]", "  not stated: 0 item(s)"));
-    assert!(finds("(Rest|Idle).*Busy|Busy", "x Busy") && finds("(Rest|Idle).*Busy|Busy", "Rest to Busy") && !finds("(Rest|Idle).*Busy", "Rest\nBusy"));
+    assert!(
+        finds("(Rest|Idle).*Busy|Busy", "x Busy") && finds("(Rest|Idle).*Busy|Busy", "Rest to Busy") && !finds("(Rest|Idle).*Busy", "Rest\nBusy")
+    );
     assert!(finds(r"\$\w+\.total => \$\w+\.sum\(\)", "rewrite $a.total => $b.sum()") && !finds(r"\$\w+\.total", "$.total"));
     assert!(finds("(?i)behavior", "the Behavior") && !finds("behavior", "the Behavior"));
     assert!(finds(r"(?m)^\s*-\s+self\.0\[index\] = 0;", "a\n  -   self.0[index] = 0;") && !finds(r"^\s*-\s+self", "a\n  - self"));
@@ -2478,35 +3252,96 @@ fn a_case_file_gives_the_two_trees_and_the_checks() {
     assert_eq!(case.options, ["--same", "rename a b"]);
     assert_eq!((case.exit, case.must_match.len(), case.same_facts), (Some(1), 1, false));
     assert_eq!(case.known, [("cover".to_string(), "the cause".to_string())]);
-    assert_eq!(case.old.iter().map(|(path, bytes)| (path.as_str(), bytes.as_slice())).collect::<Vec<_>>(), [("Cargo.toml", &b"[package]\n"[..]), ("a.rs", &b""[..]), ("b.rs", &b"fn b() {}"[..])]);
-    assert_eq!(case.new.iter().map(|(path, bytes)| (path.as_str(), bytes.as_slice())).collect::<Vec<_>>(), [("Cargo.toml", &b"[package]\n"[..]), ("a.rs", &b"fn a() {}\r\n\r\n"[..]), ("c.bin", &b"\xff\x00"[..])]);
+    assert_eq!(
+        case.old.iter().map(|(path, bytes)| (path.as_str(), bytes.as_slice())).collect::<Vec<_>>(),
+        [("Cargo.toml", &b"[package]\n"[..]), ("a.rs", &b""[..]), ("b.rs", &b"fn b() {}"[..])]
+    );
+    assert_eq!(
+        case.new.iter().map(|(path, bytes)| (path.as_str(), bytes.as_slice())).collect::<Vec<_>>(),
+        [
+            ("Cargo.toml", &b"[package]\n"[..]),
+            ("a.rs", &b"fn a() {}\r\n\r\n"[..]),
+            ("c.bin", &b"\xff\x00"[..])
+        ]
+    );
     assert_eq!(case.expected.as_deref(), Some("exit: 1\n=== old not a section\n"));
     // A line that the runner does not know is an error: a wrong key never turns a check off.
-    for bad in ["exits: 1\n=== old a.rs\n", "known_failure: cover\n=== old a.rs\n", "known_failure: speed: slow\n=== old a.rs\n", "=== left a.rs\n", "=== old a.rs\n=== old a.rs\n", "note: no file\n"] {
+    for bad in [
+        "exits: 1\n=== old a.rs\n",
+        "known_failure: cover\n=== old a.rs\n",
+        "known_failure: speed: slow\n=== old a.rs\n",
+        "=== left a.rs\n",
+        "=== old a.rs\n=== old a.rs\n",
+        "note: no file\n",
+    ] {
         assert!(Case::parse("g/n", Path::new("n.case"), bad).is_err(), "{bad:?}");
     }
 }
 
 #[test]
 fn the_helpers_of_the_properties_read_the_output() {
-    assert_eq!(empty_change("◆ f1 derived: changed macro call `t!( A = 1, )` → `t!( A = 1, )` (makes items) [declaration]").as_deref(), Some("t!( A = 1, )"));
-    assert_eq!(empty_change("◆ f1 derived: changed `a` → `b`, changed `c` → `c` [x]").as_deref(), Some("c"));
+    assert_eq!(
+        empty_change("◆ f1 derived: changed macro call `t!( A = 1, )` → `t!( A = 1, )` (makes items) [declaration]").as_deref(),
+        Some("t!( A = 1, )")
+    );
+    assert_eq!(
+        empty_change("◆ f1 derived: changed `a` → `b`, changed `c` → `c` [x]").as_deref(),
+        Some("c")
+    );
     assert_eq!(empty_change("◆ f1 derived: changed `a` → `a b` and `x` → `y` [semantics]"), None);
-    assert_eq!(position_lines("a.rs:3-4, a.rs:-9, b c.rs:1").unwrap(), [("a.rs".to_string(), false, 3), ("a.rs".to_string(), false, 4), ("a.rs".to_string(), true, 9), ("b c.rs".to_string(), false, 1)]);
+    assert_eq!(
+        position_lines("a.rs:3-4, a.rs:-9, b c.rs:1").unwrap(),
+        [
+            ("a.rs".to_string(), false, 3),
+            ("a.rs".to_string(), false, 4),
+            ("a.rs".to_string(), true, 9),
+            ("b c.rs".to_string(), false, 1)
+        ]
+    );
     assert!(position_lines("a.rs").is_err());
-    assert_eq!(open_spotlight("    ✗ spotlight of f1, f2: a cfg; it needs a reason: --reason 'a::b=…'"), "    ! spotlight of f1, f2: a cfg; open: no reason given");
-    assert_eq!(open_spotlight("    spotlight: a cfg; reason: \"x\""), "    spotlight: a cfg; reason: \"x\"");
-    assert_eq!(shell_words("step 'the change' --reason 'a::b=it'\\''s <why>' x"), ["step", "the change", "--reason", "a::b=it's <why>", "x"]);
-    assert_eq!(fact_text("◆ f12 stated: 2 site(s): changed `a` → `b` [semantics]"), "2 site(s): changed `a` → `b` [semantics]");
+    assert_eq!(
+        open_spotlight("    ✗ spotlight of f1, f2: a cfg; it needs a reason: --reason 'a::b=…'"),
+        "    ! spotlight of f1, f2: a cfg; open: no reason given"
+    );
+    assert_eq!(
+        open_spotlight("    spotlight: a cfg; reason: \"x\""),
+        "    spotlight: a cfg; reason: \"x\""
+    );
+    assert_eq!(
+        shell_words("step 'the change' --reason 'a::b=it'\\''s <why>' x"),
+        ["step", "the change", "--reason", "a::b=it's <why>", "x"]
+    );
+    assert_eq!(
+        fact_text("◆ f12 stated: 2 site(s): changed `a` → `b` [semantics]"),
+        "2 site(s): changed `a` → `b` [semantics]"
+    );
     let text = "  head:\n  ◆ f1 derived: one [docs]\n      in: a\n      lines: a.rs:1\n  ◆ f2 derived: two [docs]\n  not stated: 1 item(s)\n  ? 1 place\n      in: b\n";
-    assert_eq!(facts(text), [Block { head: "◆ f1 derived: one [docs]".into(), subs: vec!["in: a".into(), "lines: a.rs:1".into()] }, Block { head: "◆ f2 derived: two [docs]".into(), subs: vec![] }]);
+    assert_eq!(
+        facts(text),
+        [
+            Block {
+                head: "◆ f1 derived: one [docs]".into(),
+                subs: vec!["in: a".into(), "lines: a.rs:1".into()]
+            },
+            Block {
+                head: "◆ f2 derived: two [docs]".into(),
+                subs: vec![]
+            }
+        ]
+    );
     assert_eq!(gaps(text).len(), 2);
     let diff = "diff --git a/a b.rs b/a b.rs\nindex 1..2 100644\n--- a/a b.rs\t\n+++ b/a b.rs\t\n@@ -3,0 +4,2 @@ fn f() {\n+x\n+--- a/not a file\n@@ -9 +11 @@\n-y\n+z\ndiff --git a/new.rs b/new.rs\nnew file mode 100644\n--- /dev/null\n+++ b/new.rs\n@@ -0,0 +1 @@\n+n\ndiff --git a/gone.rs b/gone.rs\ndeleted file mode 100644\n--- a/gone.rs\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-g\n-h\ndiff --git a/raw.bin b/raw.bin\n--- a/raw.bin\n+++ b/raw.bin\n@@ -1 +1 @@\n-r\n+s\n";
     let lines: Vec<String> = hunk_lines(diff, &|file| file != "raw.bin").unwrap().iter().map(line_text).collect();
-    assert_eq!(lines, ["a b.rs:4", "a b.rs:5", "a b.rs:11", "a b.rs:-9", "gone.rs:-1", "gone.rs:-2", "new.rs:1"]);
+    assert_eq!(
+        lines,
+        ["a b.rs:4", "a b.rs:5", "a b.rs:11", "a b.rs:-9", "gone.rs:-1", "gone.rs:-2", "new.rs:1"]
+    );
     assert!(hunk_lines("@@ -1 +1 @@\n", &|_| true).is_err());
     let folder = Path::new("/tmp/x");
-    assert_eq!(normal("base `1ea5d28`: /tmp/x/repo/a 62b58cee548ee0eeb2e6e08b7968d0dd20c28424 deadbeef", folder), "base `<COMMIT>`: <REPO>/a <TREE> deadbeef");
+    assert_eq!(
+        normal("base `1ea5d28`: /tmp/x/repo/a 62b58cee548ee0eeb2e6e08b7968d0dd20c28424 deadbeef", folder),
+        "base `<COMMIT>`: <REPO>/a <TREE> deadbeef"
+    );
 }
 
 /// Design 59, B-e, property 8. A true line gives no problem. A line with a token that the item
@@ -2527,7 +3362,11 @@ fn the_eighth_property_finds_a_token_that_the_other_item_does_not_have() {
     assert!(problems.iter().any(|problem| problem.contains("`2`")), "{problems:#?}");
     // A count: the old line has the token two times.
     let twice = tree("pub fn f() -> u32 {\n    g(1, 1)\n}\n");
-    let problems = equal_token_problems("  equal tokens: in `depot::f` (old lines 1-3 of `src/lib.rs`, new lines 1-6 of `src/lib.rs`): src/lib.rs:-2\n", &twice, &old);
+    let problems = equal_token_problems(
+        "  equal tokens: in `depot::f` (old lines 1-3 of `src/lib.rs`, new lines 1-6 of `src/lib.rs`): src/lib.rs:-2\n",
+        &twice,
+        &old,
+    );
     assert!(problems.iter().any(|problem| problem.contains("`1`")), "{problems:#?}");
     // A line of a different form.
     assert_eq!(equal_token_problems("  equal tokens: in `depot::f`: src/lib.rs:2\n", &old, &new).len(), 1);
@@ -2540,15 +3379,31 @@ fn the_eighteenth_property_finds_a_control_flow_change_in_two_lines_and_a_wrong_
     let output = "  changed nodes: 1 in 2 entries; 1 real edits (0 stated by the agent); 0 not mapped; control-flow changes: 2 in entries (1 implicit), 1 in the section of R92.4-1\n  ◆ f1 add (Semilla; R90.2-3, 1 new MIR element): added `if`\n  ◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code\n";
     let full = "    each control-flow change (of 3):\n      g1 + branch `x > 3` (src/lib.rs:2) in `demo::f`: in f1\n      g2 + check `overflow: a + b` (src/lib.rs:2) in `demo::f`: in f1, implicit\n      g3 − arrow entry (src/lib.rs:-1) → return (src/lib.rs:-2) in `demo::f`: in f2 (R92.4-1), implicit\n";
     assert_eq!(flow_counts(output.lines().next().unwrap()), Some([2, 1, 0, 1]));
-    assert!(control_map_problems(output, full, "after").is_empty(), "{:?}", control_map_problems(output, full, "after"));
+    assert!(
+        control_map_problems(output, full, "after").is_empty(),
+        "{:?}",
+        control_map_problems(output, full, "after")
+    );
     // The negative cases: a change in two lines, a change in no line, an entry that the step
     // output does not have, and counts that are not the counts of the coverage line.
     let twice = full.replace("g3 −", "g2 −");
-    assert!(control_map_problems(output, &twice, "after").iter().any(|problem| problem.contains("exactly one entry")));
+    assert!(
+        control_map_problems(output, &twice, "after")
+            .iter()
+            .any(|problem| problem.contains("exactly one entry"))
+    );
     let other = full.replace("in f1, implicit", "in f9, implicit");
-    assert!(control_map_problems(output, &other, "after").iter().any(|problem| problem.contains("no such entry")));
+    assert!(
+        control_map_problems(output, &other, "after")
+            .iter()
+            .any(|problem| problem.contains("no such entry"))
+    );
     let counts = full.replace("in f1, implicit", "in f1");
-    assert!(control_map_problems(output, &counts, "after").iter().any(|problem| problem.contains("the coverage line has")));
+    assert!(
+        control_map_problems(output, &counts, "after")
+            .iter()
+            .any(|problem| problem.contains("the coverage line has"))
+    );
     let verbose = "  control flow: 1 body\n    demo::f (src/lib.rs:1): graph changes: +1 branch, +1 check, −1 arrow\n        graph changes: +1 branch, +1 check, −1 arrow\n          + branch `x > 3` (src/lib.rs:2)\n          + check `overflow: a + b` (src/lib.rs:2)\n          − arrow entry (src/lib.rs:-1) → return (src/lib.rs:-2)\n          = branch `w > 3` → `level > 3` (src/lib.rs:-3, src/lib.rs:3): the same MIR (R98.6-2)\n";
     assert_eq!(control_units(verbose), Some(3));
 }
@@ -2565,15 +3420,21 @@ fn the_ninth_property_finds_a_changed_point_with_no_line() {
     let good = "step 0\n  control flow: 1 body\n    demo::f (src/lib.rs:3): graph changes: +1 branch, +3 arrows, −1 arrow\n        graph changes: +1 branch, +3 arrows, −1 arrow\n          + branch `x > 3` (src/lib.rs:4)\n          + arrow entry (src/lib.rs:3) → branch `x > 3` (src/lib.rs:4)\n          + arrow branch `x > 3` (src/lib.rs:4) → return (src/lib.rs:6) (true)\n          + arrow branch `x > 3` (src/lib.rs:4) → call `demo::g` (src/lib.rs:5) (false)\n          − arrow entry (src/lib.rs:-3) → call `demo::g` (src/lib.rs:-4)\n";
     assert!(flow_problems(good).is_empty(), "{:?}", flow_problems(good));
     // The negative case: a line of an arrow is missing, and the count of the bodies is wrong.
-    let bad = good.replace("          − arrow entry (src/lib.rs:-3) → call `demo::g` (src/lib.rs:-4)\n", "").replace("1 body", "2 bodies");
+    let bad = good
+        .replace("          − arrow entry (src/lib.rs:-3) → call `demo::g` (src/lib.rs:-4)\n", "")
+        .replace("1 body", "2 bodies");
     assert_eq!(flow_problems(&bad).len(), 2, "{:?}", flow_problems(&bad));
 }
 
 #[test]
 fn the_seventh_property_finds_a_false_mark_no_edit() {
     let tree = |text: &str| -> BTreeMap<String, Vec<u8>> { [("src/lib.rs".to_string(), text.as_bytes().to_vec())].into_iter().collect() };
-    let old = tree("/// Gives the price.\n#[doc = \"The tax is 10 percent.\"]\npub fn price(x: u32) -> u32 {\n    /* One.\r\n       Two. */\n    x + x / 10 // ten\n}\npub const TEXT: &str = \"// no comment\";\n");
-    let new = tree("\n/// Gives the price.\n#[doc = \"The tax is 10 percent.\"]\npub fn price(x: u32) -> u32 {\n    /* One.\n       Two. */\n    x + x / 5 // ten\n}\npub const TEXT: &str = \"// no comment\";\n");
+    let old = tree(
+        "/// Gives the price.\n#[doc = \"The tax is 10 percent.\"]\npub fn price(x: u32) -> u32 {\n    /* One.\r\n       Two. */\n    x + x / 10 // ten\n}\npub const TEXT: &str = \"// no comment\";\n",
+    );
+    let new = tree(
+        "\n/// Gives the price.\n#[doc = \"The tax is 10 percent.\"]\npub fn price(x: u32) -> u32 {\n    /* One.\n       Two. */\n    x + x / 5 // ten\n}\npub const TEXT: &str = \"// no comment\";\n",
+    );
     let fact = "  ◆ f1 derived: changed literal `10` → `5` at `shop::price/tail/rhs/rhs` [semantics]\n";
     let docs = "      docs of `shop::price`, no edit in this step (src/lib.rs:2-3):\n          | /// Gives the price.\n          | #[doc = \"The tax is 10 percent.\"]\n";
     let block = "      comment above line 7, no edit in this step (src/lib.rs:5-6):\n          | /* One.\n          |        Two. */\n";
@@ -2583,29 +3444,83 @@ fn the_seventh_property_finds_a_false_mark_no_edit() {
     let good = format!("{fact}{docs}{block}{end}{note}{}", count(3));
     assert_eq!(comment_problems(&good, &old, &new), Vec::<String>::new());
     // The helpers: the note is in no list, and a comment with an edit has no text.
-    let subs: Vec<String> = format!("in: shop::price\n{docs}{note}docs of `shop::cost`, changed in this step: see f2\nlines: src/lib.rs:7").lines().map(|line| line.trim().to_string()).collect();
+    let subs: Vec<String> = format!("in: shop::price\n{docs}{note}docs of `shop::cost`, changed in this step: see f2\nlines: src/lib.rs:7")
+        .lines()
+        .map(|line| line.trim().to_string())
+        .collect();
     let (other, comments) = comment_subs(&subs);
     assert_eq!(other, ["in: shop::price", "lines: src/lib.rs:7"]);
-    assert_eq!(comments, [Comment { head: "docs of `shop::price`, no edit in this step (src/lib.rs:2-3)".into(), text: Some(vec!["/// Gives the price.".into(), "#[doc = \"The tax is 10 percent.\"]".into()]) }, Comment { head: "docs of `shop::cost`, changed in this step: see f2".into(), text: None }]);
+    assert_eq!(
+        comments,
+        [
+            Comment {
+                head: "docs of `shop::price`, no edit in this step (src/lib.rs:2-3)".into(),
+                text: Some(vec!["/// Gives the price.".into(), "#[doc = \"The tax is 10 percent.\"]".into()])
+            },
+            Comment {
+                head: "docs of `shop::cost`, changed in this step: see f2".into(),
+                text: None
+            }
+        ]
+    );
 
     let problem = |output: String, words: &str| {
         let problems = comment_problems(&output, &old, &new);
-        assert!(problems.iter().any(|problem| problem.contains(words)), "the output must give a problem with `{words}`:\n{output}\n{problems:#?}");
+        assert!(
+            problems.iter().any(|problem| problem.contains(words)),
+            "the output must give a problem with `{words}`:\n{output}\n{problems:#?}"
+        );
     };
     // A text that the new tree does not have at the position.
     problem(format!("{fact}{}{}", end.replace("// ten", "// five"), count(1)), "do not give the text");
     // A cut text.
-    problem(format!("{fact}{}{}", docs.replace("          | #[doc = \"The tax is 10 percent.\"]\n", ""), count(1)), "do not give the text");
+    problem(
+        format!(
+            "{fact}{}{}",
+            docs.replace("          | #[doc = \"The tax is 10 percent.\"]\n", ""),
+            count(1)
+        ),
+        "do not give the text",
+    );
     // The position of a different line.
-    problem(format!("{fact}{}{}", end.replace("src/lib.rs:7)", "src/lib.rs:6)"), count(1)), "do not give the text");
+    problem(
+        format!("{fact}{}{}", end.replace("src/lib.rs:7)", "src/lib.rs:6)"), count(1)),
+        "do not give the text",
+    );
     // A text in a string literal is no comment token.
-    problem(format!("{fact}      comment above line 9, no edit in this step (src/lib.rs:9): `// no comment`\n{}", count(1)), "do not give the text");
+    problem(
+        format!(
+            "{fact}      comment above line 9, no edit in this step (src/lib.rs:9): `// no comment`\n{}",
+            count(1)
+        ),
+        "do not give the text",
+    );
     // A `docs` fact has the line of the comment (an output with positions).
-    problem(format!("{fact}{end}  ◆ f2 derived: added comment `// ten` [docs]\n      lines: src/lib.rs:7\n{}", count(1)), "a `docs` fact has a line");
-    assert_eq!(comment_problems(&format!("{fact}{end}  ◆ f2 derived: added comment `// five` [docs]\n      lines: src/lib.rs:8\n{}", count(1)), &old, &new), Vec::<String>::new());
+    problem(
+        format!(
+            "{fact}{end}  ◆ f2 derived: added comment `// ten` [docs]\n      lines: src/lib.rs:7\n{}",
+            count(1)
+        ),
+        "a `docs` fact has a line",
+    );
+    assert_eq!(
+        comment_problems(
+            &format!(
+                "{fact}{end}  ◆ f2 derived: added comment `// five` [docs]\n      lines: src/lib.rs:8\n{}",
+                count(1)
+            ),
+            &old,
+            &new
+        ),
+        Vec::<String>::new()
+    );
     // The comment is in the new tree, and the old tree does not have it.
     let other_old = tree("/// Gives the price.\npub fn price(x: u32) -> u32 {\n    x + x / 10 // 10\n}\n");
-    assert!(comment_problems(&format!("{fact}{end}{}", count(1)), &other_old, &new).iter().any(|problem| problem.contains("no file of the old tree")));
+    assert!(
+        comment_problems(&format!("{fact}{end}{}", count(1)), &other_old, &new)
+            .iter()
+            .any(|problem| problem.contains("no file of the old tree"))
+    );
     // A comment that shows two times.
     problem(format!("{fact}{end}{fact}{end}{}", count(1)), "shows two times");
     // The count line.

@@ -27,8 +27,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use semilla_core::report::{EntryGraph, FlowCover, NoEntryGraph};
 use semilla_core::{EntryKind, Fact};
 
-use crate::flow::{BodyChanges, Element, Part, FACT_LINES};
 use crate::MirPlace;
+use crate::flow::{BodyChanges, Element, FACT_LINES, Part};
 
 /// The name of the phase in the timing of a step.
 pub const PHASE: &str = "the control-flow map (design 98)";
@@ -69,7 +69,11 @@ fn number(fact: &Fact) -> usize {
 
 /// The entry of a list of candidates: the first section, then the lowest number.
 fn best(facts: &[Fact], found: &[usize]) -> Option<usize> {
-    found.iter().copied().filter(|at| *at < facts.len()).min_by_key(|at| (rank(&facts[*at]), number(&facts[*at])))
+    found
+        .iter()
+        .copied()
+        .filter(|at| *at < facts.len())
+        .min_by_key(|at| (rank(&facts[*at]), number(&facts[*at])))
 }
 
 /// [R98.6-1] The words of the check of a transformation entry.
@@ -114,10 +118,13 @@ pub fn summary(parts: &[(Part, bool)]) -> String {
         }
     }
     order.sort_by_key(|(group, _)| *group);
-    let groups: Vec<((u8, String), (usize, usize, Vec<String>))> = order.into_iter().map(|key| {
-        let value = groups.remove(&key).unwrap_or_default();
-        (key, value)
-    }).collect();
+    let groups: Vec<((u8, String), (usize, usize, Vec<String>))> = order
+        .into_iter()
+        .map(|key| {
+            let value = groups.remove(&key).unwrap_or_default();
+            (key, value)
+        })
+        .collect();
     fn plural(label: &str, count: usize) -> String {
         if count == 1 {
             return label.to_string();
@@ -154,7 +161,11 @@ pub fn summary(parts: &[(Part, bool)]) -> String {
         } else if implicit > 0 {
             marks.push(format!("{implicit} implicit"));
         }
-        let marks = if marks.is_empty() { String::new() } else { format!(" ({})", marks.join(", ")) };
+        let marks = if marks.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", marks.join(", "))
+        };
         out.push(format!("{sign}{count} {}{marks}", plural(&label, count)));
     }
     out.join(", ")
@@ -187,8 +198,21 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
     let mut map = crate::mirmap::MirMap::new(input.before, input.after, &outcome.edits);
     let by_id: BTreeMap<&str, usize> = facts.iter().enumerate().map(|(at, fact)| (fact.id.as_str(), at)).collect();
     // [R98.6-1] The places of the code that a transformation does not explain, with its entry.
-    let lefts: Vec<(usize, &MirPlace, usize)> = outcome.transforms.left.iter().filter_map(|left| by_id.get(left.fact.as_str()).map(|fact| (left, *fact))).flat_map(|(left, fact)| (0..2).flat_map(move |side| left.places[side].iter().map(move |place| (side, place, fact)))).collect();
-    let left_of = |element: &Element| -> Option<usize> { anchor_places(element).find_map(|(side, place)| lefts.iter().find(|(found, at, _)| found == side && (*at == place || (at.0 == place.0 && at.1 <= place.1 && place.2 <= at.2))).map(|(_, _, fact)| *fact)) };
+    let lefts: Vec<(usize, &MirPlace, usize)> = outcome
+        .transforms
+        .left
+        .iter()
+        .filter_map(|left| by_id.get(left.fact.as_str()).map(|fact| (left, *fact)))
+        .flat_map(|(left, fact)| (0..2).flat_map(move |side| left.places[side].iter().map(move |place| (side, place, fact))))
+        .collect();
+    let left_of = |element: &Element| -> Option<usize> {
+        anchor_places(element).find_map(|(side, place)| {
+            lefts
+                .iter()
+                .find(|(found, at, _)| found == side && (*at == place || (at.0 == place.0 && at.1 <= place.1 && place.2 <= at.2)))
+                .map(|(_, _, fact)| *fact)
+        })
+    };
     // The entry of each element of each body.
     let mut placed: Vec<Vec<Option<Placed>>> = Vec::with_capacity(bodies.len());
     for body in &bodies {
@@ -204,22 +228,51 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
             // the step changes goes to the entry of the changed node of the definition (the
             // tokens of the point are in the definition): no search for another cause.
             if !body.edit {
-                let by_macro = element.anchor.macro_tokens.iter().find_map(|(side, place)| map.holder(*side, place).and_then(fact_of));
-                list.push(Some(Placed { fact: by_macro, implicit: implicit && by_macro.is_none(), explained: None }));
+                let by_macro = element
+                    .anchor
+                    .macro_tokens
+                    .iter()
+                    .find_map(|(side, place)| map.holder(*side, place).and_then(fact_of));
+                list.push(Some(Placed {
+                    fact: by_macro,
+                    implicit: implicit && by_macro.is_none(),
+                    explained: None,
+                }));
                 continue;
             }
             // 1. The projection of design 90.
-            let projected: Vec<usize> = element.anchor.elements.iter().filter_map(|(side, place)| owners.get(&(*side, place))).flatten().filter_map(|edit| fact_of(*edit)).collect();
-            let mut found = best(facts, &projected).map(|fact| Placed { fact: Some(fact), implicit, explained: None });
+            let projected: Vec<usize> = element
+                .anchor
+                .elements
+                .iter()
+                .filter_map(|(side, place)| owners.get(&(*side, place)))
+                .flatten()
+                .filter_map(|edit| fact_of(*edit))
+                .collect();
+            let mut found = best(facts, &projected).map(|fact| Placed {
+                fact: Some(fact),
+                implicit,
+                explained: None,
+            });
             // 2. [R98.3-1] The smallest changed node that holds the place. A point whose MIR
             // elements have no owner in an aligned body has no source node of its own: the
             // change is implicit. With no table (a body that one tree has, an equal MIR), the
             // place gives the node.
             let unowned = implicit || (body.aligned && !element.anchor.elements.is_empty());
             if found.is_none() {
-                found = anchor_places(element).find_map(|(side, place)| map.holder(*side, place).and_then(fact_of)).map(|fact| Placed { fact: Some(fact), implicit: unowned, explained: None });
+                found = anchor_places(element)
+                    .find_map(|(side, place)| map.holder(*side, place).and_then(fact_of))
+                    .map(|fact| Placed {
+                        fact: Some(fact),
+                        implicit: unowned,
+                        explained: None,
+                    });
             }
-            list.push(Some(found.unwrap_or(Placed { fact: None, implicit: true, explained: None })));
+            list.push(Some(found.unwrap_or(Placed {
+                fact: None,
+                implicit: true,
+                explained: None,
+            })));
         }
         placed.push(list);
     }
@@ -232,7 +285,10 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
             }
         }
         let own_no_edit = facts.iter().position(|fact| no_edit(fact) && fact.affected.contains(&body.name));
-        let most = counts.iter().max_by_key(|(fact, count)| (**count, std::cmp::Reverse(number(&facts[**fact])))).map(|(fact, _)| *fact);
+        let most = counts
+            .iter()
+            .max_by_key(|(fact, count)| (**count, std::cmp::Reverse(number(&facts[**fact]))))
+            .map(|(fact, _)| *fact);
         for found in list.iter_mut().flatten().filter(|found| found.fact.is_none()) {
             found.fact = if body.edit { own_no_edit.or(most) } else { own_no_edit };
         }
@@ -317,7 +373,9 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
                 },
             };
             for detail in &element.details {
-                cover.list.push(format!("g{} {detail} in `{}`: {entry}", cover.list.len() + 1, body.shown));
+                cover
+                    .list
+                    .push(format!("g{} {detail} in `{}`: {entry}", cover.list.len() + 1, body.shown));
             }
             match (found.fact, &found.explained) {
                 (Some(fact), Some(by)) => {
@@ -325,7 +383,10 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
                     slot.0 += count;
                 }
                 (Some(fact), None) => {
-                    parts.entry(fact).or_default().extend(element.parts.iter().map(|part| (part.clone(), found.implicit)));
+                    parts
+                        .entry(fact)
+                        .or_default()
+                        .extend(element.parts.iter().map(|part| (part.clone(), found.implicit)));
                     // A full graph of a body that one tree has is one line with the counts when
                     // the entry has each of its changes (design 60, B5).
                     let all = whole_body && list.iter().flatten().all(|other| other.fact == Some(fact) && other.explained.is_none());
@@ -344,10 +405,21 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
             }
         }
         if !alone.is_empty() {
-            let owners: Vec<String> = facts.iter().filter(|fact| fact.affected.contains(&body.name)).map(|fact| fact.id.clone()).collect();
+            let owners: Vec<String> = facts
+                .iter()
+                .filter(|fact| fact.affected.contains(&body.name))
+                .map(|fact| fact.id.clone())
+                .collect();
             let changes = alone.len();
             alone_lines.truncate(semilla_core::report::FLOW_NO_ENTRY_LINES);
-            no_entry.push(NoEntryGraph { body: body.shown.clone(), place: body.place.clone(), summary: summary(&alone), changes, owners, lines: alone_lines });
+            no_entry.push(NoEntryGraph {
+                body: body.shown.clone(),
+                place: body.place.clone(),
+                summary: summary(&alone),
+                changes,
+                owners,
+                lines: alone_lines,
+            });
         }
     }
     // The bodies of each fact for "same graph".
@@ -374,9 +446,17 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
             if !seen.insert(name) {
                 continue;
             }
-            if let Some(body) = flow.bodies.iter().find(|body| body.name == *name || body.name.starts_with(&format!("{name} "))) {
+            if let Some(body) = flow
+                .bodies
+                .iter()
+                .find(|body| body.name == *name || body.name.starts_with(&format!("{name} ")))
+            {
                 let sign = if body.line.starts_with("graph removed") { "−" } else { "+" };
-                let counts = body.line.split_once(": ").map(|(_, rest)| rest.split("; ").next().unwrap_or(rest).to_string()).unwrap_or_default();
+                let counts = body
+                    .line
+                    .split_once(": ")
+                    .map(|(_, rest)| rest.split("; ").next().unwrap_or(rest).to_string())
+                    .unwrap_or_default();
                 found.push(format!("{sign} graph of `{}`: {counts} ({full_step})", body.name));
             }
         }
@@ -403,21 +483,57 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
             let (added, removed) = (of(&|part| part.group == 0), of(&|part| part.group == 1));
             let moved = of(&|part| part.group == 2 && part.label.contains("moved"));
             let arrows = of(&|part| matches!(part.group, 3 | 4));
-            Some(EntryGraph { word: if only_changed { "same structure".into() } else { "graph changes".into() }, summary: summary(own.expect("parts")), changes, implicit, explained: count, by, added, removed, moved, arrows })
+            Some(EntryGraph {
+                word: if only_changed { "same structure".into() } else { "graph changes".into() },
+                summary: summary(own.expect("parts")),
+                changes,
+                implicit,
+                explained: count,
+                by,
+                added,
+                removed,
+                moved,
+                arrows,
+            })
         } else if count > 0 {
-            Some(EntryGraph { word: "no change after the check".into(), explained: count, by, ..Default::default() })
+            Some(EntryGraph {
+                word: "no change after the check".into(),
+                explained: count,
+                by,
+                ..Default::default()
+            })
         } else if matches!(rank(fact), 0..=2) {
             // An entry with no graph change of its own in a body with graph data.
             // A closure or a coroutine body `f::{closure#0}` is a part of `f` (R60.3-6).
-            let words: Vec<&str> = with_graph.iter().filter(|(name, _)| fact.affected.iter().any(|affected| *name == affected || name.starts_with(&format!("{affected}::{{")))).map(|(_, word)| *word).collect();
+            let words: Vec<&str> = with_graph
+                .iter()
+                .filter(|(name, _)| {
+                    fact.affected
+                        .iter()
+                        .any(|affected| *name == affected || name.starts_with(&format!("{affected}::{{")))
+                })
+                .map(|(_, word)| *word)
+                .collect();
             if words.is_empty() {
                 None
             } else if words.iter().all(|word| *word == "same graph") {
-                Some(EntryGraph { word: "same graph (the edit keeps the control flow)".into(), ..Default::default() })
-            } else if let Some(word) = words.iter().find(|word| word.starts_with("graph not shown") || word.starts_with("not compared") || word.starts_with("no graph data")) {
-                Some(EntryGraph { word: (*word).to_string(), ..Default::default() })
+                Some(EntryGraph {
+                    word: "same graph (the edit keeps the control flow)".into(),
+                    ..Default::default()
+                })
+            } else if let Some(word) = words
+                .iter()
+                .find(|word| word.starts_with("graph not shown") || word.starts_with("not compared") || word.starts_with("no graph data"))
+            {
+                Some(EntryGraph {
+                    word: (*word).to_string(),
+                    ..Default::default()
+                })
             } else {
-                Some(EntryGraph { word: "no graph change of its own".into(), ..Default::default() })
+                Some(EntryGraph {
+                    word: "no graph change of its own".into(),
+                    ..Default::default()
+                })
             }
         } else {
             None
@@ -449,23 +565,48 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
         if by.is_empty() {
             continue;
         }
-        let Some(shown) = flow.bodies.iter_mut().find(|known| known.name == body.shown || known.name == body.name || known.name.starts_with(&format!("{} ", body.name))) else { continue };
+        let Some(shown) = flow
+            .bodies
+            .iter_mut()
+            .find(|known| known.name == body.shown || known.name == body.name || known.name.starts_with(&format!("{} ", body.name)))
+        else {
+            continue;
+        };
         // A body that one tree has keeps its counts: they are one form of the same changes.
         if head_whole(&shown.line) && rest.is_empty() {
-            let (head, tail) = shown.line.split_once("; ").map_or((shown.line.clone(), String::new()), |(head, tail)| (head.to_string(), format!("; {tail}")));
-            shown.line = format!("{head}; explained by {} ({count} graph change{}){tail}", by.join(", "), if count == 1 { "" } else { "s" });
+            let (head, tail) = shown.line.split_once("; ").map_or((shown.line.clone(), String::new()), |(head, tail)| {
+                (head.to_string(), format!("; {tail}"))
+            });
+            shown.line = format!(
+                "{head}; explained by {} ({count} graph change{}){tail}",
+                by.join(", "),
+                if count == 1 { "" } else { "s" }
+            );
             continue;
         }
         let Some((head, tail)) = shown.line.split_once(": ") else { continue };
         let tail = tail.split_once("; ").map(|(_, tail)| format!("; {tail}")).unwrap_or_default();
-        let explained = format!("explained by {} ({count} graph change{})", by.join(", "), if count == 1 { "" } else { "s" });
-        shown.line = if rest.is_empty() { format!("{head}: {explained}{tail}") } else { format!("{head}: {}; {explained}{tail}", summary(&rest)) };
+        let explained = format!(
+            "explained by {} ({count} graph change{})",
+            by.join(", "),
+            if count == 1 { "" } else { "s" }
+        );
+        shown.line = if rest.is_empty() {
+            format!("{head}: {explained}{tail}")
+        } else {
+            format!("{head}: {}; {explained}{tail}", summary(&rest))
+        };
     }
     flow.no_entry = no_entry;
     flow.cover = Some(cover);
     // [R102.4-3] The points with no pair of each body pair with a graph on the two sides.
     for body in bodies.iter().filter(|body| body.points[0] > 0 && body.points[1] > 0) {
-        let alone = body.elements.iter().flat_map(|element| &element.parts).filter(|part| matches!(part.group, 0 | 1)).count();
+        let alone = body
+            .elements
+            .iter()
+            .flat_map(|element| &element.parts)
+            .filter(|part| matches!(part.group, 0 | 1))
+            .count();
         flow.pairing.insert(body.name.clone(), [alone, body.points[0] + body.points[1]]);
     }
 }

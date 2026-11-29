@@ -36,7 +36,9 @@ struct Side {
 fn parse(text: &str) -> Option<(Stmt, Vec<Stmt>)> {
     let wrapped = format!("{{\n{text}\n}}");
     let block = semilla_syntax::rs::parse_block(&wrapped)?;
-    let [stmt] = &semilla_syntax::rs::statements(&block.stmt_list()?)[..] else { return None };
+    let [stmt] = &semilla_syntax::rs::statements(&block.stmt_list()?)[..] else {
+        return None;
+    };
     let make = |stmt: &SyntaxNode| -> Option<Stmt> {
         let mut words: Vec<String> = compare_text(stmt).split_whitespace().map(str::to_string).collect();
         // An assignment has the value `()`: with or without `;` at its end, it is the same
@@ -113,7 +115,11 @@ fn head(source: &str) -> String {
 
 /// Inserts `text` in a fact description before the place (" at `…`"), or at the end.
 fn insert(fact: &mut Fact, text: &str) {
-    let place = fact.at.as_ref().map(|at| format!(" at `{at}`")).filter(|place| fact.description.ends_with(place.as_str()));
+    let place = fact
+        .at
+        .as_ref()
+        .map(|at| format!(" at `{at}`"))
+        .filter(|place| fact.description.ends_with(place.as_str()));
     match place {
         Some(place) => {
             let cut = fact.description.len() - place.len();
@@ -141,8 +147,12 @@ fn sides(edits: &[Edit], fact_of: &[Option<usize>], facts: &[Fact], start: usize
         } else {
             None
         };
-        let Some((stmt, inner)) = text.and_then(|text| parse(text)) else { continue };
-        let Some(body) = facts[fact].at.as_ref().map(|at| at.item.clone()) else { continue };
+        let Some((stmt, inner)) = text.and_then(|text| parse(text)) else {
+            continue;
+        };
+        let Some(body) = facts[fact].at.as_ref().map(|at| at.item.clone()) else {
+            continue;
+        };
         let anchor = if added { edit.after.clone() } else { edit.before.clone() };
         out.push((body, Side { fact, stmt, inner, anchor }));
     }
@@ -158,7 +168,11 @@ pub(crate) fn compare(edits: &[Edit], fact_of: &[Option<usize>], facts: &mut [Fa
     // The deleted side with inner statements first (the body of a closure becomes the body of
     // the function), then the added side (the statements go into a new closure).
     for (outer, flat, gone) in [(&deleted, &added, "deleted"), (&added, &deleted, "added")] {
-        let other = if gone == "deleted" { "an added statement" } else { "a deleted statement" };
+        let other = if gone == "deleted" {
+            "an added statement"
+        } else {
+            "a deleted statement"
+        };
         // The match of each inner statement: (outer, inner) → the flat fact and the equal mark.
         let mut found: Vec<Vec<Option<(usize, bool)>>> = outer.iter().map(|(_, side)| vec![None; side.inner.len()]).collect();
         let mut used = vec![false; flat.len()];
@@ -171,9 +185,18 @@ pub(crate) fn compare(edits: &[Edit], fact_of: &[Option<usize>], facts: &mut [Fa
                 .iter()
                 .filter(|edit| matches!(edit.refactor, Some(semilla_syntax::Refactor::Moved { .. })))
                 .filter_map(|edit| {
-                    let place = if gone == "deleted" { edit.before.as_ref()? } else { edit.after.as_ref()? };
-                    let text = if gone == "deleted" { edit.text_before.as_ref()? } else { edit.text_after.as_ref()? };
-                    (place.item == anchor.item && place.path.len() > anchor.path.len() && place.path.starts_with(&anchor.path)).then(|| text.split_whitespace().map(str::to_string).collect())
+                    let place = if gone == "deleted" {
+                        edit.before.as_ref()?
+                    } else {
+                        edit.after.as_ref()?
+                    };
+                    let text = if gone == "deleted" {
+                        edit.text_before.as_ref()?
+                    } else {
+                        edit.text_after.as_ref()?
+                    };
+                    (place.item == anchor.item && place.path.len() > anchor.path.len() && place.path.starts_with(&anchor.path))
+                        .then(|| text.split_whitespace().map(str::to_string).collect())
                 })
                 .collect();
             for (i, inner) in side.inner.iter().enumerate() {
@@ -241,7 +264,14 @@ pub(crate) fn compare(edits: &[Edit], fact_of: &[Option<usize>], facts: &mut [Fa
             let equal = found[o].iter().filter(|m| m.is_some_and(|(_, equal)| equal)).count();
             let changed = found[o].iter().filter(|m| m.is_some_and(|(_, equal)| !equal)).count();
             let moves = moved[o].iter().filter(|m| **m).count();
-            let missing: Vec<&Stmt> = side.inner.iter().zip(&found[o]).zip(&moved[o]).filter(|((_, m), is_moved)| m.is_none() && !**is_moved).map(|((stmt, _), _)| stmt).collect();
+            let missing: Vec<&Stmt> = side
+                .inner
+                .iter()
+                .zip(&found[o])
+                .zip(&moved[o])
+                .filter(|((_, m), is_moved)| m.is_none() && !**is_moved)
+                .map(|((stmt, _), _)| stmt)
+                .collect();
             let text = if changed == 0 && missing.is_empty() && moves == 0 {
                 format!(" (each inner statement is {other} of the body, with the same text)")
             } else if changed == 0 && missing.is_empty() && equal == 0 {
@@ -259,7 +289,10 @@ pub(crate) fn compare(edits: &[Edit], fact_of: &[Option<usize>], facts: &mut [Fa
                 }
                 if !missing.is_empty() {
                     // Design 54.7: each statement, with its full text.
-                    let names: Vec<String> = missing.iter().map(|stmt| format!("`{}`", semilla_syntax::tree::one_line(&stmt.source))).collect();
+                    let names: Vec<String> = missing
+                        .iter()
+                        .map(|stmt| format!("`{}`", semilla_syntax::tree::one_line(&stmt.source)))
+                        .collect();
                     parts.push(format!("{} not in {other}: {}", missing.len(), names.join(", ")));
                 }
                 format!(" (inner statements: {})", parts.join("; "))

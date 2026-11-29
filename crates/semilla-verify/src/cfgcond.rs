@@ -21,8 +21,8 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use semilla_syntax::tt::{Delimiter, TokenStream, TokenTree};
 use semilla_syntax::Workspace;
+use semilla_syntax::tt::{Delimiter, TokenStream, TokenTree};
 
 use crate::srcconfig::compact;
 use crate::{ConfigTruth, Unit};
@@ -58,11 +58,18 @@ pub(crate) fn parts(stream: TokenStream) -> Vec<Vec<TokenTree>> {
 }
 
 pub(crate) fn parse(trees: &[TokenTree]) -> Pred {
-    let Some(TokenTree::Ident(name)) = trees.first() else { return Pred::Other };
+    let Some(TokenTree::Ident(name)) = trees.first() else {
+        return Pred::Other;
+    };
     let name = name.to_string();
     match (name.as_str(), trees.len()) {
         ("all" | "any" | "not", 2) => {
-            let Some(TokenTree::Group(group)) = trees.get(1).filter(|tree| matches!(tree, TokenTree::Group(g) if g.delimiter() == Delimiter::Parenthesis)) else { return Pred::Other };
+            let Some(TokenTree::Group(group)) = trees
+                .get(1)
+                .filter(|tree| matches!(tree, TokenTree::Group(g) if g.delimiter() == Delimiter::Parenthesis))
+            else {
+                return Pred::Other;
+            };
             let mut inner: Vec<Pred> = parts(group.stream()).iter().map(|part| parse(part)).collect();
             match name.as_str() {
                 "all" => Pred::All(inner),
@@ -167,7 +174,9 @@ pub fn show(key: &str) -> String {
 /// The conditions of an attribute, from the tokens between its brackets.
 fn attribute(content: Vec<TokenTree>, out: &mut Vec<TokenStream>) {
     let Some(TokenTree::Ident(name)) = content.first() else { return };
-    let Some(TokenTree::Group(group)) = content.get(1).filter(|_| content.len() == 2) else { return };
+    let Some(TokenTree::Group(group)) = content.get(1).filter(|_| content.len() == 2) else {
+        return;
+    };
     if group.delimiter() != Delimiter::Parenthesis {
         return;
     }
@@ -194,7 +203,8 @@ fn scan(stream: TokenStream, out: &mut Vec<TokenStream>) {
         let before = |back: usize| index.checked_sub(back).and_then(|at| trees.get(at));
         match tree {
             TokenTree::Group(group) => {
-                let attr = group.delimiter() == Delimiter::Bracket && (is_punct(before(1), '#') || (is_punct(before(1), '!') && is_punct(before(2), '#')));
+                let attr =
+                    group.delimiter() == Delimiter::Bracket && (is_punct(before(1), '#') || (is_punct(before(1), '!') && is_punct(before(2), '#')));
                 if attr {
                     attribute(group.stream().into_iter().collect(), out);
                 }
@@ -221,14 +231,16 @@ pub(crate) fn has_cfg_attribute(text: &str) -> Option<bool> {
         trees.iter().enumerate().any(|(index, tree)| {
             let before = |back: usize| index.checked_sub(back).and_then(|at| trees.get(at));
             let TokenTree::Group(group) = tree else { return false };
-            let attr = group.delimiter() == Delimiter::Bracket && (is_punct(before(1), '#') || (is_punct(before(1), '!') && is_punct(before(2), '#')));
+            let attr =
+                group.delimiter() == Delimiter::Bracket && (is_punct(before(1), '#') || (is_punct(before(1), '!') && is_punct(before(2), '#')));
             if attr {
                 let content: Vec<TokenTree> = group.stream().into_iter().collect();
                 let name = match content.first() {
                     Some(TokenTree::Ident(name)) => name.to_string(),
                     _ => String::new(),
                 };
-                let only_test = is_punct(before(1), '#') && matches!(content.get(1), Some(TokenTree::Group(inner)) if content.len() == 2 && inner.stream().to_string() == "test");
+                let only_test = is_punct(before(1), '#')
+                    && matches!(content.get(1), Some(TokenTree::Group(inner)) if content.len() == 2 && inner.stream().to_string() == "test");
                 if (name == "cfg" && !only_test) || name == "cfg_attr" {
                     return true;
                 }
@@ -346,12 +358,21 @@ impl Cover {
     /// map (batch 9b3, G6): the result is a function of the Rust files and of the checked
     /// configurations only, thus an equal input gets the result of the last call.
     pub(crate) fn cached(sides: &[(&Workspace, &[ConfigTruth])]) -> Cover {
-        let equal = |last: &Vec<CoverInput>| last.len() == sides.len() && last.iter().zip(sides).all(|((files, truth), (workspace, now))| *files == workspace.rust_files && truth.as_slice() == *now);
+        let equal = |last: &Vec<CoverInput>| {
+            last.len() == sides.len()
+                && last
+                    .iter()
+                    .zip(sides)
+                    .all(|((files, truth), (workspace, now))| *files == workspace.rust_files && truth.as_slice() == *now)
+        };
         if let Some(found) = LAST_COVER.with(|last| last.borrow().as_ref().filter(|(input, _)| equal(input)).map(|(_, cover)| cover.clone())) {
             return found;
         }
         let cover = Cover::new(sides);
-        let input = sides.iter().map(|(workspace, truth)| (workspace.rust_files.clone(), truth.to_vec())).collect();
+        let input = sides
+            .iter()
+            .map(|(workspace, truth)| (workspace.rust_files.clone(), truth.to_vec()))
+            .collect();
         LAST_COVER.with(|last| *last.borrow_mut() = Some((input, cover.clone())));
         cover
     }
@@ -438,15 +459,34 @@ pub fn other_state_options(keys: &BTreeSet<String>, truths: &[Vec<ConfigTruth>; 
         // A feature that the condition names comes first: `--features x` for `feature = "x"`.
         let mut named = BTreeSet::new();
         atoms(&pred, &mut named);
-        let first: Vec<String> = named.iter().filter_map(|atom| atom.strip_prefix("feature=\"")?.strip_suffix('"').map(|name| format!("--features {name}"))).collect();
-        let gives = |other: &&crate::OtherConfig| values(&mut other.truths.iter().flat_map(|truth| &truth.units)).iter().any(|value| value.is_some() && !seen.contains(value));
-        let found = others.iter().filter(|other| first.contains(&other.option)).find(gives).or_else(|| others.iter().find(gives));
+        let first: Vec<String> = named
+            .iter()
+            .filter_map(|atom| {
+                atom.strip_prefix("feature=\"")?
+                    .strip_suffix('"')
+                    .map(|name| format!("--features {name}"))
+            })
+            .collect();
+        let gives = |other: &&crate::OtherConfig| {
+            values(&mut other.truths.iter().flat_map(|truth| &truth.units))
+                .iter()
+                .any(|value| value.is_some() && !seen.contains(value))
+        };
+        let found = others
+            .iter()
+            .filter(|other| first.contains(&other.option))
+            .find(gives)
+            .or_else(|| others.iter().find(gives));
         let text = match found {
             Some(other) => format!("`{}`", other.option),
             None => {
                 let mut names = BTreeSet::new();
                 atoms(&pred, &mut names);
-                if names.iter().any(|atom| crate::uncompiled::target_atom(atom)) { "not on this target".to_string() } else { "no option of Semilla switches it".to_string() }
+                if names.iter().any(|atom| crate::uncompiled::target_atom(atom)) {
+                    "not on this target".to_string()
+                } else {
+                    "no option of Semilla switches it".to_string()
+                }
             }
         };
         out.insert(show(key), text);
@@ -508,21 +548,31 @@ impl Query {
     pub(crate) fn stored(&self) -> Option<StoredQuery> {
         let condition = self.condition.to_string();
         let again = condition.parse::<TokenStream>().ok()?;
-        (again.to_string() == condition).then(|| StoredQuery { condition, file: self.file.clone(), answer: self.answer })
+        (again.to_string() == condition).then(|| StoredQuery {
+            condition,
+            file: self.file.clone(),
+            answer: self.answer,
+        })
     }
 }
 
 impl StoredQuery {
     /// The query of a stored form. `None` if the text is not a token stream.
     pub(crate) fn query(&self) -> Option<Query> {
-        Some(Query { condition: self.condition.parse().ok()?, file: self.file.clone(), answer: self.answer })
+        Some(Query {
+            condition: self.condition.parse().ok()?,
+            file: self.file.clone(),
+            answer: self.answer,
+        })
     }
 }
 
 /// True if each query of a log gives the same answer now, with the `Cover` and the mode of this
 /// thread (R61.15-2).
 pub(crate) fn same_answers(queries: &[Query]) -> bool {
-    queries.iter().all(|query| answer(query.condition.clone(), query.file.as_deref()) == query.answer)
+    queries
+        .iter()
+        .all(|query| answer(query.condition.clone(), query.file.as_deref()) == query.answer)
 }
 
 /// The answer of `covered` for a condition at a place, with no log.
@@ -592,7 +642,11 @@ pub(crate) fn covered(condition: TokenStream) -> bool {
     let found = answer(condition.clone(), file.as_deref());
     LOG.with(|log| {
         if let Some(log) = log.borrow_mut().as_mut() {
-            log.push(Query { condition, file, answer: found });
+            log.push(Query {
+                condition,
+                file,
+                answer: found,
+            });
         }
     });
     found
@@ -600,7 +654,15 @@ pub(crate) fn covered(condition: TokenStream) -> bool {
 
 /// True for the text of a call `cfg!(P)` with a covered condition.
 pub(crate) fn covered_call(text: &str) -> bool {
-    let Some(inner) = text.trim().strip_prefix("cfg!").map(str::trim).and_then(|rest| rest.strip_prefix('(')).and_then(|rest| rest.strip_suffix(')')) else { return false };
+    let Some(inner) = text
+        .trim()
+        .strip_prefix("cfg!")
+        .map(str::trim)
+        .and_then(|rest| rest.strip_prefix('('))
+        .and_then(|rest| rest.strip_suffix(')'))
+    else {
+        return false;
+    };
     inner.parse::<TokenStream>().is_ok_and(covered)
 }
 
@@ -611,13 +673,23 @@ mod tests {
     const LIB: &str = "crates/a/src/lib.rs";
 
     fn unit(target: &str, cfg: &[&str], files: &[&str]) -> Unit {
-        Unit { target: target.to_string(), package: "crates/a".to_string(), cfg: cfg.iter().map(|f| f.to_string()).collect(), files: files.iter().map(|f| f.to_string()).collect(), root: files.first().map(|f| f.to_string()).unwrap_or_default() }
+        Unit {
+            target: target.to_string(),
+            package: "crates/a".to_string(),
+            cfg: cfg.iter().map(|f| f.to_string()).collect(),
+            files: files.iter().map(|f| f.to_string()).collect(),
+            root: files.first().map(|f| f.to_string()).unwrap_or_default(),
+        }
     }
 
     /// A build with a library unit and a test unit of the library.
     fn truth(name: &str, cfg: &[&str]) -> ConfigTruth {
         let with_test: Vec<&str> = cfg.iter().copied().chain(["test"]).collect();
-        ConfigTruth { name: name.to_string(), units: vec![unit("a.lib", cfg, &[LIB]), unit("a.test", &with_test, &[LIB])], known: true }
+        ConfigTruth {
+            name: name.to_string(),
+            units: vec![unit("a.lib", cfg, &[LIB]), unit("a.test", &with_test, &[LIB])],
+            known: true,
+        }
     }
 
     fn workspace(files: &[(&str, &str)]) -> Workspace {
@@ -664,20 +736,50 @@ mod tests {
             #[cfg(secret)] fn j() {}
         "#;
         let ws = workspace(&[(LIB, text)]);
-        let both = [truth("dev", &["unix", "debug_assertions"]), truth("release", &["unix"]), truth("dev, all features", &["unix", "debug_assertions", "feature=\"x\"", "feature=\"y\""])];
+        let both = [
+            truth("dev", &["unix", "debug_assertions"]),
+            truth("release", &["unix"]),
+            truth("dev, all features", &["unix", "debug_assertions", "feature=\"x\"", "feature=\"y\""]),
+        ];
         let cover = Cover::new(&[(&ws, &both)]);
         let closed: Vec<&str> = cover.covered.iter().map(String::as_str).collect();
-        assert_eq!(closed, ["all(feature=\"x\",feature=\"y\")", "debug_assertions", "feature=\"y\"", "not(feature=\"x\")", "test"]);
+        assert_eq!(
+            closed,
+            [
+                "all(feature=\"x\",feature=\"y\")",
+                "debug_assertions",
+                "feature=\"y\"",
+                "not(feature=\"x\")",
+                "test"
+            ]
+        );
         let open: Vec<&str> = cover.not_covered.iter().map(String::as_str).collect();
-        assert_eq!(open, ["any(debug_assertions,version(\"1.80\"))", "any(test,unix)", "feature=\"none\"", "miri", "panic=\"abort\"", "secret", "target_os=\"windows\""]);
+        assert_eq!(
+            open,
+            [
+                "any(debug_assertions,version(\"1.80\"))",
+                "any(test,unix)",
+                "feature=\"none\"",
+                "miri",
+                "panic=\"abort\"",
+                "secret",
+                "target_os=\"windows\""
+            ]
+        );
         assert_eq!(show("all(feature=\"a,b\",not(unix))"), "all(feature = \"a,b\", not(unix))");
         assert_eq!(show("all(unix,not(test),)"), "all(unix, not(test))");
         // One profile: `debug_assertions` has one value.
         let cover = Cover::new(&[(&ws, &both[..1])]);
-        assert!(cover.not_covered.contains("debug_assertions") && cover.covered.contains("test"), "{cover:?}");
+        assert!(
+            cover.not_covered.contains("debug_assertions") && cover.covered.contains("test"),
+            "{cover:?}"
+        );
         // The two trees must cover a condition.
         let cover = Cover::new(&[(&ws, &both), (&ws, &both[..2])]);
-        assert!(cover.not_covered.contains("not(feature=\"x\")") && cover.covered.contains("debug_assertions"), "{cover:?}");
+        assert!(
+            cover.not_covered.contains("not(feature=\"x\")") && cover.covered.contains("debug_assertions"),
+            "{cover:?}"
+        );
         // No scope: no condition is covered.
         let condition = || "debug_assertions".parse::<TokenStream>().unwrap();
         assert!(!covered(condition()));
@@ -705,7 +807,10 @@ mod tests {
             assert!(at_lib(&only, "debug_assertions") && !at_lib(&only, "test") && !at_lib(&only, "not(feature = \"x\")"));
             // A place with no file, and a place in a file out of the set, are not covered.
             assert!(!with_mode(&only, || covered(condition())));
-            assert!(!at_lib(&Mode::Only(set(&["debug_assertions"]), set(&["crates/a/src/b.rs"])), "debug_assertions"));
+            assert!(!at_lib(
+                &Mode::Only(set(&["debug_assertions"]), set(&["crates/a/src/b.rs"])),
+                "debug_assertions"
+            ));
             assert!(!with_mode(&Mode::Strict, || covered(condition())) && covered(condition()));
         }
         assert!(!covered(condition()));
@@ -715,14 +820,24 @@ mod tests {
     #[test]
     fn the_units_that_read_the_file_decide() {
         let test_file = "crates/a/tests/it.rs";
-        let ws = workspace(&[(LIB, "#[cfg(test)] mod t {}\n#[cfg(debug_assertions)] fn a() {}\n#[cfg(feature = \"x\")] fn b() {}"), (test_file, "#[cfg(not(test))] fn a() {}\n#[cfg(test)] fn b() {}")]);
+        let ws = workspace(&[
+            (
+                LIB,
+                "#[cfg(test)] mod t {}\n#[cfg(debug_assertions)] fn a() {}\n#[cfg(feature = \"x\")] fn b() {}",
+            ),
+            (test_file, "#[cfg(not(test))] fn a() {}\n#[cfg(test)] fn b() {}"),
+        ]);
         let build = |name: &str, cfg: &[&str]| {
             let mut config = truth(name, cfg);
             let with_test: Vec<&str> = cfg.iter().copied().chain(["test"]).collect();
             config.units.push(unit("it.test", &with_test, &[test_file]));
             config
         };
-        let list = [build("dev", &["debug_assertions"]), build("release", &[]), build("dev, all features", &["debug_assertions", "feature=\"x\""])];
+        let list = [
+            build("dev", &["debug_assertions"]),
+            build("release", &[]),
+            build("dev, all features", &["debug_assertions", "feature=\"x\""]),
+        ];
         let _scope = enter(Cover::new(&[(&ws, &list)]));
         let covered_at = |file: &str, text: &str| {
             let _at = at(file);
@@ -736,17 +851,29 @@ mod tests {
         assert!(!covered_at("crates/a/src/none.rs", "debug_assertions"));
         drop(_scope);
         // A flag of the compiler makes `debug_assertions` true in each unit, and `feature = "x"` also.
-        let flags = [build("dev", &["debug_assertions", "feature=\"x\""]), build("release", &["debug_assertions", "feature=\"x\""])];
+        let flags = [
+            build("dev", &["debug_assertions", "feature=\"x\""]),
+            build("release", &["debug_assertions", "feature=\"x\""]),
+        ];
         let cover = Cover::new(&[(&ws, &flags)]);
-        assert!(cover.covered.is_empty() && cover.not_covered.contains("debug_assertions") && cover.not_covered.contains("feature=\"x\""), "{cover:?}");
+        assert!(
+            cover.covered.is_empty() && cover.not_covered.contains("debug_assertions") && cover.not_covered.contains("feature=\"x\""),
+            "{cover:?}"
+        );
         // A record file with no unit record: no condition is covered.
         let mut old = list.clone();
         old[1].known = false;
         assert!(Cover::new(&[(&ws, &old)]).covered.is_empty());
         assert!(Cover::new(&[(&ws, &[])]).covered.is_empty());
         // The value of a string, not its text.
-        assert_eq!(parse(&"feature = \"a\\u{62}\"".parse::<TokenStream>().unwrap().into_iter().collect::<Vec<_>>()), Pred::Atom("feature=\"ab\"".to_string()));
-        assert_eq!(parse(&"version(\"1.0\")".parse::<TokenStream>().unwrap().into_iter().collect::<Vec<_>>()), Pred::Other);
+        assert_eq!(
+            parse(&"feature = \"a\\u{62}\"".parse::<TokenStream>().unwrap().into_iter().collect::<Vec<_>>()),
+            Pred::Atom("feature=\"ab\"".to_string())
+        );
+        assert_eq!(
+            parse(&"version(\"1.0\")".parse::<TokenStream>().unwrap().into_iter().collect::<Vec<_>>()),
+            Pred::Other
+        );
     }
 
     // rule+ R70.1-1
@@ -770,6 +897,9 @@ mod tests {
         assert_eq!(has_cfg_attribute("#[cfg(test)] mod t {}"), Some(false));
         // A function with the name `cfg` is not an attribute.
         assert_eq!(has_cfg_attribute("fn f() { cfg(1); [cfg(2)]; }"), Some(false));
-        assert_eq!(has_keyword("/// It is not unsafe.\nfn f() { // unsafe\n g(\"unsafe\") }", "unsafe"), Some(false));
+        assert_eq!(
+            has_keyword("/// It is not unsafe.\nfn f() { // unsafe\n g(\"unsafe\") }", "unsafe"),
+            Some(false)
+        );
     }
 }

@@ -16,8 +16,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
-use semilla_core::{Category, Compare};
 use semilla_core::view::Status;
+use semilla_core::{Category, Compare};
 
 use crate::ctx::{Ctx, contains, item_of, last_segment};
 use crate::graph;
@@ -112,20 +112,35 @@ pub fn parse(text: &str) -> Query {
                 let rest: String = chars[start + "path:".len()..].iter().collect();
                 index = chars.len();
                 match rest.split_once("->") {
-                    Some((from, to)) if !from.trim().is_empty() && !to.trim().is_empty() => {
-                        query.terms.push(Term::Path { from: unquote(from), to: unquote(to) })
-                    }
+                    Some((from, to)) if !from.trim().is_empty() && !to.trim().is_empty() => query.terms.push(Term::Path {
+                        from: unquote(from),
+                        to: unquote(to),
+                    }),
                     _ => query.errors.push("path: needs the form `path:A -> B`".to_string()),
                 }
             }
             "changed" => query.terms.push(Term::Changed((!value.is_empty()).then_some(value))),
             "category" => match Category::from_name(&name_text(&value)) {
                 Some(category) => query.terms.push(Term::Category(category)),
-                None => query.errors.push(format!("unknown category `{value}`: use {}", Category::ALL.iter().map(|category| category.name().replace(' ', "-")).collect::<Vec<_>>().join(", "))),
+                None => query.errors.push(format!(
+                    "unknown category `{value}`: use {}",
+                    Category::ALL
+                        .iter()
+                        .map(|category| category.name().replace(' ', "-"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )),
             },
             "compare" => match Compare::from_name(&name_text(&value)) {
                 Some(compare) => query.terms.push(Term::Compare(compare)),
-                None => query.errors.push(format!("unknown compare result `{value}`: use {}", Compare::ALL.iter().map(|compare| compare.name().replace(' ', "-")).collect::<Vec<_>>().join(", "))),
+                None => query.errors.push(format!(
+                    "unknown compare result `{value}`: use {}",
+                    Compare::ALL
+                        .iter()
+                        .map(|compare| compare.name().replace(' ', "-"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )),
             },
             "step" => match value.parse() {
                 Ok(step) => query.terms.push(Term::Step(step)),
@@ -247,7 +262,10 @@ fn entities(ctx: &Ctx) -> BTreeMap<String, Entity> {
     }
     let mut out: BTreeMap<String, Entity> = BTreeMap::new();
     for node in &ctx.data.graph.nodes {
-        let kind = serde_json::to_value(node.kind).ok().and_then(|value| value.as_str().map(str::to_string)).unwrap_or_default();
+        let kind = serde_json::to_value(node.kind)
+            .ok()
+            .and_then(|value| value.as_str().map(str::to_string))
+            .unwrap_or_default();
         let entity = add(&mut out, &node.id, &node.label, &kind, Some(node.status));
         entity.badges = node.badges.clone();
     }
@@ -340,7 +358,9 @@ fn site_text<'a>(ctx: &'a Ctx, entity: &'a Entity) -> Vec<(&'static str, &'a str
 /// True if the text has a site of this kind.
 pub fn has_site(kind: SiteKind, text: &str) -> bool {
     match kind {
-        SiteKind::Panic => ["unwrap(", "expect(", "panic!", "unreachable!", "todo!", "unimplemented!"].iter().any(|p| text.contains(p)),
+        SiteKind::Panic => ["unwrap(", "expect(", "panic!", "unreachable!", "todo!", "unimplemented!"]
+            .iter()
+            .any(|p| text.contains(p)),
         SiteKind::Unsafe => text.contains("unsafe"),
         SiteKind::Err => text.contains("Err(") || has_try(text),
     }
@@ -426,7 +446,12 @@ pub fn search(ctx: &Ctx, text: &str) -> SearchResult {
     if !only_paths && !query.terms.is_empty() {
         let claims: Vec<(String, String, usize, Option<Category>)> = ctx
             .all_claims()
-            .filter_map(|(step, claim)| claim.at.as_ref().map(|at| (claim.id.clone(), at.to_string(), step.index, ctx.claim_category(claim))))
+            .filter_map(|(step, claim)| {
+                claim
+                    .at
+                    .as_ref()
+                    .map(|at| (claim.id.clone(), at.to_string(), step.index, ctx.claim_category(claim)))
+            })
             .collect();
         for entity in entities(ctx).into_values() {
             if let Some(allowed) = &allowed
@@ -494,9 +519,9 @@ pub fn search(ctx: &Ctx, text: &str) -> SearchResult {
                     Term::Category(category) => categories.contains(&Some(*category)),
                     Term::Compare(compare) => entity.compare == Some(*compare),
                     Term::Step(step) => steps.contains(step),
-                    Term::Group(group) => {
-                        steps.iter().any(|step| ctx.step_group.get(step).is_some_and(|owner| owner.eq_ignore_ascii_case(group)))
-                    }
+                    Term::Group(group) => steps
+                        .iter()
+                        .any(|step| ctx.step_group.get(step).is_some_and(|owner| owner.eq_ignore_ascii_case(group))),
                     Term::Kind(kind) => {
                         let badge = match kind {
                             SiteKind::Panic => "never",
@@ -552,7 +577,13 @@ pub fn search(ctx: &Ctx, text: &str) -> SearchResult {
     });
     let total = hits.len();
     hits.truncate(MAX_RESULTS);
-    SearchResult { query, total, results: hits, paths, truncated: truncated || total > MAX_RESULTS }
+    SearchResult {
+        query,
+        total,
+        results: hits,
+        paths,
+        truncated: truncated || total > MAX_RESULTS,
+    }
 }
 
 fn kind_matches(wanted: &str, kind: &str) -> bool {
@@ -605,7 +636,13 @@ mod tests {
     #[test]
     fn parse_symbols_and_paths() {
         assert_eq!(parse("Cart::total").terms, vec![Term::Fuzzy("Cart::total".into())]);
-        assert_eq!(parse("path:main -> Cart::total").terms, vec![Term::Path { from: "main".into(), to: "Cart::total".into() }]);
+        assert_eq!(
+            parse("path:main -> Cart::total").terms,
+            vec![Term::Path {
+                from: "main".into(),
+                to: "Cart::total".into()
+            }]
+        );
         assert!(!parse("path:main").errors.is_empty());
         assert!(!parse("category:huge").errors.is_empty());
         assert!(!parse("compare:neutral").errors.is_empty());

@@ -35,7 +35,9 @@ pub(crate) enum Part {
 }
 
 /// The names of the parts in the timing line, in the order of [`Part`].
-pub(crate) const NAMES: [&str; 12] = ["unit", "items", "mir", "text", "elements", "graph", "reach", "names", "forms", "json", "write", "key"];
+pub(crate) const NAMES: [&str; 12] = [
+    "unit", "items", "mir", "text", "elements", "graph", "reach", "names", "forms", "json", "write", "key",
+];
 
 static NANOS: [AtomicU64; 12] = [const { AtomicU64::new(0) }; 12];
 static COUNTS: [AtomicU64; 12] = [const { AtomicU64::new(0) }; 12];
@@ -80,7 +82,11 @@ pub(crate) fn count_memo() {
 /// The parts for the timing line: `parts=NAME:NANOS:COUNT,…`, with the count of the results of
 /// the memos as the part `memo` (no time).
 pub(crate) fn field() -> String {
-    let mut parts: Vec<String> = NAMES.iter().enumerate().map(|(at, name)| format!("{name}:{}:{}", NANOS[at].load(Relaxed), COUNTS[at].load(Relaxed))).collect();
+    let mut parts: Vec<String> = NAMES
+        .iter()
+        .enumerate()
+        .map(|(at, name)| format!("{name}:{}:{}", NANOS[at].load(Relaxed), COUNTS[at].load(Relaxed)))
+        .collect();
     parts.push(format!("memo:0:{}", MEMO.load(Relaxed)));
     parts.push(format!("pointers:0:{}", POINTERS.load(Relaxed)));
     format!("parts={}", parts.join(","))
@@ -89,7 +95,11 @@ pub(crate) fn field() -> String {
 /// [R93.5-2] A memo of the driver: the value of `key` in `memo`, or the value of `make`. A value
 /// whose work called `print::unique` is not kept: its text is never equal to another, so each
 /// caller makes its own, as a full run does.
-pub(crate) fn kept<K: std::hash::Hash + Eq, V: Clone>(memo: &std::cell::RefCell<std::collections::HashMap<K, V>>, key: K, make: impl FnOnce() -> V) -> V {
+pub(crate) fn kept<K: std::hash::Hash + Eq, V: Clone>(
+    memo: &std::cell::RefCell<std::collections::HashMap<K, V>>,
+    key: K,
+    make: impl FnOnce() -> V,
+) -> V {
     if let Some(found) = memo.borrow().get(&key).cloned() {
         count_memo();
         return found;

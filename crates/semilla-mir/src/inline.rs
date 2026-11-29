@@ -41,8 +41,8 @@ use std::collections::{HashMap, HashSet};
 use rustc_public::CrateDef;
 use rustc_public::mir::visit::{Location, MirVisitor, MutMirVisitor, PlaceContext};
 use rustc_public::mir::{
-    BasicBlock, Body, BorrowKind, Local, LocalDecl, Mutability, Operand, Place, ProjectionElem,
-    Rvalue, Statement, StatementKind, Terminator, TerminatorKind, UnwindAction, WithRetag,
+    BasicBlock, Body, BorrowKind, Local, LocalDecl, Mutability, Operand, Place, ProjectionElem, Rvalue, Statement, StatementKind, Terminator,
+    TerminatorKind, UnwindAction, WithRetag,
 };
 use rustc_public::ty::{RigidTy, TyKind};
 
@@ -88,7 +88,11 @@ pub const MAX_TINY_CALLEE_BLOCKS: usize = 6;
 /// Returns the def path of the local function that a call calls directly, if the call is a
 /// direct call of a local function item without generic arguments.
 pub fn direct_local_callee(kind: &TerminatorKind) -> Option<String> {
-    let TerminatorKind::Call { func: Operand::Constant(constant), .. } = kind else {
+    let TerminatorKind::Call {
+        func: Operand::Constant(constant),
+        ..
+    } = kind
+    else {
         return None;
     };
     let TyKind::RigidTy(RigidTy::FnDef(def, args)) = constant.ty().kind() else {
@@ -134,7 +138,10 @@ pub fn inline_calls_named(body: &Body, callees: &Callees, scope: Scope, names: &
                 });
             if let Some((name, callee)) = callee {
                 let before = blocks.len();
-                let borrows = Borrows { taken: &mut taken, mut_taken: &mut mut_taken };
+                let borrows = Borrows {
+                    taken: &mut taken,
+                    mut_taken: &mut mut_taken,
+                };
                 if inline_one(&mut blocks, &mut locals, borrows, index, callee) {
                     if !names.contains(name) {
                         names.push(name.clone());
@@ -152,16 +159,15 @@ pub fn inline_calls_named(body: &Body, callees: &Callees, scope: Scope, names: &
 
 /// Inlines the call at the end of block `at`, in place. Returns false (and changes nothing) if
 /// the call does not qualify. `borrows` holds the locals whose address the body takes.
-fn inline_one(
-    blocks: &mut Vec<BasicBlock>,
-    locals: &mut Vec<LocalDecl>,
-    borrows: Borrows<'_>,
-    at: usize,
-    callee: &Body,
-) -> bool {
+fn inline_one(blocks: &mut Vec<BasicBlock>, locals: &mut Vec<LocalDecl>, borrows: Borrows<'_>, at: usize, callee: &Body) -> bool {
     let call = blocks[at].terminator.clone();
-    let TerminatorKind::Call { args, destination, target: Some(return_block), unwind, .. } =
-        &call.kind
+    let TerminatorKind::Call {
+        args,
+        destination,
+        target: Some(return_block),
+        unwind,
+        ..
+    } = &call.kind
     else {
         return false;
     };
@@ -203,9 +209,7 @@ fn inline_one(
         match arg {
             Operand::Copy(place) | Operand::Move(place)
                 if place.projection.is_empty()
-                    && (!borrows.taken[place.local]
-                        || (!borrows.mut_taken[place.local]
-                            && is_freeze(locals[place.local].ty)))
+                    && (!borrows.taken[place.local] || (!borrows.mut_taken[place.local] && is_freeze(locals[place.local].ty)))
                     && place.local != destination.local
                     && is_read_only(callee, callee_local, moved) =>
             {
@@ -222,7 +226,11 @@ fn inline_one(
     for (callee_local, decl) in callee.locals().iter().enumerate() {
         if map[callee_local].is_none() && constants[callee_local].is_none() {
             map[callee_local] = Some(locals.len());
-            locals.push(LocalDecl { ty: decl.ty, span: decl.span, mutability: Mutability::Mut });
+            locals.push(LocalDecl {
+                ty: decl.ty,
+                span: decl.span,
+                mutability: Mutability::Mut,
+            });
             borrows.taken.push(false);
             borrows.mut_taken.push(false);
         }
@@ -233,10 +241,7 @@ fn inline_one(
         let is_new = caller_local.is_some_and(|local| local >= old_local_count);
         if is_new {
             arg_statements.push(Statement {
-                kind: StatementKind::Assign(
-                    Place::from(caller_local.unwrap()),
-                    Rvalue::Use(arg.clone(), WithRetag::Yes),
-                ),
+                kind: StatementKind::Assign(Place::from(caller_local.unwrap()), Rvalue::Use(arg.clone(), WithRetag::Yes)),
                 source_info: call.source_info.clone(),
             });
         }
@@ -256,8 +261,10 @@ fn inline_one(
 
     // Copy the callee blocks, with the locals and the blocks renumbered.
     let mut copy = callee.clone();
-    let mut remap =
-        Remap { map: map.iter().map(|local| local.unwrap_or(usize::MAX)).collect(), constants };
+    let mut remap = Remap {
+        map: map.iter().map(|local| local.unwrap_or(usize::MAX)).collect(),
+        constants,
+    };
     remap.visit_body(&mut copy);
     let return_local = map[0].expect("the return place has a local");
     for mut block in copy.blocks {
@@ -266,10 +273,7 @@ fn inline_one(
             TerminatorKind::Return => {
                 if !direct_return {
                     block.statements.push(Statement {
-                        kind: StatementKind::Assign(
-                            destination.clone(),
-                            Rvalue::Use(Operand::Move(Place::from(return_local)), WithRetag::Yes),
-                        ),
+                        kind: StatementKind::Assign(destination.clone(), Rvalue::Use(Operand::Move(Place::from(return_local)), WithRetag::Yes)),
                         source_info: block.terminator.source_info.clone(),
                     });
                 }
@@ -349,10 +353,7 @@ fn is_read_only(body: &Body, local: Local, moved: bool) -> bool {
                         if own(place) && !freeze {
                             return false;
                         }
-                    } else if let Rvalue::Ref(_, _, place)
-                    | Rvalue::AddressOf(_, place)
-                    | Rvalue::Reborrow(_, _, place) = rvalue
-                    {
+                    } else if let Rvalue::Ref(_, _, place) | Rvalue::AddressOf(_, place) | Rvalue::Reborrow(_, _, place) = rvalue {
                         if own(place) {
                             return false;
                         }
@@ -365,9 +366,7 @@ fn is_read_only(body: &Body, local: Local, moved: bool) -> bool {
         match &block.terminator.kind {
             TerminatorKind::Call { destination, .. } if own(destination) => return false,
             TerminatorKind::Drop { place, .. } if own(place) && !moved => return false,
-            TerminatorKind::InlineAsm { operands, .. }
-                if operands.iter().any(|operand| operand.out_place.as_ref().is_some_and(own)) =>
-            {
+            TerminatorKind::InlineAsm { operands, .. } if operands.iter().any(|operand| operand.out_place.as_ref().is_some_and(own)) => {
                 return false;
             }
             _ => {}
@@ -392,9 +391,7 @@ fn mutably_borrowed_locals(body: &Body) -> Vec<Local> {
             let StatementKind::Assign(_, rvalue) = &statement.kind else { continue };
             let place = match rvalue {
                 Rvalue::Ref(_, BorrowKind::Shared, _) => continue,
-                Rvalue::Ref(_, _, place)
-                | Rvalue::AddressOf(_, place)
-                | Rvalue::Reborrow(_, _, place) => place,
+                Rvalue::Ref(_, _, place) | Rvalue::AddressOf(_, place) | Rvalue::Reborrow(_, _, place) => place,
                 _ => continue,
             };
             if !has_deref(place) {

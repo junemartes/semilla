@@ -26,7 +26,11 @@ fn run(repo: &Path, args: &[&str], expect: i32) -> String {
     let output = semilla_env(repo, args);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    assert_eq!(output.status.code(), Some(expect), "semilla {args:?}\n--- stdout\n{stdout}\n--- stderr\n{stderr}");
+    assert_eq!(
+        output.status.code(),
+        Some(expect),
+        "semilla {args:?}\n--- stdout\n{stdout}\n--- stderr\n{stderr}"
+    );
     stdout
 }
 
@@ -85,7 +89,11 @@ pub fn use_half(x: u32) -> u32 { 1 + calc::half(x) }
 fn setup() -> (common::TestDir, PathBuf) {
     let dir = common::TestDir::new();
     let repo = dir.path().join("repo");
-    write(&repo, "Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n");
+    write(
+        &repo,
+        "Cargo.toml",
+        "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    );
     write(&repo, ".gitignore", "/target\n/.semilla/\n");
     write(&repo, "src/lib.rs", OLD);
     git(&repo, &["init", "-q", "-b", "main"]);
@@ -130,9 +138,16 @@ fn claim_block(text: &str, id: &str) -> String {
 }
 
 fn semantic_section(text: &str) -> String {
-    let start = text.find("  semantic changes (").unwrap_or_else(|| panic!("no section \"semantic changes\":\n{text}"));
+    let start = text
+        .find("  semantic changes (")
+        .unwrap_or_else(|| panic!("no section \"semantic changes\":\n{text}"));
     let rest = &text[start..];
-    let end = rest.lines().skip(1).position(|line| !line.starts_with("    ")).map(|at| rest.lines().take(at + 1).map(|line| line.len() + 1).sum()).unwrap_or(rest.len());
+    let end = rest
+        .lines()
+        .skip(1)
+        .position(|line| !line.starts_with("    "))
+        .map(|at| rest.lines().take(at + 1).map(|line| line.len() + 1).sum())
+        .unwrap_or(rest.len());
     rest[..end].to_string()
 }
 
@@ -150,9 +165,15 @@ fn a_claim_on_a_scope_gives_one_line_for_each_item_and_explains_the_bodies_of_it
     let cart = claim_block(&text, "i3");
     // [R82.1-4] `push` takes `&mut self` of the type that changes: the places after the call are
     // related too. `first` returns a reference (the pointer memory of batch 13e): claimed.
-    assert!(cart.contains("claimed: 5 item(s) of the scope `impl shop::Cart`: 4 proved, 0 false, 1 claimed"), "{cart}");
+    assert!(
+        cart.contains("claimed: 5 item(s) of the scope `impl shop::Cart`: 4 proved, 0 false, 1 claimed"),
+        "{cart}"
+    );
     for item in ["new", "len", "is_empty", "push"] {
-        assert!(cart.contains(&format!("`shop::Cart::{item}`: proved: related inputs give related outcomes")), "{item}: {cart}");
+        assert!(
+            cart.contains(&format!("`shop::Cart::{item}`: proved: related inputs give related outcomes")),
+            "{item}: {cart}"
+        );
     }
     assert!(cart.contains("`shop::Cart::first`: claimed") && !cart.contains("fmt"), "{cart}");
     // `MODULE::*`: each `pub` function of the module.
@@ -164,22 +185,41 @@ fn a_claim_on_a_scope_gives_one_line_for_each_item_and_explains_the_bodies_of_it
     assert!(!module.contains("      `shop::calc::hidden`:"), "{module}");
     // `callers(ITEM)`: each body that calls the item.
     let callers = claim_block(&text, "i5");
-    assert!(callers.contains("proved: 2 item(s) of the scope `callers(shop::calc::half)`") && callers.contains("`shop::calc::quarter`: proved") && callers.contains("`shop::use_half`: proved"), "{callers}");
+    assert!(
+        callers.contains("proved: 2 item(s) of the scope `callers(shop::calc::half)`")
+            && callers.contains("`shop::calc::quarter`: proved")
+            && callers.contains("`shop::use_half`: proved"),
+        "{callers}"
+    );
     // `impl TRAIT for *`: each method of each impl of the trait.
     let displays = claim_block(&text, "i6");
-    assert!(displays.contains("1 item(s) of the scope `impl std::fmt::Display for *`") && displays.contains("`<shop::Cart as std::fmt::Display>::fmt`: claimed"), "{displays}");
+    assert!(
+        displays.contains("1 item(s) of the scope `impl std::fmt::Display for *`")
+            && displays.contains("`<shop::Cart as std::fmt::Display>::fmt`: claimed"),
+        "{displays}"
+    );
     // A list: one claim for each item.
-    assert!(claim_block(&text, "i7").contains("#[same(shop::calc::half)] fn two_items()") && claim_block(&text, "i8").contains("#[same(shop::use_half)] fn two_items()"), "{text}");
+    assert!(
+        claim_block(&text, "i7").contains("#[same(shop::calc::half)] fn two_items()")
+            && claim_block(&text, "i8").contains("#[same(shop::use_half)] fn two_items()"),
+        "{text}"
+    );
     // R80.3-2: the claim on `impl shop::Cart` is claimed (one item), and its proved items
     // explain their bodies; the claimed item does not.
     let section = semantic_section(&text);
     for item in ["new", "len", "is_empty", "push"] {
-        assert!(section.contains(&format!("explained by claim i3: `shop::Cart::{item}`")), "{item}: {section}");
+        assert!(
+            section.contains(&format!("explained by claim i3: `shop::Cart::{item}`")),
+            "{item}: {section}"
+        );
     }
     assert!(section.contains("MIR changes with no claim: `shop::Cart::first`"), "{section}");
     // An empty claim on an item depends on the two versions of the item (R77.1-1): the module
     // claim explains its changed items (`uses_hidden` does not change).
-    assert!(section.contains("✓ stays the same: i4 `#[same(shop::calc::*)] fn calc_module()` (explains `shop::calc::half`, `shop::calc::quarter`)"), "{section}");
+    assert!(
+        section.contains("✓ stays the same: i4 `#[same(shop::calc::*)] fn calc_module()` (explains `shop::calc::half`, `shop::calc::quarter`)"),
+        "{section}"
+    );
 }
 
 // rule- R80.3-1 R80.3-2
@@ -199,7 +239,10 @@ fn a_scope_path_with_no_definition_is_an_error_and_a_claimed_item_explains_nothi
     write(&repo, ".semilla/intent/pr.rs", "#[same(impl shop::Cart)]\nfn cart_methods() {}\n");
     let text = run(&repo, &["step", "cache the length", "--intent", ".semilla/intent/pr.rs"], 0);
     let cart = claim_block(&text, "i1");
-    assert!(cart.contains("claimed: 5 item(s) of the scope `impl shop::Cart`: 0 proved, 0 false, 5 claimed"), "{cart}");
+    assert!(
+        cart.contains("claimed: 5 item(s) of the scope `impl shop::Cart`: 0 proved, 0 false, 5 claimed"),
+        "{cart}"
+    );
     let section = semantic_section(&text);
     assert!(!section.contains("explained by claim i1"), "{section}");
 }

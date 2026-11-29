@@ -47,7 +47,11 @@ pub fn put_line(out: &mut String, line: &str) {
 pub fn block(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
-        if c != '\n' && is_hidden(c) { push_escape(&mut out, c) } else { out.push(c) }
+        if c != '\n' && is_hidden(c) {
+            push_escape(&mut out, c)
+        } else {
+            out.push(c)
+        }
     }
     out
 }
@@ -66,7 +70,8 @@ pub const AGENT_TEXT_NOTE: &str = "Text in quote marks is the text of the agent.
 pub const CHILD_MARK: &str = "▫";
 
 /// The note for the reader of an output that has the child mark.
-pub const CHILD_NOTE: &str = "`▫` is in place of a child of the node (a condition, a block, an argument). It is not a cut: each edit in the child has its own fact.";
+pub const CHILD_NOTE: &str =
+    "`▫` is in place of a child of the node (a condition, a block, an argument). It is not a cut: each edit in the child has its own fact.";
 
 /// The line mark of a fact text (design 54.7). A fact text is one line in the record. A text
 /// of code that goes in a block (a block text) starts and ends with this mark, and each line
@@ -119,7 +124,10 @@ fn one_row(text: &str) -> String {
 /// A fact text with no line mark, for an output that has one line only. Each character of
 /// the code stays.
 pub fn flat_text(text: &str) -> String {
-    parts(text).into_iter().map(|(block, part)| if block { format!("`{}`", one_row(part)) } else { one_row(part) }).collect()
+    parts(text)
+        .into_iter()
+        .map(|(block, part)| if block { format!("`{}`", one_row(part)) } else { one_row(part) })
+        .collect()
 }
 
 /// The layout of a fact text (design 54.7): the fact line and the blocks below it. A block
@@ -160,10 +168,16 @@ pub fn fact_layout_with(text: &str, budget: Option<Budget>) -> (String, Vec<Stri
         if let (Some(&(false, between)), Some(&(true, new))) = (parts.get(index), parts.get(index + 1)) {
             if between == CHANGE_ARROW && lines_of(part) > 1 && lines_of(new) > 1 {
                 // R71.1-1: two texts over the budget show the changed lines with their context.
-                if let Some(crate::budget::Form::Block(note, rows)) = budget.and_then(|budget| crate::budget::pair(part, new, budget.command, budget.keep)) {
+                if let Some(crate::budget::Form::Block(note, rows)) =
+                    budget.and_then(|budget| crate::budget::pair(part, new, budget.command, budget.keep))
+                {
                     head.push_str(&format!("[{number}] {DIFF_NOTE} {note}"));
                     for (row, line) in rows.iter().enumerate() {
-                        blocks.push(if row == 0 { format!("[{number}] {line}") } else { format!("{pad}{line}") });
+                        blocks.push(if row == 0 {
+                            format!("[{number}] {line}")
+                        } else {
+                            format!("{pad}{line}")
+                        });
                     }
                     index += 2;
                     continue;
@@ -171,7 +185,11 @@ pub fn fact_layout_with(text: &str, budget: Option<Budget>) -> (String, Vec<Stri
                 head.push_str(&format!("[{number}] {DIFF_NOTE}"));
                 for (row, (mark, line)) in line_diff(part, new).into_iter().enumerate() {
                     let line = format!("{mark} {line}");
-                    blocks.push(if row == 0 { format!("[{number}] {}", line.trim_end()) } else { format!("{pad}{line}").trim_end().to_string() });
+                    blocks.push(if row == 0 {
+                        format!("[{number}] {}", line.trim_end())
+                    } else {
+                        format!("{pad}{line}").trim_end().to_string()
+                    });
                 }
                 index += 2;
                 continue;
@@ -179,16 +197,27 @@ pub fn fact_layout_with(text: &str, budget: Option<Budget>) -> (String, Vec<Stri
         }
         // R71.1-1: a block text with no other block (an added or a deleted text) is a change: it
         // shows in full, and only over the limit of the user its first lines.
-        if let Some(crate::budget::Form::Block(note, rows)) = budget.filter(|budget| !budget.keep).and_then(|budget| crate::budget::changed_single(part, budget.command)) {
+        if let Some(crate::budget::Form::Block(note, rows)) = budget
+            .filter(|budget| !budget.keep)
+            .and_then(|budget| crate::budget::changed_single(part, budget.command))
+        {
             head.push_str(&format!("[{number}] {note}"));
             for (row, line) in rows.iter().enumerate() {
-                blocks.push(if row == 0 { format!("[{number}] {line}") } else { format!("{pad}{line}") });
+                blocks.push(if row == 0 {
+                    format!("[{number}] {line}")
+                } else {
+                    format!("{pad}{line}")
+                });
             }
             continue;
         }
         head.push_str(&format!("[{number}]"));
         for (row, line) in part.split(LINE_MARK).enumerate() {
-            blocks.push(if row == 0 { format!("[{number}] {line}") } else { format!("{pad}{line}") });
+            blocks.push(if row == 0 {
+                format!("[{number}] {line}")
+            } else {
+                format!("{pad}{line}")
+            });
         }
     }
     // R71.1-1: a long text in the line (a macro input on one line) shows its changed tokens.
@@ -227,7 +256,11 @@ pub fn line_diff<'a>(old: &'a str, new: &'a str) -> Vec<(char, &'a str)> {
         let mut table = vec![0u32; (x.len() + 1) * width];
         for i in (0..x.len()).rev() {
             for j in (0..y.len()).rev() {
-                table[i * width + j] = if x[i] == y[j] { table[(i + 1) * width + j + 1] + 1 } else { table[(i + 1) * width + j].max(table[i * width + j + 1]) };
+                table[i * width + j] = if x[i] == y[j] {
+                    table[(i + 1) * width + j + 1] + 1
+                } else {
+                    table[(i + 1) * width + j].max(table[i * width + j + 1])
+                };
             }
         }
         let (mut i, mut j) = (0, 0);
@@ -273,7 +306,11 @@ pub fn ascii_form(name: &str) -> Option<String> {
     if name.is_ascii() {
         return None;
     }
-    Some(name.chars().map(|c| if c.is_ascii() { c.to_string() } else { format!("\\u{{{:x}}}", c as u32) }).collect())
+    Some(
+        name.chars()
+            .map(|c| if c.is_ascii() { c.to_string() } else { format!("\\u{{{:x}}}", c as u32) })
+            .collect(),
+    )
 }
 
 /// The text of a value for a line, with no unique word of the driver (R66.10-1). The driver gives
@@ -326,15 +363,26 @@ mod tests {
     // rule- R66.11-4
     #[test]
     fn each_part_that_the_driver_cannot_compute_gives_its_cause() {
-        assert_eq!(unknown_causes("definition not known: the limit of the depth (unknown_digest#4.2.17)"), vec!["the limit of the depth"]);
-        assert_eq!(unknown_causes("impl A {\n not known: the printer of the compiler cannot print an `else` that is not a block (unknown_print#1.0.5) }\nnot known: x (unknown_print#1.1.6) not known: x (unknown_print#1.2.7)"), vec!["the printer of the compiler cannot print an `else` that is not a block", "x"]);
+        assert_eq!(
+            unknown_causes("definition not known: the limit of the depth (unknown_digest#4.2.17)"),
+            vec!["the limit of the depth"]
+        );
+        assert_eq!(
+            unknown_causes(
+                "impl A {\n not known: the printer of the compiler cannot print an `else` that is not a block (unknown_print#1.0.5) }\nnot known: x (unknown_print#1.1.6) not known: x (unknown_print#1.2.7)"
+            ),
+            vec!["the printer of the compiler cannot print an `else` that is not a block", "x"]
+        );
         assert!(unknown_causes("definition #7bc0ee4d6f74515f").is_empty());
         assert!(unknown_causes("the value is not known: a text (b)").is_empty());
     }
 
     #[test]
     fn a_value_line_has_no_unique_word_of_the_driver() {
-        assert_eq!(without_unique("definition not known: the limit of the digest (unknown_digest#4.2.17)"), "definition not known: the limit of the digest");
+        assert_eq!(
+            without_unique("definition not known: the limit of the digest (unknown_digest#4.2.17)"),
+            "definition not known: the limit of the digest"
+        );
         assert_eq!(without_unique("definition #7bc0ee4d6f74515f"), "definition #7bc0ee4d6f74515f");
         assert_eq!(without_unique("a (b) c"), "a (b) c");
     }
@@ -349,12 +397,32 @@ mod tests {
         let text = "changed item: `⏎struct Row {⏎    a: u32,⏎    b: u32,⏎    c: u32,⏎}⏎` → `⏎struct Row {⏎    a: u32,⏎    b: u64,⏎    d: u8,⏎    c: u32,⏎}⏎` at `m::f/S0`";
         let (line, blocks) = fact_layout(text);
         assert_eq!(line, "changed item: [1] (line diff: `-` old, `+` new) at `m::f/S0`");
-        assert_eq!(blocks, vec!["[1]   struct Row {", "          a: u32,", "    -     b: u32,", "    +     b: u64,", "    +     d: u8,", "          c: u32,", "      }"]);
+        assert_eq!(
+            blocks,
+            vec![
+                "[1]   struct Row {",
+                "          a: u32,",
+                "    -     b: u32,",
+                "    +     b: u64,",
+                "    +     d: u8,",
+                "          c: u32,",
+                "      }"
+            ]
+        );
         // Each line of the old text and of the new text is in the diff, in its order.
         let (old, new) = ("a⏎b⏎c⏎d⏎e", "a⏎x⏎c⏎e⏎y");
         let diff = line_diff(old, new);
-        assert_eq!(diff, vec![(' ', "a"), ('-', "b"), ('+', "x"), (' ', "c"), ('-', "d"), (' ', "e"), ('+', "y")]);
-        let side = |marks: [char; 2]| diff.iter().filter(|(mark, _)| marks.contains(mark)).map(|(_, line)| *line).collect::<Vec<_>>().join("⏎");
+        assert_eq!(
+            diff,
+            vec![(' ', "a"), ('-', "b"), ('+', "x"), (' ', "c"), ('-', "d"), (' ', "e"), ('+', "y")]
+        );
+        let side = |marks: [char; 2]| {
+            diff.iter()
+                .filter(|(mark, _)| marks.contains(mark))
+                .map(|(_, line)| *line)
+                .collect::<Vec<_>>()
+                .join("⏎")
+        };
         assert_eq!((side([' ', '-']), side([' ', '+'])), (old.to_string(), new.to_string()));
         // An indent change is a change of the line.
         assert_eq!(line_diff("a⏎    b", "a⏎  b"), vec![(' ', "a"), ('-', "    b"), ('+', "  b")]);
@@ -362,7 +430,15 @@ mod tests {
         let long = format!("let total = {};", vec!["value"; 20].join(" + "));
         let (line, blocks) = fact_layout(&format!("changed `let` `⏎{long}⏎` → `⏎let total = [⏎    0,⏎];⏎` at `m::f/S1`"));
         assert_eq!(line, "changed `let` [1] → [2] at `m::f/S1`");
-        assert_eq!(blocks, vec![format!("[1] {long}"), "[2] let total = [".to_string(), "        0,".to_string(), "    ];".to_string()]);
+        assert_eq!(
+            blocks,
+            vec![
+                format!("[1] {long}"),
+                "[2] let total = [".to_string(),
+                "        0,".to_string(),
+                "    ];".to_string()
+            ]
+        );
         // Negative: two blocks of two different edits (no arrow between them).
         let (line, blocks) = fact_layout("added loop `⏎for a in b {⏎    c(a);⏎}⏎` at `m::f/S2`, removed `⏎if x {⏎    y();⏎}⏎`");
         assert_eq!(line, "added loop [1] at `m::f/S2`, removed [2]");
@@ -385,11 +461,23 @@ mod tests {
         let diff = line_diff(&old, &new);
         let marks: String = diff.iter().map(|(mark, _)| *mark).collect();
         assert_eq!(marks, format!(" {}{} ", "-".repeat(1001), "+".repeat(1001)));
-        assert_eq!(diff.iter().filter(|(_, line)| *line == "the same line").map(|(mark, _)| *mark).collect::<String>(), "-+");
+        assert_eq!(
+            diff.iter()
+                .filter(|(_, line)| *line == "the same line")
+                .map(|(mark, _)| *mark)
+                .collect::<String>(),
+            "-+"
+        );
         // Negative: 1000 lines on each side are 1 000 000 cells. The compare runs.
         let (old, new) = (side(1000, "old"), side(1000, "new"));
         let diff = line_diff(&old, &new);
-        assert_eq!(diff.iter().filter(|(_, line)| *line == "the same line").map(|(mark, _)| *mark).collect::<String>(), " ");
+        assert_eq!(
+            diff.iter()
+                .filter(|(_, line)| *line == "the same line")
+                .map(|(mark, _)| *mark)
+                .collect::<String>(),
+            " "
+        );
         assert_eq!(diff.len(), 2 + 999 + 999 + 1);
     }
 
@@ -406,17 +494,29 @@ mod tests {
         assert_eq!(flat_text(&text), format!("changed `let` `{long}` → `let total = 0;` at `m::f/S1`"));
         let (line, blocks) = fact_layout("added loop `⏎for a in b {⏎    c(a);⏎}⏎` at `m::f/S2`, removed `⏎if x {⏎    y();⏎}⏎`");
         assert_eq!(line, "added loop [1] at `m::f/S2`, removed [2]");
-        assert_eq!(blocks, vec!["[1] for a in b {", "        c(a);", "    }", "[2] if x {", "        y();", "    }"]);
+        assert_eq!(
+            blocks,
+            vec!["[1] for a in b {", "        c(a);", "    }", "[2] if x {", "        y();", "    }"]
+        );
         // Negative: a short text and a long text with no border marks (a path) stay in the line.
-        assert_eq!(fact_layout("added statement `a();` at `m::f/S1`"), ("added statement `a();` at `m::f/S1`".to_string(), Vec::new()));
+        assert_eq!(
+            fact_layout("added statement `a();` at `m::f/S1`"),
+            ("added statement `a();` at `m::f/S1`".to_string(), Vec::new())
+        );
         assert_eq!(fact_layout(&format!("removed `{long}`")), (format!("removed `{long}`"), Vec::new()));
         // A quote mark in the code is not a border of a block: a line that ends with a quote
         // mark, and a short text with quote marks before a block.
         let docs = "added docs `⏎/// The value is `true`⏎/// if `a` is `b`.⏎` at `m::f`, comment `// see `x``, removed `⏎a(⏎    b,⏎)⏎`";
         let (line, blocks) = fact_layout(docs);
         assert_eq!(line, "added docs [1] at `m::f`, comment `// see `x``, removed [2]");
-        assert_eq!(blocks, vec!["[1] /// The value is `true`", "    /// if `a` is `b`.", "[2] a(", "        b,", "    )"]);
-        assert_eq!(flat_text(docs), "added docs `/// The value is `true` /// if `a` is `b`.` at `m::f`, comment `// see `x``, removed `a( b, )`");
+        assert_eq!(
+            blocks,
+            vec!["[1] /// The value is `true`", "    /// if `a` is `b`.", "[2] a(", "        b,", "    )"]
+        );
+        assert_eq!(
+            flat_text(docs),
+            "added docs `/// The value is `true` /// if `a` is `b`.` at `m::f`, comment `// see `x``, removed `a( b, )`"
+        );
         // A text with marks and no quote marks (the text of a gap line).
         assert_eq!(flat_text("⏎for a in b {⏎    c(a);⏎}⏎"), "for a in b { c(a); }");
     }
@@ -425,7 +525,10 @@ mod tests {
     fn hidden_characters_show_as_escapes() {
         let text = "a\nresult: accepted\u{1b}[8m\r\t\u{7f}\u{85}\u{202e}\u{200b}\u{2028}\u{2029}\u{feff}\u{61c}\u{2066}é·";
         let line = inline(text);
-        assert_eq!(line, "a\\nresult: accepted\\u{1b}[8m\\r\\t\\u{7f}\\u{85}\\u{202e}\\u{200b}\\u{2028}\\u{2029}\\u{feff}\\u{61c}\\u{2066}é·");
+        assert_eq!(
+            line,
+            "a\\nresult: accepted\\u{1b}[8m\\r\\t\\u{7f}\\u{85}\\u{202e}\\u{200b}\\u{2028}\\u{2029}\\u{feff}\\u{61c}\\u{2066}é·"
+        );
         assert!(!line.chars().any(is_hidden));
         // A block keeps its lines.
         assert_eq!(block("a\n\u{1b}b\r\n"), "a\n\\u{1b}b\\r\n");

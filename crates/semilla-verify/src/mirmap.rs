@@ -203,7 +203,10 @@ impl<'a> MirMap<'a> {
         let sides = [before, after];
         let mut places: [BTreeMap<String, Vec<EditPlace>>; 2] = [BTreeMap::new(), BTreeMap::new()];
         for (index, edit) in edits.iter().enumerate() {
-            if matches!(edit.kind, EditKind::FileAdded | EditKind::FileRemoved | EditKind::FileChanged | EditKind::Docs | EditKind::Comment) {
+            if matches!(
+                edit.kind,
+                EditKind::FileAdded | EditKind::FileRemoved | EditKind::FileChanged | EditKind::Docs | EditKind::Comment
+            ) {
                 continue;
             }
             for (side, anchor) in [&edit.before, &edit.after].into_iter().enumerate() {
@@ -217,20 +220,38 @@ impl<'a> MirMap<'a> {
                     // The place of an edit of a whole item: an added or a removed item, or the
                     // value of a constant or a macro definition. An edit of the header of a
                     // container (its generics, its attributes) does not contain its bodies.
-                    Some(semilla_syntax::Resolved::Item(item)) if whole || matches!(edit.kind, EditKind::ItemAdded | EditKind::ItemRemoved) => ((item.line_start, item.col_start), (item.line_end, item.col_end)),
+                    Some(semilla_syntax::Resolved::Item(item)) if whole || matches!(edit.kind, EditKind::ItemAdded | EditKind::ItemRemoved) => {
+                        ((item.line_start, item.col_start), (item.line_end, item.col_end))
+                    }
                     // A changed attribute list (fix round 2, R4): the place of each attribute of
                     // the side, so that the code of a derive belongs to the edit of its list.
                     Some(semilla_syntax::Resolved::Item(item)) if edit.kind == EditKind::Attrs => {
-                        let text = if side == 0 { edit.source_before.as_deref() } else { edit.source_after.as_deref() };
+                        let text = if side == 0 {
+                            edit.source_before.as_deref()
+                        } else {
+                            edit.source_after.as_deref()
+                        };
                         for (start, end) in attribute_places(ws, item, text.unwrap_or("")) {
-                            places[side].entry(item.file.clone()).or_default().push(EditPlace { edit: index, start, end, wide: false, jump: false });
+                            places[side].entry(item.file.clone()).or_default().push(EditPlace {
+                                edit: index,
+                                start,
+                                end,
+                                wide: false,
+                                jump: false,
+                            });
                         }
                         continue;
                     }
                     _ => continue,
                 };
                 let wide = matches!(edit.refactor, Some(semilla_syntax::Refactor::Moved { .. }));
-                places[side].entry(item.file.clone()).or_default().push(EditPlace { edit: index, start, end, wide, jump: false });
+                places[side].entry(item.file.clone()).or_default().push(EditPlace {
+                    edit: index,
+                    start,
+                    end,
+                    wide,
+                    jump: false,
+                });
             }
         }
         // The statements that a move passes over, with no other edit in them (design 41.7). The
@@ -244,9 +265,23 @@ impl<'a> MirMap<'a> {
                 // passes over are as the statements that a move passes over.
                 Some(semilla_syntax::Refactor::Arm { region, passed }) => {
                     for (side, anchor) in [&edit.before, &edit.after].into_iter().enumerate() {
-                        let Some(file) = anchor.as_ref().or(edit.before.as_ref()).or(edit.after.as_ref()).and_then(|anchor| sides[side].items.get(&anchor.item)).map(|item| item.file.clone()) else { continue };
+                        let Some(file) = anchor
+                            .as_ref()
+                            .or(edit.before.as_ref())
+                            .or(edit.after.as_ref())
+                            .and_then(|anchor| sides[side].items.get(&anchor.item))
+                            .map(|item| item.file.clone())
+                        else {
+                            continue;
+                        };
                         for &(start, end) in &region[side] {
-                            places[side].entry(file.clone()).or_default().push(EditPlace { edit: index, start, end, wide: false, jump: false });
+                            places[side].entry(file.clone()).or_default().push(EditPlace {
+                                edit: index,
+                                start,
+                                end,
+                                wide: false,
+                                jump: false,
+                            });
                         }
                     }
                     passed.clone()
@@ -254,17 +289,45 @@ impl<'a> MirMap<'a> {
                 _ => continue,
             };
             for (side, anchor) in [&edit.before, &edit.after].into_iter().enumerate() {
-                let Some(file) = anchor.as_ref().or(edit.before.as_ref()).or(edit.after.as_ref()).and_then(|anchor| sides[side].items.get(&anchor.item)).map(|item| item.file.clone()) else { continue };
+                let Some(file) = anchor
+                    .as_ref()
+                    .or(edit.before.as_ref())
+                    .or(edit.after.as_ref())
+                    .and_then(|anchor| sides[side].items.get(&anchor.item))
+                    .map(|item| item.file.clone())
+                else {
+                    continue;
+                };
                 let list = places[side].entry(file).or_default();
                 for &(start, end) in &region[side] {
-                    let other = list.iter().any(|place| !place.jump && place.edit != index && !refactoring.contains(&place.edit) && start <= place.start && place.end <= end);
+                    let other = list.iter().any(|place| {
+                        !place.jump && place.edit != index && !refactoring.contains(&place.edit) && start <= place.start && place.end <= end
+                    });
                     if !other {
-                        list.push(EditPlace { edit: index, start, end, wide: true, jump: true });
+                        list.push(EditPlace {
+                            edit: index,
+                            start,
+                            end,
+                            wide: true,
+                            jump: true,
+                        });
                     }
                 }
             }
         }
-        MirMap { sides, trees: [BTreeMap::new(), BTreeMap::new()], places, errors: 0, examples: Vec::new(), counts: Default::default(), owning: BTreeSet::new(), idle_equal: BTreeSet::new(), idle_doubt: BTreeSet::new(), links: None, found: Default::default() }
+        MirMap {
+            sides,
+            trees: [BTreeMap::new(), BTreeMap::new()],
+            places,
+            errors: 0,
+            examples: Vec::new(),
+            counts: Default::default(),
+            owning: BTreeSet::new(),
+            idle_equal: BTreeSet::new(),
+            idle_doubt: BTreeSet::new(),
+            links: None,
+            found: Default::default(),
+        }
     }
 
     /// The map with the symbol links of the step (design 44).
@@ -312,7 +375,10 @@ impl<'a> MirMap<'a> {
             let text = ws.rust_files.get(file)?;
             // The edition of the package of the file (design 40; FIX 1 of design 44).
             let parsed = rs::ast::SourceFile::parse(text, ws.editions.get(file).copied().unwrap_or(rs::Edition::Edition2021)).tree();
-            Some(FileTree { lines: rs::Lines::new(text), root: parsed.syntax().clone() })
+            Some(FileTree {
+                lines: rs::Lines::new(text),
+                root: parsed.syntax().clone(),
+            })
         });
         let tree = tree.as_ref().ok_or(None)?;
         let length = tree.lines.text().len();
@@ -329,13 +395,19 @@ impl<'a> MirMap<'a> {
         // A range inside one token is the range of the token if it is in a string literal (a
         // placeholder of a format string), or if it is the last character of the token (the
         // `end_point` of a span in `rustc`).
-        let (start, end) = match u32::try_from(start).ok().and_then(|at| tree.root.token_at_offset(TextSize::from(at)).right_biased()) {
+        let (start, end) = match u32::try_from(start)
+            .ok()
+            .and_then(|at| tree.root.token_at_offset(TextSize::from(at)).right_biased())
+        {
             Some(token) if !boundary(start) && usize::from(token.text_range().end()) >= end => {
                 let (first, last) = (usize::from(token.text_range().start()), usize::from(token.text_range().end()));
                 let last_char = end == last && tree.lines.text().get(start..end).is_some_and(|part| part.chars().count() == 1);
                 // A byte string and a C string too: a 2015 file can split `c"…"` into two tokens
                 // that the lossless tree keeps as one (design 44).
-                let string = matches!(token.kind(), rs::SyntaxKind::STRING | rs::SyntaxKind::BYTE_STRING | rs::SyntaxKind::C_STRING);
+                let string = matches!(
+                    token.kind(),
+                    rs::SyntaxKind::STRING | rs::SyntaxKind::BYTE_STRING | rs::SyntaxKind::C_STRING
+                );
                 if string || last_char { (first, last) } else { (start, end) }
             }
             _ => (start, end),
@@ -347,7 +419,10 @@ impl<'a> MirMap<'a> {
         let range = TextRange::new(TextSize::from(start as u32), TextSize::from(end as u32));
         // An empty range (the end of a block, the unit value of an `if` with no `else`) belongs
         // to the token that ends at it, if that token is not a space or a comment.
-        let left = (start == end).then(|| tree.root.token_at_offset(range.start()).left_biased()).flatten().filter(|token| !token.kind().is_trivia() && token.text_range().end() == range.start());
+        let left = (start == end)
+            .then(|| tree.root.token_at_offset(range.start()).left_biased())
+            .flatten()
+            .filter(|token| !token.kind().is_trivia() && token.text_range().end() == range.start());
         let node = match left {
             Some(token) => token.parent().ok_or(None)?,
             None => match tree.root.covering_element(range) {
@@ -358,9 +433,19 @@ impl<'a> MirMap<'a> {
         let block_free = node.kind() != rs::SyntaxKind::STMT_LIST && !node.descendants().any(|inner| inner.kind() == rs::SyntaxKind::STMT_LIST);
         let code = rs::code_range(&node);
         // A node with only trivia in the range keeps the range itself.
-        let (from, to) = if code.start <= start && end <= code.end { (code.start, code.end) } else { (start, end) };
+        let (from, to) = if code.start <= start && end <= code.end {
+            (code.start, code.end)
+        } else {
+            (start, end)
+        };
         let text = semilla_syntax::tree::short(&rs::display_syntax(&node), 60);
-        Ok(Mapped { file: file.clone(), start: tree.lines.pos(from), end: tree.lines.pos(to), text, block_free })
+        Ok(Mapped {
+            file: file.clone(),
+            start: tree.lines.pos(from),
+            end: tree.lines.pos(to),
+            text,
+            block_free,
+        })
     }
 
     /// [R98.3-1] The edit of the smallest changed node that holds a place on one side (rule 1 of
@@ -388,13 +473,23 @@ impl<'a> MirMap<'a> {
     /// The move whose passed-over statement contains a node (design 41.7).
     fn jump_owner(&self, side: usize, node: &Mapped) -> Option<usize> {
         let places = self.places[side].get(&node.file)?;
-        places.iter().filter(|place| place.jump && place.start <= node.start && node.end <= place.end).max_by(|a, b| a.start.cmp(&b.start).then(b.end.cmp(&a.end))).map(|place| place.edit)
+        places
+            .iter()
+            .filter(|place| place.jump && place.start <= node.start && node.end <= place.end)
+            .max_by(|a, b| a.start.cmp(&b.start).then(b.end.cmp(&a.end)))
+            .map(|place| place.edit)
     }
 
     /// The edits whose nodes are inside a node on one side.
     fn inner(&self, side: usize, node: &Mapped) -> Vec<usize> {
-        let Some(places) = self.places[side].get(&node.file) else { return Vec::new() };
-        let mut found: Vec<usize> = places.iter().filter(|place| !place.jump && node.start <= place.start && place.end <= node.end).map(|place| place.edit).collect();
+        let Some(places) = self.places[side].get(&node.file) else {
+            return Vec::new();
+        };
+        let mut found: Vec<usize> = places
+            .iter()
+            .filter(|place| !place.jump && node.start <= place.start && place.end <= node.end)
+            .map(|place| place.edit)
+            .collect();
         found.sort();
         found.dedup();
         found
@@ -417,7 +512,10 @@ impl<'a> MirMap<'a> {
                     (None, None) => (None, None),
                 };
                 let node = own.and_then(|place| self.node(side, place));
-                let first = node.as_ref().and_then(|node| self.owner_place(side, node)).map(|place| (place.edit, place.wide));
+                let first = node
+                    .as_ref()
+                    .and_then(|node| self.owner_place(side, node))
+                    .map(|place| (place.edit, place.wide));
                 let mut owners: Vec<usize> = first.map(|(edit, _)| edit).into_iter().collect();
                 // A move owns the elements of its statement, and each change inside the node of
                 // the element owns them too (design 41.7).
@@ -457,14 +555,28 @@ impl<'a> MirMap<'a> {
                 // A statement that a move passes over (design 41.7). The region is a local cause
                 // (fix round 1 of 45): a link or a dependence adds a cause to such an element, and
                 // never removes the move.
-                let region = if owners.is_empty() && !jump { node.as_ref().and_then(|node| self.jump_owner(side, node)) } else { None };
+                let region = if owners.is_empty() && !jump {
+                    node.as_ref().and_then(|node| self.jump_owner(side, node))
+                } else {
+                    None
+                };
                 if let Some(edit) = region {
                     owners.push(edit);
                     cause = Some(Cause::Region);
                     out.by_region = true;
                 }
                 out.positional.extend(owners.iter().copied());
-                items.push(Item { side, element: element.clone(), node, owners: owners.into_iter().collect(), cause, at_edit, jump, glue, region });
+                items.push(Item {
+                    side,
+                    element: element.clone(),
+                    node,
+                    owners: owners.into_iter().collect(),
+                    cause,
+                    at_edit,
+                    jump,
+                    glue,
+                    region,
+                });
             }
         }
         // Pass 2 (design 44): the links. A link adds a cause to a changed element that the two
@@ -475,7 +587,13 @@ impl<'a> MirMap<'a> {
         // it (`s.v` in `s.v + 1`) is no cause of the element. A jump with no owner takes no
         // link. A drop takes the link of a changed `Drop` impl (design 45: the cause of a scope).
         let linkable = |item: &Item| !(item.owners.is_empty() && item.jump);
-        let named: [BTreeSet<String>; 2] = [0, 1].map(|side| items.iter().filter(|item| item.side == side && linkable(item)).flat_map(|item| item.element.symbols.iter().map(|symbol| symbol.path.clone())).collect());
+        let named: [BTreeSet<String>; 2] = [0, 1].map(|side| {
+            items
+                .iter()
+                .filter(|item| item.side == side && linkable(item))
+                .flat_map(|item| item.element.symbols.iter().map(|symbol| symbol.path.clone()))
+                .collect()
+        });
         // The links of each side by node text, for the counterpart rule.
         let mut linked_at: [BTreeMap<String, BTreeMap<usize, BTreeSet<String>>>; 2] = [BTreeMap::new(), BTreeMap::new()];
         if let Some(links) = self.links {
@@ -492,7 +610,12 @@ impl<'a> MirMap<'a> {
                 item.cause = item.cause.or(Some(Cause::Link));
                 for (edit, symbols) in found {
                     if let Some(node) = &item.node {
-                        linked_at[item.side].entry(bare(&node.text).to_string()).or_default().entry(edit).or_default().extend(symbols.iter().cloned());
+                        linked_at[item.side]
+                            .entry(bare(&node.text).to_string())
+                            .or_default()
+                            .entry(edit)
+                            .or_default()
+                            .extend(symbols.iter().cloned());
                     }
                     item.owners.insert(edit);
                     out.through.entry(edit).or_default().extend(symbols);
@@ -510,8 +633,13 @@ impl<'a> MirMap<'a> {
         // glue keep their rules. The dependence runs again: an element
         // that depends on such an element (the auto-ref of the receiver) takes its cause.
         let mut counterparts = false;
-        for item in items.iter_mut().filter(|item| item.cause.is_none() && !item.jump && item.region.is_none() && !item.glue) {
-            let Some(edits) = item.node.as_ref().and_then(|node| linked_at[1 - item.side].get(bare(&node.text))) else { continue };
+        for item in items
+            .iter_mut()
+            .filter(|item| item.cause.is_none() && !item.jump && item.region.is_none() && !item.glue)
+        {
+            let Some(edits) = item.node.as_ref().and_then(|node| linked_at[1 - item.side].get(bare(&node.text))) else {
+                continue;
+            };
             item.cause = Some(Cause::Counterpart);
             counterparts = true;
             out.linked += 1;
@@ -581,14 +709,24 @@ impl<'a> MirMap<'a> {
     /// (rules 1 and 1b); the causes of a changed element are the causes that it has (rules 1,
     /// 1b, 2, a link, or a dependence). A dependence never removes a cause.
     fn depend(&mut self, items: &mut [Item]) {
-        if items.iter().all(|item| !matches!(item.cause, None | Some(Cause::Dependence | Cause::Region)) || item.element.sources.is_empty()) {
+        if items
+            .iter()
+            .all(|item| !matches!(item.cause, None | Some(Cause::Dependence | Cause::Region)) || item.element.sources.is_empty())
+        {
             return;
         }
         let mut by_place: BTreeMap<(usize, Option<&MirPlace>, Option<&MirPlace>), Vec<usize>> = BTreeMap::new();
         for (index, item) in items.iter().enumerate() {
-            by_place.entry((item.side, item.element.tokens.as_ref(), item.element.call.as_ref())).or_default().push(index);
+            by_place
+                .entry((item.side, item.element.tokens.as_ref(), item.element.call.as_ref()))
+                .or_default()
+                .push(index);
         }
-        let dependents: Vec<usize> = (0..items.len()).filter(|index| matches!(items[*index].cause, None | Some(Cause::Dependence | Cause::Region)) && !items[*index].element.sources.is_empty()).collect();
+        let dependents: Vec<usize> = (0..items.len())
+            .filter(|index| {
+                matches!(items[*index].cause, None | Some(Cause::Dependence | Cause::Region)) && !items[*index].element.sources.is_empty()
+            })
+            .collect();
         // Each group of each dependent, resolved one time: the edits at its declarations, and the
         // items at the places of its elements.
         let mut declared: BTreeMap<(usize, &MirPlace), BTreeSet<usize>> = BTreeMap::new();
@@ -606,7 +744,9 @@ impl<'a> MirMap<'a> {
                             });
                             edits.extend(found.iter().copied());
                         }
-                        crate::MirSource::Element(side, tokens, call) => others.extend(by_place.get(&(*side, tokens.as_ref(), call.as_ref())).into_iter().flatten().copied()),
+                        crate::MirSource::Element(side, tokens, call) => {
+                            others.extend(by_place.get(&(*side, tokens.as_ref(), call.as_ref())).into_iter().flatten().copied())
+                        }
                     }
                 }
                 groups.push((group.follows, edits, others));
@@ -648,7 +788,6 @@ impl<'a> MirMap<'a> {
             }
         }
     }
-
 }
 
 impl MirMap<'_> {
@@ -658,7 +797,10 @@ impl MirMap<'_> {
         let tree = self.trees[side].entry(place.0.clone()).or_insert_with(|| {
             let text = ws.rust_files.get(&place.0)?;
             let parsed = rs::ast::SourceFile::parse(text, ws.editions.get(&place.0).copied().unwrap_or(rs::Edition::Edition2021)).tree();
-            Some(FileTree { lines: rs::Lines::new(text), root: parsed.syntax().clone() })
+            Some(FileTree {
+                lines: rs::Lines::new(text),
+                root: parsed.syntax().clone(),
+            })
         });
         let tree = tree.as_ref()?;
         let length = tree.lines.text().len();
@@ -674,10 +816,22 @@ impl MirMap<'_> {
         if mine.is_empty() {
             return;
         }
-        let pairs: Vec<((String, Pos, Pos), (String, Pos, Pos))> = diff.pairs.iter().filter_map(|(a, b)| Some((self.positions(0, a)?, self.positions(1, b)?))).collect();
+        let pairs: Vec<((String, Pos, Pos), (String, Pos, Pos))> = diff
+            .pairs
+            .iter()
+            .filter_map(|(a, b)| Some((self.positions(0, a)?, self.positions(1, b)?)))
+            .collect();
         let differ: [Vec<(String, Pos, Pos)>; 2] = [
-            diff.old.iter().filter_map(|element| element.tokens.as_ref()).filter_map(|place| self.positions(0, place)).collect(),
-            diff.new.iter().filter_map(|element| element.tokens.as_ref()).filter_map(|place| self.positions(1, place)).collect(),
+            diff.old
+                .iter()
+                .filter_map(|element| element.tokens.as_ref())
+                .filter_map(|place| self.positions(0, place))
+                .collect(),
+            diff.new
+                .iter()
+                .filter_map(|element| element.tokens.as_ref())
+                .filter_map(|place| self.positions(1, place))
+                .collect(),
         ];
         let inside = |(file, start, end): &(String, Pos, Pos), range: &(String, Pos, Pos)| *file == range.0 && range.1 <= *start && *end <= range.2;
         for map in mine {
@@ -686,7 +840,9 @@ impl MirMap<'_> {
                 let node = semilla_syntax::resolve_node(ws, anchor)?;
                 Some((ws.items.get(&anchor.item)?.file.clone(), node.start, node.end))
             };
-            let (Some(old), Some(new)) = (range(0, &map.before), range(1, &map.after)) else { continue };
+            let (Some(old), Some(new)) = (range(0, &map.before), range(1, &map.after)) else {
+                continue;
+            };
             let old_in: Vec<&((String, Pos, Pos), (String, Pos, Pos))> = pairs.iter().filter(|(a, _)| inside(a, &old)).collect();
             let new_in: Vec<&((String, Pos, Pos), (String, Pos, Pos))> = pairs.iter().filter(|(_, b)| inside(b, &new)).collect();
             let any_old = !old_in.is_empty() || differ[0].iter().any(|place| inside(place, &old));
@@ -699,7 +855,9 @@ impl MirMap<'_> {
             if elsewhere {
                 self.counts.disagree += 1;
                 if self.counts.disagree_examples.len() < EXAMPLES {
-                    self.counts.disagree_examples.push(format!("`{}` → `{}`{}", map.before, map.after, if map.moved { " (moved)" } else { "" }));
+                    self.counts
+                        .disagree_examples
+                        .push(format!("`{}` → `{}`{}", map.before, map.after, if map.moved { " (moved)" } else { "" }));
                 }
             } else if old_in.is_empty() && new_in.is_empty() {
                 self.counts.unaligned += 1;
@@ -711,12 +869,17 @@ impl MirMap<'_> {
 /// The places of the attributes of an item on one side: each line of `text` that the source of
 /// the file has in the range of the item.
 fn attribute_places(ws: &Workspace, item: &semilla_syntax::Item, text: &str) -> Vec<(Pos, Pos)> {
-    let Some(source) = ws.rust_files.get(&item.file) else { return Vec::new() };
+    let Some(source) = ws.rust_files.get(&item.file) else {
+        return Vec::new();
+    };
     let lines = rs::Lines::new(source);
     let (from, to) = ((item.line_start, item.col_start), (item.line_end, item.col_end));
     let mut out = Vec::new();
     for attribute in text.lines().map(str::trim).filter(|line| line.starts_with("#[")) {
-        let found = source.match_indices(attribute).map(|(at, _)| (lines.pos(at), lines.pos(at + attribute.len()))).find(|(start, end)| from <= *start && *end <= to);
+        let found = source
+            .match_indices(attribute)
+            .map(|(at, _)| (lines.pos(at), lines.pos(at + attribute.len())))
+            .find(|(start, end)| from <= *start && *end <= to);
         out.extend(found);
     }
     out

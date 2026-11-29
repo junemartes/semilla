@@ -79,7 +79,12 @@ impl App {
         if spec.is_none() && (open_set || session.open.is_some() || session.replay.is_some()) {
             return Ok(true);
         }
-        let Ok(commit) = self.repo.git(&["rev-parse", "--verify", &format!("{}^{{commit}}", spec.unwrap_or("HEAD"))]) else { return Ok(false) };
+        let Ok(commit) = self
+            .repo
+            .git(&["rev-parse", "--verify", &format!("{}^{{commit}}", spec.unwrap_or("HEAD"))])
+        else {
+            return Ok(false);
+        };
         if session.tagged.as_deref() == Some(commit.as_str()) && !session.changeset.steps.is_empty() {
             return Ok(true);
         }
@@ -91,8 +96,14 @@ impl App {
     /// `A` (not included) to `B`, in order (rule R62.2-1).
     fn tag_range(&mut self, from: &str, to: &str, options: &TagOptions) -> Result<(String, bool)> {
         let (from, to) = (if from.is_empty() { "HEAD" } else { from }, if to.is_empty() { "HEAD" } else { to });
-        let start = self.repo.git(&["rev-parse", "--verify", &format!("{from}^{{commit}}")]).with_context(|| format!("`{from}` is not a commit"))?;
-        let end = self.repo.git(&["rev-parse", "--verify", &format!("{to}^{{commit}}")]).with_context(|| format!("`{to}` is not a commit"))?;
+        let start = self
+            .repo
+            .git(&["rev-parse", "--verify", &format!("{from}^{{commit}}")])
+            .with_context(|| format!("`{from}` is not a commit"))?;
+        let end = self
+            .repo
+            .git(&["rev-parse", "--verify", &format!("{to}^{{commit}}")])
+            .with_context(|| format!("`{to}` is not a commit"))?;
         // The first-parent chain from the end back to the start. The start must be on it.
         let mut chain = Vec::new();
         let mut at = end.clone();
@@ -100,7 +111,9 @@ impl App {
             chain.push(at.clone());
             match self.repo.parents(&at)?.into_iter().next() {
                 Some(parent) => at = parent,
-                None => bail!("`{from}` is not on the first-parent chain of `{to}`; a range `A..B` needs a commit `A` that is a first-parent ancestor of `B`"),
+                None => bail!(
+                    "`{from}` is not on the first-parent chain of `{to}`; a range `A..B` needs a commit `A` that is a first-parent ancestor of `B`"
+                ),
             }
         }
         chain.reverse();
@@ -140,33 +153,77 @@ impl App {
     /// again). A commit with a note keeps it: the error is only a line of the output. The error
     /// is an open item, so the exit code is 1.
     fn error_tag(&mut self, commit: &str, error: &str) -> CommitTag {
-        let short = self.repo.git(&["rev-parse", "--short", commit]).unwrap_or_else(|_| commit[..commit.len().min(12)].to_string());
+        let short = self
+            .repo
+            .git(&["rev-parse", "--short", commit])
+            .unwrap_or_else(|_| commit[..commit.len().min(12)].to_string());
         let error = semilla_core::text::inline(error);
         let stored = if self.repo.read_note(commit).is_ok() {
             "the note of the commit stays".to_string()
         } else {
-            let before = self.repo.parents(commit).ok().and_then(|parents| parents.first().cloned()).and_then(|parent| self.repo.commit_tree(&parent).ok()).or_else(|| self.repo.empty_tree().ok()).unwrap_or_default();
+            let before = self
+                .repo
+                .parents(commit)
+                .ok()
+                .and_then(|parents| parents.first().cloned())
+                .and_then(|parent| self.repo.commit_tree(&parent).ok())
+                .or_else(|| self.repo.empty_tree().ok())
+                .unwrap_or_default();
             let after = self.repo.commit_tree(commit).unwrap_or_default();
-            let set = ChangeSet { base_tree: before, head_tree: after, after_commit: Some(AfterCommit { tool_error: Some(error.clone()), ..Default::default() }), ..Default::default() };
-            match serde_json::to_string_pretty(&set).map_err(anyhow::Error::from).and_then(|text| self.repo.write_note(commit, &text)) {
+            let set = ChangeSet {
+                base_tree: before,
+                head_tree: after,
+                after_commit: Some(AfterCommit {
+                    tool_error: Some(error.clone()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            match serde_json::to_string_pretty(&set)
+                .map_err(anyhow::Error::from)
+                .and_then(|text| self.repo.write_note(commit, &text))
+            {
                 Ok(()) => format!("the note has the error; `semilla tag {short} --again` makes it again"),
-                Err(note_error) => format!("Semilla cannot store the note: {}", semilla_core::text::inline(&format!("{note_error:#}"))),
+                Err(note_error) => format!(
+                    "Semilla cannot store the note: {}",
+                    semilla_core::text::inline(&format!("{note_error:#}"))
+                ),
             }
         };
         let text = format!("commit {short}: a tool error stops the tag of this commit; the range continues ({stored}): {error}\n");
-        CommitTag { short, text, steps: 0, facts: 0, facts_line: String::new(), open: OpenItems { errors: 1, ..Default::default() }, reasons: Vec::new() }
+        CommitTag {
+            short,
+            text,
+            steps: 0,
+            facts: 0,
+            facts_line: String::new(),
+            open: OpenItems {
+                errors: 1,
+                ..Default::default()
+            },
+            reasons: Vec::new(),
+        }
     }
 
     /// The tag of one commit after the commit (rules R62.1-1 to R62.7-2).
     fn tag_after(&mut self, rev: &str, options: &TagOptions) -> Result<CommitTag> {
-        let commit = self.repo.git(&["rev-parse", "--verify", &format!("{rev}^{{commit}}")]).with_context(|| format!("`{rev}` is not a commit"))?;
-        let short = self.repo.git(&["rev-parse", "--short", &commit]).unwrap_or_else(|_| commit[..commit.len().min(12)].to_string());
+        let commit = self
+            .repo
+            .git(&["rev-parse", "--verify", &format!("{rev}^{{commit}}")])
+            .with_context(|| format!("`{rev}` is not a commit"))?;
+        let short = self
+            .repo
+            .git(&["rev-parse", "--short", &commit])
+            .unwrap_or_else(|_| commit[..commit.len().min(12)].to_string());
         let mut kept: Option<Step> = None;
         // Rule R62.7-1: a commit with a note keeps the note. `--again` makes it again.
         if let Ok(note) = self.repo.read_note(&commit) {
             let set = serde_json::from_str::<ChangeSet>(&note).ok();
             // R68.10-1: a kept note with a tool error stays an open item.
-            let tool_error = set.as_ref().and_then(|set| set.after_commit.as_ref()).and_then(|after| after.tool_error.clone());
+            let tool_error = set
+                .as_ref()
+                .and_then(|set| set.after_commit.as_ref())
+                .and_then(|after| after.tool_error.clone());
             let what = match &set {
                 Some(_) if tool_error.is_some() => format!("a note with a tool error ({})", tool_error.as_deref().unwrap_or_default()),
                 Some(set) if set.after_commit.is_some() => "a note of a tag after the commit".to_string(),
@@ -175,9 +232,22 @@ impl App {
             };
             match &set {
                 _ if !options.again => {
-                    let text = format!("commit {short} has {what}; the note stays. `semilla tag {short} --again` makes it again; `semilla status {short}` shows its result\n");
-                    let open = OpenItems { errors: usize::from(tool_error.is_some()), ..Default::default() };
-                    return Ok(CommitTag { short, text, steps: 0, facts: 0, facts_line: String::new(), open, reasons: Vec::new() });
+                    let text = format!(
+                        "commit {short} has {what}; the note stays. `semilla tag {short} --again` makes it again; `semilla status {short}` shows its result\n"
+                    );
+                    let open = OpenItems {
+                        errors: usize::from(tool_error.is_some()),
+                        ..Default::default()
+                    };
+                    return Ok(CommitTag {
+                        short,
+                        text,
+                        steps: 0,
+                        facts: 0,
+                        facts_line: String::new(),
+                        open,
+                        reasons: Vec::new(),
+                    });
                 }
                 Some(set) if set.after_commit.is_none() => {
                     bail!("commit {short} has {what}; `--again` makes only a note of a tag after the commit again, so the steps of the agent stay");
@@ -194,18 +264,51 @@ impl App {
         };
         if before == after {
             let text = format!("commit {short} changes no file (its tree is the tree of its first parent): no note\n");
-            return Ok(CommitTag { short, text, steps: 0, facts: 0, facts_line: String::new(), open: OpenItems::default(), reasons: Vec::new() });
+            return Ok(CommitTag {
+                short,
+                text,
+                steps: 0,
+                facts: 0,
+                facts_line: String::new(),
+                open: OpenItems::default(),
+                reasons: Vec::new(),
+            });
         }
         // Design 28: the first parent of the commit is the start point of the reviewer.
         self.trusted_bases.borrow_mut().insert(before.clone());
         let subject = self.repo.subject(&commit).unwrap_or_default();
-        let intent = if subject.trim().is_empty() { format!("commit {short}") } else { subject.trim().to_string() };
+        let intent = if subject.trim().is_empty() {
+            format!("commit {short}")
+        } else {
+            subject.trim().to_string()
+        };
         // Rule R62.7-2: `--again` keeps the facts, the tags, and the reasons of the agent. The
         // check below shows each one that does not hold.
         let (agent, tags, reasons) = kept.map(|step| (step.agent, step.tags, step.reasons)).unwrap_or_default();
-        let step = Step { index: 0, intent: intent.clone(), claims: Vec::new(), tree_before: before.clone(), tree_after: after.clone(), reasons, syntax_only: false, build_check: None, agent, tags, configurations: Some(self.new_list.clone()) };
-        let after_commit = AfterCommit { merge: parents.len() > 1, ..Default::default() };
-        let mut set = ChangeSet { base_tree: before.clone(), head_tree: after.clone(), steps: vec![step], after_commit: Some(after_commit), ..Default::default() };
+        let step = Step {
+            index: 0,
+            intent: intent.clone(),
+            claims: Vec::new(),
+            tree_before: before.clone(),
+            tree_after: after.clone(),
+            reasons,
+            syntax_only: false,
+            build_check: None,
+            agent,
+            tags,
+            configurations: Some(self.new_list.clone()),
+        };
+        let after_commit = AfterCommit {
+            merge: parents.len() > 1,
+            ..Default::default()
+        };
+        let mut set = ChangeSet {
+            base_tree: before.clone(),
+            head_tree: after.clone(),
+            steps: vec![step],
+            after_commit: Some(after_commit),
+            ..Default::default()
+        };
         // The check of `semilla step` for the same two trees (rule R62.3-1).
         let mut result = self.check_step_of(&set, 0);
         // Rule R62.5-3: an error that stops the compiled check does not stop the tag. The step
@@ -229,7 +332,13 @@ impl App {
             crate::buildcheck::Outcome::Stored { record, lines } => (record, lines.iter().map(|line| format!("{line}\n")).collect::<String>()),
             crate::buildcheck::Outcome::Fails { text, record } => (record, text),
             crate::buildcheck::Outcome::CannotRun { text } => {
-                let cause = text.lines().next().unwrap_or_default().trim().trim_start_matches("! build check: cannot run: ").to_string();
+                let cause = text
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .trim()
+                    .trim_start_matches("! build check: cannot run: ")
+                    .to_string();
                 (semilla_core::BuildCheck::CannotRun { cause }, text)
             }
         };
@@ -237,11 +346,25 @@ impl App {
         // Rule R62.5-3: each configuration of the compiled check that does not build.
         if let Some(note) = &report.configs {
             let sides = [crate::oracle::BEFORE_SIDE, crate::oracle::AFTER_SIDE, crate::oracle::BOTH_SIDES];
-            set.after_commit.as_mut().unwrap().failed_configs = note.not_checked.iter().filter(|gap| sides.iter().any(|side| gap.cause.starts_with(side))).map(|gap| FailedConfig { name: gap.name.clone(), cause: gap.cause.clone() }).collect();
+            set.after_commit.as_mut().unwrap().failed_configs = note
+                .not_checked
+                .iter()
+                .filter(|gap| sides.iter().any(|side| gap.cause.starts_with(side)))
+                .map(|gap| FailedConfig {
+                    name: gap.name.clone(),
+                    cause: gap.cause.clone(),
+                })
+                .collect();
         }
         let step_report = report.steps.first().cloned().unwrap_or_default();
         let kind = semilla_verify::organize::derived_kind(&[&step_report]).unwrap_or(GroupKind::Change);
-        set.groups = vec![Group { id: "G1".into(), title: intent.clone(), kind, why: String::new(), steps: vec![0] }];
+        set.groups = vec![Group {
+            id: "G1".into(),
+            title: intent.clone(),
+            kind,
+            why: String::new(),
+            steps: vec![0],
+        }];
         crate::app::mark_after_commit(&mut report, &set);
         let open = OpenItems::of(&report, &set);
         // Rule R62.5-1: the commit is already there, so the note is always stored.
@@ -250,17 +373,38 @@ impl App {
         // that `status` and `review` need no new run on this machine.
         if compiled && report.phase == "full" {
             let hash = crate::background::changeset_hash(&set);
-            let full_text = format!("{}{}", semilla_verify::views::text_report(&report.steps), crate::app::summary_line(&report));
-            let stored = crate::background::StoredReport { key: commit.clone(), tree: after.clone(), hash, tools: self.tools_key(), report: report.clone(), text: full_text };
+            let full_text = format!(
+                "{}{}",
+                semilla_verify::views::text_report(&report.steps),
+                crate::app::summary_line(&report)
+            );
+            let stored = crate::background::StoredReport {
+                key: commit.clone(),
+                tree: after.clone(),
+                hash,
+                tools: self.tools_key(),
+                report: report.clone(),
+                text: full_text,
+            };
             let _ = crate::background::store(self, &stored);
         }
         // The lines of the commit.
         let mut text = String::new();
         let from = match parents.first() {
-            Some(parent) => format!("the first parent {}", self.repo.git(&["rev-parse", "--short", parent]).unwrap_or_else(|_| parent.clone())),
+            Some(parent) => format!(
+                "the first parent {}",
+                self.repo.git(&["rev-parse", "--short", parent]).unwrap_or_else(|_| parent.clone())
+            ),
             None => "the empty tree (a root commit)".to_string(),
         };
-        put_line(&mut text, &format!("tagged {commit} after the commit: one step from {from} to the commit {} · {}", semilla_core::text::quoted(&intent), line_counts(&report.facts_text(), &open.texts())));
+        put_line(
+            &mut text,
+            &format!(
+                "tagged {commit} after the commit: one step from {from} to the commit {} · {}",
+                semilla_core::text::quoted(&intent),
+                line_counts(&report.facts_text(), &open.texts())
+            ),
+        );
         for line in crate::app::after_commit_lines(&set).into_iter().skip(1) {
             put_line(&mut text, &line);
         }
@@ -273,10 +417,23 @@ impl App {
         // The lines of the step outside its report, each with no cut (R76.1-1): the record of
         // the printed text keeps them.
         let mut outside: Vec<String> = Vec::new();
-        outside.extend(report.build_code.as_ref().and_then(|note| note.step_line_with(0, semilla_normal::sandbox::missing().map(|missing| missing.state()).as_deref())).map(|line| format!("  {line}")));
+        outside.extend(
+            report
+                .build_code
+                .as_ref()
+                .and_then(|note| note.step_line_with(0, semilla_normal::sandbox::missing().map(|missing| missing.state()).as_deref()))
+                .map(|line| format!("  {line}")),
+        );
         outside.extend(crate::app::config_lines(&report).into_iter().map(|line| format!("  {line}")));
         for line in &outside {
-            put_line(&mut text, &with_commit_command(&semilla_verify::views::fit_line(line, &semilla_core::budget::step_text_command(0)), &short, 0));
+            put_line(
+                &mut text,
+                &with_commit_command(
+                    &semilla_verify::views::fit_line(line, &semilla_core::budget::step_text_command(0)),
+                    &short,
+                    0,
+                ),
+            );
         }
         // R76.1-1: the record of the printed text of the step of the note.
         self.store_printed(&set.steps[0], &step_report, &outside);
@@ -286,7 +443,15 @@ impl App {
         }
         let reasons = crate::onestep::missing_reasons(&step_report);
         let facts = step_report.facts.len();
-        Ok(CommitTag { short, text, steps: 1, facts, facts_line: report.facts_text(), open, reasons })
+        Ok(CommitTag {
+            short,
+            text,
+            steps: 1,
+            facts,
+            facts_line: report.facts_text(),
+            open,
+            reasons,
+        })
     }
 }
 
@@ -315,13 +480,23 @@ fn facts_text(count: usize) -> String {
 
 /// The counts and the open items: `1 step · 14 facts · 2 open spotlights`.
 fn line_counts(facts: &str, open: &[String]) -> String {
-    std::iter::once(facts.to_string()).chain(open.iter().cloned()).collect::<Vec<_>>().join(" · ")
+    std::iter::once(facts.to_string())
+        .chain(open.iter().cloned())
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// The result line of a tag after the commit (rule R62.5-4).
 fn result_line(steps: usize, commits: Option<usize>, facts: &str, open: &[String]) -> String {
-    let commits = commits.map(|count| format!("{count} commit{} · ", if count == 1 { "" } else { "s" })).unwrap_or_default();
-    format!("result: {} · {commits}{steps} step{} · {}", semilla_core::report::AFTER_COMMIT, if steps == 1 { "" } else { "s" }, line_counts(facts, open))
+    let commits = commits
+        .map(|count| format!("{count} commit{} · ", if count == 1 { "" } else { "s" }))
+        .unwrap_or_default();
+    format!(
+        "result: {} · {commits}{steps} step{} · {}",
+        semilla_core::report::AFTER_COMMIT,
+        if steps == 1 { "" } else { "s" },
+        line_counts(facts, open)
+    )
 }
 
 /// The last lines: the exact command that adds the reasons of each commit (rule R62.5-5).
@@ -346,7 +521,11 @@ fn reason_commands(tags: &[CommitTag]) -> String {
 pub(crate) fn reason_splits(reasons: &[String]) -> Result<Vec<Vec<(String, String)>>> {
     let mut splits: Vec<Vec<(String, String)>> = Vec::new();
     for text in reasons {
-        let options: Vec<(String, String)> = text.match_indices('=').map(|(at, _)| (text[..at].trim().to_string(), text[at + 1..].trim().to_string())).filter(|(key, reason)| !key.is_empty() && !reason.is_empty()).collect();
+        let options: Vec<(String, String)> = text
+            .match_indices('=')
+            .map(|(at, _)| (text[..at].trim().to_string(), text[at + 1..].trim().to_string()))
+            .filter(|(key, reason)| !key.is_empty() && !reason.is_empty())
+            .collect();
         if options.is_empty() {
             bail!("`--reason {text}` is not KEY=TEXT with a text. The reviewer reads the reason: say why the change is correct");
         }
@@ -358,8 +537,18 @@ pub(crate) fn reason_splits(reasons: &[String]) -> Result<Vec<Vec<(String, Strin
 /// The key of each reason text: the longest key of its splits that a fact of the step uses with
 /// the text. Returns the new reasons of the step (from `base`) with the count of new or
 /// changed reasons, or the texts that belong to no fact.
-pub(crate) fn chosen_reasons(report: &semilla_core::report::StepReport, base: &std::collections::BTreeMap<String, String>, reasons: &[String], splits: &[Vec<(String, String)>]) -> std::result::Result<(std::collections::BTreeMap<String, String>, usize), Vec<String>> {
-    let used = |key: &str, reason: &str| report.facts.iter().any(|fact| fact.reason.as_deref() == Some(reason) && crate::onestep::fact_keys(fact).iter().any(|found| found == key));
+pub(crate) fn chosen_reasons(
+    report: &semilla_core::report::StepReport,
+    base: &std::collections::BTreeMap<String, String>,
+    reasons: &[String],
+    splits: &[Vec<(String, String)>],
+) -> std::result::Result<(std::collections::BTreeMap<String, String>, usize), Vec<String>> {
+    let used = |key: &str, reason: &str| {
+        report
+            .facts
+            .iter()
+            .any(|fact| fact.reason.as_deref() == Some(reason) && crate::onestep::fact_keys(fact).iter().any(|found| found == key))
+    };
     let (mut chosen, mut count, mut unused) = (base.clone(), 0, Vec::new());
     for (text, options) in reasons.iter().zip(splits) {
         let mut fits: Vec<&(String, String)> = options.iter().filter(|(key, reason)| used(key, reason)).collect();
@@ -378,17 +567,35 @@ impl App {
     /// must belong to a spotlight of the step. A false fact, a tag with no edit, or a reason
     /// that belongs to no fact stores nothing. No build check runs again: the trees of the step
     /// do not change. Returns the text and true if the note is stored.
-    pub fn add_to_commit(&mut self, rev: &str, step: Option<usize>, same: &[String], change: &[String], tags: &[String], reasons: &[String]) -> Result<(String, bool)> {
+    pub fn add_to_commit(
+        &mut self,
+        rev: &str,
+        step: Option<usize>,
+        same: &[String],
+        change: &[String],
+        tags: &[String],
+        reasons: &[String],
+    ) -> Result<(String, bool)> {
         let (commit, mut set) = self.commit_changeset(rev)?;
         let short = self.repo.git(&["rev-parse", "--short", &commit]).unwrap_or_else(|_| commit.clone());
-        let last = set.steps.len().checked_sub(1).with_context(|| format!("the note of commit {short} has no step"))?;
+        let last = set
+            .steps
+            .len()
+            .checked_sub(1)
+            .with_context(|| format!("the note of commit {short} has no step"))?;
         let index = step.unwrap_or(last);
         if index > last {
             bail!("no step {index} in the note of commit {short}; the last step is step {last}");
         }
-        let added = semilla_core::AgentFacts { same: same.to_vec(), change: change.to_vec(), ..Default::default() };
+        let added = semilla_core::AgentFacts {
+            same: same.to_vec(),
+            change: change.to_vec(),
+            ..Default::default()
+        };
         if added.is_empty() && tags.is_empty() && reasons.is_empty() {
-            bail!("give a reason, a fact, or a tag: `semilla fact --commit {short} --reason 'KEY=TEXT'`, `--same '…'`, `--change 'ITEM=TEXT'`, or `--tag 'PLACE=NAME'`");
+            bail!(
+                "give a reason, a fact, or a tag: `semilla fact --commit {short} --reason 'KEY=TEXT'`, `--same '…'`, `--change 'ITEM=TEXT'`, or `--tag 'PLACE=NAME'`"
+            );
         }
         if let Err(message) = semilla_verify::agent::check_form(&added) {
             bail!("{message}");
@@ -443,11 +650,23 @@ impl App {
                 let mut text = String::new();
                 put_line(&mut text, &format!("rejected: nothing is added to the note of commit {short}"));
                 for reason in &unused {
-                    put_line(&mut text, &format!("  ✗ the reason `--reason '{reason}'` belongs to no fact of step {index}: its key is not the key of a spotlight"));
+                    put_line(
+                        &mut text,
+                        &format!("  ✗ the reason `--reason '{reason}'` belongs to no fact of step {index}: its key is not the key of a spotlight"),
+                    );
                 }
                 let open: Vec<String> = crate::onestep::missing_reasons(&report);
                 if !open.is_empty() {
-                    put_line(&mut text, &format!("the keys of the open spotlights: {}", open.iter().map(|entry| format!("`{}`", entry.trim_end_matches("=<why>"))).collect::<Vec<_>>().join(", ")));
+                    put_line(
+                        &mut text,
+                        &format!(
+                            "the keys of the open spotlights: {}",
+                            open.iter()
+                                .map(|entry| format!("`{}`", entry.trim_end_matches("=<why>")))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ),
+                    );
                 }
                 return Ok((text, false));
             }
@@ -472,12 +691,23 @@ impl App {
         if !false_facts.is_empty() || report.tags.iter().any(|tag| tag.error.is_some()) {
             put_line(&mut text, &format!("rejected: nothing is added to the note of commit {short}"));
             for fact in false_facts {
-                put_line(&mut text, &format!("  ✗ fact {} of the agent is false: `--{} '{}'`", fact.id, fact.kind, fact.options.join("', '")));
+                put_line(
+                    &mut text,
+                    &format!(
+                        "  ✗ fact {} of the agent is false: `--{} '{}'`",
+                        fact.id,
+                        fact.kind,
+                        fact.options.join("', '")
+                    ),
+                );
             }
             for line in &lines {
                 put_line(&mut text, line);
             }
-            put_line(&mut text, "correct each false fact and each tag, then run the command again. A missing fact is not a reject: the gap list names the items.");
+            put_line(
+                &mut text,
+                "correct each false fact and each tag, then run the command again. A missing fact is not a reject: the gap list names the items.",
+            );
             return Ok((text, false));
         }
         self.repo.write_note(&commit, &serde_json::to_string_pretty(&set)?)?;
@@ -489,20 +719,57 @@ impl App {
         if compiled && full.phase == "full" {
             let hash = crate::background::changeset_hash(&set);
             let full_text = format!("{}{}", semilla_verify::views::text_report(&full.steps), crate::app::summary_line(&full));
-            let stored = crate::background::StoredReport { key: commit.clone(), tree: set.head_tree.clone(), hash, tools: self.tools_key(), report: full.clone(), text: full_text };
+            let stored = crate::background::StoredReport {
+                key: commit.clone(),
+                tree: set.head_tree.clone(),
+                hash,
+                tools: self.tools_key(),
+                report: full.clone(),
+                text: full_text,
+            };
             let _ = crate::background::store(self, &stored);
         }
-        put_line(&mut text, &format!("stored: {} new fact(s) of the agent, {} new tag(s), and {} new reason(s) in step {index} {} of the note of commit {short}; no build check runs again (the trees of the step are the same)", counts[0], counts[1], counts[2], semilla_core::text::quoted(&intent)));
+        put_line(
+            &mut text,
+            &format!(
+                "stored: {} new fact(s) of the agent, {} new tag(s), and {} new reason(s) in step {index} {} of the note of commit {short}; no build check runs again (the trees of the step are the same)",
+                counts[0],
+                counts[1],
+                counts[2],
+                semilla_core::text::quoted(&intent)
+            ),
+        );
         for line in &lines {
             put_line(&mut text, &with_commit_command(line, &short, index));
         }
         if set.after_commit.is_some() {
             let open = OpenItems::of(&full, &set).texts();
-            put_line(&mut text, &format!("{}: {}", semilla_core::report::AFTER_COMMIT, if open.is_empty() { "no open item".to_string() } else { open.join(" · ") }));
+            put_line(
+                &mut text,
+                &format!(
+                    "{}: {}",
+                    semilla_core::report::AFTER_COMMIT,
+                    if open.is_empty() {
+                        "no open item".to_string()
+                    } else {
+                        open.join(" · ")
+                    }
+                ),
+            );
             let missing = crate::onestep::missing_reasons(&report);
             if !missing.is_empty() {
                 let quote = |text: &str| format!("'{}'", text.replace('\'', "'\\''"));
-                put_line(&mut text, &format!("to give the other reasons, run: semilla fact --commit {short} {}", missing.iter().map(|reason| format!("--reason {}", quote(reason))).collect::<Vec<_>>().join(" ")));
+                put_line(
+                    &mut text,
+                    &format!(
+                        "to give the other reasons, run: semilla fact --commit {short} {}",
+                        missing
+                            .iter()
+                            .map(|reason| format!("--reason {}", quote(reason)))
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    ),
+                );
             }
         }
         // R76.1-1: the record of the printed text of the step with its new facts, and the
@@ -510,7 +777,13 @@ impl App {
         if let Some(step) = set.steps.get(index) {
             self.store_printed(step, &report, &[]);
         }
-        put_line(&mut text, &format!("For each fact of the step, run `{}`.", semilla_core::budget::with_commit(&semilla_core::budget::step_text_command(index), &short)));
+        put_line(
+            &mut text,
+            &format!(
+                "For each fact of the step, run `{}`.",
+                semilla_core::budget::with_commit(&semilla_core::budget::step_text_command(index), &short)
+            ),
+        );
         Ok((text, true))
     }
 }

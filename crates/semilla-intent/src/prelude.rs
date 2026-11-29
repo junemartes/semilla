@@ -79,7 +79,13 @@ fn never<T>(_: impl FnOnce() -> T) -> bool {
 
 /// The functions of the prelude: the name, the count of the arguments, and the batch of the
 /// check (`10r1`: checked now). The parser and the check read this table.
-pub const FUNCTIONS: &[(&str, usize, &str)] = &[("panics", 1, "10r1"), ("panics_with", 2, "10r1"), ("returns", 1, "10r1"), ("same_outcome", 2, "10r1"), ("old", 1, "10r3")];
+pub const FUNCTIONS: &[(&str, usize, &str)] = &[
+    ("panics", 1, "10r1"),
+    ("panics_with", 2, "10r1"),
+    ("returns", 1, "10r1"),
+    ("same_outcome", 2, "10r1"),
+    ("old", 1, "10r3"),
+];
 
 /// The methods of the modeled types: the name, the receiver types, and the meaning. A method
 /// call on a type of a version calls the method of that version.
@@ -87,7 +93,15 @@ pub const FUNCTIONS: &[(&str, usize, &str)] = &[("panics", 1, "10r1"), ("panics_
 /// - `len`, `is_empty`: a `Vec`, a slice, or an array of scalars.
 /// - `is_some`, `is_none`, `unwrap`: an `Option`; `unwrap` panics on `None`.
 /// - `is_ok`, `is_err`, `unwrap`: a `Result`; `unwrap` panics on `Err`.
-pub const METHODS: &[(&str, &str)] = &[("len", "sequence"), ("is_empty", "sequence"), ("is_some", "Option"), ("is_none", "Option"), ("is_ok", "Result"), ("is_err", "Result"), ("unwrap", "Option, Result")];
+pub const METHODS: &[(&str, &str)] = &[
+    ("len", "sequence"),
+    ("is_empty", "sequence"),
+    ("is_some", "Option"),
+    ("is_none", "Option"),
+    ("is_ok", "Result"),
+    ("is_err", "Result"),
+    ("unwrap", "Option, Result"),
+];
 
 /// The claim attributes: the name, the kind of the claim, and the batch of the check.
 pub const CLAIMS: &[(&str, &str)] = &[
@@ -120,12 +134,20 @@ mod tests {
     #[test]
     fn the_table_and_the_items_agree() {
         let text = include_str!("prelude.rs");
-        let items: Vec<&str> = text.lines().filter_map(|line| line.strip_prefix("pub fn ")).map(|rest| rest.split(['<', '(']).next().unwrap_or("")).collect();
+        let items: Vec<&str> = text
+            .lines()
+            .filter_map(|line| line.strip_prefix("pub fn "))
+            .map(|rest| rest.split(['<', '(']).next().unwrap_or(""))
+            .collect();
         let table: Vec<&str> = FUNCTIONS.iter().map(|(name, _, _)| *name).collect();
         assert_eq!(items, table);
         for (name, args, _) in FUNCTIONS {
             let line = text.lines().find(|line| line.starts_with(&format!("pub fn {name}<"))).unwrap();
-            assert_eq!(line.matches("impl FnOnce").count() + line.matches(": &str").count() + line.matches("x: T").count(), *args, "{name}");
+            assert_eq!(
+                line.matches("impl FnOnce").count() + line.matches(": &str").count() + line.matches("x: T").count(),
+                *args,
+                "{name}"
+            );
         }
     }
 }

@@ -25,7 +25,11 @@ fn run(repo: &Path, args: &[&str], expect: i32) -> String {
     let output = semilla_env(repo, args);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    assert_eq!(output.status.code(), Some(expect), "semilla {args:?}\n--- stdout\n{stdout}\n--- stderr\n{stderr}");
+    assert_eq!(
+        output.status.code(),
+        Some(expect),
+        "semilla {args:?}\n--- stdout\n{stdout}\n--- stderr\n{stderr}"
+    );
     stdout
 }
 
@@ -48,7 +52,11 @@ const NEW: &str = "pub struct Cart { entries: Vec<u32>, len: u64 }\n\npub fn par
 fn setup() -> (common::TestDir, PathBuf) {
     let dir = common::TestDir::new();
     let repo = dir.path().join("repo");
-    write(&repo, "Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n");
+    write(
+        &repo,
+        "Cargo.toml",
+        "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    );
     write(&repo, ".gitignore", "/target\n/.semilla/\n");
     write(&repo, "src/lib.rs", OLD);
     git(&repo, &["init", "-q", "-b", "main"]);
@@ -96,7 +104,9 @@ fn sum_to_total() {}
 "#;
 
 fn claim_line<'a>(text: &'a str, id: &str) -> &'a str {
-    text.lines().find(|line| line.contains(&format!(" {id} "))).unwrap_or_else(|| panic!("no line of {id}:\n{text}"))
+    text.lines()
+        .find(|line| line.contains(&format!(" {id} ")))
+        .unwrap_or_else(|| panic!("no line of {id}:\n{text}"))
 }
 
 // rule+ R67.5-1
@@ -114,7 +124,11 @@ fn the_step_shows_the_claims_and_checks_the_forms_of_same() {
         assert!(!claim_line(&text, id).contains("the check needs"), "{id}: {text}");
     }
     // [R77.4-1] A form of `--same` is a hint: its check holds, and it is not a claim.
-    assert!(claim_line(&text, "i9").contains("hint: the check of `--same 'rename shop::sum shop::total'` holds") && claim_line(&text, "i9").contains("explains no body"), "{text}");
+    assert!(
+        claim_line(&text, "i9").contains("hint: the check of `--same 'rename shop::sum shop::total'` holds")
+            && claim_line(&text, "i9").contains("explains no body"),
+        "{text}"
+    );
     // The change claim states its item: `shop::half` is not in the gap list.
     assert!(!text.contains("--change 'shop::half=TEXT'"), "{text}");
     let status = run(&repo, &["status", "--verbose"], 0);
@@ -159,7 +173,10 @@ fn the_compiled_step_checks_each_claim() {
     assert!(claim_line(&text, "i8").contains("claimed"), "{text}");
     // Part E (design 84: the line of a body with no claim): a body whose parameters change has
     // the template of the property form; here a claim states `shop::parse`, so it has none.
-    assert!(!text.contains("MIR changes with no claim: `shop::parse`") && text.contains("explained by claim i3: `shop::parse`"), "{text}");
+    assert!(
+        !text.contains("MIR changes with no claim: `shop::parse`") && text.contains("explained by claim i3: `shop::parse`"),
+        "{text}"
+    );
 }
 
 /// The claim templates of a step output (design 84): the template of each node of the AST map
@@ -173,7 +190,11 @@ fn templates(text: &str) -> Vec<String> {
             out.push(rest.to_string());
         }
         if line.contains("MIR changes with no claim: ") {
-            out.extend(line.split('`').filter(|piece| piece.starts_with("#[")).map(|piece| piece.replace('…', "true")));
+            out.extend(
+                line.split('`')
+                    .filter(|piece| piece.starts_with("#["))
+                    .map(|piece| piece.replace('…', "true")),
+            );
         }
     }
     out
@@ -203,14 +224,28 @@ fn each_template_of_the_help_is_a_claim_that_intent_check_accepts() {
     let found: Vec<String> = full
         .lines()
         .filter(|line| line.contains("MIR changes with no claim: ") && !line.contains("characters more"))
-        .flat_map(|line| line.split('`').filter(|part| part.starts_with("#[") && !part.contains('…') && !part.contains("characters more")).map(str::to_string).collect::<Vec<_>>())
+        .flat_map(|line| {
+            line.split('`')
+                .filter(|part| part.starts_with("#[") && !part.contains('…') && !part.contains("characters more"))
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
         .chain(templates(&text))
         .filter(|template| !template.contains("characters more"))
         .collect();
     // A long template has a cut in the line (R71.1-1); the gate of R87.1-1 checked it in full.
-    assert!(full.contains("`#[same(shop::Cart::total)] fn total(this_before: &before::shop::Cart, this_after: &after::shop"), "{full}");
-    assert!(full.contains("`#[same(shop::first)] fn first(c_before: &before::shop::Cart, c_after: &after::shop::Cart) -> bool"), "{full}");
-    assert!(full.contains("the type `&dyn Fn(u8) -> u8` of the parameter `f` has no form in a claim (`dyn …`)"), "{full}");
+    assert!(
+        full.contains("`#[same(shop::Cart::total)] fn total(this_before: &before::shop::Cart, this_after: &after::shop"),
+        "{full}"
+    );
+    assert!(
+        full.contains("`#[same(shop::first)] fn first(c_before: &before::shop::Cart, c_after: &after::shop::Cart) -> bool"),
+        "{full}"
+    );
+    assert!(
+        full.contains("the type `&dyn Fn(u8) -> u8` of the parameter `f` has no form in a claim (`dyn …`)"),
+        "{full}"
+    );
     // Each template, in place in the intent file, passes `semilla intent check`.
     for template in &found {
         write(&repo, ".semilla/intent/try.rs", &format!("{template}\n"));
@@ -250,13 +285,26 @@ fn half_loop(x: i32) -> bool {
 "#;
     write(&repo, ".semilla/intent/wrong.rs", wrong);
     // Design 85: the claim i2 is false only in `release`: the full list.
-    let text = run(&repo, &["step", "strict parse", "--intent", ".semilla/intent/wrong.rs", "--configuration=full"], 1);
+    let text = run(
+        &repo,
+        &["step", "strict parse", "--intent", ".semilla/intent/wrong.rs", "--configuration=full"],
+        1,
+    );
     assert!(text.starts_with("rejected:"), "{text}");
-    assert!(claim_line(&text, "i1").contains("false") && claim_line(&text, "i1").contains("for x = 4"), "{text}");
+    assert!(
+        claim_line(&text, "i1").contains("false") && claim_line(&text, "i1").contains("for x = 4"),
+        "{text}"
+    );
     // No `cfg`: the claim is false in the release configuration.
-    assert!(claim_line(&text, "i2").contains("false") && claim_line(&text, "i2").contains("release"), "{text}");
+    assert!(
+        claim_line(&text, "i2").contains("false") && claim_line(&text, "i2").contains("release"),
+        "{text}"
+    );
     // Two panics with different arguments are different panics without `except`.
-    assert!(claim_line(&text, "i3").contains("false") && claim_line(&text, "i3").contains("for x = 10"), "{text}");
+    assert!(
+        claim_line(&text, "i3").contains("false") && claim_line(&text, "i3").contains("for x = 10"),
+        "{text}"
+    );
     assert!(claim_line(&text, "i4").contains("for x = -1"), "{text}");
     // A body with a claim has no template line (design 84).
     assert!(!text.contains("MIR changes with no claim: `shop::half`"), "{text}");
@@ -294,14 +342,30 @@ fn one_version(b: &before::shop::Basket) -> bool {
     let text = run(&repo, &["intent", "check", ".semilla/intent/bad.rs"], 1);
     // [R78.3-1] The errors of rustc, with their codes, the places of the file of the user, and
     // the fields or the candidates.
-    assert!(text.contains("error[E0609]: no field `items` on type `&after::shop::Cart`") && text.contains(".semilla/intent/bad.rs:4:"), "{text}");
-    assert!(text.contains("error[S0112]: the scope path `before::shop::pars` names no item of the version") && text.contains("`before::shop::parse`"), "{text}");
-    assert!(text.contains("error[E0061]: this function takes 2 arguments but 1 argument was supplied"), "{text}");
+    assert!(
+        text.contains("error[E0609]: no field `items` on type `&after::shop::Cart`") && text.contains(".semilla/intent/bad.rs:4:"),
+        "{text}"
+    );
+    assert!(
+        text.contains("error[S0112]: the scope path `before::shop::pars` names no item of the version") && text.contains("`before::shop::parse`"),
+        "{text}"
+    );
+    assert!(
+        text.contains("error[E0061]: this function takes 2 arguments but 1 argument was supplied"),
+        "{text}"
+    );
     assert!(text.contains("cannot find type `Basket` in crate `before::shop`"), "{text}");
     // A parse error names the place and what the parser expected.
-    write(&repo, ".semilla/intent/broken.rs", "use semilla_intent::prelude::*;\n#[same(shop::parse)]\nfn f( -> bool { true }\n");
+    write(
+        &repo,
+        ".semilla/intent/broken.rs",
+        "use semilla_intent::prelude::*;\n#[same(shop::parse)]\nfn f( -> bool { true }\n",
+    );
     let text = run(&repo, &["intent", "check", ".semilla/intent/broken.rs"], 1);
-    assert!(text.contains(".semilla/intent/broken.rs:3:") && text.contains("unclosed delimiter"), "{text}");
+    assert!(
+        text.contains(".semilla/intent/broken.rs:3:") && text.contains("unclosed delimiter"),
+        "{text}"
+    );
 }
 
 // rule+ R67.5-2
@@ -319,10 +383,20 @@ fn a_later_step_checks_a_claim_of_an_earlier_step_again() {
     let (_dir, repo) = setup();
     write(&repo, ".semilla/intent/step.rs", INTENT);
     run(&repo, &["step", "strict parse", "--intent", ".semilla/intent/step.rs"], 0);
-    write(&repo, "src/lib.rs", &NEW.replace("pub fn half(x: i32) -> i32 { x >> 1 }", "pub fn half(x: i32) -> i32 { if x == 7 { 99 } else { x >> 1 } }"));
+    write(
+        &repo,
+        "src/lib.rs",
+        &NEW.replace(
+            "pub fn half(x: i32) -> i32 { x >> 1 }",
+            "pub fn half(x: i32) -> i32 { if x == 7 { 99 } else { x >> 1 } }",
+        ),
+    );
     let text = run(&repo, &["step", "a special case"], 1);
     let line = claim_line(&text, "s0.i4");
-    assert!(line.contains("false") && line.contains("this step changes `shop::half`") && line.contains("for x = 7"), "{text}");
+    assert!(
+        line.contains("false") && line.contains("this step changes `shop::half`") && line.contains("for x = 7"),
+        "{text}"
+    );
 }
 
 // rule- R67.5-3
@@ -343,12 +417,19 @@ fn fact_again_checks_the_stored_claims_and_fact_intent_replaces_a_file() {
     write(&repo, ".semilla/intent/step.rs", INTENT);
     run(&repo, &["step", "strict parse", "--intent", ".semilla/intent/step.rs"], 0);
     // The stored step keeps the text of the file: a change of the file on disk changes nothing.
-    write(&repo, ".semilla/intent/step.rs", "#[same(shop::pars)]\nfn item(x: u32) -> bool { true }\n");
+    write(
+        &repo,
+        ".semilla/intent/step.rs",
+        "#[same(shop::pars)]\nfn item(x: u32) -> bool { true }\n",
+    );
     let text = run(&repo, &["fact", "--again"], 0);
     assert!(claim_line(&text, "i3").contains("proved"), "{text}");
     // `--intent` with the path of the stored file replaces it; a reference error stores nothing.
     let text = run(&repo, &["fact", "--intent", ".semilla/intent/step.rs"], 1);
-    assert!(text.contains("rejected: nothing is added") && claim_line(&text, "i1").contains("error"), "{text}");
+    assert!(
+        text.contains("rejected: nothing is added") && claim_line(&text, "i1").contains("error"),
+        "{text}"
+    );
     let status = run(&repo, &["status", "--verbose"], 0);
     assert!(status.contains("intent (7 claim(s), 1 hint(s)"), "{status}");
 }
@@ -371,7 +452,13 @@ fn a_stored_intent_file_keeps_its_text_until_fact_intent() {
     write(&repo, ".semilla/intent/step.rs", INTENT);
     run(&repo, &["step", "strict parse", "--intent", ".semilla/intent/step.rs"], 0);
     let json = run(&repo, &["verify", "--json"], 0);
-    assert!(json.contains("\"path\": \".semilla/intent/step.rs\"") || std::fs::read_to_string(repo.join(".semilla/session.json")).unwrap().contains("Add a strict mode"), "{json}");
+    assert!(
+        json.contains("\"path\": \".semilla/intent/step.rs\"")
+            || std::fs::read_to_string(repo.join(".semilla/session.json"))
+                .unwrap()
+                .contains("Add a strict mode"),
+        "{json}"
+    );
     // The same text again adds nothing.
     let text = run(&repo, &["fact", "--intent", ".semilla/intent/step.rs"], 0);
     assert!(text.contains("stored: 0 new fact(s)"), "{text}");
@@ -383,10 +470,18 @@ fn a_stored_intent_file_keeps_its_text_until_fact_intent() {
 #[test]
 fn a_false_form_of_same_or_a_change_claim_with_no_edit_rejects_the_step() {
     let (_dir, repo) = setup();
-    write(&repo, ".semilla/intent/forms.rs", "#[rename(before::shop::parse, after::shop::half)]\nfn wrong() {}\n\n#[change(shop::cart_len)]\nfn no_edit(x: u32) -> bool { true }\n");
+    write(
+        &repo,
+        ".semilla/intent/forms.rs",
+        "#[rename(before::shop::parse, after::shop::half)]\nfn wrong() {}\n\n#[change(shop::cart_len)]\nfn no_edit(x: u32) -> bool { true }\n",
+    );
     let text = run(&repo, &["step", "strict parse", "--intent", ".semilla/intent/forms.rs"], 1);
     assert!(claim_line(&text, "i1").contains("false"), "{text}");
-    assert!(text.lines().any(|line| line.contains("✗") && line.contains("change") && line.contains("shop::cart_len")), "{text}");
+    assert!(
+        text.lines()
+            .any(|line| line.contains("✗") && line.contains("change") && line.contains("shop::cart_len")),
+        "{text}"
+    );
 }
 
 // rule+ R69.5-1
@@ -399,20 +494,35 @@ fn a_relation_before_a_claim_keeps_the_error_of_the_claim_in_the_step() {
     assert!(check.contains("error[E0609]: no field `items`"), "{check}");
     // The step finds the same error at the claim; it never shows "pending".
     let step = run(&repo, &["step", "strict parse", "--intent", ".semilla/intent/relation.rs"], 1);
-    assert!(claim_line(&step, "i1").contains("error") && claim_line(&step, "i1").contains("[E0609] no field `items`") && !step.contains("pending"), "{step}");
+    assert!(
+        claim_line(&step, "i1").contains("error") && claim_line(&step, "i1").contains("[E0609] no field `items`") && !step.contains("pending"),
+        "{step}"
+    );
 }
 
 /// A repository of the crate `shop` with a method whose type of `self` changes a field.
 fn setup_self_type() -> (common::TestDir, PathBuf) {
     let dir = common::TestDir::new();
     let repo = dir.path().join("repo");
-    write(&repo, "Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n");
+    write(
+        &repo,
+        "Cargo.toml",
+        "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    );
     write(&repo, ".gitignore", "/target\n/.semilla/\n");
-    write(&repo, "src/lib.rs", "pub struct Pt { x: u32, n: u8 }\nimpl Pt {\n    pub fn get(&self) -> u64 { self.x as u64 }\n}\n");
+    write(
+        &repo,
+        "src/lib.rs",
+        "pub struct Pt { x: u32, n: u8 }\nimpl Pt {\n    pub fn get(&self) -> u64 { self.x as u64 }\n}\n",
+    );
     git(&repo, &["init", "-q", "-b", "main"]);
     git(&repo, &["add", "-A"]);
     git(&repo, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base"]);
-    write(&repo, "src/lib.rs", "pub struct Pt { x: u64, n: u8 }\nimpl Pt {\n    pub fn get(&self) -> u64 { self.x }\n}\n");
+    write(
+        &repo,
+        "src/lib.rs",
+        "pub struct Pt { x: u64, n: u8 }\nimpl Pt {\n    pub fn get(&self) -> u64 { self.x }\n}\n",
+    );
     write(&repo, ".semilla/intent/step.rs", "intent!(\"widen x\");\n");
     (dir, repo)
 }
@@ -422,11 +532,20 @@ fn setup_self_type() -> (common::TestDir, PathBuf) {
 fn the_help_names_the_changed_field_of_the_type_of_self() {
     let (_dir, repo) = setup_self_type();
     let text = run(&repo, &["step", "widen x", "--intent", ".semilla/intent/step.rs"], 0);
-    let line = text.lines().find(|line| line.contains("MIR changes with no claim: `shop::Pt::get`")).unwrap_or_else(|| panic!("{text}"));
-    assert!(line.contains("a type of the signature changes (the type of `self` changes: `shop::Pt`: `x: u32` → `x: u64`)"), "{line}");
+    let line = text
+        .lines()
+        .find(|line| line.contains("MIR changes with no claim: `shop::Pt::get`"))
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(
+        line.contains("a type of the signature changes (the type of `self` changes: `shop::Pt`: `x: u32` → `x: u64`)"),
+        "{line}"
+    );
     assert!(!text.contains("`fn get (& self) -> u64` → `fn get (& self) -> u64`"), "{text}");
     // The template of the property form: the receiver is a value of each version.
-    assert!(line.contains("`#[same(shop::Pt::get)] fn get(this_before: &before::shop::Pt, this_after: &after::shop::Pt)"), "{line}");
+    assert!(
+        line.contains("`#[same(shop::Pt::get)] fn get(this_before: &before::shop::Pt, this_after: &after::shop::Pt)"),
+        "{line}"
+    );
 }
 
 // rule- R69.5-3
@@ -435,14 +554,24 @@ fn the_help_of_two_different_signatures_names_the_two_signatures() {
     let (_dir, repo) = setup();
     write(&repo, ".semilla/intent/step.rs", "intent!(\"strict parse\");\n");
     let text = run(&repo, &["step", "strict parse", "--intent", ".semilla/intent/step.rs"], 0);
-    assert!(text.contains("`fn parse (x : u32) -> bool` → `fn parse (x : u32 , strict : bool) -> bool`") && !text.contains("the type of `self` changes"), "{text}");
+    assert!(
+        text.contains("`fn parse (x : u32) -> bool` → `fn parse (x : u32 , strict : bool) -> bool`") && !text.contains("the type of `self` changes"),
+        "{text}"
+    );
 }
 
 /// The lines of the section "semantic changes" of a step output.
 fn semantic_section(text: &str) -> String {
-    let start = text.find("  semantic changes (").unwrap_or_else(|| panic!("no section \"semantic changes\":\n{text}"));
+    let start = text
+        .find("  semantic changes (")
+        .unwrap_or_else(|| panic!("no section \"semantic changes\":\n{text}"));
     let rest = &text[start..];
-    let end = rest.lines().skip(1).position(|line| !line.starts_with("    ")).map(|at| rest.lines().take(at + 1).map(|line| line.len() + 1).sum()).unwrap_or(rest.len());
+    let end = rest
+        .lines()
+        .skip(1)
+        .position(|line| !line.starts_with("    "))
+        .map(|at| rest.lines().take(at + 1).map(|line| line.len() + 1).sum())
+        .unwrap_or(rest.len());
     rest[..end].to_string()
 }
 
@@ -461,9 +590,18 @@ fn a_proved_claim_explains_its_bodies_and_the_step_shows_the_coverage() {
     let text = run(&repo, &["step", "strict parse", "--intent", ".semilla/intent/step.rs"], 0);
     let section = semantic_section(&text);
     assert!(section.contains("    intent: \"Add a strict mode to `parse`\""), "{section}");
-    assert!(section.contains("✓ changes: i4 `#[change(shop::half)] fn half(x: i32)` (explains `shop::half`)"), "{section}");
-    assert!(section.contains("✓ stays the same: i3 `#[same(shop::parse)] fn parse(x: u32)` (explains `shop::parse`)"), "{section}");
-    assert!(section.contains("changed bodies: 0 equal MIR, 4 explained by claims, 1 MIR changes with no claim"), "{section}");
+    assert!(
+        section.contains("✓ changes: i4 `#[change(shop::half)] fn half(x: i32)` (explains `shop::half`)"),
+        "{section}"
+    );
+    assert!(
+        section.contains("✓ stays the same: i3 `#[same(shop::parse)] fn parse(x: u32)` (explains `shop::parse`)"),
+        "{section}"
+    );
+    assert!(
+        section.contains("changed bodies: 0 equal MIR, 4 explained by claims, 1 MIR changes with no claim"),
+        "{section}"
+    );
     // [R77.4-1] The hint `#[rename]` is not in the section: it explains no body.
     assert!(!section.contains("i9"), "{section}");
     // A `same` claim that ignores the panic message does not contradict a difference of the
@@ -471,11 +609,20 @@ fn a_proved_claim_explains_its_bodies_and_the_step_shows_the_coverage() {
     assert!(section.contains("explained by claim i7: `shop::limit`"), "{section}");
     assert!(!section.contains("disagree"), "{section}");
     assert!(!text.contains("--change 'shop::limit=TEXT'"), "{text}");
-    assert!(section.contains("MIR changes with no claim: `shop::basket_n` (src/lib.rs:12): an added body: "), "{section}");
+    assert!(
+        section.contains("MIR changes with no claim: `shop::basket_n` (src/lib.rs:12): an added body: "),
+        "{section}"
+    );
     let status = run(&repo, &["status", "--verbose"], 0);
-    assert!(status.contains("changed bodies: 0 equal MIR, 4 explained by claims, 1 MIR changes with no claim"), "{status}");
+    assert!(
+        status.contains("changed bodies: 0 equal MIR, 4 explained by claims, 1 MIR changes with no claim"),
+        "{status}"
+    );
     let json = run(&repo, &["verify", "--json"], 0);
-    assert!(json.contains("\"coverage\"") && json.contains("\"explains\"") && json.contains("\"state\": \"no_claim\""), "{json}");
+    assert!(
+        json.contains("\"coverage\"") && json.contains("\"explains\"") && json.contains("\"state\": \"no_claim\""),
+        "{json}"
+    );
     // [R77.3-1] The result line counts the claims of the intent files: 6 claims (the `intent!`
     // text and the hint `#[rename]` are not claims).
     let short = run(&repo, &["status"], 0);
@@ -494,7 +641,12 @@ fn status_shows_the_result_that_the_steps_stored_and_starts_no_worker() {
     assert!(text.starts_with("accepted:"), "{text}");
     let status = run(&repo, &["status", "--verbose"], 0);
     assert!(status.starts_with("session: ready\n"), "{status}");
-    assert!(status.contains("phase 2 (computed on this machine):") && status.contains("i1 `#[same(shop::report)] fn report()`") && status.contains("proved: equivalent by equal MIR"), "{status}");
+    assert!(
+        status.contains("phase 2 (computed on this machine):")
+            && status.contains("i1 `#[same(shop::report)] fn report()`")
+            && status.contains("proved: equivalent by equal MIR"),
+        "{status}"
+    );
 }
 
 // rule- R77.1-2
@@ -508,27 +660,41 @@ fn a_claim_that_is_not_proved_explains_no_body() {
     let section = semantic_section(&text);
     assert!(section.contains("changed bodies: 1 equal MIR, 0 explained by claims, 3 MIR changes with no claim, 1 MIR changes that the claims on the item do not explain"), "{section}");
     assert!(section.contains("equal MIR: `shop::report`"), "{section}");
-    assert!(section.contains("not explained by its claims: `shop::limit` (src/lib.rs:9): MIR changes"), "{section}");
+    assert!(
+        section.contains("not explained by its claims: `shop::limit` (src/lib.rs:9): MIR changes"),
+        "{section}"
+    );
     // A claimed claim explains nothing: its lines are "stated, not checked" (design 102).
     assert!(text.contains("stated, not checked"), "{text}");
     // A step with no intent file has no section of the claims: the map of the AST pass and the
     // coverage of the equal-MIR check only (design 84).
     let (_dir3, repo3) = setup();
     let text = run(&repo3, &["step", "strict parse"], 0);
-    assert!(!text.contains("semantic changes (the claims") && text.contains("changed bodies: 1 equal MIR, 0 explained by claims, 4 MIR changes with no claim"), "{text}");
+    assert!(
+        !text.contains("semantic changes (the claims")
+            && text.contains("changed bodies: 1 equal MIR, 0 explained by claims, 4 MIR changes with no claim"),
+        "{text}"
+    );
 }
 
 // rule+ R77.1-4
 #[test]
 fn a_proved_claim_and_a_result_of_semilla_that_disagree_explain_nothing() {
     let (_dir, repo) = setup();
-    let intent = "#[change(shop::report)]\nfn report_changes(x: u32) -> bool {\n    x == 4294967295 || after::shop::report(x) == before::shop::report(x)\n}\n";
+    let intent =
+        "#[change(shop::report)]\nfn report_changes(x: u32) -> bool {\n    x == 4294967295 || after::shop::report(x) == before::shop::report(x)\n}\n";
     write(&repo, ".semilla/intent/step.rs", intent);
     let text = run(&repo, &["step", "strict parse", "--intent", ".semilla/intent/step.rs"], 0);
     assert!(claim_line(&text, "i1").contains("proved"), "{text}");
     let section = semantic_section(&text);
-    assert!(section.contains("✗ the result of Semilla and claim i1 disagree: a defect of Semilla: `shop::report` (src/lib.rs:6): Semilla: equivalent"), "{section}");
-    assert!(section.contains("0 equal MIR, 0 explained by claims, 4 MIR changes with no claim, 1 with a disagreement"), "{section}");
+    assert!(
+        section.contains("✗ the result of Semilla and claim i1 disagree: a defect of Semilla: `shop::report` (src/lib.rs:6): Semilla: equivalent"),
+        "{section}"
+    );
+    assert!(
+        section.contains("0 equal MIR, 0 explained by claims, 4 MIR changes with no claim, 1 with a disagreement"),
+        "{section}"
+    );
 }
 
 // rule+ R78.3-6
@@ -555,11 +721,17 @@ fn a_warm_check_of_the_same_trees_reads_only_the_prepared_facades() {
         }
     }
     let warm = run(&repo, &["intent", "check", ".semilla/intent/good.rs"], 0);
-    assert!(warm.contains("0 error(s) of rustc") && !warm.contains("cold") && !warm.contains("the builds of the two trees"), "{warm}");
+    assert!(
+        warm.contains("0 error(s) of rustc") && !warm.contains("cold") && !warm.contains("the builds of the two trees"),
+        "{warm}"
+    );
     // Another tree after: no prepared pair, so the check builds the trees.
     write(&repo, "src/lib.rs", &format!("{NEW}pub fn extra() -> u32 {{ 3 }}\n"));
     let other = run(&repo, &["intent", "check", ".semilla/intent/good.rs"], 0);
-    assert!(other.contains("cold: the facades of the two trees") && other.contains("the builds of the two trees"), "{other}");
+    assert!(
+        other.contains("cold: the facades of the two trees") && other.contains("the builds of the two trees"),
+        "{other}"
+    );
 }
 
 // rule+ R78.4-9
@@ -574,19 +746,39 @@ fn a_proved_claim_mir_explains_its_body_on_the_coverage_line_and_a_vacuous_one_e
     let proved = claim_line(&text, "i1");
     assert!(proved.contains("proved") && proved.contains("(the claim MIR of rustc)"), "{text}");
     let section = semantic_section(&text);
-    assert!(section.contains("✓ changes: i1 `#[change(shop::limit)] fn limit_panics(x: u32)` (explains `shop::limit`)"), "{section}");
+    assert!(
+        section.contains("✓ changes: i1 `#[change(shop::limit)] fn limit_panics(x: u32)` (explains `shop::limit`)"),
+        "{section}"
+    );
     // The vacuous claim is true for any result of `shop::half`: no proof, so no body.
     let vacuous = claim_line(&text, "i2");
-    assert!(vacuous.contains("claimed") && vacuous.contains("true for any result of `before::shop::half`"), "{text}");
-    assert!(!section.contains("explains `shop::half`") && section.contains("not explained by its claims: `shop::half` (src/lib.rs:4)"), "{section}");
+    assert!(
+        vacuous.contains("claimed") && vacuous.contains("true for any result of `before::shop::half`"),
+        "{text}"
+    );
+    assert!(
+        !section.contains("explains `shop::half`") && section.contains("not explained by its claims: `shop::half` (src/lib.rs:4)"),
+        "{section}"
+    );
     // An error on line 1 has the place of the file of the user.
-    write(&repo, ".semilla/intent/bad.rs", "#[same(shop::report)] fn bad(x: u32) -> u8 { before::shop::report(x) }\n");
+    write(
+        &repo,
+        ".semilla/intent/bad.rs",
+        "#[same(shop::report)] fn bad(x: u32) -> u8 { before::shop::report(x) }\n",
+    );
     let text = run(&repo, &["intent", "check", ".semilla/intent/bad.rs"], 1);
-    assert!(text.contains(".semilla/intent/bad.rs:1:46") && text.contains("1 | #[same(shop::report)] fn bad"), "{text}");
+    assert!(
+        text.contains(".semilla/intent/bad.rs:1:46") && text.contains("1 | #[same(shop::report)] fn bad"),
+        "{text}"
+    );
     assert!(!text.contains("semilla_intent::prelude"), "{text}");
     // A file that starts with an inner attribute has the prelude too (the import at its end).
     std::fs::remove_file(repo.join(".semilla/intent/bad.rs")).unwrap();
-    write(&repo, ".semilla/intent/inner.rs", "#![allow(dead_code)]\n#[same(shop::report)]\nfn report_inner() {}\n");
+    write(
+        &repo,
+        ".semilla/intent/inner.rs",
+        "#![allow(dead_code)]\n#[same(shop::report)]\nfn report_inner() {}\n",
+    );
     let text = run(&repo, &["intent", "check", ".semilla/intent/inner.rs", "--json"], 0);
     assert!(!text.contains("\"level\": \"error\""), "{text}");
 }

@@ -125,13 +125,17 @@ pub const STD_NO_IO: &[&str] = &[
 /// True when `path` starts with `prefix` at a segment border: `std::fs` matches `std::fs::read`
 /// and `std::fs`, and it does not match `std::fsx::read`.
 pub fn has_prefix(path: &str, prefix: &str) -> bool {
-    path.strip_prefix(prefix).is_some_and(|rest| rest.is_empty() || !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+    path.strip_prefix(prefix)
+        .is_some_and(|rest| rest.is_empty() || !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
 }
 
 /// The path tokens of a printed function name: `<std::fs::File as std::io::Read>::read` gives
 /// `std::fs::File`, `std::io::Read`, and `read`.
 pub fn path_tokens(text: &str) -> Vec<&str> {
-    text.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':')).map(|token| token.trim_matches(':')).filter(|token| !token.is_empty()).collect()
+    text.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':'))
+        .map(|token| token.trim_matches(':'))
+        .filter(|token| !token.is_empty())
+        .collect()
 }
 
 /// The decision of `no-io` for one function of another crate.
@@ -157,7 +161,11 @@ pub fn io_class(krate: &str, def: &str) -> Io {
         "core" | "alloc" => Io::No,
         "std" => {
             let tokens: Vec<&str> = path_tokens(def).into_iter().filter(|token| has_prefix(token, "std")).collect();
-            if !tokens.is_empty() && tokens.iter().all(|token| STD_NO_IO.iter().any(|module| has_prefix(token, module))) { Io::No } else { Io::Yes }
+            if !tokens.is_empty() && tokens.iter().all(|token| STD_NO_IO.iter().any(|module| has_prefix(token, module))) {
+                Io::No
+            } else {
+                Io::Yes
+            }
         }
         _ => Io::NotExamined,
     }
@@ -181,13 +189,21 @@ fn is_plain(path: &str) -> bool {
 
 /// The crates of the workspace.
 fn local_crates(after: &Workspace) -> BTreeSet<String> {
-    after.crates.iter().map(|c| c.name.clone()).chain(after.items.values().map(|item| item.path.split("::").next().unwrap_or("").to_string())).collect()
+    after
+        .crates
+        .iter()
+        .map(|c| c.name.clone())
+        .chain(after.items.values().map(|item| item.path.split("::").next().unwrap_or("").to_string()))
+        .collect()
 }
 
 /// Computes the scope of a property claim on `root`. `reached` is the function and its callees
 /// by the syntax.
 pub fn scope(root: &str, reached: &BTreeSet<String>, facts: &BTreeMap<String, ItemFacts>, after: &Workspace) -> Scope {
-    let mut scope = Scope { items: reached.clone(), ..Scope::default() };
+    let mut scope = Scope {
+        items: reached.clone(),
+        ..Scope::default()
+    };
     let local = local_crates(after);
     let mut types: BTreeSet<String> = BTreeSet::new();
     let mut drops: BTreeSet<String> = BTreeSet::new();
@@ -236,7 +252,9 @@ pub fn scope(root: &str, reached: &BTreeSet<String>, facts: &BTreeMap<String, It
                     type_from.entry(path.clone()).or_insert_with(|| current.clone());
                 } else if is_std(krate) {
                     if !is_plain(path) {
-                        gaps.insert(format!("a value of `{path}` goes to the code of another crate, and it can hold code that Semilla does not see"));
+                        gaps.insert(format!(
+                            "a value of `{path}` goes to the code of another crate, and it can hold code that Semilla does not see"
+                        ));
                     }
                 } else {
                     gaps.insert(format!("the trait impls of `{path}` (the crate `{krate}`)"));
@@ -260,7 +278,9 @@ pub fn scope(root: &str, reached: &BTreeSet<String>, facts: &BTreeMap<String, It
                 match (path.as_str(), is_std(krate)) {
                     ("dyn", _) if krate.is_empty() => drop(gaps.insert(format!("a static or a constant in `{current}` holds a trait object"))),
                     ("fn", _) if krate.is_empty() => drop(gaps.insert(format!("a static or a constant in `{current}` holds a function pointer"))),
-                    (_, true) if !is_plain(path) => drop(gaps.insert(format!("a static or a constant in `{current}` holds a value of `{path}`, and it can hold code that Semilla does not see"))),
+                    (_, true) if !is_plain(path) => drop(gaps.insert(format!(
+                        "a static or a constant in `{current}` holds a value of `{path}`, and it can hold code that Semilla does not see"
+                    ))),
                     _ => {}
                 }
             }
@@ -278,13 +298,24 @@ pub fn scope(root: &str, reached: &BTreeSet<String>, facts: &BTreeMap<String, It
                 scope.items.insert(name.clone());
                 scope.drop_bodies.insert(name.clone());
                 scope.why.insert(name.clone(), format!("the code can drop a value of `{ty}`"));
-                scope.from.insert(name.clone(), (drop_from.get(ty).cloned().unwrap_or_default(), format!("the drop of a value of `{ty}`")));
+                scope.from.insert(
+                    name.clone(),
+                    (drop_from.get(ty).cloned().unwrap_or_default(), format!("the drop of a value of `{ty}`")),
+                );
                 todo.push(name.clone());
             } else if let Some(ty) = found.impl_of.iter().find(|ty| types.contains(*ty)) {
                 scope.items.insert(name.clone());
                 scope.through_impls.insert(name.clone());
-                scope.why.insert(name.clone(), format!("a trait impl of `{ty}`, which goes to the code of another crate"));
-                scope.from.insert(name.clone(), (type_from.get(ty).cloned().unwrap_or_default(), format!("a generic function of a different crate → each trait impl of `{ty}`")));
+                scope
+                    .why
+                    .insert(name.clone(), format!("a trait impl of `{ty}`, which goes to the code of another crate"));
+                scope.from.insert(
+                    name.clone(),
+                    (
+                        type_from.get(ty).cloned().unwrap_or_default(),
+                        format!("a generic function of a different crate → each trait impl of `{ty}`"),
+                    ),
+                );
                 todo.push(name.clone());
             }
         }
@@ -302,23 +333,43 @@ pub fn scope(root: &str, reached: &BTreeSet<String>, facts: &BTreeMap<String, It
     if let Some(found) = facts.get(root) {
         for (path, krate) in &found.param_types {
             match (path.as_str(), is_std(krate)) {
-                ("dyn", _) if krate.is_empty() => drop(gaps.insert(format!("a parameter of `{root}` is or holds a trait object: the caller gives its code"))),
-                ("fn", _) if krate.is_empty() => drop(gaps.insert(format!("a parameter of `{root}` is or holds a function pointer: the caller gives its code"))),
-                (_, true) if !is_plain(path) => drop(gaps.insert(format!("a parameter of `{root}` holds a value of `{path}`, and it can hold code that Semilla does not see"))),
+                ("dyn", _) if krate.is_empty() => {
+                    drop(gaps.insert(format!("a parameter of `{root}` is or holds a trait object: the caller gives its code")))
+                }
+                ("fn", _) if krate.is_empty() => drop(gaps.insert(format!(
+                    "a parameter of `{root}` is or holds a function pointer: the caller gives its code"
+                ))),
+                (_, true) if !is_plain(path) => drop(gaps.insert(format!(
+                    "a parameter of `{root}` holds a value of `{path}`, and it can hold code that Semilla does not see"
+                ))),
                 _ => {}
             }
         }
     }
     // A global allocator or a panic handler in the workspace runs with no call in the MIR.
     for item in after.items.values() {
-        for (attr, what) in [("global_allocator", "each allocation runs its code"), ("panic_handler", "each panic runs its code")] {
+        for (attr, what) in [
+            ("global_allocator", "each allocation runs its code"),
+            ("panic_handler", "each panic runs its code"),
+        ] {
             // `#[global_allocator]`, and the same attribute in `#[cfg_attr(…)]` or `#[unsafe(…)]`.
-            if item.attrs.iter().any(|a| a.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|word| word == attr)) {
-                gaps.insert(format!("the workspace has a `#[{attr}]` (`{}`): {what}, and Semilla does not follow it", item.path));
+            if item
+                .attrs
+                .iter()
+                .any(|a| a.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|word| word == attr))
+            {
+                gaps.insert(format!(
+                    "the workspace has a `#[{attr}]` (`{}`): {what}, and Semilla does not follow it",
+                    item.path
+                ));
             }
         }
     }
-    scope.gaps = indirect.into_iter().map(|(kind, count)| if count == 1 { kind } else { format!("{kind} ({count} places)") }).chain(gaps).collect();
+    scope.gaps = indirect
+        .into_iter()
+        .map(|(kind, count)| if count == 1 { kind } else { format!("{kind} ({count} places)") })
+        .chain(gaps)
+        .collect();
     scope
 }
 
@@ -391,10 +442,19 @@ impl Scope {
     /// `more` has the gaps of the one property (for example the calls to other crates).
     pub fn text(&self, facts: &BTreeMap<String, ItemFacts>, more: &[String]) -> String {
         let gaps: Vec<&String> = self.gaps.iter().chain(more).collect();
-        let mut text = format!("examined: {} local bodies ({} through trait impls, {} drop bodies)", self.examined(facts), self.through_impls.len(), self.drop_bodies.len());
+        let mut text = format!(
+            "examined: {} local bodies ({} through trait impls, {} drop bodies)",
+            self.examined(facts),
+            self.through_impls.len(),
+            self.drop_bodies.len()
+        );
         if !gaps.is_empty() {
             let shown: Vec<String> = gaps.iter().take(6).map(|gap| gap.to_string()).collect();
-            let rest = if gaps.len() > 6 { format!("; and {} more", gaps.len() - 6) } else { String::new() };
+            let rest = if gaps.len() > 6 {
+                format!("; and {} more", gaps.len() - 6)
+            } else {
+                String::new()
+            };
             text.push_str(&format!("; not examined: {}{rest}", shown.join("; ")));
         }
         text

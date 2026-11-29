@@ -14,7 +14,12 @@ fn workspace_root() -> PathBuf {
 const MANIFEST: &str = "[package]\nname = \"depot\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
 
 fn git(repo: &Path, args: &[&str]) {
-    let output = Command::new("git").current_dir(repo).args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args).output().unwrap();
+    let output = Command::new("git")
+        .current_dir(repo)
+        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+        .args(args)
+        .output()
+        .unwrap();
     assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
 }
 
@@ -37,15 +42,24 @@ fn semilla(repo: &Path, driver: &Path, args: &[&str], env: &[(&str, &str)]) -> (
     let root = workspace_root();
     let mut command = Command::new(env!("CARGO_BIN_EXE_semilla"));
     command.current_dir(repo).args(args);
-    command.env("SEMILLA_MIR_DRIVER", driver).env("SEMILLA_CACHE_DIR", repo.parent().unwrap().join("cache"));
-    command.env_remove("SEMILLA_COMPILED").env_remove("SEMILLA_NO_CHECK").env_remove("SEMILLA_TEST_RULE_OFF");
+    command
+        .env("SEMILLA_MIR_DRIVER", driver)
+        .env("SEMILLA_CACHE_DIR", repo.parent().unwrap().join("cache"));
+    command
+        .env_remove("SEMILLA_COMPILED")
+        .env_remove("SEMILLA_NO_CHECK")
+        .env_remove("SEMILLA_TEST_RULE_OFF");
     command.envs(env.iter().copied());
     let z3 = root.join(".semilla/tools/z3");
     if z3.exists() {
         command.env("SEMILLA_Z3", z3);
     }
     let output = command.output().unwrap();
-    (output.status.code(), String::from_utf8_lossy(&output.stdout).into_owned(), String::from_utf8_lossy(&output.stderr).into_owned())
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
 }
 
 fn driver() -> PathBuf {
@@ -63,15 +77,26 @@ fn a_removed_option_of_the_mode_is_one_error_line() {
     let cases: [(&[&str], &[(&str, &str)], String); 6] = [
         (&["step", "raise the limit", "--compiled"], &[], gone("the option `--compiled`")),
         (&["step", "raise the limit", "--no-check"], &[], gone("the option `--no-check`")),
-        (&["step", "raise the limit"], &[("SEMILLA_COMPILED", "1")], gone("the variable `SEMILLA_COMPILED`")),
-        (&["step", "raise the limit"], &[("SEMILLA_NO_CHECK", "1")], gone("the variable `SEMILLA_NO_CHECK`")),
+        (
+            &["step", "raise the limit"],
+            &[("SEMILLA_COMPILED", "1")],
+            gone("the variable `SEMILLA_COMPILED`"),
+        ),
+        (
+            &["step", "raise the limit"],
+            &[("SEMILLA_NO_CHECK", "1")],
+            gone("the variable `SEMILLA_NO_CHECK`"),
+        ),
         (&["tag", "--no-check"], &[], gone("the option `--no-check`")),
         (&["status"], &[("SEMILLA_NO_CHECK", "yes")], gone("the variable `SEMILLA_NO_CHECK`")),
     ];
     for (args, env, line) in cases {
         let (code, stdout, stderr) = semilla(&repo, &driver(), args, env);
         assert_eq!(code, Some(2), "{args:?} {env:?}\n{stdout}\n{stderr}");
-        assert!(stdout.is_empty() && stderr.starts_with(&line) && stderr.trim_end().ends_with("Remove it.") && stderr.trim_end().lines().count() == 1, "{args:?} {env:?}\n{stderr}");
+        assert!(
+            stdout.is_empty() && stderr.starts_with(&line) && stderr.trim_end().ends_with("Remove it.") && stderr.trim_end().lines().count() == 1,
+            "{args:?} {env:?}\n{stderr}"
+        );
     }
     // The command did nothing: no session file, so no step is stored.
     assert!(!repo.join(".semilla/session.json").exists());
@@ -97,11 +122,26 @@ fn a_removed_option_of_the_mode_is_one_error_line() {
         stdout.read_line(&mut line).unwrap();
         serde_json::from_str(&line).unwrap()
     };
-    ask(serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}}}));
-    for (id, (tool, key)) in [("step", "compiled"), ("step", "no_check"), ("tag", "no_check"), ("replay_apply", "no_check")].into_iter().enumerate() {
-        let answer = ask(serde_json::json!({"jsonrpc": "2.0", "id": id + 2, "method": "tools/call", "params": {"name": tool, "arguments": {"intent": "raise the limit", key: true}}}));
+    ask(
+        serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}}}),
+    );
+    for (id, (tool, key)) in [
+        ("step", "compiled"),
+        ("step", "no_check"),
+        ("tag", "no_check"),
+        ("replay_apply", "no_check"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let answer = ask(
+            serde_json::json!({"jsonrpc": "2.0", "id": id + 2, "method": "tools/call", "params": {"name": tool, "arguments": {"intent": "raise the limit", key: true}}}),
+        );
         let text = answer["result"]["content"][0]["text"].as_str().unwrap_or_default();
-        assert!(answer["result"]["isError"] == true && text.contains(&format!("the argument `{key}` is gone (design 83)")), "{tool} {key}: {answer}");
+        assert!(
+            answer["result"]["isError"] == true && text.contains(&format!("the argument `{key}` is gone (design 83)")),
+            "{tool} {key}: {answer}"
+        );
     }
     drop(stdin);
     child.wait().unwrap();
@@ -113,10 +153,19 @@ fn a_removed_option_of_the_mode_is_one_error_line() {
 fn an_empty_value_or_zero_of_a_removed_variable_is_no_error() {
     let dir = common::TestDir::new();
     let repo = repository(dir.path(), LIMIT, &LIMIT.replace("10", "20"));
-    let (code, stdout, stderr) = semilla(&repo, &driver(), &["step", "raise the limit"], &[("SEMILLA_COMPILED", "0"), ("SEMILLA_NO_CHECK", "")]);
+    let (code, stdout, stderr) = semilla(
+        &repo,
+        &driver(),
+        &["step", "raise the limit"],
+        &[("SEMILLA_COMPILED", "0"), ("SEMILLA_NO_CHECK", "")],
+    );
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
     // One mode: the step has the build check of the compiled build, and a compare result.
-    assert!(stdout.contains("build check: passes (the build of the compiled check)") && stdout.contains("changed literal `10` → `20` at `depot::limit/tail` [semantics · code different]"), "{stdout}");
+    assert!(
+        stdout.contains("build check: passes (the build of the compiled check)")
+            && stdout.contains("changed literal `10` → `20` at `depot::limit/tail` [semantics · code different]"),
+        "{stdout}"
+    );
     assert!(!stderr.contains("is gone"), "{stderr}");
 }
 
@@ -130,7 +179,10 @@ fn capacity(divisor: &str, repr: &str) -> String {
 
 /// The `definition #…` texts of an output.
 fn digests(output: &str) -> Vec<String> {
-    output.match_indices("definition #").map(|(at, _)| output[at..].chars().take("definition #".len() + 16).collect()).collect()
+    output
+        .match_indices("definition #")
+        .map(|(at, _)| output[at..].chars().take("definition #".len() + 16).collect())
+        .collect()
 }
 
 // rule+ R83.2-1
@@ -154,7 +206,10 @@ fn a_digest_does_not_depend_on_the_folder_of_the_binary_or_of_the_build() {
         assert!(digests(&stdout).len() >= 2, "the output has the digests of the constant:\n{stdout}");
         // The commits of the two repositories have different times, so the lines with the base
         // commit and with the trees differ.
-        let lines: Vec<&str> = stdout.lines().filter(|line| !line.starts_with("base `") && !line.trim_start().starts_with("hunks: ")).collect();
+        let lines: Vec<&str> = stdout
+            .lines()
+            .filter(|line| !line.starts_with("base `") && !line.trim_start().starts_with("hunks: "))
+            .collect();
         outputs.push(lines.join("\n").replace(&folder.to_string_lossy().to_string(), "<FOLDER>"));
     }
     assert_eq!(digests(&outputs[0]), digests(&outputs[1]));
@@ -168,8 +223,16 @@ fn a_digest_keeps_the_repr_that_the_source_gives() {
     // of the constant changes.
     let dir = common::TestDir::new();
     let repo = repository(dir.path(), &capacity("", ""), &capacity("", "#[repr(C)]\n"));
-    let (code, stdout, stderr) = semilla(&repo, &driver(), &["step", "give the bucket the layout of C", "--reason", "depot::Bucket=the layout of C"], &[]);
+    let (code, stdout, stderr) = semilla(
+        &repo,
+        &driver(),
+        &["step", "give the bucket the layout of C", "--reason", "depot::Bucket=the layout of C"],
+        &[],
+    );
     assert!(code.is_some_and(|code| code <= 1), "{stdout}\n{stderr}");
     let found = digests(&stdout);
-    assert!(found.len() >= 2 && found[0] != found[1], "the digest of the constant changes with the repr:\n{stdout}");
+    assert!(
+        found.len() >= 2 && found[0] != found[1],
+        "the digest of the constant changes with the repr:\n{stdout}"
+    );
 }
