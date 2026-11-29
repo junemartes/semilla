@@ -1,0 +1,146 @@
+# The cases that fail property 20 of the case runner (R106.11-1, design 106): with no pass B
+# (`semilla step --fast`), the entries, the owners, or the remaining diff differ. Only a
+# write run adds a case; a case that passes must leave the list. After `#`: the kinds of
+# the differences (the count of the nodes, the owners, the entries, the remaining diff).
+agent1/mv_ok  # count, owner, entries
+agent1/ren_enum_and_variant  # count, owner, entries
+agent1/ren_ok  # count, owner, entries
+agent1/ren_plus_edit  # count, owner, entries
+agent1/ren_variant  # count, owner, entries
+agent1/rw_var_changed  # entries
+agent2/ren_both  # count, owner, entries
+agent2/ren_both_false  # count, owner, entries
+agent2/ren_both_false2  # count, owner, entries
+agent2/ren_both_old_path  # count, owner, entries
+agent2/ren_both_one_other  # count, owner, entries
+agent2/ren_both_swapped  # count, owner, entries
+agent2/ren_diff_body  # count, owner, entries
+agent2/ren_not_all_uses  # count, owner, entries
+agent2/ren_only_enum_stated  # count, owner, entries
+agent3/x_conflict  # count, owner, entries
+agent3/x_field  # count, owner, entries
+agent3/x_move_false  # count, owner, entries
+agent3/x_two_new  # count, owner, entries
+compiled/closure_call  # entries
+compiled/equiv_cancel  # entries
+compiled/equiv_extract_fn  # entries
+compiled/equiv_extract_fn_bug  # entries
+compiled/equiv_quote  # owner, entries, remaining
+compiled/expand_attr_one_owner  # owner, entries, remaining
+compiled/expand_std_record  # entries
+compiled/loop_for_range  # entries
+compiled/reach_closure  # owner
+cover/file_to_mod_rs_edit  # entries
+cover/fn_moved_body_new  # entries
+equal_tokens/call_to_one_line  # entries
+map100/const_block_order  # entries
+map100/extract_leaves_check  # entries
+map101/arm_with_more_edit  # owner, entries, remaining
+map101/if_err_to_call  # owner, entries, remaining
+map101/match_to_call  # entries
+map101/template_type_hole  # entries
+map101/template_type_hole_refused  # entries
+map102/module_sentence_narrower_wins  # owner
+map102/move_across_methods  # entries
+map102/new_maps_members  # owner
+map102/qualified_trait_path  # owner
+map102/sentence_explains_no_line  # owner
+map103/conversion_two_params  # entries
+map103/derived_tie  # remaining
+map103/derived_tuple  # entries
+map103/follows_and_more  # entries
+map103/generic_hole  # entries
+map103/nested_field  # entries
+map103/site_types  # entries
+map103/tuple_to_struct  # entries
+map103/unit_result_core_module  # entries
+map103/variant_gets_field  # entries
+map104/block_between_methods  # entries
+map104/map_track_caller  # entries
+map104/merge_two  # entries
+map104/move_derived_alone  # entries
+map104/move_new_gate_stated  # count, owner, entries, remaining
+map104/rename_and_move  # count, owner, entries
+map104/split_changed_element  # entries
+map104/split_two  # entries
+map105/added_item  # owner
+map105/became_decides_tie  # count, owner, entries
+map105/became_equal_pair  # count, owner, entries, remaining
+map105/became_false  # count, owner, entries
+map105/became_other_entries  # count, owner, entries, remaining
+map105/became_pair_kind  # count, owner, entries
+map105/changed_one_edit  # owner
+map105/changed_three_edits  # owner
+map105/equal_code_judgment  # entries
+map105/feature_item  # owner
+map105/field_closure  # owner
+map105/more_context  # entries
+map105/moved_code_between_bodies  # entries
+map105/moved_code_extract  # entries
+map105/moved_code_merge  # entries
+map105/moved_code_split  # entries
+map105/moved_code_split_edit  # entries
+map105/moved_code_split_no_edit  # entries
+map105/private_item  # owner
+map105/reexport_path  # owner
+map105/reshaped_tuple_struct  # entries
+map105/scope_rewritten_in  # entries
+map105/trait_method  # owner
+map106/borrow_alias  # count, owner, entries
+map106/borrow_view_methods  # count, owner, entries
+map106/borrow_view_moves  # count, owner, entries
+map106/borrow_view_no_relation  # count, owner, entries
+map106/narrower_scope_other_order  # entries
+map106/narrower_scope_owns_site  # entries
+map106/stated_pair_wins  # count, owner, entries
+map106p3/proposal_attribute_form  # count, owner, entries
+map106p3/proposal_confirmed  # count, owner, entries
+map106p3/scope_function_not_type  # owner
+map106p3/sentence_on_guarantee  # owner
+map106p4/pass_a_entry_from_compiled_code  # entries
+map107/count_line  # owner
+map107/feature_forms  # owner, entries
+map107/statement_numbers  # owner
+map92/one_change_two_nodes  # entries
+map94/extract_closure  # entries
+map94/extract_fn  # entries
+map94/extract_method  # entries
+map94/extract_operand_change  # entries
+map94/extract_tie  # remaining
+map94/extract_tie_stated  # entries
+map94/generic_callee  # entries
+map94/inline_fn_goes  # entries
+map94/statement_extract_holds  # entries
+map95/closure_by_ref  # entries
+map95/closure_inline  # entries
+map95/const_parameter  # entries
+map95/early_return  # entries
+map95/generic_helper  # entries
+map95/generic_two_impls  # owner, entries, remaining
+map95/region_extract_edit  # entries
+map95/region_extract_reorder  # entries
+map95/result_in_place  # entries
+map95/trait_object_call  # owner, entries, remaining
+map95/written_parameter  # entries
+map97/no_site_nearest  # entries
+map97/repeated_edit  # entries
+map97/scope_keeps_other_nodes  # entries
+map97/scope_no_old_form  # entries
+map97/tie_two_bindings  # remaining
+map98/closure_shift  # entries
+map98/extract_branch  # entries
+map98/extract_branch_edit  # entries
+names70/pub_use_through_use_name  # entries
+r68/u10_move_with_change_and_row_in_place  # entries
+r68/u4_pub_use_same_type  # entries
+r68/u9_std_core_impl  # count, owner, entries
+r71/g7_added_deleted_statement_in_full  # entries
+r72/g2_arm_identity_over_similarity  # entries
+r72/g2_arm_moves_and_changes  # entries
+rules/each_option_in_one_command  # count, owner, entries
+rules/local_rename_fold  # entries
+rules/macro_argument_and_comment  # entries
+suggest75/confirmed  # owner
+suggest75/mut_write  # owner
+suggest75/own_debug  # owner
+suggest75/private_caller  # owner

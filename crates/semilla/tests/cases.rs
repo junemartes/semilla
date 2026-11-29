@@ -39,6 +39,7 @@ const CHECKS: &[&str] = &[
     "ast_map",
     "templates",
     "control_map",
+    "pass_b_off",
 ];
 
 /// A spotlight line of `semilla step` with no reason, in the form of a tag after the commit
@@ -1318,6 +1319,228 @@ fn partition_problems(work: &mut Work, folder: &Path, output: &str, state: &str)
     Ok(problems)
 }
 
+/// [R106.11-1] The view of pass A in the output of a step: the count of the changed nodes, the
+/// owner of each node (`claim IDS`, `Semilla`, or `not mapped`), the nodes of each entry, and
+/// the lines of the remaining diff.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct PassA {
+    nodes: Option<usize>,
+    owners: BTreeMap<usize, String>,
+    entries: BTreeSet<Vec<usize>>,
+    remaining: Vec<String>,
+}
+
+/// [R106.11-1] The view of pass A from the full text of a step (`semilla expand --step 0`) and
+/// from its remaining diff (`semilla remaining --step 0`). A node line is `nI OWNER …`, and a
+/// node of an entry ends with ` in ENTRY`.
+fn pass_a_view(full_text: &str, remaining: &str) -> PassA {
+    let mut view = PassA::default();
+    let mut entries: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for line in full_text.lines().map(str::trim_start) {
+        if let Some(count) = line.strip_prefix("each changed node (of ").and_then(|rest| rest.strip_suffix("):")) {
+            view.nodes = count.parse().ok();
+            continue;
+        }
+        let Some((number, rest)) = line.strip_prefix('n').and_then(|rest| rest.split_once(' ')) else {
+            continue;
+        };
+        let Ok(number) = number.parse::<usize>() else { continue };
+        let owner = if let Some(ids) = rest.strip_prefix("mapped by claim ") {
+            format!("claim {}", ids.split(' ').next().unwrap_or_default())
+        } else if rest.starts_with("mapped by Semilla") {
+            "Semilla".to_string()
+        } else if rest.starts_with("not mapped") {
+            "not mapped".to_string()
+        } else {
+            continue;
+        };
+        view.owners.insert(number, owner);
+        if let Some((_, entry)) = rest.rsplit_once(" in ")
+            && !entry.is_empty()
+            && entry.chars().all(|character| character.is_ascii_alphanumeric())
+        {
+            entries.entry(entry.to_string()).or_default().push(number);
+        }
+    }
+    view.entries = entries.into_values().collect();
+    view.remaining = remaining
+        .lines()
+        .filter(|line| line.starts_with("@@ ") || (line.starts_with(['-', '+']) && !line.starts_with("--- ") && !line.starts_with("+++ ")))
+        .map(str::to_string)
+        .collect();
+    view
+}
+
+/// [R106.11-1] The differences of the view of pass A with pass B (`full`) and with no pass B
+/// (`alone`): pass B never adds or removes an entry, never moves a node to another entry or to
+/// another owner, and never changes a line of the remaining diff.
+fn pass_b_differences(full: &PassA, alone: &PassA) -> Vec<String> {
+    let mut problems = Vec::new();
+    if full.nodes != alone.nodes {
+        problems.push(format!(
+            "the count of the changed nodes is {:?} with pass B and {:?} with no pass B",
+            full.nodes, alone.nodes
+        ));
+    }
+    let numbers: BTreeSet<&usize> = full.owners.keys().chain(alone.owners.keys()).collect();
+    let owners: Vec<String> = numbers
+        .into_iter()
+        .filter(|number| full.owners.get(number) != alone.owners.get(number))
+        .map(|number| {
+            let word = |owner: Option<&String>| owner.map_or("no node", String::as_str).to_string();
+            format!("n{number}: {} / {}", word(full.owners.get(number)), word(alone.owners.get(number)))
+        })
+        .collect();
+    if !owners.is_empty() {
+        problems.push(format!(
+            "the owner of a node differs (with pass B / with no pass B): {}",
+            owners.join(", ")
+        ));
+    }
+    if full.entries != alone.entries {
+        let text = |entries: &BTreeSet<Vec<usize>>| {
+            entries
+                .iter()
+                .filter(|nodes| !full.entries.contains(*nodes) || !alone.entries.contains(*nodes))
+                .map(|nodes| format!("{{{}}}", nodes.iter().map(|node| format!("n{node}")).collect::<Vec<_>>().join(" ")))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        problems.push(format!(
+            "the entries differ: with pass B {}; with no pass B {}",
+            text(&full.entries),
+            text(&alone.entries)
+        ));
+    }
+    if full.remaining != alone.remaining {
+        problems.push(format!(
+            "the remaining diff differs: {} line(s) with pass B, {} with no pass B",
+            full.remaining.len(),
+            alone.remaining.len()
+        ));
+    }
+    problems
+}
+
+/// [R106.11-1] Property 20 (design 106): pass B never changes pass A. A third copy runs the
+/// step with no compiled code (`--fast`, with no background worker: the compare of the compiled
+/// bodies does not run), and the view of pass A of the two copies is the same.
+fn pass_b_problems(work: &mut Work, first: &Path, options: &[String]) -> Result<Vec<String>, String> {
+    let alone = work.copy("p")?;
+    let mut more = options.to_vec();
+    more.push("--fast".to_string());
+    NO_WORKER.with(|flag| flag.set(true));
+    let step = work.step(&alone, &more);
+    NO_WORKER.with(|flag| flag.set(false));
+    if step?.code == 2 {
+        return Ok(vec!["the step with no pass B stops with an error".to_string()]);
+    }
+    let mut views = Vec::new();
+    for folder in [first, alone.as_path()] {
+        NO_WORKER.with(|flag| flag.set(true));
+        let full_text = work.semilla(folder, &["expand".to_string(), "--step".to_string(), "0".to_string()]);
+        let remaining = work.semilla(folder, &["remaining".to_string(), "--step".to_string(), "0".to_string()]);
+        NO_WORKER.with(|flag| flag.set(false));
+        views.push(pass_a_view(&full_text?.stdout, &remaining?.stdout));
+    }
+    Ok(pass_b_differences(&views[0], &views[1]))
+}
+
+/// [R106.11-1] The file of the cases that fail property 20 now (a list that only gets shorter:
+/// each step of design 106.11 removes cases from it).
+fn pass_b_known_file() -> PathBuf {
+    cases_dir().join("pass_b_off.known")
+}
+
+/// [R106.11-1] The known list of property 20 and the results of this run.
+struct PassB {
+    /// The cases of the file: each one fails property 20 at the last write run.
+    known: BTreeSet<String>,
+    /// The cases of this run that fail property 20 (with the kinds of their differences), and
+    /// the cases of this run that pass it.
+    failing: BTreeMap<String, String>,
+    passing: BTreeSet<String>,
+}
+
+impl PassB {
+    fn read() -> Self {
+        let text = std::fs::read_to_string(pass_b_known_file()).unwrap_or_default();
+        let known = text
+            .lines()
+            .map(|line| line.split_once('#').map_or(line, |(case, _)| case).trim())
+            .filter(|case| !case.is_empty())
+            .map(str::to_string)
+            .collect();
+        Self {
+            known,
+            failing: BTreeMap::new(),
+            passing: BTreeSet::new(),
+        }
+    }
+
+    /// The problem of one case: a difference of a case that is not in the list, or a case of
+    /// the list that passes now (the list only gets shorter). A write run writes the list.
+    fn result(&mut self, case: &str, differences: Option<Vec<String>>, write: bool) -> Option<String> {
+        let differences = differences?;
+        let known = self.known.contains(case);
+        if differences.is_empty() {
+            self.passing.insert(case.to_string());
+            return (known && !write)
+                .then(|| "the case passes property 20 now: remove it from `tests/cases/pass_b_off.known` (or run a write run)".to_string());
+        }
+        let kinds: Vec<&str> = differences
+            .iter()
+            .filter_map(|text| {
+                ["count", "owner", "entries", "remaining", "error"]
+                    .into_iter()
+                    .find(|kind| text.contains(kind))
+            })
+            .collect();
+        self.failing.insert(case.to_string(), kinds.join(", "));
+        (!known && !write).then(|| {
+            format!(
+                "pass B changes pass A (R106.11-1; the step with `--fast` against the step):\n    {}",
+                differences.join("\n    ")
+            )
+        })
+    }
+
+    /// Prints the counts, and a write run writes the list again: the cases of this run by
+    /// their result, and each other case of the list as it was.
+    fn finish(&self, write: bool) {
+        println!(
+            "property 20 (pass B off, R106.11-1): {} case(s) pass, {} fail ({} in the known list of {})",
+            self.passing.len(),
+            self.failing.len(),
+            self.failing.keys().filter(|case| self.known.contains(*case)).count(),
+            self.known.len()
+        );
+        if write {
+            let old = std::fs::read_to_string(pass_b_known_file()).unwrap_or_default();
+            let mut list: BTreeMap<String, String> = old
+                .lines()
+                .filter(|line| !line.starts_with('#'))
+                .filter_map(|line| {
+                    let (case, kinds) = line.split_once('#').unwrap_or((line, ""));
+                    let case = case.trim();
+                    (!case.is_empty() && !self.passing.contains(case)).then(|| (case.to_string(), kinds.trim().to_string()))
+                })
+                .collect();
+            list.extend(self.failing.iter().map(|(case, kinds)| (case.clone(), kinds.clone())));
+            let mut text = String::from(
+                "# The cases that fail property 20 of the case runner (R106.11-1, design 106): with no pass B\n\
+                 # (`semilla step --fast`), the entries, the owners, or the remaining diff differ. Only a\n\
+                 # write run adds a case; a case that passes must leave the list. After `#`: the kinds of\n\
+                 # the differences (the count of the nodes, the owners, the entries, the remaining diff).\n",
+            );
+            for (case, kinds) in list {
+                let _ = writeln!(text, "{case}  # {kinds}");
+            }
+            std::fs::write(pass_b_known_file(), text).unwrap();
+        }
+    }
+}
+
 /// Property 16 (R87.6-1, design 87): each template that the step prints passes `semilla intent
 /// check` with `true` in place of each `…`, all in one intent file (the full text of the step).
 fn template_problems(work: &mut Work, folder: &Path, state: &str) -> Result<Vec<String>, String> {
@@ -2099,6 +2322,8 @@ fn index_problems(cache: &Path) -> Vec<String> {
 thread_local! {
     /// [R91.7-1] True while the runner runs a command with the timing lines on.
     static TIMED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// [R106.11-1] True while the runner runs a command of property 20 (no background worker).
+    static NO_WORKER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The count of the checks of property 15 (R89.6-1): the compares of a stored path and a full
@@ -2392,6 +2617,9 @@ impl Work {
         } else {
             command.env_remove("SEMILLA_TIMING");
         }
+        if NO_WORKER.with(std::cell::Cell::get) {
+            command.env("SEMILLA_NO_WORKER", "1");
+        }
         git_env(&mut command);
         let output = command.output().map_err(|error| format!("semilla does not start: {error}"))?;
         self.runs += 1;
@@ -2482,6 +2710,8 @@ struct Outcome {
     runs: usize,
     /// True if the runner had an accepted step: only such a step shows its positions.
     positions: bool,
+    /// [R106.11-1] The differences of property 20 (`None`: the step stops with an error).
+    pass_b: Option<Vec<String>>,
 }
 
 fn check(case: &Case) -> Result<Outcome, String> {
@@ -2562,6 +2792,7 @@ fn check(case: &Case) -> Result<Outcome, String> {
 
     // Property 14 (R76.1-1): each full-text command of the step works after the step (a stored
     // step, or a rejected step).
+    let mut pass_b = None;
     if step.code != 2 {
         let state = if step.code == 0 {
             "after the stored step"
@@ -2595,6 +2826,9 @@ fn check(case: &Case) -> Result<Outcome, String> {
                 work.fail("partition", problem);
             }
         }
+        // Property 20 (R106.11-1): pass B never changes the entries, the owners, and the
+        // remaining diff of pass A.
+        pass_b = Some(pass_b_problems(&mut work, &first, &case.options)?);
     }
 
     // Property 3: a second run in a new copy gives the same result.
@@ -3142,6 +3376,7 @@ fn check(case: &Case) -> Result<Outcome, String> {
         text,
         runs: work.runs,
         positions: accepted.is_some(),
+        pass_b,
     })
 }
 
@@ -3227,6 +3462,7 @@ fn each_case_gives_its_expected_text_and_keeps_the_properties() {
     let mut problems: Vec<String> = Vec::new();
     let (mut written, mut known_count, mut runs) = (0, 0, 0);
     let mut no_positions: Vec<&str> = Vec::new();
+    let mut pass_b = PassB::read();
     for (index, result) in results {
         let case = cases[index];
         let Outcome {
@@ -3234,6 +3470,7 @@ fn each_case_gives_its_expected_text_and_keeps_the_properties() {
             text,
             runs: count,
             positions,
+            pass_b: differences,
         } = match result {
             Ok(result) => result,
             Err(error) => {
@@ -3244,6 +3481,9 @@ fn each_case_gives_its_expected_text_and_keeps_the_properties() {
         runs += count;
         if !positions {
             no_positions.push(case.id.as_str());
+        }
+        if let Some(problem) = pass_b.result(&case.id, differences, write) {
+            failed.push(("pass_b_off", problem));
         }
         if case.expected.as_deref() != Some(text.as_str()) {
             if write {
@@ -3286,6 +3526,7 @@ fn each_case_gives_its_expected_text_and_keeps_the_properties() {
         cases.len(),
         start.elapsed().as_secs_f64()
     );
+    pass_b.finish(write);
     println!(
         "no accepted step, so no check of the fact positions, for {} case(s): {}",
         no_positions.len(),
@@ -3447,6 +3688,57 @@ fn the_helpers_of_the_properties_read_the_output() {
 
 /// Design 59, B-e, property 8. A true line gives no problem. A line with a token that the item
 /// of the other tree does not have gives a problem.
+/// [R106.11-1] Property 20: the same view gives no problem; a node in another entry, a node with
+/// another owner, a new node, and another remaining diff each give a problem.
+#[test]
+fn the_twentieth_property_finds_a_node_in_another_entry_and_another_owner() {
+    let full = "    each changed node (of 3):\n      n1 mapped by Semilla (a pair at one place) [R79.3-1]: changed statement `a::f/S1` (src/lib.rs:2): replace in f1\n      n2 mapped by claim a1 [R79.2-3]: changed expression `a::f/tail` (src/lib.rs:3): replace in f1\n      n3 not mapped [R90.6-1]: added fn `a::g` (src/lib.rs:5): add in f2\n";
+    let remaining = "@@ -5,0 +5,1 @@\n+fn g() {}\n";
+    let view = pass_a_view(full, remaining);
+    assert_eq!(view.nodes, Some(3));
+    assert_eq!(view.owners.get(&2).map(String::as_str), Some("claim a1"));
+    assert_eq!(view.entries, BTreeSet::from([vec![1, 2], vec![3]]));
+    assert_eq!(view.remaining.len(), 2);
+    assert_eq!(pass_b_differences(&view, &pass_a_view(full, remaining)), Vec::<String>::new());
+    // Negative: the entries split, the owner of n2 is Semilla, and the remaining diff is empty.
+    let alone = full
+        .replace("replace in f1\n      n2 mapped by claim a1", "replace in f1\n      n2 mapped by Semilla")
+        .replacen("replace in f1\n      n3", "replace in f3\n      n3", 1);
+    let problems = pass_b_differences(&view, &pass_a_view(&alone, ""));
+    assert_eq!(problems.len(), 3, "{problems:?}");
+    assert!(problems[0].contains("n2: claim a1 / Semilla"), "{problems:?}");
+    assert!(problems[1].contains("with pass B {n1 n2}; with no pass B {n1} {n2}"), "{problems:?}");
+    assert!(problems[2].contains("2 line(s) with pass B, 0 with no pass B"), "{problems:?}");
+    // Negative: one more node.
+    let more = full.replace("(of 3)", "(of 4)");
+    assert!(pass_b_differences(&view, &pass_a_view(&more, remaining))[0].contains("Some(3) with pass B and Some(4)"));
+}
+
+/// [R106.11-1] The known list of property 20 only gets shorter: a new difference fails, a case of
+/// the list that passes fails, a case of the list that still differs passes, and a write run
+/// gives no problem.
+#[test]
+fn the_known_list_of_the_twentieth_property_only_gets_shorter() {
+    let mut list = PassB {
+        known: BTreeSet::from(["g/old".to_string(), "g/fixed".to_string()]),
+        failing: BTreeMap::new(),
+        passing: BTreeSet::new(),
+    };
+    let differs = || Some(vec!["the entries differ: …".to_string()]);
+    assert!(
+        list.result("g/new", differs(), false)
+            .is_some_and(|text| text.contains("pass B changes pass A"))
+    );
+    assert!(
+        list.result("g/fixed", Some(Vec::new()), false)
+            .is_some_and(|text| text.contains("passes property 20 now"))
+    );
+    assert_eq!(list.result("g/old", differs(), false), None);
+    assert_eq!(list.result("g/error", None, false), None);
+    assert_eq!(list.result("g/new2", differs(), true), None);
+    assert_eq!(list.failing.get("g/old").map(String::as_str), Some("entries"));
+}
+
 // rule+ R59.2-5
 // rule- R59.2-5
 #[test]
