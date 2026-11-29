@@ -1190,7 +1190,7 @@ fn read_indexed(db: &Arc<Db>, folder: &Path, key: Option<&FolderKey>) -> Result<
     let files = record_files(folder)?;
     // [R88.2-1] The files decode in parallel; the records join in the order of the files, so
     // the result does not depend on the threads. [R99.5-1] Each file is a job of the pool of the
-    // tasks (long-lived threads, the CPU share of R96.5-1).
+    // tasks (the CPU share of R96.5-1).
     let jobs: Vec<_> = files
         .iter()
         .map(|file| {

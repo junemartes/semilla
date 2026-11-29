@@ -1505,10 +1505,10 @@ impl NormalOracle {
 }
 
 /// [R96.2-1] The unit tasks of one build (design 96): the reader of the messages of cargo gives
-/// each record file of a finished unit to the pool of the tasks (R99.5-1: long-lived threads, at
-/// most [`semilla_core::tasks::limit`]). A job resolves the pointer lines of the file and makes
-/// its index. `finish` waits for each given file, so no task writes in the records folder when
-/// cargo ends.
+/// each record file of a finished unit to the pool of the tasks (R99.5-1: at most
+/// [`semilla_core::tasks::limit`] jobs at a time). A job resolves the pointer lines of the file
+/// and makes its index. `finish` waits for each given file, so no task writes in the records
+/// folder when cargo ends.
 pub(crate) struct UnitWork {
     db: std::sync::Arc<crate::recstore::Db>,
     records: std::path::PathBuf,

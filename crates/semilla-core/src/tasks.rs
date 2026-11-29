@@ -11,9 +11,10 @@
 //!   of Semilla use a limited count of threads.
 //! - [`span`]: the time line of the tasks for the timing lines (R96.7-1).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -176,94 +177,260 @@ pub fn threads(most: NonZeroUsize) -> NonZeroUsize {
     if building() { most.min(limit()) } else { most }
 }
 
-/// [R99.5-1] One job of the pool: it owns its data.
-type Job = Box<dyn FnOnce() + Send + 'static>;
-
-/// [R99.5-1] The pool of long-lived worker threads of this process (design 99).
-struct Pool {
-    queue: Mutex<std::sync::mpsc::Sender<Job>>,
-    /// The count of the worker threads that started.
-    workers: usize,
-}
-
 std::thread_local! {
-    /// [R99.5-1] True on a worker thread of the pool.
+    /// [R99.5-1] True on a thread that runs jobs of the pool.
     static IN_POOL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// [R99.5-1] The count of the worker threads of the pool: the CPU share of R96.5-1 ([`limit`]).
-/// The count is fixed for the process.
+/// [R99.5-1] The most jobs of the pool that run at the same time in this process: the CPU share
+/// of R96.5-1 ([`limit`]). The count is fixed for the process.
 #[must_use]
 pub fn pool_size() -> usize {
     limit().get()
 }
 
-/// [R99.5-1] The pool, started at its first job. Its threads live as long as the process, so
-/// the C allocator gives each one arena for all the jobs of the thread.
-fn pool() -> &'static Pool {
-    static POOL: OnceLock<Pool> = OnceLock::new();
-    POOL.get_or_init(|| {
-        let (sender, receiver) = std::sync::mpsc::channel::<Job>();
-        let receiver = Arc::new(Mutex::new(receiver));
-        let mut workers = 0;
-        for index in 0..pool_size() {
-            let receiver = receiver.clone();
-            let started = std::thread::Builder::new().name(format!("semilla-task-{index}")).spawn(move || {
-                IN_POOL.with(|flag| flag.set(true));
-                loop {
-                    let next = receiver.lock().unwrap_or_else(std::sync::PoisonError::into_inner).recv();
-                    let Ok(job) = next else { break };
-                    job();
-                }
-            });
-            workers += usize::from(started.is_ok());
-        }
-        Pool {
-            queue: Mutex::new(sender),
-            workers,
-        }
-    })
+/// [R99.5-1] A request to the keeper of the slots of the pool.
+enum Request {
+    /// A job waits for a slot. The keeper sends one value on the channel when the job has a slot.
+    Take(Sender<()>),
+    /// A job ended and gives its slot back.
+    Give,
 }
 
-/// [R99.5-1] Runs `job` on a worker of the pool, and gives a receiver of its result (`Err`: the
-/// job panicked). A job that a worker of the pool starts runs at once on that worker: a job
-/// never waits for the pool, so the pool cannot stop itself.
-pub fn submit<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> std::sync::mpsc::Receiver<std::thread::Result<T>> {
-    let (sender, receiver) = std::sync::mpsc::channel();
-    let wrapped: Job = Box::new(move || {
-        let _ = sender.send(std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)));
-    });
-    if IN_POOL.with(std::cell::Cell::get) {
-        wrapped();
+/// [R99.5-1] The keeper of the slots of the pool: the count of the free slots, and the jobs that
+/// wait for a slot, in the order of their requests. One thread owns it, so it needs no lock.
+struct Keeper {
+    free: usize,
+    waiting: VecDeque<Sender<()>>,
+}
+
+impl Keeper {
+    /// The channel to the keeper of this process. The keeper thread starts at the first request
+    /// with [`pool_size`] free slots. If the thread cannot start, each request fails at once, and
+    /// a job does not wait.
+    fn channel() -> &'static Sender<Request> {
+        static KEEPER: OnceLock<Sender<Request>> = OnceLock::new();
+        KEEPER.get_or_init(|| {
+            let (sender, requests) = channel();
+            let keeper = Keeper {
+                free: pool_size(),
+                waiting: VecDeque::new(),
+            };
+            let _ = std::thread::Builder::new()
+                .name("semilla-task-slots".to_string())
+                .spawn(move || keeper.keep(requests));
+            sender
+        })
+    }
+
+    /// Answers each request while the process lives.
+    fn keep(mut self, requests: Receiver<Request>) {
+        for request in requests {
+            self.answer(request);
+        }
+    }
+
+    fn answer(&mut self, request: Request) {
+        match request {
+            Request::Take(waiter) => self.waiting.push_back(waiter),
+            // Each give follows the take of its slot, so `free` stays at most `pool_size`.
+            Request::Give => self.free += 1,
+        }
+        self.serve();
+    }
+
+    /// Gives each free slot to the next job that waits. A waiter that stopped gets no slot.
+    fn serve(&mut self) {
+        while self.free > 0
+            && let Some(waiter) = self.waiting.pop_front()
+        {
+            // The condition of the loop gives `free > 0`.
+            self.free -= usize::from(waiter.send(()).is_ok());
+        }
+    }
+}
+
+/// [R99.5-1] One slot of the pool. The end of the value gives the slot back.
+struct Slot;
+
+impl Slot {
+    /// Waits for a free slot.
+    fn take() -> Slot {
+        let (waiter, granted) = channel();
+        // A failed send drops `waiter`, so the wait ends at once.
+        let _ = Keeper::channel().send(Request::Take(waiter));
+        let _ = granted.recv();
+        Slot
+    }
+
+    /// Runs `job` with a slot of the pool. A panic of the job is the `Err` of the result.
+    fn run<T>(job: impl FnOnce() -> T) -> std::thread::Result<T> {
+        let _slot = Slot::take();
+        caught(job)
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let _ = Keeper::channel().send(Request::Give);
+    }
+}
+
+/// [R99.5-1] Runs one job: a panic of the job is the `Err` of the result.
+fn caught<T>(job: impl FnOnce() -> T) -> std::thread::Result<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(job))
+}
+
+/// [R99.5-1] The result channel of one job.
+type Done<T> = Sender<std::thread::Result<T>>;
+
+/// [R99.5-1] The thread of one job of [`submit`]. The job comes through `take` after the start
+/// of the thread.
+struct Submitted<J, T> {
+    take: Receiver<(J, Done<T>)>,
+}
+
+impl<J: FnOnce() -> T, T> Submitted<J, T> {
+    fn run(self) {
+        IN_POOL.with(|flag| flag.set(true));
+        let Ok((job, done)) = self.take.recv() else { return };
+        let _ = done.send(Slot::run(job));
+    }
+}
+
+/// [R99.5-1] Runs `job` on a thread of its own, and gives a receiver of its result (`Err`: the
+/// job panicked). The job waits for a slot of the pool. A job that a job of the pool starts runs
+/// at once on the thread of that job, with its slot: a job never waits for the pool, so the pool
+/// cannot stop itself. If the thread cannot start, the job runs at once on the caller.
+pub fn submit<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> Receiver<std::thread::Result<T>> {
+    let (done, receiver) = channel();
+    if on_pool_thread() {
+        let _ = done.send(caught(job));
         return receiver;
     }
-    let pool = pool();
-    if pool.workers == 0 {
-        wrapped();
-        return receiver;
-    }
-    let queue = pool.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Err(std::sync::mpsc::SendError(job)) = queue.send(wrapped) {
-        drop(queue);
-        job();
+    // The job goes to its thread after the start, so a failed start keeps the job here.
+    let (give, take) = channel();
+    let thread = Submitted { take };
+    match std::thread::Builder::new().name("semilla-task".to_string()).spawn(move || thread.run()) {
+        Ok(_) => {
+            let _ = give.send((job, done));
+        }
+        Err(_) => {
+            let _ = done.send(caught(job));
+        }
     }
     receiver
 }
 
 /// [R99.5-1] Runs each job on the pool, and gives the results in the order of the jobs: the
-/// order of the result does not depend on the order in which the jobs end.
+/// order of the result does not depend on the order in which the jobs end. The call starts at
+/// most [`pool_size`] threads, and each job waits for a slot of the pool. On a thread of the
+/// pool, the jobs run at once on that thread, in their order.
 pub fn run_all<T: Send + 'static>(jobs: impl IntoIterator<Item = impl FnOnce() -> T + Send + 'static>) -> Vec<std::thread::Result<T>> {
-    let receivers: Vec<_> = jobs.into_iter().map(submit).collect();
-    receivers
-        .into_iter()
-        .map(|receiver| receiver.recv().unwrap_or_else(|_| Err(Box::new("a job of the pool stopped"))))
-        .collect()
+    if on_pool_thread() {
+        return jobs.into_iter().map(caught).collect();
+    }
+    let jobs: Vec<_> = jobs.into_iter().collect();
+    std::thread::scope(|scope| Dispatch::new(jobs).run(scope))
 }
 
-/// [R99.5-1] True if the thread of the caller is a worker of the pool (for a test).
+/// [R99.5-1] True if the thread of the caller runs jobs of the pool.
 #[must_use]
 pub fn on_pool_thread() -> bool {
     IN_POOL.with(std::cell::Cell::get)
+}
+
+/// [R99.5-1] The request of a worker of [`run_all`] for its next job, with the result of its
+/// last job.
+struct Ask<J, T> {
+    reply: Sender<(usize, J)>,
+    done: Option<(usize, std::thread::Result<T>)>,
+}
+
+/// [R99.5-1] A thread of [`run_all`]: it asks the caller for each job.
+struct Worker<J, T> {
+    asks: Sender<Ask<J, T>>,
+}
+
+impl<J: FnOnce() -> T, T> Worker<J, T> {
+    /// Runs the jobs that the caller gives, until no job is left.
+    fn work(self) {
+        IN_POOL.with(|flag| flag.set(true));
+        let mut done = None;
+        while let Some((index, job)) = self.ask(done.take()) {
+            done = Some((index, Slot::run(job)));
+        }
+    }
+
+    /// Gives the result of the last job, and waits for the next job.
+    fn ask(&self, done: Option<(usize, std::thread::Result<T>)>) -> Option<(usize, J)> {
+        let (reply, answer) = channel();
+        self.asks.send(Ask { reply, done }).ok()?;
+        answer.recv().ok()
+    }
+}
+
+/// [R99.5-1] The caller side of [`run_all`]: it owns the jobs that no worker has, and the
+/// result of each job by its position.
+struct Dispatch<J, T> {
+    jobs: std::iter::Enumerate<std::vec::IntoIter<J>>,
+    results: Vec<Option<std::thread::Result<T>>>,
+}
+
+impl<J: FnOnce() -> T + Send, T: Send> Dispatch<J, T> {
+    fn new(jobs: Vec<J>) -> Self {
+        Dispatch {
+            results: jobs.iter().map(|_| None).collect(),
+            jobs: jobs.into_iter().enumerate(),
+        }
+    }
+
+    /// Gives each job to the next worker that asks, and then runs on the caller each job that no
+    /// worker took (only if no worker started).
+    fn run<'scope>(mut self, scope: &'scope std::thread::Scope<'scope, '_>) -> Vec<std::thread::Result<T>>
+    where
+        J: 'scope,
+        T: 'scope,
+    {
+        let count = pool_size().min(self.results.len());
+        for ask in Self::start(scope, count) {
+            self.answer(ask);
+        }
+        let Dispatch { jobs, mut results } = self;
+        jobs.for_each(|(index, job)| results[index] = Some(caught(job)));
+        results
+            .into_iter()
+            .map(|result| result.unwrap_or_else(|| Err(Box::new("a job of the pool stopped"))))
+            .collect()
+    }
+
+    /// Starts `count` workers, and gives the channel of their requests. The channel ends when
+    /// each worker ends.
+    fn start<'scope>(scope: &'scope std::thread::Scope<'scope, '_>, count: usize) -> Receiver<Ask<J, T>>
+    where
+        J: 'scope,
+        T: 'scope,
+    {
+        let (asks, requests) = channel();
+        (0..count).for_each(|index| {
+            let worker = Worker { asks: asks.clone() };
+            let _ = std::thread::Builder::new()
+                .name(format!("semilla-task-{index}"))
+                .spawn_scoped(scope, move || worker.work());
+        });
+        requests
+    }
+
+    /// Keeps the result of the worker, and gives it the next job. With no job left, the end of
+    /// `ask` ends the worker.
+    fn answer(&mut self, ask: Ask<J, T>) {
+        if let Some((index, result)) = ask.done {
+            self.results[index] = Some(result);
+        }
+        if let Some(next) = self.jobs.next() {
+            let _ = ask.reply.send(next);
+        }
+    }
 }
 
 /// The start of the time line of this process.
@@ -335,146 +502,4 @@ fn line_texts(mut runs: Vec<(&'static str, Duration, Duration)>) -> Vec<String> 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    // rule+ R96.6-1
-    #[test]
-    fn the_wait_of_a_task_comes_from_the_seed_and_has_a_limit() {
-        // The same seed, task, and count give the same wait; the waits are not all equal.
-        assert_eq!(delay_of(7, "build", 3), delay_of(7, "build", 3));
-        let waits: std::collections::BTreeSet<Duration> = (0..50).map(|count| delay_of(7, "build", count)).collect();
-        assert!(waits.len() > 5, "{waits:?}");
-        assert!(waits.iter().all(|wait| *wait <= Duration::from_millis(MOST_DELAY_MS)));
-    }
-
-    // rule- R96.6-1
-    #[test]
-    fn another_seed_gives_other_waits() {
-        let one: Vec<Duration> = (0..20).map(|count| delay_of(1, "read", count)).collect();
-        let two: Vec<Duration> = (0..20).map(|count| delay_of(2, "read", count)).collect();
-        assert_ne!(one, two);
-    }
-
-    // rule+ R96.1-2
-    #[test]
-    fn a_second_reader_of_a_key_waits_and_gets_the_result_of_the_first() {
-        let keyed: Keyed<String, usize> = Keyed::new();
-        let runs = AtomicUsize::new(0);
-        std::thread::scope(|scope| {
-            for _ in 0..4 {
-                scope.spawn(|| {
-                    let found: Result<usize, String> = keyed.get_or_run(&"k".to_string(), || {
-                        std::thread::sleep(Duration::from_millis(20));
-                        Ok(runs.fetch_add(1, Ordering::SeqCst) + 10)
-                    });
-                    assert_eq!(found, Ok(10));
-                });
-            }
-        });
-        assert_eq!(runs.load(Ordering::SeqCst), 1);
-    }
-
-    // rule- R96.1-2
-    #[test]
-    fn a_failed_task_keeps_no_result_and_another_key_is_not_stopped() {
-        let keyed: Keyed<String, usize> = Keyed::new();
-        let failed: Result<usize, String> = keyed.get_or_run(&"a".to_string(), || Err("no build".to_string()));
-        assert_eq!(failed, Err("no build".to_string()));
-        // Another key does not read the failed task: it runs.
-        assert_eq!(keyed.get_or_run(&"b".to_string(), || Ok::<usize, String>(2)), Ok(2));
-        // The next reader of the failed key runs the task again.
-        assert_eq!(keyed.get_or_run(&"a".to_string(), || Ok::<usize, String>(3)), Ok(3));
-    }
-
-    // rule+ R96.7-1
-    #[test]
-    fn the_time_line_has_each_run_in_the_order_of_the_starts() {
-        let ms = Duration::from_millis;
-        let lines = line_texts(vec![
-            ("b build", ms(300), ms(900)),
-            ("a load", ms(100), ms(200)),
-            ("c read", ms(300), ms(400)),
-        ]);
-        assert_eq!(
-            lines,
-            [
-                "[timing] task a load: from 0.100 s to 0.200 s",
-                "[timing] task b build: from 0.300 s to 0.900 s",
-                "[timing] task c read: from 0.300 s to 0.400 s"
-            ]
-        );
-    }
-
-    // rule- R96.7-1
-    // rule- R99.7-1
-    #[test]
-    fn with_no_timing_lines_a_task_has_no_run_on_the_time_line() {
-        if !crate::timing::enabled() {
-            assert!(span("a task").is_none());
-        }
-        assert_eq!(line_texts(Vec::new()), [] as [std::string::String; 0]);
-    }
-
-    // [R99.5-1] Each job runs on a long-lived thread of the pool (at most `pool_size` threads),
-    // and the results come in the order of the jobs, not in the order of their ends.
-    // rule+ R99.5-1
-    #[test]
-    fn the_jobs_run_on_the_threads_of_the_pool_and_give_their_results_in_order() {
-        type Found = (usize, String, bool);
-        let make = |count: usize| {
-            (0..count).map(move |at| {
-                move || -> Found {
-                    // A later job ends first.
-                    std::thread::sleep(Duration::from_millis(((count - at) % 4) as u64 * 5));
-                    (at, std::thread::current().name().unwrap_or_default().to_string(), on_pool_thread())
-                }
-            })
-        };
-        for _ in 0..2 {
-            let found: Vec<Found> = run_all(make(12)).into_iter().map(|done| done.unwrap()).collect();
-            assert_eq!(found.iter().map(|(at, _, _)| *at).collect::<Vec<_>>(), (0..12).collect::<Vec<_>>());
-            assert!(found.iter().all(|(_, _, pool)| *pool));
-            // The threads are the threads of the pool: the same names in each run.
-            let names: std::collections::BTreeSet<String> = found.iter().map(|(_, name, _)| name.clone()).collect();
-            let allowed: std::collections::BTreeSet<String> = (0..pool_size()).map(|index| format!("semilla-task-{index}")).collect();
-            assert!(names.is_subset(&allowed), "{names:?}");
-        }
-        assert!(!on_pool_thread());
-    }
-
-    // [R99.5-1] A job of a job runs at once on its thread (a job never waits for the pool), and
-    // a job that panics stops only itself.
-    // rule- R99.5-1
-    #[test]
-    fn a_job_of_a_job_runs_at_once_and_a_panic_stops_only_its_job() {
-        let wait = Duration::from_secs(60);
-        let outer = submit(move || {
-            let inner = submit(|| (on_pool_thread(), std::thread::current().id()));
-            (inner.recv_timeout(wait).ok().and_then(Result::ok), std::thread::current().id())
-        });
-        let (inner, thread) = outer.recv_timeout(wait).expect("the pool stopped").unwrap();
-        assert_eq!(inner, Some((true, thread)));
-        let failed = submit(|| -> usize { panic!("a job that fails") });
-        assert!(failed.recv_timeout(wait).expect("the pool stopped").is_err());
-        let next = submit(|| 7usize);
-        assert_eq!(next.recv_timeout(wait).expect("the pool stopped").unwrap(), 7);
-    }
-
-    // rule+ R96.5-1
-    // rule- R96.5-1
-    #[test]
-    fn a_build_that_runs_limits_the_threads_of_a_task() {
-        let most = NonZeroUsize::new(64).expect("64 is not zero");
-        // Negative: with no build, a task has its own count.
-        if !building() {
-            assert_eq!(threads(most), most);
-        }
-        let build = Building::start();
-        let cpus = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
-        assert_eq!(limit().get(), if cpus < 3 { 1 } else { cpus / 3 });
-        assert_eq!(threads(most), limit().min(most));
-        assert!(building());
-        drop(build);
-    }
-}
+mod tests;
