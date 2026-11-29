@@ -14,7 +14,7 @@ pub(super) fn fact_items_where(
     steps: Option<&[usize]>,
     full: bool,
     code: Option<bool>,
-    keep: &dyn Fn(&FactView) -> bool,
+    keep: &impl Fn(&FactView) -> bool,
 ) -> Vec<(String, Option<String>)> {
     let mut views: Vec<&FactView> = model
         .summary

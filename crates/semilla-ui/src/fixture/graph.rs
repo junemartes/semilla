@@ -4,17 +4,20 @@ use semilla_core::view::{GraphEdge, GraphEdgeKind, GraphNode, GraphNodeKind, Sta
 
 use super::TOTAL;
 
-#[allow(clippy::too_many_arguments)]
-fn graph_node(
-    id: &str,
-    label: &str,
-    kind: GraphNodeKind,
-    parent: Option<&str>,
-    status: Status,
-    changes: usize,
+/// The two marks of a node: an entry of the crate, and a part of the tests.
+#[derive(Clone, Copy)]
+struct Marks {
     entry: bool,
     test: bool,
-) -> GraphNode {
+}
+
+const PLAIN: Marks = Marks { entry: false, test: false };
+const ENTRY: Marks = Marks { entry: true, test: false };
+const TEST: Marks = Marks { entry: false, test: true };
+const ENTRY_TEST: Marks = Marks { entry: true, test: true };
+
+fn graph_node(id: &str, label: &str, kind: GraphNodeKind, parent: Option<&str>, status: Status, changes: usize, marks: Marks) -> GraphNode {
+    let Marks { entry, test } = marks;
     GraphNode {
         file: file_of(id),
         id: id.to_string(),
@@ -48,7 +51,7 @@ fn file_of(id: &str) -> Option<String> {
 }
 
 fn external(id: &str, badges: &[&str]) -> GraphNode {
-    let mut node = graph_node(id, id, GraphNodeKind::External, None, Status::Same, 0, false, false);
+    let mut node = graph_node(id, id, GraphNodeKind::External, None, Status::Same, 0, PLAIN);
     node.badges = badges.iter().map(std::string::ToString::to_string).collect();
     node
 }
@@ -74,21 +77,12 @@ fn crate_and_module_nodes() -> Vec<GraphNode> {
     use GraphNodeKind::{Crate, Module};
     use Status::{Added, Changed};
     vec![
-        graph_node("shop_core", "shop_core", Crate, None, Changed, 16, false, false),
-        graph_node("shop_cli", "shop_cli", Crate, None, Changed, 2, false, false),
-        graph_node("shop_core::cart", "cart", Module, Some("shop_core"), Changed, 13, false, false),
-        graph_node(
-            "shop_core::cart::tests",
-            "tests",
-            Module,
-            Some("shop_core::cart"),
-            Changed,
-            1,
-            false,
-            true,
-        ),
-        graph_node("shop_core::billing", "billing", Module, Some("shop_core"), Added, 3, false, false),
-        graph_node("shop_core::report", "report", Module, Some("shop_core"), Changed, 2, false, false),
+        graph_node("shop_core", "shop_core", Crate, None, Changed, 16, PLAIN),
+        graph_node("shop_cli", "shop_cli", Crate, None, Changed, 2, PLAIN),
+        graph_node("shop_core::cart", "cart", Module, Some("shop_core"), Changed, 13, PLAIN),
+        graph_node("shop_core::cart::tests", "tests", Module, Some("shop_core::cart"), Changed, 1, TEST),
+        graph_node("shop_core::billing", "billing", Module, Some("shop_core"), Added, 3, PLAIN),
+        graph_node("shop_core::report", "report", Module, Some("shop_core"), Changed, 2, PLAIN),
     ]
 }
 
@@ -97,28 +91,10 @@ fn core_item_nodes() -> Vec<GraphNode> {
     use GraphNodeKind::{Function, Other, Type};
     use Status::{Added, Changed, Extracted, Moved, Removed, Same, Uncovered};
     vec![
-        graph_node("shop_core::cart::Cart", "Cart", Type, Some("shop_core::cart"), Same, 0, true, false),
-        graph_node(
-            "shop_core::cart::MAX_QTY",
-            "MAX_QTY",
-            Other,
-            Some("shop_core::cart"),
-            Same,
-            0,
-            true,
-            false,
-        ),
-        graph_node(
-            "shop_core::cart::CartError",
-            "CartError",
-            Type,
-            Some("shop_core::cart"),
-            Added,
-            1,
-            true,
-            false,
-        ),
-        graph_node(TOTAL, "Cart::total", Function, Some("shop_core::cart"), Changed, 9, true, false),
+        graph_node("shop_core::cart::Cart", "Cart", Type, Some("shop_core::cart"), Same, 0, ENTRY),
+        graph_node("shop_core::cart::MAX_QTY", "MAX_QTY", Other, Some("shop_core::cart"), Same, 0, ENTRY),
+        graph_node("shop_core::cart::CartError", "CartError", Type, Some("shop_core::cart"), Added, 1, ENTRY),
+        graph_node(TOTAL, "Cart::total", Function, Some("shop_core::cart"), Changed, 9, ENTRY),
         graph_node(
             "shop_core::cart::Cart::len",
             "Cart::len",
@@ -126,8 +102,7 @@ fn core_item_nodes() -> Vec<GraphNode> {
             Some("shop_core::cart"),
             Moved,
             1,
-            true,
-            false,
+            ENTRY,
         ),
         graph_node(
             "shop_core::cart::tests::empty_cart_total",
@@ -136,8 +111,7 @@ fn core_item_nodes() -> Vec<GraphNode> {
             Some("shop_core::cart::tests"),
             Added,
             1,
-            true,
-            true,
+            ENTRY_TEST,
         ),
         graph_node(
             "shop_core::cart::tests::len_counts_items",
@@ -146,8 +120,7 @@ fn core_item_nodes() -> Vec<GraphNode> {
             Some("shop_core::cart::tests"),
             Same,
             0,
-            true,
-            true,
+            ENTRY_TEST,
         ),
         graph_node(
             "shop_core::billing::line_total",
@@ -156,8 +129,7 @@ fn core_item_nodes() -> Vec<GraphNode> {
             Some("shop_core::billing"),
             Extracted,
             3,
-            true,
-            false,
+            ENTRY,
         ),
         graph_node(
             "shop_core::report::summary",
@@ -166,8 +138,7 @@ fn core_item_nodes() -> Vec<GraphNode> {
             Some("shop_core::report"),
             Uncovered,
             1,
-            true,
-            false,
+            ENTRY,
         ),
         graph_node(
             "shop_core::report::format_line",
@@ -176,8 +147,7 @@ fn core_item_nodes() -> Vec<GraphNode> {
             Some("shop_core::report"),
             Same,
             0,
-            false,
-            false,
+            PLAIN,
         ),
         graph_node(
             "shop_core::report::legacy_total",
@@ -186,8 +156,7 @@ fn core_item_nodes() -> Vec<GraphNode> {
             Some("shop_core::report"),
             Removed,
             1,
-            true,
-            false,
+            ENTRY,
         ),
     ]
 }
@@ -197,9 +166,9 @@ fn cli_and_external_nodes() -> Vec<GraphNode> {
     use GraphNodeKind::Function;
     use Status::{Changed, Same};
     vec![
-        graph_node("shop_cli::main", "main", Function, Some("shop_cli"), Same, 0, true, false),
-        graph_node("shop_cli::run", "run", Function, Some("shop_cli"), Changed, 2, false, false),
-        graph_node("shop_cli::load_cart", "load_cart", Function, Some("shop_cli"), Same, 0, false, false),
+        graph_node("shop_cli::main", "main", Function, Some("shop_cli"), Same, 0, ENTRY),
+        graph_node("shop_cli::run", "run", Function, Some("shop_cli"), Changed, 2, PLAIN),
+        graph_node("shop_cli::load_cart", "load_cart", Function, Some("shop_cli"), Same, 0, PLAIN),
         external("std::fs::read_to_string", &["err"]),
         external("serde_json::from_str", &["err"]),
         external("std::process::exit", &["never"]),

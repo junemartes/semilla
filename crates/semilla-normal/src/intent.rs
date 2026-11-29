@@ -693,7 +693,9 @@ fn without_prefix(rendered: &str, path: &str, prefix: &str) -> String {
             let moved = place
                 .strip_prefix(&format!("{path}:1:"))
                 .and_then(|column| column.parse::<usize>().ok())
-                .map(|column| format!("{indent}{marker}{path}:1:{}", column.saturating_sub(n).max(1)));
+                // A column in the prefix moves to the first column.
+                .map(|column| std::num::NonZeroUsize::new(column.saturating_sub(n)).unwrap_or(std::num::NonZeroUsize::MIN))
+                .map(|column| format!("{indent}{marker}{path}:1:{column}"));
             out.push(moved.unwrap_or_else(|| line.to_string()));
             continue;
         }

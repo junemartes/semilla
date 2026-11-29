@@ -697,7 +697,7 @@ impl Mapper<'_, '_> {
         let ladder = Ladder {
             similarity: &similarity,
             threshold: MIN_SCORE,
-            in_order: Some(&in_order),
+            in_order: &in_order,
         };
         let found = semilla_core::matcher::pair_with(&old_things, &new_things, &ladder, &fixed);
         let made: Vec<(usize, usize, f64)> = found
@@ -812,7 +812,7 @@ impl Mapper<'_, '_> {
             let ladder = Ladder {
                 similarity: &similarity,
                 threshold: MIN_SHARE + MIN_HEADER,
-                in_order: Some(&in_order),
+                in_order: &in_order,
             };
             let found = semilla_core::matcher::pair_with(&old_things, &new_things, &ladder, &fixed);
             for pair in found {

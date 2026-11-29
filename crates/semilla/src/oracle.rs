@@ -1899,7 +1899,7 @@ fn with_nested_pairs(
         let ladder = Ladder {
             similarity: &similarity,
             threshold: NESTED_THRESHOLD,
-            in_order: None,
+            in_order: semilla_core::matcher::ListOrder,
         };
         let pairs = semilla_core::matcher::pair(&old_things, &new_things, &ladder);
         let map: BTreeMap<String, String> = pairs

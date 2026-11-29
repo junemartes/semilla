@@ -730,11 +730,10 @@ pub fn module_of(ctx: &Ctx, item: &str) -> String {
         .take_while(|segment| !segment.starts_with(|c: char| c.is_ascii_uppercase()))
         .copied()
         .collect();
-    let keep = if lower.len() == segments.len() {
-        lower.len().saturating_sub(1).max(1)
-    } else {
-        lower.len().max(1)
-    };
+    // The first segment always stays. With no segment of a type or a function, the last
+    // segment is the item, so it goes.
+    let item = usize::from(lower.len() == segments.len());
+    let keep = 1 + lower.len().saturating_sub(1 + item);
     segments[..keep.min(segments.len())].join("::")
 }
 
@@ -1014,9 +1013,9 @@ fn api_level(ctx: &Ctx) -> &'static str {
         Some("patch") => return "patch",
         _ => {}
     }
-    let mut level = 0;
+    let mut level = ApiLevel::None;
     for (_, claim) in ctx.all_claims() {
-        level = level.max(1);
+        level = level.max(ApiLevel::Patch);
         let Some(at) = &claim.at else { continue };
         if !at.path.is_empty() {
             continue;
@@ -1034,13 +1033,33 @@ fn api_level(ctx: &Ctx) -> &'static str {
         }
         match claim.op.as_str() {
             "change-signature" | "remove-item" | "rename" | "move-item" | "add-struct-field" | "add-enum-variant" | "change-visibility" => {
-                level = level.max(3);
+                level = level.max(ApiLevel::Major);
             }
-            "add-item" | "add-trait-impl" => level = level.max(2),
+            "add-item" | "add-trait-impl" => level = level.max(ApiLevel::Minor),
             _ => {}
         }
     }
-    ["none", "patch", "minor", "major"][level]
+    level.word()
+}
+
+/// The API level that the UI guesses from the claims, in the order of its weight.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum ApiLevel {
+    None,
+    Patch,
+    Minor,
+    Major,
+}
+
+impl ApiLevel {
+    fn word(self) -> &'static str {
+        match self {
+            ApiLevel::None => "none",
+            ApiLevel::Patch => "patch",
+            ApiLevel::Minor => "minor",
+            ApiLevel::Major => "major",
+        }
+    }
 }
 
 /// The items that a claim creates: the new name of a rename, the target of a move, a new

@@ -12,6 +12,7 @@
 //! - [`span`]: the time line of the tasks for the timing lines (R96.7-1).
 
 use std::collections::BTreeMap;
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -163,16 +164,15 @@ pub fn building() -> bool {
 /// [R96.5-1] The most threads of the tasks of Semilla while a build runs: a third of the CPUs of
 /// this process, and at least one. Cargo uses the other CPUs.
 #[must_use]
-pub fn limit() -> usize {
-    let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    (cpus / 3).max(1)
+pub fn limit() -> NonZeroUsize {
+    let cpus = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
+    NonZeroUsize::new(cpus / 3).unwrap_or(NonZeroUsize::MIN)
 }
 
 /// [R96.5-1] The count of threads for a task of Semilla that can use `most` threads: the limit
 /// while a build runs, else `most`.
 #[must_use]
-pub fn threads(most: usize) -> usize {
-    let most = most.max(1);
+pub fn threads(most: NonZeroUsize) -> NonZeroUsize {
     if building() { most.min(limit()) } else { most }
 }
 
@@ -195,7 +195,7 @@ std::thread_local! {
 /// The count is fixed for the process.
 #[must_use]
 pub fn pool_size() -> usize {
-    limit()
+    limit().get()
 }
 
 /// [R99.5-1] The pool, started at its first job. Its threads live as long as the process, so
@@ -252,7 +252,7 @@ pub fn submit<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> st
 
 /// [R99.5-1] Runs each job on the pool, and gives the results in the order of the jobs: the
 /// order of the result does not depend on the order in which the jobs end.
-pub fn run_all<T: Send + 'static>(jobs: Vec<Box<dyn FnOnce() -> T + Send + 'static>>) -> Vec<std::thread::Result<T>> {
+pub fn run_all<T: Send + 'static>(jobs: impl IntoIterator<Item = impl FnOnce() -> T + Send + 'static>) -> Vec<std::thread::Result<T>> {
     let receivers: Vec<_> = jobs.into_iter().map(submit).collect();
     receivers
         .into_iter()
@@ -422,16 +422,14 @@ mod tests {
     #[test]
     fn the_jobs_run_on_the_threads_of_the_pool_and_give_their_results_in_order() {
         type Found = (usize, String, bool);
-        let make = |count: usize| -> Vec<Box<dyn FnOnce() -> Found + Send>> {
-            (0..count)
-                .map(|at| {
-                    Box::new(move || {
-                        // A later job ends first.
-                        std::thread::sleep(Duration::from_millis(((count - at) % 4) as u64 * 5));
-                        (at, std::thread::current().name().unwrap_or_default().to_string(), on_pool_thread())
-                    }) as Box<dyn FnOnce() -> Found + Send>
-                })
-                .collect()
+        let make = |count: usize| {
+            (0..count).map(move |at| {
+                move || -> Found {
+                    // A later job ends first.
+                    std::thread::sleep(Duration::from_millis(((count - at) % 4) as u64 * 5));
+                    (at, std::thread::current().name().unwrap_or_default().to_string(), on_pool_thread())
+                }
+            })
         };
         for _ in 0..2 {
             let found: Vec<Found> = run_all(make(12)).into_iter().map(|done| done.unwrap()).collect();
@@ -467,14 +465,14 @@ mod tests {
     // rule- R96.5-1
     #[test]
     fn a_build_that_runs_limits_the_threads_of_a_task() {
-        let most = 64;
+        let most = NonZeroUsize::new(64).expect("64 is not zero");
         // Negative: with no build, a task has its own count.
         if !building() {
             assert_eq!(threads(most), most);
         }
         let build = Building::start();
-        let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-        assert_eq!(limit(), (cpus / 3).max(1));
+        let cpus = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
+        assert_eq!(limit().get(), if cpus < 3 { 1 } else { cpus / 3 });
         assert_eq!(threads(most), limit().min(most));
         assert!(building());
         drop(build);

@@ -49,7 +49,8 @@ impl SplitHint<'_> {
         // in one module can be linked. Only parts in different modules give the hint.
         let module = |item: &String| {
             let segments = semilla_syntax_free_split(item);
-            segments[..segments.len().saturating_sub(1).max(1)]
+            // The first segment always stays; the last segment is the item.
+            segments[..=segments.len().saturating_sub(2)]
                 .iter()
                 .take(2)
                 .cloned()

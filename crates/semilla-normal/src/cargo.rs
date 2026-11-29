@@ -618,17 +618,19 @@ pub fn feature_state(metadata: &serde_json::Value, features: &Features) -> std::
 /// # Errors
 /// Returns an error when the driver or the toolchain is not found, when the sandbox cannot start, or when the build fails.
 pub fn run_cargo_check(workspace: &Path, level: &str, out: &Path, target_dir: &Path) -> Result<()> {
-    run_check_command(CheckRun {
-        workspace,
-        level,
-        out,
-        target_dir,
-        nonce: &new_run(),
-        mode: Mode::Plain,
-        config: &Configuration::DEV,
-        trait_table: false,
-        listener: None,
-    })
+    run_check_command(
+        CheckRun {
+            workspace,
+            level,
+            out,
+            target_dir,
+            nonce: &new_run(),
+            mode: Mode::Plain,
+            config: &Configuration::DEV,
+            trait_table: false,
+        },
+        None::<&NoListener>,
+    )
     .map(|_| ())
 }
 
@@ -639,17 +641,19 @@ pub fn run_cargo_check(workspace: &Path, level: &str, out: &Path, target_dir: &P
 /// # Errors
 /// Returns the errors of [`run_cargo_check`].
 pub fn run_cargo_check_with_trait_table(workspace: &Path, level: &str, out: &Path, target_dir: &Path) -> Result<()> {
-    run_check_command(CheckRun {
-        workspace,
-        level,
-        out,
-        target_dir,
-        nonce: &new_run(),
-        mode: Mode::Plain,
-        config: &Configuration::DEV,
-        trait_table: true,
-        listener: None,
-    })
+    run_check_command(
+        CheckRun {
+            workspace,
+            level,
+            out,
+            target_dir,
+            nonce: &new_run(),
+            mode: Mode::Plain,
+            config: &Configuration::DEV,
+            trait_table: true,
+        },
+        None::<&NoListener>,
+    )
     .map(|_| ())
 }
 
@@ -805,7 +809,7 @@ fn read_known(out: &Path) -> std::collections::BTreeSet<String> {
 /// # Errors
 /// Returns the errors of [`run_cargo_check_delta`].
 pub fn run_cargo_check_delta_config(workspace: &Path, level: &str, out: &Path, target_dir: &Path, config: &Configuration) -> Result<Built> {
-    run_cargo_check_delta_config_with(workspace, level, out, target_dir, config, None)
+    run_cargo_check_delta_config_with(workspace, level, out, target_dir, config, None::<&NoListener>)
 }
 
 /// [R96.2-1] A reader of the messages of cargo while a build runs (design 96). `line` gets each
@@ -815,6 +819,19 @@ pub fn run_cargo_check_delta_config(workspace: &Path, level: &str, out: &Path, t
 pub trait UnitListener: Sync {
     fn line(&self, line: &str);
     fn finish(&self);
+}
+
+/// The reader of a build with no reader: the type has no value, so an `Option<&NoListener>` is
+/// always `None`.
+enum NoListener {}
+
+impl UnitListener for NoListener {
+    fn line(&self, _: &str) {
+        match *self {}
+    }
+    fn finish(&self) {
+        match *self {}
+    }
 }
 
 /// [R96.2-1] The record files of the units of one message of cargo: the names of the files that
@@ -834,30 +851,32 @@ pub fn message_units(line: &str) -> std::collections::BTreeSet<String> {
 ///
 /// # Errors
 /// Returns the errors of [`run_cargo_check_delta_config`].
-pub fn run_cargo_check_delta_config_with(
+pub fn run_cargo_check_delta_config_with<L: UnitListener>(
     workspace: &Path,
     level: &str,
     out: &Path,
     target_dir: &Path,
     config: &Configuration,
-    listener: Option<&dyn UnitListener>,
+    listener: Option<&L>,
 ) -> Result<Built> {
     let driver = find_driver()?;
     let fingerprint = driver_fingerprint(&driver)?;
     let mut known = read_known(out);
     let save =
         |known: &std::collections::BTreeSet<String>| std::fs::write(known_file(out), known.iter().fold(String::new(), |out, name| out + name + "\n"));
-    let check = |known: &mut std::collections::BTreeSet<String>| match run_check_command(CheckRun {
-        workspace,
-        level,
-        out,
-        target_dir,
-        nonce: &fingerprint,
-        mode: Mode::Json,
-        config,
-        trait_table: false,
+    let check = |known: &mut std::collections::BTreeSet<String>| match run_check_command(
+        CheckRun {
+            workspace,
+            level,
+            out,
+            target_dir,
+            nonce: &fingerprint,
+            mode: Mode::Json,
+            config,
+            trait_table: false,
+        },
         listener,
-    }) {
+    ) {
         Ok(stdout) => Ok(stdout),
         Err(error) => {
             // The units that a failed build compiled have record files too.
@@ -1738,12 +1757,6 @@ fn outside_files(text: &str) -> Option<String> {
 /// The text of an internal compiler error in the output of a build.
 const ICE_TEXT: &str = "internal compiler error";
 
-/// Runs the check build with the driver. If the driver stops the compiler with an internal
-/// compiler error, the build runs one more time with no forms of the equivalence check
-/// (`SEMILLA_MIR_FORMS=off`): an extraction of Semilla never changes the result of a build
-/// (design 61.9, part 0). Each body of a crate that the second run builds then has the mark
-/// "no form: …". If the second build fails too, the error of the second build is the result.
-#[allow(clippy::too_many_arguments)]
 /// [R91.5-1] The split of the time of one `cargo check` from the timing lines of the driver: the
 /// count of the member crates that the driver compiled, the sum of the time in rustc before the
 /// driver, of the time of the driver, and of the time in rustc after the driver, the time of
@@ -1891,14 +1904,18 @@ struct CheckRun<'a> {
     mode: Mode,
     config: &'a Configuration,
     trait_table: bool,
-    listener: Option<&'a dyn UnitListener>,
 }
 
-fn run_check_command(run: CheckRun<'_>) -> Result<String> {
-    let CheckRun { level, listener, .. } = run;
+/// Runs the check build with the driver. If the driver stops the compiler with an internal
+/// compiler error, the build runs one more time with no forms of the equivalence check
+/// (`SEMILLA_MIR_FORMS=off`): an extraction of Semilla never changes the result of a build
+/// (design 61.9, part 0). Each body of a crate that the second run builds then has the mark
+/// "no form: …". If the second build fails too, the error of the second build is the result.
+fn run_check_command<L: UnitListener>(run: CheckRun<'_>, listener: Option<&L>) -> Result<String> {
+    let level = run.level;
     // [R96.2-1] The reader ends its tasks after each run: the second run writes the files again.
     let once = |forms: bool| {
-        let result = run_check_once(run, forms);
+        let result = run_check_once(run, forms, listener);
         if let Some(listener) = listener {
             listener.finish();
         }
@@ -1917,7 +1934,7 @@ fn run_check_command(run: CheckRun<'_>) -> Result<String> {
     }
 }
 
-fn run_check_once(run: CheckRun<'_>, forms: bool) -> Result<String> {
+fn run_check_once<L: UnitListener>(run: CheckRun<'_>, forms: bool, listener: Option<&L>) -> Result<String> {
     let level = run.level;
     if !matches!(level, "n0" | "n2" | "n3") {
         bail!("unknown level {level:?}: use n0, n2, or n3");
@@ -1931,7 +1948,7 @@ fn run_check_once(run: CheckRun<'_>, forms: bool) -> Result<String> {
     let timing_file = folders.timing_file(&mut command);
     // The build runs to its end. Then Semilla stops each process that the build left.
     let started = std::time::SystemTime::now();
-    let output = match run.listener {
+    let output = match listener {
         Some(listener) => crate::sandbox::run_and_stop_lines(&mut command, &|line: &str| listener.line(line)),
         None => crate::sandbox::run_and_stop(&mut command),
     }

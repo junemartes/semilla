@@ -1688,6 +1688,14 @@ impl<'a> Only<'a> {
 trait Groups {
     fn group(&self, level: &str, name: &str) -> Option<&Group>;
     fn hashed_texts(&self, level: &str, group: &Group) -> BTreeMap<String, BTreeSet<String>>;
+
+    /// The shapes of the group `name` at the first level of `n0`, `n2`, `n3` that has it.
+    fn shapes(&self, name: &str) -> Option<&BTreeSet<String>> {
+        ["n0", "n2", "n3"]
+            .iter()
+            .find_map(|level| self.group(level, name))
+            .map(|group| &group.shapes)
+    }
 }
 
 impl Groups for Side {
@@ -1871,14 +1879,8 @@ fn ladder(before: &impl Groups, after: &impl Groups, name: &str) -> BodyStatus {
         }
     }
 
-    let shapes = |side: &dyn Groups| {
-        ["n0", "n2", "n3"]
-            .iter()
-            .find_map(|level| side.group(level, name))
-            .map(|group| group.shapes.clone())
-    };
     BodyStatus::Different {
-        cfg_changed: shapes(before) != shapes(after),
+        cfg_changed: before.shapes(name) != after.shapes(name),
     }
 }
 

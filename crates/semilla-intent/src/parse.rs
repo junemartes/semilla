@@ -41,7 +41,8 @@ impl Conv<'_> {
 
     fn at(&self, offset: usize) -> Place {
         let offset = offset.checked_add_signed(self.shift).unwrap_or(0);
-        let line = self.lines.partition_point(|start| *start <= offset).max(1);
+        // The first line starts at 0, so each offset is in a line.
+        let line = self.lines.partition_point(|start| *start <= offset);
         let start = self.lines[line - 1];
         let column = self.text.get(start..offset.min(self.text.len())).map_or(0, |part| part.chars().count()) + 1;
         Place {
@@ -497,7 +498,7 @@ fn expr(conv: &Conv, e: &ast::Expr) -> Result<Expr, Error> {
 ///
 /// # Errors
 /// Returns the cause when a type of a signature has no name in a claim, or when a signature does not parse.
-pub fn same_template(path: &str, old_signature: &str, new_signature: &str, type_path: &dyn Fn(&str) -> Option<String>) -> Result<String, String> {
+pub fn same_template(path: &str, old_signature: &str, new_signature: &str, type_path: &impl Fn(&str) -> Option<String>) -> Result<String, String> {
     let names = by_name(path, type_path);
     same_template_named(path, (old_signature, &names), (new_signature, &names))
 }
@@ -514,41 +515,41 @@ pub enum Named {
     Gap(String),
 }
 
-/// The answer for a written type path: the text of the path, and its byte range.
-pub type PathAnswer<'a> = Box<dyn Fn(&str, usize, usize) -> Named + 'a>;
-
-/// The call path of the item in a version, or the cause.
-pub type CallPath<'a> = Box<dyn Fn(&str) -> Result<String, String> + 'a>;
-
 /// [R87.2-1] The names of one signature for a template (design 87): the source of each path of
 /// the template. The check of the intent files resolves the same names (the compiler data of
 /// the two trees), so the template takes each path from here, never from the text of a record
 /// name.
-pub struct Names<'a> {
+pub struct Names<P> {
     /// The answer for each written type path of the signature: the text of the path, and its
     /// byte range in the signature text.
-    pub path: PathAnswer<'a>,
+    pub path: P,
     /// The claim type of the receiver (`before::shop::Cart`), or the cause why it has none.
     pub receiver: Result<String, String>,
-    /// The call path of the item in a version (`before::shop::Cart::len`), or the cause.
-    pub call: CallPath<'a>,
+    /// The path of the item with no version (`shop::Cart::len`), or the cause why a call
+    /// cannot name it.
+    pub call: Result<String, String>,
     /// The generic parameters of the impl block of the item (a method of `impl<K, V> T<K, V>`).
     pub generic: Vec<String>,
 }
 
+impl<P> Names<P> {
+    /// The call path of the item in a version (`before::shop::Cart::len`), or the cause.
+    fn call_in(&self, version: &str) -> Result<String, String> {
+        self.call.clone().map(|path| format!("{version}::{path}"))
+    }
+}
+
 /// The names of the earlier form: a type of the crate by its name, the receiver from the path
 /// of the item, and the call `VERSION::PATH`.
-fn by_name<'a>(path: &'a str, type_path: &'a dyn Fn(&str) -> Option<String>) -> Names<'a> {
+fn by_name<'a>(path: &'a str, type_path: &'a impl Fn(&str) -> Option<String>) -> Names<impl Fn(&str, usize, usize) -> Named + 'a> {
     let owner = path.rsplit_once("::").map_or(path, |(owner, _)| owner);
     Names {
-        path: Box::new(
-            move |written: &str, _: usize, _: usize| match type_path(written).filter(|_| !written.contains("::")) {
-                Some(found) => Named::Path(format!("before::{found}")),
-                None => Named::Written,
-            },
-        ),
+        path: move |written: &str, _: usize, _: usize| match type_path(written).filter(|_| !written.contains("::")) {
+            Some(found) => Named::Path(format!("before::{found}")),
+            None => Named::Written,
+        },
         receiver: Ok(format!("before::{owner}")),
-        call: Box::new(move |version: &str| Ok(format!("{version}::{path}"))),
+        call: Ok(path.to_string()),
         generic: Vec::new(),
     }
 }
@@ -574,12 +575,12 @@ pub fn impl_generics(text: &str) -> Vec<String> {
 /// Returns the cause when a type of a signature has no name in a claim, or when a signature does not parse.
 pub fn same_template_named(
     path: &str,
-    (old_signature, old_names): (&str, &Names),
-    (new_signature, new_names): (&str, &Names),
+    (old_signature, old_names): (&str, &Names<impl Fn(&str, usize, usize) -> Named>),
+    (new_signature, new_names): (&str, &Names<impl Fn(&str, usize, usize) -> Named>),
 ) -> Result<String, String> {
     let old = read_signature(old_signature, old_names)?;
     let new = read_signature(new_signature, new_names)?;
-    let calls = ((old_names.call)("before")?, (new_names.call)("after")?);
+    let calls = (old_names.call_in("before")?, new_names.call_in("after")?);
     same_body(path, &old, &new, &calls)
 }
 
@@ -594,7 +595,7 @@ struct Sig {
 }
 
 /// [R77.3-4] Reads a signature for a template: a type that a claim cannot name gives the cause.
-fn read_signature(signature: &str, names: &Names) -> Result<Sig, String> {
+fn read_signature(signature: &str, names: &Names<impl Fn(&str, usize, usize) -> Named>) -> Result<Sig, String> {
     {
         let parse = ast::SourceFile::parse(&format!("{signature} {{}}"), Edition::Edition2024);
         let function = parse
@@ -614,7 +615,7 @@ fn read_signature(signature: &str, names: &Names) -> Result<Sig, String> {
             .filter_map(|param| param.name().map(|name| name.text().to_string()))
             .collect();
         generics.extend(names.generic.iter().cloned());
-        let type_path = &*names.path;
+        let type_path = &names.path;
         let list = function.param_list().ok_or_else(|| "the signature has no parameters".to_string())?;
         let ty_text = |ty: &ast::Type, what: &str| -> Result<String, String> {
             claim_type(ty, &generics, type_path).map_err(|cause| {
@@ -773,7 +774,7 @@ fn same_body(path: &str, old: &Sig, new: &Sig, (old_path, new_path): &(String, S
 ///
 /// # Errors
 /// Returns the cause when a type of the signature has no name in a claim, or when the signature does not parse.
-pub fn version_template(kind: &str, path: &str, signature: &str, type_path: &dyn Fn(&str) -> Option<String>) -> Result<String, String> {
+pub fn version_template(kind: &str, path: &str, signature: &str, type_path: &impl Fn(&str) -> Option<String>) -> Result<String, String> {
     version_template_named(kind, path, signature, &by_name(path, type_path))
 }
 
@@ -782,10 +783,15 @@ pub fn version_template(kind: &str, path: &str, signature: &str, type_path: &dyn
 ///
 /// # Errors
 /// Returns the cause when a type of the signature has no name in a claim, or when the signature does not parse.
-pub fn version_template_named(kind: &str, path: &str, signature: &str, names: &Names) -> Result<String, String> {
+pub fn version_template_named(
+    kind: &str,
+    path: &str,
+    signature: &str,
+    names: &Names<impl Fn(&str, usize, usize) -> Named>,
+) -> Result<String, String> {
     let version = if kind == "removed" { "before" } else { "after" };
     let sig = read_signature(signature, names)?;
-    let call = (names.call)(version)?;
+    let call = names.call_in(version)?;
     // [R82.3-2] A place (`&mut self`, a `&mut T` parameter) is a value of the claim that the
     // call takes as `&mut`.
     let place = |name: &String| sig.places.contains(name);
@@ -876,7 +882,7 @@ fn compact(text: &str) -> String {
 /// [R77.3-4] The text of a type of a signature in a claim: a lifetime goes away, a type of the
 /// crate gets its path with the prefix `before::`, and a type that a claim cannot name gives the
 /// cause.
-fn claim_type(ty: &ast::Type, generics: &[String], type_path: &dyn Fn(&str, usize, usize) -> Named) -> Result<String, String> {
+fn claim_type(ty: &ast::Type, generics: &[String], type_path: &impl Fn(&str, usize, usize) -> Named) -> Result<String, String> {
     Ok(match ty {
         ast::Type::RefType(reference) => {
             let inner = reference.ty().ok_or_else(|| "a reference with no type".to_string())?;

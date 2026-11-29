@@ -312,7 +312,7 @@ fn impl_generics(tree: &Workspace, block: &Def) -> Vec<String> {
 /// [R87.2-1] The names of a signature for the template printer: each type path from the name
 /// record at its place. `real`: a type of another crate gets its definition path; else the
 /// written path (the second form of the gate, R87.1-1).
-pub(crate) fn signature_names<'a>(tree: &'a Workspace, names: &'a ItemNames, real: bool) -> Names<'a> {
+pub(crate) fn signature_names<'a>(tree: &'a Workspace, names: &'a ItemNames, real: bool) -> Names<impl Fn(&str, usize, usize) -> Named + 'a> {
     let index = tree.names.get();
     let library: BTreeSet<String> = tree.crates.iter().map(|info| info.name.replace('-', "_")).collect();
     let path = move |written: &str, start: usize, end: usize| -> Named {
@@ -354,11 +354,10 @@ pub(crate) fn signature_names<'a>(tree: &'a Workspace, names: &'a ItemNames, rea
         }
         if real { Named::Path(def.path.clone()) } else { Named::Written }
     };
-    let call_path = names.call.clone();
     Names {
-        path: Box::new(path),
+        path,
         receiver: names.receiver.clone(),
-        call: Box::new(move |version: &str| call_path.clone().map(|path| format!("{version}::{path}"))),
+        call: names.call.clone(),
         generic: names.generic.clone(),
     }
 }

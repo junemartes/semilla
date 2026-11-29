@@ -526,7 +526,7 @@ fn one_map(
         let ladder = semilla_core::matcher::Ladder {
             similarity: &score,
             threshold: crate::PAIR_THRESHOLD,
-            in_order: None,
+            in_order: semilla_core::matcher::ListOrder,
         };
         semilla_core::matcher::pair(&old_things, &new_things, &ladder)
     };
@@ -1687,7 +1687,7 @@ pub(crate) fn twin_keys(before: &Workspace, after: &Workspace) -> Option<(Worksp
             let ladder = Ladder {
                 similarity: &similarity,
                 threshold: TWIN_THRESHOLD,
-                in_order: None,
+                in_order: semilla_core::matcher::ListOrder,
             };
             if let [pair] = semilla_core::matcher::pair(&one, &many, &ladder)[..] {
                 out.push((base.to_string(), found[pair.new].path.clone(), pair.key));
@@ -1897,7 +1897,7 @@ pub(crate) fn twin_pairs(before: &Workspace, after: &Workspace) -> (Option<(Work
         let ladder = Ladder {
             similarity: &similarity,
             threshold: TWIN_THRESHOLD,
-            in_order: None,
+            in_order: semilla_core::matcher::ListOrder,
         };
         let found = semilla_core::matcher::pair(&old_things, &new_things, &ladder);
         let pairs: Vec<(usize, usize, Key)> = found.iter().map(|pair| (pair.old, pair.new, pair.key)).collect();
@@ -2054,7 +2054,7 @@ pub(crate) fn trait_path_pairs(before: &Workspace, after: &Workspace) -> Option<
     let ladder = Ladder {
         similarity: &none,
         threshold: 1.0,
-        in_order: None,
+        in_order: semilla_core::matcher::ListOrder,
     };
     let things = |list: &[(String, Thing)]| list.iter().map(|(_, thing)| thing.clone()).collect::<Vec<_>>();
     let mut map = BTreeMap::new();

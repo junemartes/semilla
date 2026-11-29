@@ -1393,7 +1393,7 @@ impl Context<'_> {
         let ladder = Ladder {
             similarity: &similarity,
             threshold: ARM_THRESHOLD,
-            in_order: None,
+            in_order: semilla_core::matcher::ListOrder,
         };
         semilla_core::matcher::pair(&old_things, &new_things, &ladder)
             .into_iter()
