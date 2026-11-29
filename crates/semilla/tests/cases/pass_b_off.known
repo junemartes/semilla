@@ -8,17 +8,12 @@ map101/arm_with_more_edit  # owner, entries, remaining
 map101/if_err_to_call  # owner, entries, remaining
 map103/derived_tie  # remaining
 map105/feature_item  # owner
-map105/more_context  # entries
-map105/scope_rewritten_in  # entries
-map106/narrower_scope_other_order  # entries
-map106/narrower_scope_owns_site  # entries
+map106p4/pair_no_syntax_fit  # owner, entries, remaining
 map106p4/statement_cfg_waits  # owner
 map107/feature_forms  # owner
 map94/extract_tie  # remaining
 map95/generic_two_impls  # owner, entries, remaining
 map95/trait_object_call  # owner, entries, remaining
-map97/scope_keeps_other_nodes  # entries
-map97/scope_no_old_form  # entries
 map97/tie_two_bindings  # remaining
 names70/pub_use_through_use_name  # entries
 r68/u4_pub_use_same_type  # entries

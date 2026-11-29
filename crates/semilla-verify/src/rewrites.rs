@@ -2175,18 +2175,18 @@ fn node_holds(outcome: &StepOutcome, trees: [&Workspace; 2], edit: usize, site: 
     !site.places[0].is_empty() && site.places[0].iter().all(|(at, from, to)| *at == file && start <= *from && *to <= end)
 }
 
-/// [R97.3-1] [R97.4-1] The nodes of each statement make an entry of their own: a fact of the
-/// syntax diff with nodes of a statement and other nodes splits, so a node that the pattern does
-/// not fit keeps its own entry (after the shape of the entries).
-pub(crate) fn split_statements(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &mut crate::astmap::AstMapRef<'_>, indices: &[usize]) {
-    let moved: Vec<BTreeSet<usize>> = outcome
-        .transforms
-        .rewrites
-        .statements
-        .iter()
-        .map(|statement| statement.edits.iter().copied().collect())
-        .filter(|set: &BTreeSet<usize>| !set.is_empty())
-        .collect();
+/// [R97.3-1] [R97.4-1] [R106.17-2] The nodes of each site of a statement make one entry: a
+/// fact of the syntax diff with nodes of a site and other nodes splits, so a node that the
+/// pattern does not fit keeps its own entry, and the nodes of one site in two facts join (after
+/// the shape of the entries). The sites come from the syntax fit of pass A (`moved`), never
+/// from the compiled code.
+pub(crate) fn split_statements(
+    outcome: &mut StepOutcome,
+    trees: [&Workspace; 2],
+    map: &mut crate::astmap::AstMapRef<'_>,
+    indices: &[usize],
+    moved: &[Vec<BTreeSet<usize>>],
+) {
     let count = outcome.report.facts.len();
     let before: Vec<usize> = (0..count)
         .map(|fact| {
@@ -2196,12 +2196,12 @@ pub(crate) fn split_statements(outcome: &mut StepOutcome, trees: [&Workspace; 2]
                 .count()
         })
         .collect();
-    for set in &moved {
-        crate::diffmap::split_off(outcome, trees, map.0, indices, set);
+    for sites in moved {
+        crate::diffmap::join_sites(outcome, trees, map.0, indices, sites);
     }
     // [R101.7-1] A fact that the split left with only the nodes of one statement gets the text of
     // its own nodes (a fact of the syntax diff can hold the sites of two statements).
-    let all: BTreeSet<usize> = moved.iter().flatten().copied().collect();
+    let all: BTreeSet<usize> = moved.iter().flatten().flatten().copied().collect();
     for (fact, count_before) in before.iter().enumerate() {
         let held: Vec<usize> = indices
             .iter()

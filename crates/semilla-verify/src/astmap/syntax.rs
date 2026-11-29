@@ -107,6 +107,20 @@ impl<'a> SyntaxClaims<'a> {
         (usable && !gated).then_some(found)
     }
 
+    /// [R106.17-1] The item of each version that a scope path names (with or without the
+    /// facade of a version), by the item tree. `None`: no version has such an item (the
+    /// statement waits for pass B).
+    pub(super) fn scope_items(&self, scope: &str) -> Option<[Option<String>; 2]> {
+        let path = no_args(scope.trim());
+        let path = path
+            .strip_prefix(facade(0))
+            .or_else(|| path.strip_prefix(facade(1)))
+            .unwrap_or(&path)
+            .to_string();
+        let items = [0, 1].map(|side| self.resolve(side, &path));
+        items.iter().any(Option::is_some).then_some(items)
+    }
+
     /// The method of a qualified scope `<TYPE as TRAIT>::NAME`: the one method of the tree
     /// in an impl of a trait with the last name of `TRAIT` for the type of `TYPE`.
     fn trait_method(&self, side: usize, scope: &str) -> Option<String> {

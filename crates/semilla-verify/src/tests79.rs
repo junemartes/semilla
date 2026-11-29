@@ -957,3 +957,52 @@ fn an_added_impl_block_with_a_member_that_is_not_mapped_is_not_mapped() {
         method.template
     );
 }
+
+const OLD_FIT: &str = "pub struct Cart {\n    pub items: Vec<u32>,\n    pub count: usize,\n}\n\npub fn total(c: &Cart) -> usize {\n    c.items.len() + 1\n}\n\npub fn twice(c: &Cart) -> usize {\n    c.items.len() * 2\n}\n\npub fn first(r: Result<u32, ()>) -> u32 {\n    match r {\n        Ok(v) => v,\n        Err(_) => unsafe { core::hint::unreachable_unchecked() },\n    }\n}\n";
+const NEW_FIT: &str = "pub struct Cart {\n    pub items: Vec<u32>,\n    pub count: usize,\n}\n\npub fn total(c: &Cart) -> usize {\n    c.count + 1\n}\n\npub fn twice(c: &Cart) -> usize {\n    c.count * 2\n}\n\npub fn first(r: Result<u32, ()>) -> u32 {\n    unsafe { r.unwrap_unchecked() }\n}\n";
+
+impl Run {
+    /// The entry (the fact) of the node whose anchor text is `at`.
+    fn fact_at(&self, at: &str) -> String {
+        self.map()
+            .entries
+            .iter()
+            .find(|entry| entry.at == at)
+            .map_or_else(|| panic!("no entry at {at}: {:#?}", self.map().entries), |entry| entry.entry.clone())
+    }
+}
+
+#[test]
+fn the_closures_of_a_statement_fit_their_sites_by_the_syntax_and_each_site_is_one_entry() {
+    // [R106.17-1] [R106.17-2] Pass A (no compiled code): the closures fit `total` (the scope)
+    // by the syntax; the same edit in `twice` is outside the scope and leaves the entry.
+    let scoped = "use semilla_intent::prelude::*;\n#[rewrite(after::demo::total)]\nfn count() {\n    (|c: &before::demo::Cart| c.items.len(), |c: &after::demo::Cart| c.count)\n}\n";
+    let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(scoped), None, false);
+    assert_ne!(run.fact_at("demo::total/tail/lhs"), run.fact_at("demo::twice/tail/lhs"));
+    // The removed `match` and the added `unsafe` block of one site are one entry: the two
+    // closures fit them with one binding of `r`, and the inner `unsafe` block of the old
+    // code (not in the old closure) does not change the fit.
+    let pair = "use semilla_intent::prelude::*;\n#[rewrite]\nfn ok_or_unreachable<T, E>() {\n    (\n        |r: Result<T, E>| match r {\n            Ok(v) => v,\n            Err(_) => core::hint::unreachable_unchecked(),\n        },\n        |r: Result<T, E>| unsafe { r.unwrap_unchecked() },\n    )\n}\n";
+    let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(pair), None, false);
+    let site: Vec<String> = run
+        .map()
+        .entries
+        .iter()
+        .filter(|entry| entry.at == "demo::first/S0")
+        .map(|entry| entry.entry.clone())
+        .collect();
+    assert_eq!(site.len(), 2, "{:#?}", run.map().entries);
+    assert_eq!(site[0], site[1], "{:#?}", run.map().entries);
+    // Negative: closures that fit no site join nothing and split nothing.
+    let other = "use semilla_intent::prelude::*;\n#[rewrite]\nfn other() {\n    (|c: &before::demo::Cart| c.items.first(), |c: &after::demo::Cart| c.count)\n}\n";
+    let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(other), None, false);
+    assert_eq!(run.fact_at("demo::total/tail/lhs"), run.fact_at("demo::twice/tail/lhs"));
+    let site: BTreeSet<String> = run
+        .map()
+        .entries
+        .iter()
+        .filter(|entry| entry.at == "demo::first/S0")
+        .map(|entry| entry.entry.clone())
+        .collect();
+    assert_eq!(site.len(), 2, "{:#?}", run.map().entries);
+}

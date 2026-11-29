@@ -16,6 +16,7 @@ use semilla_syntax::{Edit, EditKind, ItemKind, Refactor, Workspace};
 
 use crate::{BodyOracle, StepInput, StepOutcome};
 
+mod fit;
 mod syntax;
 
 /// [R79.2-1] The data of the compiled claims for the AST pass: what rustc resolved in the
@@ -301,9 +302,11 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
     }
     // [R92.6-1] [R92.7-1] The facts of one change make one fact, and each fact has one kind.
     crate::diffmap::shape(outcome, trees, &mut map, &indices);
-    // [R97.4-1] The nodes of each statement `#[rewrite]` make an entry of their own.
+    // [R97.4-1] [R106.17-1] The nodes of each site of a statement `#[rewrite]` make one entry:
+    // the closures fit the site by their syntax (pass A).
     semilla_core::timing::phase(crate::rewrites::PHASE, || {
-        crate::rewrites::split_statements(outcome, trees, &mut AstMapRef(&mut map), &indices);
+        let sites = fit::sites(&input.step.agent.intent, trees, &outcome.edits, &indices);
+        crate::rewrites::split_statements(outcome, trees, &mut AstMapRef(&mut map), &indices, &sites);
     });
     // [R103.4-1] The nodes of each pair of types make an entry of their own.
     semilla_core::timing::phase(crate::typepair::PHASE, || {
