@@ -1,6 +1,8 @@
-note: a statement goes from one method and an equal statement comes in another method: since design 104 the check of a possible move is the map check (R104.7-1), and Semilla derives the one map that fits
+note: a statement goes from one method and an equal statement comes in another method: since design 104 the check of a possible move is the map check (R104.7-1), and Semilla derives the one map that fits. Also the checks of the removed twin `map104/move_derived_alone`: a statement goes from one method and an equal statement comes in another method: the map check finds the one map that fits, and Semilla derives it alone
 rule+: R102.4-4
 must_match: ◆ f[0-9]+ extract \(Semilla; R104.7-1
+must_match: ◆ f[0-9]+ extract \(Semilla; R104.7-1, the map of code of the old `depot::Shop::load` into the new `depot::Shop::save`
+must_match: no proposal: 0 \(0 hunks\)
 === both Cargo.toml
 [package]
 name = "depot"

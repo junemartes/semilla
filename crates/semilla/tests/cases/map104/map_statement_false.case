@@ -1,10 +1,12 @@
-note: a statement of a map whose sets have no moved code is false, with the cause
+note: a statement of a map whose sets have no moved code is false, with the cause. Also the checks of the removed twin `map106/false_statement_rest`: a false statement covers no place: the entries of its items are what Semilla gives alone, each with a note that names the statement
 rule-: R104.4-1
 rule-: R104.5-1
 option: --intent
 option: .semilla/intent/step.rs
 must_match: ✗ a1 same: extract
 must_match: the map check finds no moved code
+exit: 1
+must_match: the statement a1 that names it is false: its places are a part of the rest \(R106.2-3\)
 === both Cargo.toml
 [package]
 name = "depot"

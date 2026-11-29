@@ -1,9 +1,10 @@
-note: `moved_code` with one body and three bodies is a split (the list form of R104.5-1): the map check holds, and the judgment gives the moved code
+note: `moved_code` with one body and three bodies is a split (the list form of R104.5-1): the map check holds, and the judgment gives the moved code. Also the checks of the removed twin `map105/moved_code_split_no_edit`: the same split with no changed element: equal code
 rule+: R105.4-8
 option: --intent
 option: .semilla/intent/step.rs
 must_match: a1\): the form holds
 must_match: judgment: equal code \(
+must_match: judgment: equal code \(4 element place\(s\) are moved code
 === both Cargo.toml
 [package]
 name = "shop"
