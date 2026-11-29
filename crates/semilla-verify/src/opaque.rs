@@ -22,12 +22,12 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
+use ast::{HasGenericArgs, HasGenericParams, HasName, HasTypeBounds};
 use semilla_syntax::rs::{AstNode, SyntaxNode, ast};
 use semilla_syntax::tt::{Delimiter, Spacing, TokenStream, TokenTree};
-use ast::{HasGenericArgs, HasGenericParams, HasName, HasTypeBounds};
 use semilla_syntax::{Item, ItemKind, Workspace};
 
-use crate::srcconfig::{compact, Scan, KEYWORDS};
+use crate::srcconfig::{KEYWORDS, Scan, compact};
 use crate::{BodyComparison, BodyStatus};
 
 /// Where a hard name can mean the item of the build configuration.
@@ -98,16 +98,21 @@ impl Tok {
 
 /// The words that are not names of items.
 const WORDS: [&str; 44] = [
-    "pub", "use", "crate", "self", "super", "in", "as", "fn", "impl", "for", "where", "mut", "const", "static", "type", "struct", "enum", "union", "trait", "mod", "extern", "unsafe", "dyn",
-    "ref", "Self", "bool", "char", "str", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64", "async", "C",
+    "pub", "use", "crate", "self", "super", "in", "as", "fn", "impl", "for", "where", "mut", "const", "static", "type", "struct", "enum", "union",
+    "trait", "mod", "extern", "unsafe", "dyn", "ref", "Self", "bool", "char", "str", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32",
+    "i64", "i128", "isize", "f32", "f64", "async", "C",
 ];
 
 /// The numeric types. An integer literal or a float literal with no suffix gets its type from
 /// the trait impls that the configuration selects.
-const NUMERIC: [&str; 14] = ["u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64"];
+const NUMERIC: [&str; 14] = [
+    "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64",
+];
 
 /// The types with no drop code and with a value in each configuration.
-const PLAIN: [&str; 16] = ["u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64", "bool", "char"];
+const PLAIN: [&str; 16] = [
+    "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64", "bool", "char",
+];
 
 /// The content of a `cfg_attr` that cannot change the behavior (batch 5o, A5): a built-in
 /// attribute that cannot change a MIR body (the shared list, R65.4-1).
@@ -120,8 +125,28 @@ const DOC_FEATURES: [&str; 4] = ["doc_cfg", "doc_auto_cfg", "doc_cfg_hide", "doc
 
 /// The types of the standard library that an `impl` under `cfg` can name as its self type.
 const STD_TYPES: [&str; 22] = [
-    "Vec", "String", "Box", "Rc", "Arc", "Option", "Result", "HashMap", "HashSet", "BTreeMap", "BTreeSet", "VecDeque", "BinaryHeap", "Cow", "PathBuf", "OsString", "CString", "Cell", "RefCell",
-    "Mutex", "RwLock", "Duration",
+    "Vec",
+    "String",
+    "Box",
+    "Rc",
+    "Arc",
+    "Option",
+    "Result",
+    "HashMap",
+    "HashSet",
+    "BTreeMap",
+    "BTreeSet",
+    "VecDeque",
+    "BinaryHeap",
+    "Cow",
+    "PathBuf",
+    "OsString",
+    "CString",
+    "Cell",
+    "RefCell",
+    "Mutex",
+    "RwLock",
+    "Duration",
 ];
 
 /// A row of the table of known traits.
@@ -143,20 +168,90 @@ pub struct KnownTrait {
 /// is not in the table. The test `trait_table` of the crate `semilla` reads each row from
 /// the compiler (batch 5p, C2). Decided by Claude.
 pub const KNOWN_TRAITS: [KnownTrait; 14] = [
-    KnownTrait { name: "Display", path: "std::fmt::Display", names: &["fmt", "to_string"], derive: false },
-    KnownTrait { name: "Debug", path: "std::fmt::Debug", names: &["fmt"], derive: true },
-    KnownTrait { name: "Clone", path: "std::clone::Clone", names: &["clone", "clone_from", "to_owned", "clone_into", "Owned", "clone_to_uninit"], derive: true },
-    KnownTrait { name: "Copy", path: "std::marker::Copy", names: &["cast_from", "cast_from_lossy"], derive: true },
-    KnownTrait { name: "Eq", path: "std::cmp::Eq", names: &["assert_fields_are_eq", "assert_receiver_is_total_eq", "equivalent"], derive: true },
-    KnownTrait { name: "Send", path: "std::marker::Send", names: &[], derive: false },
-    KnownTrait { name: "Sync", path: "std::marker::Sync", names: &[], derive: false },
-    KnownTrait { name: "PartialEq", path: "std::cmp::PartialEq", names: &["eq", "ne"], derive: true },
-    KnownTrait { name: "PartialOrd", path: "std::cmp::PartialOrd", names: &["partial_cmp", "lt", "le", "gt", "ge", "__chaining_less", "__chaining_greater"], derive: true },
-    KnownTrait { name: "Ord", path: "std::cmp::Ord", names: &["cmp", "max", "min", "clamp", "clamp_to"], derive: true },
-    KnownTrait { name: "Hash", path: "std::hash::Hash", names: &["hash", "hash_slice"], derive: true },
-    KnownTrait { name: "Default", path: "std::default::Default", names: &["default"], derive: true },
-    KnownTrait { name: "From", path: "std::convert::From", names: &["from", "into", "try_from", "try_into", "Error"], derive: false },
-    KnownTrait { name: "Error", path: "std::error::Error", names: &["source", "description", "cause", "provide", "type_id"], derive: false },
+    KnownTrait {
+        name: "Display",
+        path: "std::fmt::Display",
+        names: &["fmt", "to_string"],
+        derive: false,
+    },
+    KnownTrait {
+        name: "Debug",
+        path: "std::fmt::Debug",
+        names: &["fmt"],
+        derive: true,
+    },
+    KnownTrait {
+        name: "Clone",
+        path: "std::clone::Clone",
+        names: &["clone", "clone_from", "to_owned", "clone_into", "Owned", "clone_to_uninit"],
+        derive: true,
+    },
+    KnownTrait {
+        name: "Copy",
+        path: "std::marker::Copy",
+        names: &["cast_from", "cast_from_lossy"],
+        derive: true,
+    },
+    KnownTrait {
+        name: "Eq",
+        path: "std::cmp::Eq",
+        names: &["assert_fields_are_eq", "assert_receiver_is_total_eq", "equivalent"],
+        derive: true,
+    },
+    KnownTrait {
+        name: "Send",
+        path: "std::marker::Send",
+        names: &[],
+        derive: false,
+    },
+    KnownTrait {
+        name: "Sync",
+        path: "std::marker::Sync",
+        names: &[],
+        derive: false,
+    },
+    KnownTrait {
+        name: "PartialEq",
+        path: "std::cmp::PartialEq",
+        names: &["eq", "ne"],
+        derive: true,
+    },
+    KnownTrait {
+        name: "PartialOrd",
+        path: "std::cmp::PartialOrd",
+        names: &["partial_cmp", "lt", "le", "gt", "ge", "__chaining_less", "__chaining_greater"],
+        derive: true,
+    },
+    KnownTrait {
+        name: "Ord",
+        path: "std::cmp::Ord",
+        names: &["cmp", "max", "min", "clamp", "clamp_to"],
+        derive: true,
+    },
+    KnownTrait {
+        name: "Hash",
+        path: "std::hash::Hash",
+        names: &["hash", "hash_slice"],
+        derive: true,
+    },
+    KnownTrait {
+        name: "Default",
+        path: "std::default::Default",
+        names: &["default"],
+        derive: true,
+    },
+    KnownTrait {
+        name: "From",
+        path: "std::convert::From",
+        names: &["from", "into", "try_from", "try_into", "Error"],
+        derive: false,
+    },
+    KnownTrait {
+        name: "Error",
+        path: "std::error::Error",
+        names: &["source", "description", "cause", "provide", "type_id"],
+        derive: false,
+    },
 ];
 
 /// The names that a known trait gives to a type. `None`: the trait is not known.
@@ -191,7 +286,8 @@ fn is_punct(tree: Option<&TokenTree>, c: char) -> bool {
 
 /// True for `::` at the index `at`.
 fn colons(trees: &[TokenTree], at: usize) -> bool {
-    matches!(trees.get(at), Some(TokenTree::Punct(punct)) if punct.as_char() == ':' && punct.spacing() == Spacing::Joint) && is_punct(trees.get(at + 1), ':')
+    matches!(trees.get(at), Some(TokenTree::Punct(punct)) if punct.as_char() == ':' && punct.spacing() == Spacing::Joint)
+        && is_punct(trees.get(at + 1), ':')
 }
 
 fn ident_text(ident: &semilla_syntax::tt::Ident) -> String {
@@ -212,7 +308,9 @@ pub(crate) fn attr_kind(content: TokenStream) -> Option<Attr> {
             _ => Attr::Select,
         }),
         "cfg_attr" => {
-            let Some(TokenTree::Group(group)) = trees.get(1) else { return Some(Attr::Select) };
+            let Some(TokenTree::Group(group)) = trees.get(1) else {
+                return Some(Attr::Select);
+            };
             let mut parts: Vec<Vec<TokenTree>> = vec![Vec::new()];
             for tree in group.stream() {
                 if is_punct(Some(&tree), ',') {
@@ -225,11 +323,15 @@ pub(crate) fn attr_kind(content: TokenStream) -> Option<Attr> {
             let mut unknown = false;
             // The first part is the condition.
             for part in parts.iter().skip(1).filter(|part| !part.is_empty()) {
-                let Some(TokenTree::Ident(first)) = part.first() else { return Some(Attr::Select) };
+                let Some(TokenTree::Ident(first)) = part.first() else {
+                    return Some(Attr::Select);
+                };
                 let first = first.to_string();
                 let value = ["doc", "deprecated", "must_use"].contains(&first.as_str()) && is_punct(part.get(1), '=') && part.len() == 3;
                 let list = match part.get(1) {
-                    Some(TokenTree::Group(group)) if part.len() == 2 && group.delimiter() == Delimiter::Parenthesis => Some(group.stream().into_iter().collect::<Vec<_>>()),
+                    Some(TokenTree::Group(group)) if part.len() == 2 && group.delimiter() == Delimiter::Parenthesis => {
+                        Some(group.stream().into_iter().collect::<Vec<_>>())
+                    }
                     _ => None,
                 };
                 if !(part.len() == 1 || value || list.is_some()) {
@@ -239,7 +341,15 @@ pub(crate) fn attr_kind(content: TokenStream) -> Option<Attr> {
                 if cfg_attr_free(&first) {
                     continue;
                 }
-                let words = || list.iter().filter_map(|tree| if let TokenTree::Ident(ident) = tree { Some(ident.to_string()) } else { None });
+                let words = || {
+                    list.iter().filter_map(|tree| {
+                        if let TokenTree::Ident(ident) = tree {
+                            Some(ident.to_string())
+                        } else {
+                            None
+                        }
+                    })
+                };
                 if first == "feature" && words().all(|word| DOC_FEATURES.contains(&word.as_str())) {
                     continue;
                 }
@@ -308,7 +418,10 @@ fn attr_of(attr: &str) -> Option<Attr> {
         // Text that Semilla cannot read: the 5l rule.
         Err(_) => {
             let text = compact(attr).replace(' ', "");
-            return ["#[cfg(", "#[cfg_attr(", "#![cfg(", "#![cfg_attr("].iter().any(|start| text.starts_with(start)).then_some(Attr::Select);
+            return ["#[cfg(", "#[cfg_attr(", "#![cfg(", "#![cfg_attr("]
+                .iter()
+                .any(|start| text.starts_with(start))
+                .then_some(Attr::Select);
         }
     };
     let group = stream.into_iter().find_map(|tree| match tree {
@@ -333,7 +446,9 @@ pub(crate) fn inner_keeps_items(attr: &str) -> bool {
     }) else {
         return false;
     };
-    let Some(TokenTree::Group(list)) = group.stream().into_iter().nth(1) else { return false };
+    let Some(TokenTree::Group(list)) = group.stream().into_iter().nth(1) else {
+        return false;
+    };
     // The first part is the condition. Each other part is an attribute.
     let mut first_of_part = false;
     let mut parts = 0;
@@ -390,16 +505,32 @@ fn tokens(text: &str, macros: &BTreeSet<String>) -> Vec<Tok> {
                             next_free = Some(!semilla_core::names::cfg_free_macro(&word) || macros.contains(&word));
                         }
                     }
-                    let def = !free && index.checked_sub(1).and_then(|at| trees.get(at)).is_some_and(|tree| matches!(tree, TokenTree::Ident(ident) if ident == "fn"));
-                    out.push(Tok { member: after_colons || after_dot || qual.is_some(), prefix: colons(&trees, index + 1), word, qual, free, def, via: false });
+                    let def = !free
+                        && index
+                            .checked_sub(1)
+                            .and_then(|at| trees.get(at))
+                            .is_some_and(|tree| matches!(tree, TokenTree::Ident(ident) if ident == "fn"));
+                    out.push(Tok {
+                        member: after_colons || after_dot || qual.is_some(),
+                        prefix: colons(&trees, index + 1),
+                        word,
+                        qual,
+                        free,
+                        def,
+                        via: false,
+                    });
                 }
                 TokenTree::Group(group) => {
                     // An attribute. The condition of a `cfg` is not a name. A `cfg_attr` of the
                     // allow list and a `doc` have no name of an item.
-                    let attr = group.delimiter() == Delimiter::Bracket && (is_punct(before(1), '#') || (is_punct(before(1), '!') && is_punct(before(2), '#')));
+                    let attr = group.delimiter() == Delimiter::Bracket
+                        && (is_punct(before(1), '#') || (is_punct(before(1), '!') && is_punct(before(2), '#')));
                     if attr {
                         let first = group.stream().into_iter().next().map(|tree| tree.to_string()).unwrap_or_default();
-                        if first == "doc" || matches!(attr_kind(group.stream()), Some(Attr::Free)) || (first == "cfg" && attr_kind(group.stream()).is_some()) {
+                        if first == "doc"
+                            || matches!(attr_kind(group.stream()), Some(Attr::Free))
+                            || (first == "cfg" && attr_kind(group.stream()).is_some())
+                        {
                             continue;
                         }
                         if let Some(Attr::Derive(names)) = attr_kind(group.stream()) {
@@ -409,7 +540,10 @@ fn tokens(text: &str, macros: &BTreeSet<String>) -> Vec<Tok> {
                         }
                     }
                     // The braces of a `use` tree: `a::{b, c}`.
-                    let owner = match (group.delimiter() == Delimiter::Brace && index >= 2 && colons(&trees, index - 2), before(3)) {
+                    let owner = match (
+                        group.delimiter() == Delimiter::Brace && index >= 2 && colons(&trees, index - 2),
+                        before(3),
+                    ) {
                         (true, Some(TokenTree::Ident(owner))) => Some(ident_text(owner)),
                         (true, _) => Some(String::new()),
                         _ => None,
@@ -424,7 +558,11 @@ fn tokens(text: &str, macros: &BTreeSet<String>) -> Vec<Tok> {
     match text.parse::<TokenStream>() {
         Ok(stream) => walk(stream, false, None, macros, &mut out),
         // Text that Semilla cannot read: each word, with no position.
-        Err(_) => out.extend(idents(text).map(|word| Tok { word: word.to_string(), free: true, ..Tok::default() })),
+        Err(_) => out.extend(idents(text).map(|word| Tok {
+            word: word.to_string(),
+            free: true,
+            ..Tok::default()
+        })),
     }
     out
 }
@@ -501,7 +639,9 @@ fn leaves(text: &str) -> Option<Vec<(String, Option<String>)>> {
 pub(crate) fn token_diff<T>(old: &[T], new: &[T], same: impl Fn(&T, &T) -> bool) -> (Vec<bool>, Vec<bool>) {
     let most = old.len().min(new.len());
     let prefix = (0..most).take_while(|at| same(&old[*at], &new[*at])).count();
-    let suffix = (0..most - prefix).take_while(|at| same(&old[old.len() - 1 - at], &new[new.len() - 1 - at])).count();
+    let suffix = (0..most - prefix)
+        .take_while(|at| same(&old[old.len() - 1 - at], &new[new.len() - 1 - at]))
+        .count();
     let (rows, columns) = (old.len() - prefix - suffix, new.len() - prefix - suffix);
     let mut old_changed: Vec<bool> = (0..old.len()).map(|at| at >= prefix && at < prefix + rows).collect();
     let mut new_changed: Vec<bool> = (0..new.len()).map(|at| at >= prefix && at < prefix + columns).collect();
@@ -563,7 +703,9 @@ fn glob_sources(text: &str) -> Vec<String> {
 
 /// The header of an item: its signature without the attributes.
 fn header(item: &Item) -> String {
-    let Ok(stream) = item.signature.parse::<TokenStream>() else { return item.signature.clone() };
+    let Ok(stream) = item.signature.parse::<TokenStream>() else {
+        return item.signature.clone();
+    };
     let trees: Vec<TokenTree> = stream.into_iter().collect();
     let mut at = 0;
     while is_punct(trees.get(at), '#') && matches!(trees.get(at + 1), Some(TokenTree::Group(group)) if group.delimiter() == Delimiter::Bracket) {
@@ -603,37 +745,66 @@ fn path_segments(path: &ast::Path) -> Vec<ast::PathSegment> {
 fn plain_type_path(ty: &ast::Type) -> Option<Vec<ast::PathSegment>> {
     let ast::Type::PathType(path) = ty else { return None };
     let segments = path_segments(&path.path()?);
-    segments.iter().all(|segment| segment.type_anchor().is_none() && segment.name_ref().is_some()).then_some(segments)
+    segments
+        .iter()
+        .all(|segment| segment.type_anchor().is_none() && segment.name_ref().is_some())
+        .then_some(segments)
 }
 
 /// The name of a path segment, without `r#`.
 fn segment_name(segment: &ast::PathSegment) -> String {
-    segment.name_ref().map(|name| name.text().trim_start_matches("r#").to_string()).unwrap_or_default()
+    segment
+        .name_ref()
+        .map(|name| name.text().trim_start_matches("r#").to_string())
+        .unwrap_or_default()
 }
 
 /// The name of a node with a name, without `r#`.
 fn own_name(node: &impl HasName) -> String {
-    node.name().map(|name| name.text().trim_start_matches("r#").to_string()).unwrap_or_default()
+    node.name()
+        .map(|name| name.text().trim_start_matches("r#").to_string())
+        .unwrap_or_default()
 }
 
 fn impl_parts(item: &Item) -> ImplParts {
     let Some(ast::Item::Impl(value)) = semilla_syntax::rs::parse_item(&item.text) else {
         let (head, of_trait) = impl_self(item);
-        return ImplParts { head, of_trait: of_trait.then(|| "?".to_string()), ..ImplParts::default() };
+        return ImplParts {
+            head,
+            of_trait: of_trait.then(|| "?".to_string()),
+            ..ImplParts::default()
+        };
     };
     let (head, qualified) = match value.self_ty().as_ref().and_then(plain_type_path) {
-        Some(segments) => (segments.last().map(segment_name), (segments.len() > 1).then(|| segments.first().map(segment_name)).flatten()),
+        Some(segments) => (
+            segments.last().map(segment_name),
+            (segments.len() > 1).then(|| segments.first().map(segment_name)).flatten(),
+        ),
         None => (None, None),
     };
     let of_trait = value.trait_().map(|path| match &path {
-        ast::Type::PathType(path) => path.path().and_then(|path| path.segment()).map(|segment| segment_name(&segment)).unwrap_or_else(|| "?".to_string()),
+        ast::Type::PathType(path) => path
+            .path()
+            .and_then(|path| path.segment())
+            .map(|segment| segment_name(&segment))
+            .unwrap_or_else(|| "?".to_string()),
         _ => "?".to_string(),
     });
-    let params = value.generic_param_list().into_iter().flat_map(|list| list.generic_params()).filter_map(|param| match param {
-        ast::GenericParam::TypeParam(param) => Some(own_name(&param)),
-        _ => None,
-    });
-    ImplParts { head, qualified, of_trait, params: params.collect(), parsed: true }
+    let params = value
+        .generic_param_list()
+        .into_iter()
+        .flat_map(|list| list.generic_params())
+        .filter_map(|param| match param {
+            ast::GenericParam::TypeParam(param) => Some(own_name(&param)),
+            _ => None,
+        });
+    ImplParts {
+        head,
+        qualified,
+        of_trait,
+        params: params.collect(),
+        parsed: true,
+    }
 }
 
 /// The words of a type, and of them the words that are only behind a pointer. A pointer
@@ -641,7 +812,9 @@ fn impl_parts(item: &Item) -> ImplParts {
 fn type_words(ty: &ast::Type, behind: bool, direct: &mut BTreeSet<String>, shielded: &mut BTreeSet<String>) {
     let pointer = match ty {
         ast::Type::RefType(_) | ast::Type::PtrType(_) => true,
-        other => plain_type_path(other).and_then(|segments| segments.last().map(segment_name)).is_some_and(|name| name == "NonNull"),
+        other => plain_type_path(other)
+            .and_then(|segments| segments.last().map(segment_name))
+            .is_some_and(|name| name == "NonNull"),
     };
     let text = semilla_syntax::rs::compare(ty);
     let target = if behind || pointer { shielded } else { direct };
@@ -665,7 +838,10 @@ fn plain_data(ty: &ast::Type, calm: &BTreeSet<String>, shadow: &BTreeSet<String>
                 (None, None) => (PLAIN.contains(&name.as_str()) && !shadow.contains(&name)) || (segments.len() == 1 && calm.contains(&name)),
                 (Some(args), None) => {
                     let args: Vec<ast::GenericArg> = args.generic_args().collect();
-                    name == "Option" && !shadow.contains(&name) && args.len() == 1 && matches!(args.first(), Some(ast::GenericArg::TypeArg(inner)) if inner.ty().is_some_and(|inner| plain_data(&inner, calm, shadow)))
+                    name == "Option"
+                        && !shadow.contains(&name)
+                        && args.len() == 1
+                        && matches!(args.first(), Some(ast::GenericArg::TypeArg(inner)) if inner.ty().is_some_and(|inner| plain_data(&inner, calm, shadow)))
                 }
                 _ => false,
             }
@@ -689,7 +865,9 @@ fn anchor(ty: &ast::Type, shadow: &BTreeSet<String>) -> bool {
 
 /// True if an attribute of the node can remove the node (a `cfg` that a unit can make false).
 fn selects(node: &SyntaxNode) -> bool {
-    semilla_syntax::load::attribute_texts(node).iter().any(|(_, text)| attr_of(text).is_some_and(|kind| !matches!(kind, Attr::Covered)))
+    semilla_syntax::load::attribute_texts(node)
+        .iter()
+        .any(|(_, text)| attr_of(text).is_some_and(|kind| !matches!(kind, Attr::Covered)))
 }
 
 /// The fields of a field list: the node and the type of each field.
@@ -732,7 +910,8 @@ fn fields_of(item: &Item) -> Option<(Vec<(bool, ast::Type)>, usize, bool)> {
 
 /// The identifiers of a token text.
 fn idents(text: &str) -> impl Iterator<Item = &str> {
-    text.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|token| !token.is_empty() && !token.starts_with(|c: char| c.is_ascii_digit()))
+    text.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .filter(|token| !token.is_empty() && !token.starts_with(|c: char| c.is_ascii_digit()))
 }
 
 /// The tokens of a token text: each identifier, and each other character that is not a space.
@@ -770,7 +949,11 @@ pub(crate) fn rename_pairs(renames: &BTreeMap<String, String>) -> BTreeSet<(Stri
 /// function).
 pub(crate) fn same_text(old: &str, new: &str, pairs: &BTreeSet<(String, String)>) -> bool {
     let (old, new) = (words(old), words(new));
-    old.len() == new.len() && old.iter().zip(&new).all(|(a, b)| a == b || pairs.contains(&(a.to_string(), b.to_string())))
+    old.len() == new.len()
+        && old
+            .iter()
+            .zip(&new)
+            .all(|(a, b)| a == b || pairs.contains(&(a.to_string(), b.to_string())))
 }
 
 /// The segments of an item path. A `::` inside `<…>` does not split.
@@ -807,7 +990,11 @@ fn plain(segment: &str) -> &str {
 /// The name of an item: the last segment of its path. For a field: the name after the dot.
 fn short(item: &Item) -> String {
     let last = segments(&item.path).last().copied().unwrap_or("");
-    let last = if item.kind == ItemKind::Field { last.rsplit('.').next().unwrap_or(last) } else { last };
+    let last = if item.kind == ItemKind::Field {
+        last.rsplit('.').next().unwrap_or(last)
+    } else {
+        last
+    };
     let last = plain(last);
     // A macro call with a path: `cfg_if :: cfg_if!`.
     last.rsplit(':').next().unwrap_or(last).trim().to_string()
@@ -828,7 +1015,11 @@ fn selects_any<'t>(attrs: impl IntoIterator<Item = &'t String>, derive_ok: bool,
 
 fn own_cfg(item: &Item, shadow: &Shadow) -> bool {
     let _at = crate::cfgcond::at(&item.file);
-    selects_any(item.attrs.iter().filter(|attr| !(item.kind == ItemKind::Mod && inner_keeps_items(attr))), matches!(item.kind, ItemKind::Struct | ItemKind::Enum), &|name| shadow.hides(item, name))
+    selects_any(
+        item.attrs.iter().filter(|attr| !(item.kind == ItemKind::Mod && inner_keeps_items(attr))),
+        matches!(item.kind, ItemKind::Struct | ItemKind::Enum),
+        &|name| shadow.hides(item, name),
+    )
 }
 
 /// The crates whose `derive` names have the meaning of their name: the crates of the standard
@@ -922,14 +1113,37 @@ impl Shadow {
         fn gives(import: &Import, name: &str) -> bool {
             import.leaf.as_deref() == Some(name) && import.first != name
         }
-        let masked: BTreeSet<&str> = TRUSTED_CRATES.iter().copied().filter(|name| paths.iter().any(|path| last_name(path) == *name) || imports.values().flatten().any(|import| gives(import, name))).collect();
+        let masked: BTreeSet<&str> = TRUSTED_CRATES
+            .iter()
+            .copied()
+            .filter(|name| paths.iter().any(|path| last_name(path) == *name) || imports.values().flatten().any(|import| gives(import, name)))
+            .collect();
         let crates: BTreeSet<String> = crates.into_iter().collect();
-        let trusted: BTreeSet<String> = TRUSTED_CRATES.iter().copied().filter(|name| !masked.contains(name)).map(str::to_string).chain(crates.iter().cloned()).collect();
-        fn foreign(module: &str, first: &str, depth: usize, paths: &BTreeSet<String>, trusted: &BTreeSet<String>, imports: &BTreeMap<String, Vec<Import>>) -> bool {
+        let trusted: BTreeSet<String> = TRUSTED_CRATES
+            .iter()
+            .copied()
+            .filter(|name| !masked.contains(name))
+            .map(str::to_string)
+            .chain(crates.iter().cloned())
+            .collect();
+        fn foreign(
+            module: &str,
+            first: &str,
+            depth: usize,
+            paths: &BTreeSet<String>,
+            trusted: &BTreeSet<String>,
+            imports: &BTreeMap<String, Vec<Import>>,
+        ) -> bool {
             if ["crate", "self", "super"].contains(&first) || paths.contains(&format!("{module}::{first}")) {
                 return false;
             }
-            let given: Vec<&String> = imports.get(module).into_iter().flatten().filter(|import| gives(import, first)).map(|import| &import.first).collect();
+            let given: Vec<&String> = imports
+                .get(module)
+                .into_iter()
+                .flatten()
+                .filter(|import| gives(import, first))
+                .map(|import| &import.first)
+                .collect();
             if !given.is_empty() {
                 return depth == 0 || given.iter().any(|from| foreign(module, from, depth - 1, paths, trusted, imports));
             }
@@ -981,10 +1195,19 @@ impl Shadow {
                     _ if self.crates.contains(first) => vec![prefix.join("::")],
                     _ => return None,
                 };
-                Some(found.into_iter().filter(|path| self.paths.contains(path) || self.crates.contains(path)).collect())
+                Some(
+                    found
+                        .into_iter()
+                        .filter(|path| self.paths.contains(path) || self.crates.contains(path))
+                        .collect(),
+                )
             }
         }
-        let scopes_of = Scopes { paths: &paths, crates: &crates, imports: &imports };
+        let scopes_of = Scopes {
+            paths: &paths,
+            crates: &crates,
+            imports: &imports,
+        };
         // A glob `use` of a scope of the workspace, and an import of a name from it.
         let mut globs: Vec<(String, Vec<String>)> = Vec::new();
         let mut named: Vec<(Vec<String>, String)> = Vec::new();
@@ -993,9 +1216,17 @@ impl Shadow {
         let mut loose: (BTreeSet<String>, BTreeSet<String>) = Default::default();
         for (module, found) in &imports {
             for import in found {
-                let outside = if import.rooted { !trusted.contains(&import.first) } else { foreign(module, &import.first, 8, &paths, &trusted, &imports) };
+                let outside = if import.rooted {
+                    !trusted.contains(&import.first)
+                } else {
+                    foreign(module, &import.first, 8, &paths, &trusted, &imports)
+                };
                 let mut unsure = false;
-                let scopes = if outside { Some(Vec::new()) } else { scopes_of.targets(module, &import.first, &import.prefix, import.rooted, 8, &mut unsure) };
+                let scopes = if outside {
+                    Some(Vec::new())
+                } else {
+                    scopes_of.targets(module, &import.first, &import.prefix, import.rooted, 8, &mut unsure)
+                };
                 match (&import.leaf, scopes) {
                     (Some(leaf), Some(scopes)) if scopes.is_empty() => drop(shadow.names.insert(leaf.clone())),
                     (Some(leaf), Some(scopes)) => named.push((scopes, leaf.clone())),
@@ -1011,11 +1242,20 @@ impl Shadow {
         let mut edges: Vec<(String, String)> = Vec::new();
         for item in all().filter(|item| item.kind == ItemKind::Other) {
             let own = segments(&item.path)[0].to_string();
-            let Some(ast::Item::ExternCrate(value)) = semilla_syntax::rs::parse_item(&item.text) else { continue };
-            let Some(name) = value.name_ref().map(|name| name.text().to_string()) else { continue };
-            let macro_use = semilla_syntax::load::attribute_texts(value.syntax()).iter().any(|(path, _)| path == "macro_use") || item.attrs.iter().any(|attr| attr.contains("macro_use"));
+            let Some(ast::Item::ExternCrate(value)) = semilla_syntax::rs::parse_item(&item.text) else {
+                continue;
+            };
+            let Some(name) = value.name_ref().map(|name| name.text().to_string()) else {
+                continue;
+            };
+            let macro_use = semilla_syntax::load::attribute_texts(value.syntax())
+                .iter()
+                .any(|(path, _)| path == "macro_use")
+                || item.attrs.iter().any(|attr| attr.contains("macro_use"));
             // `extern crate x as serde;` gives a trusted name to a different crate.
-            let rename = value.rename().map(|rename| rename.name().map(|name| name.text().to_string()).unwrap_or_else(|| "_".into()));
+            let rename = value
+                .rename()
+                .map(|rename| rename.name().map(|name| name.text().to_string()).unwrap_or_else(|| "_".into()));
             let renamed = rename.is_some_and(|rename| rename != name && TRUSTED_CRATES.contains(&rename.as_str()));
             if renamed || (macro_use && !TRUSTED_CRATES.contains(&name.as_str()) && !crates.contains(&name)) {
                 shadow.crates.insert(own);
@@ -1028,7 +1268,11 @@ impl Shadow {
         loop {
             let full = |shadow: &Shadow, scope: &String| shadow.modules.contains(scope) || shadow.crates.contains(segments(scope)[0]);
             let any = !shadow.modules.is_empty() || !shadow.crates.is_empty() || !shadow.names.is_empty();
-            let more_crates: Vec<String> = edges.iter().filter(|(from, to)| full(&shadow, to) && !shadow.crates.contains(from)).map(|(from, _)| from.clone()).collect();
+            let more_crates: Vec<String> = edges
+                .iter()
+                .filter(|(from, to)| full(&shadow, to) && !shadow.crates.contains(from))
+                .map(|(from, _)| from.clone())
+                .collect();
             let more_modules: Vec<String> = globs
                 .iter()
                 .filter(|(_, scopes)| scopes.iter().any(|scope| full(&shadow, scope)))
@@ -1092,7 +1336,9 @@ fn trait_bounds(text: &str) -> Option<Vec<String>> {
         }
         Some(())
     }
-    let Some(ast::Item::Trait(item)) = semilla_syntax::rs::parse_item(text) else { return None };
+    let Some(ast::Item::Trait(item)) = semilla_syntax::rs::parse_item(text) else {
+        return None;
+    };
     if item.eq_token().is_some() {
         return None;
     }
@@ -1128,14 +1374,38 @@ pub(crate) fn use_imports(text: &str) -> Option<Vec<Import>> {
             // `use a::b::{self}` gives the name `b` from the scope `a`.
             UseTree::Name(ident) if ident == "self" && !prefix.is_empty() => {
                 let given = prefix.last().cloned().unwrap_or_default();
-                out.push(Import { first: prefix[0].clone(), leaf: Some(given.clone()), source: given, prefix: prefix[..prefix.len() - 1].to_vec(), rooted });
+                out.push(Import {
+                    first: prefix[0].clone(),
+                    leaf: Some(given.clone()),
+                    source: given,
+                    prefix: prefix[..prefix.len() - 1].to_vec(),
+                    rooted,
+                });
             }
             UseTree::Name(ident) => {
                 let leaf = name(ident);
-                out.push(Import { first: first(prefix, &leaf), leaf: Some(leaf.clone()), source: leaf, prefix: prefix.clone(), rooted });
+                out.push(Import {
+                    first: first(prefix, &leaf),
+                    leaf: Some(leaf.clone()),
+                    source: leaf,
+                    prefix: prefix.clone(),
+                    rooted,
+                });
             }
-            UseTree::Rename(ident, rename) => out.push(Import { first: first(prefix, &name(ident)), leaf: Some(name(rename)), source: name(ident), prefix: prefix.clone(), rooted }),
-            UseTree::Glob => out.push(Import { first: first(prefix, ""), leaf: None, source: String::new(), prefix: prefix.clone(), rooted }),
+            UseTree::Rename(ident, rename) => out.push(Import {
+                first: first(prefix, &name(ident)),
+                leaf: Some(name(rename)),
+                source: name(ident),
+                prefix: prefix.clone(),
+                rooted,
+            }),
+            UseTree::Glob => out.push(Import {
+                first: first(prefix, ""),
+                leaf: None,
+                source: String::new(),
+                prefix: prefix.clone(),
+                rooted,
+            }),
             UseTree::Group(items) => {
                 for tree in items {
                     walk(tree, prefix, rooted, out);
@@ -1152,7 +1422,13 @@ pub(crate) fn use_imports(text: &str) -> Option<Vec<Import>> {
 /// The name of the derive macro that an attribute `proc_macro_derive(Name, …)` defines.
 fn derive_macro(attr: &str) -> Option<String> {
     let (_, rest) = attr.split_once("proc_macro_derive")?;
-    let name: String = rest.trim_start().strip_prefix('(')?.trim_start().chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+    let name: String = rest
+        .trim_start()
+        .strip_prefix('(')?
+        .trim_start()
+        .chars()
+        .take_while(|c| c.is_alphanumeric() || *c == '_')
+        .collect();
     (!name.is_empty()).then_some(name)
 }
 
@@ -1162,7 +1438,17 @@ fn derived(item: &Item, shadow: &Shadow) -> Vec<String> {
         return Vec::new();
     }
     let _at = crate::cfgcond::at(&item.file);
-    item.attrs.iter().filter_map(|attr| if let Some(Attr::Derive(names)) = attr_of(attr) { Some(names) } else { None }).flatten().collect()
+    item.attrs
+        .iter()
+        .filter_map(|attr| {
+            if let Some(Attr::Derive(names)) = attr_of(attr) {
+                Some(names)
+            } else {
+                None
+            }
+        })
+        .flatten()
+        .collect()
 }
 
 /// An item path without the twin suffixes.
@@ -1196,7 +1482,10 @@ fn members(item: &Item) -> Vec<(String, String)> {
         .filter_map(|member| {
             let mut words = idents(member);
             let kind = words.next()?;
-            ["fn", "const", "type"].contains(&kind).then(|| words.next().map(|name| (kind.to_string(), name.to_string()))).flatten()
+            ["fn", "const", "type"]
+                .contains(&kind)
+                .then(|| words.next().map(|name| (kind.to_string(), name.to_string())))
+                .flatten()
         })
         .collect()
 }
@@ -1216,7 +1505,15 @@ fn member_values(item: &Item) -> Vec<(String, bool, String)> {
                 .into_iter()
                 .flat_map(|list| list.assoc_items())
                 .filter_map(|member| match member {
-                    ast::AssocItem::Const(constant) => Some((own_name(&constant), false, format!("{} = {}", text(constant.ty().as_ref().map(|n| n as &dyn AstNode))?, text(constant.body().as_ref().map(|n| n as &dyn AstNode))?))),
+                    ast::AssocItem::Const(constant) => Some((
+                        own_name(&constant),
+                        false,
+                        format!(
+                            "{} = {}",
+                            text(constant.ty().as_ref().map(|n| n as &dyn AstNode))?,
+                            text(constant.body().as_ref().map(|n| n as &dyn AstNode))?
+                        ),
+                    )),
                     ast::AssocItem::TypeAlias(ty) => Some((own_name(&ty), true, text(ty.ty().as_ref().map(|n| n as &dyn AstNode))?)),
                     _ => None,
                 })
@@ -1228,7 +1525,17 @@ fn member_values(item: &Item) -> Vec<(String, bool, String)> {
                 .into_iter()
                 .flat_map(|list| list.assoc_items())
                 .filter_map(|member| match member {
-                    ast::AssocItem::Const(constant) => constant.body().map(|expr| (own_name(&constant), false, format!("{} = {}", text(constant.ty().as_ref().map(|n| n as &dyn AstNode)).unwrap_or_default(), semilla_syntax::rs::compare(&expr)))),
+                    ast::AssocItem::Const(constant) => constant.body().map(|expr| {
+                        (
+                            own_name(&constant),
+                            false,
+                            format!(
+                                "{} = {}",
+                                text(constant.ty().as_ref().map(|n| n as &dyn AstNode)).unwrap_or_default(),
+                                semilla_syntax::rs::compare(&expr)
+                            ),
+                        )
+                    }),
                     ast::AssocItem::TypeAlias(ty) => ty.ty().map(|value| (own_name(&ty), true, semilla_syntax::rs::compare(&value))),
                     _ => None,
                 })
@@ -1236,7 +1543,11 @@ fn member_values(item: &Item) -> Vec<(String, bool, String)> {
         }
         _ => {}
     }
-    members(item).into_iter().filter(|(kind, _)| kind != "fn").map(|(kind, name)| (name, kind == "type", item.text.clone())).collect()
+    members(item)
+        .into_iter()
+        .filter(|(kind, _)| kind != "fn")
+        .map(|(kind, name)| (name, kind == "type", item.text.clone()))
+        .collect()
 }
 
 /// The names that a `use` item gives, and true for a glob import.
@@ -1311,7 +1622,9 @@ fn use_sources(text: &str) -> Vec<String> {
 /// True for the definition of a macro (`macro_rules! name { … }`), false for a macro call.
 fn is_definition(text: &str) -> bool {
     let Ok(stream) = text.parse::<TokenStream>() else { return false };
-    let first = stream.into_iter().find(|tree| !matches!(tree, TokenTree::Punct(_)) && !matches!(tree, TokenTree::Group(group) if group.delimiter() == Delimiter::Bracket));
+    let first = stream
+        .into_iter()
+        .find(|tree| !matches!(tree, TokenTree::Punct(_)) && !matches!(tree, TokenTree::Group(group) if group.delimiter() == Delimiter::Bracket));
     matches!(first, Some(TokenTree::Ident(ident)) if ident == "macro_rules")
 }
 
@@ -1319,7 +1632,11 @@ fn is_definition(text: &str) -> bool {
 fn made_names(text: &str) -> Vec<String> {
     let words: Vec<&str> = idents(text).filter(|word| !["mut", "unsafe", "async", "extern"].contains(word)).collect();
     let keywords = ["fn", "const", "static", "type", "struct", "enum", "union", "trait", "mod", "macro_rules"];
-    words.windows(2).filter(|pair| keywords.contains(&pair[0]) && !WORDS.contains(&pair[1])).map(|pair| pair[1].to_string()).collect()
+    words
+        .windows(2)
+        .filter(|pair| keywords.contains(&pair[0]) && !WORDS.contains(&pair[1]))
+        .map(|pair| pair[1].to_string())
+        .collect()
 }
 
 /// The module of an item: the path without the last segment.
@@ -1351,7 +1668,9 @@ fn const_default(item: &Item) -> bool {
         }
     }
     generics.iter().flat_map(|list| list.generic_params()).any(|param| match param {
-        ast::GenericParam::ConstParam(param) => param.default_val().is_some_and(|default| !default.expr().is_some_and(|expr| literal(&expr))),
+        ast::GenericParam::ConstParam(param) => param
+            .default_val()
+            .is_some_and(|default| !default.expr().is_some_and(|expr| literal(&expr))),
         _ => false,
     })
 }
@@ -1400,7 +1719,13 @@ struct Expanded {
 
 impl Expanded {
     fn tok(&self) -> Tok {
-        Tok { word: self.word.clone(), member: self.member, qual: self.qual.clone(), prefix: self.prefix, ..Tok::default() }
+        Tok {
+            word: self.word.clone(),
+            member: self.member,
+            qual: self.qual.clone(),
+            prefix: self.prefix,
+            ..Tok::default()
+        }
     }
 }
 
@@ -1546,7 +1871,13 @@ impl Facts {
             // the item stable. Semilla does not read these.
             "foreign" | "unstable" => true,
             _ => match kind.strip_prefix("closed:").and_then(|rest| rest.split_once(':')) {
-                Some((name, head)) => self.any || self.traits.get(name).is_some_and(|heads| head == "*" || heads.contains("*") || heads.contains(head)),
+                Some((name, head)) => {
+                    self.any
+                        || self
+                            .traits
+                            .get(name)
+                            .is_some_and(|heads| head == "*" || heads.contains("*") || heads.contains(head))
+                }
                 // A new kind: the safe side.
                 None => true,
             },
@@ -1586,7 +1917,12 @@ impl<'a> Opaque<'a> {
     /// give (see `wide`).
     fn widen(&self, narrow: &[Tok], text: &str) -> Vec<Tok> {
         let mut made: Vec<Tok> = narrow.to_vec();
-        let extra = |word: String| Tok { word, free: true, via: true, ..Tok::default() };
+        let extra = |word: String| Tok {
+            word,
+            free: true,
+            via: true,
+            ..Tok::default()
+        };
         let mut wild: BTreeSet<String> = BTreeSet::new();
         let mut note_calls = |calls: &BTreeSet<String>, queue: &mut Vec<String>| {
             for name in calls {
@@ -1599,7 +1935,11 @@ impl<'a> Opaque<'a> {
         };
         // A word of the text with the name of a macro can be a call after the expansion
         // (`outer!(inner)`).
-        let mut queue: Vec<String> = narrow.iter().filter(|tok| self.macro_words.contains_key(&tok.word)).map(|tok| tok.word.clone()).collect();
+        let mut queue: Vec<String> = narrow
+            .iter()
+            .filter(|tok| self.macro_words.contains_key(&tok.word))
+            .map(|tok| tok.word.clone())
+            .collect();
         note_calls(&macro_calls(text), &mut queue);
         let mut seen = BTreeSet::new();
         while let Some(name) = queue.pop() {
@@ -1644,7 +1984,12 @@ impl<'a> Opaque<'a> {
                 if ["", "self", "super", "crate"].contains(&source.as_str()) || self.renames.contains(source) {
                     return true;
                 }
-                queue.extend(self.modules.iter().filter(|known| known.rsplit("::").next() == Some(source.as_str())).cloned());
+                queue.extend(
+                    self.modules
+                        .iter()
+                        .filter(|known| known.rsplit("::").next() == Some(source.as_str()))
+                        .cloned(),
+                );
             }
         }
         false
@@ -1660,9 +2005,18 @@ impl<'a> Opaque<'a> {
             if !seen.insert((module.clone(), private)) {
                 continue;
             }
-            let sources = if private { self.glob_from.get(&module) } else { self.glob_pub.get(&module) };
+            let sources = if private {
+                self.glob_from.get(&module)
+            } else {
+                self.glob_pub.get(&module)
+            };
             for source in sources.into_iter().flatten() {
-                let found: Vec<String> = self.modules.iter().filter(|known| known.rsplit("::").next() == Some(source.as_str())).cloned().collect();
+                let found: Vec<String> = self
+                    .modules
+                    .iter()
+                    .filter(|known| known.rsplit("::").next() == Some(source.as_str()))
+                    .cloned()
+                    .collect();
                 if found.is_empty() || ["", "self", "super", "crate"].contains(&source.as_str()) || self.renames.contains(source) {
                     return None;
                 }
@@ -1725,7 +2079,10 @@ impl<'a> Opaque<'a> {
                 Some(owner) => {
                     owner.is_empty()
                         || self.renames.contains(owner)
-                        || self.modules.iter().any(|known| known.rsplit("::").next() == Some(owner.as_str()) && self.sees(known, module))
+                        || self
+                            .modules
+                            .iter()
+                            .any(|known| known.rsplit("::").next() == Some(owner.as_str()) && self.sees(known, module))
                 }
             },
             (Form::Path, _) => place(),
@@ -1734,13 +2091,20 @@ impl<'a> Opaque<'a> {
 
     /// True if the token is a hard name for the reader `item`.
     fn reads(&self, item: &Item, tok: &Tok) -> bool {
-        tok.wild() || self.hard.get(&tok.word).is_some_and(|causes| causes.iter().any(|cause| self.hit(item, tok, cause)))
+        tok.wild()
+            || self
+                .hard
+                .get(&tok.word)
+                .is_some_and(|causes| causes.iter().any(|cause| self.hit(item, tok, cause)))
     }
 
     /// The first hard name in a text of the item that `test` accepts. The text is not a body:
     /// the names that its macro calls can give count (batch 5p).
     fn first_hit(&self, item: &Item, text: &str, test: &dyn Fn(&str) -> bool) -> Option<String> {
-        self.wide(text).iter().find(|tok| (tok.via || test(&tok.word)) && self.reads(item, tok)).map(|tok| tok.word.clone())
+        self.wide(text)
+            .iter()
+            .find(|tok| (tok.via || test(&tok.word)) && self.reads(item, tok))
+            .map(|tok| tok.word.clone())
     }
 
     /// The hard names of an item of one side, with the count of each one: in the tokens of
@@ -1779,20 +2143,36 @@ impl<'a> Opaque<'a> {
             return;
         }
         let causes = self.hard.entry(name.to_string()).or_default();
-        if !causes.iter().any(|cause| cause.root == root && cause.place == scope.0 && cause.form == scope.1) {
-            causes.push(Cause { text: text.to_string(), root, place: scope.0, form: scope.1 });
+        if !causes
+            .iter()
+            .any(|cause| cause.root == root && cause.place == scope.0 && cause.form == scope.1)
+        {
+            causes.push(Cause {
+                text: text.to_string(),
+                root,
+                place: scope.0,
+                form: scope.1,
+            });
         }
     }
 
     /// True if the name is hard in this scope (or in each scope) for each reader.
     fn known(&self, name: &str, scope: &(Place, Form)) -> bool {
-        self.hard.get(name).is_some_and(|causes| causes.iter().any(|cause| cause.root.is_none() && ((cause.place == scope.0 && cause.form == scope.1) || (cause.place == Place::Any && cause.form == Form::Any))))
+        self.hard.get(name).is_some_and(|causes| {
+            causes.iter().any(|cause| {
+                cause.root.is_none() && ((cause.place == scope.0 && cause.form == scope.1) || (cause.place == Place::Any && cause.form == Form::Any))
+            })
+        })
     }
 
     /// The scope of the name of an item: where the name can mean the item.
     fn scope(&self, item: &Item) -> (Place, Form) {
         let parts = segments(&item.path);
-        let parent = parts[..parts.len().saturating_sub(1)].iter().map(|part| plain(part)).collect::<Vec<_>>().join("::");
+        let parent = parts[..parts.len().saturating_sub(1)]
+            .iter()
+            .map(|part| plain(part))
+            .collect::<Vec<_>>()
+            .join("::");
         if self.modules.contains(&parent) {
             // A path of the module: `name`, `self::name`, `module::name`.
             (Place::Module(parent), Form::Path)
@@ -1838,7 +2218,9 @@ impl<'a> Opaque<'a> {
 /// with no `cfg` of a pointer type or a primitive type: the struct is never a type with the
 /// size zero. An enum needs two variants with no `cfg`, and only plain data.
 fn holdable(item: &Item, dependent: &BTreeSet<String>, calm: &BTreeSet<String>, shadow: &BTreeSet<String>, droppers: &BTreeSet<String>) -> bool {
-    let Some((fields, count, is_struct)) = fields_of(item) else { return false };
+    let Some((fields, count, is_struct)) = fields_of(item) else {
+        return false;
+    };
     if droppers.contains(&short(item)) {
         return false;
     }
@@ -1884,7 +2266,17 @@ impl<'a> Opaque<'a> {
         }
         paths.any(|path| {
             let module = path.rsplit_once("::").map(|(module, _)| module).unwrap_or("");
-            !self.modules.contains(module) || self.hit(item, tok, &Cause { text: String::new(), root: None, place: Place::Module(module.to_string()), form: Form::Path })
+            !self.modules.contains(module)
+                || self.hit(
+                    item,
+                    tok,
+                    &Cause {
+                        text: String::new(),
+                        root: None,
+                        place: Place::Module(module.to_string()),
+                        form: Form::Path,
+                    },
+                )
         })
     }
 
@@ -1933,7 +2325,11 @@ impl<'a> Opaque<'a> {
         let mut scan = Scan::new(before, after);
         let all = || [before, after].into_iter().flat_map(|ws| ws.items.values());
         // The names of the derive macros that the workspace defines.
-        let own_derives: BTreeSet<String> = all().filter(|item| item.kind == ItemKind::Fn).flat_map(|item| item.attrs.iter()).filter_map(|attr| derive_macro(attr)).collect();
+        let own_derives: BTreeSet<String> = all()
+            .filter(|item| item.kind == ItemKind::Fn)
+            .flat_map(|item| item.attrs.iter())
+            .filter_map(|attr| derive_macro(attr))
+            .collect();
         let key = |item: &Item| item as *const Item as usize;
 
         // The modules, the types, the traits, and the macros.
@@ -1959,7 +2355,11 @@ impl<'a> Opaque<'a> {
         let mut paths: BTreeSet<String> = all().map(|item| plain_path(&item.path)).collect();
         for item in all().filter(|item| item.kind == ItemKind::Impl) {
             let last = segments(&item.path).last().copied().unwrap_or("");
-            paths.insert(format!("{}::{}", plain_path(&module_of(item)), plain(last).trim_start_matches("impl ").trim()));
+            paths.insert(format!(
+                "{}::{}",
+                plain_path(&module_of(item)),
+                plain(last).trim_start_matches("impl ").trim()
+            ));
         }
         for path in &paths {
             let parts = segments(path);
@@ -1985,7 +2385,13 @@ impl<'a> Opaque<'a> {
         let mut calls_in: BTreeSet<String> = BTreeSet::new();
         let mut droppers: BTreeSet<String> = BTreeSet::new();
         let mut shapes: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        let shape = |item: &Item| words(&header(item)).into_iter().map(|word| if NUMERIC.contains(&word) { "_" } else { word }).collect::<Vec<_>>().join(" ");
+        let shape = |item: &Item| {
+            words(&header(item))
+                .into_iter()
+                .map(|word| if NUMERIC.contains(&word) { "_" } else { word })
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
         for item in all() {
             names_all.insert(short(item));
             if item.kind == ItemKind::Macro && !is_definition(&item.text) {
@@ -1994,7 +2400,9 @@ impl<'a> Opaque<'a> {
             match item.kind {
                 ItemKind::Use | ItemKind::Other => {
                     let text: Vec<&str> = idents(&item.text).collect();
-                    opaque.renames.extend(text.windows(2).filter(|pair| pair[0] == "as").map(|pair| pair[1].to_string()));
+                    opaque
+                        .renames
+                        .extend(text.windows(2).filter(|pair| pair[0] == "as").map(|pair| pair[1].to_string()));
                     if item.kind == ItemKind::Use {
                         let module = opaque.module(&item.path);
                         let (leaves, _) = use_leaves(&item.text);
@@ -2040,23 +2448,40 @@ impl<'a> Opaque<'a> {
             let local_here = |name: &str| {
                 let seen = opaque.visible(&opaque.module(&item.path));
                 opaque.defined.iter().any(|path| last_name(path) == name)
-                    && seen.is_some_and(|seen| !seen.iter().any(|module| calls_in.contains(module) || alias_in.get(name).is_some_and(|found| found.contains(module)) || leaves_in.get(module).is_some_and(|leaves| leaves.contains(name))))
+                    && seen.is_some_and(|seen| {
+                        !seen.iter().any(|module| {
+                            calls_in.contains(module)
+                                || alias_in.get(name).is_some_and(|found| found.contains(module))
+                                || leaves_in.get(module).is_some_and(|leaves| leaves.contains(name))
+                        })
+                    })
             };
             let standard = |name: &str| STD_TYPES.contains(&name) && !shadow.contains(name);
-            let head = parts.head.clone().filter(|name| parts.parsed && !parts.params.contains(name) && !WORDS.contains(&name.as_str()) && !opaque.renames.contains(name)).and_then(|name| match parts.qualified.as_deref() {
-                None => {
-                    let here = format!("{}::{name}", plain_path(&module_of(item)));
-                    if (opaque.defined.contains(&here) && !alias_paths.contains(&here)) || local(&name) || local_here(&name) {
-                        Some(Head::Local(name))
-                    } else {
-                        standard(&name).then_some(Head::Std(name))
+            let head = parts
+                .head
+                .clone()
+                .filter(|name| parts.parsed && !parts.params.contains(name) && !WORDS.contains(&name.as_str()) && !opaque.renames.contains(name))
+                .and_then(|name| match parts.qualified.as_deref() {
+                    None => {
+                        let here = format!("{}::{name}", plain_path(&module_of(item)));
+                        if (opaque.defined.contains(&here) && !alias_paths.contains(&here)) || local(&name) || local_here(&name) {
+                            Some(Head::Local(name))
+                        } else {
+                            standard(&name).then_some(Head::Std(name))
+                        }
                     }
-                }
-                Some("std" | "core" | "alloc") => (standard(&name) && !shadow.contains(parts.qualified.as_deref().unwrap_or(""))).then_some(Head::Std(name)),
-                Some(first) if ["crate", "self", "super"].contains(&first) || opaque.modules.iter().any(|module| module.rsplit("::").next() == Some(first)) => local(&name).then_some(Head::Local(name)),
-                // The first segment can only be a crate outside the workspace.
-                Some(first) => (!shadow.contains(first)).then_some(Head::Foreign(name)),
-            });
+                    Some("std" | "core" | "alloc") => {
+                        (standard(&name) && !shadow.contains(parts.qualified.as_deref().unwrap_or(""))).then_some(Head::Std(name))
+                    }
+                    Some(first)
+                        if ["crate", "self", "super"].contains(&first)
+                            || opaque.modules.iter().any(|module| module.rsplit("::").next() == Some(first)) =>
+                    {
+                        local(&name).then_some(Head::Local(name))
+                    }
+                    // The first segment can only be a crate outside the workspace.
+                    Some(first) => (!shadow.contains(first)).then_some(Head::Foreign(name)),
+                });
             // The scope of the members.
             let last = segments(&item.path).last().copied().unwrap_or("");
             let owner = format!("{}::{}", plain_path(&module_of(item)), plain(last).trim_start_matches("impl ").trim());
@@ -2074,7 +2499,12 @@ impl<'a> Opaque<'a> {
         let empty = BTreeSet::new();
         let mut calm: BTreeSet<String> = BTreeSet::new();
         let mut not_calm: BTreeSet<String> = BTreeSet::new();
-        for item in all().filter(|item| matches!(item.kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Type | ItemKind::Other | ItemKind::Trait)) {
+        for item in all().filter(|item| {
+            matches!(
+                item.kind,
+                ItemKind::Struct | ItemKind::Enum | ItemKind::Type | ItemKind::Other | ItemKind::Trait
+            )
+        }) {
             let _at = crate::cfgcond::at(&item.file);
             let good = item.kind == ItemKind::Enum
                 && !droppers.contains(&short(item))
@@ -2100,7 +2530,12 @@ impl<'a> Opaque<'a> {
         // (batch 5q, part C3). The macro can give a different type in a different
         // configuration: the `impl` has the rule of an `impl` under `cfg`.
         let own_macros = opaque.macros.clone();
-        let by_macro = |item: &Item| item.kind == ItemKind::Impl && macro_calls(&item.signature).iter().any(|name| !semilla_core::names::cfg_free_macro(name) && !own_macros.contains(name));
+        let by_macro = |item: &Item| {
+            item.kind == ItemKind::Impl
+                && macro_calls(&item.signature)
+                    .iter()
+                    .any(|name| !semilla_core::names::cfg_free_macro(name) && !own_macros.contains(name))
+        };
         let rooted = |item: &Item| own_cfg(item, &masks) || by_macro(item);
         for (side, ws) in [before, after].into_iter().enumerate() {
             // The roots: each item with its own attribute, and each module file with an inner
@@ -2121,17 +2556,27 @@ impl<'a> Opaque<'a> {
                 if rooted(item) {
                     return Some(item.path.clone());
                 }
-                let lines = |root: &&&Item| root.file == item.file && root.line_start <= item.line_start && item.line_end <= root.line_end && root.path != item.path;
+                let lines = |root: &&&Item| {
+                    root.file == item.file && root.line_start <= item.line_start && item.line_end <= root.line_end && root.path != item.path
+                };
                 let module = |root: &&&Item| root.kind == ItemKind::Mod && item.path.starts_with(&format!("{}::", root.path));
                 if let Some(root) = roots.iter().find(|root| module(root) || lines(root)) {
                     return Some(root.path.clone());
                 }
-                inner.iter().find(|module| item.path == **module || item.path.starts_with(&format!("{module}::"))).cloned()
+                inner
+                    .iter()
+                    .find(|module| item.path == **module || item.path.starts_with(&format!("{module}::")))
+                    .cloned()
             };
             // A reader is exempt only inside a module root, or if it is the root itself.
             let exempt_root = |item: &Item| -> Option<String> {
-                let module = roots.iter().find(|root| root.kind == ItemKind::Mod && (root.path == item.path || item.path.starts_with(&format!("{}::", root.path)))).map(|root| root.path.clone());
-                module.or_else(|| inner.iter().find(|module| item.path.starts_with(&format!("{module}::"))).cloned()).or_else(|| rooted(item).then(|| item.path.clone()))
+                let module = roots
+                    .iter()
+                    .find(|root| root.kind == ItemKind::Mod && (root.path == item.path || item.path.starts_with(&format!("{}::", root.path))))
+                    .map(|root| root.path.clone());
+                module
+                    .or_else(|| inner.iter().find(|module| item.path.starts_with(&format!("{module}::"))).cloned())
+                    .or_else(|| rooted(item).then(|| item.path.clone()))
             };
             // The items below covered conditions only (batch 5s, part C).
             let covered_attr = |attrs: &[String]| attrs.iter().any(|attr| matches!(attr_of(attr), Some(Attr::Covered)));
@@ -2140,7 +2585,12 @@ impl<'a> Opaque<'a> {
                 covered_attr(attrs)
             };
             let soft_roots: Vec<&Item> = ws.items.values().filter(|item| covered_at(&item.file, &item.attrs)).collect();
-            let soft_inner: Vec<String> = ws.inner_attrs.iter().filter(|(_, (file, attrs))| covered_at(file, attrs)).map(|(module, _)| module.replace('-', "_")).collect();
+            let soft_inner: Vec<String> = ws
+                .inner_attrs
+                .iter()
+                .filter(|(_, (file, attrs))| covered_at(file, attrs))
+                .map(|(module, _)| module.replace('-', "_"))
+                .collect();
             let mut hard_paths = BTreeSet::new();
             for item in ws.items.values() {
                 if above(item).is_some() {
@@ -2151,7 +2601,11 @@ impl<'a> Opaque<'a> {
                     let lines = root.file == item.file && root.line_start <= item.line_start && item.line_end <= root.line_end;
                     lines || (root.kind == ItemKind::Mod && item.path.starts_with(&format!("{}::", root.path)))
                 };
-                if soft_roots.iter().any(|root| inside(&root)) || soft_inner.iter().any(|module| item.path == *module || item.path.starts_with(&format!("{module}::"))) {
+                if soft_roots.iter().any(|root| inside(&root))
+                    || soft_inner
+                        .iter()
+                        .any(|module| item.path == *module || item.path.starts_with(&format!("{module}::")))
+                {
                     opaque.covered[side].insert(plain_path(&item.path));
                 }
             }
@@ -2171,11 +2625,20 @@ impl<'a> Opaque<'a> {
                 if item.kind == ItemKind::Impl && root.is_some() {
                     // The text names the attribute with its condition (batch 7b, part 4.1): the
                     // attribute of the `impl`, or of the root above it.
-                    let selecting = |attrs: &[String]| attrs.iter().find(|attr| matches!(attr_of(attr), Some(Attr::Select) | Some(Attr::Derive(_)))).map(|attr| format!("`{}`", compact(attr).replace('`', "").chars().take(80).collect::<String>()));
+                    let selecting = |attrs: &[String]| {
+                        attrs
+                            .iter()
+                            .find(|attr| matches!(attr_of(attr), Some(Attr::Select) | Some(Attr::Derive(_))))
+                            .map(|attr| format!("`{}`", compact(attr).replace('`', "").chars().take(80).collect::<String>()))
+                    };
                     let condition = selecting(&item.attrs)
                         .or_else(|| root.as_ref().and_then(|root| ws.items.get(root)).and_then(|root| selecting(&root.attrs)))
                         .unwrap_or_else(|| "`cfg`".to_string());
-                    let text = if by_macro(item) { "an `impl` with a macro call in its header".to_string() } else { format!("an `impl` under {condition}") };
+                    let text = if by_macro(item) {
+                        "an `impl` with a macro call in its header".to_string()
+                    } else {
+                        format!("an `impl` under {condition}")
+                    };
                     let text = text.as_str();
                     opaque.facts.some |= by_macro(item);
                     opaque.facts.any |= by_macro(item);
@@ -2184,7 +2647,10 @@ impl<'a> Opaque<'a> {
                     let Some(of_trait) = &parts.of_trait else {
                         // An inherent `impl`: a body gets a member only by its name, with a
                         // value or a path of the type.
-                        let scope = head.as_ref().map(|head| (Place::Type(head.name().to_string()), Form::Member)).unwrap_or((Place::Any, Form::Any));
+                        let scope = head
+                            .as_ref()
+                            .map(|head| (Place::Type(head.name().to_string()), Form::Member))
+                            .unwrap_or((Place::Any, Form::Any));
                         for (kind, member) in own {
                             opaque.add(&member, text, exempt.clone(), scope.clone());
                             if kind == "type" {
@@ -2199,7 +2665,10 @@ impl<'a> Opaque<'a> {
                     // type of a number with no suffix), or if Semilla does not know the trait.
                     // The trait fact (batch 5q): the configuration selects an `impl` of this
                     // trait for this type.
-                    let fact_head = parts.head.clone().filter(|name| parts.parsed && !parts.params.contains(name) && !opaque.renames.contains(name) && !alias_names.contains(name));
+                    let fact_head = parts
+                        .head
+                        .clone()
+                        .filter(|name| parts.parsed && !parts.params.contains(name) && !opaque.renames.contains(name) && !alias_names.contains(name));
                     opaque.facts.of_trait(of_trait, fact_head.as_deref().unwrap_or("*"));
                     opaque.facts.any |= !parts.parsed || of_trait == "?" || opaque.renames.contains(of_trait);
                     let mut names: BTreeSet<String> = own.iter().map(|(_, member)| member.clone()).collect();
@@ -2236,7 +2705,10 @@ impl<'a> Opaque<'a> {
                         }
                         (true, Some(Head::Local(head))) => {
                             opaque.opaque_name(head);
-                            let scopes: Vec<(Place, Form)> = all().filter(|other| matches!(other.kind, ItemKind::Struct | ItemKind::Enum) && short(other) == *head).map(|other| opaque.scope(other)).collect();
+                            let scopes: Vec<(Place, Form)> = all()
+                                .filter(|other| matches!(other.kind, ItemKind::Struct | ItemKind::Enum) && short(other) == *head)
+                                .map(|other| opaque.scope(other))
+                                .collect();
                             for scope in scopes {
                                 opaque.add(head, text, exempt.clone(), scope);
                             }
@@ -2290,7 +2762,11 @@ impl<'a> Opaque<'a> {
                         opaque.facts.some = true;
                         opaque.facts.any = true;
                         opaque.globs.insert(plain_path(&module_of(item)));
-                        let texts = scan.definitions(name.as_str()).into_iter().map(|item| item.text.as_str()).chain([item.text.as_str()]);
+                        let texts = scan
+                            .definitions(name.as_str())
+                            .into_iter()
+                            .map(|item| item.text.as_str())
+                            .chain([item.text.as_str()]);
                         for made in texts.flat_map(made_names) {
                             opaque.add(&made, "a macro with `cfg` makes it", None, (Place::Any, Form::Any));
                             alias.insert(made);
@@ -2358,15 +2834,28 @@ impl<'a> Opaque<'a> {
                         opaque.facts.fields = true;
                         let what = if item.kind == ItemKind::Field { "field" } else { "variant" };
                         // The owner: the struct, or the enum of the variant.
-                        let owner = item.path.rsplit_once(if item.kind == ItemKind::Field { "." } else { "::" }).map(|(owner, _)| owner).unwrap_or("");
+                        let owner = item
+                            .path
+                            .rsplit_once(if item.kind == ItemKind::Field { "." } else { "::" })
+                            .map(|(owner, _)| owner)
+                            .unwrap_or("");
                         let is_type = |found: &&Item| matches!(found.kind, ItemKind::Struct | ItemKind::Enum);
-                        let found = ws.items.get(owner).filter(is_type).or_else(|| owner.rsplit_once("::").and_then(|(parent, _)| ws.items.get(parent)).filter(is_type));
+                        let found = ws
+                            .items
+                            .get(owner)
+                            .filter(is_type)
+                            .or_else(|| owner.rsplit_once("::").and_then(|(parent, _)| ws.items.get(parent)).filter(is_type));
                         match found {
                             // The name selects the field or the variant only with a value of
                             // the type. The loop below decides between the hold set and the
                             // opaque types.
                             Some(found) => {
-                                opaque.add(&name, &format!("a {what} under {attr}"), exempt.clone(), (Place::Type(short(found)), Form::Any));
+                                opaque.add(
+                                    &name,
+                                    &format!("a {what} under {attr}"),
+                                    exempt.clone(),
+                                    (Place::Type(short(found)), Form::Any),
+                                );
                                 owners.insert(plain_path(&found.path));
                             }
                             None => {
@@ -2390,27 +2879,61 @@ impl<'a> Opaque<'a> {
                         leaves.extend(sources.iter().filter(|source| !leaves.contains(source)).cloned().collect::<Vec<_>>());
                         for leaf in leaves {
                             if sources.contains(&leaf) {
-                                let local: Vec<String> = all().filter(|other| other.kind == ItemKind::Trait && short(other) == leaf).flat_map(|other| members(other)).map(|(_, member)| member).collect();
+                                let local: Vec<String> = all()
+                                    .filter(|other| other.kind == ItemKind::Trait && short(other) == leaf)
+                                    .flat_map(|other| members(other))
+                                    .map(|(_, member)| member)
+                                    .collect();
                                 let known = trait_names(&leaf).into_iter().flatten().map(|member| member.to_string());
                                 for member in local.into_iter().chain(known) {
-                                    opaque.add(&member, &format!("a `use` of a trait under {attr}"), exempt.clone(), (Place::Module(module.clone()), Form::Member));
+                                    opaque.add(
+                                        &member,
+                                        &format!("a `use` of a trait under {attr}"),
+                                        exempt.clone(),
+                                        (Place::Module(module.clone()), Form::Member),
+                                    );
                                 }
-                                glob |= leaf.starts_with(char::is_uppercase) && !all().any(|other| other.kind == ItemKind::Trait && short(other) == leaf) && trait_names(&leaf).is_none() && !STD_TYPES.contains(&leaf.as_str());
+                                glob |= leaf.starts_with(char::is_uppercase)
+                                    && !all().any(|other| other.kind == ItemKind::Trait && short(other) == leaf)
+                                    && trait_names(&leaf).is_none()
+                                    && !STD_TYPES.contains(&leaf.as_str());
                                 continue;
                             }
-                            opaque.add(&leaf, &format!("a `use` under {attr}"), exempt.clone(), (Place::Module(module.clone()), Form::Path));
+                            opaque.add(
+                                &leaf,
+                                &format!("a `use` under {attr}"),
+                                exempt.clone(),
+                                (Place::Module(module.clone()), Form::Path),
+                            );
                             // A trait gives its methods to each body of the module.
-                            let local: Vec<String> = all().filter(|other| other.kind == ItemKind::Trait && short(other) == leaf).flat_map(|other| members(other)).map(|(_, member)| member).collect();
+                            let local: Vec<String> = all()
+                                .filter(|other| other.kind == ItemKind::Trait && short(other) == leaf)
+                                .flat_map(|other| members(other))
+                                .map(|(_, member)| member)
+                                .collect();
                             let known = trait_names(&leaf).into_iter().flatten().map(|member| member.to_string());
                             for member in local.into_iter().chain(known) {
-                                opaque.add(&member, &format!("a `use` of a trait under {attr}"), exempt.clone(), (Place::Module(module.clone()), Form::Member));
+                                opaque.add(
+                                    &member,
+                                    &format!("a `use` of a trait under {attr}"),
+                                    exempt.clone(),
+                                    (Place::Module(module.clone()), Form::Member),
+                                );
                             }
                             // A name that can be a trait with methods that Semilla cannot list.
-                            glob |= leaf.starts_with(char::is_uppercase) && !names_all.contains(&leaf) && trait_names(&leaf).is_none() && !STD_TYPES.contains(&leaf.as_str());
+                            glob |= leaf.starts_with(char::is_uppercase)
+                                && !names_all.contains(&leaf)
+                                && trait_names(&leaf).is_none()
+                                && !STD_TYPES.contains(&leaf.as_str());
                             alias.insert(leaf);
                         }
                         if glob {
-                            opaque.add(last_name(&module), &format!("a glob `use` under {attr}"), None, (Place::Any, Form::Prefix));
+                            opaque.add(
+                                last_name(&module),
+                                &format!("a glob `use` under {attr}"),
+                                None,
+                                (Place::Any, Form::Prefix),
+                            );
                             opaque.globs.insert(module);
                         }
                     }
@@ -2441,7 +2964,9 @@ impl<'a> Opaque<'a> {
                             && !idents(&item.signature).any(|word| word == "const")
                             && !opaque.glob_from.contains_key(&module)
                             && !leaves_in.get(&module).is_some_and(|leaves| leaves.contains(&name))
-                            && all().filter(|other| plain_path(&other.path) == path).all(|other| other.kind == ItemKind::Fn && header(other) == header(item) && plain_attrs(other));
+                            && all()
+                                .filter(|other| plain_path(&other.path) == path)
+                                .all(|other| other.kind == ItemKind::Fn && header(other) == header(item) && plain_attrs(other));
                         if node {
                             candidates.push((item, format!("under {attr}"), exempt.clone()));
                             opaque.exempt.insert(path);
@@ -2483,7 +3008,13 @@ impl<'a> Opaque<'a> {
         }
         for (name, count) in counts {
             if count > 1 {
-                for cause in opaque.hard.get_mut(&name).into_iter().flatten().filter(|cause| cause.text.starts_with("under ")) {
+                for cause in opaque
+                    .hard
+                    .get_mut(&name)
+                    .into_iter()
+                    .flatten()
+                    .filter(|cause| cause.text.starts_with("under "))
+                {
                     cause.text = format!("{count} definitions, one {}", cause.text);
                 }
             }
@@ -2499,7 +3030,10 @@ impl<'a> Opaque<'a> {
                 .filter(|(_, (item, _, _))| {
                     let module = opaque.module(&item.path);
                     opaque.exempt.contains(&plain_path(&item.path))
-                        && (opaque.globs.iter().any(|glob| opaque.sees(&module, glob)) || opaque.wide(&item.signature).iter().any(|tok| tok.word != short(item) && (alias.contains(&tok.word) || opaque.reads(item, tok) || opaque.type_hit(item, tok, true))))
+                        && (opaque.globs.iter().any(|glob| opaque.sees(&module, glob))
+                            || opaque.wide(&item.signature).iter().any(|tok| {
+                                tok.word != short(item) && (alias.contains(&tok.word) || opaque.reads(item, tok) || opaque.type_hit(item, tok, true))
+                            }))
                 })
                 .map(|(index, _)| index)
                 .collect();
@@ -2522,14 +3056,24 @@ impl<'a> Opaque<'a> {
     /// Adds the names that get their meaning from a hard name: an import of it, an item with
     /// an alias of it in the signature, a type with a field of an opaque type. The loop
     /// stops when no name is new.
-    fn close(&mut self, alias: &mut BTreeSet<String>, owners: &BTreeSet<String>, calm: &BTreeSet<String>, shadow: &BTreeSet<String>, droppers: &BTreeSet<String>) {
+    fn close(
+        &mut self,
+        alias: &mut BTreeSet<String>,
+        owners: &BTreeSet<String>,
+        calm: &BTreeSet<String>,
+        shadow: &BTreeSet<String>,
+        droppers: &BTreeSet<String>,
+    ) {
         let [before, after] = self.sides;
         // The values of the associated constants and the associated types, with their tokens.
         let mut values: HashMap<usize, Vec<(String, bool, Vec<Tok>)>> = HashMap::new();
         for item in [before, after].into_iter().flat_map(|ws| ws.items.values()) {
             let under_cfg = self.roots.iter().any(|side| side.contains_key(&item.path));
             if matches!(item.kind, ItemKind::Impl | ItemKind::Trait) && !under_cfg {
-                let found: Vec<(String, bool, Vec<Tok>)> = member_values(item).into_iter().map(|(name, is_type, text)| (name, is_type, self.widen(&tokens(&text, &self.macros), &text))).collect();
+                let found: Vec<(String, bool, Vec<Tok>)> = member_values(item)
+                    .into_iter()
+                    .map(|(name, is_type, text)| (name, is_type, self.widen(&tokens(&text, &self.macros), &text)))
+                    .collect();
                 if !found.is_empty() {
                     values.insert(item as *const Item as usize, found);
                 }
@@ -2561,7 +3105,11 @@ impl<'a> Opaque<'a> {
                         }
                         // For a type, only a name that a macro call can give counts here: the
                         // compiler gives the type to each body that uses it.
-                        if let Some(source) = toks.iter().find(|tok| tok.word != *member && (!*is_type || tok.via) && self.reads(item, tok)).map(|tok| tok.word.clone()) {
+                        if let Some(source) = toks
+                            .iter()
+                            .find(|tok| tok.word != *member && (!*is_type || tok.via) && self.reads(item, tok))
+                            .map(|tok| tok.word.clone())
+                        {
                             new.push((member.clone(), format!("its value uses `{source}`"), *is_type, scope.clone()));
                         }
                     }
@@ -2572,10 +3120,20 @@ impl<'a> Opaque<'a> {
                             let module = self.module(&item.path);
                             let scope = (Place::Module(module.clone()), Form::Path);
                             let (leaves, glob) = use_leaves(&item.text);
-                            new.extend(leaves.into_iter().filter(|leaf| !self.known(leaf, &scope)).map(|leaf| (leaf, format!("a `use` of `{source}`"), true, scope.clone())));
+                            new.extend(
+                                leaves
+                                    .into_iter()
+                                    .filter(|leaf| !self.known(leaf, &scope))
+                                    .map(|leaf| (leaf, format!("a `use` of `{source}`"), true, scope.clone())),
+                            );
                             if glob && !self.globs.contains(&module) {
                                 // A path `module::name` can mean a name of the glob import.
-                                new.push((last_name(&module).to_string(), format!("a glob `use` of `{source}`"), false, (Place::Any, Form::Prefix)));
+                                new.push((
+                                    last_name(&module).to_string(),
+                                    format!("a glob `use` of `{source}`"),
+                                    false,
+                                    (Place::Any, Form::Prefix),
+                                ));
                                 new_globs.push(module);
                             }
                         }
@@ -2597,7 +3155,15 @@ impl<'a> Opaque<'a> {
                             // calls: a macro with no known expansion does not count here.
                             let is_fn = item.kind == ItemKind::Fn;
                             hidden
-                                .then(|| self.wide(&item.text).iter().find(|tok| !(is_fn && tok.wild()) && (self.reads(item, tok) || (!is_alias && tok.word != name && self.type_hit(item, tok, true)))).map(|tok| tok.word.clone()))
+                                .then(|| {
+                                    self.wide(&item.text)
+                                        .iter()
+                                        .find(|tok| {
+                                            !(is_fn && tok.wild())
+                                                && (self.reads(item, tok) || (!is_alias && tok.word != name && self.type_hit(item, tok, true)))
+                                        })
+                                        .map(|tok| tok.word.clone())
+                                })
                                 .flatten()
                         });
                         if let Some(source) = source {
@@ -2609,7 +3175,11 @@ impl<'a> Opaque<'a> {
                         // initializer. A hard name in the initializer makes the constant
                         // hard. The names that a macro call can give count.
                         if matches!(item.kind, ItemKind::Const | ItemKind::Static) {
-                            let found = self.wide(&item.text).iter().find(|tok| tok.word != name && self.reads(item, tok)).map(|tok| tok.word.clone());
+                            let found = self
+                                .wide(&item.text)
+                                .iter()
+                                .find(|tok| tok.word != name && self.reads(item, tok))
+                                .map(|tok| tok.word.clone());
                             if let Some(source) = found {
                                 new.push((name.clone(), format!("its value uses `{source}`"), false, scope));
                             }
@@ -2626,7 +3196,10 @@ impl<'a> Opaque<'a> {
                         // A name that a macro call can give has no known place in the
                         // declaration: the type is then opaque (batch 5p).
                         let wide = self.wide(&item.text);
-                        let through: Option<String> = wide.iter().find(|tok| tok.via && (self.reads(item, tok) || self.type_hit(item, tok, true))).map(|tok| tok.word.clone());
+                        let through: Option<String> = wide
+                            .iter()
+                            .find(|tok| tok.via && (self.reads(item, tok) || self.type_hit(item, tok, true)))
+                            .map(|tok| tok.word.clone());
                         let mut dependent: BTreeSet<String> = wide
                             .iter()
                             .filter(|tok| !tok.via && tok.word != name && direct.as_ref().is_none_or(|direct| direct.contains(&tok.word)))
@@ -2656,18 +3229,32 @@ impl<'a> Opaque<'a> {
                             let owner = format!("{}::{}", plain_path(&module_of(item)), plain(last).trim_start_matches("impl ").trim());
                             let scope = self.member_scope.get(&owner).cloned().unwrap_or((Place::Any, Form::Any));
                             let parts = impl_parts(item);
-                            let local = parts.head.clone().filter(|head| scope.0 == Place::Type(head.clone()) && self.defined.iter().any(|path| last_name(path) == head));
+                            let local = parts
+                                .head
+                                .clone()
+                                .filter(|head| scope.0 == Place::Type(head.clone()) && self.defined.iter().any(|path| last_name(path) == head));
                             match local {
                                 // An `impl` for a type of the workspace: the type is opaque.
                                 Some(head) => {
-                                    if !self.type_names.contains(&head) || self.defined.iter().any(|path| last_name(path) == head && !self.types.contains(path)) {
+                                    if !self.type_names.contains(&head)
+                                        || self.defined.iter().any(|path| last_name(path) == head && !self.types.contains(path))
+                                    {
                                         new_names.push(head.clone());
-                                        for other in [before, after].into_iter().flat_map(|ws| ws.items.values()).filter(|other| matches!(other.kind, ItemKind::Struct | ItemKind::Enum) && short(other) == head) {
+                                        for other in [before, after]
+                                            .into_iter()
+                                            .flat_map(|ws| ws.items.values())
+                                            .filter(|other| matches!(other.kind, ItemKind::Struct | ItemKind::Enum) && short(other) == head)
+                                        {
                                             new.push((head.clone(), format!("an `impl` uses `{source}`"), false, self.scope(other)));
                                         }
                                     }
                                 }
-                                None => new.extend(members(item).into_iter().filter(|(_, member)| !self.known(member, &scope)).map(|(kind, member)| (member, format!("an `impl` uses `{source}`"), kind == "type", scope.clone()))),
+                                None => new.extend(
+                                    members(item)
+                                        .into_iter()
+                                        .filter(|(_, member)| !self.known(member, &scope))
+                                        .map(|(kind, member)| (member, format!("an `impl` uses `{source}`"), kind == "type", scope.clone())),
+                                ),
                             }
                         }
                     }
@@ -2714,7 +3301,10 @@ impl<'a> Opaque<'a> {
         }
         let params = impl_parts(item).params;
         let own = |word: &str| self.sides.iter().any(|ws| ws.items.contains_key(&format!("{module}::{word}")));
-        self.wide(&item.signature).iter().map(|tok| tok.word.clone()).find(|word| !WORDS.contains(&word.as_str()) && word != "Self" && !params.contains(word) && !own(word))
+        self.wide(&item.signature)
+            .iter()
+            .map(|tok| tok.word.clone())
+            .find(|word| !WORDS.contains(&word.as_str()) && word != "Self" && !params.contains(word) && !own(word))
     }
 
     /// True if the item gets no proof by its text or its place: it names a hard name, it can
@@ -2726,12 +3316,19 @@ impl<'a> Opaque<'a> {
         }
         let path = plain_path(&item.path);
         let module = self.module(&item.path);
-        if self.globs.iter().any(|glob| path.starts_with(&format!("{glob}::")) || self.sees(&module, glob)) {
+        if self
+            .globs
+            .iter()
+            .any(|glob| path.starts_with(&format!("{glob}::")) || self.sees(&module, glob))
+        {
             return true;
         }
         let parts = segments(&item.path);
         let owner = parts.len().checked_sub(2).map(|at| plain(parts[at])).unwrap_or("");
-        let owner = owner.strip_prefix('<').map(|rest| rest.split(" as ").next().unwrap_or(rest)).unwrap_or(owner);
+        let owner = owner
+            .strip_prefix('<')
+            .map(|rest| rest.split(" as ").next().unwrap_or(rest))
+            .unwrap_or(owner);
         let owner = last_name(owner);
         let full = format!("{module}::{owner}");
         item.kind == ItemKind::Fn && (self.types.contains(&full) || (!self.defined.contains(&full) && self.type_names.contains(owner)))
@@ -2774,7 +3371,12 @@ impl<'a> Opaque<'a> {
         let cause = match kind {
             "alias" => "a type alias, and the build configuration can select its type".to_string(),
             "foreign" => "a type of a different crate, and a feature of that crate can change its parts".to_string(),
-            "cfg" => self.hard.get(last_name(name)).and_then(|causes| causes.first()).map(|cause| cause.text.clone()).unwrap_or_else(|| "an item under `cfg`".to_string()),
+            "cfg" => self
+                .hard
+                .get(last_name(name))
+                .and_then(|causes| causes.first())
+                .map(|cause| cause.text.clone())
+                .unwrap_or_else(|| "an item under `cfg`".to_string()),
             "std" => "a trait `impl` under `cfg` for this type".to_string(),
             _ => self.part_cause(name),
         };
@@ -2799,7 +3401,9 @@ impl<'a> Opaque<'a> {
         let condition = |attrs: &[String]| attrs.iter().find(|attr| compact(attr).starts_with("#[cfg")).map(|attr| shown(attr));
         for side in [1, 0] {
             let items = || self.sides[side].items.values();
-            let under = items().filter(|item| item.kind == ItemKind::Impl && self.roots[side].contains_key(&item.path) && impl_parts(item).head.as_deref() == Some(short));
+            let under = items().filter(|item| {
+                item.kind == ItemKind::Impl && self.roots[side].contains_key(&item.path) && impl_parts(item).head.as_deref() == Some(short)
+            });
             if let Some(found) = under.filter_map(|item| condition(&item.attrs)).next() {
                 return format!("a type with an `impl` under {found}");
             }
@@ -2837,7 +3441,10 @@ impl<'a> Opaque<'a> {
     /// True if the reader is inside the root of the item `path` under `cfg`: the reader exists
     /// only together with the item.
     fn inside(&self, side: usize, reader: &str, path: &str) -> bool {
-        self.roots[side].get(reader).map(|root| plain_path(root)).is_some_and(|root| path == root || path.starts_with(&format!("{root}::")))
+        self.roots[side]
+            .get(reader)
+            .map(|root| plain_path(root))
+            .is_some_and(|root| path == root || path.starts_with(&format!("{root}::")))
     }
 
     /// True if a type of the list is opaque, for a reader with no known place.
@@ -2851,7 +3458,9 @@ impl<'a> Opaque<'a> {
     /// function.
     pub(crate) fn note(&self, after: bool, name: &str, span: Option<&(String, usize)>, types: &[String]) {
         let side = usize::from(after);
-        let Some(path) = crate::checks::find_item_by(name, span, self.sides[side]) else { return };
+        let Some(path) = crate::checks::find_item_by(name, span, self.sides[side]) else {
+            return;
+        };
         if !first_list(&mut self.noted.borrow_mut()[side], &path, types) {
             return;
         }
@@ -2866,11 +3475,21 @@ impl<'a> Opaque<'a> {
             // An opaque type of the workspace or of the standard library: a new use gets a
             // text for the spotlight.
             if ["", "touch", "std"].contains(&kind) && entry != "?" && self.stops(Some((side, &path)), std::slice::from_ref(entry)) {
-                let cause = if kind == "std" { "a trait `impl` under `cfg` for this type" } else { "a type with a part under `cfg`" };
-                self.type_uses.borrow_mut()[side].entry(path.clone()).or_default().insert(format!("`{}` ({cause})", last_name(rest)));
+                let cause = if kind == "std" {
+                    "a trait `impl` under `cfg` for this type"
+                } else {
+                    "a type with a part under `cfg`"
+                };
+                self.type_uses.borrow_mut()[side]
+                    .entry(path.clone())
+                    .or_default()
+                    .insert(format!("`{}` ({cause})", last_name(rest)));
             }
             if kind == "cfg" {
-                self.cfg_uses.borrow_mut()[side].entry(path.clone()).or_default().insert(rest.split('<').next().unwrap_or(rest).trim().to_string());
+                self.cfg_uses.borrow_mut()[side]
+                    .entry(path.clone())
+                    .or_default()
+                    .insert(rest.split('<').next().unwrap_or(rest).trim().to_string());
             }
             if let Some(text) = self.stop_text((side, &path), entry) {
                 self.stop_uses.borrow_mut()[side].entry(path.clone()).or_default().insert(text);
@@ -2908,31 +3527,41 @@ impl<'a> Opaque<'a> {
     fn cause_text(&self, side: usize, item: &Item, name: &str) -> Option<String> {
         let none = Vec::new();
         let causes = self.hard.get(name).unwrap_or(&none);
-        let by_text = self.toks(&item.text).iter().filter(|tok| tok.word == name).find_map(|tok| causes.iter().find(|cause| self.hit(item, tok, cause)).map(|cause| cause.text.clone()));
+        let by_text = self
+            .toks(&item.text)
+            .iter()
+            .filter(|tok| tok.word == name)
+            .find_map(|tok| causes.iter().find(|cause| self.hit(item, tok, cause)).map(|cause| cause.text.clone()));
         if by_text.is_some() {
             return by_text;
         }
         // The name is only in the expanded code: the text has the macro call. A call with a
         // rival has the message of the driver.
         let expanded = self.expanded.borrow();
-        expanded[side].get(&item.path)?.keys().filter(|found| found.word == name).find_map(|found| {
-            let tok = found.tok();
-            let text = match causes.iter().find(|cause| self.hit(item, &tok, cause)) {
-                Some(cause) => cause.text.clone(),
-                None => self.rival(found)?.to_string(),
-            };
-            Some(match &found.mac {
-                Some(mac) => format!("{text}; the macro `{mac}!` puts the name into the code"),
-                None => text,
+        expanded[side]
+            .get(&item.path)?
+            .keys()
+            .filter(|found| found.word == name)
+            .find_map(|found| {
+                let tok = found.tok();
+                let text = match causes.iter().find(|cause| self.hit(item, &tok, cause)) {
+                    Some(cause) => cause.text.clone(),
+                    None => self.rival(found)?.to_string(),
+                };
+                Some(match &found.mac {
+                    Some(mac) => format!("{text}; the macro `{mac}!` puts the name into the code"),
+                    None => text,
+                })
             })
-        })
     }
 
     /// Keeps the names of the expanded code of a body, by the driver (batch 5p). Call this
     /// for each body of the two sides before the first call of `callee`.
     pub(crate) fn names(&self, after: bool, name: &str, span: Option<&(String, usize)>, names: &[crate::ExpandedName]) {
         let side = usize::from(after);
-        let Some(path) = crate::checks::find_item_by(name, span, self.sides[side]) else { return };
+        let Some(path) = crate::checks::find_item_by(name, span, self.sides[side]) else {
+            return;
+        };
         if !first_list(&mut self.named.borrow_mut()[side], &path, names) {
             return;
         }
@@ -2940,7 +3569,15 @@ impl<'a> Opaque<'a> {
         let found = expanded[side].entry(path).or_default();
         let mut new = false;
         for name in names {
-            let key = Expanded { word: name.word.clone(), member: name.member, qual: name.qual.clone(), prefix: name.prefix, mac: name.mac.clone(), line: name.line, rival: name.rival.clone() };
+            let key = Expanded {
+                word: name.word.clone(),
+                member: name.member,
+                qual: name.qual.clone(),
+                prefix: name.prefix,
+                mac: name.mac.clone(),
+                line: name.line,
+                rival: name.rival.clone(),
+            };
             let count = found.entry(key).or_default();
             if name.count > *count {
                 *count = name.count;
@@ -2968,7 +3605,9 @@ impl<'a> Opaque<'a> {
             if !matches!(body.status, BodyStatus::Equal { .. } | BodyStatus::Different { .. }) {
                 continue;
             }
-            let Some(path) = crate::checks::find_item_by(&body.name, body.span.as_ref(), after) else { continue };
+            let Some(path) = crate::checks::find_item_by(&body.name, body.span.as_ref(), after) else {
+                continue;
+            };
             let Some(new) = after.items.get(&path) else { continue };
             let old = before.items.get(old_of.get(&path).copied().unwrap_or(&path));
             if old.is_some_and(|old| old.text == new.text || same_text(&old.text, &new.text, &pairs)) {
@@ -3015,8 +3654,14 @@ impl<'a> Opaque<'a> {
                 if causes.is_empty() {
                     let module = self.module(&new.path);
                     let path = plain_path(&new.path);
-                    if let Some(glob) = self.globs.iter().find(|glob| path.starts_with(&format!("{glob}::")) || self.sees(&module, glob)) {
-                        causes.push(format!("`{glob}` (a module with names that the build configuration selects, and Semilla cannot list them)"));
+                    if let Some(glob) = self
+                        .globs
+                        .iter()
+                        .find(|glob| path.starts_with(&format!("{glob}::")) || self.sees(&module, glob))
+                    {
+                        causes.push(format!(
+                            "`{glob}` (a module with names that the build configuration selects, and Semilla cannot list them)"
+                        ));
                     }
                 }
                 body.stopped = causes;
@@ -3051,7 +3696,14 @@ impl<'a> Opaque<'a> {
             let changed_macros: Option<BTreeSet<String>> = match (old.and_then(|old| leaves(&old.text)), leaves(&new.text)) {
                 (Some(old_leaves), Some(new_leaves)) => {
                     let (old_changed, new_changed) = token_diff(&old_leaves, &new_leaves, |a, b| a.0 == b.0);
-                    let of = |leaves: &[(String, Option<String>)], changed: &[bool]| -> Vec<String> { leaves.iter().zip(changed).filter(|(_, changed)| **changed).filter_map(|(leaf, _)| leaf.1.clone()).collect() };
+                    let of = |leaves: &[(String, Option<String>)], changed: &[bool]| -> Vec<String> {
+                        leaves
+                            .iter()
+                            .zip(changed)
+                            .filter(|(_, changed)| **changed)
+                            .filter_map(|(leaf, _)| leaf.1.clone())
+                            .collect()
+                    };
                     Some(of(&old_leaves, &old_changed).into_iter().chain(of(&new_leaves, &new_changed)).collect())
                 }
                 _ => None,
@@ -3081,8 +3733,15 @@ impl<'a> Opaque<'a> {
             let old_cfg = old.and_then(|old| cfg_uses[0].get(&old.path));
             for item in cfg_uses[1].get(&path).into_iter().flatten() {
                 let name = last_name(item);
-                if !old_cfg.is_some_and(|old| old.contains(item)) && !self.inside(1, &path, item) && !self.covered[1].contains(item) && !uses.iter().any(|text| text.starts_with(&format!("`{name}` ("))) {
-                    uses.push(format!("`{name}` ({})", self.node_text.get(item).map(String::as_str).unwrap_or("under `cfg`")));
+                if !old_cfg.is_some_and(|old| old.contains(item))
+                    && !self.inside(1, &path, item)
+                    && !self.covered[1].contains(item)
+                    && !uses.iter().any(|text| text.starts_with(&format!("`{name}` (")))
+                {
+                    uses.push(format!(
+                        "`{name}` ({})",
+                        self.node_text.get(item).map(String::as_str).unwrap_or("under `cfg`")
+                    ));
                 }
             }
             // A new use of an opaque type, by the compiler.

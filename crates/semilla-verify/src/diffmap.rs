@@ -59,13 +59,25 @@ struct NodeKindRead {
 impl<'de> serde::Deserialize<'de> for NodeKind {
     fn deserialize<D: serde::Deserializer<'de>>(reader: D) -> Result<NodeKind, D::Error> {
         let read = <NodeKindRead as serde::Deserialize>::deserialize(reader)?;
-        Ok(NodeKind { kind: read.kind, syntax_only: read.syntax_only, rule: semilla_core::stored::static_text(&read.rule), check: read.check, order: read.order })
+        Ok(NodeKind {
+            kind: read.kind,
+            syntax_only: read.syntax_only,
+            rule: semilla_core::stored::static_text(&read.rule),
+            check: read.check,
+            order: read.order,
+        })
     }
 }
 
 impl NodeKind {
     fn new(kind: EntryKind, syntax_only: bool, rule: &'static str, check: String) -> NodeKind {
-        NodeKind { kind, syntax_only, rule, check, order: None }
+        NodeKind {
+            kind,
+            syntax_only,
+            rule,
+            check,
+            order: None,
+        }
     }
 }
 
@@ -96,21 +108,29 @@ fn is_type_change(edit: &Edit, trees: [&Workspace; 2]) -> bool {
     let kinds = [item_kind(&edit.before, trees[0]), item_kind(&edit.after, trees[1])];
     // [R92.6-1] An added or a removed part of a signature (a parameter, a bound, a return
     // type): a part of the signature that changes.
-    let in_signature = [&edit.before, &edit.after].iter().flat_map(|anchor| anchor.as_ref()).any(|anchor| anchor.path.first().is_some_and(|segment| segment.to_string() == "sig"));
+    let in_signature = [&edit.before, &edit.after]
+        .iter()
+        .flat_map(|anchor| anchor.as_ref())
+        .any(|anchor| anchor.path.first().is_some_and(|segment| segment.to_string() == "sig"));
     if in_signature && matches!(edit.kind, EditKind::Inserted | EditKind::Deleted) && !kinds.iter().flatten().any(|kind| *kind == ItemKind::Macro) {
         return true;
     }
     match edit.kind {
         EditKind::Signature => !kinds.iter().flatten().any(|kind| *kind == ItemKind::Macro),
         // [R92.6-1] The member list of a variant is a part of the definition of its enum.
-        EditKind::Members => kinds.iter().flatten().any(|kind| matches!(kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Variant)),
-        EditKind::ItemAdded | EditKind::ItemRemoved | EditKind::Modified | EditKind::Replaced => [&edit.before, &edit.after].iter().zip(kinds).any(|(anchor, kind)| match (anchor, kind) {
-            (Some(anchor), Some(kind @ (ItemKind::Field | ItemKind::Variant))) => {
-                let owner = owner_type(&anchor.item, kind);
-                trees.iter().all(|tree| tree.items.contains_key(owner))
-            }
-            _ => false,
-        }),
+        EditKind::Members => kinds
+            .iter()
+            .flatten()
+            .any(|kind| matches!(kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Variant)),
+        EditKind::ItemAdded | EditKind::ItemRemoved | EditKind::Modified | EditKind::Replaced => {
+            [&edit.before, &edit.after].iter().zip(kinds).any(|(anchor, kind)| match (anchor, kind) {
+                (Some(anchor), Some(kind @ (ItemKind::Field | ItemKind::Variant))) => {
+                    let owner = owner_type(&anchor.item, kind);
+                    trees.iter().all(|tree| tree.items.contains_key(owner))
+                }
+                _ => false,
+            })
+        }
         _ => false,
     }
 }
@@ -126,15 +146,29 @@ pub fn node_kind(edit: &Edit, mir: Option<&NodeMir>, fact: Option<&Fact>, trees:
     // [R90.2-5] A rename or a move of an item (a pair of the hints, the compiler identity, or
     // the matcher): the pair passed its check, so the fact exists. A renamed local is not a
     // definition: its kind comes from the MIR.
-    if let Some(fact) = fact.filter(|fact| matches!(fact.category, semilla_core::Category::Rename | semilla_core::Category::Move) && !matches!(fact.part.as_str(), "body" | "parameter rename" | "indirect change")) {
-        let kind = if fact.category == semilla_core::Category::Rename { EntryKind::Rename } else { EntryKind::Move };
+    if let Some(fact) = fact.filter(|fact| {
+        matches!(fact.category, semilla_core::Category::Rename | semilla_core::Category::Move)
+            && !matches!(fact.part.as_str(), "body" | "parameter rename" | "indirect change")
+    }) {
+        let kind = if fact.category == semilla_core::Category::Rename {
+            EntryKind::Rename
+        } else {
+            EntryKind::Move
+        };
         return NodeKind::new(kind, false, RULE_PAIR, "the pair check holds".into());
     }
     // [R90.2-4] A signature, a field, or a variant.
     if is_type_change(edit, trees) {
-        return NodeKind::new(EntryKind::TypeChange, false, RULE_TYPE, "a changed declaration; the uses with a MIR change are its bodies".into());
+        return NodeKind::new(
+            EntryKind::TypeChange,
+            false,
+            RULE_TYPE,
+            "a changed declaration; the uses with a MIR change are its bodies".into(),
+        );
     }
-    let owned = mir.map(|mir| (mir.paired, mir.alone)).filter(|(paired, alone)| paired.iter().chain(alone).any(|count| *count > 0));
+    let owned = mir
+        .map(|mir| (mir.paired, mir.alone))
+        .filter(|(paired, alone)| paired.iter().chain(alone).any(|count| *count > 0));
     if let Some((paired, alone)) = owned {
         // [R90.2-3] Each element of an added node is new; each element of a removed node is
         // removed. An element of the other side that the node owns is an element of an
@@ -197,8 +231,21 @@ pub(crate) fn nodes(outcome: &StepOutcome, trees: [&Workspace; 2], map: &mut Ast
     let mut open = Vec::new();
     for (place, (entry, index)) in map.entries.iter_mut().zip(indices).enumerate() {
         let edit = &outcome.edits[*index];
-        let fact = outcome.fact_of.get(*index).copied().flatten().and_then(|fact| outcome.report.facts.get(fact));
-        let found = transformed(outcome, *index, no_partner(claimed(node_kind(edit, outcome.report.node_mir.get(index), fact, trees), entry, edit, trees), entry, edit));
+        let fact = outcome
+            .fact_of
+            .get(*index)
+            .copied()
+            .flatten()
+            .and_then(|fact| outcome.report.facts.get(fact));
+        let found = transformed(
+            outcome,
+            *index,
+            no_partner(
+                claimed(node_kind(edit, outcome.report.node_mir.get(index), fact, trees), entry, edit, trees),
+                entry,
+                edit,
+            ),
+        );
         entry.entry = match (fact, outcome.owners.get(*index).copied().flatten()) {
             (Some(fact), _) => fact.id.clone(),
             (None, Some(claim)) => outcome.report.claims.get(claim).map(|claim| claim.claim.clone()).unwrap_or_default(),
@@ -207,7 +254,11 @@ pub(crate) fn nodes(outcome: &StepOutcome, trees: [&Workspace; 2], map: &mut Ast
         set_state(entry, &found, &mut open, place);
         // [R90.6-1] A node that stays "not mapped" (a syntax-only node of the matcher of today)
         // has the kind "not mapped".
-        entry.kind = Some(if entry.state == AstState::NotMapped { EntryKind::NotMapped } else { found.kind });
+        entry.kind = Some(if entry.state == AstState::NotMapped {
+            EntryKind::NotMapped
+        } else {
+            found.kind
+        });
         entry.syntax_only = found.syntax_only;
     }
     open
@@ -220,16 +271,28 @@ pub(crate) fn nodes(outcome: &StepOutcome, trees: [&Workspace; 2], map: &mut Ast
 /// a request could never be met. Its kind comes from the edit.
 fn claimed(found: NodeKind, entry: &AstEntry, edit: &Edit, trees: [&Workspace; 2]) -> NodeKind {
     if found.kind == EntryKind::NotMapped && entry.state == AstState::Claim {
-        return NodeKind::new(EntryKind::Replace, found.syntax_only, RULE_REPLACE, "a node of a claim with no unique alignment".into());
+        return NodeKind::new(
+            EntryKind::Replace,
+            found.syntax_only,
+            RULE_REPLACE,
+            "a node of a claim with no unique alignment".into(),
+        );
     }
-    let test = [(&edit.before, 0), (&edit.after, 1)].iter().any(|(anchor, side)| anchor.as_ref().is_some_and(|anchor| crate::astmap::test_code(trees[*side], &anchor.item)));
+    let test = [(&edit.before, 0), (&edit.after, 1)]
+        .iter()
+        .any(|(anchor, side)| anchor.as_ref().is_some_and(|anchor| crate::astmap::test_code(trees[*side], &anchor.item)));
     if found.kind == EntryKind::NotMapped && entry.state == AstState::Semilla && (entry.rule == crate::astmap::RULE_NO_CODE || test) {
         let kind = match edit.kind {
             EditKind::ItemAdded | EditKind::Inserted => EntryKind::Add,
             EditKind::ItemRemoved | EditKind::Deleted => EntryKind::Delete,
             _ => EntryKind::Replace,
         };
-        return NodeKind::new(kind, found.syntax_only, RULE_OPEN, "test code with no unique alignment; no claim names test code (R79.3-2)".into());
+        return NodeKind::new(
+            kind,
+            found.syntax_only,
+            RULE_OPEN,
+            "test code with no unique alignment; no claim names test code (R79.3-2)".into(),
+        );
     }
     found
 }
@@ -274,7 +337,11 @@ fn set_state(entry: &mut AstEntry, found: &NodeKind, open: &mut Vec<usize>, plac
     // reaches it, not a request.
     if entry.state == AstState::NotMapped && (!found.syntax_only || found.rule == RULE_NO_PARTNER) {
         entry.state = AstState::Semilla;
-        entry.by = if found.rule == RULE_NO_PARTNER { found.check.clone() } else { format!("the map of the diff: {}", found.kind.name()) };
+        entry.by = if found.rule == RULE_NO_PARTNER {
+            found.check.clone()
+        } else {
+            format!("the map of the diff: {}", found.kind.name())
+        };
         entry.rule = found.rule.into();
         // [R92.5-1] A node with no partner keeps its texts and its template: the line "not
         // stated" of its entry gives the template as the statement that states the entry.
@@ -311,8 +378,17 @@ fn node_kinds(outcome: &StepOutcome, trees: [&Workspace; 2], map: &AstMap, indic
         .zip(indices)
         .map(|(entry, index)| {
             let edit = &outcome.edits[*index];
-            let fact = outcome.fact_of.get(*index).copied().flatten().and_then(|fact| outcome.report.facts.get(fact));
-            let found = transformed(outcome, *index, claimed(node_kind(edit, outcome.report.node_mir.get(index), fact, trees), entry, edit, trees));
+            let fact = outcome
+                .fact_of
+                .get(*index)
+                .copied()
+                .flatten()
+                .and_then(|fact| outcome.report.facts.get(fact));
+            let found = transformed(
+                outcome,
+                *index,
+                claimed(node_kind(edit, outcome.report.node_mir.get(index), fact, trees), entry, edit, trees),
+            );
             // [R92.3-1] A syntax-only node with no partner: the projection gave its kind and who
             // reaches it.
             if entry.rule == RULE_NO_PARTNER {
@@ -320,7 +396,12 @@ fn node_kinds(outcome: &StepOutcome, trees: [&Workspace; 2], map: &AstMap, indic
             }
             match (entry.state, found.syntax_only) {
                 // [R90.2-6] The matcher of today leaves a node with no MIR element with no partner.
-                (AstState::NotMapped, true) => NodeKind::new(EntryKind::NotMapped, true, RULE_SYNTAX, format!("no MIR element; the matcher of today maps no partner ({})", entry.rule)),
+                (AstState::NotMapped, true) => NodeKind::new(
+                    EntryKind::NotMapped,
+                    true,
+                    RULE_SYNTAX,
+                    format!("no MIR element; the matcher of today maps no partner ({})", entry.rule),
+                ),
                 (AstState::NotMapped, false) => NodeKind::new(EntryKind::NotMapped, false, RULE_OPEN, "the alignment gives no unique answer".into()),
                 _ => found,
             }
@@ -356,16 +437,22 @@ pub(crate) fn shape(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &mut
     }
     // [R94.1-1] The node of a callee and the nodes of its call make one entry (design 94).
     for (a, b) in outcome.transforms.joins.clone() {
-        let (Some(x), Some(y)) = (fact_at(&outcome.fact_of, a), fact_at(&outcome.fact_of, b)) else { continue };
+        let (Some(x), Some(y)) = (fact_at(&outcome.fact_of, a), fact_at(&outcome.fact_of, b)) else {
+            continue;
+        };
         let (x, y) = (root(&mut parent, x), root(&mut parent, y));
         if x != y {
             parent[x.max(y)] = x.min(y);
         }
     }
     for (place, index) in indices.iter().enumerate() {
-        let (Some(mir), Some(own)) = (outcome.report.node_mir.get(index), fact_at(&outcome.fact_of, *index)) else { continue };
+        let (Some(mir), Some(own)) = (outcome.report.node_mir.get(index), fact_at(&outcome.fact_of, *index)) else {
+            continue;
+        };
         for other in &mir.shared {
-            let (Some(theirs), Some(other_place)) = (fact_at(&outcome.fact_of, *other), place_of.get(other)) else { continue };
+            let (Some(theirs), Some(other_place)) = (fact_at(&outcome.fact_of, *other), place_of.get(other)) else {
+                continue;
+            };
             if theirs == own || kinds[place].kind != kinds[*other_place].kind {
                 continue;
             }
@@ -422,9 +509,16 @@ pub(crate) fn shape(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &mut
         if nodes.iter().any(|(_, found)| found.kind == EntryKind::TypeChange) {
             for (place, found) in nodes.iter_mut().filter(|(_, found)| found.kind != EntryKind::TypeChange) {
                 if let Some(cause) = call_does_more(outcome, indices[*place]) {
-                    found.check = format!("{}; the call does one more thing than the counterpart of the signature ({RULE_CALL}): {cause}", found.check);
+                    found.check = format!(
+                        "{}; the call does one more thing than the counterpart of the signature ({RULE_CALL}): {cause}",
+                        found.check
+                    );
                     found.order = found.order.take();
-                    found.kind = if found.kind == EntryKind::TypeChange { EntryKind::Replace } else { found.kind };
+                    found.kind = if found.kind == EntryKind::TypeChange {
+                        EntryKind::Replace
+                    } else {
+                        found.kind
+                    };
                     found.rule = RULE_CALL;
                 }
             }
@@ -451,12 +545,29 @@ pub(crate) fn shape(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &mut
             }
         }
     }
-    let mut next_id = outcome.report.facts.iter().filter_map(|fact| fact.id.strip_prefix('f').and_then(|number| number.parse::<usize>().ok())).max().unwrap_or(0) + 1;
+    let mut next_id = outcome
+        .report
+        .facts
+        .iter()
+        .filter_map(|fact| fact.id.strip_prefix('f').and_then(|number| number.parse::<usize>().ok()))
+        .max()
+        .unwrap_or(0)
+        + 1;
     for (fact, by_kind) in groups.into_iter().enumerate() {
-        let Some(main) = by_kind.keys().copied().min_by_key(|kind| priority(*kind)) else { continue };
+        let Some(main) = by_kind.keys().copied().min_by_key(|kind| priority(*kind)) else {
+            continue;
+        };
         for (kind, places) in by_kind.into_iter().filter(|(kind, _)| *kind != main) {
             let _ = kind;
-            let part = split_fact(&outcome.report.facts[fact], &places.iter().map(|place| (&map.entries[*place], &outcome.edits[indices[*place]])).collect::<Vec<_>>(), next_id, trees);
+            let part = split_fact(
+                &outcome.report.facts[fact],
+                &places
+                    .iter()
+                    .map(|place| (&map.entries[*place], &outcome.edits[indices[*place]]))
+                    .collect::<Vec<_>>(),
+                next_id,
+                trees,
+            );
             next_id += 1;
             let at = outcome.report.facts.len();
             outcome.report.facts.push(part);
@@ -474,7 +585,13 @@ pub(crate) fn shape(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &mut
     }
     // The entry of each node after the changes.
     for (entry, index) in map.entries.iter_mut().zip(indices) {
-        if let Some(fact) = outcome.fact_of.get(*index).copied().flatten().and_then(|fact| outcome.report.facts.get(fact)) {
+        if let Some(fact) = outcome
+            .fact_of
+            .get(*index)
+            .copied()
+            .flatten()
+            .and_then(|fact| outcome.report.facts.get(fact))
+        {
             entry.entry = fact.id.clone();
         }
     }
@@ -497,12 +614,18 @@ fn one_change<'a>(nodes: impl Iterator<Item = &'a mut NodeKind>) {
         }
         return;
     } else if has(&nodes, EntryKind::Add) && has(&nodes, EntryKind::Delete) {
-        Some((EntryKind::Replace, "an old node and a new node of one fact: the old node becomes the new node"))
+        Some((
+            EntryKind::Replace,
+            "an old node and a new node of one fact: the old node becomes the new node",
+        ))
     } else {
         None
     };
     let Some((kind, why)) = to else { return };
-    for found in nodes.iter_mut().filter(|found| found.kind != kind && matches!(found.kind, EntryKind::Replace | EntryKind::Add | EntryKind::Delete)) {
+    for found in nodes
+        .iter_mut()
+        .filter(|found| found.kind != kind && matches!(found.kind, EntryKind::Replace | EntryKind::Add | EntryKind::Delete))
+    {
         found.kind = kind;
         found.check = format!("{}; {why} ({RULE_ONE_CHANGE})", found.check);
     }
@@ -591,8 +714,18 @@ pub(crate) fn call_texts_do_more(old: &str, new: &str, alone: [usize; 2]) -> Opt
     let removed = old_args.len() > new_args.len() && subsequence(&new_args, &old_args);
     let moved = old_args.len() == new_args.len() && sorted.0 == sorted.1;
     if !(added || removed || moved) {
-        let changed: Vec<String> = old_args.iter().zip(&new_args).filter(|(a, b)| a != b).map(|(a, b)| format!("`{a}` → `{b}`")).take(2).collect();
-        return Some(if changed.is_empty() { format!("the arguments change: `{old}` → `{new}`") } else { format!("an argument changes: {}", changed.join(", ")) });
+        let changed: Vec<String> = old_args
+            .iter()
+            .zip(&new_args)
+            .filter(|(a, b)| a != b)
+            .map(|(a, b)| format!("`{a}` → `{b}`"))
+            .take(2)
+            .collect();
+        return Some(if changed.is_empty() {
+            format!("the arguments change: `{old}` → `{new}`")
+        } else {
+            format!("an argument changes: {}", changed.join(", "))
+        });
     }
     // The compiled code: old code that goes for an added argument, or new code for a removed one.
     if added && alone[0] > 0 {
@@ -669,8 +802,29 @@ fn move_lines(flow: &mut semilla_core::report::FlowReport, from: &str, into: &st
 /// and the category and the compare result of the fact. The lines below the fact (the bodies,
 /// the spotlight) stay with the fact.
 fn split_fact(fact: &Fact, nodes: &[(&AstEntry, &Edit)], id: usize, trees: [&Workspace; 2]) -> Fact {
-    let file_of = |edit: &Edit| edit.file.clone().or_else(|| [(&edit.after, 1), (&edit.before, 0)].iter().find_map(|(anchor, side)| anchor.as_ref().and_then(|anchor| trees[*side].items.get(&anchor.item)).map(|item| item.file.clone())));
-    let positions = Position::normal(nodes.iter().filter_map(|(_, edit)| Some(Position { file: file_of(edit)?, old: edit.after.is_none(), start: edit.line, end: edit.line })).collect());
+    let file_of = |edit: &Edit| {
+        edit.file.clone().or_else(|| {
+            [(&edit.after, 1), (&edit.before, 0)].iter().find_map(|(anchor, side)| {
+                anchor
+                    .as_ref()
+                    .and_then(|anchor| trees[*side].items.get(&anchor.item))
+                    .map(|item| item.file.clone())
+            })
+        })
+    };
+    let positions = Position::normal(
+        nodes
+            .iter()
+            .filter_map(|(_, edit)| {
+                Some(Position {
+                    file: file_of(edit)?,
+                    old: edit.after.is_none(),
+                    start: edit.line,
+                    end: edit.line,
+                })
+            })
+            .collect(),
+    );
     let texts: Vec<String> = nodes
         .iter()
         .map(|(entry, edit)| {
@@ -687,7 +841,12 @@ fn split_fact(fact: &Fact, nodes: &[(&AstEntry, &Edit)], id: usize, trees: [&Wor
     let first = nodes[0].1;
     Fact {
         id: format!("f{id}"),
-        at: first.anchor().cloned().or_else(|| fact.at.clone()).map(|anchor| Anchor::item(&anchor.item)).or_else(|| fact.at.clone()),
+        at: first
+            .anchor()
+            .cloned()
+            .or_else(|| fact.at.clone())
+            .map(|anchor| Anchor::item(&anchor.item))
+            .or_else(|| fact.at.clone()),
         file: file_of(first).or_else(|| fact.file.clone()),
         positions,
         part: fact.part.clone(),
@@ -707,10 +866,21 @@ fn split_fact(fact: &Fact, nodes: &[(&AstEntry, &Edit)], id: usize, trees: [&Wor
 pub(crate) fn split_off(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &mut AstMap, indices: &[usize], moved: &BTreeSet<usize>) {
     let count = outcome.report.facts.len();
     let place_of: BTreeMap<usize, usize> = indices.iter().enumerate().map(|(place, index)| (*index, place)).collect();
-    let mut next_id = outcome.report.facts.iter().filter_map(|fact| fact.id.strip_prefix('f').and_then(|number| number.parse::<usize>().ok())).max().unwrap_or(0) + 1;
+    let mut next_id = outcome
+        .report
+        .facts
+        .iter()
+        .filter_map(|fact| fact.id.strip_prefix('f').and_then(|number| number.parse::<usize>().ok()))
+        .max()
+        .unwrap_or(0)
+        + 1;
     let mut target: Option<usize> = None;
     for fact in 0..count {
-        let held: Vec<usize> = indices.iter().copied().filter(|index| outcome.fact_of.get(*index).copied().flatten() == Some(fact)).collect();
+        let held: Vec<usize> = indices
+            .iter()
+            .copied()
+            .filter(|index| outcome.fact_of.get(*index).copied().flatten() == Some(fact))
+            .collect();
         let (inside, outside): (Vec<usize>, Vec<usize>) = held.iter().partition(|index| moved.contains(index));
         if inside.is_empty() || outside.is_empty() {
             continue;
@@ -718,7 +888,10 @@ pub(crate) fn split_off(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: 
         let at = match target {
             Some(at) => at,
             None => {
-                let nodes: Vec<(&AstEntry, &Edit)> = inside.iter().filter_map(|index| Some((map.entries.get(*place_of.get(index)?)?, &outcome.edits[*index]))).collect();
+                let nodes: Vec<(&AstEntry, &Edit)> = inside
+                    .iter()
+                    .filter_map(|index| Some((map.entries.get(*place_of.get(index)?)?, &outcome.edits[*index])))
+                    .collect();
                 if nodes.is_empty() {
                     continue;
                 }
@@ -735,7 +908,13 @@ pub(crate) fn split_off(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: 
         }
     }
     for (entry, index) in map.entries.iter_mut().zip(indices) {
-        if let Some(fact) = outcome.fact_of.get(*index).copied().flatten().and_then(|fact| outcome.report.facts.get(fact)) {
+        if let Some(fact) = outcome
+            .fact_of
+            .get(*index)
+            .copied()
+            .flatten()
+            .and_then(|fact| outcome.report.facts.get(fact))
+        {
             entry.entry = fact.id.clone();
         }
     }
@@ -745,8 +924,15 @@ pub(crate) fn split_off(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: 
 /// nodes to the entries of other statements: the fact keeps its number and its check.
 pub(crate) fn rebuild(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &AstMap, indices: &[usize], fact: usize) {
     let place_of: BTreeMap<usize, usize> = indices.iter().enumerate().map(|(place, index)| (*index, place)).collect();
-    let held: Vec<usize> = indices.iter().copied().filter(|index| outcome.fact_of.get(*index).copied().flatten() == Some(fact)).collect();
-    let nodes: Vec<(&AstEntry, &Edit)> = held.iter().filter_map(|index| Some((map.entries.get(*place_of.get(index)?)?, &outcome.edits[*index]))).collect();
+    let held: Vec<usize> = indices
+        .iter()
+        .copied()
+        .filter(|index| outcome.fact_of.get(*index).copied().flatten() == Some(fact))
+        .collect();
+    let nodes: Vec<(&AstEntry, &Edit)> = held
+        .iter()
+        .filter_map(|index| Some((map.entries.get(*place_of.get(index)?)?, &outcome.edits[*index])))
+        .collect();
     if nodes.is_empty() {
         return;
     }
@@ -755,7 +941,14 @@ pub(crate) fn rebuild(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &A
     let mut part = split_fact(old, &nodes, number, trees);
     part.check = old.check.clone();
     part.id = old.id.clone();
-    let fresh = Fact { id: part.id.clone(), at: part.at.clone(), file: part.file.clone(), positions: part.positions.clone(), description: part.description.clone(), ..old.clone() };
+    let fresh = Fact {
+        id: part.id.clone(),
+        at: part.at.clone(),
+        file: part.file.clone(),
+        positions: part.positions.clone(),
+        description: part.description.clone(),
+        ..old.clone()
+    };
     outcome.report.facts[fact] = fresh;
 }
 
@@ -764,13 +957,21 @@ pub(crate) fn rebuild(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &A
 /// the agent and the claims of the intent files have their results.
 pub(crate) fn entries(outcome: &mut StepOutcome, trees: [&Workspace; 2]) {
     let Some(map) = outcome.report.ast.clone() else { return };
-    let indices: Vec<usize> = outcome.edits.iter().enumerate().filter(|(_, edit)| crate::astmap::is_node(edit)).map(|(index, _)| index).collect();
+    let indices: Vec<usize> = outcome
+        .edits
+        .iter()
+        .enumerate()
+        .filter(|(_, edit)| crate::astmap::is_node(edit))
+        .map(|(index, _)| index)
+        .collect();
     // The nodes of each fact, with their kinds and their claims.
     let count = outcome.report.facts.len();
     let kinds = node_kinds(outcome, trees, &map, &indices);
     let mut held: Vec<Vec<(usize, NodeKind, &AstEntry)>> = vec![Vec::new(); count];
     for (place, ((entry, index), found)) in map.entries.iter().zip(&indices).zip(kinds).enumerate() {
-        let Some(fact) = outcome.fact_of.get(*index).copied().flatten().filter(|fact| *fact < count) else { continue };
+        let Some(fact) = outcome.fact_of.get(*index).copied().flatten().filter(|fact| *fact < count) else {
+            continue;
+        };
         held[fact].push((place + 1, found, entry));
     }
     for nodes in held.iter_mut() {
@@ -787,16 +988,35 @@ pub(crate) fn entries(outcome: &mut StepOutcome, trees: [&Workspace; 2]) {
     let explained = outcome.explained.clone();
     // [R94.4-3] The types whose members get a new order, and the bodies that the order changes.
     let reordered = crate::transforms::reordered_types(outcome);
-    let changed_bodies: Vec<(String, String, String)> = reordered.iter().flat_map(|(ty, id)| crate::transforms::changed_by(outcome, ty).into_iter().map(move |body| (body.name.clone(), ty.clone(), id.clone()))).collect();
+    let changed_bodies: Vec<(String, String, String)> = reordered
+        .iter()
+        .flat_map(|(ty, id)| {
+            crate::transforms::changed_by(outcome, ty)
+                .into_iter()
+                .map(move |body| (body.name.clone(), ty.clone(), id.clone()))
+        })
+        .collect();
     for (fact_index, fact) in outcome.report.facts.iter_mut().enumerate() {
         let nodes = &held[fact_index];
         fact.nodes = nodes.iter().map(|(number, ..)| *number).collect();
         // [R92.6-1] [R92.7-1] The mark of a fact that the shape of the entries made.
-        let shaped = if fact.check == MERGED || fact.check == SPLIT { format!("; {}", fact.check) } else { String::new() };
+        let shaped = if fact.check == MERGED || fact.check == SPLIT {
+            format!("; {}", fact.check)
+        } else {
+            String::new()
+        };
         let (kind, syntax_only, check) = match nodes.iter().min_by_key(|(_, found, _)| (priority(found.kind), found.syntax_only)) {
             Some((_, found, _)) => {
-                let more = if nodes.len() > 1 { format!("; {} nodes", nodes.len()) } else { String::new() };
-                (found.kind, nodes.iter().all(|(_, found, _)| found.syntax_only), format!("{}, {}{more}{shaped}", found.rule, found.check))
+                let more = if nodes.len() > 1 {
+                    format!("; {} nodes", nodes.len())
+                } else {
+                    String::new()
+                };
+                (
+                    found.kind,
+                    nodes.iter().all(|(_, found, _)| found.syntax_only),
+                    format!("{}, {}{more}{shaped}", found.rule, found.check),
+                )
             }
             // [R94.1-2] The entry of the code that a transformation does not explain keeps its
             // kind and its check.
@@ -822,7 +1042,10 @@ pub(crate) fn entries(outcome: &mut StepOutcome, trees: [&Workspace; 2]) {
         let item = fact.at.as_ref().map(|at| at.item.clone());
         for agent in agents.iter().filter(|agent| agent.holds) {
             let below = agent.facts.contains(&fact.id) || agent.partial.iter().any(|part| part.split([' ', ':']).next() == Some(fact.id.as_str()));
-            let change = agent.kind == "change" && item.as_ref().is_some_and(|item| agent.places.iter().any(|place| place == item || item.starts_with(&format!("{place}::"))));
+            let change = agent.kind == "change"
+                && item
+                    .as_ref()
+                    .is_some_and(|item| agent.places.iter().any(|place| place == item || item.starts_with(&format!("{place}::"))));
             if (below || change) && !source.contains(&agent.id) {
                 source.push(agent.id.clone());
             }
@@ -882,11 +1105,16 @@ fn no_node_kind(fact: &Fact, file: Option<EditKind>) -> (EntryKind, bool, String
     let check = match (file, kind) {
         (Some(_), _) => "R90.3-2, a file edit (no tree)".to_string(),
         // [R90.2-5] A pair of items: the fact exists only when the pair passes its check.
-        (None, EntryKind::Rename | EntryKind::Move) if no_edit => format!("{RULE_NO_EDIT}, a line of the public API of a pair; the pair check holds ({RULE_PAIR})"),
+        (None, EntryKind::Rename | EntryKind::Move) if no_edit => {
+            format!("{RULE_NO_EDIT}, a line of the public API of a pair; the pair check holds ({RULE_PAIR})")
+        }
         (None, EntryKind::Rename | EntryKind::Move) => format!("{RULE_PAIR}, the pair check holds"),
         (None, EntryKind::SameCode) => "R90.3-2, equal tokens (a new layout)".to_string(),
         (None, EntryKind::Reorder) if fact.part == "macro scope" => format!("{}, the items in another order", crate::transforms::RULE_ORDER),
-        (None, EntryKind::Reorder) => format!("{}, the items in another order with equal tokens; the compiled code is the same", crate::transforms::RULE_SAME_ORDER),
+        (None, EntryKind::Reorder) => format!(
+            "{}, the items in another order with equal tokens; the compiled code is the same",
+            crate::transforms::RULE_SAME_ORDER
+        ),
         (None, _) if no_edit => format!("{RULE_NO_EDIT}, no node and no changed line of its own"),
         (None, _) => "R90.3-2, no changed node (the fact of today)".to_string(),
     };

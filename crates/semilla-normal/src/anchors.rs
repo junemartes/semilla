@@ -61,7 +61,11 @@ impl Chain {
         order.sort_by(|a, b| {
             let (x, y) = (&anchors[*a], &anchors[*b]);
             let ((xl, xh), (yl, yh)) = (range(x), range(y));
-            xl.cmp(&yl).then(yh.cmp(&xh)).then_with(|| x.lo.cmp(&y.lo)).then_with(|| y.hi.cmp(&x.hi)).then_with(|| x.id.cmp(&y.id))
+            xl.cmp(&yl)
+                .then(yh.cmp(&xh))
+                .then_with(|| x.lo.cmp(&y.lo))
+                .then_with(|| y.hi.cmp(&x.hi))
+                .then_with(|| x.id.cmp(&y.id))
         });
         let ranges: Vec<(i64, i64)> = order.iter().map(|at| range(&anchors[*at])).collect();
         let mut parent = Vec::with_capacity(order.len());
@@ -119,7 +123,13 @@ impl Table {
         }
         let bytes = files.iter().map(|entry| Chain::new(&entry.anchors, Kind::Byte)).collect();
         let lines = files.iter().map(|entry| Chain::new(&entry.anchors, Kind::Line)).collect();
-        Table { files, by_name, by_id, bytes, lines }
+        Table {
+            files,
+            by_name,
+            by_id,
+            bytes,
+            lines,
+        }
     }
 
     /// The innermost item of the file `file` that holds the place `at`: the index of the file
@@ -170,12 +180,22 @@ pub fn text_lines(text: &str, change: &mut dyn FnMut(&str, i64) -> Option<i64>) 
         // The name starts with `{` and words: `{closure@`, `{async block@`, `{coroutine@`.
         let head = &text[..sign];
         let Some(open) = head.rfind('{') else { continue };
-        if open + 1 == sign || !head[open + 1..].bytes().all(|byte| byte.is_ascii_lowercase() || byte == b' ' || byte == b'-') {
+        if open + 1 == sign
+            || !head[open + 1..]
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte == b' ' || byte == b'-')
+        {
             continue;
         }
         // The file ends at the first `:` that a digit follows.
         let rest = &text[sign + 1..];
-        let Some(colon) = rest.char_indices().find(|(index, ch)| *ch == ':' && rest.as_bytes().get(index + 1).is_some_and(u8::is_ascii_digit)).map(|(index, _)| index) else { continue };
+        let Some(colon) = rest
+            .char_indices()
+            .find(|(index, ch)| *ch == ':' && rest.as_bytes().get(index + 1).is_some_and(u8::is_ascii_digit))
+            .map(|(index, _)| index)
+        else {
+            continue;
+        };
         let file = &rest[..colon];
         if file.is_empty() || file.contains('}') {
             continue;
@@ -229,13 +249,27 @@ mod tests {
     use super::*;
 
     fn anchor(id: &str, lo: i64, hi: i64, line_lo: i64, line_hi: i64) -> Anchor {
-        Anchor { id: id.into(), lo, hi, line_lo, line_hi }
+        Anchor {
+            id: id.into(),
+            lo,
+            hi,
+            line_lo,
+            line_hi,
+        }
     }
 
     fn table() -> Table {
         // A module (the file), a function with a closure in it, and a struct after it.
-        let anchors = vec![anchor("m", 0, 200, 1, 20), anchor("f", 10, 90, 2, 8), anchor("c", 40, 60, 4, 4), anchor("s", 100, 150, 10, 14)];
-        Table::new(vec![FileAnchors { names: vec!["src/lib.rs".into(), "./src/lib.rs".into()], anchors }])
+        let anchors = vec![
+            anchor("m", 0, 200, 1, 20),
+            anchor("f", 10, 90, 2, 8),
+            anchor("c", 40, 60, 4, 4),
+            anchor("s", 100, 150, 10, 14),
+        ];
+        Table::new(vec![FileAnchors {
+            names: vec!["src/lib.rs".into(), "./src/lib.rs".into()],
+            anchors,
+        }])
     }
 
     // [R99.8-1] The item of a place is the innermost item that holds it, by bytes and by lines.
@@ -251,7 +285,13 @@ mod tests {
         assert_eq!(id(Kind::Byte, 120).as_deref(), Some("s"));
         assert_eq!(id(Kind::Line, 4).as_deref(), Some("c"));
         assert_eq!(id(Kind::Line, 9).as_deref(), Some("m"));
-        assert_eq!(table.find(Kind::Line, "./src/lib.rs", 3).map(|found| table.anchor(found).id.clone()).as_deref(), Some("f"));
+        assert_eq!(
+            table
+                .find(Kind::Line, "./src/lib.rs", 3)
+                .map(|found| table.anchor(found).id.clone())
+                .as_deref(),
+            Some("f")
+        );
         assert!(table.find(Kind::Byte, "src/other.rs", 45).is_none());
         assert!(table.find(Kind::Byte, "src/lib.rs", 300).is_none());
     }
@@ -262,8 +302,17 @@ mod tests {
     fn only_the_lines_of_a_place_name_change_in_a_text() {
         let mut add = |_: &str, line: i64| Some(line + 10);
         let text = "Guard<&mut T, {closure@src/raw.rs:840:37: 841:44}>, {async block@src/a.rs:3:1}";
-        assert_eq!(text_lines(text, &mut add).as_deref(), Some("Guard<&mut T, {closure@src/raw.rs:850:37: 851:44}>, {async block@src/a.rs:13:1}"));
-        for plain in ["user@host:12:3", "{closure#0}", "a {B@src/a.rs:1:2}", "{closure@src/a.rs:x:1}", "{closure@src/a.rs:1:2"] {
+        assert_eq!(
+            text_lines(text, &mut add).as_deref(),
+            Some("Guard<&mut T, {closure@src/raw.rs:850:37: 851:44}>, {async block@src/a.rs:13:1}")
+        );
+        for plain in [
+            "user@host:12:3",
+            "{closure#0}",
+            "a {B@src/a.rs:1:2}",
+            "{closure@src/a.rs:x:1}",
+            "{closure@src/a.rs:1:2",
+        ] {
             assert_eq!(text_lines(plain, &mut add), None, "{plain}");
         }
     }

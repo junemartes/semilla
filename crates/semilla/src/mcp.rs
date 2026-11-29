@@ -35,9 +35,15 @@ fn tools() -> Value {
 fn removed_argument(args: &Value) -> Option<String> {
     let given = |key: &str| args.get(key).is_some();
     if given("compiled") {
-        Some("the argument `compiled` is gone (design 83): Semilla has one mode, and each step builds the two trees and has their MIR. Remove it.".to_string())
+        Some(
+            "the argument `compiled` is gone (design 83): Semilla has one mode, and each step builds the two trees and has their MIR. Remove it."
+                .to_string(),
+        )
     } else if given("no_check") {
-        Some("the argument `no_check` is gone (design 83): each step runs the build check, and a step that does not build is not stored. Remove it.".to_string())
+        Some(
+            "the argument `no_check` is gone (design 83): each step runs the build check, and a step that does not build is not stored. Remove it."
+                .to_string(),
+        )
     } else {
         None
     }
@@ -67,28 +73,61 @@ fn call(app: &mut App, name: &str, args: &Value) -> Result<String> {
         _ => Vec::new(),
     };
     let flag = |key: &str| args.get(key).and_then(Value::as_bool).unwrap_or(false);
-    let list = crate::configs::Options { release: flag("release"), features: words("features"), all_features: flag("all_features"), no_default_features: flag("no_default_features"), configurations: words("configurations") }.list()?;
+    let list = crate::configs::Options {
+        release: flag("release"),
+        features: words("features"),
+        all_features: flag("all_features"),
+        no_default_features: flag("no_default_features"),
+        configurations: words("configurations"),
+    }
+    .list()?;
     app.new_list = Vec::new();
     crate::configs::set_override(None);
     match (name, list) {
         (_, None) => {}
         ("step" | "tag" | "replay_apply", Some(list)) => app.new_list = list,
         ("results" | "verify", Some(list)) => crate::configs::set_override(Some(list)),
-        (_, Some(_)) => anyhow::bail!("{}", crate::configs::form_error(&format!("the tool `{name}` takes no argument of the build configurations"))),
+        (_, Some(_)) => anyhow::bail!(
+            "{}",
+            crate::configs::form_error(&format!("the tool `{name}` takes no argument of the build configurations"))
+        ),
     }
     let guard = guard.map(|line| format!("{line}\n")).unwrap_or_default();
     match name {
         "ops" => {
-            let ops: Vec<&semilla_core::ops::OpInfo> = semilla_core::ops::OPS.iter().filter(|op| crate::onestep::CLAIMS.contains(&op.name)).collect();
+            let ops: Vec<&semilla_core::ops::OpInfo> = semilla_core::ops::OPS
+                .iter()
+                .filter(|op| crate::onestep::CLAIMS.contains(&op.name))
+                .collect();
             Ok(serde_json::to_string_pretty(&ops)?)
         }
         "step" => {
-            let strings = |key: &str| args.get(key).and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>()).unwrap_or_default();
+            let strings = |key: &str| {
+                args.get(key)
+                    .and_then(Value::as_array)
+                    .map(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>())
+                    .unwrap_or_default()
+            };
             let reasons = match args.get("reasons") {
-                Some(Value::Object(map)) => map.iter().map(|(anchor, text)| format!("{anchor}={}", text.as_str().unwrap_or(""))).collect(),
+                Some(Value::Object(map)) => map
+                    .iter()
+                    .map(|(anchor, text)| format!("{anchor}={}", text.as_str().unwrap_or("")))
+                    .collect(),
                 _ => strings("reasons"),
             };
-            let request = crate::onestep::StepRequest { intent: text("intent").context("`intent` is required")?.to_string(), group: text("group").map(str::to_string), claims: strings("claims"), same: strings("same"), change: strings("change"), intent_files: app.read_intent_files(&strings("intent").iter().map(std::path::PathBuf::from).collect::<Vec<_>>())?, tags: strings("tags"), reasons, tree: args.get("tree").and_then(Value::as_bool).unwrap_or(false), fast: args.get("fast").and_then(Value::as_bool).unwrap_or(false) , configurations: app.new_list.clone() };
+            let request = crate::onestep::StepRequest {
+                intent: text("intent").context("`intent` is required")?.to_string(),
+                group: text("group").map(str::to_string),
+                claims: strings("claims"),
+                same: strings("same"),
+                change: strings("change"),
+                intent_files: app.read_intent_files(&strings("intent").iter().map(std::path::PathBuf::from).collect::<Vec<_>>())?,
+                tags: strings("tags"),
+                reasons,
+                tree: args.get("tree").and_then(Value::as_bool).unwrap_or(false),
+                fast: args.get("fast").and_then(Value::as_bool).unwrap_or(false),
+                configurations: app.new_list.clone(),
+            };
             let (text, stored) = app.step_once(&request)?;
             // [R96.9-1] The answer of the tool has the text: the store write comes first here.
             app.finish_deferred()?;
@@ -98,10 +137,23 @@ fn call(app: &mut App, name: &str, args: &Value) -> Result<String> {
             Ok(text)
         }
         "fact" => {
-            let strings = |key: &str| args.get(key).and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>()).unwrap_or_default();
+            let strings = |key: &str| {
+                args.get(key)
+                    .and_then(Value::as_array)
+                    .map(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>())
+                    .unwrap_or_default()
+            };
             let step = args.get("step").and_then(Value::as_u64).map(|step| step as usize);
             // Design 62: `reasons` maps a key to its text, as for the tool `step`.
-            let reasons: Vec<String> = args.get("reasons").and_then(Value::as_object).map(|map| map.iter().map(|(key, value)| format!("{key}={}", value.as_str().unwrap_or_default())).collect()).unwrap_or_default();
+            let reasons: Vec<String> = args
+                .get("reasons")
+                .and_then(Value::as_object)
+                .map(|map| {
+                    map.iter()
+                        .map(|(key, value)| format!("{key}={}", value.as_str().unwrap_or_default()))
+                        .collect()
+                })
+                .unwrap_or_default();
             let (text, stored) = match text("commit") {
                 Some(commit) => app.add_to_commit(commit, step, &strings("same"), &strings("change"), &strings("tags"), &reasons)?,
                 // R68.11-1: a reason for a stored step of the session too.
@@ -113,12 +165,20 @@ fn call(app: &mut App, name: &str, args: &Value) -> Result<String> {
             Ok(text)
         }
         "remaining" => {
-            let paths: Vec<std::path::PathBuf> = args.get("intent").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(std::path::PathBuf::from).collect()).unwrap_or_default();
+            let paths: Vec<std::path::PathBuf> = args
+                .get("intent")
+                .and_then(Value::as_array)
+                .map(|list| list.iter().filter_map(Value::as_str).map(std::path::PathBuf::from).collect())
+                .unwrap_or_default();
             let files = app.read_intent_files(&paths)?;
             app.remaining(args.get("step").and_then(Value::as_u64).map(|step| step as usize), &files, false, true)
         }
         "undo" => app.undo(),
-        "pair_refuse" => app.pair_refuse(text("old").context("`old` is required")?, text("new").context("`new` is required")?, text("reason")),
+        "pair_refuse" => app.pair_refuse(
+            text("old").context("`old` is required")?,
+            text("new").context("`new` is required")?,
+            text("reason"),
+        ),
         "replay_begin" => app.replay_begin(text("commit")),
         "replay_status" => app.replay_status(),
         "replay_plan" => Ok(serde_json::to_string_pretty(&app.replay_plan()?)?),
@@ -130,12 +190,24 @@ fn call(app: &mut App, name: &str, args: &Value) -> Result<String> {
         }
         "replay_end" => app.replay_end(),
         "replay_abort" => app.replay_abort(),
-        "results" => Ok(format!("{guard}{}", app.status(text("commit"), args.get("wait").and_then(Value::as_u64), args.get("verbose").and_then(Value::as_bool).unwrap_or(false))?)),
+        "results" => Ok(format!(
+            "{guard}{}",
+            app.status(
+                text("commit"),
+                args.get("wait").and_then(Value::as_u64),
+                args.get("verbose").and_then(Value::as_bool).unwrap_or(false)
+            )?
+        )),
         "verify" => {
             let (cover, result) = app.verify(args.get("final").and_then(Value::as_bool).unwrap_or(false))?;
             // The line that says what the result covers (batch 5y, A1), then the build code line
             // of the result (design 28.4), then the configurations.
-            let head: String = app.build_code_notice(&result.report).into_iter().chain(crate::app::config_lines(&result.report)).map(|line| format!("{line}\n")).collect();
+            let head: String = app
+                .build_code_notice(&result.report)
+                .into_iter()
+                .chain(crate::app::config_lines(&result.report))
+                .map(|line| format!("{line}\n"))
+                .collect();
             Ok(format!("{guard}{cover}\n{head}{}\n{}", result.text, result.tree.render()))
         }
         "tag" => {
@@ -159,7 +231,10 @@ pub fn serve(dir: &Path) -> Result<()> {
             continue;
         }
         let Ok(message) = serde_json::from_str::<Value>(&line) else {
-            write_message(&mut stdout, &json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "parse error"}}))?;
+            write_message(
+                &mut stdout,
+                &json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "parse error"}}),
+            )?;
             continue;
         };
         if let Some(response) = handle(&mut app, &message) {
@@ -177,7 +252,9 @@ pub fn handle(app: &mut App, message: &Value) -> Option<Value> {
     let result = match method {
         "initialize" => {
             let version = params.get("protocolVersion").and_then(Value::as_str).unwrap_or("2025-06-18");
-            Ok(json!({"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": {"name": "semilla", "version": env!("CARGO_PKG_VERSION")}}))
+            Ok(
+                json!({"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": {"name": "semilla", "version": env!("CARGO_PKG_VERSION")}}),
+            )
         }
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": tools()})),

@@ -58,9 +58,13 @@ pub(crate) fn missing_module_note(repo: &Repo, error: &str, tree: &str) -> Optio
                 continue;
             }
             let note = if repo.git(&["check-ignore", "-q", "--", path]).is_ok() {
-                format!("`{path}` is in the folder, but git ignores it (`git check-ignore -v {path}` shows the rule). Semilla builds only files that git tracks or that are not ignored.")
+                format!(
+                    "`{path}` is in the folder, but git ignores it (`git check-ignore -v {path}` shows the rule). Semilla builds only files that git tracks or that are not ignored."
+                )
             } else {
-                format!("`{path}` is in the folder, but it is not in the tree that Semilla builds. Semilla builds the tree of the step, not the folder.")
+                format!(
+                    "`{path}` is in the folder, but it is not in the tree that Semilla builds. Semilla builds the tree of the step, not the folder."
+                )
             };
             if !notes.contains(&note) {
                 notes.push(note);
@@ -159,7 +163,13 @@ impl Sides {
                 })
                 .collect()
         });
-        let mut sides = Sides { before, after, inputs, two_places: Vec::new(), two_files: Vec::new() };
+        let mut sides = Sides {
+            before,
+            after,
+            inputs,
+            two_places: Vec::new(),
+            two_files: Vec::new(),
+        };
         sides.two_places = sides.names_with_two_places();
         sides.two_files = sides.names_with_two_files();
         sides
@@ -209,7 +219,14 @@ impl Sides {
 
 /// The inputs of the comparison of one configuration: the two trees, the configuration, the
 /// rename map, the added items, and the marks of the two sides (opaque, then stop).
-type CompareKey = (String, String, Configuration, BTreeMap<String, String>, Vec<String>, [std::collections::BTreeSet<String>; 4]);
+type CompareKey = (
+    String,
+    String,
+    Configuration,
+    BTreeMap<String, String>,
+    Vec<String>,
+    [std::collections::BTreeSet<String>; 4],
+);
 
 /// The result of the comparison of one configuration: the comparisons and the spans.
 /// Shared (R86.3-2): a hit gives the one list in memory.
@@ -222,14 +239,25 @@ pub const HINT_FILE: &str = "added-configurations.json";
 
 /// The feature selections of a hint text. A text with a bad form gives no selection.
 fn parse_hint(text: &str) -> Vec<Features> {
-    let Ok(serde_json::Value::Array(list)) = serde_json::from_str::<serde_json::Value>(text) else { return Vec::new() };
-    let name = |value: &serde_json::Value| value.as_str().filter(|name| !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || "_-+.".contains(c))).map(str::to_string);
+    let Ok(serde_json::Value::Array(list)) = serde_json::from_str::<serde_json::Value>(text) else {
+        return Vec::new();
+    };
+    let name = |value: &serde_json::Value| {
+        value
+            .as_str()
+            .filter(|name| !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || "_-+.".contains(c)))
+            .map(str::to_string)
+    };
     let entry = |value: &serde_json::Value| -> Option<Features> {
         let features: Vec<String> = value.get("features")?.as_array()?.iter().map(name).collect::<Option<_>>()?;
         if features.is_empty() || features.len() > 8 || !features.is_sorted() {
             return None;
         }
-        Some(if value.get("no_default")?.as_bool()? { Features::NoDefaultListed(features) } else { Features::Listed(features) })
+        Some(if value.get("no_default")?.as_bool()? {
+            Features::NoDefaultListed(features)
+        } else {
+            Features::Listed(features)
+        })
     };
     if list.len() > semilla_verify::MOST_SELECTIONS {
         return Vec::new();
@@ -275,7 +303,6 @@ pub struct StepConfigs {
 /// The configurations of each compared step, by the two trees of the step.
 pub type ConfigLog = std::sync::Arc<std::sync::Mutex<BTreeMap<(String, String), StepConfigs>>>;
 
-
 /// [R93.3-1] A variable for the tests only: with it, the driver runs in full (no keys of the
 /// store), as the driver of batch 14h.
 pub(crate) const FULL_DRIVER: &str = "SEMILLA_TEST_FULL_DRIVER";
@@ -287,7 +314,10 @@ const FAILED_FILE: &str = ".failed";
 /// True if a build error is a compile error of the tree. A dependency that cargo cannot get,
 /// a full disk, and a write that the sandbox stops are not compile errors.
 fn is_compile_error(text: &str) -> bool {
-    text.contains("cargo check failed") && !semilla_normal::cargo::missing_dependency(text) && !text.contains("No space left on device") && !text.contains("Permission denied")
+    text.contains("cargo check failed")
+        && !semilla_normal::cargo::missing_dependency(text)
+        && !text.contains("No space left on device")
+        && !text.contains("Permission denied")
 }
 
 /// The cause in the output for a configuration with a feature that only one tree of the step
@@ -301,14 +331,20 @@ fn one_side_cause(before: &[String], after: &[String]) -> Option<String> {
     };
     let names: Vec<String> = missing.iter().map(|name| format!("`{name}`")).collect();
     let noun = if names.len() == 1 { "feature" } else { "features" };
-    Some(format!("only the code {side} the step has the {noun} {}. The code {other} the step has no such configuration: no compare", names.join(", ")))
+    Some(format!(
+        "only the code {side} the step has the {noun} {}. The code {other} the step has no such configuration: no compare",
+        names.join(", ")
+    ))
 }
 
 /// [R85.4-4] The feature state of a selection by the folder of each package (the form of
 /// [`semilla_verify::Unit::package`]).
 fn by_folder(metadata: &serde_json::Value, features: &Features) -> BTreeMap<String, std::collections::BTreeSet<String>> {
     let state = semilla_normal::cargo::feature_state(metadata, features);
-    package_folders(metadata).into_iter().filter_map(|(folder, name)| state.get(&name).map(|on| (folder, on.clone()))).collect()
+    package_folders(metadata)
+        .into_iter()
+        .filter_map(|(folder, name)| state.get(&name).map(|on| (folder, on.clone())))
+        .collect()
 }
 
 /// [R85.4-4] The dependencies of each package folder, by the manifests: the name (the rename,
@@ -317,10 +353,14 @@ fn dependencies_by_folder(metadata: &serde_json::Value) -> BTreeMap<String, BTre
     let folders: BTreeMap<String, String> = package_folders(metadata).into_iter().map(|(folder, name)| (name, folder)).collect();
     let mut out = BTreeMap::new();
     for package in metadata["packages"].as_array().into_iter().flatten() {
-        let Some(folder) = package["name"].as_str().and_then(|name| folders.get(name)) else { continue };
+        let Some(folder) = package["name"].as_str().and_then(|name| folders.get(name)) else {
+            continue;
+        };
         let list: &mut BTreeMap<String, bool> = out.entry(folder.clone()).or_default();
         for dependency in package["dependencies"].as_array().into_iter().flatten() {
-            let Some(name) = dependency["rename"].as_str().or(dependency["name"].as_str()) else { continue };
+            let Some(name) = dependency["rename"].as_str().or(dependency["name"].as_str()) else {
+                continue;
+            };
             let optional = dependency["optional"].as_bool() == Some(true);
             // A name with an optional and a plain entry (two kinds) is used by each build.
             let entry = list.entry(name.to_string()).or_insert(optional);
@@ -336,8 +376,14 @@ fn package_folders(metadata: &serde_json::Value) -> BTreeMap<String, String> {
     let root = std::path::Path::new(metadata["workspace_root"].as_str().unwrap_or(""));
     let mut out = BTreeMap::new();
     for package in metadata["packages"].as_array().into_iter().flatten() {
-        let (Some(name), Some(manifest)) = (package["name"].as_str(), package["manifest_path"].as_str()) else { continue };
-        let folder = std::path::Path::new(manifest).parent().and_then(|folder| folder.strip_prefix(root).ok()).map(|folder| folder.to_string_lossy().to_string()).unwrap_or_default();
+        let (Some(name), Some(manifest)) = (package["name"].as_str(), package["manifest_path"].as_str()) else {
+            continue;
+        };
+        let folder = std::path::Path::new(manifest)
+            .parent()
+            .and_then(|folder| folder.strip_prefix(root).ok())
+            .map(|folder| folder.to_string_lossy().to_string())
+            .unwrap_or_default();
         out.insert(folder, name.to_string());
     }
     out
@@ -350,7 +396,12 @@ pub const BOTH_SIDES: &str = "it does not build before the step and after it";
 
 /// The first error line of a build error text.
 fn first_error_line(text: &str) -> String {
-    let line = text.lines().map(str::trim).find(|line| line.starts_with("error")).or_else(|| text.lines().map(str::trim).find(|line| !line.is_empty())).unwrap_or("");
+    let line = text
+        .lines()
+        .map(str::trim)
+        .find(|line| line.starts_with("error"))
+        .or_else(|| text.lines().map(str::trim).find(|line| !line.is_empty()))
+        .unwrap_or("");
     line.chars().take(160).collect()
 }
 
@@ -398,7 +449,11 @@ pub fn other_files_warning() -> Option<String> {
     }
     let names: Vec<String> = files.iter().map(|name| format!("`{name}`")).collect();
     let (noun, verb) = if names.len() == 1 { ("a file", "is") } else { ("files", "are") };
-    Some(format!("the build left {noun} in the records folder that {verb} not a record of a build unit: {}. Semilla does not use {}", names.join(", "), if names.len() == 1 { "it" } else { "them" }))
+    Some(format!(
+        "the build left {noun} in the records folder that {verb} not a record of a build unit: {}. Semilla does not use {}",
+        names.join(", "),
+        if names.len() == 1 { "it" } else { "them" }
+    ))
 }
 
 /// The warnings of the builds of the records that this process used.
@@ -462,13 +517,26 @@ impl NormalOracle {
         let mut sets: Vec<Vec<String>> = vec![Vec::new()];
         for tree in trees {
             let dir = self.repo.materialize(tree)?;
-            let Ok(text) = std::fs::read_to_string(dir.join("Cargo.toml")) else { continue };
+            let Ok(text) = std::fs::read_to_string(dir.join("Cargo.toml")) else {
+                continue;
+            };
             let Ok(manifest) = text.parse::<toml::Table>() else { continue };
             let listed = ["workspace", "package"].iter().find_map(|section| {
-                manifest.get(*section)?.get("metadata")?.get("semilla")?.get("feature-sets")?.as_array().cloned()
+                manifest
+                    .get(*section)?
+                    .get("metadata")?
+                    .get("semilla")?
+                    .get("feature-sets")?
+                    .as_array()
+                    .cloned()
             });
             for set in listed.unwrap_or_default() {
-                let mut features: Vec<String> = set.as_array().into_iter().flatten().filter_map(|f| f.as_str().map(str::to_string)).collect();
+                let mut features: Vec<String> = set
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|f| f.as_str().map(str::to_string))
+                    .collect();
                 features.sort();
                 if !sets.contains(&features) {
                     sets.push(features);
@@ -488,7 +556,9 @@ impl NormalOracle {
                 continue;
             }
             let dir = self.repo.materialize(tree)?;
-            let Ok(text) = std::fs::read_to_string(dir.join("Cargo.toml")) else { continue };
+            let Ok(text) = std::fs::read_to_string(dir.join("Cargo.toml")) else {
+                continue;
+            };
             if let Some(list) = crate::configs::setting(&text)? {
                 let all = found.get_or_insert_with(Vec::new);
                 all.extend(list.into_iter().filter(|entry| !all.contains(entry)).collect::<Vec<_>>());
@@ -513,16 +583,32 @@ impl NormalOracle {
         let Some(list) = self.list_of(step)? else { return Ok(()) };
         let metadata = [self.metadata(&step.tree_before), self.metadata(&step.tree_after)];
         for config in &list {
-            let missing: Vec<Vec<String>> = metadata.iter().map(|data| data.as_ref().map(|data| semilla_normal::cargo::missing_features(data, &config.features)).unwrap_or_default()).collect();
+            let missing: Vec<Vec<String>> = metadata
+                .iter()
+                .map(|data| {
+                    data.as_ref()
+                        .map(|data| semilla_normal::cargo::missing_features(data, &config.features))
+                        .unwrap_or_default()
+                })
+                .collect();
             // A tree that cargo cannot read has no list of features: the build gives the error.
             let known = metadata.iter().all(Option::is_some);
-            let Some(bad) = missing[0].iter().find(|name| missing[1].contains(name)).filter(|_| known) else { continue };
-            let names: Vec<String> = self.configurations_with(&step.tree_before, &step.tree_after, &[]).map(|(list, _)| list.into_iter().map(|(config, _)| format!("`{}`", config.name())).collect()).unwrap_or_default();
+            let Some(bad) = missing[0].iter().find(|name| missing[1].contains(name)).filter(|_| known) else {
+                continue;
+            };
+            let names: Vec<String> = self
+                .configurations_with(&step.tree_before, &step.tree_after, &[])
+                .map(|(list, _)| list.into_iter().map(|(config, _)| format!("`{}`", config.name())).collect())
+                .unwrap_or_default();
             let features = self.feature_names(&step.tree_after);
             anyhow::bail!(
                 "the configuration `{}` has the feature `{bad}`, and no tree of the step has it (the features: {}). The configurations of the full list: {}",
                 config.name(),
-                if features.is_empty() { "none".to_string() } else { features.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ") },
+                if features.is_empty() {
+                    "none".to_string()
+                } else {
+                    features.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")
+                },
                 names.join(", ")
             );
         }
@@ -549,11 +635,19 @@ impl NormalOracle {
         const MOST_FEATURES: usize = 64;
         let features: Vec<String> = self.feature_names(&step.tree_after).into_iter().take(MOST_FEATURES).collect();
         let mut candidates: Vec<Configuration> = Vec::new();
-        candidates.extend(features.iter().map(|name| Configuration::new(false, Features::Listed(vec![name.clone()]))));
+        candidates.extend(
+            features
+                .iter()
+                .map(|name| Configuration::new(false, Features::Listed(vec![name.clone()]))),
+        );
         candidates.push(Configuration::new(true, Features::Default));
         candidates.extend(features.iter().map(|name| Configuration::new(true, Features::Listed(vec![name.clone()]))));
         candidates.extend([false, true].map(|release| Configuration::new(release, Features::NoDefault)));
-        for set in self.feature_sets(&[&step.tree_before, &step.tree_after])?.into_iter().filter(|set| !set.is_empty()) {
+        for set in self
+            .feature_sets(&[&step.tree_before, &step.tree_after])?
+            .into_iter()
+            .filter(|set| !set.is_empty())
+        {
             candidates.extend([false, true].map(|release| Configuration::new(release, Features::Listed(set.clone()))));
         }
         candidates.extend([false, true].map(|release| Configuration::new(release, Features::All)));
@@ -575,9 +669,19 @@ impl NormalOracle {
                         .units
                         .iter()
                         .map(|unit| {
-                            let mut cfg: std::collections::BTreeSet<String> = unit.cfg.iter().filter(|atom| !atom.starts_with("feature=") && *atom != "debug_assertions").cloned().collect();
+                            let mut cfg: std::collections::BTreeSet<String> = unit
+                                .cfg
+                                .iter()
+                                .filter(|atom| !atom.starts_with("feature=") && *atom != "debug_assertions")
+                                .cloned()
+                                .collect();
                             let on = folders.get(&unit.package).and_then(|name| state.get(name));
-                            cfg.extend(on.into_iter().flatten().filter(|name| !name.contains([':', '/', '?'])).map(|name| format!("feature=\"{name}\"")));
+                            cfg.extend(
+                                on.into_iter()
+                                    .flatten()
+                                    .filter(|name| !name.contains([':', '/', '?']))
+                                    .map(|name| format!("feature=\"{name}\"")),
+                            );
                             if !config.release {
                                 cfg.insert("debug_assertions".to_string());
                             }
@@ -592,14 +696,31 @@ impl NormalOracle {
             for side in 0..2 {
                 let Some(data) = &metadata[side] else { continue };
                 let state = semilla_normal::cargo::feature_state(data, &config.features);
-                let checked_states: Vec<_> = checked.iter().map(|known| semilla_normal::cargo::feature_state(data, &known.features)).collect();
+                let checked_states: Vec<_> = checked
+                    .iter()
+                    .map(|known| semilla_normal::cargo::feature_state(data, &known.features))
+                    .collect();
                 let root = std::path::Path::new(data["workspace_root"].as_str().unwrap_or(""));
                 for package in data["packages"].as_array().into_iter().flatten() {
                     let name = package["name"].as_str().unwrap_or("");
-                    let has = |state: &BTreeMap<String, std::collections::BTreeSet<String>>, target: &serde_json::Value| target["required-features"].as_array().is_some_and(|list| !list.is_empty() && list.iter().filter_map(|f| f.as_str()).all(|feature| state.get(name).is_some_and(|on| on.contains(feature))));
+                    let has = |state: &BTreeMap<String, std::collections::BTreeSet<String>>, target: &serde_json::Value| {
+                        target["required-features"].as_array().is_some_and(|list| {
+                            !list.is_empty()
+                                && list
+                                    .iter()
+                                    .filter_map(|f| f.as_str())
+                                    .all(|feature| state.get(name).is_some_and(|on| on.contains(feature)))
+                        })
+                    };
                     for target in package["targets"].as_array().into_iter().flatten() {
-                        if has(&state, target) && !checked_states.iter().any(|known| has(known, target))
-                            && let Some(path) = target["src_path"].as_str().and_then(|path| std::path::Path::new(path).strip_prefix(root).ok().map(|path| path.to_string_lossy().to_string()))
+                        if has(&state, target)
+                            && !checked_states.iter().any(|known| has(known, target))
+                            && let Some(path) = target["src_path"].as_str().and_then(|path| {
+                                std::path::Path::new(path)
+                                    .strip_prefix(root)
+                                    .ok()
+                                    .map(|path| path.to_string_lossy().to_string())
+                            })
                         {
                             roots[side].insert(path);
                         }
@@ -607,7 +728,13 @@ impl NormalOracle {
                 }
             }
             let states = [0, 1].map(|side| metadata[side].as_ref().map(|data| by_folder(data, &config.features)).unwrap_or_default());
-            out.push(semilla_verify::OtherConfig { name: config.name(), option: crate::configs::option_of(&config), truths: predicted, roots, states });
+            out.push(semilla_verify::OtherConfig {
+                name: config.name(),
+                option: crate::configs::option_of(&config),
+                truths: predicted,
+                roots,
+                states,
+            });
         }
         Ok(out)
     }
@@ -618,8 +745,22 @@ impl NormalOracle {
         let Some(data) = self.metadata(tree) else { return Vec::new() };
         let mut names: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
         for package in data["packages"].as_array().into_iter().flatten() {
-            names.extend(package["features"].as_object().into_iter().flatten().map(|(name, _)| name.clone()).filter(|name| name != "default"));
-            names.extend(package["dependencies"].as_array().into_iter().flatten().filter(|dependency| dependency["optional"].as_bool() == Some(true)).filter_map(|dependency| dependency["rename"].as_str().or(dependency["name"].as_str()).map(str::to_string)));
+            names.extend(
+                package["features"]
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .map(|(name, _)| name.clone())
+                    .filter(|name| name != "default"),
+            );
+            names.extend(
+                package["dependencies"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|dependency| dependency["optional"].as_bool() == Some(true))
+                    .filter_map(|dependency| dependency["rename"].as_str().or(dependency["name"].as_str()).map(str::to_string)),
+            );
         }
         names.into_iter().collect()
     }
@@ -653,7 +794,12 @@ impl NormalOracle {
     #[allow(clippy::type_complexity)]
     fn configurations_with(&self, before: &str, after: &str, extra: &[Features]) -> Result<(Vec<(Configuration, bool)>, Vec<(String, String)>)> {
         let mut selections = vec![(Features::Default, false), (Features::NoDefault, false), (Features::All, false)];
-        selections.extend(self.feature_sets(&[before, after])?.into_iter().filter(|set| !set.is_empty()).map(|set| (Features::Listed(set), false)));
+        selections.extend(
+            self.feature_sets(&[before, after])?
+                .into_iter()
+                .filter(|set| !set.is_empty())
+                .map(|set| (Features::Listed(set), false)),
+        );
         selections.extend(extra.iter().map(|features| (features.clone(), true)));
         let metadata = [self.metadata(before), self.metadata(after)];
         let mut seen: Vec<(Vec<_>, Features)> = Vec::new();
@@ -661,11 +807,17 @@ impl NormalOracle {
         let mut same = Vec::new();
         for (selection, added) in selections {
             // A tree with manifests that cargo cannot read has no state: the selection stays.
-            let state: Vec<_> = metadata.iter().map(|data| data.as_ref().map(|data| semilla_normal::cargo::feature_state(data, &selection))).collect();
+            let state: Vec<_> = metadata
+                .iter()
+                .map(|data| data.as_ref().map(|data| semilla_normal::cargo::feature_state(data, &selection)))
+                .collect();
             if state.iter().all(Option::is_some) {
                 if let Some((_, first)) = seen.iter().find(|(known, _)| *known == state) {
                     if !added {
-                        same.push((Configuration::new(false, selection.clone()).name(), Configuration::new(false, first.clone()).name()));
+                        same.push((
+                            Configuration::new(false, selection.clone()).name(),
+                            Configuration::new(false, first.clone()).name(),
+                        ));
                     }
                     continue;
                 }
@@ -673,7 +825,12 @@ impl NormalOracle {
             seen.push((state, selection.clone()));
             kept.push((selection, added));
         }
-        Ok((kept.into_iter().flat_map(|(features, added)| [false, true].map(|release| (Configuration::new(release, features.clone()), added))).collect(), same))
+        Ok((
+            kept.into_iter()
+                .flat_map(|(features, added)| [false, true].map(|release| (Configuration::new(release, features.clone()), added)))
+                .collect(),
+            same,
+        ))
     }
 
     /// [R85.1-1] The configurations of a list that is not the full list (design 85), in its
@@ -687,7 +844,10 @@ impl NormalOracle {
         let mut kept = Vec::new();
         let mut same = Vec::new();
         for config in list {
-            let state: Vec<_> = metadata.iter().map(|data| data.as_ref().map(|data| semilla_normal::cargo::feature_state(data, &config.features))).collect();
+            let state: Vec<_> = metadata
+                .iter()
+                .map(|data| data.as_ref().map(|data| semilla_normal::cargo::feature_state(data, &config.features)))
+                .collect();
             if state.iter().all(Option::is_some)
                 && let Some((_, first)) = seen.iter().find(|(known, first)| *known == state && first.release == config.release)
             {
@@ -701,7 +861,12 @@ impl NormalOracle {
     }
 
     /// The cache folder of the records of a tree at a level and a configuration.
-    pub(crate) fn cache_folder(&self, tree: &str, level: &str, config: &Configuration) -> Result<(std::path::PathBuf, std::path::PathBuf, bool, String)> {
+    pub(crate) fn cache_folder(
+        &self,
+        tree: &str,
+        level: &str,
+        config: &Configuration,
+    ) -> Result<(std::path::PathBuf, std::path::PathBuf, bool, String)> {
         let (root, marked) = self.root(tree)?;
         let base = root.join("build");
         let settings = semilla_normal::cargo::settings_key(&base, semilla_normal::cargo::find_driver().ok().as_deref());
@@ -720,7 +885,9 @@ impl NormalOracle {
     /// The target triple of the check build of a tree: the target of the compiler, else the
     /// host of the toolchain.
     fn target(&self, tree: &str, config: &Configuration) -> String {
-        self.units(tree, config).and_then(|units| units.iter().map(|unit| unit.triple.clone()).find(|triple| !triple.is_empty())).unwrap_or_else(semilla_normal::cargo::host_target)
+        self.units(tree, config)
+            .and_then(|units| units.iter().map(|unit| unit.triple.clone()).find(|triple| !triple.is_empty()))
+            .unwrap_or_else(semilla_normal::cargo::host_target)
     }
 
     /// The true settings of a checked configuration in a tree.
@@ -729,7 +896,17 @@ impl NormalOracle {
         semilla_verify::ConfigTruth {
             name: config.name(),
             known: units.is_some(),
-            units: units.iter().flat_map(|units| units.iter()).map(|unit| semilla_verify::Unit { target: unit.target.clone(), package: unit.folder.clone(), cfg: unit.cfg.clone(), files: unit.files.clone(), root: unit.root.clone() }).collect(),
+            units: units
+                .iter()
+                .flat_map(|units| units.iter())
+                .map(|unit| semilla_verify::Unit {
+                    target: unit.target.clone(),
+                    package: unit.folder.clone(),
+                    cfg: unit.cfg.clone(),
+                    files: unit.files.clone(),
+                    root: unit.root.clone(),
+                })
+                .collect(),
         }
     }
 
@@ -739,7 +916,11 @@ impl NormalOracle {
     /// The key is the digest of that build code. A tree with no state is never built.
     pub fn root(&self, tree: &str) -> Result<(std::path::PathBuf, bool)> {
         if self.code.clean.contains(tree) || self.added.lock().unwrap_or_else(|error| error.into_inner()).variants.contains(tree) {
-            let key = if self.code.shared.is_empty() { format!("tree-{}", self.code.base) } else { self.code.shared.clone() };
+            let key = if self.code.shared.is_empty() {
+                format!("tree-{}", self.code.base)
+            } else {
+                self.code.shared.clone()
+            };
             return Ok((folder_set(&self.repo, false, &key), false));
         }
         if !self.code.trees.contains(tree) {
@@ -771,7 +952,13 @@ impl NormalOracle {
         if crate::git::is_empty_tree(tree) {
             return Ok(semilla_normal::Records::default());
         }
-        let read_cached = |cache: &std::path::Path| if read { read_cached(cache) } else { Ok(semilla_normal::Records::default()) };
+        let read_cached = |cache: &std::path::Path| {
+            if read {
+                read_cached(cache)
+            } else {
+                Ok(semilla_normal::Records::default())
+            }
+        };
         // The cache key: the tree, the level, the configuration, and the build settings that are
         // not in the tree (the outer cargo configuration and the driver binary).
         let (root, cache, marked, name) = self.cache_folder(tree, level, config)?;
@@ -844,7 +1031,11 @@ impl NormalOracle {
         }
         // [R93.4-1] The pointer list of the folder: the key of each body record of its files.
         if level == "n0" {
-            let list: String = built.records.iter().map(|file| std::fs::read_to_string(keys.join(file)).unwrap_or_default()).collect();
+            let list: String = built
+                .records
+                .iter()
+                .map(|file| std::fs::read_to_string(keys.join(file)).unwrap_or_default())
+                .collect();
             store.set_mark(&cache, crate::recstore::BODIES_FILE, &list)?;
         }
         // [R78.1-2] The intent crate (design 78) compiles against the metadata of the N0 build.
@@ -854,7 +1045,15 @@ impl NormalOracle {
             semilla_normal::intent::save_libraries(&cache, &built)?;
         }
         if !built.other.is_empty() {
-            store.set_mark(&cache, OTHER_FILES_FILE, &built.other.iter().map(|name| format!("{}\n", semilla_core::text::inline(name).replace('`', "'"))).collect::<String>())?;
+            store.set_mark(
+                &cache,
+                OTHER_FILES_FILE,
+                &built
+                    .other
+                    .iter()
+                    .map(|name| format!("{}\n", semilla_core::text::inline(name).replace('`', "'")))
+                    .collect::<String>(),
+            )?;
         }
         // The sandbox state of the build stays with the records: a later result that uses them
         // shows the same warning.
@@ -874,18 +1073,31 @@ impl NormalOracle {
     /// driver gets the keys of the stored records, writes a pointer line for a body with a
     /// known key, and Semilla puts the stored record in its place. A pointer whose record the
     /// store does not have (a clean of another process) gives a new build with no keys.
-    fn build_with_bodies(&self, build: &std::path::Path, level: &str, records: &std::path::Path, target: &std::path::Path, keys: &std::path::Path, config: &Configuration) -> Result<semilla_normal::Built> {
+    fn build_with_bodies(
+        &self,
+        build: &std::path::Path,
+        level: &str,
+        records: &std::path::Path,
+        target: &std::path::Path,
+        keys: &std::path::Path,
+        config: &Configuration,
+    ) -> Result<semilla_normal::Built> {
         let db = crate::recstore::database_for(&self.repo.cache_dir()).filter(|_| level == "n0" && std::env::var_os(FULL_DRIVER).is_none());
         let Some(db) = db else {
             return semilla_normal::run_cargo_check_delta_config(build, level, records, target, config);
         };
         let file = target.join("tmp").join(format!("semilla-known-{}.txt", std::process::id()));
         std::fs::create_dir_all(target.join("tmp"))?;
-        std::fs::write(&file, semilla_core::timing::phase(crate::recstore::BODY_STORE_PHASE, || crate::recstore::known_bodies(&db)))?;
+        std::fs::write(
+            &file,
+            semilla_core::timing::phase(crate::recstore::BODY_STORE_PHASE, || crate::recstore::known_bodies(&db)),
+        )?;
         semilla_normal::cargo::set_known_file(target, Some(&file));
         // [R96.2-1] The task of each unit starts at the message of the unit, while cargo builds
         // the other units.
-        let (built, missing) = UnitWork::run(&db, records, keys, |work| semilla_normal::cargo::run_cargo_check_delta_config_with(build, level, records, target, config, Some(work)));
+        let (built, missing) = UnitWork::run(&db, records, keys, |work| {
+            semilla_normal::cargo::run_cargo_check_delta_config_with(build, level, records, target, config, Some(work))
+        });
         semilla_normal::cargo::set_known_file(target, None);
         let _ = std::fs::remove_file(&file);
         let built = built?;
@@ -894,7 +1106,11 @@ impl NormalOracle {
         let resolved: Result<()> = match missing {
             Some(pointer) => Err(crate::recstore::MissingBody(pointer).into()),
             None => semilla_core::timing::phase(crate::recstore::BODY_STORE_PHASE, || {
-                built.records.iter().filter(|name| !crate::recstore::resolved_by_task(&records.join(name))).try_for_each(|name| crate::recstore::resolve_bodies(&db, &records.join(name), &keys.join(name)))
+                built
+                    .records
+                    .iter()
+                    .filter(|name| !crate::recstore::resolved_by_task(&records.join(name)))
+                    .try_for_each(|name| crate::recstore::resolve_bodies(&db, &records.join(name), &keys.join(name)))
             }),
         };
         match resolved {
@@ -914,7 +1130,13 @@ impl NormalOracle {
     }
 
     /// The records of both trees at some levels. Each level runs in its own thread.
-    fn levels(&self, before: &str, after: &str, levels: &[&str], features: &Configuration) -> Result<(semilla_normal::Levels, semilla_normal::Levels)> {
+    fn levels(
+        &self,
+        before: &str,
+        after: &str,
+        levels: &[&str],
+        features: &Configuration,
+    ) -> Result<(semilla_normal::Levels, semilla_normal::Levels)> {
         let results: Vec<Result<(String, semilla_normal::Records, semilla_normal::Records)>> = std::thread::scope(|scope| {
             let handles: Vec<_> = levels
                 .iter()
@@ -923,9 +1145,18 @@ impl NormalOracle {
                         // [R88.2-1] The two trees read in parallel when no build is necessary:
                         // a build of the tree after the step runs only after the tree before it
                         // builds, as before.
-                        let complete = |tree: &str| crate::git::is_empty_tree(tree) || self.cache_folder(tree, level, features).is_ok_and(|(_, cache, _, _)| crate::recstore::store().is_complete(&cache));
+                        let complete = |tree: &str| {
+                            crate::git::is_empty_tree(tree)
+                                || self
+                                    .cache_folder(tree, level, features)
+                                    .is_ok_and(|(_, cache, _, _)| crate::recstore::store().is_complete(&cache))
+                        };
                         if !(complete(before) && complete(after)) {
-                            return Ok((level.to_string(), self.records_with(before, level, features)?, self.records_with(after, level, features)?));
+                            return Ok((
+                                level.to_string(),
+                                self.records_with(before, level, features)?,
+                                self.records_with(after, level, features)?,
+                            ));
                         }
                         let (old, new) = std::thread::scope(|inner| {
                             let old = inner.spawn(|| self.records_with(before, level, features));
@@ -936,7 +1167,10 @@ impl NormalOracle {
                     })
                 })
                 .collect();
-            handles.into_iter().map(|handle| handle.join().unwrap_or_else(|_| Err(anyhow::anyhow!("a build thread failed")))).collect()
+            handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap_or_else(|_| Err(anyhow::anyhow!("a build thread failed"))))
+                .collect()
         });
         let (mut old, mut new) = (semilla_normal::Levels::default(), semilla_normal::Levels::default());
         for result in results {
@@ -984,18 +1218,28 @@ impl NormalOracle {
                         }
                         match self.records_or_build(&step.tree_after, "n0", config, false) {
                             Ok(_) => Ok(None),
-                            Err(error) if self.after_commit && is_compile_error(&format!("{error:#}")) => Ok(Some(format!("{AFTER_SIDE}: {}", first_error_line(&format!("{error:#}"))))),
+                            Err(error) if self.after_commit && is_compile_error(&format!("{error:#}")) => {
+                                Ok(Some(format!("{AFTER_SIDE}: {}", first_error_line(&format!("{error:#}")))))
+                            }
                             Err(error) if is_compile_error(&format!("{error:#}")) => {
                                 // A module file that the folder has and the tree does not have.
-                                let ignored = missing_module_note(&self.repo, &format!("{error:#}"), &step.tree_after).map(|note| format!(". {note} The output of the build")).unwrap_or_default();
-                                Err(error.context(format!("the code after the step does not compile in the configuration `{}` (it compiles before the step){ignored}", config.name())))
+                                let ignored = missing_module_note(&self.repo, &format!("{error:#}"), &step.tree_after)
+                                    .map(|note| format!(". {note} The output of the build"))
+                                    .unwrap_or_default();
+                                Err(error.context(format!(
+                                    "the code after the step does not compile in the configuration `{}` (it compiles before the step){ignored}",
+                                    config.name()
+                                )))
                             }
                             Err(error) => Err(error),
                         }
                     })
                 })
                 .collect();
-            handles.into_iter().map(|handle| handle.join().unwrap_or_else(|_| Err(anyhow::anyhow!("a build thread failed")))).collect()
+            handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap_or_else(|_| Err(anyhow::anyhow!("a build thread failed"))))
+                .collect()
         })
     }
 
@@ -1004,7 +1248,9 @@ impl NormalOracle {
     fn sides(&self, step: &Step, features: &Configuration) -> Result<std::sync::Arc<Sides>> {
         // [R96.1-2] A second reader of the record set waits for the read of the first one.
         let waits = self.added.lock().unwrap_or_else(|error| error.into_inner()).waits.clone();
-        waits.alone(&format!("sides {} {} {features:?}", step.tree_before, step.tree_after), || self.sides_now(step, features))
+        waits.alone(&format!("sides {} {} {features:?}", step.tree_before, step.tree_after), || {
+            self.sides_now(step, features)
+        })
     }
 
     /// The work of [`NormalOracle::sides`].
@@ -1028,7 +1274,13 @@ impl NormalOracle {
     /// Reads the record set of each configuration that is not in memory, each in its own
     /// thread (design 37.20). An error stays for the caller that asks for the record set.
     fn read_sides(&self, step: &Step, configs: &[Configuration]) {
-        let known = |config: &Configuration| self.added.lock().unwrap_or_else(|error| error.into_inner()).sides.contains_key(&(step.tree_before.clone(), step.tree_after.clone(), config.clone()));
+        let known = |config: &Configuration| {
+            self.added.lock().unwrap_or_else(|error| error.into_inner()).sides.contains_key(&(
+                step.tree_before.clone(),
+                step.tree_after.clone(),
+                config.clone(),
+            ))
+        };
         let missing: Vec<&Configuration> = configs.iter().filter(|config| !known(config)).collect();
         if missing.len() < 2 || missing.len() > MOST_SIDES {
             return;
@@ -1068,7 +1320,12 @@ impl NormalOracle {
         });
         let Ok(checked) = checked else { return };
         let dev = Configuration::DEV;
-        let built = |tree: &str| crate::git::is_empty_tree(tree) || self.cache_folder(tree, "n0", &dev).is_ok_and(|(_, cache, _, _)| crate::recstore::store().is_complete(&cache));
+        let built = |tree: &str| {
+            crate::git::is_empty_tree(tree)
+                || self
+                    .cache_folder(tree, "n0", &dev)
+                    .is_ok_and(|(_, cache, _, _)| crate::recstore::store().is_complete(&cache))
+        };
         let intent = !step.agent.intent.is_empty() && built(&step.tree_before) && built(&step.tree_after);
         std::thread::scope(|scope| {
             // [R99.4-2] The pair of the intent check reads the builds, not the records: it starts
@@ -1086,7 +1343,15 @@ impl NormalOracle {
                     if pair.is_ok() {
                         semilla_core::tasks::delay("the early compile of the intent files");
                         let _span = semilla_core::tasks::span("the early compile of the intent files");
-                        let sources: Vec<semilla_normal::intent::Source> = step.agent.intent.iter().map(|file| semilla_normal::intent::Source { path: file.path.clone(), text: file.text.clone() }).collect();
+                        let sources: Vec<semilla_normal::intent::Source> = step
+                            .agent
+                            .intent
+                            .iter()
+                            .map(|file| semilla_normal::intent::Source {
+                                path: file.path.clone(),
+                                text: file.text.clone(),
+                            })
+                            .collect();
                         let _ = self.intent_compile(step, &sources);
                     }
                 });
@@ -1106,7 +1371,10 @@ impl NormalOracle {
     /// the records after the builds, as before.
     fn read_old_side(&self, step: &Step) {
         let configs: Vec<Configuration> = match self.list_of(step) {
-            Ok(None) => self.configurations_with(&step.tree_before, &step.tree_after, &[]).map(|(found, _)| found).unwrap_or_default(),
+            Ok(None) => self
+                .configurations_with(&step.tree_before, &step.tree_after, &[])
+                .map(|(found, _)| found)
+                .unwrap_or_default(),
             Ok(Some(list)) => self.configurations_of(&step.tree_before, &step.tree_after, &list).0,
             Err(_) => Vec::new(),
         }
@@ -1132,7 +1400,11 @@ impl NormalOracle {
 
     /// True if the record set of a configuration of the step is in memory.
     fn has_sides(&self, step: &Step, config: &Configuration) -> bool {
-        self.added.lock().unwrap_or_else(|error| error.into_inner()).sides.contains_key(&(step.tree_before.clone(), step.tree_after.clone(), config.clone()))
+        self.added.lock().unwrap_or_else(|error| error.into_inner()).sides.contains_key(&(
+            step.tree_before.clone(),
+            step.tree_after.clone(),
+            config.clone(),
+        ))
     }
 
     /// [R96.3-1] Reads the record set of each configuration (one thread for each one if there
@@ -1153,14 +1425,31 @@ impl NormalOracle {
 
     /// [`with_moved_closures`] for a record set, from memory if the rename map and the added
     /// items are those of an earlier call (design 37.20).
-    fn moved_closures(&self, step: &Step, features: &Configuration, renames: &BTreeMap<String, String>, added: &[String], sides: &Sides) -> BTreeMap<String, String> {
+    fn moved_closures(
+        &self,
+        step: &Step,
+        features: &Configuration,
+        renames: &BTreeMap<String, String>,
+        added: &[String],
+        sides: &Sides,
+    ) -> BTreeMap<String, String> {
         let key: SidesKey = (step.tree_before.clone(), step.tree_after.clone(), features.clone());
-        let fits = |entry: &&(SidesKey, BTreeMap<String, String>, Vec<String>, BTreeMap<String, String>)| entry.0 == key && entry.1 == *renames && entry.2 == added;
+        let fits = |entry: &&(SidesKey, BTreeMap<String, String>, Vec<String>, BTreeMap<String, String>)| {
+            entry.0 == key && entry.1 == *renames && entry.2 == added
+        };
         if let Some(entry) = self.added.lock().unwrap_or_else(|error| error.into_inner()).moved.iter().find(fits) {
             return entry.3.clone();
         }
-        let made = with_nested_pairs(&with_moved_closures(renames, added, &sides.before, &sides.after), &sides.before, &sides.after);
-        self.added.lock().unwrap_or_else(|error| error.into_inner()).moved.push((key, renames.clone(), added.to_vec(), made.clone()));
+        let made = with_nested_pairs(
+            &with_moved_closures(renames, added, &sides.before, &sides.after),
+            &sides.before,
+            &sides.after,
+        );
+        self.added
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .moved
+            .push((key, renames.clone(), added.to_vec(), made.clone()));
         made
     }
 
@@ -1204,16 +1493,43 @@ impl NormalOracle {
         let (before_marks, after_marks) = (marks(false), marks(true));
         MARK_TIME.add(started);
         // The same comparison of an earlier call (batch 5x, part F): the result is in memory.
-        let key: CompareKey = (step.tree_before.clone(), step.tree_after.clone(), features.clone(), renames.clone(), added.to_vec(), [before_marks.opaque.clone(), before_marks.stop.clone(), after_marks.opaque.clone(), after_marks.stop.clone()]);
+        let key: CompareKey = (
+            step.tree_before.clone(),
+            step.tree_after.clone(),
+            features.clone(),
+            renames.clone(),
+            added.to_vec(),
+            [
+                before_marks.opaque.clone(),
+                before_marks.stop.clone(),
+                after_marks.opaque.clone(),
+                after_marks.stop.clone(),
+            ],
+        );
         let known = self.added.lock().unwrap_or_else(|error| error.into_inner()).compared.get(&key).cloned();
         if let Some((comparisons, spans)) = known {
             semilla_core::timing::count("the compare of the configurations at N0 (wall time)", "results from memory", 1);
-            return Ok(SetState { config: features.clone(), renames: renames.clone(), sides, before_marks, after_marks, comparisons, done: Some(spans) });
+            return Ok(SetState {
+                config: features.clone(),
+                renames: renames.clone(),
+                sides,
+                before_marks,
+                after_marks,
+                comparisons,
+                done: Some(spans),
+            });
         }
         // The compare runs in `compare_with`, in a thread for each configuration (R86.1-4).
-        Ok(SetState { config: features.clone(), renames: renames.clone(), sides, before_marks, after_marks, comparisons: Default::default(), done: None })
+        Ok(SetState {
+            config: features.clone(),
+            renames: renames.clone(),
+            sides,
+            before_marks,
+            after_marks,
+            comparisons: Default::default(),
+            done: None,
+        })
     }
-
 }
 
 /// [R96.2-1] The unit tasks of one build (design 96): the reader of the messages of cargo gives
@@ -1260,9 +1576,20 @@ impl UnitJobs {
 impl UnitWork {
     /// Runs `build` with the unit tasks. The result is the result of `build` and the first
     /// missing pointer of a task. Each given file ends before the return.
-    pub(crate) fn run<T>(db: &std::sync::Arc<crate::recstore::Db>, records: &std::path::Path, keys: &std::path::Path, build: impl FnOnce(&UnitWork) -> T) -> (T, Option<String>) {
+    pub(crate) fn run<T>(
+        db: &std::sync::Arc<crate::recstore::Db>,
+        records: &std::path::Path,
+        keys: &std::path::Path,
+        build: impl FnOnce(&UnitWork) -> T,
+    ) -> (T, Option<String>) {
         crate::recstore::forget_unit_tasks(records);
-        let work = UnitWork { db: db.clone(), records: records.to_path_buf(), keys: keys.to_path_buf(), accepting: std::sync::Mutex::new(true), jobs: Default::default() };
+        let work = UnitWork {
+            db: db.clone(),
+            records: records.to_path_buf(),
+            keys: keys.to_path_buf(),
+            accepting: std::sync::Mutex::new(true),
+            jobs: Default::default(),
+        };
         let built = build(&work);
         *work.accepting.lock().unwrap_or_else(|error| error.into_inner()) = false;
         work.jobs.wait();
@@ -1280,7 +1607,10 @@ impl UnitWork {
             // Another error stays for the end of the build: the file is not resolved, so the
             // end resolves it again and gives the error.
             if let Some(missing) = error.downcast_ref::<crate::recstore::MissingBody>() {
-                jobs.missing.lock().unwrap_or_else(|error| error.into_inner()).get_or_insert_with(|| missing.0.clone());
+                jobs.missing
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .get_or_insert_with(|| missing.0.clone());
             }
         }
     }
@@ -1320,13 +1650,23 @@ impl semilla_normal::cargo::UnitListener for UnitWork {
 /// command (the build of the dependencies, and cargo). The totals of the process get the parts.
 pub(crate) fn split_line(build: &str, split: &semilla_normal::cargo::DriverSplit) {
     let seconds = |nanos: u64| nanos as f64 / 1e9;
-    for (phase, nanos) in [(BUILD_BEFORE, split.before), (BUILD_DRIVER, split.driver), (BUILD_AFTER, split.after), (BUILD_MEMBERS, split.members), (BUILD_OTHER, split.total.saturating_sub(split.members))] {
+    for (phase, nanos) in [
+        (BUILD_BEFORE, split.before),
+        (BUILD_DRIVER, split.driver),
+        (BUILD_AFTER, split.after),
+        (BUILD_MEMBERS, split.members),
+        (BUILD_OTHER, split.total.saturating_sub(split.members)),
+    ] {
         semilla_core::timing::add_nanos(phase, nanos);
     }
     semilla_core::timing::count(BUILD_MEMBERS, "member crates", split.crates);
     if semilla_core::timing::enabled() && !split.parts.is_empty() {
         // [R93.5-1] The parts of the time of the driver, sums over the member crates.
-        let parts: Vec<String> = split.parts.iter().map(|(name, nanos, count)| format!("{name} {:.2} s ({count} times)", seconds(*nanos))).collect();
+        let parts: Vec<String> = split
+            .parts
+            .iter()
+            .map(|(name, nanos, count)| format!("{name} {:.2} s ({count} times)", seconds(*nanos)))
+            .collect();
         eprintln!("[timing] the parts of the driver of {build}: {}", parts.join(", "));
     }
     if semilla_core::timing::enabled() {
@@ -1390,14 +1730,23 @@ impl SetState {
     fn spans(&self, spans: &mut BTreeMap<String, (String, usize)>) {
         let mut found: BTreeMap<String, (String, usize)> = BTreeMap::new();
         for levels in [&self.sides.after, &self.sides.before] {
-            let side = first_places(levels.values().flatten().filter_map(|record| record.span.as_ref().map(|span| (record.name.as_str(), (span.file.clone(), span.line_start)))));
+            let side = first_places(levels.values().flatten().filter_map(|record| {
+                record
+                    .span
+                    .as_ref()
+                    .map(|span| (record.name.as_str(), (span.file.clone(), span.line_start)))
+            }));
             for (name, place) in side {
                 found.entry(name.to_string()).or_insert(place);
             }
         }
         if let (Some(old), Some(new)) = (self.sides.before.get("n0"), self.sides.after.get("n0")) {
             let changed = changed_target_spans(old, new);
-            found.extend(first_places(changed.iter().map(|(name, place)| (name.as_str(), place.clone()))).into_iter().map(|(name, place)| (name.to_string(), place)));
+            found.extend(
+                first_places(changed.iter().map(|(name, place)| (name.as_str(), place.clone())))
+                    .into_iter()
+                    .map(|(name, place)| (name.to_string(), place)),
+            );
         }
         spans.extend(found);
     }
@@ -1409,7 +1758,11 @@ fn target_files(levels: &semilla_normal::Levels) -> BTreeMap<&str, BTreeMap<&str
     let mut found: BTreeMap<&str, BTreeMap<&str, &str>> = BTreeMap::new();
     for record in levels.get("n0").into_iter().flatten() {
         if let Some(span) = &record.span {
-            found.entry(record.name.as_str()).or_default().entry(record.target.as_str()).or_insert(span.file.as_str());
+            found
+                .entry(record.name.as_str())
+                .or_default()
+                .entry(record.target.as_str())
+                .or_insert(span.file.as_str());
         }
     }
     found
@@ -1439,15 +1792,27 @@ fn first_places<'a>(places: impl Iterator<Item = (&'a str, (String, usize))>) ->
 /// name is the worst status of its targets. So the span of the changed target wins: it is the
 /// body that needs an owner.
 fn changed_target_spans(old: &[semilla_normal::BodyRecord], new: &[semilla_normal::BodyRecord]) -> Vec<(String, (String, usize))> {
-    let texts: BTreeMap<(&str, &str), &semilla_normal::BodyRecord> = old.iter().map(|record| ((record.name.as_str(), record.target.as_str()), record)).collect();
+    let texts: BTreeMap<(&str, &str), &semilla_normal::BodyRecord> = old
+        .iter()
+        .map(|record| ((record.name.as_str(), record.target.as_str()), record))
+        .collect();
     let mut targets: BTreeMap<&str, std::collections::BTreeSet<&str>> = BTreeMap::new();
     for record in new {
         targets.entry(record.name.as_str()).or_default().insert(record.target.as_str());
     }
     new.iter()
         .filter(|record| targets[record.name.as_str()].len() > 1)
-        .filter(|record| texts.get(&(record.name.as_str(), record.target.as_str())).is_none_or(|old| !semilla_normal::same_text(old, record)))
-        .filter_map(|record| record.span.as_ref().map(|span| (record.name.clone(), (span.file.clone(), span.line_start))))
+        .filter(|record| {
+            texts
+                .get(&(record.name.as_str(), record.target.as_str()))
+                .is_none_or(|old| !semilla_normal::same_text(old, record))
+        })
+        .filter_map(|record| {
+            record
+                .span
+                .as_ref()
+                .map(|span| (record.name.clone(), (span.file.clone(), span.line_start)))
+        })
         .collect()
 }
 
@@ -1463,12 +1828,17 @@ fn with_moved_closures(
 ) -> BTreeMap<String, String> {
     let original = renames;
     let mut renames = original.clone();
-    let (Some(old), Some(new)) = (before.get("n0"), after.get("n0")) else { return renames };
+    let (Some(old), Some(new)) = (before.get("n0"), after.get("n0")) else {
+        return renames;
+    };
     let is_closure = |name: &str| name.contains("::{closure#");
     let old_names: std::collections::BTreeSet<&str> = old.iter().map(|r| r.name.as_str()).collect();
     let new_names: std::collections::BTreeSet<&str> = new.iter().map(|r| r.name.as_str()).collect();
     let mut taken = std::collections::BTreeSet::new();
-    for record in old.iter().filter(|r| is_closure(&r.name) && !new_names.contains(r.name.as_str()) && !original.contains_key(&r.name)) {
+    for record in old
+        .iter()
+        .filter(|r| is_closure(&r.name) && !new_names.contains(r.name.as_str()) && !original.contains_key(&r.name))
+    {
         let moved = new.iter().find(|candidate| {
             is_closure(&candidate.name)
                 && !old_names.contains(candidate.name.as_str())
@@ -1491,15 +1861,26 @@ fn with_moved_closures(
 /// the texts over [`NESTED_THRESHOLD`], then the source order for a tie. A pair with two numbers
 /// goes into the rename map of the compare. A group where an old body with no pair has the name
 /// that a pair gives keeps the names (a limit: design 72.6).
-fn with_nested_pairs(renames: &BTreeMap<String, String>, before: &semilla_normal::Levels, after: &semilla_normal::Levels) -> BTreeMap<String, String> {
+fn with_nested_pairs(
+    renames: &BTreeMap<String, String>,
+    before: &semilla_normal::Levels,
+    after: &semilla_normal::Levels,
+) -> BTreeMap<String, String> {
     use semilla_core::matcher::{Ladder, Thing};
     let mut out = renames.clone();
-    let (Some(old), Some(new)) = (before.get("n0"), after.get("n0")) else { return out };
+    let (Some(old), Some(new)) = (before.get("n0"), after.get("n0")) else {
+        return out;
+    };
     let nested = |name: &str| -> Option<(String, String)> {
         let (parent, last) = name.rsplit_once("::")?;
-        last.starts_with('{').then(|| (parent.to_string(), last.chars().filter(|c| !c.is_ascii_digit()).collect()))
+        last.starts_with('{')
+            .then(|| (parent.to_string(), last.chars().filter(|c| !c.is_ascii_digit()).collect()))
     };
-    let number = |name: &str| -> usize { name.rsplit_once('#').and_then(|(_, rest)| rest.trim_end_matches('}').parse().ok()).unwrap_or(0) };
+    let number = |name: &str| -> usize {
+        name.rsplit_once('#')
+            .and_then(|(_, rest)| rest.trim_end_matches('}').parse().ok())
+            .unwrap_or(0)
+    };
     let list: Vec<(String, String)> = renames.iter().map(|(from, to)| (from.clone(), to.clone())).collect();
     type Groups<'r> = BTreeMap<(String, String), [Vec<&'r semilla_normal::BodyRecord>; 2]>;
     let mut groups: Groups = BTreeMap::new();
@@ -1510,7 +1891,11 @@ fn with_nested_pairs(renames: &BTreeMap<String, String>, before: &semilla_normal
                 continue;
             }
             let Some((parent, kind)) = nested(&record.name) else { continue };
-            let parent = if side == 0 { semilla_normal::paths::rename(&parent, &list) } else { parent };
+            let parent = if side == 0 {
+                semilla_normal::paths::rename(&parent, &list)
+            } else {
+                parent
+            };
             groups.entry((parent, kind)).or_default()[side].push(record);
         }
     }
@@ -1525,21 +1910,40 @@ fn with_nested_pairs(renames: &BTreeMap<String, String>, before: &semilla_normal
             let text = semilla_normal::paths::rename(&record.text, &own);
             if old { semilla_normal::paths::rename(&text, &list) } else { text }
         };
-        let (old_texts, new_texts): (Vec<String>, Vec<String>) = (olds.iter().map(|record| text(record, true)).collect(), news.iter().map(|record| text(record, false)).collect());
-        let thing = |text: &String| Thing { group: String::new(), identity: None, content: Some(text.clone()) };
+        let (old_texts, new_texts): (Vec<String>, Vec<String>) = (
+            olds.iter().map(|record| text(record, true)).collect(),
+            news.iter().map(|record| text(record, false)).collect(),
+        );
+        let thing = |text: &String| Thing {
+            group: String::new(),
+            identity: None,
+            content: Some(text.clone()),
+        };
         let (old_things, new_things): (Vec<Thing>, Vec<Thing>) = (old_texts.iter().map(thing).collect(), new_texts.iter().map(thing).collect());
         let words = |text: &String| text.split_whitespace().map(str::to_string).collect::<Vec<_>>();
-        let (old_words, new_words): (Vec<Vec<String>>, Vec<Vec<String>>) = (old_texts.iter().map(words).collect(), new_texts.iter().map(words).collect());
+        let (old_words, new_words): (Vec<Vec<String>>, Vec<Vec<String>>) =
+            (old_texts.iter().map(words).collect(), new_texts.iter().map(words).collect());
         let similarity = |a: usize, b: usize| semilla_core::matcher::token_similarity(&old_words[a], &new_words[b]);
-        let ladder = Ladder { similarity: &similarity, threshold: NESTED_THRESHOLD, in_order: None };
+        let ladder = Ladder {
+            similarity: &similarity,
+            threshold: NESTED_THRESHOLD,
+            in_order: None,
+        };
         let pairs = semilla_core::matcher::pair(&old_things, &new_things, &ladder);
-        let map: BTreeMap<String, String> = pairs.iter().filter(|pair| olds[pair.old].name != news[pair.new].name).map(|pair| (olds[pair.old].name.clone(), news[pair.new].name.clone())).collect();
+        let map: BTreeMap<String, String> = pairs
+            .iter()
+            .filter(|pair| olds[pair.old].name != news[pair.new].name)
+            .map(|pair| (olds[pair.old].name.clone(), news[pair.new].name.clone()))
+            .collect();
         if map.is_empty() {
             continue;
         }
         // An old body with no pair keeps its name: no pair may give that name to a different body.
         let paired: std::collections::BTreeSet<usize> = pairs.iter().map(|pair| pair.old).collect();
-        let collision = olds.iter().enumerate().any(|(at, record)| !paired.contains(&at) && map.values().any(|to| *to == record.name));
+        let collision = olds
+            .iter()
+            .enumerate()
+            .any(|(at, record)| !paired.contains(&at) && map.values().any(|to| *to == record.name));
         if !collision {
             out.extend(map);
         }
@@ -1563,7 +1967,9 @@ fn combine(old: BodyStatus, new: BodyStatus) -> BodyStatus {
             BodyStatus::Equal { level: a.max(b), proof: p }
         }
         (BodyStatus::Different { cfg_changed: a }, BodyStatus::Different { cfg_changed: b }) => BodyStatus::Different { cfg_changed: a || b },
-        (BodyStatus::Different { cfg_changed }, BodyStatus::Equal { .. }) | (BodyStatus::Equal { .. }, BodyStatus::Different { cfg_changed }) => BodyStatus::Different { cfg_changed },
+        (BodyStatus::Different { cfg_changed }, BodyStatus::Equal { .. }) | (BodyStatus::Equal { .. }, BodyStatus::Different { cfg_changed }) => {
+            BodyStatus::Different { cfg_changed }
+        }
         (BodyStatus::BeforeOnly, BodyStatus::BeforeOnly) => BodyStatus::BeforeOnly,
         (BodyStatus::AfterOnly, BodyStatus::AfterOnly) => BodyStatus::AfterOnly,
         // The set of the configurations that compile the body changed, or the body changed in
@@ -1576,7 +1982,15 @@ fn combine(old: BodyStatus, new: BodyStatus) -> BodyStatus {
 fn map_answer(map: semilla_normal::CodeMap) -> semilla_verify::MapAnswer {
     let at = |place: semilla_normal::elements::Place| (place.file, place.start, place.end);
     let place = |place: Option<semilla_normal::elements::Place>| place.map(at);
-    let element = |element: semilla_normal::elements::Element| semilla_verify::MirElement { tokens: place(element.tokens), call: place(element.call), targets: element.targets, exit: element.exit, glue: element.glue, jump: element.jump, ..Default::default() };
+    let element = |element: semilla_normal::elements::Element| semilla_verify::MirElement {
+        tokens: place(element.tokens),
+        call: place(element.call),
+        targets: element.targets,
+        exit: element.exit,
+        glue: element.glue,
+        jump: element.jump,
+        ..Default::default()
+    };
     let roots = map
         .roots
         .into_iter()
@@ -1586,7 +2000,10 @@ fn map_answer(map: semilla_normal::CodeMap) -> semilla_verify::MapAnswer {
             let [old_left, new_left] = root.left;
             semilla_verify::MapRootAnswer {
                 name: root.name,
-                calls: [old_calls.into_iter().map(|(name, at)| (name, place(at))).collect(), new_calls.into_iter().map(|(name, at)| (name, place(at))).collect()],
+                calls: [
+                    old_calls.into_iter().map(|(name, at)| (name, place(at))).collect(),
+                    new_calls.into_iter().map(|(name, at)| (name, place(at))).collect(),
+                ],
                 places: [old_places.into_iter().map(at).collect(), new_places.into_iter().map(at).collect()],
                 left: [old_left.into_iter().map(element).collect(), new_left.into_iter().map(element).collect()],
                 moved: root.moved,
@@ -1595,21 +2012,58 @@ fn map_answer(map: semilla_normal::CodeMap) -> semilla_verify::MapAnswer {
             }
         })
         .collect();
-    let crossed = map.crossed.into_iter().map(|(from, to, old, new)| (from, to, old.into_iter().map(at).collect(), new.into_iter().map(at).collect())).collect();
-    semilla_verify::MapAnswer { roots, inner: map.inner, alone: map.alone, missing: map.missing, crossed }
+    let crossed = map
+        .crossed
+        .into_iter()
+        .map(|(from, to, old, new)| (from, to, old.into_iter().map(at).collect(), new.into_iter().map(at).collect()))
+        .collect();
+    semilla_verify::MapAnswer {
+        roots,
+        inner: map.inner,
+        alone: map.alone,
+        missing: map.missing,
+        crossed,
+    }
 }
 
 /// The MIR elements that differ, in the form of the verifier.
 fn mir_diff(diff: semilla_normal::elements::ElementDiff) -> semilla_verify::MirDiff {
     let place = |place: Option<semilla_normal::elements::Place>| place.map(|place| (place.file, place.start, place.end));
-    let symbol = |symbol: semilla_normal::elements::Symbol| semilla_verify::Sym { path: symbol.path, place: place(symbol.place) };
+    let symbol = |symbol: semilla_normal::elements::Symbol| semilla_verify::Sym {
+        path: symbol.path,
+        place: place(symbol.place),
+    };
     let source = |source: semilla_normal::elements::Source| match source {
         semilla_normal::elements::Source::Declaration(side, at) => semilla_verify::MirSource::Declaration(side, (at.file, at.start, at.end)),
         semilla_normal::elements::Source::Element(side, tokens, call) => semilla_verify::MirSource::Element(side, place(tokens), place(call)),
     };
-    let element = |element: semilla_normal::elements::Element| semilla_verify::MirElement { tokens: place(element.tokens), call: place(element.call), targets: element.targets, exit: element.exit, glue: element.glue, jump: element.jump, symbols: element.symbols.into_iter().map(symbol).collect(), sources: element.sources.into_iter().map(|group| semilla_verify::MirGroup { follows: group.follows, sources: group.sources.into_iter().map(source).collect() }).collect() };
-    let pairs = diff.pairs.into_iter().map(|(old, new)| ((old.file, old.start, old.end), (new.file, new.start, new.end))).collect();
-    let changed = diff.changed.into_iter().map(|(old, new)| ((old.file, old.start, old.end), (new.file, new.start, new.end))).collect();
+    let element = |element: semilla_normal::elements::Element| semilla_verify::MirElement {
+        tokens: place(element.tokens),
+        call: place(element.call),
+        targets: element.targets,
+        exit: element.exit,
+        glue: element.glue,
+        jump: element.jump,
+        symbols: element.symbols.into_iter().map(symbol).collect(),
+        sources: element
+            .sources
+            .into_iter()
+            .map(|group| semilla_verify::MirGroup {
+                follows: group.follows,
+                sources: group.sources.into_iter().map(source).collect(),
+            })
+            .collect(),
+    };
+    let pairs = diff
+        .pairs
+        .into_iter()
+        .map(|(old, new)| ((old.file, old.start, old.end), (new.file, new.start, new.end)))
+        .collect();
+    let changed = diff
+        .changed
+        .into_iter()
+        .map(|(old, new)| ((old.file, old.start, old.end), (new.file, new.start, new.end)))
+        .collect();
     // [R94.1-1] [R94.4-2] The checks of design 94.
     let at = |place: semilla_normal::elements::Place| (place.file, place.start, place.end);
     let transforms = diff
@@ -1635,23 +2089,58 @@ fn mir_diff(diff: semilla_normal::elements::ElementDiff) -> semilla_verify::MirD
             }
         })
         .collect();
-    let reorder = diff.reorder.map(|found| semilla_verify::MirReorder { flips: found.flips, dependent: found.dependent.into_iter().map(|(a, b, cause)| (a.map(at), b.map(at), cause)).collect(), moved: found.moved.into_iter().map(at).collect(), residue: found.residue.map(|list| list.into_iter().map(at).collect()), pure_calls: found.pure_calls });
-    semilla_verify::MirDiff { changed, old: diff.old.into_iter().map(element).collect(), new: diff.new.into_iter().map(element).collect(), other: diff.other, pairs, no_symbols: diff.no_symbols, evaluated: diff.evaluated, own: diff.own.into_iter().map(|(side, own)| (side, symbol(own))).collect(), transforms, reorder, table: intent::mir_table(diff.table), graph_tables: diff.graph_tables.into_iter().filter_map(|table| intent::mir_table(Some(table))).collect() }
+    let reorder = diff.reorder.map(|found| semilla_verify::MirReorder {
+        flips: found.flips,
+        dependent: found.dependent.into_iter().map(|(a, b, cause)| (a.map(at), b.map(at), cause)).collect(),
+        moved: found.moved.into_iter().map(at).collect(),
+        residue: found.residue.map(|list| list.into_iter().map(at).collect()),
+        pure_calls: found.pure_calls,
+    });
+    semilla_verify::MirDiff {
+        changed,
+        old: diff.old.into_iter().map(element).collect(),
+        new: diff.new.into_iter().map(element).collect(),
+        other: diff.other,
+        pairs,
+        no_symbols: diff.no_symbols,
+        evaluated: diff.evaluated,
+        own: diff.own.into_iter().map(|(side, own)| (side, symbol(own))).collect(),
+        transforms,
+        reorder,
+        table: intent::mir_table(diff.table),
+        graph_tables: diff.graph_tables.into_iter().filter_map(|table| intent::mir_table(Some(table))).collect(),
+    }
 }
 
 /// The graphs of a body in one configuration, in the form of the verifier (design 60). The
 /// sides keep their data also for two graphs with the same shape: the verifier pairs the nested
 /// bodies through the tree compare, not by their names (R60.3-9).
-fn graph_pair(config: &str, pair: &semilla_normal::graph::GraphPair, consts: Vec<(String, String, String)>, statics: Vec<(String, String, String)>) -> semilla_verify::flow::GraphPair {
+fn graph_pair(
+    config: &str,
+    pair: &semilla_normal::graph::GraphPair,
+    consts: Vec<(String, String, String)>,
+    statics: Vec<(String, String, String)>,
+) -> semilla_verify::flow::GraphPair {
     use semilla_verify::flow::{FlowSide, GraphPair};
-    let side = |exists: bool, graph: &Option<std::sync::Arc<semilla_normal::graph::RecordGraph>>, key: &Option<(String, String)>| match (exists, graph) {
-        (false, _) => FlowSide::NoBody,
-        (true, _) if pair.not_compared => FlowSide::NotCompared,
-        (true, None) => FlowSide::NoGraph,
-        (true, Some(graph)) => FlowSide::Graph(semilla_verify::flow::FlowGraph { key: key.clone(), ..flow_graph(graph) }),
-    };
+    let side =
+        |exists: bool, graph: &Option<std::sync::Arc<semilla_normal::graph::RecordGraph>>, key: &Option<(String, String)>| match (exists, graph) {
+            (false, _) => FlowSide::NoBody,
+            (true, _) if pair.not_compared => FlowSide::NotCompared,
+            (true, None) => FlowSide::NoGraph,
+            (true, Some(graph)) => FlowSide::Graph(semilla_verify::flow::FlowGraph {
+                key: key.clone(),
+                ..flow_graph(graph)
+            }),
+        };
     let same = matches!((&pair.old, &pair.new), (Some(old), Some(new)) if old.same_shape(new));
-    GraphPair { config: config.to_string(), same, old: side(pair.old_body, &pair.old, &pair.old_key), new: side(pair.new_body, &pair.new, &pair.new_key), consts, statics }
+    GraphPair {
+        config: config.to_string(),
+        same,
+        old: side(pair.old_body, &pair.old, &pair.old_key),
+        new: side(pair.new_body, &pair.new, &pair.new_key),
+        consts,
+        statics,
+    }
 }
 
 /// The constant items that two records read with a different value (design 64, part D): the
@@ -1750,13 +2239,21 @@ fn merge_prepared(prepared: Vec<(SetState, BTreeMap<String, (String, usize)>)>, 
                 source_places.entry(key).or_insert(place);
             }
             for (name, files) in files {
-                one_file.entry(name).or_insert_with(|| if files.len() == 1 { files.first().copied() } else { None });
+                one_file
+                    .entry(name)
+                    .or_insert_with(|| if files.len() == 1 { files.first().copied() } else { None });
             }
         }
         let key_of = |comparison: &semilla_normal::BodyComparison| -> BodyKey {
             let name = &comparison.name;
             if let Some(file) = &comparison.place {
-                return (name.clone(), source_places.get(&(name.as_str(), file.as_str())).cloned().or_else(|| Some((file.clone(), 0))));
+                return (
+                    name.clone(),
+                    source_places
+                        .get(&(name.as_str(), file.as_str()))
+                        .cloned()
+                        .or_else(|| Some((file.clone(), 0))),
+                );
             }
             if two_files.contains(name) {
                 // A comparison of a name with two source bodies that is not split: its
@@ -1770,16 +2267,28 @@ fn merge_prepared(prepared: Vec<(SetState, BTreeMap<String, (String, usize)>)>, 
         let name = state.config.name();
         // The N0 record of each name and target of each side (design 64, part D).
         let by_key = |levels: &'_ semilla_normal::Levels| -> std::collections::HashMap<(String, String), usize> {
-            levels.get("n0").into_iter().flatten().enumerate().map(|(index, record)| ((record.name.clone(), record.target.clone()), index)).collect()
+            levels
+                .get("n0")
+                .into_iter()
+                .flatten()
+                .enumerate()
+                .map(|(index, record)| ((record.name.clone(), record.target.clone()), index))
+                .collect()
         };
         let (before_keys, after_keys) = (by_key(&state.sides.before), by_key(&state.sides.after));
-        let record_of = |levels: &'_ semilla_normal::Levels, keys: &std::collections::HashMap<(String, String), usize>, key: &Option<(String, String)>| -> Option<Vec<(String, String)>> {
+        let record_of = |levels: &'_ semilla_normal::Levels,
+                         keys: &std::collections::HashMap<(String, String), usize>,
+                         key: &Option<(String, String)>|
+         -> Option<Vec<(String, String)>> {
             let index = *keys.get(key.as_ref()?)?;
             // Only the constant values: the rest of a record is large.
             Some(levels.get("n0")?.get(index)?.cv.clone())
         };
         // R73.2-1: the initial values of the statics with interior mutability.
-        let statics_of = |levels: &'_ semilla_normal::Levels, keys: &std::collections::HashMap<(String, String), usize>, key: &Option<(String, String)>| -> Option<Vec<(String, String)>> {
+        let statics_of = |levels: &'_ semilla_normal::Levels,
+                          keys: &std::collections::HashMap<(String, String), usize>,
+                          key: &Option<(String, String)>|
+         -> Option<Vec<(String, String)>> {
             let index = *keys.get(key.as_ref()?)?;
             Some(levels.get("n0")?.get(index)?.sv.clone())
         };
@@ -1790,8 +2299,14 @@ fn merge_prepared(prepared: Vec<(SetState, BTreeMap<String, (String, usize)>)>, 
             }
             if !comparison.graphs.is_empty() {
                 graphs.entry(key.clone()).or_default().extend(comparison.graphs.iter().map(|pair| {
-                    let consts = changed_consts(record_of(&state.sides.before, &before_keys, &pair.old_key).as_ref(), record_of(&state.sides.after, &after_keys, &pair.new_key).as_ref());
-                    let statics = changed_consts(statics_of(&state.sides.before, &before_keys, &pair.old_key).as_ref(), statics_of(&state.sides.after, &after_keys, &pair.new_key).as_ref());
+                    let consts = changed_consts(
+                        record_of(&state.sides.before, &before_keys, &pair.old_key).as_ref(),
+                        record_of(&state.sides.after, &after_keys, &pair.new_key).as_ref(),
+                    );
+                    let statics = changed_consts(
+                        statics_of(&state.sides.before, &before_keys, &pair.old_key).as_ref(),
+                        statics_of(&state.sides.after, &after_keys, &pair.new_key).as_ref(),
+                    );
                     graph_pair(&name, pair, consts, statics)
                 }));
             }
@@ -1809,7 +2324,9 @@ fn merge_prepared(prepared: Vec<(SetState, BTreeMap<String, (String, usize)>)>, 
                 BodyStatus::Different { .. } => comparison.elements.clone(),
                 _ => None,
             };
-            let entry = elements.entry(key.clone()).or_insert_with(|| Some(semilla_normal::elements::ElementDiff::default()));
+            let entry = elements
+                .entry(key.clone())
+                .or_insert_with(|| Some(semilla_normal::elements::ElementDiff::default()));
             match (entry.as_mut(), found) {
                 (Some(known), Some(found)) => known.merge(found),
                 _ => *entry = None,
@@ -1834,9 +2351,17 @@ fn merge_prepared(prepared: Vec<(SetState, BTreeMap<String, (String, usize)>)>, 
             // not `Equal`, so the note cannot make a fact neutral.
             let all = compiled.remove(&key).unwrap_or_default();
             let differs_in = differs.remove(&key).filter(|list| list.len() < all.len()).unwrap_or_default();
-            let equal_in = if differs_in.is_empty() { Vec::new() } else { all.into_iter().filter(|config| !differs_in.contains(config)).collect() };
+            let equal_in = if differs_in.is_empty() {
+                Vec::new()
+            } else {
+                all.into_iter().filter(|config| !differs_in.contains(config)).collect()
+            };
             let config = config.remove(&key).into_iter().flatten().collect();
-            let found = elements.remove(&key).flatten().filter(|_| matches!(status, BodyStatus::Different { .. })).map(mir_diff);
+            let found = elements
+                .remove(&key)
+                .flatten()
+                .filter(|_| matches!(status, BodyStatus::Different { .. }))
+                .map(mir_diff);
             let graphs = graphs.remove(&key).unwrap_or_default();
             // A name with two source bodies gets no span by its name only (R61.16-1): the span
             // of the name can be the span of the other body.
@@ -1844,7 +2369,18 @@ fn merge_prepared(prepared: Vec<(SetState, BTreeMap<String, (String, usize)>)>, 
             let (name, place) = key;
             let span = place.or_else(|| spans.get(&name).filter(|_| by_name).cloned());
             let range = span.as_ref().and_then(|span| ranges.get(&(name.clone(), span.clone())).copied());
-            BodyComparison { graphs, span, status, config, differs_in, equal_in, stopped: Vec::new(), name, range, elements: found }
+            BodyComparison {
+                graphs,
+                span,
+                status,
+                config,
+                differs_in,
+                equal_in,
+                stopped: Vec::new(),
+                name,
+                range,
+                elements: found,
+            }
         })
         .collect()
 }
@@ -1853,8 +2389,25 @@ fn merge_prepared(prepared: Vec<(SetState, BTreeMap<String, (String, usize)>)>, 
 fn flow_graph(graph: &semilla_normal::graph::RecordGraph) -> semilla_verify::flow::FlowGraph {
     let place = |range: &Option<[i64; 3]>| graph.place(range).map(|place| (place.file, place.start, place.end));
     semilla_verify::flow::FlowGraph {
-        points: graph.p.iter().map(|point| semilla_verify::flow::FlowPoint { kind: point.k.clone(), text: point.t.clone(), mark: point.m.clone(), tokens: place(&point.r), call: place(&point.c), calls: point.x.clone(), value: point.v.clone() }).collect(),
-        arrows: graph.a.iter().filter(|(a, b, _)| (*a as usize) < graph.p.len() && (*b as usize) < graph.p.len()).map(|(a, b, label)| (*a as usize, *b as usize, label.clone())).collect(),
+        points: graph
+            .p
+            .iter()
+            .map(|point| semilla_verify::flow::FlowPoint {
+                kind: point.k.clone(),
+                text: point.t.clone(),
+                mark: point.m.clone(),
+                tokens: place(&point.r),
+                call: place(&point.c),
+                calls: point.x.clone(),
+                value: point.v.clone(),
+            })
+            .collect(),
+        arrows: graph
+            .a
+            .iter()
+            .filter(|(a, b, _)| (*a as usize) < graph.p.len() && (*b as usize) < graph.p.len())
+            .map(|(a, b, label)| (*a as usize, *b as usize, label.clone()))
+            .collect(),
         unwind: graph.n.unwind,
         cleanup: graph.n.cleanup,
         drops: graph.n.drops,
@@ -1916,7 +2469,10 @@ pub(crate) const VARIANT_BUILDS: usize = 8;
 /// The count of variant builds of a step: `VARIANT_BUILDS`, or `SEMILLA_VARIANT_BUILDS=N` (for a
 /// test of the count).
 fn variant_builds() -> usize {
-    std::env::var("SEMILLA_VARIANT_BUILDS").ok().and_then(|text| text.trim().parse::<usize>().ok()).unwrap_or(VARIANT_BUILDS)
+    std::env::var("SEMILLA_VARIANT_BUILDS")
+        .ok()
+        .and_then(|text| text.trim().parse::<usize>().ok())
+        .unwrap_or(VARIANT_BUILDS)
 }
 /// [R77.2-3] The safety time limit of the equivalence check of one step (the body checks, the
 /// walk, and the builds of the variants). It never decides a result on a usual machine.
@@ -1924,7 +2480,10 @@ pub(crate) const SAFETY_STEP: std::time::Duration = std::time::Duration::from_se
 
 /// The budget of the equivalence check of a step in solver steps.
 pub(crate) fn equiv_steps() -> u64 {
-    std::env::var("SEMILLA_EQUIV_BUDGET").ok().and_then(|text| text.trim().parse::<u64>().ok()).unwrap_or(EQUIV_STEPS)
+    std::env::var("SEMILLA_EQUIV_BUDGET")
+        .ok()
+        .and_then(|text| text.trim().parse::<u64>().ok())
+        .unwrap_or(EQUIV_STEPS)
 }
 
 /// [R77.2-2] The budget of one body check: [`BODY_STEPS`], never more than the budget of the step,
@@ -1932,8 +2491,6 @@ pub(crate) fn equiv_steps() -> u64 {
 pub(crate) fn body_budget(step: u64, safety: std::time::Instant) -> semilla_smt::budget::Budget {
     semilla_smt::budget::Budget::with_safety(BODY_STEPS.min(step), Some(safety))
 }
-
-
 
 /// The N0 records of one side of a configuration, for the equivalence check: by name.
 pub(crate) struct EquivSide<'a> {
@@ -1965,7 +2522,9 @@ impl<'a> EquivSide<'a> {
         }
         let one_target = |keep: &dyn Fn(&str) -> bool| -> Option<&'a semilla_normal::BodyRecord> {
             let targets: std::collections::BTreeSet<&str> = list.iter().map(|record| record.target.as_str()).filter(|found| keep(found)).collect();
-            let [only] = targets.into_iter().collect::<Vec<_>>()[..] else { return None };
+            let [only] = targets.into_iter().collect::<Vec<_>>()[..] else {
+                return None;
+            };
             list.iter().find(|record| record.target == only).copied()
         };
         let stem = semilla_normal::target_stem(target);
@@ -1984,7 +2543,9 @@ impl<'a> EquivSide<'a> {
         }
         let first = list.first()?;
         let file = |record: &semilla_normal::BodyRecord| record.span.as_ref().map(|span| span.file.clone());
-        list.iter().all(|record| file(record) == file(first) && record.text == first.text && record.q == first.q).then_some(*first)
+        list.iter()
+            .all(|record| file(record) == file(first) && record.text == first.text && record.q == first.q)
+            .then_some(*first)
     }
 
     /// The records of a name, one for each source body and text (R61.14-1): a lib and its test
@@ -1993,7 +2554,10 @@ impl<'a> EquivSide<'a> {
         let mut out: Vec<&semilla_normal::BodyRecord> = Vec::new();
         for record in self.records.get(name).into_iter().flatten() {
             let file = record.span.as_ref().map(|span| &span.file);
-            if !out.iter().any(|known| known.span.as_ref().map(|span| &span.file) == file && known.text == record.text && known.q == record.q) {
+            if !out
+                .iter()
+                .any(|known| known.span.as_ref().map(|span| &span.file) == file && known.text == record.text && known.q == record.q)
+            {
                 out.push(record);
             }
         }
@@ -2008,8 +2572,10 @@ type StdForms = std::sync::Arc<Vec<(String, std::sync::Arc<semilla_smt::mir::Ir>
 /// checks of a step read the same texts again and again (each callee record of each check), and
 /// a read of a large text costs more than its key. The key is the length and two hashes of the
 /// text (128 bits): two texts with one key are equal texts.
-static FORMS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<(usize, u64, u64), std::sync::Arc<semilla_smt::mir::Ir>>>> = std::sync::LazyLock::new(Default::default);
-static STD_FORMS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<(usize, u64, u64), StdForms>>> = std::sync::LazyLock::new(Default::default);
+static FORMS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<(usize, u64, u64), std::sync::Arc<semilla_smt::mir::Ir>>>> =
+    std::sync::LazyLock::new(Default::default);
+static STD_FORMS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<(usize, u64, u64), StdForms>>> =
+    std::sync::LazyLock::new(Default::default);
 
 /// The key of a text for the caches of the forms.
 fn text_key(text: &str) -> (usize, u64, u64) {
@@ -2029,7 +2595,10 @@ pub(crate) fn record_form(record: &semilla_normal::BodyRecord) -> Option<std::sy
     if let Some(found) = FORMS.lock().unwrap_or_else(|error| error.into_inner()).get(&key) {
         return Some(found.clone());
     }
-    let form = std::sync::Arc::new(serde_json::from_str(text).unwrap_or_else(|error| semilla_smt::mir::Ir { u: Some(format!("the form cannot be read: {error}")), ..Default::default() }));
+    let form = std::sync::Arc::new(serde_json::from_str(text).unwrap_or_else(|error| semilla_smt::mir::Ir {
+        u: Some(format!("the form cannot be read: {error}")),
+        ..Default::default()
+    }));
     FORMS.lock().unwrap_or_else(|error| error.into_inner()).insert(key, form.clone());
     Some(form)
 }
@@ -2064,16 +2633,29 @@ pub(crate) fn std_forms(records: &[&semilla_normal::BodyRecord]) -> BTreeMap<Str
 /// The changed bodies of a pair of record sets: a different text, or a body of one side only
 /// (the old name and the new name of each).
 pub(crate) fn changed_names(old: &EquivSide, new: &EquivSide, renames: &[(String, String)]) -> std::collections::BTreeSet<String> {
-    let rename_text = |text: &str| if renames.is_empty() { text.to_string() } else { semilla_normal::paths::rename(text, renames) };
+    let rename_text = |text: &str| {
+        if renames.is_empty() {
+            text.to_string()
+        } else {
+            semilla_normal::paths::rename(text, renames)
+        }
+    };
     let mut changed = std::collections::BTreeSet::new();
     let mut seen = std::collections::BTreeSet::new();
     for (name, list) in &old.records {
         let renamed_name = rename_text(name);
         seen.insert(renamed_name.clone());
         // [R88.3-2] The texts by their digests: a digest names one text.
-        let texts: std::collections::BTreeSet<semilla_normal::index::Digest> = list.iter().map(|record| semilla_normal::renamed_digest(record, renames)).collect();
+        let texts: std::collections::BTreeSet<semilla_normal::index::Digest> =
+            list.iter().map(|record| semilla_normal::renamed_digest(record, renames)).collect();
         let other = new.records.get(renamed_name.as_str());
-        if other.is_none_or(|other| other.iter().map(|record| semilla_normal::renamed_digest(record, &[])).collect::<std::collections::BTreeSet<_>>() != texts) {
+        if other.is_none_or(|other| {
+            other
+                .iter()
+                .map(|record| semilla_normal::renamed_digest(record, &[]))
+                .collect::<std::collections::BTreeSet<_>>()
+                != texts
+        }) {
             changed.insert(name.to_string());
             changed.insert(renamed_name);
         }
@@ -2089,7 +2671,13 @@ pub(crate) fn changed_names(old: &EquivSide, new: &EquivSide, renames: &[(String
 /// The changed callees of a pair of records (design 61.10, defect 1): each callee of the two
 /// bodies that is in the set to inline, also through an instance and through the trait method
 /// of a changed impl method.
-fn changed_callees(a: &semilla_normal::BodyRecord, b: &semilla_normal::BodyRecord, changed: &std::collections::BTreeSet<String>, trait_methods: &BTreeMap<String, String>, rename: &dyn Fn(&str) -> String) -> Vec<String> {
+fn changed_callees(
+    a: &semilla_normal::BodyRecord,
+    b: &semilla_normal::BodyRecord,
+    changed: &std::collections::BTreeSet<String>,
+    trait_methods: &BTreeMap<String, String>,
+    rename: &dyn Fn(&str) -> String,
+) -> Vec<String> {
     let mut found: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let mut note = |callee: String| {
         if changed.contains(&callee) {
@@ -2120,11 +2708,24 @@ fn changed_callees(a: &semilla_normal::BodyRecord, b: &semilla_normal::BodyRecor
 /// texts are equal after the rename map of the step, no callee is in the closure of the changed
 /// bodies (R84.1-2), and each constant that the texts name by its path has the same values
 /// (R64.5-2). No solver and no budget: the result is "equal MIR" or "MIR changes".
-fn equal_mir(query: &semilla_verify::equiv::Query, old: &EquivSide, new: &EquivSide, renames: &[(String, String)], renamed: bool, closure: &reach::ConfigReach) -> Option<semilla_verify::equiv::Answer> {
+fn equal_mir(
+    query: &semilla_verify::equiv::Query,
+    old: &EquivSide,
+    new: &EquivSide,
+    renames: &[(String, String)],
+    renamed: bool,
+    closure: &reach::ConfigReach,
+) -> Option<semilla_verify::equiv::Answer> {
     use semilla_verify::equiv::{Answer, Verdict};
     let a = old.find(&query.old.0, &query.old.1, "")?;
     let b = new.find(&query.new.0, &query.new.1, &a.unit)?;
-    let rename_text = |text: &str| if renamed { semilla_normal::paths::rename(text, renames) } else { text.to_string() };
+    let rename_text = |text: &str| {
+        if renamed {
+            semilla_normal::paths::rename(text, renames)
+        } else {
+            text.to_string()
+        }
+    };
     let callees = changed_callees(a, b, &closure.must_inline, &closure.trait_methods, &rename_text);
     let consts = changed_consts(Some(&a.cv), Some(&b.cv));
     let quoted = |list: Vec<String>| list.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
@@ -2133,24 +2734,57 @@ fn equal_mir(query: &semilla_verify::equiv::Query, old: &EquivSide, new: &EquivS
     } else if !callees.is_empty() {
         Verdict::MirChanges(format!("the same MIR text; a changed callee: {}", quoted(callees)))
     } else if !consts.is_empty() {
-        Verdict::MirChanges(format!("the same MIR text; a constant that it names changes or has no value to compare: {}", quoted(consts.into_iter().map(|(path, _, _)| path).collect())))
+        Verdict::MirChanges(format!(
+            "the same MIR text; a constant that it names changes or has no value to compare: {}",
+            quoted(consts.into_iter().map(|(path, _, _)| path).collect())
+        ))
     } else {
         Verdict::Equivalent("equal MIR".into())
     };
-    Some(Answer { verdict, inlined: Vec::new(), queries: 0, millis: 0, local: None })
+    Some(Answer {
+        verdict,
+        inlined: Vec::new(),
+        queries: 0,
+        millis: 0,
+        local: None,
+    })
 }
 
 impl NormalOracle {
     /// Checks two records with each body of `changed` inlined. `equal_proof`: an equal MIR text
     /// at N0 is a proof (only for a body with no changed callee).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn check_pair(&self, solver: &semilla_smt::Solver, a: &semilla_normal::BodyRecord, b: &semilla_normal::BodyRecord, old: &EquivSide, new: &EquivSide, renames: &[(String, String)], renamed: bool, changed: &std::sync::Arc<std::collections::BTreeSet<String>>, equal_proof: bool, budget: Option<semilla_smt::budget::Budget>) -> Option<semilla_verify::equiv::Answer> {
+    pub(crate) fn check_pair(
+        &self,
+        solver: &semilla_smt::Solver,
+        a: &semilla_normal::BodyRecord,
+        b: &semilla_normal::BodyRecord,
+        old: &EquivSide,
+        new: &EquivSide,
+        renames: &[(String, String)],
+        renamed: bool,
+        changed: &std::sync::Arc<std::collections::BTreeSet<String>>,
+        equal_proof: bool,
+        budget: Option<semilla_smt::budget::Budget>,
+    ) -> Option<semilla_verify::equiv::Answer> {
         use semilla_verify::equiv::{Answer, Verdict};
-        let rename_text = |text: &str| if renamed { semilla_normal::paths::rename(text, renames) } else { text.to_string() };
+        let rename_text = |text: &str| {
+            if renamed {
+                semilla_normal::paths::rename(text, renames)
+            } else {
+                text.to_string()
+            }
+        };
         // An equal text is a proof only if each constant item that the two texts name by its
         // path has the same values (design 64, part D, R64.5-2).
         if equal_proof && rename_text(&a.text) == b.text && changed_consts(Some(&a.cv), Some(&b.cv)).is_empty() {
-            return Some(Answer { verdict: Verdict::Equivalent("equal MIR".into()), inlined: Vec::new(), queries: 0, millis: 0, local: None });
+            return Some(Answer {
+                verdict: Verdict::Equivalent("equal MIR".into()),
+                inlined: Vec::new(),
+                queries: 0,
+                millis: 0,
+                local: None,
+            });
         }
         // [R66.10-5] The budget stops only the costly part: the compare of two equal MIR texts
         // above needs no solver, so it gives its proof also past the budget (R77.2-2: a budget of
@@ -2162,14 +2796,26 @@ impl NormalOracle {
                 (budget.steps == 0).then_some(semilla_verify::equiv::BUDGET_CAUSE)
             };
             if let Some(cause) = cause {
-                return Some(Answer { verdict: Verdict::NotChecked(cause.into()), inlined: Vec::new(), queries: 0, millis: 0, local: None });
+                return Some(Answer {
+                    verdict: Verdict::NotChecked(cause.into()),
+                    inlined: Vec::new(),
+                    queries: 0,
+                    millis: 0,
+                    local: None,
+                });
             }
         }
         let form_started = std::time::Instant::now();
         let forms = (record_form(a), record_form(b));
         FORM_TIME.add(form_started);
         let (Some(form_a), Some(form_b)) = forms else {
-            return Some(Answer { verdict: Verdict::NotDecided("a record has no form (an old record)".into()), inlined: Vec::new(), queries: 0, millis: 0, local: None });
+            return Some(Answer {
+                verdict: Verdict::NotDecided("a record has no form (an old record)".into()),
+                inlined: Vec::new(),
+                queries: 0,
+                millis: 0,
+                local: None,
+            });
         };
         let changed_names: Vec<String> = changed.iter().cloned().collect();
         // The forms of the standard library and of the instances: of the body and of each
@@ -2204,15 +2850,35 @@ impl NormalOracle {
         let rename_a = |text: &str| rename_text(text);
         let same = |text: &str| text.to_string();
         let is_changed = |name: &str| changed.contains(name);
-        let step = semilla_smt::mir::Step { changed: &is_changed, changed_names: &changed_names };
-        let side_a = semilla_smt::mir::Side { ir: form_a, workspace: &workspace_a, std: &std_a, rename: &rename_a };
-        let side_b = semilla_smt::mir::Side { ir: form_b, workspace: &workspace_b, std: &std_b, rename: &same };
+        let step = semilla_smt::mir::Step {
+            changed: &is_changed,
+            changed_names: &changed_names,
+        };
+        let side_a = semilla_smt::mir::Side {
+            ir: form_a,
+            workspace: &workspace_a,
+            std: &std_a,
+            rename: &rename_a,
+        };
+        let side_b = semilla_smt::mir::Side {
+            ir: form_b,
+            workspace: &workspace_b,
+            std: &std_b,
+            rename: &same,
+        };
         let solve_started = std::time::Instant::now();
         let checked = semilla_smt::mir::check_bodies_until(solver, &side_a, &side_b, &step, budget);
         SOLVE_TIME.add(solve_started);
         // A body check over 1 s (design 66, part D): one line with `SEMILLA_TIMING`.
-        if std::env::var_os("SEMILLA_TIMING").is_some() && (solve_started.elapsed() > std::time::Duration::from_secs(1) || checked.steps > 10_000_000) {
-            eprintln!("[timing] the body check of {}: {:.2} s ({} solver queries, {} solver steps)", b.name, solve_started.elapsed().as_secs_f64(), checked.queries, checked.steps);
+        if std::env::var_os("SEMILLA_TIMING").is_some() && (solve_started.elapsed() > std::time::Duration::from_secs(1) || checked.steps > 10_000_000)
+        {
+            eprintln!(
+                "[timing] the body check of {}: {:.2} s ({} solver queries, {} solver steps)",
+                b.name,
+                solve_started.elapsed().as_secs_f64(),
+                checked.queries,
+                checked.steps
+            );
         }
         let verdict = match checked.verdict {
             semilla_smt::mir::Verdict::Equivalent { method } => Verdict::Equivalent(method),
@@ -2242,7 +2908,13 @@ impl NormalOracle {
             semilla_smt::mir::Verdict::NotDecided { cause } if semilla_smt::budget::is_stop(&cause) => Verdict::NotChecked(cause),
             semilla_smt::mir::Verdict::NotDecided { cause } => Verdict::NotDecided(cause),
         };
-        Some(Answer { verdict, inlined: checked.inlined, queries: checked.queries, millis: checked.millis, local: None })
+        Some(Answer {
+            verdict,
+            inlined: checked.inlined,
+            queries: checked.queries,
+            millis: checked.millis,
+            local: None,
+        })
     }
 
     /// The walk of each checked configuration of a step, one time for the step (design 61.10,
@@ -2252,7 +2924,9 @@ impl NormalOracle {
         if let Some(found) = self.added.lock().unwrap_or_else(|error| error.into_inner()).reached.get(&key).cloned() {
             return Some(found);
         }
-        let solver = semilla_smt::Solver::find_for(&crate::store::tool_dirs(&self.repo.root), Some(&self.repo.root)).ok()?.with_timeout(EQUIV_TIMEOUT);
+        let solver = semilla_smt::Solver::find_for(&crate::store::tool_dirs(&self.repo.root), Some(&self.repo.root))
+            .ok()?
+            .with_timeout(EQUIV_TIMEOUT);
         let checked = self.checked(step).ok()?;
         let renames: Vec<(String, String)> = renames.iter().map(|(old, new)| (old.clone(), new.clone())).collect();
         let safety = std::time::Instant::now() + SAFETY_STEP;
@@ -2266,7 +2940,11 @@ impl NormalOracle {
             out.push((config.name(), self.reach_config(&solver, &old, &new, &renames, &mut spent, limit, safety)));
         }
         let found = std::sync::Arc::new(out);
-        self.added.lock().unwrap_or_else(|error| error.into_inner()).reached.insert(key, found.clone());
+        self.added
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .reached
+            .insert(key, found.clone());
         Some(found)
     }
 }
@@ -2276,22 +2954,38 @@ impl BodyOracle for NormalOracle {
         crate::recstore::PhaseDb::of(&self.repo.cache_dir(), &step.tree_before, &step.tree_after)
     }
 
-    fn code_maps(&self, step: &Step, renames: &BTreeMap<String, String>, queries: &[semilla_verify::MapQuery]) -> Option<Vec<semilla_verify::MapAnswer>> {
+    fn code_maps(
+        &self,
+        step: &Step,
+        renames: &BTreeMap<String, String>,
+        queries: &[semilla_verify::MapQuery],
+    ) -> Option<Vec<semilla_verify::MapAnswer>> {
         // [R104.4-1] The map check reads the records of each checked configuration; a root holds
         // only when each configuration gives the same result (else "not checked").
         let checked = self.checked(step).ok()?;
         let mut all: Option<Vec<semilla_verify::MapAnswer>> = None;
         for config in &checked {
             let sides = self.sides(step, config).ok()?;
-            let sets: Vec<semilla_normal::MapSet> = queries.iter().map(|query| semilla_normal::MapSet { old: query.old.clone(), new: query.new.clone(), roots: query.roots.clone() }).collect();
-            let answers: Vec<semilla_verify::MapAnswer> = semilla_normal::code_maps(&sides.before, &sides.after, renames, &sets).into_iter().map(map_answer).collect();
+            let sets: Vec<semilla_normal::MapSet> = queries
+                .iter()
+                .map(|query| semilla_normal::MapSet {
+                    old: query.old.clone(),
+                    new: query.new.clone(),
+                    roots: query.roots.clone(),
+                })
+                .collect();
+            let answers: Vec<semilla_verify::MapAnswer> = semilla_normal::code_maps(&sides.before, &sides.after, renames, &sets)
+                .into_iter()
+                .map(map_answer)
+                .collect();
             match all.as_mut() {
                 None => all = Some(answers),
                 Some(known) => {
                     for (known, other) in known.iter_mut().zip(answers) {
                         if *known != other {
                             for root in &mut known.roots {
-                                root.refused.get_or_insert_with(|| "the checked configurations give two results of the map check".to_string());
+                                root.refused
+                                    .get_or_insert_with(|| "the checked configurations give two results of the map check".to_string());
                             }
                         }
                     }
@@ -2305,7 +2999,12 @@ impl BodyOracle for NormalOracle {
         self.gate_templates(step, asks)
     }
 
-    fn intent(&self, step: &Step, renames: &BTreeMap<String, String>, queries: &[semilla_verify::intent::Query]) -> Option<Vec<semilla_verify::intent::Answer>> {
+    fn intent(
+        &self,
+        step: &Step,
+        renames: &BTreeMap<String, String>,
+        queries: &[semilla_verify::intent::Query],
+    ) -> Option<Vec<semilla_verify::intent::Answer>> {
         self.intent_claims(step, renames, queries)
     }
 
@@ -2313,7 +3012,15 @@ impl BodyOracle for NormalOracle {
         if step.agent.intent.is_empty() {
             return None;
         }
-        let sources: Vec<semilla_normal::intent::Source> = step.agent.intent.iter().map(|file| semilla_normal::intent::Source { path: file.path.clone(), text: file.text.clone() }).collect();
+        let sources: Vec<semilla_normal::intent::Source> = step
+            .agent
+            .intent
+            .iter()
+            .map(|file| semilla_normal::intent::Source {
+                path: file.path.clone(),
+                text: file.text.clone(),
+            })
+            .collect();
         let check = self.intent_compile(step, &sources);
         Some(match check.as_ref() {
             Ok(check) => intent::compiled_claims(check, &sources),
@@ -2325,12 +3032,30 @@ impl BodyOracle for NormalOracle {
         if step.agent.intent.is_empty() {
             return Vec::new();
         }
-        let sources: Vec<semilla_normal::intent::Source> = step.agent.intent.iter().map(|file| semilla_normal::intent::Source { path: file.path.clone(), text: file.text.clone() }).collect();
+        let sources: Vec<semilla_normal::intent::Source> = step
+            .agent
+            .intent
+            .iter()
+            .map(|file| semilla_normal::intent::Source {
+                path: file.path.clone(),
+                text: file.text.clone(),
+            })
+            .collect();
         let compiled = self.intent_compile(step, &sources);
         let Ok(check) = compiled.as_ref() else { return Vec::new() };
-        let mut out: Vec<(String, usize, String)> = check.compiled.diagnostics.iter().filter(|d| d.level == "error").map(|d| (d.file.clone().unwrap_or_default(), d.line, d.rendered.clone())).collect();
+        let mut out: Vec<(String, usize, String)> = check
+            .compiled
+            .diagnostics
+            .iter()
+            .filter(|d| d.level == "error")
+            .map(|d| (d.file.clone().unwrap_or_default(), d.line, d.rendered.clone()))
+            .collect();
         for finding in check.findings.iter().filter(|finding| finding.error) {
-            let text = sources.iter().find(|source| source.path == finding.file).map(|source| source.text.as_str()).unwrap_or("");
+            let text = sources
+                .iter()
+                .find(|source| source.path == finding.file)
+                .map(|source| source.text.as_str())
+                .unwrap_or("");
             out.push((finding.file.clone(), finding.line, crate::intentcrate::render_finding(finding, text)));
         }
         out
@@ -2351,7 +3076,11 @@ impl BodyOracle for NormalOracle {
                 out.push(line);
             }
         };
-        let short = |text: &str| text.rsplit_once("::<").map_or(text.to_string(), |(path, args)| format!("{}::<{args}", path.rsplit("::").next().unwrap_or(path)));
+        let short = |text: &str| {
+            text.rsplit_once("::<").map_or(text.to_string(), |(path, args)| {
+                format!("{}::<{args}", path.rsplit("::").next().unwrap_or(path))
+            })
+        };
         for config in &checked {
             let Ok(sides) = self.sides(step, config) else { continue };
             let empty = semilla_normal::Records::default();
@@ -2368,9 +3097,16 @@ impl BodyOracle for NormalOracle {
                 }
                 let mut found: Instances = BTreeMap::new();
                 for record in records {
-                    let file = if files.get(record.name.as_str()).is_some_and(|set| set.len() > 1) { file_of(record) } else { String::new() };
+                    let file = if files.get(record.name.as_str()).is_some_and(|set| set.len() > 1) {
+                        file_of(record)
+                    } else {
+                        String::new()
+                    };
                     for instance in &record.inst {
-                        found.entry((map(&record.name), file.clone(), map(&instance.g))).or_default().insert(map(&instance.t), instance.c.iter().map(|(a, b)| (map(a), map(b))).collect());
+                        found
+                            .entry((map(&record.name), file.clone(), map(&instance.g)))
+                            .or_default()
+                            .insert(map(&instance.t), instance.c.iter().map(|(a, b)| (map(a), map(b))).collect());
                     }
                 }
                 found
@@ -2387,8 +3123,19 @@ impl BodyOracle for NormalOracle {
                         && before != calls
                     {
                         for (call, target) in calls.iter().filter(|call| !before.contains(call)) {
-                            let was = before.iter().find(|(other, _)| other == call).map(|(_, target)| format!(" (before: `{target}`)")).unwrap_or_default();
-                            push(InstanceLine { body: generic.clone(), text: format!("instance {}: call `{call}` resolves to `{target}`{was}", short(text)), names: [type_names(&before.iter().map(|(_, b)| b.as_str()).collect::<Vec<_>>().join(" ")), type_names(target)] });
+                            let was = before
+                                .iter()
+                                .find(|(other, _)| other == call)
+                                .map(|(_, target)| format!(" (before: `{target}`)"))
+                                .unwrap_or_default();
+                            push(InstanceLine {
+                                body: generic.clone(),
+                                text: format!("instance {}: call `{call}` resolves to `{target}`{was}", short(text)),
+                                names: [
+                                    type_names(&before.iter().map(|(_, b)| b.as_str()).collect::<Vec<_>>().join(" ")),
+                                    type_names(target),
+                                ],
+                            });
                         }
                     }
                 }
@@ -2397,34 +3144,58 @@ impl BodyOracle for NormalOracle {
                 if removed.len() == 1 && added.len() == 1 {
                     // The instance of one root changes: name the old instance.
                     let (was, now) = (removed[0], added[0]);
-                    let names = [type_names(was).into_iter().filter(|name| !type_names(now).contains(name)).collect(), type_names(now).into_iter().filter(|name| !type_names(was).contains(name)).collect()];
+                    let names = [
+                        type_names(was).into_iter().filter(|name| !type_names(now).contains(name)).collect(),
+                        type_names(now).into_iter().filter(|name| !type_names(was).contains(name)).collect(),
+                    ];
                     let calls = &y[now];
                     if calls.is_empty() {
-                        push(InstanceLine { body: generic.clone(), text: format!("instance {} (before: the instance {})", short(now), short(was)), names: names.clone() });
+                        push(InstanceLine {
+                            body: generic.clone(),
+                            text: format!("instance {} (before: the instance {})", short(now), short(was)),
+                            names: names.clone(),
+                        });
                     }
                     for (call, target) in calls {
-                        push(InstanceLine { body: generic.clone(), text: format!("instance {}: call `{call}` resolves to `{target}` (before: the instance {})", short(now), short(was)), names: names.clone() });
+                        push(InstanceLine {
+                            body: generic.clone(),
+                            text: format!(
+                                "instance {}: call `{call}` resolves to `{target}` (before: the instance {})",
+                                short(now),
+                                short(was)
+                            ),
+                            names: names.clone(),
+                        });
                     }
                 } else {
                     for text in removed {
-                        push(InstanceLine { body: generic.clone(), text: format!("− instance {}", short(text)), names: [type_names(text), Vec::new()] });
+                        push(InstanceLine {
+                            body: generic.clone(),
+                            text: format!("− instance {}", short(text)),
+                            names: [type_names(text), Vec::new()],
+                        });
                     }
                     for text in added {
-                        push(InstanceLine { body: generic.clone(), text: format!("+ instance {}", short(text)), names: [Vec::new(), type_names(text)] });
+                        push(InstanceLine {
+                            body: generic.clone(),
+                            text: format!("+ instance {}", short(text)),
+                            names: [Vec::new(), type_names(text)],
+                        });
                     }
                 }
             }
             // The candidates of the `dyn` calls (B3): the types that the workspace converts to
             // `dyn Trait`.
-            let casts = |records: &[semilla_normal::BodyRecord], map: &dyn Fn(&str) -> String| -> BTreeMap<String, std::collections::BTreeSet<String>> {
-                let mut found: BTreeMap<String, std::collections::BTreeSet<String>> = BTreeMap::new();
-                for record in records {
-                    for (name, ty) in &record.dyn_casts {
-                        found.entry(map(name)).or_default().insert(map(ty));
+            let casts =
+                |records: &[semilla_normal::BodyRecord], map: &dyn Fn(&str) -> String| -> BTreeMap<String, std::collections::BTreeSet<String>> {
+                    let mut found: BTreeMap<String, std::collections::BTreeSet<String>> = BTreeMap::new();
+                    for record in records {
+                        for (name, ty) in &record.dyn_casts {
+                            found.entry(map(name)).or_default().insert(map(ty));
+                        }
                     }
-                }
-                found
-            };
+                    found
+                };
             let (a, b) = (casts(old, &rename), casts(new, &|text: &str| text.to_string()));
             let traits: std::collections::BTreeSet<&String> = a.keys().chain(b.keys()).collect();
             let none = std::collections::BTreeSet::new();
@@ -2435,24 +3206,46 @@ impl BodyOracle for NormalOracle {
                 }
                 let mut parts: Vec<String> = y.difference(x).map(|ty| format!("+`{ty}`")).collect();
                 parts.extend(x.difference(y).map(|ty| format!("−`{ty}`")));
-                let names = [x.difference(y).flat_map(|ty| type_names(ty)).collect(), y.difference(x).flat_map(|ty| type_names(ty)).collect()];
-                push(InstanceLine { body: format!("dyn {name}"), text: format!("the candidates of a call through `dyn {name}`: {}", parts.join(", ")), names });
+                let names = [
+                    x.difference(y).flat_map(|ty| type_names(ty)).collect(),
+                    y.difference(x).flat_map(|ty| type_names(ty)).collect(),
+                ];
+                push(InstanceLine {
+                    body: format!("dyn {name}"),
+                    text: format!("the candidates of a call through `dyn {name}`: {}", parts.join(", ")),
+                    names,
+                });
             }
         }
         out
     }
 
-    fn equivalence(&self, step: &Step, renames: &BTreeMap<String, String>, queries: &[semilla_verify::equiv::Query]) -> Vec<Option<semilla_verify::equiv::Answer>> {
+    fn equivalence(
+        &self,
+        step: &Step,
+        renames: &BTreeMap<String, String>,
+        queries: &[semilla_verify::equiv::Query],
+    ) -> Vec<Option<semilla_verify::equiv::Answer>> {
         use semilla_verify::equiv::{Answer, Verdict};
         // [R84.1-1] The equal-MIR check of each changed body (design 84): the compare of the MIR
         // texts of the two versions after the normal forms that need no solver. It starts no
         // solver process and has no budget in solver steps. Only a claim of an intent file runs
         // the full compare (the tries with the solver, design 78).
-        let Ok(checked) = self.checked(step) else { return vec![None; queries.len()] };
+        let Ok(checked) = self.checked(step) else {
+            return vec![None; queries.len()];
+        };
         let renames: Vec<(String, String)> = renames.iter().map(|(old, new)| (old.clone(), new.clone())).collect();
         let started = std::time::Instant::now();
         let safety = started + SAFETY_STEP;
-        let answer = |verdict: Verdict| Some(Answer { verdict, inlined: Vec::new(), queries: 0, millis: 0, local: None });
+        let answer = |verdict: Verdict| {
+            Some(Answer {
+                verdict,
+                inlined: Vec::new(),
+                queries: 0,
+                millis: 0,
+                local: None,
+            })
+        };
         let mut answers: Vec<Option<Answer>> = vec![None; queries.len()];
         // The bodies of the step: one set of sides and one closure (R84.1-2) for each
         // configuration.
@@ -2479,7 +3272,14 @@ impl BodyOracle for NormalOracle {
         let clean = self.code.clean.contains(&step.tree_before) && self.code.clean.contains(&step.tree_after);
         for (at, (_, config_name, files)) in keys.iter().enumerate() {
             let key = (config_name.clone(), files.clone());
-            let jobs: Vec<usize> = (0..queries.len()).filter(|index| queries[*index].variant.as_ref().is_some_and(|files| query_key(&queries[*index], files) == key)).collect();
+            let jobs: Vec<usize> = (0..queries.len())
+                .filter(|index| {
+                    queries[*index]
+                        .variant
+                        .as_ref()
+                        .is_some_and(|files| query_key(&queries[*index], files) == key)
+                })
+                .collect();
             let config = checked.iter().find(|config| config.name() == key.0);
             if at >= variant_builds() {
                 for index in jobs {
@@ -2548,7 +3348,13 @@ impl BodyOracle for NormalOracle {
                             (known, found) => known.or(found),
                         };
                         for (symbol, flag) in named {
-                            let entry = (semilla_verify::Sym { path: symbol.path, place: place(symbol.place) }, flag);
+                            let entry = (
+                                semilla_verify::Sym {
+                                    path: symbol.path,
+                                    place: place(symbol.place),
+                                },
+                                flag,
+                            );
                             if !def.named.contains(&entry) {
                                 def.named.push(entry);
                             }
@@ -2560,7 +3366,13 @@ impl BodyOracle for NormalOracle {
         }))
     }
 
-    fn compare_with(&self, step: &Step, renames: &BTreeMap<String, String>, added: &[String], opaque: &dyn semilla_verify::OpaqueInputs) -> Result<Vec<BodyComparison>> {
+    fn compare_with(
+        &self,
+        step: &Step,
+        renames: &BTreeMap<String, String>,
+        added: &[String],
+        opaque: &dyn semilla_verify::OpaqueInputs,
+    ) -> Result<Vec<BodyComparison>> {
         let checked = self.checked(step)?;
         // [R96.3-1] The records of the configurations that are not in memory are read in a task,
         // and this thread makes the opaque inputs at the same time: the construction reads the
@@ -2597,7 +3409,14 @@ impl BodyOracle for NormalOracle {
             let started = std::time::Instant::now();
             let compare = |state: &mut SetState| {
                 let started = std::time::Instant::now();
-                state.comparisons = std::sync::Arc::new(semilla_normal::compare_with(&state.sides.before, &state.sides.after, &state.renames, added, &state.before_marks, &state.after_marks));
+                state.comparisons = std::sync::Arc::new(semilla_normal::compare_with(
+                    &state.sides.before,
+                    &state.sides.after,
+                    &state.renames,
+                    added,
+                    &state.before_marks,
+                    &state.after_marks,
+                ));
                 N0_TIME.add(started);
             };
             if open.len() == 1 {
@@ -2631,9 +3450,18 @@ impl BodyOracle for NormalOracle {
                         state.config.clone(),
                         state.renames.clone(),
                         added.to_vec(),
-                        [state.before_marks.opaque.clone(), state.before_marks.stop.clone(), state.after_marks.opaque.clone(), state.after_marks.stop.clone()],
+                        [
+                            state.before_marks.opaque.clone(),
+                            state.before_marks.stop.clone(),
+                            state.after_marks.opaque.clone(),
+                            state.after_marks.stop.clone(),
+                        ],
                     );
-                    self.added.lock().unwrap_or_else(|error| error.into_inner()).compared.insert(key, (state.comparisons.clone(), own.clone()));
+                    self.added
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner())
+                        .compared
+                        .insert(key, (state.comparisons.clone(), own.clone()));
                     own
                 }
             };
@@ -2659,8 +3487,16 @@ impl BodyOracle for NormalOracle {
         .into_iter()
         .map(|(config, _)| config)
         .collect();
-        let complete = |tree: &str, config: &Configuration| crate::git::is_empty_tree(tree) || self.cache_folder(tree, "n0", config).is_ok_and(|(_, cache, _, _)| crate::recstore::store().is_complete(&cache));
-        if configs.is_empty() || configs.iter().all(|config| complete(&step.tree_after, config)) || !configs.iter().all(|config| complete(&step.tree_before, config)) {
+        let complete = |tree: &str, config: &Configuration| {
+            crate::git::is_empty_tree(tree)
+                || self
+                    .cache_folder(tree, "n0", config)
+                    .is_ok_and(|(_, cache, _, _)| crate::recstore::store().is_complete(&cache))
+        };
+        if configs.is_empty()
+            || configs.iter().all(|config| complete(&step.tree_after, config))
+            || !configs.iter().all(|config| complete(&step.tree_before, config))
+        {
             return None;
         }
         let before: Vec<semilla_verify::ConfigTruth> = configs.iter().map(|config| self.truth(&step.tree_before, config)).collect();
@@ -2700,7 +3536,14 @@ impl BodyOracle for NormalOracle {
         for config in self.checked(step)? {
             let records = self.sides(step, &config)?;
             for (side, levels) in sides.iter_mut().zip([&records.before, &records.after]) {
-                side.extend(levels.get("n0").into_iter().flatten().filter(|record| record.text.starts_with("fn _() -> test::TestDescAndFn")).map(|record| record.name.clone()));
+                side.extend(
+                    levels
+                        .get("n0")
+                        .into_iter()
+                        .flatten()
+                        .filter(|record| record.text.starts_with("fn _() -> test::TestDescAndFn"))
+                        .map(|record| record.name.clone()),
+                );
             }
         }
         Ok(Some(sides))
@@ -2713,7 +3556,10 @@ impl BodyOracle for NormalOracle {
         // Each cache folder has its own thread (design 37.20). The results join in the order of
         // the configurations and the trees, so the result is that of one thread.
         let checked = self.checked(step)?;
-        let folders: Vec<(&Configuration, &String)> = checked.iter().flat_map(|config| [(config, &step.tree_before), (config, &step.tree_after)]).collect();
+        let folders: Vec<(&Configuration, &String)> = checked
+            .iter()
+            .flat_map(|config| [(config, &step.tree_before), (config, &step.tree_after)])
+            .collect();
         let read = |config: &Configuration, tree: &str| -> Result<Option<std::sync::Arc<semilla_normal::Made>>> {
             self.records_or_build(tree, "n0", config, false)?;
             let (_, cache, _, _) = self.cache_folder(tree, "n0", config)?;
@@ -2722,16 +3568,36 @@ impl BodyOracle for NormalOracle {
         };
         let results: Vec<Result<Option<std::sync::Arc<semilla_normal::Made>>>> = std::thread::scope(|scope| {
             let handles: Vec<_> = folders.iter().map(|(config, tree)| scope.spawn(|| read(config, tree))).collect();
-            handles.into_iter().map(|handle| handle.join().unwrap_or_else(|_| Err(anyhow::anyhow!("a read thread failed")))).collect()
+            handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap_or_else(|_| Err(anyhow::anyhow!("a read thread failed"))))
+                .collect()
         });
         for (index, result) in results.into_iter().enumerate() {
             let Some(made) = result? else { return Ok(None) };
             sides[index % 2].items.extend(made.items.iter().cloned());
-            sides[index % 2].sites.extend(made.sites.iter().map(|(name, site)| (name.clone(), site.clone())));
+            sides[index % 2]
+                .sites
+                .extend(made.sites.iter().map(|(name, site)| (name.clone(), site.clone())));
         }
-        Ok(Some(sides.map(|side| semilla_verify::made::Made {
-            items: side.items.into_iter().map(|item| semilla_verify::made::MadeItem { file: item.file, line: item.line, col: item.col, module: item.module, text: item.text, test: item.test, public: item.public, owner: item.owner }).collect(),
-            sites: side.sites,
+        Ok(Some(sides.map(|side| {
+            semilla_verify::made::Made {
+                items: side
+                    .items
+                    .into_iter()
+                    .map(|item| semilla_verify::made::MadeItem {
+                        file: item.file,
+                        line: item.line,
+                        col: item.col,
+                        module: item.module,
+                        text: item.text,
+                        test: item.test,
+                        public: item.public,
+                        owner: item.owner,
+                    })
+                    .collect(),
+                sites: side.sites,
+            }
         })))
     }
 
@@ -2739,10 +3605,26 @@ impl BodyOracle for NormalOracle {
         // The unit records of the N0 build of each checked configuration have the expansion of
         // each macro call (design 63). Each cache folder has its own thread.
         let checked = self.checked(step).ok()?;
-        let folders: Vec<(&Configuration, &String)> = checked.iter().flat_map(|config| [(config, &step.tree_before), (config, &step.tree_after)]).collect();
+        let folders: Vec<(&Configuration, &String)> = checked
+            .iter()
+            .flat_map(|config| [(config, &step.tree_before), (config, &step.tree_after)])
+            .collect();
         // R86.1-1: one read and one conversion for each set of folders.
-        let key: Option<Vec<Option<crate::recstore::FolderKey>>> = folders.iter().map(|(config, tree)| Some(self.cache_folder(tree, "n0", config).ok().and_then(|(_, cache, _, _)| crate::recstore::store().key(&cache)))).collect();
-        if let Some(found) = key.as_ref().filter(|key| key.iter().all(Option::is_some)).and_then(|key| self.added.lock().unwrap_or_else(|error| error.into_inner()).expansions.get(key).cloned()) {
+        let key: Option<Vec<Option<crate::recstore::FolderKey>>> = folders
+            .iter()
+            .map(|(config, tree)| {
+                Some(
+                    self.cache_folder(tree, "n0", config)
+                        .ok()
+                        .and_then(|(_, cache, _, _)| crate::recstore::store().key(&cache)),
+                )
+            })
+            .collect();
+        if let Some(found) = key
+            .as_ref()
+            .filter(|key| key.iter().all(Option::is_some))
+            .and_then(|key| self.added.lock().unwrap_or_else(|error| error.into_inner()).expansions.get(key).cloned())
+        {
             semilla_core::timing::count(crate::recstore::EXPANSIONS_PHASE, "reads from memory", 1);
             return found;
         }
@@ -2750,7 +3632,15 @@ impl BodyOracle for NormalOracle {
             self.records_or_build(tree, "n0", config, false).ok()?;
             let (_, cache, _, _) = self.cache_folder(tree, "n0", config).ok()?;
             let units = crate::recstore::store().expansions(&cache)?;
-            Some(units.iter().map(|unit| semilla_verify::expand::ExpansionUnit { config: config.name(), ..unit.clone() }).collect())
+            Some(
+                units
+                    .iter()
+                    .map(|unit| semilla_verify::expand::ExpansionUnit {
+                        config: config.name(),
+                        ..unit.clone()
+                    })
+                    .collect(),
+            )
         };
         let results: Vec<Option<Vec<semilla_verify::expand::ExpansionUnit>>> = std::thread::scope(|scope| {
             let handles: Vec<_> = folders.iter().map(|(config, tree)| scope.spawn(|| read(config, tree))).collect();
@@ -2766,9 +3656,20 @@ impl BodyOracle for NormalOracle {
         }
         let result = found.map(|()| std::sync::Arc::new(sides));
         // The key after the reads: a build in `records_or_build` can make a folder.
-        let key: Vec<Option<crate::recstore::FolderKey>> = folders.iter().map(|(config, tree)| self.cache_folder(tree, "n0", config).ok().and_then(|(_, cache, _, _)| crate::recstore::store().key(&cache))).collect();
+        let key: Vec<Option<crate::recstore::FolderKey>> = folders
+            .iter()
+            .map(|(config, tree)| {
+                self.cache_folder(tree, "n0", config)
+                    .ok()
+                    .and_then(|(_, cache, _, _)| crate::recstore::store().key(&cache))
+            })
+            .collect();
         if key.iter().all(Option::is_some) {
-            self.added.lock().unwrap_or_else(|error| error.into_inner()).expansions.insert(key, result.clone());
+            self.added
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .expansions
+                .insert(key, result.clone());
         }
         result
     }
@@ -2781,7 +3682,10 @@ impl BodyOracle for NormalOracle {
         let checked = self.checked(step)?;
         let results: Vec<Result<Vec<semilla_verify::BodyFacts>>> = std::thread::scope(|scope| {
             let handles: Vec<_> = checked.iter().map(|config| scope.spawn(move || self.facts_of(step, config))).collect();
-            handles.into_iter().map(|handle| handle.join().unwrap_or_else(|_| Err(anyhow::anyhow!("a read thread failed")))).collect()
+            handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap_or_else(|_| Err(anyhow::anyhow!("a read thread failed"))))
+                .collect()
         });
         let mut facts = Vec::new();
         for result in results {
@@ -2801,7 +3705,11 @@ impl BodyOracle for NormalOracle {
                 let mut features = selection.features.clone();
                 features.sort();
                 features.dedup();
-                if selection.no_default { Features::NoDefaultListed(features) } else { Features::Listed(features) }
+                if selection.no_default {
+                    Features::NoDefaultListed(features)
+                } else {
+                    Features::Listed(features)
+                }
             })
             .collect();
         let key = (step.tree_before.clone(), step.tree_after.clone());
@@ -2858,7 +3766,13 @@ impl NormalOracle {
                 return Ok(checked.clone());
             }
             // The hint: only with the first builds of a step, and only with the full list.
-            let hint = if list.is_none() && state.hinted.insert(key.clone()) { std::fs::read_to_string(self.repo.cache_dir().join(HINT_FILE)).map(|text| parse_hint(&text)).unwrap_or_default() } else { Vec::new() };
+            let hint = if list.is_none() && state.hinted.insert(key.clone()) {
+                std::fs::read_to_string(self.repo.cache_dir().join(HINT_FILE))
+                    .map(|text| parse_hint(&text))
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
             (extra, hint)
         };
         let (listed, same) = match &list {
@@ -2869,7 +3783,14 @@ impl NormalOracle {
         // of that tree only. Semilla does not build it, and the output names the feature.
         let metadata = [self.metadata(&step.tree_before), self.metadata(&step.tree_after)];
         let one_side = |config: &Configuration| -> Option<String> {
-            let missing: Vec<Vec<String>> = metadata.iter().map(|data| data.as_ref().map(|data| semilla_normal::cargo::missing_features(data, &config.features)).unwrap_or_default()).collect();
+            let missing: Vec<Vec<String>> = metadata
+                .iter()
+                .map(|data| {
+                    data.as_ref()
+                        .map(|data| semilla_normal::cargo::missing_features(data, &config.features))
+                        .unwrap_or_default()
+                })
+                .collect();
             one_side_cause(&missing[0], &missing[1])
         };
         let (listed, one_sided): (Vec<_>, Vec<_>) = listed.into_iter().partition(|(config, _)| one_side(config).is_none());
@@ -2878,7 +3799,12 @@ impl NormalOracle {
         // errors, have no use: only the list decides the checked configurations.
         let mut all = configs.clone();
         for features in hint {
-            all.extend([false, true].map(|release| Configuration::new(release, features.clone())).into_iter().filter(|config| !configs.contains(config)));
+            all.extend(
+                [false, true]
+                    .map(|release| Configuration::new(release, features.clone()))
+                    .into_iter()
+                    .filter(|config| !configs.contains(config)),
+            );
         }
         let mut built = self.build_each(step, &all);
         built.truncate(configs.len());
@@ -2886,9 +3812,18 @@ impl NormalOracle {
         // Batch 5t, part C. A configuration that does not build with each target before the
         // step: Semilla tries the libraries and the binaries only. If this smaller build is
         // good before the step, Semilla checks it. A step that breaks it is a compile error.
-        let narrow: Vec<Configuration> = configs.iter().zip(&built).filter(|(_, error)| error.is_some()).map(|(config, _)| config.narrowed()).collect();
+        let narrow: Vec<Configuration> = configs
+            .iter()
+            .zip(&built)
+            .filter(|(_, error)| error.is_some())
+            .map(|(config, _)| config.narrowed())
+            .collect();
         let mut smaller = self.build_all(step, &narrow)?.into_iter();
-        let mut log = StepConfigs { same, partial: list.is_some(), ..StepConfigs::default() };
+        let mut log = StepConfigs {
+            same,
+            partial: list.is_some(),
+            ..StepConfigs::default()
+        };
         let mut checked = Vec::new();
         for ((config, added), error) in listed.into_iter().zip(built) {
             // The error of the smaller build is not in the output: the error of the build of
@@ -2923,19 +3858,38 @@ impl NormalOracle {
             // [R85.8-1] No configuration of the list of the step builds: the error names each
             // one with its cause, and gives the option that selects another one.
             let causes: Vec<String> = log.not_checked.iter().map(|(name, cause)| format!("`{name}`: {cause}")).collect();
-            let names: Vec<String> = self.configurations_with(&step.tree_before, &step.tree_after, &[]).map(|(list, _)| list.into_iter().map(|(config, _)| format!("`{}`", config.name())).filter(|name| !log.not_checked.iter().any(|(gap, _)| format!("`{gap}`") == *name)).collect()).unwrap_or_default();
-            let side = if self.after_commit { "before the step and after it" } else { "before the step" };
+            let names: Vec<String> = self
+                .configurations_with(&step.tree_before, &step.tree_after, &[])
+                .map(|(list, _)| {
+                    list.into_iter()
+                        .map(|(config, _)| format!("`{}`", config.name()))
+                        .filter(|name| !log.not_checked.iter().any(|(gap, _)| format!("`{gap}`") == *name))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let side = if self.after_commit {
+                "before the step and after it"
+            } else {
+                "before the step"
+            };
             anyhow::bail!(
                 "no configuration of the list of the step builds {side} ({}). To check another configuration, give `--configuration NAME`{} or `--configuration full`",
                 causes.join("; "),
-                if names.is_empty() { String::new() } else { format!(" (the other configurations: {})", names.join(", ")) }
+                if names.is_empty() {
+                    String::new()
+                } else {
+                    format!(" (the other configurations: {})", names.join(", "))
+                }
             );
         }
         if checked.is_empty() && self.after_commit {
             // Design 62: no configuration builds on the two sides of the step. Each cause is in
             // the error of the step.
             let causes: Vec<String> = log.not_checked.iter().map(|(name, cause)| format!("`{name}`: {cause}")).collect();
-            anyhow::bail!("no configuration of the default list builds before the step and after it ({})", causes.join("; "));
+            anyhow::bail!(
+                "no configuration of the default list builds before the step and after it ({})",
+                causes.join("; ")
+            );
         }
         if checked.is_empty() {
             // No configuration builds before the step: the error of the first one is the result.
@@ -2946,49 +3900,70 @@ impl NormalOracle {
         if let Ok(mut all) = self.log.lock() {
             all.insert(key.clone(), log.clone());
         }
-        self.added.lock().unwrap_or_else(|error| error.into_inner()).memo.push((key, extra, checked.clone(), log));
+        self.added
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .memo
+            .push((key, extra, checked.clone(), log));
         Ok(checked)
     }
 
     /// The MIR facts of the bodies after a step in one configuration.
     fn facts_of(&self, step: &Step, config: &Configuration) -> Result<Vec<semilla_verify::BodyFacts>> {
         // A target name is the name of one build: the walk over the live callees stays in it.
-        let tag = |target: String| if *config == Configuration::DEV { target } else { format!("{target} [{}]", config.name()) };
+        let tag = |target: String| {
+            if *config == Configuration::DEV {
+                target
+            } else {
+                format!("{target} [{}]", config.name())
+            }
+        };
         let sides = self.sides(step, config)?;
         // R86.3-2: only the fields of the facts are copied, not the records.
         let records = sides.after.get("n0").cloned().unwrap_or_default();
         // The MIR signature of each body before the step, by its name and its target (batch 5n,
         // A1). A body with a new name has no entry: its signature is not a known cause.
         let signature = |text: &str| text.lines().next().unwrap_or("").to_string();
-        let old: BTreeMap<(String, String), String> = sides.before.get("n0").into_iter().flatten().map(|record| ((record.name.clone(), record.target.clone()), signature(&record.text))).collect();
-        Ok(
-            records
-                .iter()
-                .map(|record| semilla_verify::BodyFacts {
-                    signature_changed: old.get(&(record.name.clone(), record.target.clone())).is_some_and(|before| *before != signature(&record.text)),
-                    span: record.span.as_ref().map(|span| (span.file.clone(), span.line_start)),
-                    callees: record.callees.clone(),
-                    panics: semilla_verify::assert_sites(&record.text),
-                    origins: record.externals.iter().filter(|call| !call.krate.is_empty()).map(|call| (call.path.clone(), (call.krate.clone(), call.def.clone()))).collect(),
-                    externals: record.externals.iter().map(|call| call.path.clone()).collect(),
-                    indirect: record.indirect.clone(),
-                    reach_types: record.reach_types.iter().map(|t| (t.path.clone(), t.krate.clone())).collect(),
-                    drop_types: record.drop_types.iter().map(|t| (t.path.clone(), t.krate.clone())).collect(),
-                    drop_calls: record.drop_calls.iter().map(|t| (t.path.clone(), t.call.clone())).collect(),
-                    impl_of: record.impl_of.clone(),
-                    drop_of: record.drop_of.clone(),
-                    target: tag(record.target.clone()),
-                    live: record.live_callees.clone(),
-                    sure: record.sure_callees.clone(),
-                    ends: record.sure_ends.clone().unwrap_or_default(),
-                    param_types: record.param_types.iter().map(|t| (t.path.clone(), t.krate.clone())).collect(),
-                    const_types: record.const_types.iter().map(|t| (t.path.clone(), t.krate.clone())).collect(),
-                    casts: semilla_verify::discriminant_casts(&record.text),
-                    layouts: semilla_verify::layout_types(&record.text),
-                    name: record.name.clone(),
-                })
-                .collect(),
-        )
+        let old: BTreeMap<(String, String), String> = sides
+            .before
+            .get("n0")
+            .into_iter()
+            .flatten()
+            .map(|record| ((record.name.clone(), record.target.clone()), signature(&record.text)))
+            .collect();
+        Ok(records
+            .iter()
+            .map(|record| semilla_verify::BodyFacts {
+                signature_changed: old
+                    .get(&(record.name.clone(), record.target.clone()))
+                    .is_some_and(|before| *before != signature(&record.text)),
+                span: record.span.as_ref().map(|span| (span.file.clone(), span.line_start)),
+                callees: record.callees.clone(),
+                panics: semilla_verify::assert_sites(&record.text),
+                origins: record
+                    .externals
+                    .iter()
+                    .filter(|call| !call.krate.is_empty())
+                    .map(|call| (call.path.clone(), (call.krate.clone(), call.def.clone())))
+                    .collect(),
+                externals: record.externals.iter().map(|call| call.path.clone()).collect(),
+                indirect: record.indirect.clone(),
+                reach_types: record.reach_types.iter().map(|t| (t.path.clone(), t.krate.clone())).collect(),
+                drop_types: record.drop_types.iter().map(|t| (t.path.clone(), t.krate.clone())).collect(),
+                drop_calls: record.drop_calls.iter().map(|t| (t.path.clone(), t.call.clone())).collect(),
+                impl_of: record.impl_of.clone(),
+                drop_of: record.drop_of.clone(),
+                target: tag(record.target.clone()),
+                live: record.live_callees.clone(),
+                sure: record.sure_callees.clone(),
+                ends: record.sure_ends.clone().unwrap_or_default(),
+                param_types: record.param_types.iter().map(|t| (t.path.clone(), t.krate.clone())).collect(),
+                const_types: record.const_types.iter().map(|t| (t.path.clone(), t.krate.clone())).collect(),
+                casts: semilla_verify::discriminant_casts(&record.text),
+                layouts: semilla_verify::layout_types(&record.text),
+                name: record.name.clone(),
+            })
+            .collect())
     }
 }
 
@@ -3013,7 +3988,11 @@ mod tests {
         let records = dir.path().join("n0-records");
         let keys = dir.path().join("n0-records.bodies");
         std::fs::create_dir_all(&records).unwrap();
-        let unit = |name: &str| format!("{{\"unit\":{{\"target\":\"{name}\",\"cfg\":[],\"files\":[]}}}}\n{{\"name\":\"k::a\",\"level\":\"n0\",\"text\":\"fn a() {{}}\"}}\n");
+        let unit = |name: &str| {
+            format!(
+                "{{\"unit\":{{\"target\":\"{name}\",\"cfg\":[],\"files\":[]}}}}\n{{\"name\":\"k::a\",\"level\":\"n0\",\"text\":\"fn a() {{}}\"}}\n"
+            )
+        };
         std::fs::write(records.join("depot.lib.0a1b.jsonl"), unit("depot.lib.0a1b")).unwrap();
         std::fs::write(records.join("other.lib.9f9f.jsonl"), unit("other.lib.9f9f")).unwrap();
         let message = serde_json::json!({"reason": "compiler-artifact", "package_id": "path+file:///w/depot#0.1.0", "target": {"kind": ["lib"], "crate_types": ["lib"], "name": "depot"}, "profile": {"test": false}, "filenames": ["/t/debug/deps/libdepot-0a1b.rmeta"], "fresh": false}).to_string();
@@ -3035,21 +4014,51 @@ mod tests {
     // names with two places.
     #[test]
     fn a_record_set_has_the_span_and_the_names_of_each_record() {
-        let record = |name: &str, file: &str, line: usize, names: serde_json::Value| serde_json::json!({ "name": name, "level": "n0", "text": "fn f() {}", "span": { "file": file, "line_start": line, "line_end": line + 2 }, "names": names }).to_string();
-        let old = [record("demo::f", "src/lib.rs", 3, serde_json::json!([{ "word": "len", "member": true, "count": 0 }, { "word": "Vec", "prefix": true, "count": 2, "line": 4 }])), serde_json::json!({ "name": "demo::g", "level": "n0", "text": "fn g() {}" }).to_string()];
-        let new = [record("demo::f", "src/lib.rs", 3, serde_json::json!([])), record("demo::main", "src/main.rs", 1, serde_json::json!([])), record("demo::main", "benches/demo.rs", 9, serde_json::json!([]))];
-        let levels = |lines: &[String]| semilla_normal::Levels::from([("n0".to_string(), semilla_normal::parse_records(&lines.join("\n")).unwrap().into())]);
+        let record = |name: &str, file: &str, line: usize, names: serde_json::Value| {
+            serde_json::json!({ "name": name, "level": "n0", "text": "fn f() {}", "span": { "file": file, "line_start": line, "line_end": line + 2 }, "names": names }).to_string()
+        };
+        let old = [
+            record(
+                "demo::f",
+                "src/lib.rs",
+                3,
+                serde_json::json!([{ "word": "len", "member": true, "count": 0 }, { "word": "Vec", "prefix": true, "count": 2, "line": 4 }]),
+            ),
+            serde_json::json!({ "name": "demo::g", "level": "n0", "text": "fn g() {}" }).to_string(),
+        ];
+        let new = [
+            record("demo::f", "src/lib.rs", 3, serde_json::json!([])),
+            record("demo::main", "src/main.rs", 1, serde_json::json!([])),
+            record("demo::main", "benches/demo.rs", 9, serde_json::json!([])),
+        ];
+        let levels =
+            |lines: &[String]| semilla_normal::Levels::from([("n0".to_string(), semilla_normal::parse_records(&lines.join("\n")).unwrap().into())]);
         let sides = Sides::new(levels(&old), levels(&new));
         let before: Vec<_> = sides.records(false).collect();
         assert_eq!(before.len(), 2);
         assert_eq!(before[0].0.name, "demo::f");
         assert_eq!(before[0].1.0, Some(("src/lib.rs".to_string(), 3)));
         // A count of zero is one use, as in each compare before this batch.
-        let names: Vec<(&str, bool, bool, usize, usize)> = before[0].1.1.iter().map(|name| (name.word.as_str(), name.member, name.prefix, name.count, name.line)).collect();
+        let names: Vec<(&str, bool, bool, usize, usize)> = before[0]
+            .1
+            .1
+            .iter()
+            .map(|name| (name.word.as_str(), name.member, name.prefix, name.count, name.line))
+            .collect();
         assert_eq!(names, [("len", true, false, 1, 0), ("Vec", false, true, 2, 4)]);
         assert_eq!((before[1].0.name.as_str(), &before[1].1.0, before[1].1.1.len()), ("demo::g", &None, 0));
-        let after: Vec<_> = sides.records(true).map(|(record, (span, _))| (record.name.clone(), span.clone())).collect();
-        assert_eq!(after, [("demo::f".to_string(), Some(("src/lib.rs".to_string(), 3))), ("demo::main".to_string(), Some(("src/main.rs".to_string(), 1))), ("demo::main".to_string(), Some(("benches/demo.rs".to_string(), 9)))]);
+        let after: Vec<_> = sides
+            .records(true)
+            .map(|(record, (span, _))| (record.name.clone(), span.clone()))
+            .collect();
+        assert_eq!(
+            after,
+            [
+                ("demo::f".to_string(), Some(("src/lib.rs".to_string(), 3))),
+                ("demo::main".to_string(), Some(("src/main.rs".to_string(), 1))),
+                ("demo::main".to_string(), Some(("benches/demo.rs".to_string(), 9)))
+            ]
+        );
         assert_eq!(sides.two_places, ["demo::main"]);
         assert_eq!(sides.two_places, sides.names_with_two_places());
     }
@@ -3063,7 +4072,9 @@ mod tests {
             std::fs::create_dir_all(folder.path()).unwrap();
             std::fs::write(folder.path().join("unit.jsonl"), line.to_string()).unwrap();
             let complete = std::fs::File::create(folder.path().join(".complete")).unwrap();
-            complete.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds)).unwrap();
+            complete
+                .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds))
+                .unwrap();
         };
         let in_memory = || crate::recstore::store().in_memory(folder.path());
         write("a", 1_000);
@@ -3084,7 +4095,10 @@ mod tests {
     }
 
     fn equal(level: &str) -> BodyStatus {
-        BodyStatus::Equal { level: level.into(), proof: Vec::new() }
+        BodyStatus::Equal {
+            level: level.into(),
+            proof: Vec::new(),
+        }
     }
 
     /// Design 61.16 (R61.16-2): the record of a name for a target with no record of the name.
@@ -3106,15 +4120,29 @@ mod tests {
             record("p::h", "p.test.4444444444444444", "benches/p.rs", "d"),
             record("q::g", "q.bin.5555555555555555", "src/main.rs", "e"),
             record("q::g", "q.test.6666666666666666", "src/main.rs", "e"),
-            semilla_normal::BodyRecord { unit: "panic=\"unwind\"".into(), ..record("w::f", "w.lib.7777777777777777", "src/lib.rs", "unwind continue") },
-            semilla_normal::BodyRecord { unit: "panic=\"abort\"".into(), ..record("w::f", "w.lib.8888888888888888", "src/lib.rs", "unwind unreachable") },
+            semilla_normal::BodyRecord {
+                unit: "panic=\"unwind\"".into(),
+                ..record("w::f", "w.lib.7777777777777777", "src/lib.rs", "unwind continue")
+            },
+            semilla_normal::BodyRecord {
+                unit: "panic=\"abort\"".into(),
+                ..record("w::f", "w.lib.8888888888888888", "src/lib.rs", "unwind unreachable")
+            },
         ];
         for _ in 0..2 {
             let side = EquivSide::new(&records);
             let text = |name: &str, target: &str| side.find(name, target, "").map(|record| record.text.clone());
             // Two builds of one library: the build with the settings of the record that asks.
-            assert_eq!(side.find("w::f", "w.lib.9999999999999999", "panic=\"abort\"").map(|record| record.text.as_str()), Some("unwind unreachable"));
-            assert_eq!(side.find("w::f", "z.test.9999999999999999", "panic=\"unwind\"").map(|record| record.text.as_str()), Some("unwind continue"));
+            assert_eq!(
+                side.find("w::f", "w.lib.9999999999999999", "panic=\"abort\"")
+                    .map(|record| record.text.as_str()),
+                Some("unwind unreachable")
+            );
+            assert_eq!(
+                side.find("w::f", "z.test.9999999999999999", "panic=\"unwind\"")
+                    .map(|record| record.text.as_str()),
+                Some("unwind continue")
+            );
             assert_eq!(text("w::f", "w.lib.9999999999999999"), None);
             // The record of the target.
             assert_eq!(text("k::f", "k.test.2222222222222222").as_deref(), Some("b"));
@@ -3130,7 +4158,11 @@ mod tests {
             records.reverse();
         }
         // The span of a name with two places in one tree: the first place, in each order.
-        let places = [("a", ("x.rs".to_string(), 9)), ("a", ("x.rs".to_string(), 2)), ("b", ("y.rs".to_string(), 1))];
+        let places = [
+            ("a", ("x.rs".to_string(), 9)),
+            ("a", ("x.rs".to_string(), 2)),
+            ("b", ("y.rs".to_string(), 1)),
+        ];
         assert_eq!(first_places(places.iter().cloned()), first_places(places.iter().rev().cloned()));
         assert_eq!(first_places(places.iter().cloned())["a"], ("x.rs".to_string(), 2));
     }
@@ -3143,9 +4175,20 @@ mod tests {
             let line = serde_json::json!({ "name": name, "level": "n0", "text": text, "target": target, "span": { "file": file, "line_start": 3, "line_end": 5 } });
             semilla_normal::parse_records(&line.to_string()).unwrap().remove(0)
         };
-        let old = vec![record("demo.bin.1", "src/main.rs", "a", "demo::main"), record("demo.bench.2", "benches/demo.rs", "b", "demo::main"), record("demo.bin.1", "src/main.rs", "c", "demo::only")];
-        let new = vec![record("demo.bin.1", "src/main.rs", "a2", "demo::main"), record("demo.bench.2", "benches/demo.rs", "b", "demo::main"), record("demo.bin.1", "src/main.rs", "c2", "demo::only")];
-        assert_eq!(changed_target_spans(&old, &new), [("demo::main".to_string(), ("src/main.rs".to_string(), 3))]);
+        let old = vec![
+            record("demo.bin.1", "src/main.rs", "a", "demo::main"),
+            record("demo.bench.2", "benches/demo.rs", "b", "demo::main"),
+            record("demo.bin.1", "src/main.rs", "c", "demo::only"),
+        ];
+        let new = vec![
+            record("demo.bin.1", "src/main.rs", "a2", "demo::main"),
+            record("demo.bench.2", "benches/demo.rs", "b", "demo::main"),
+            record("demo.bin.1", "src/main.rs", "c2", "demo::only"),
+        ];
+        assert_eq!(
+            changed_target_spans(&old, &new),
+            [("demo::main".to_string(), ("src/main.rs".to_string(), 3))]
+        );
         assert!(changed_target_spans(&old, &old).is_empty());
     }
 
@@ -3156,14 +4199,35 @@ mod tests {
     // rule- R66.11-3
     #[test]
     fn the_variant_builds_give_each_fact_its_first_configuration_first() {
-        let query = |config: &str, file: Option<&str>| semilla_verify::equiv::Query { config: config.into(), old: ("o".into(), "t".into()), new: ("n".into(), "t".into()), variant: file.map(|text| BTreeMap::from([("src/lib.rs".to_string(), text.to_string())])) };
+        let query = |config: &str, file: Option<&str>| semilla_verify::equiv::Query {
+            config: config.into(),
+            old: ("o".into(), "t".into()),
+            new: ("n".into(), "t".into()),
+            variant: file.map(|text| BTreeMap::from([("src/lib.rs".to_string(), text.to_string())])),
+        };
         let rank = |config: &str| ["dev", "release"].iter().position(|known| *known == config).unwrap_or(usize::MAX);
-        let queries = [query("dev", None), query("dev", Some("a")), query("release", Some("a")), query("dev", Some("b")), query("release", Some("b")), query("release", Some("b"))];
-        let order: Vec<(String, String)> = variant_order(&queries, &rank).into_iter().map(|(_, config, files)| (config, files["src/lib.rs"].clone())).collect();
+        let queries = [
+            query("dev", None),
+            query("dev", Some("a")),
+            query("release", Some("a")),
+            query("dev", Some("b")),
+            query("release", Some("b")),
+            query("release", Some("b")),
+        ];
+        let order: Vec<(String, String)> = variant_order(&queries, &rank)
+            .into_iter()
+            .map(|(_, config, files)| (config, files["src/lib.rs"].clone()))
+            .collect();
         let pair = |config: &str, file: &str| (config.to_string(), file.to_string());
-        assert_eq!(order, vec![pair("dev", "a"), pair("dev", "b"), pair("release", "a"), pair("release", "b")]);
+        assert_eq!(
+            order,
+            vec![pair("dev", "a"), pair("dev", "b"), pair("release", "a"), pair("release", "b")]
+        );
         let one = [query("dev", Some("b")), query("dev", Some("a")), query("dev", None)];
-        let order: Vec<String> = variant_order(&one, &rank).into_iter().map(|(_, _, files)| files["src/lib.rs"].clone()).collect();
+        let order: Vec<String> = variant_order(&one, &rank)
+            .into_iter()
+            .map(|(_, _, files)| files["src/lib.rs"].clone())
+            .collect();
         assert_eq!(order, vec!["b", "a"]);
     }
 
@@ -3174,7 +4238,12 @@ mod tests {
     // rule- R66.5-1
     #[test]
     fn a_form_text_is_read_one_time_and_another_text_gives_its_own_form() {
-        let record = |q: &str, qx: &str| serde_json::from_value::<semilla_normal::BodyRecord>(serde_json::json!({ "name": "probe::f", "level": "n0", "text": "t", "q": q, "qx": qx })).unwrap();
+        let record = |q: &str, qx: &str| {
+            serde_json::from_value::<semilla_normal::BodyRecord>(
+                serde_json::json!({ "name": "probe::f", "level": "n0", "text": "t", "q": q, "qx": qx }),
+            )
+            .unwrap()
+        };
         let form = r#"{"a":1,"l":[0,0],"t":[{"Int":[32,false]}],"b":[{"t":{"k":"Ret"}}]}"#;
         let other = r#"{"a":2,"l":[0,0,0],"t":[{"Int":[32,false]}],"b":[{"t":{"k":"Ret"}}]}"#;
         let std = format!("{{\"core::f\":{form}}}");
@@ -3198,13 +4267,31 @@ mod tests {
     // rule- R61.16-1
     #[test]
     fn a_name_with_records_in_two_files_and_no_split_gets_no_span_by_its_name() {
-        let record = |target: &str, file: &str, name: &str, text: &str| serde_json::json!({ "name": name, "level": "n0", "text": text, "target": target, "span": { "file": file, "line_start": 1, "line_end": 3 } }).to_string();
-        let before = [record("probe.bench.1", "benches/probe.rs", "probe::hash", "a"), record("probe.test.2", "tests/probe.rs", "probe::hash", "b"), record("probe.test.2", "tests/probe.rs", "probe::only", "c")];
-        let after = [record("probe.bench.1", "benches/probe.rs", "probe::hash", "a2"), record("probe.test.2", "tests/probe.rs", "probe::hash", "b"), record("probe.test.2", "tests/probe.rs", "probe::only", "c2")];
-        let levels = |lines: &[String]| semilla_normal::Levels::from([("n0".to_string(), semilla_normal::parse_records(&lines.join("\n")).unwrap().into())]);
+        let record = |target: &str, file: &str, name: &str, text: &str| {
+            serde_json::json!({ "name": name, "level": "n0", "text": text, "target": target, "span": { "file": file, "line_start": 1, "line_end": 3 } }).to_string()
+        };
+        let before = [
+            record("probe.bench.1", "benches/probe.rs", "probe::hash", "a"),
+            record("probe.test.2", "tests/probe.rs", "probe::hash", "b"),
+            record("probe.test.2", "tests/probe.rs", "probe::only", "c"),
+        ];
+        let after = [
+            record("probe.bench.1", "benches/probe.rs", "probe::hash", "a2"),
+            record("probe.test.2", "tests/probe.rs", "probe::hash", "b"),
+            record("probe.test.2", "tests/probe.rs", "probe::only", "c2"),
+        ];
+        let levels =
+            |lines: &[String]| semilla_normal::Levels::from([("n0".to_string(), semilla_normal::parse_records(&lines.join("\n")).unwrap().into())]);
         let sides = Sides::new(levels(&before), levels(&after));
         assert_eq!(sides.two_files, ["probe::hash"]);
-        let comparison = |name: &str| semilla_normal::BodyComparison { name: name.to_string(), status: semilla_normal::BodyStatus::Different { cfg_changed: false }, config: Vec::new(), elements: None, graphs: Vec::new(), place: None };
+        let comparison = |name: &str| semilla_normal::BodyComparison {
+            name: name.to_string(),
+            status: semilla_normal::BodyStatus::Different { cfg_changed: false },
+            config: Vec::new(),
+            elements: None,
+            graphs: Vec::new(),
+            place: None,
+        };
         let state = SetState {
             config: Configuration::DEV,
             renames: BTreeMap::new(),
@@ -3315,8 +4402,14 @@ mod tests {
         assert_eq!(missing_features(&metadata, &Features::NoDefaultListed(vec!["none".into()])), ["none"]);
 
         let list = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<Vec<String>>();
-        assert_eq!(one_side_cause(&[], &list(&["serde1"])).unwrap(), "only the code before the step has the feature `serde1`. The code after the step has no such configuration: no compare");
-        assert_eq!(one_side_cause(&list(&["a", "b"]), &[]).unwrap(), "only the code after the step has the features `a`, `b`. The code before the step has no such configuration: no compare");
+        assert_eq!(
+            one_side_cause(&[], &list(&["serde1"])).unwrap(),
+            "only the code before the step has the feature `serde1`. The code after the step has no such configuration: no compare"
+        );
+        assert_eq!(
+            one_side_cause(&list(&["a", "b"]), &[]).unwrap(),
+            "only the code after the step has the features `a`, `b`. The code before the step has no such configuration: no compare"
+        );
         // The two trees have each feature, or no tree has a feature: the usual build decides.
         assert_eq!(one_side_cause(&[], &[]), None);
         assert_eq!(one_side_cause(&list(&["a"]), &list(&["a"])), None);
@@ -3327,17 +4420,34 @@ mod tests {
     fn a_selection_with_no_default_features_has_its_own_name_and_folder() {
         let config = Configuration::new(false, Features::NoDefaultListed(vec!["a".into(), "b".into()]));
         assert_eq!(config.name(), "dev, no default features, features a,b");
-        assert_eq!(Configuration::new(true, Features::NoDefaultListed(vec!["a".into()])).name(), "release, no default features, features a");
-        let suffixes: std::collections::BTreeSet<String> = [Features::NoDefault, Features::Listed(vec!["a".into(), "b".into()]), Features::NoDefaultListed(vec!["a".into(), "b".into()]), Features::NoDefaultListed(vec!["a".into()])].into_iter().map(|features| Configuration::new(false, features).suffix()).collect();
+        assert_eq!(
+            Configuration::new(true, Features::NoDefaultListed(vec!["a".into()])).name(),
+            "release, no default features, features a"
+        );
+        let suffixes: std::collections::BTreeSet<String> = [
+            Features::NoDefault,
+            Features::Listed(vec!["a".into(), "b".into()]),
+            Features::NoDefaultListed(vec!["a".into(), "b".into()]),
+            Features::NoDefaultListed(vec!["a".into()]),
+        ]
+        .into_iter()
+        .map(|features| Configuration::new(false, features).suffix())
+        .collect();
         assert_eq!(suffixes.len(), 4, "{suffixes:?}");
     }
 
     // Batch 5u, part C: the hint is data from a file that a different program can change.
     #[test]
     fn a_hint_with_a_bad_form_gives_no_selection() {
-        let list = vec![Features::Listed(vec!["fast".into()]), Features::NoDefaultListed(vec!["a".into(), "b".into()])];
+        let list = vec![
+            Features::Listed(vec!["fast".into()]),
+            Features::NoDefaultListed(vec!["a".into(), "b".into()]),
+        ];
         let text = hint_text(&list);
-        assert_eq!(text, r#"[{"no_default":false,"features":["fast"]},{"no_default":true,"features":["a","b"]}]"#);
+        assert_eq!(
+            text,
+            r#"[{"no_default":false,"features":["fast"]},{"no_default":true,"features":["a","b"]}]"#
+        );
         assert_eq!(parse_hint(&text), list);
         // A selection of the default list is not a part of the hint.
         assert_eq!(hint_text(&[Features::All, Features::Default]), "[]");

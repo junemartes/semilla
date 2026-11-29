@@ -85,8 +85,22 @@ impl FactCounts {
         let marked = report.marked_count();
         FactCounts {
             total: counts.total,
-            compare: counts.compare.iter().map(|(compare, count)| CountRow { name: compare.name(), count: *count }).collect(),
-            category: counts.category.iter().map(|(category, count)| CountRow { name: category.name(), count: *count }).collect(),
+            compare: counts
+                .compare
+                .iter()
+                .map(|(compare, count)| CountRow {
+                    name: compare.name(),
+                    count: *count,
+                })
+                .collect(),
+            category: counts
+                .category
+                .iter()
+                .map(|(category, count)| CountRow {
+                    name: category.name(),
+                    count: *count,
+                })
+                .collect(),
             spotlight: counts.spotlight,
             mismatch: counts.mismatch,
             marked,
@@ -175,7 +189,17 @@ pub struct FactView {
 
 impl FactView {
     pub fn new(step: usize, fact: &semilla_core::Fact) -> FactView {
-        FactView { step, fact: fact.clone(), mark: fact.mark(), part_mark: fact.part_mark(), label: fact.label(), mismatch: fact.mismatch(), api_change: fact.api_change(), order: fact.order(), comment_lines: Vec::new() }
+        FactView {
+            step,
+            fact: fact.clone(),
+            mark: fact.mark(),
+            part_mark: fact.part_mark(),
+            label: fact.label(),
+            mismatch: fact.mismatch(),
+            api_change: fact.api_change(),
+            order: fact.order(),
+            comment_lines: Vec::new(),
+        }
     }
 
     /// The fact views of one step: the build code changes come first (design 28.3). Each
@@ -188,7 +212,11 @@ impl FactView {
             .chain(step.facts.iter().filter(|fact| !fact.build_code_change))
             .map(|fact| {
                 let mut view = FactView::new(step.step, fact);
-                view.comment_lines = comments.iter().filter(|(owner, _)| owner.id == fact.id).flat_map(|(_, comment)| comment.lines()).collect();
+                view.comment_lines = comments
+                    .iter()
+                    .filter(|(owner, _)| owner.id == fact.id)
+                    .flat_map(|(_, comment)| comment.lines())
+                    .collect();
                 view
             })
             .collect()
@@ -217,7 +245,16 @@ pub fn pair_views(report: &semilla_core::Report, review: &ReviewFile) -> Vec<Pai
         .map(|pair| {
             let mut pair = pair.clone();
             pair.reviewer = review.pair(&pair.key()).map(str::to_string).or(pair.reviewer);
-            PairView { key: pair.key(), text: pair.text(), old: pair.old, new: pair.new, similarity: pair.similarity, claims: pair.claims, refusal: pair.refusal, reviewer: pair.reviewer }
+            PairView {
+                key: pair.key(),
+                text: pair.text(),
+                old: pair.old,
+                new: pair.new,
+                similarity: pair.similarity,
+                claims: pair.claims,
+                refusal: pair.refusal,
+                reviewer: pair.reviewer,
+            }
         })
         .collect()
 }
@@ -345,9 +382,20 @@ pub fn changeset(ctx: &Ctx, review: &ReviewFile) -> ChangeSetSummary {
         pairs: pair_views(report, review),
         // Design 28.3: the build code changes of a step come before its other facts.
         facts: report.steps.iter().flat_map(FactView::of_step).collect(),
-        agent: report.steps.iter().filter(|step| !step.agent_facts.is_empty() || !step.gaps.is_empty()).map(|step| AgentView { step: step.step, facts: step.agent_facts.clone(), gaps: step.gaps.clone() }).collect(),
+        agent: report
+            .steps
+            .iter()
+            .filter(|step| !step.agent_facts.is_empty() || !step.gaps.is_empty())
+            .map(|step| AgentView {
+                step: step.step,
+                facts: step.agent_facts.clone(),
+                gaps: step.gaps.clone(),
+            })
+            .collect(),
         gap_line: report.gap_line(),
-        comment_line: report.comment_count_line().map(|line| format!("{line}. {}", semilla_core::report::COMMENT_NOTE)),
+        comment_line: report
+            .comment_count_line()
+            .map(|line| format!("{line}. {}", semilla_core::report::COMMENT_NOTE)),
         groups,
     }
 }
@@ -430,7 +478,12 @@ fn is_zero(count: &usize) -> bool {
 fn add_status(counts: &mut Counts, view: &ClaimView) {
     counts.claims += 1;
     // I6: the count of the proofs says how many used changed build code.
-    if let Some((result, step)) = view.result.as_ref().and_then(|result| Some((result, result.build_code?))).filter(|(result, _)| result.status.is_verified()) {
+    if let Some((result, step)) = view
+        .result
+        .as_ref()
+        .and_then(|result| Some((result, result.build_code?)))
+        .filter(|(result, _)| result.status.is_verified())
+    {
         match &result.status {
             ClaimStatus::Verified { proof } if proof == "partial" => counts.partial_marked += 1,
             _ => counts.marked += 1,
@@ -442,7 +495,9 @@ fn add_status(counts: &mut Counts, view: &ClaimView) {
         counts.partial_marked_text = semilla_core::report::count_mark(counts.partial_marked, &counts.mark_steps);
     }
     match view.status {
-        "verified" if matches!(view.result.as_ref().map(|result| &result.status), Some(ClaimStatus::Verified { proof }) if proof == "partial") => counts.partial += 1,
+        "verified" if matches!(view.result.as_ref().map(|result| &result.status), Some(ClaimStatus::Verified { proof }) if proof == "partial") => {
+            counts.partial += 1
+        }
         "verified" => counts.verified += 1,
         "refuted" => counts.refuted += 1,
         "empty" => counts.empty += 1,
@@ -511,7 +566,10 @@ pub fn fold_state(ctx: &Ctx, claims: &[&Claim]) -> (bool, String) {
         return (true, "no claims".to_string());
     }
     // A pending claim waits for the background check.
-    let pending = claims.iter().filter(|claim| ctx.results.get(&claim.id).is_some_and(|result| result.status.is_pending())).count();
+    let pending = claims
+        .iter()
+        .filter(|claim| ctx.results.get(&claim.id).is_some_and(|result| result.status.is_pending()))
+        .count();
     if pending > 0 {
         return (false, format!("{pending} claim(s) pending"));
     }
@@ -547,7 +605,10 @@ fn subgroup_summary(ctx: &Ctx, review: &ReviewFile, subgroup: &SubgroupRef) -> S
         *category_counts.entry(category_label(view.category)).or_insert(0) += 1;
     }
     let badges = if subgroup.subgroup.role == Role::Custom {
-        Category::ALL.iter().map(|category| category.name()).chain(["unknown"])
+        Category::ALL
+            .iter()
+            .map(|category| category.name())
+            .chain(["unknown"])
             .filter_map(|label| category_counts.get(label).map(|count| format!("{count} {label}")))
             .collect()
     } else {
@@ -555,7 +616,11 @@ fn subgroup_summary(ctx: &Ctx, review: &ReviewFile, subgroup: &SubgroupRef) -> S
     };
     // Design 35.7: the role `Mechanical` is a label with no rule.
     let label_mismatch = match subgroup.subgroup.role {
-        Role::Tests if claims.iter().any(|claim| claim.at.as_ref().is_some_and(|at| !is_test_item(ctx, &at.item))) => {
+        Role::Tests
+            if claims
+                .iter()
+                .any(|claim| claim.at.as_ref().is_some_and(|at| !is_test_item(ctx, &at.item))) =>
+        {
             Some("Tests must contain only test code.".to_string())
         }
         _ => None,
@@ -580,7 +645,13 @@ fn subgroup_summary(ctx: &Ctx, review: &ReviewFile, subgroup: &SubgroupRef) -> S
         folded,
         fold_reason,
         locations,
-        new_claims: subgroup.subgroup.new_claims.iter().filter(|id| subgroup.subgroup.claims.contains(id)).cloned().collect(),
+        new_claims: subgroup
+            .subgroup
+            .new_claims
+            .iter()
+            .filter(|id| subgroup.subgroup.claims.contains(id))
+            .cloned()
+            .collect(),
         badges,
         category_counts,
         label_mismatch,
@@ -592,7 +663,13 @@ fn subgroup_summary(ctx: &Ctx, review: &ReviewFile, subgroup: &SubgroupRef) -> S
 
 fn is_test_item(ctx: &Ctx, item: &str) -> bool {
     match ctx.graph_node(item) {
-        Some(node) => node.test || ctx.graph_ancestors(item).iter().any(|id| ctx.graph_node(id).is_some_and(|node| node.test)),
+        Some(node) => {
+            node.test
+                || ctx
+                    .graph_ancestors(item)
+                    .iter()
+                    .any(|id| ctx.graph_node(id).is_some_and(|node| node.test))
+        }
         None => item.split("::").any(|segment| segment == "tests" || segment.ends_with("_tests")),
     }
 }
@@ -627,17 +704,23 @@ fn claim_locations(ctx: &Ctx, claim: &Claim) -> Vec<String> {
 /// without its type and function segments.
 pub fn module_of(ctx: &Ctx, item: &str) -> String {
     let ancestors = ctx.graph_ancestors(item);
-    if let Some(module) = ancestors
-        .iter()
-        .rev()
-        .skip(1)
-        .find(|id| ctx.graph_node(id).is_some_and(|node| matches!(node.kind, GraphNodeKind::Module | GraphNodeKind::Crate)))
-    {
+    if let Some(module) = ancestors.iter().rev().skip(1).find(|id| {
+        ctx.graph_node(id)
+            .is_some_and(|node| matches!(node.kind, GraphNodeKind::Module | GraphNodeKind::Crate))
+    }) {
         return module.clone();
     }
     let segments: Vec<&str> = item.split("::").collect();
-    let lower: Vec<&str> = segments.iter().take_while(|segment| !segment.starts_with(|c: char| c.is_ascii_uppercase())).copied().collect();
-    let keep = if lower.len() == segments.len() { lower.len().saturating_sub(1).max(1) } else { lower.len().max(1) };
+    let lower: Vec<&str> = segments
+        .iter()
+        .take_while(|segment| !segment.starts_with(|c: char| c.is_ascii_uppercase()))
+        .copied()
+        .collect();
+    let keep = if lower.len() == segments.len() {
+        lower.len().saturating_sub(1).max(1)
+    } else {
+        lower.len().max(1)
+    };
     segments[..keep.min(segments.len())].join("::")
 }
 
@@ -651,18 +734,31 @@ pub fn ordered_groups(ctx: &Ctx, review: &ReviewFile) -> Vec<GroupSummary> {
     // Priority: a group that changes build code first (design 28.3), then the highest risk,
     // then the order of the change set. A group comes only after all the groups that it
     // depends on. In a cycle, the priority decides.
-    let code: Vec<bool> = ctx.groups.iter().map(|group| group_facts(ctx, group).iter().any(|fact| fact.build_code_change)).collect();
+    let code: Vec<bool> = ctx
+        .groups
+        .iter()
+        .map(|group| group_facts(ctx, group).iter().any(|fact| fact.build_code_change))
+        .collect();
     let mut priority: Vec<usize> = (0..summaries.len()).collect();
     // The order of the change set is the order of the steps, as numbers (batch 5x, part E): the
     // list of the groups can have the order of the ID texts (`G1`, `G10`, `G11`, `G2`).
     let first_step = |index: usize| ctx.groups[index].steps.iter().min().copied().unwrap_or(usize::MAX);
-    priority.sort_by(|a, b| code[*b].cmp(&code[*a]).then(summaries[*b].risk_score.cmp(&summaries[*a].risk_score)).then(first_step(*a).cmp(&first_step(*b))).then(a.cmp(b)));
+    priority.sort_by(|a, b| {
+        code[*b]
+            .cmp(&code[*a])
+            .then(summaries[*b].risk_score.cmp(&summaries[*a].risk_score))
+            .then(first_step(*a).cmp(&first_step(*b)))
+            .then(a.cmp(b))
+    });
     let mut placed: Vec<usize> = Vec::new();
     let mut done: BTreeSet<String> = BTreeSet::new();
     while placed.len() < summaries.len() {
         let remaining: Vec<usize> = priority.iter().copied().filter(|index| !placed.contains(index)).collect();
         let ready = remaining.iter().copied().find(|index| {
-            summaries[*index].depends_on.iter().all(|dep| done.contains(dep) || !remaining.iter().any(|other| &summaries[*other].id == dep))
+            summaries[*index]
+                .depends_on
+                .iter()
+                .all(|dep| done.contains(dep) || !remaining.iter().any(|other| &summaries[*other].id == dep))
         });
         let next = ready.unwrap_or(remaining[0]);
         done.insert(summaries[next].id.clone());
@@ -696,7 +792,14 @@ fn group_summary(ctx: &Ctx, review: &ReviewFile, group: &Group) -> GroupSummary 
         add_status(&mut counts, view);
     }
     counts.uncovered = uncovered.len();
-    let panic_delta: i64 = ctx.data.report.steps.iter().filter(|step| group.steps.contains(&step.step)).map(|step| step.panic_delta).sum();
+    let panic_delta: i64 = ctx
+        .data
+        .report
+        .steps
+        .iter()
+        .filter(|step| group.steps.contains(&step.step))
+        .map(|step| step.panic_delta)
+        .sum();
     let (risk_score, risk_reasons) = risk(ctx, group, &subgroups, &claims, &counts, panic_delta);
     let risk = match risk_score {
         0 => 0,
@@ -705,11 +808,22 @@ fn group_summary(ctx: &Ctx, review: &ReviewFile, group: &Group) -> GroupSummary 
         _ => 3,
     };
     let kind = computed_kind(ctx, group);
-    let mark = proofs_mark(group_facts(ctx, group).iter().filter_map(|fact| fact.build_code).chain(claims.iter().filter_map(|claim| ctx.results.get(&claim.id)).filter_map(|result| result.build_code)));
+    let mark = proofs_mark(
+        group_facts(ctx, group).iter().filter_map(|fact| fact.build_code).chain(
+            claims
+                .iter()
+                .filter_map(|claim| ctx.results.get(&claim.id))
+                .filter_map(|result| result.build_code),
+        ),
+    );
     GroupSummary {
         id: group.id.clone(),
         title: group.title.clone(),
-        kind_mark: if matches!(kind, GroupKind::Rename | GroupKind::Move) { mark.clone() } else { String::new() },
+        kind_mark: if matches!(kind, GroupKind::Rename | GroupKind::Move) {
+            mark.clone()
+        } else {
+            String::new()
+        },
         kind,
         why: group.why.clone(),
         steps: group.steps.clone(),
@@ -747,7 +861,13 @@ fn computed_kind(ctx: &Ctx, group: &Group) -> GroupKind {
 
 /// The derived facts of the steps of a group.
 fn group_facts<'a>(ctx: &'a Ctx, group: &Group) -> Vec<&'a semilla_core::Fact> {
-    ctx.data.report.steps.iter().filter(|step| group.steps.contains(&step.step)).flat_map(|step| step.facts.iter()).collect()
+    ctx.data
+        .report
+        .steps
+        .iter()
+        .filter(|step| group.steps.contains(&step.step))
+        .flat_map(|step| step.facts.iter())
+        .collect()
 }
 
 /// The text of the `all_equal` mark of a group in each output.
@@ -781,7 +901,10 @@ fn risk(ctx: &Ctx, group: &Group, subgroups: &[SubgroupSummary], claims: &[&Clai
     }
     let mut other = false;
     for compare in [Compare::CodeDifferent, Compare::NoCompare, Compare::Pending, Compare::NotChecked] {
-        let count = facts.iter().filter(|fact| fact.compare == compare && !(compare == Compare::CodeDifferent && branches(fact))).count();
+        let count = facts
+            .iter()
+            .filter(|fact| fact.compare == compare && !(compare == Compare::CodeDifferent && branches(fact)))
+            .count();
         if count > 0 {
             other = true;
             reasons.push(format!("{count} fact(s) with {}", compare.name()));
@@ -801,10 +924,21 @@ fn risk(ctx: &Ctx, group: &Group, subgroups: &[SubgroupSummary], claims: &[&Clai
         reasons.push(format!("{spotlight} spotlight fact(s)"));
     }
     // The stored kind of the group does not count (A3): the API level comes from the report.
-    let api_steps = ctx.data.report.steps.iter().any(|step| group.steps.contains(&step.step) && matches!(step.api_level.as_deref(), Some("major" | "minor")));
+    let api_steps = ctx
+        .data
+        .report
+        .steps
+        .iter()
+        .any(|step| group.steps.contains(&step.step) && matches!(step.api_level.as_deref(), Some("major" | "minor")));
     // A subgroup with the role `interface` also gives the point, if it has a claim that is
     // not a rename and not a move.
-    let interface = subgroups.iter().any(|subgroup| subgroup.role == Role::Interface && subgroup.claims.iter().any(|claim| !matches!(claim.category, Some(Category::Rename | Category::Move))));
+    let interface = subgroups.iter().any(|subgroup| {
+        subgroup.role == Role::Interface
+            && subgroup
+                .claims
+                .iter()
+                .any(|claim| !matches!(claim.category, Some(Category::Rename | Category::Move)))
+    });
     if interface || api_steps {
         score += 1;
         reasons.push("public API".to_string());
@@ -830,8 +964,25 @@ fn risk(ctx: &Ctx, group: &Group, subgroups: &[SubgroupSummary], claims: &[&Clai
         score += 2;
         reasons.push(format!("{} uncovered", counts.uncovered));
     }
-    let fact_ids: Vec<String> = ctx.data.report.steps.iter().filter(|step| group.steps.contains(&step.step)).flat_map(|step| step.facts.iter().map(move |fact| format!("step {} {}", step.step, fact.id))).collect();
-    let pairs = ctx.data.report.pairs.iter().filter(|pair| pair.claims.iter().any(|id| claims.iter().any(|claim| claim.id == *id) || fact_ids.contains(id))).count();
+    let fact_ids: Vec<String> = ctx
+        .data
+        .report
+        .steps
+        .iter()
+        .filter(|step| group.steps.contains(&step.step))
+        .flat_map(|step| step.facts.iter().map(move |fact| format!("step {} {}", step.step, fact.id)))
+        .collect();
+    let pairs = ctx
+        .data
+        .report
+        .pairs
+        .iter()
+        .filter(|pair| {
+            pair.claims
+                .iter()
+                .any(|id| claims.iter().any(|claim| claim.id == *id) || fact_ids.contains(id))
+        })
+        .count();
     if pairs > 0 {
         score += 2;
         reasons.push(format!("{pairs} pair warning(s)"));
@@ -858,9 +1009,11 @@ fn api_level(ctx: &Ctx) -> &'static str {
         }
         let public = match ctx.graph_node(&at.item) {
             Some(node) => node.entry && !node.test,
-            None => {
-                ctx.claim_subgroup.get(&claim.id).and_then(|id| ctx.subgroup(id)).is_some_and(|sub| sub.subgroup.role == Role::Interface)
-            }
+            None => ctx
+                .claim_subgroup
+                .get(&claim.id)
+                .and_then(|id| ctx.subgroup(id))
+                .is_some_and(|sub| sub.subgroup.role == Role::Interface),
         };
         if !public {
             continue;
@@ -958,7 +1111,14 @@ fn split_hint(ctx: &Ctx, group: &Group, claims: &[&Claim]) -> Option<String> {
             items.push(at.item.clone());
         }
     }
-    let facts: Vec<&semilla_core::Fact> = ctx.data.report.steps.iter().filter(|step| group.steps.contains(&step.step)).flat_map(|step| &step.facts).collect();
+    let facts: Vec<&semilla_core::Fact> = ctx
+        .data
+        .report
+        .steps
+        .iter()
+        .filter(|step| group.steps.contains(&step.step))
+        .flat_map(|step| &step.facts)
+        .collect();
     let fact_links: Vec<BTreeSet<String>> = facts
         .iter()
         .map(|fact| {
@@ -1007,7 +1167,9 @@ fn split_hint(ctx: &Ctx, group: &Group, claims: &[&Claim]) -> Option<String> {
                 || items[a].starts_with(&format!("{}::", items[b]))
                 || contains_word(&texts[a], last_segment(&items[b]))
                 || contains_word(&texts[b], last_segment(&items[a]))
-                || fact_links.iter().any(|members| members.contains(&items[a]) && members.contains(&items[b]));
+                || fact_links
+                    .iter()
+                    .any(|members| members.contains(&items[a]) && members.contains(&items[b]));
             if linked {
                 let (ra, rb) = (find(&mut parent, a), find(&mut parent, b));
                 parent[ra] = rb;
@@ -1025,13 +1187,25 @@ fn split_hint(ctx: &Ctx, group: &Group, claims: &[&Claim]) -> Option<String> {
     // in one module can be linked. Only parts in different modules give the hint.
     let module = |item: &String| {
         let segments = semilla_syntax_free_split(item);
-        segments[..segments.len().saturating_sub(1).max(1)].iter().take(2).cloned().collect::<Vec<_>>().join("::")
+        segments[..segments.len().saturating_sub(1).max(1)]
+            .iter()
+            .take(2)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("::")
     };
     let modules: Vec<BTreeSet<String>> = parts.values().map(|part| part.iter().map(module).collect()).collect();
-    let separate = modules.iter().enumerate().any(|(a, left)| modules.iter().skip(a + 1).any(|right| left.is_disjoint(right)));
+    let separate = modules
+        .iter()
+        .enumerate()
+        .any(|(a, left)| modules.iter().skip(a + 1).any(|right| left.is_disjoint(right)));
     (parts.len() > 1 && separate).then(|| {
         let text: Vec<String> = parts.values().map(|part| part.join(", ")).collect();
-        format!("This group has {} parts with no link in the call graph: {}. Think about a split.", parts.len(), text.join(" | "))
+        format!(
+            "This group has {} parts with no link in the call graph: {}. Think about a split.",
+            parts.len(),
+            text.join(" | ")
+        )
     })
 }
 

@@ -211,7 +211,10 @@ const PRECONDITION: &str = "fn _() -> () {\n    let _0: ();\n    let _1: !;\n   
 const JOIN: &str = "fn _(_1: &{closure#0}, _2: bool) -> u32 {\n    let _0: u32;\n    let _3: u32;\n    bb0: {\n        switchInt(_2) -> [0: bb1, otherwise: bb2];\n    }\n    bb1: {\n        _0 = const u32 = 1;\n        goto -> bb3;\n    }\n    bb2: {\n        _0 = const u32 = 2;\n        goto -> bb3;\n    }\n    bb3: {\n        _3 = const u32 = 5;\n        return;\n    }\n}\n";
 
 fn zero(value: u32) -> String {
-    PANIC_OLD.replace("        _4 = const fn(&'static str) -> ! {core::panicking::panic}(const &str = \"no\") -> [no return, unwind: bb4];\n", &format!("        _0 = const u32 = {value};\n        return;\n"))
+    PANIC_OLD.replace(
+        "        _4 = const fn(&'static str) -> ! {core::panicking::panic}(const &str = \"no\") -> [no return, unwind: bb4];\n",
+        &format!("        _0 = const u32 = {value};\n        return;\n"),
+    )
 }
 
 fn callees() -> Callees {
@@ -219,7 +222,10 @@ fn callees() -> Callees {
         ("std::result::Result::<T, E>::unwrap_unchecked".to_string(), UNWRAP.to_string()),
         ("std::hint::unreachable_unchecked".to_string(), UNREACHABLE.to_string()),
         ("std::result::Result::<T, E>::is_err".to_string(), IS_ERR.to_string()),
-        ("std::hint::unreachable_unchecked::precondition_check".to_string(), PRECONDITION.to_string()),
+        (
+            "std::hint::unreachable_unchecked::precondition_check".to_string(),
+            PRECONDITION.to_string(),
+        ),
     ]
     .into();
     Callees::new(&texts)
@@ -255,17 +261,32 @@ fn a_branch_of_the_pattern_fits_a_branch_of_the_body_on_the_same_value() {
     assert_eq!(found.binding.values.get(&2).map(String::as_str), Some("_6"));
     // Negative: the body switches on another value than the discriminant of the bound value.
     let other = BUILD_OLD.replace("switchInt(_7)", "switchInt(_5)");
-    assert!(matches_at(&parse_mir(&other), &pattern(OK_OLD).unwrap(), 3, &Binding::default(), &mut Near::default()).is_empty());
+    assert!(
+        matches_at(
+            &parse_mir(&other),
+            &pattern(OK_OLD).unwrap(),
+            3,
+            &Binding::default(),
+            &mut Near::default()
+        )
+        .is_empty()
+    );
     // Negative: one arm of the body has one more element (the `Err` arm writes a value before
     // its end).
-    let more = BUILD_OLD.replace("    bb3: {\n        _8 =", "    bb3: {\n        _5 = adt shop::Mode variant shop::Mode::Sure fields {};\n        _8 =");
+    let more = BUILD_OLD.replace(
+        "    bb3: {\n        _8 =",
+        "    bb3: {\n        _5 = adt shop::Mode variant shop::Mode::Sure fields {};\n        _8 =",
+    );
     let mut near = Near::default();
     assert!(matches_at(&parse_mir(&more), &pattern(OK_OLD).unwrap(), 3, &Binding::default(), &mut near).is_empty());
     assert!(near.body.starts_with("_5 = adt"), "{near:?}");
     // Each block of the closure has one place in the body: the join of the closure is one join
     // of the body.
     let one = "fn _(_1: bool) -> u32 {\n    let _0: u32;\n    let _7: u32;\n    bb0: {\n        switchInt(_1) -> [0: bb1, otherwise: bb2];\n    }\n    bb1: {\n        _0 = const u32 = 1;\n        goto -> bb3;\n    }\n    bb2: {\n        _0 = const u32 = 2;\n        goto -> bb3;\n    }\n    bb3: {\n        _7 = const u32 = 5;\n        goto -> bb5;\n    }\n    bb4: {\n        _7 = const u32 = 5;\n        goto -> bb5;\n    }\n    bb5: {\n        return;\n    }\n}\n";
-    assert_eq!(matches_at(&parse_mir(one), &pattern(JOIN).unwrap(), 0, &Binding::default(), &mut Near::default()).len(), 1);
+    assert_eq!(
+        matches_at(&parse_mir(one), &pattern(JOIN).unwrap(), 0, &Binding::default(), &mut Near::default()).len(),
+        1
+    );
     // Negative: the two arms of the body go to two places.
     let two = one.replace("_0 = const u32 = 2;\n        goto -> bb3;", "_0 = const u32 = 2;\n        goto -> bb4;");
     assert!(matches_at(&parse_mir(&two), &pattern(JOIN).unwrap(), 0, &Binding::default(), &mut Near::default()).is_empty());
@@ -295,14 +316,22 @@ fn a_type_hole_binds_to_one_type_on_the_two_sides() {
     assert_eq!(bound.types.get(&1).map(String::as_str), Some("shop::Error"));
     // The new closure fits the new body with the same types (the map of the locals is the
     // identity here).
-    let table = MirTable { texts: [BUILD_OLD.into(), BUILD_NEW.into()], locals: (0..9).map(|local| (local, local)).collect(), ..Default::default() };
+    let table = MirTable {
+        texts: [BUILD_OLD.into(), BUILD_NEW.into()],
+        locals: (0..9).map(|local| (local, local)).collect(),
+        ..Default::default()
+    };
     let new_binding = mapped_binding(&table, &bound).unwrap();
     let found = matches_at(&parse_mir(BUILD_NEW), &pattern(OK_NEW).unwrap(), 3, &new_binding, &mut Near::default());
     assert_eq!(found.len(), 1, "{found:#?}");
     // Negative: a type hole that is bound takes no other type.
     let mut binding = Binding::default();
     binding.types.insert(0, "u32".into());
-    let segs = segments("_0 = ((_2 as core::result::Result::Ok).core::result::Result::Ok.0: T)", 2, &["T".to_string()]);
+    let segs = segments(
+        "_0 = ((_2 as core::result::Result::Ok).core::result::Result::Ok.0: T)",
+        2,
+        &["T".to_string()],
+    );
     assert!(unify(&segs, "_0 = ((_6 as core::result::Result::Ok).core::result::Result::Ok.0: u8)", &binding).is_none());
     assert!(unify(&segs, "_0 = ((_6 as core::result::Result::Ok).core::result::Result::Ok.0: u32)", &binding).is_some());
 }
@@ -311,13 +340,29 @@ fn a_type_hole_binds_to_one_type_on_the_two_sides() {
 // rule- R101.2-2
 #[test]
 fn a_call_through_a_bound_of_a_type_hole_fits_the_call_of_the_bound_type() {
-    let segs = segments("_0 = const for<'a> fn(&'a T) -> T {<T as core::clone::Clone>::clone}(_2) -> [return: bb?, unwind ?]", 2, &["T".to_string()]);
-    let found = unify(&segs, "_0 = const for<'a> fn(&'a shop::Item) -> shop::Item {<shop::Item as core::clone::Clone>::clone}(_1) -> [return: bb?, unwind ?]", &Binding::default()).unwrap();
+    let segs = segments(
+        "_0 = const for<'a> fn(&'a T) -> T {<T as core::clone::Clone>::clone}(_2) -> [return: bb?, unwind ?]",
+        2,
+        &["T".to_string()],
+    );
+    let found = unify(
+        &segs,
+        "_0 = const for<'a> fn(&'a shop::Item) -> shop::Item {<shop::Item as core::clone::Clone>::clone}(_1) -> [return: bb?, unwind ?]",
+        &Binding::default(),
+    )
+    .unwrap();
     assert_eq!(found.types.get(&0).map(String::as_str), Some("shop::Item"));
     // Negative: the call of another type.
     let mut binding = Binding::default();
     binding.types.insert(0, "shop::Item".into());
-    assert!(unify(&segs, "_0 = const for<'a> fn(&'a shop::Other) -> shop::Other {<shop::Other as core::clone::Clone>::clone}(_1) -> [return: bb?, unwind ?]", &binding).is_none());
+    assert!(
+        unify(
+            &segs,
+            "_0 = const for<'a> fn(&'a shop::Other) -> shop::Other {<shop::Other as core::clone::Clone>::clone}(_1) -> [return: bb?, unwind ?]",
+            &binding
+        )
+        .is_none()
+    );
 }
 
 // rule+ R101.3-2
@@ -345,10 +390,25 @@ fn a_result_kept_in_its_place_binds_to_the_place() {
     );
     let found = matches_at(&parse_mir(&kept), &pattern(OK_OLD).unwrap(), 3, &Binding::default(), &mut Near::default());
     assert_eq!(found.len(), 1, "{found:#?}");
-    assert_eq!(found[0].binding.values.get(&0).map(String::as_str), Some("((_6 as core::result::Result::Ok).core::result::Result::Ok.0: shop::Table)"));
+    assert_eq!(
+        found[0].binding.values.get(&0).map(String::as_str),
+        Some("((_6 as core::result::Result::Ok).core::result::Result::Ok.0: shop::Table)")
+    );
     // Negative: no element reads the place: no site.
-    let unread = kept.replace("(((_6 as core::result::Result::Ok).core::result::Result::Ok.0: shop::Table))", "(const shop::Table = 0)");
-    assert!(matches_at(&parse_mir(&unread), &pattern(OK_OLD).unwrap(), 3, &Binding::default(), &mut Near::default()).is_empty());
+    let unread = kept.replace(
+        "(((_6 as core::result::Result::Ok).core::result::Result::Ok.0: shop::Table))",
+        "(const shop::Table = 0)",
+    );
+    assert!(
+        matches_at(
+            &parse_mir(&unread),
+            &pattern(OK_OLD).unwrap(),
+            3,
+            &Binding::default(),
+            &mut Near::default()
+        )
+        .is_empty()
+    );
     // Also when the type of the result is known.
     let mut typed = Binding::default();
     typed.types.insert(0, "shop::Table".into());
@@ -365,7 +425,10 @@ fn a_small_callee_goes_in_for_the_cases_only() {
     // Negative: with no callee text, the call is one path, and the table has no pair.
     let none = Callees::new(&BTreeMap::new());
     let without = lines(OK_OLD, OK_NEW, &none);
-    assert!(without.iter().any(|line| line.contains("| new |")) && without.iter().any(|line| line.contains("| removed |")), "{without:#?}");
+    assert!(
+        without.iter().any(|line| line.contains("| new |")) && without.iter().any(|line| line.contains("| removed |")),
+        "{without:#?}"
+    );
     // The fit reads the closure as it is: the callees change no site.
     old_site();
 }
@@ -383,7 +446,10 @@ fn the_cases_pair_by_their_decisions_on_the_holes() {
     assert!(rows[0].starts_with("`r` is `Err` |") && rows[1].starts_with("`r` is `Ok` |"), "{rows:#?}");
     // Negative: a case with no partner is "removed" or "new".
     let rows = lines(PANIC_OLD, OK_NEW, &callees());
-    assert!(rows.iter().all(|line| line.contains("| removed |") || line.contains("| new |")), "{rows:#?}");
+    assert!(
+        rows.iter().all(|line| line.contains("| removed |") || line.contains("| new |")),
+        "{rows:#?}"
+    );
     // Each old case and each new case has its line: 2 old cases and 2 new cases.
     assert_eq!(rows.len(), 4, "{rows:#?}");
 }
@@ -398,7 +464,10 @@ fn the_check_of_undefined_behavior_ends_a_path_and_the_arm_of_no_variant_is_no_c
     assert_eq!(found.len(), 2);
     assert!(found.iter().any(|(_, end)| *end == crate::cases::End::Unreachable));
     // Negative: an arm `otherwise` with code is a case.
-    let open = PANIC_OLD.replace("    bb3: {\n        unreachable;\n", "    bb3: {\n        _0 = const u32 = 7;\n        return;\n");
+    let open = PANIC_OLD.replace(
+        "    bb3: {\n        unreachable;\n",
+        "    bb3: {\n        _0 = const u32 = 7;\n        return;\n",
+    );
     assert_eq!(cases(&open, &names(), &callees()).unwrap().len(), 3);
 }
 
@@ -415,13 +484,25 @@ fn the_label_of_a_case_comes_from_the_code() {
     let rows = lines(&zero(0), PANIC_OLD, &callees());
     assert!(rows[0].contains("| accepts less |"), "{rows:#?}");
     // Negative: only one path ends in `unreachable`: no "undefined on the two sides".
-    let undefined = PANIC_OLD.replace("        _4 = const fn(&'static str) -> ! {core::panicking::panic}(const &str = \"no\") -> [no return, unwind: bb4];\n", "        unreachable;\n");
+    let undefined = PANIC_OLD.replace(
+        "        _4 = const fn(&'static str) -> ! {core::panicking::panic}(const &str = \"no\") -> [no return, unwind: bb4];\n",
+        "        unreachable;\n",
+    );
     let rows = lines(&undefined, &zero(0), &callees());
     assert!(rows[0].contains("| accepts more |"), "{rows:#?}");
     let rows = lines(&zero(0), &zero(1), &callees());
-    assert!(rows[0].contains("| changed | the result: `0` → `1`") || rows[0].contains("| changed |"), "{rows:#?}");
+    assert!(
+        rows[0].contains("| changed | the result: `0` → `1`") || rows[0].contains("| changed |"),
+        "{rows:#?}"
+    );
     assert!(rows[1].contains("| equal code |"), "{rows:#?}");
-    assert_eq!(counts(&table(&cases(&zero(0), &names(), &callees()).unwrap(), &cases(&zero(1), &names(), &callees()).unwrap())), "1 changed, 1 equal code");
+    assert_eq!(
+        counts(&table(
+            &cases(&zero(0), &names(), &callees()).unwrap(),
+            &cases(&zero(1), &names(), &callees()).unwrap()
+        )),
+        "1 changed, 1 equal code"
+    );
     // Negative: the drops differ, so the case is not "equal code" (the old code drops the whole
     // value, the new code drops the value of the `Ok` arm).
     let rows = lines(ERR_OLD, ERR_NEW, &callees());
@@ -444,7 +525,11 @@ fn the_text_form_splits_at_the_arrow_outside_the_brackets() {
 #[test]
 fn the_binding_of_a_temporary_shows_the_text_that_makes_it() {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("Cargo.toml"), "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n").unwrap();
+    std::fs::write(
+        dir.path().join("Cargo.toml"),
+        "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
     std::fs::create_dir_all(dir.path().join("src")).unwrap();
     let source = "pub fn f(a: u32, b: u32) -> u32 {\n    g(a.wrapping_add(b))\n}\npub fn g(x: u32) -> u32 {\n    x\n}\n";
     std::fs::write(dir.path().join("src/lib.rs"), source).unwrap();
@@ -452,7 +537,10 @@ fn the_binding_of_a_temporary_shows_the_text_that_makes_it() {
     let start = source.find("a.wrapping_add(b)").unwrap();
     let place = ("src/lib.rs".to_string(), start, start + "a.wrapping_add(b)".len());
     let text = "fn _(_1: u32, _2: u32) -> u32 {\n    let _0: u32;\n    let _3: u32;\n    bb0: {\n        _3 = const fn(u32, u32) -> u32 {core::num::<impl u32>::wrapping_add}(_1, _2) -> [return: bb1, unwind continue];\n    }\n    bb1: {\n        _0 = const fn(u32) -> u32 {shop::g}(_3) -> [return: bb2, unwind continue];\n    }\n    bb2: {\n        return;\n    }\n}\n";
-    let mut table = MirTable { texts: [text.to_string(), text.to_string()], ..MirTable::default() };
+    let mut table = MirTable {
+        texts: [text.to_string(), text.to_string()],
+        ..MirTable::default()
+    };
     table.ranges[0] = vec![(Some(place.clone()), None), (None, None), (None, None)];
     table.decls[0] = vec![(0, None), (1, None), (1, None), (3, None)];
     assert_eq!(binding_text(&tree, &table, 0, "_3"), "`a.wrapping_add(b)` (R103.7-1)");

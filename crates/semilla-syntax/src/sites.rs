@@ -6,7 +6,6 @@
 //! word in a literal, in a comment, or in a lifetime has no place. The site table of
 //! [`crate::Renames`] has the key of each place that is a site of a rename.
 
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
     Word,
@@ -66,7 +65,9 @@ impl Place {
             PlaceKind::Member { call, on_self } => format!("{}{}:{name}", if *call { "c" } else { "f" }, if *on_self { "s" } else { "" }),
             PlaceKind::Key { owner: Some(owner), .. } => format!("k:{owner}:{name}"),
             PlaceKind::Key { owner: None, .. } => format!("k:?:{name}"),
-            PlaceKind::Path { qualifier: Some(qualifier), .. } => format!("p:{qualifier}:{name}"),
+            PlaceKind::Path {
+                qualifier: Some(qualifier), ..
+            } => format!("p:{qualifier}:{name}"),
             PlaceKind::Path { qualifier: None, .. } => format!("q:{name}"),
             PlaceKind::MacroName => format!("m:{name}"),
             PlaceKind::Alias => format!("a:{name}"),
@@ -182,7 +183,10 @@ fn lex(text: &str) -> Vec<Token<'_>> {
                     // A raw string: it ends at `"` with the same count of `#`.
                     let close = format!("\"{}", "#".repeat(hashes));
                     let body = i + hashes + 1;
-                    i = text.get(body..).and_then(|tail| tail.find(&close)).map_or(len, |at| body + at + close.len());
+                    i = text
+                        .get(body..)
+                        .and_then(|tail| tail.find(&close))
+                        .map_or(len, |at| body + at + close.len());
                     kind = Kind::Literal;
                 } else if word == "r" && hashes == 1 {
                     // A raw identifier (`r#name`): the word is the name.
@@ -191,18 +195,29 @@ fn lex(text: &str) -> Vec<Token<'_>> {
                     while i < len && word_byte(bytes[i]) {
                         i += 1;
                     }
-                    out.push(Token { kind: Kind::Word, text: &text[name..i], start: name });
+                    out.push(Token {
+                        kind: Kind::Word,
+                        text: &text[name..i],
+                        start: name,
+                    });
                     continue;
                 }
             }
         } else {
-            i += [&b"..="[..], b"...", b"::", b"..", b"->", b"=>"].iter().find(|p| rest.starts_with(p)).map_or(1, |p| p.len());
+            i += [&b"..="[..], b"...", b"::", b"..", b"->", b"=>"]
+                .iter()
+                .find(|p| rest.starts_with(p))
+                .map_or(1, |p| p.len());
         }
         i = i.min(len);
         while !text.is_char_boundary(i) {
             i += 1;
         }
-        out.push(Token { kind, text: &text[start..i], start });
+        out.push(Token {
+            kind,
+            text: &text[start..i],
+            start,
+        });
     }
     out
 }
@@ -210,7 +225,43 @@ fn lex(text: &str) -> Vec<Token<'_>> {
 fn keyword(word: &str) -> bool {
     matches!(
         word,
-        "as" | "async" | "await" | "break" | "const" | "continue" | "crate" | "dyn" | "else" | "enum" | "extern" | "false" | "fn" | "for" | "if" | "impl" | "in" | "let" | "loop" | "match" | "mod" | "move" | "mut" | "pub" | "ref" | "return" | "self" | "Self" | "static" | "struct" | "super" | "trait" | "true" | "type" | "unsafe" | "use" | "where" | "while"
+        "as" | "async"
+            | "await"
+            | "break"
+            | "const"
+            | "continue"
+            | "crate"
+            | "dyn"
+            | "else"
+            | "enum"
+            | "extern"
+            | "false"
+            | "fn"
+            | "for"
+            | "if"
+            | "impl"
+            | "in"
+            | "let"
+            | "loop"
+            | "match"
+            | "mod"
+            | "move"
+            | "mut"
+            | "pub"
+            | "ref"
+            | "return"
+            | "self"
+            | "Self"
+            | "static"
+            | "struct"
+            | "super"
+            | "trait"
+            | "true"
+            | "type"
+            | "unsafe"
+            | "use"
+            | "where"
+            | "while"
     )
 }
 
@@ -242,8 +293,17 @@ pub fn places(text: &str, wanted: &dyn Fn(&str) -> bool) -> Vec<Place> {
     if !tokens.iter().any(|token| token.kind == Kind::Word && wanted(token.text)) {
         return Vec::new();
     }
-    let word = |index: Option<usize>| index.and_then(|index| tokens.get(index)).filter(|token| token.kind == Kind::Word).map(|token| token.text);
-    let punct = |index: Option<usize>, text: &str| index.and_then(|index| tokens.get(index)).is_some_and(|token| token.kind == Kind::Punct && token.text == text);
+    let word = |index: Option<usize>| {
+        index
+            .and_then(|index| tokens.get(index))
+            .filter(|token| token.kind == Kind::Word)
+            .map(|token| token.text)
+    };
+    let punct = |index: Option<usize>, text: &str| {
+        index
+            .and_then(|index| tokens.get(index))
+            .is_some_and(|token| token.kind == Kind::Punct && token.text == text)
+    };
     // The segments of the path before the token `index` (`a :: b ::` gives `a::b`). `None`: the
     // text before `::` is not a plain path (`<T as Tr> ::`, `Vec :: <u8> ::`).
     let qualifier = |index: usize| -> Option<String> {
@@ -285,8 +345,16 @@ pub fn places(text: &str, wanted: &dyn Fn(&str) -> bool) -> Vec<Place> {
                             // A group of a `use` line: the names of the group follow its prefix.
                             let outer = prefixes.last().cloned().unwrap_or_default();
                             let inner = qualifier(index).unwrap_or_default();
-                            prefixes.push(if outer.is_empty() || inner.is_empty() { format!("{outer}{inner}") } else { format!("{outer}::{inner}") });
-                            stack.push(Frame { literal: false, owner: None, opaque });
+                            prefixes.push(if outer.is_empty() || inner.is_empty() {
+                                format!("{outer}{inner}")
+                            } else {
+                                format!("{outer}::{inner}")
+                            });
+                            stack.push(Frame {
+                                literal: false,
+                                owner: None,
+                                opaque,
+                            });
                             continue;
                         }
                     }
@@ -303,7 +371,9 @@ pub fn places(text: &str, wanted: &dyn Fn(&str) -> bool) -> Vec<Place> {
                     }
                     // The path of the literal: the word before `{` with its qualifier.
                     let owner = match (literal, before, word(before)) {
-                        (true, Some(at), Some(last)) => qualifier(at).map(|path| if path.is_empty() { last.to_string() } else { format!("{path}::{last}") }),
+                        (true, Some(at), Some(last)) => {
+                            qualifier(at).map(|path| if path.is_empty() { last.to_string() } else { format!("{path}::{last}") })
+                        }
                         _ => None,
                     };
                     stack.push(Frame { literal, owner, opaque });
@@ -339,7 +409,11 @@ pub fn places(text: &str, wanted: &dyn Fn(&str) -> bool) -> Vec<Place> {
                     "for" if wait_here(&waits) != Some(Wait::Header) && !punct(Some(index + 1), "<") => waits.push((depth, Wait::Pattern)),
                     "let" if wait_here(&waits) == Some(Wait::Condition) => waits.last_mut().unwrap().1 = Wait::Pattern,
                     "in" if wait_here(&waits) == Some(Wait::Pattern) => waits.last_mut().unwrap().1 = Wait::Condition,
-                    "fn" | "impl" | "trait" | "struct" | "enum" | "mod" | "union" if !opaque && word(Some(index + 1)).is_some() || token.text == "impl" => waits.push((depth, Wait::Header)),
+                    "fn" | "impl" | "trait" | "struct" | "enum" | "mod" | "union"
+                        if !opaque && word(Some(index + 1)).is_some() || token.text == "impl" =>
+                    {
+                        waits.push((depth, Wait::Header))
+                    }
                     "use" if !opaque && use_line.is_none() => use_line = Some((depth, vec![String::new()])),
                     _ => {}
                 }
@@ -350,7 +424,8 @@ pub fn places(text: &str, wanted: &dyn Fn(&str) -> bool) -> Vec<Place> {
                 let previous = word(before);
                 let kind = if punct(before, ".") {
                     let call = punct(next, "(") || punct(next, "::") && punct(Some(index + 2), "<");
-                    let on_self = word(index.checked_sub(2)) == Some("self") && !punct(index.checked_sub(3), ".") && !punct(index.checked_sub(3), "::");
+                    let on_self =
+                        word(index.checked_sub(2)) == Some("self") && !punct(index.checked_sub(3), ".") && !punct(index.checked_sub(3), "::");
                     PlaceKind::Member { call, on_self }
                 } else if matches!(previous, Some("fn" | "struct" | "enum" | "trait" | "type" | "mod" | "union" | "static"))
                     || previous == Some("const") && punct(next, ":")
@@ -366,18 +441,40 @@ pub fn places(text: &str, wanted: &dyn Fn(&str) -> bool) -> Vec<Place> {
                     } else {
                         let outer = prefixes.last().cloned().unwrap_or_default();
                         let inner = qualifier(index).unwrap_or_default();
-                        let path = if outer.is_empty() || inner.is_empty() { format!("{outer}{inner}") } else { format!("{outer}::{inner}") };
-                        PlaceKind::Path { qualifier: Some(path), more: punct(next, "::") }
+                        let path = if outer.is_empty() || inner.is_empty() {
+                            format!("{outer}{inner}")
+                        } else {
+                            format!("{outer}::{inner}")
+                        };
+                        PlaceKind::Path {
+                            qualifier: Some(path),
+                            more: punct(next, "::"),
+                        }
                     }
                 } else {
                     let label = stack.last().filter(|frame| frame.literal && (punct(before, "{") || punct(before, ",")));
                     match label {
-                        Some(frame) if punct(next, ":") => PlaceKind::Key { owner: frame.owner.clone(), short: false },
-                        Some(frame) if punct(next, ",") || punct(next, "}") => PlaceKind::Key { owner: frame.owner.clone(), short: true },
-                        _ => PlaceKind::Path { qualifier: qualifier(index), more: punct(next, "::") },
+                        Some(frame) if punct(next, ":") => PlaceKind::Key {
+                            owner: frame.owner.clone(),
+                            short: false,
+                        },
+                        Some(frame) if punct(next, ",") || punct(next, "}") => PlaceKind::Key {
+                            owner: frame.owner.clone(),
+                            short: true,
+                        },
+                        _ => PlaceKind::Path {
+                            qualifier: qualifier(index),
+                            more: punct(next, "::"),
+                        },
                     }
                 };
-                out.push(Place { start: token.start, end: token.start + token.text.len(), name: token.text.to_string(), kind, opaque });
+                out.push(Place {
+                    start: token.start,
+                    end: token.start + token.text.len(),
+                    name: token.text.to_string(),
+                    kind,
+                    opaque,
+                });
             }
             _ => {}
         }
@@ -404,8 +501,17 @@ pub fn block_uses(text: &str) -> Vec<BlockUse> {
         return out;
     }
     let tokens: Vec<Token> = lex(text).into_iter().filter(|token| token.kind != Kind::Comment).collect();
-    let word = |index: Option<usize>| index.and_then(|index| tokens.get(index)).filter(|token| token.kind == Kind::Word).map(|token| token.text);
-    let punct = |index: Option<usize>, text: &str| index.and_then(|index| tokens.get(index)).is_some_and(|token| token.kind == Kind::Punct && token.text == text);
+    let word = |index: Option<usize>| {
+        index
+            .and_then(|index| tokens.get(index))
+            .filter(|token| token.kind == Kind::Word)
+            .map(|token| token.text)
+    };
+    let punct = |index: Option<usize>, text: &str| {
+        index
+            .and_then(|index| tokens.get(index))
+            .is_some_and(|token| token.kind == Kind::Punct && token.text == text)
+    };
     // Each open bracket: the offset of a `{` that is not a group of a `use` line, and true
     // for the input of a macro that the syntax phase cannot read.
     let mut stack: Vec<(Option<usize>, bool)> = Vec::new();
@@ -422,12 +528,18 @@ pub fn block_uses(text: &str) -> Vec<BlockUse> {
             }
             (Kind::Punct, "}" | ")" | "]") => {
                 if let Some((Some(open), _)) = stack.pop() {
-                    out.iter_mut().filter(|found| found.open == open && found.close == usize::MAX).for_each(|found| found.close = token.start);
+                    out.iter_mut()
+                        .filter(|found| found.open == open && found.close == usize::MAX)
+                        .for_each(|found| found.close = token.start);
                 }
             }
             (Kind::Punct, ";") => {
                 if let Some((_, start, open)) = line.filter(|(depth, _, _)| *depth == stack.len()) {
-                    out.push(BlockUse { open, close: usize::MAX, text: text[start..token.start + 1].to_string() });
+                    out.push(BlockUse {
+                        open,
+                        close: usize::MAX,
+                        text: text[start..token.start + 1].to_string(),
+                    });
                     line = None;
                 }
             }
@@ -454,7 +566,14 @@ mod tests {
         let text = "{ use a :: b ; { use c :: { d , e as f } ; d () } my ! { use g :: h ; } vec ! [{ use i :: * ; 1 }] ; fn k () -> impl Sized + use < > { } }";
         let found = block_uses(text);
         let lines: Vec<(&str, &str)> = found.iter().map(|line| (line.text.as_str(), &text[line.open..=line.close])).collect();
-        assert_eq!(lines, [("use a :: b ;", text), ("use c :: { d , e as f } ;", "{ use c :: { d , e as f } ; d () }"), ("use i :: * ;", "{ use i :: * ; 1 }")]);
+        assert_eq!(
+            lines,
+            [
+                ("use a :: b ;", text),
+                ("use c :: { d , e as f } ;", "{ use c :: { d , e as f } ; d () }"),
+                ("use i :: * ;", "{ use i :: * ; 1 }")
+            ]
+        );
         // A `use` line of a module is not in a block.
         assert_eq!(block_uses("use a :: { b , c } ;"), []);
     }
@@ -465,25 +584,52 @@ mod tests {
 
     #[test]
     fn a_word_in_a_literal_or_a_lifetime_has_no_place() {
-        assert_eq!(keys(r##"{ let a = "load" ; let b = 'l' ; let c = b"load" ; let d = r#"load "x" load"# ; load (1) }"##, "load"), ["p::load"]);
-        assert_eq!(keys("fn f < 'load > (x : & 'load u8) { 'load : loop { break 'load ; } }", "load"), Vec::<String>::new());
+        assert_eq!(
+            keys(
+                r##"{ let a = "load" ; let b = 'l' ; let c = b"load" ; let d = r#"load "x" load"# ; load (1) }"##,
+                "load"
+            ),
+            ["p::load"]
+        );
+        assert_eq!(
+            keys("fn f < 'load > (x : & 'load u8) { 'load : loop { break 'load ; } }", "load"),
+            Vec::<String>::new()
+        );
         assert_eq!(keys("{ x // load\n ; /* load */ load }", "load"), ["p::load"]);
     }
 
     #[test]
     fn each_kind_of_place_has_its_key() {
         assert_eq!(keys("fn load (k : u32) -> u32", "load"), ["d:load"]);
-        assert_eq!(keys("{ l . load () + l . load + self . load + self . load () }", "load"), ["c:load", "f:load", "fs:load", "cs:load"]);
-        assert_eq!(keys("{ crate :: net :: load (1) + load (2) + Link :: load (l) + < T as S > :: load () + :: load () }", "load"), ["p:crate::net:load", "p::load", "p:Link:load", "q:load", "p:{root}:load"]);
-        assert_eq!(keys("{ Link { load : 1 , fetch } ; let net :: Link { load , .. } = l ; }", "load"), ["k:Link:load", "k:net::Link:load"]);
-        assert_eq!(keys("{ load ! (1) ; my ! (load . load (load)) ; format ! (\"load {}\" , load (3)) }", "load"), ["m:load", "o:load", "o:load", "o:load", "p::load"]);
+        assert_eq!(
+            keys("{ l . load () + l . load + self . load + self . load () }", "load"),
+            ["c:load", "f:load", "fs:load", "cs:load"]
+        );
+        assert_eq!(
+            keys(
+                "{ crate :: net :: load (1) + load (2) + Link :: load (l) + < T as S > :: load () + :: load () }",
+                "load"
+            ),
+            ["p:crate::net:load", "p::load", "p:Link:load", "q:load", "p:{root}:load"]
+        );
+        assert_eq!(
+            keys("{ Link { load : 1 , fetch } ; let net :: Link { load , .. } = l ; }", "load"),
+            ["k:Link:load", "k:net::Link:load"]
+        );
+        assert_eq!(
+            keys("{ load ! (1) ; my ! (load . load (load)) ; format ! (\"load {}\" , load (3)) }", "load"),
+            ["m:load", "o:load", "o:load", "o:load", "p::load"]
+        );
         assert_eq!(keys("const MAX : u32 = MAX_2 + load ;", "MAX"), ["d:MAX"]);
         assert_eq!(keys("{ let p = x as * const load ; }", "load"), ["p::load"]);
     }
 
     #[test]
     fn a_use_line_gives_the_full_path_of_each_name() {
-        assert_eq!(keys("use crate :: net :: { load , Link as load , inner :: { load } } ;", "load"), ["p:crate::net:load", "a:load", "p:crate::net::inner:load"]);
+        assert_eq!(
+            keys("use crate :: net :: { load , Link as load , inner :: { load } } ;", "load"),
+            ["p:crate::net:load", "a:load", "p:crate::net::inner:load"]
+        );
         assert_eq!(keys("use crate :: disk :: load ;", "disk"), ["p:crate:disk"]);
         assert_eq!(keys("{ use super :: load ; load (1) }", "load"), ["p:super:load", "p::load"]);
     }
@@ -491,7 +637,10 @@ mod tests {
     #[test]
     fn a_block_after_a_condition_is_not_a_struct_literal() {
         assert_eq!(keys("{ if x == load { load } else { load } }", "load"), ["p::load", "p::load", "p::load"]);
-        assert_eq!(keys("{ match s { S { load } if load > 1 => 1 , T { load : 2 } => 2 } }", "load"), ["k:S:load", "p::load", "k:T:load"]);
+        assert_eq!(
+            keys("{ match s { S { load } if load > 1 => 1 , T { load : 2 } => 2 } }", "load"),
+            ["k:S:load", "p::load", "k:T:load"]
+        );
         assert_eq!(keys("{ for S { load , .. } in list { load ; } }", "load"), ["k:S:load", "p::load"]);
     }
 }

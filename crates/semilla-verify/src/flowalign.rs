@@ -23,8 +23,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::flow::FlowGraph;
 use crate::MirPlace;
+use crate::flow::FlowGraph;
 
 /// The class of a terminator element of the canonical text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,7 +83,12 @@ pub fn last_name(path: &str) -> String {
         at += 1;
     }
     segments.push(&path[start..]);
-    let last = segments.iter().rev().find(|segment| !segment.starts_with('<') && !segment.is_empty()).copied().unwrap_or("");
+    let last = segments
+        .iter()
+        .rev()
+        .find(|segment| !segment.starts_with('<') && !segment.is_empty())
+        .copied()
+        .unwrap_or("");
     last.split('<').next().unwrap_or(last).to_string()
 }
 
@@ -137,7 +142,16 @@ pub enum Role {
 
 /// The role of each point of a graph.
 pub fn roles(graph: &FlowGraph) -> Vec<Role> {
-    let fails: BTreeSet<usize> = graph.arrows.iter().filter(|(from, to, label)| label == "fail" && graph.points.get(*from).is_some_and(|point| point.kind == "check") && graph.points.get(*to).is_some_and(|point| point.kind == "panic")).map(|(_, to, _)| *to).collect();
+    let fails: BTreeSet<usize> = graph
+        .arrows
+        .iter()
+        .filter(|(from, to, label)| {
+            label == "fail"
+                && graph.points.get(*from).is_some_and(|point| point.kind == "check")
+                && graph.points.get(*to).is_some_and(|point| point.kind == "panic")
+        })
+        .map(|(_, to, _)| *to)
+        .collect();
     graph
         .points
         .iter()
@@ -200,7 +214,13 @@ impl<'a> TableSide<'a> {
                 }
             }
         }
-        Some(TableSide { texts, terms, last, ranges, same })
+        Some(TableSide {
+            texts,
+            terms,
+            last,
+            ranges,
+            same,
+        })
     }
 }
 
@@ -233,7 +253,10 @@ pub fn link(graph: &FlowGraph, side: &TableSide) -> Linked {
     type Key = (Option<MirPlace>, Option<MirPlace>);
     let roles = roles(graph);
     let mut taken: BTreeSet<usize> = BTreeSet::new();
-    let mut out = Linked { terms: vec![Vec::new(); graph.points.len()], elements: vec![Vec::new(); graph.points.len()] };
+    let mut out = Linked {
+        terms: vec![Vec::new(); graph.points.len()],
+        elements: vec![Vec::new(); graph.points.len()],
+    };
     // The terminators of each class and each pair of ranges, in the order of the text.
     let mut by_key: BTreeMap<(&Key, u8), Vec<usize>> = BTreeMap::new();
     for (at, class) in &side.terms {
@@ -250,7 +273,11 @@ pub fn link(graph: &FlowGraph, side: &TableSide) -> Linked {
         let found: Vec<usize> = list.iter().copied().filter(|at| !taken.contains(at)).collect();
         let name = (class == Term::Call && point.mark.is_none()).then(|| last_name(&point.text));
         let chosen = match &name {
-            Some(name) if found.len() > 1 => found.iter().copied().find(|at| call_name(side.texts[*at]).as_deref() == Some(name.as_str())).or(found.first().copied()),
+            Some(name) if found.len() > 1 => found
+                .iter()
+                .copied()
+                .find(|at| call_name(side.texts[*at]).as_deref() == Some(name.as_str()))
+                .or(found.first().copied()),
             _ => found.first().copied(),
         };
         if let Some(at) = chosen {
@@ -260,7 +287,13 @@ pub fn link(graph: &FlowGraph, side: &TableSide) -> Linked {
     }
     // The points of many terminators: each terminator inside the place, the smallest place
     // first.
-    let mut groups: Vec<(usize, MirPlace)> = graph.points.iter().enumerate().filter(|(index, _)| roles[*index] == Role::Group).filter_map(|(index, point)| point.place().map(|place| (index, place.clone()))).collect();
+    let mut groups: Vec<(usize, MirPlace)> = graph
+        .points
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| roles[*index] == Role::Group)
+        .filter_map(|(index, point)| point.place().map(|place| (index, place.clone())))
+        .collect();
     groups.sort_by_key(|(index, place)| (place.2.saturating_sub(place.1), *index));
     for (index, area) in &groups {
         for (at, _) in &side.terms {
@@ -289,18 +322,33 @@ pub fn link(graph: &FlowGraph, side: &TableSide) -> Linked {
 
 /// The target of the arrow of a loop point (no label), if it is another point.
 fn loop_target(graph: &FlowGraph, point: usize) -> Option<usize> {
-    graph.arrows.iter().find(|(from, to, label)| *from == point && label.is_empty() && *to != point).map(|(_, to, _)| *to)
+    graph
+        .arrows
+        .iter()
+        .find(|(from, to, label)| *from == point && label.is_empty() && *to != point)
+        .map(|(_, to, _)| *to)
 }
 
 /// The panic point of each check: the target of its arrow `fail`.
 fn check_panic(graph: &FlowGraph, check: usize) -> Option<usize> {
-    graph.arrows.iter().find(|(from, _, label)| *from == check && label == "fail").map(|(_, to, _)| *to)
+    graph
+        .arrows
+        .iter()
+        .find(|(from, _, label)| *from == check && label == "fail")
+        .map(|(_, to, _)| *to)
 }
 
 /// [R98.1-1] The point pairs of two graphs through the pairs of the alignment (old element, new
 /// element). The kinds of a pair are equal.
 pub fn align(graphs: [&FlowGraph; 2], links: [&Linked; 2], pairs: &[(usize, usize, bool)]) -> Vec<(usize, usize)> {
-    let owners: [BTreeMap<usize, usize>; 2] = [0, 1].map(|side| links[side].terms.iter().enumerate().flat_map(|(point, terms)| terms.iter().map(move |at| (*at, point))).collect());
+    let owners: [BTreeMap<usize, usize>; 2] = [0, 1].map(|side| {
+        links[side]
+            .terms
+            .iter()
+            .enumerate()
+            .flat_map(|(point, terms)| terms.iter().map(move |at| (*at, point)))
+            .collect()
+    });
     let mut votes: BTreeMap<(usize, usize), usize> = BTreeMap::new();
     for (old, new, _) in pairs {
         if let (Some(a), Some(b)) = (owners[0].get(old), owners[1].get(new)) {
@@ -360,8 +408,11 @@ fn derived(graphs: [&FlowGraph; 2], partner: &mut [Vec<Option<usize>>; 2]) {
             if graphs[0].points[a].kind != "loop" || partner[0][a].is_some() {
                 continue;
             }
-            let Some(target) = loop_target(graphs[0], a).and_then(|target| partner[0][target]) else { continue };
-            let found = (0..graphs[1].points.len()).find(|b| graphs[1].points[*b].kind == "loop" && partner[1][*b].is_none() && loop_target(graphs[1], *b) == Some(target));
+            let Some(target) = loop_target(graphs[0], a).and_then(|target| partner[0][target]) else {
+                continue;
+            };
+            let found = (0..graphs[1].points.len())
+                .find(|b| graphs[1].points[*b].kind == "loop" && partner[1][*b].is_none() && loop_target(graphs[1], *b) == Some(target));
             if let Some(b) = found {
                 set(partner, a, b);
                 changed = true;
@@ -380,7 +431,10 @@ fn derived(graphs: [&FlowGraph; 2], partner: &mut [Vec<Option<usize>>; 2]) {
 pub fn identity(old: &FlowGraph, new: &FlowGraph) -> Option<Vec<(usize, usize)>> {
     // The labels can change with an equal MIR (a renamed variant): a changed label is an arrow
     // that is not shared (R60.3-3).
-    let same = old.points.len() == new.points.len() && old.arrows.len() == new.arrows.len() && old.arrows.iter().zip(&new.arrows).all(|(a, b)| (a.0, a.1) == (b.0, b.1)) && old.points.iter().zip(&new.points).all(|(a, b)| a.kind == b.kind);
+    let same = old.points.len() == new.points.len()
+        && old.arrows.len() == new.arrows.len()
+        && old.arrows.iter().zip(&new.arrows).all(|(a, b)| (a.0, a.1) == (b.0, b.1))
+        && old.points.iter().zip(&new.points).all(|(a, b)| a.kind == b.kind);
     same.then(|| (0..old.points.len()).map(|index| (index, index)).collect())
 }
 

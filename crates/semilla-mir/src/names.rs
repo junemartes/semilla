@@ -121,7 +121,12 @@ impl<'tcx> Table<'tcx> {
         }
         let tcx = self.tcx;
         let kind = tcx.def_kind(def_id);
-        let entry = Def { p: path(tcx, def_id), n: tcx.opt_item_name(def_id).map(|name| name.to_string()).unwrap_or_default(), k: kind.descr(def_id).to_string(), ..Def::default() };
+        let entry = Def {
+            p: path(tcx, def_id),
+            n: tcx.opt_item_name(def_id).map(|name| name.to_string()).unwrap_or_default(),
+            k: kind.descr(def_id).to_string(),
+            ..Def::default()
+        };
         self.names.d.push(entry);
         let at = self.names.d.len() - 1;
         self.index.insert(def_id, at);
@@ -177,7 +182,11 @@ fn wanted(kind: DefKind) -> bool {
 fn under_cfg(tcx: TyCtxt<'_>, def: LocalDefId) -> bool {
     let mut hir_id = tcx.local_def_id_to_hir_id(def);
     loop {
-        if tcx.hir_attrs(hir_id).iter().any(|item| matches!(item, Attribute::Parsed(AttributeKind::CfgTrace(..)))) {
+        if tcx
+            .hir_attrs(hir_id)
+            .iter()
+            .any(|item| matches!(item, Attribute::Parsed(AttributeKind::CfgTrace(..))))
+        {
             return true;
         }
         if hir_id == rustc_hir::CRATE_HIR_ID {
@@ -211,7 +220,9 @@ fn cfg_text(entry: &rustc_ast::attr::data_structures::CfgEntry) -> String {
         CfgEntry::Any(items, _) => format!("any({})", list(items)),
         CfgEntry::Not(item, _) => format!("not({})", cfg_text(item)),
         CfgEntry::Bool(value, _) => value.to_string(),
-        CfgEntry::NameValue { name, value: Some(value), .. } => format!("{name} = \"{value}\""),
+        CfgEntry::NameValue {
+            name, value: Some(value), ..
+        } => format!("{name} = \"{value}\""),
         CfgEntry::NameValue { name, value: None, .. } => name.to_string(),
         CfgEntry::Version(..) => "version(…)".to_string(),
     }
@@ -219,7 +230,11 @@ fn cfg_text(entry: &rustc_ast::attr::data_structures::CfgEntry) -> String {
 
 /// The name record of the local crate (R70.1-1).
 pub fn collect(tcx: TyCtxt<'_>) -> Names {
-    let mut table = Table { tcx, names: Names::default(), index: HashMap::new() };
+    let mut table = Table {
+        tcx,
+        names: Names::default(),
+        index: HashMap::new(),
+    };
     // The definitions of the crate, with the variants and the fields of each type.
     let mut locals: Vec<LocalDefId> = Vec::new();
     for local in tcx.hir_crate_items(()).definitions() {
@@ -242,7 +257,10 @@ pub fn collect(tcx: TyCtxt<'_>) -> Names {
         let at = table.def(def_id);
         let span = tcx.source_span(local);
         let s = if span.from_expansion() { None } else { table.range(span) };
-        let i = tcx.def_ident_span(def_id).filter(|span| !span.from_expansion()).and_then(|span| table.range(span));
+        let i = tcx
+            .def_ident_span(def_id)
+            .filter(|span| !span.from_expansion())
+            .and_then(|span| table.range(span));
         let unsafe_def = match kind {
             DefKind::Fn | DefKind::AssocFn => tcx.fn_sig(def_id).skip_binder().safety().is_unsafe(),
             DefKind::Impl { of_trait: true } => tcx.impl_trait_header(def_id).safety.is_unsafe(),
@@ -254,14 +272,18 @@ pub fn collect(tcx: TyCtxt<'_>) -> Names {
         let mut default = false;
         if let DefKind::Impl { of_trait: true } = kind {
             let header = tcx.impl_trait_ref(def_id).instantiate_identity().skip_norm_wip();
-            trait_ref = Some(ty::print::with_no_visible_paths!(ty::print::with_resolve_crate_name!(ty::print::with_no_trimmed_paths!(format!("{header}")))));
+            trait_ref = Some(ty::print::with_no_visible_paths!(ty::print::with_resolve_crate_name!(
+                ty::print::with_no_trimmed_paths!(format!("{header}"))
+            )));
             of = Some(table.def(header.def_id));
         }
         // R72.1-1 (b): an inherent impl is identified by its self type (`<shop::W<u8>>`), as an
         // impl of a trait by its trait reference.
         if let DefKind::Impl { of_trait: false } = kind {
             let self_ty = tcx.type_of(def_id).instantiate_identity().skip_norm_wip();
-            trait_ref = Some(ty::print::with_no_visible_paths!(ty::print::with_resolve_crate_name!(ty::print::with_no_trimmed_paths!(format!("<{self_ty}>")))));
+            trait_ref = Some(ty::print::with_no_visible_paths!(ty::print::with_resolve_crate_name!(
+                ty::print::with_no_trimmed_paths!(format!("<{self_ty}>"))
+            )));
         }
         if matches!(kind, DefKind::AssocFn | DefKind::AssocConst { .. } | DefKind::AssocTy) {
             let item = tcx.associated_item(def_id);
@@ -295,7 +317,10 @@ pub fn collect(tcx: TyCtxt<'_>) -> Names {
         entry.o = default;
     }
     // The names of the source, the `unsafe` blocks, the bodies.
-    let mut visitor = Visit { table: &mut table, typeck: None };
+    let mut visitor = Visit {
+        table: &mut table,
+        typeck: None,
+    };
     tcx.hir_visit_all_item_likes_in_crate(&mut visitor);
     // The `cfg` and `cfg_attr` attributes that the compiler evaluated.
     for owner in tcx.hir_crate_items(()).owners() {
@@ -311,7 +336,13 @@ pub fn collect(tcx: TyCtxt<'_>) -> Names {
                         // A `cfg_attr` has a trace with either value: the compiler evaluates
                         // its condition again for the value.
                         let value = kind == "cfg" || cfg_value(tcx, entry);
-                        table.names.c.push(Cfg { r, v: value, k: kind, t: cfg_text(entry), s: String::new() });
+                        table.names.c.push(Cfg {
+                            r,
+                            v: value,
+                            k: kind,
+                            t: cfg_text(entry),
+                            s: String::new(),
+                        });
                     }
                 }
             }
@@ -320,7 +351,13 @@ pub fn collect(tcx: TyCtxt<'_>) -> Names {
     for item in tcx.stripped_cfg_items(LOCAL_CRATE) {
         let (entry, span) = &item.cfg;
         if let Some(r) = table.range(*span) {
-            table.names.c.push(Cfg { r, v: false, k: "cfg", t: cfg_text(entry), s: item.ident.name.to_string() });
+            table.names.c.push(Cfg {
+                r,
+                v: false,
+                k: "cfg",
+                t: cfg_text(entry),
+                s: item.ident.name.to_string(),
+            });
         }
     }
     table.names.c.sort_by(|a, b| (a.r, &a.t, &a.s, a.k).cmp(&(b.r, &b.t, &b.s, b.k)));
@@ -371,7 +408,11 @@ impl<'tcx> HirVisitor<'tcx> for Visit<'_, 'tcx> {
             match segment.res {
                 Res::Def(kind, def_id) if wanted(kind) || matches!(kind, DefKind::Ctor(..)) => {
                     // A constructor names its struct or its variant.
-                    let target = if matches!(kind, DefKind::Ctor(..)) { self.table.tcx.opt_parent(def_id).unwrap_or(def_id) } else { def_id };
+                    let target = if matches!(kind, DefKind::Ctor(..)) {
+                        self.table.tcx.opt_parent(def_id).unwrap_or(def_id)
+                    } else {
+                        def_id
+                    };
                     let index = self.table.def(target) as i64;
                     self.table.path(segment.ident.span, index);
                 }
@@ -413,8 +454,14 @@ impl<'tcx> HirVisitor<'tcx> for Visit<'_, 'tcx> {
     fn visit_expr(&mut self, expr: &'tcx rustc_hir::Expr<'tcx>) {
         let found = match expr.kind {
             // A method call and a type-relative path (`T::new`): the definition of the type check.
-            rustc_hir::ExprKind::MethodCall(segment, ..) => self.typeck.and_then(|typeck| typeck.type_dependent_def_id(expr.hir_id)).map(|def_id| (segment.ident.span, def_id)),
-            rustc_hir::ExprKind::Path(rustc_hir::QPath::TypeRelative(_, segment)) => self.typeck.and_then(|typeck| typeck.type_dependent_def_id(expr.hir_id)).map(|def_id| (segment.ident.span, def_id)),
+            rustc_hir::ExprKind::MethodCall(segment, ..) => self
+                .typeck
+                .and_then(|typeck| typeck.type_dependent_def_id(expr.hir_id))
+                .map(|def_id| (segment.ident.span, def_id)),
+            rustc_hir::ExprKind::Path(rustc_hir::QPath::TypeRelative(_, segment)) => self
+                .typeck
+                .and_then(|typeck| typeck.type_dependent_def_id(expr.hir_id))
+                .map(|def_id| (segment.ident.span, def_id)),
             // A field: the field of the type of the base.
             rustc_hir::ExprKind::Field(base, ident) => self
                 .typeck
@@ -422,7 +469,9 @@ impl<'tcx> HirVisitor<'tcx> for Visit<'_, 'tcx> {
                     let ty = typeck.expr_ty_adjusted_opt(base)?;
                     let ty::Adt(def, _) = ty.peel_refs().kind() else { return None };
                     let index = typeck.opt_field_index(expr.hir_id)?;
-                    (def.is_struct() || def.is_union()).then(|| def.non_enum_variant().fields.get(index).map(|field| field.did)).flatten()
+                    (def.is_struct() || def.is_union())
+                        .then(|| def.non_enum_variant().fields.get(index).map(|field| field.did))
+                        .flatten()
                 })
                 .map(|did| (ident.span, did)),
             _ => None,

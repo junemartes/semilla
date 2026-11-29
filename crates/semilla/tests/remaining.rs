@@ -25,7 +25,11 @@ fn run(repo: &Path, args: &[&str], expect: i32) -> String {
     let output = semilla_env(repo, args);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    assert_eq!(output.status.code(), Some(expect), "semilla {args:?}\n--- stdout\n{stdout}\n--- stderr\n{stderr}");
+    assert_eq!(
+        output.status.code(),
+        Some(expect),
+        "semilla {args:?}\n--- stdout\n{stdout}\n--- stderr\n{stderr}"
+    );
     format!("{stdout}{stderr}")
 }
 
@@ -40,13 +44,18 @@ fn write(repo: &Path, path: &str, text: &str) {
     std::fs::write(full, text).unwrap();
 }
 
-const OLD: &str = "pub fn pick(o: Option<u32>) -> u32 {\n    match o {\n        Some(v) => v,\n        None => 0,\n    }\n}\n\npub const LIMIT: u32 = 10;\n";
+const OLD: &str =
+    "pub fn pick(o: Option<u32>) -> u32 {\n    match o {\n        Some(v) => v,\n        None => 0,\n    }\n}\n\npub const LIMIT: u32 = 10;\n";
 const NEW: &str = "pub fn pick(o: Option<u32>) -> u32 {\n    o.unwrap_or(0)\n}\n\npub const LIMIT: u32 = 20;\n";
 
 fn setup() -> (common::TestDir, PathBuf) {
     let dir = common::TestDir::new();
     let repo = dir.path().join("repo");
-    write(&repo, "Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n");
+    write(
+        &repo,
+        "Cargo.toml",
+        "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    );
     write(&repo, ".gitignore", "/target\n/.semilla/\n");
     write(&repo, "src/lib.rs", OLD);
     git(&repo, &["init", "-q", "-b", "main"]);
@@ -62,20 +71,34 @@ fn setup() -> (common::TestDir, PathBuf) {
 fn the_remaining_diff_of_a_stored_step_with_a_new_intent_file_and_no_new_build() {
     let (_dir, repo) = setup();
     // R102.7-4 (negative): no stored step: the command with an intent file says so.
-    write(&repo, ".semilla/intent/step.rs", "use semilla_intent::prelude::*;\n\n#[change(shop::pick, reason = \"pick uses `unwrap_or`\")]\nfn pick() {}\n");
+    write(
+        &repo,
+        ".semilla/intent/step.rs",
+        "use semilla_intent::prelude::*;\n\n#[change(shop::pick, reason = \"pick uses `unwrap_or`\")]\nfn pick() {}\n",
+    );
     let error = run(&repo, &["remaining", "--intent", ".semilla/intent/step.rs"], 2);
     assert!(error.contains("no stored step"), "{error}");
     let step = run(&repo, &["step", "pick with unwrap_or"], 0);
-    assert!(step.trim_end().ends_with("remaining diff: 1 hunk(s), 5 of 7 changed line(s) (`semilla remaining --step 0` prints it)"), "{step}");
+    assert!(
+        step.trim_end()
+            .ends_with("remaining diff: 1 hunk(s), 5 of 7 changed line(s) (`semilla remaining --step 0` prints it)"),
+        "{step}"
+    );
     // R102.7-4 (positive): the stored step: the hunk with its cause and a statement; no build.
     let text = run(&repo, &["remaining"], 0);
-    assert!(text.contains("@@ -1,8 +1,5 @@ `shop::pick`\n pub fn pick(o: Option<u32>) -> u32 {\n-    match o {"), "{text}");
+    assert!(
+        text.contains("@@ -1,8 +1,5 @@ `shop::pick`\n pub fn pick(o: Option<u32>) -> u32 {\n-    match o {"),
+        "{text}"
+    );
     assert!(text.contains("cause (f"), "{text}");
     assert!(text.trim_end().ends_with("remaining diff: 1 hunk(s), 5 of 7 changed line(s)"), "{text}");
     // A new intent file: the sentence explains the lines, and nothing is stored.
     let checked = run(&repo, &["remaining", "--intent", ".semilla/intent/step.rs"], 0);
     assert!(checked.contains("sentence only: 5"), "{checked}");
-    assert!(checked.trim_end().ends_with("remaining diff: 0 hunk(s), 0 of 7 changed line(s)"), "{checked}");
+    assert!(
+        checked.trim_end().ends_with("remaining diff: 0 hunk(s), 0 of 7 changed line(s)"),
+        "{checked}"
+    );
     let again = run(&repo, &["remaining"], 0);
     assert!(again.trim_end().ends_with("remaining diff: 1 hunk(s), 5 of 7 changed line(s)"), "{again}");
     // The JSON has the same data: each line in one group.
@@ -85,5 +108,8 @@ fn the_remaining_diff_of_a_stored_step_with_a_new_intent_file_and_no_new_build()
     assert_eq!(json["remaining"].as_array().map(Vec::len), Some(1));
     // `--full`: the one list with the state of each entry.
     let full = run(&repo, &["remaining", "--full"], 0);
-    assert!(full.contains("the one list (each entry, its source, and its state):") && full.contains(": derived by Semilla: "), "{full}");
+    assert!(
+        full.contains("the one list (each entry, its source, and its state):") && full.contains(": derived by Semilla: "),
+        "{full}"
+    );
 }

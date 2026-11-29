@@ -53,7 +53,9 @@ fn record_of(ws: &Workspace) -> semilla_core::namerec::NameIndex {
     let mut idents: BTreeSet<usize> = BTreeSet::new();
     let mut use_ranges: Vec<(usize, usize)> = Vec::new();
     for (path, item) in &ws.items {
-        let Some((_, start, end)) = crate::records::item_place(ws, item) else { continue };
+        let Some((_, start, end)) = crate::records::item_place(ws, item) else {
+            continue;
+        };
         if item.kind == semilla_syntax::ItemKind::Use {
             use_ranges.push((start, end));
             // `use a::b::C;` and `use a::b::{C, D};`: each last name is a definition of another
@@ -78,7 +80,9 @@ fn record_of(ws: &Workspace) -> semilla_core::namerec::NameIndex {
             continue;
         }
         let name = path.rsplit(['.', ':']).next().unwrap_or(path).to_string();
-        let Some((name_start, name_end, _)) = found.iter().find(|(s, _, word)| *s >= start && *s < end && *word == name) else { continue };
+        let Some((name_start, name_end, _)) = found.iter().find(|(s, _, word)| *s >= start && *s < end && *word == name) else {
+            continue;
+        };
         idents.insert(*name_start);
         by_name.entry(name.clone()).or_insert(defs.len());
         let kind = match item.kind {
@@ -88,7 +92,9 @@ fn record_of(ws: &Workspace) -> semilla_core::namerec::NameIndex {
             _ => "struct",
         };
         let vis = if item.vis.trim() == "pub" { "pub" } else { "" };
-        defs.push(serde_json::json!({"p": path.replace('.', "::"), "n": name, "k": kind, "s": [0, start, end], "i": [0, name_start, name_end], "v": vis}));
+        defs.push(
+            serde_json::json!({"p": path.replace('.', "::"), "n": name, "k": kind, "s": [0, start, end], "i": [0, name_start, name_end], "v": vis}),
+        );
     }
     let mut paths: Vec<[i64; 4]> = Vec::new();
     for (start, end, word) in &found {
@@ -135,7 +141,13 @@ fn compiled(links: &[(&str, Option<&str>)], functions: &[(&str, &[&str], &[&str]
         out.links.insert(path.to_string(), resolved.map(str::to_string));
     }
     for (name, old, new) in functions {
-        let calls = ClaimCalls { calls: [old.iter().map(|text| text.to_string()).collect(), new.iter().map(|text| text.to_string()).collect()], fields: Default::default() };
+        let calls = ClaimCalls {
+            calls: [
+                old.iter().map(|text| text.to_string()).collect(),
+                new.iter().map(|text| text.to_string()).collect(),
+            ],
+            fields: Default::default(),
+        };
         out.functions.insert(("claims.rs".to_string(), name.to_string()), calls);
     }
     for (name, side, ty, field) in fields {
@@ -157,7 +169,11 @@ impl Run {
 
     /// The entry of the node whose anchor text is `at` and whose change is `change`.
     fn entry(&self, change: &str, at: &str) -> &semilla_core::AstEntry {
-        self.map().entries.iter().find(|entry| entry.change == change && entry.at == at).unwrap_or_else(|| panic!("no entry {change} {at}: {:#?}", self.map().entries))
+        self.map()
+            .entries
+            .iter()
+            .find(|entry| entry.change == change && entry.at == at)
+            .unwrap_or_else(|| panic!("no entry {change} {at}: {:#?}", self.map().entries))
     }
 }
 
@@ -170,11 +186,35 @@ fn run79(before: &[(&str, &str)], after: &[(&str, &str)], intent: Option<&str>, 
         old.names.set(Some(std::sync::Arc::new(record_of(&old))));
         new.names.set(Some(std::sync::Arc::new(record_of(&new))));
     }
-    let mut step = Step { index: 0, intent: "test".into(), claims: Vec::new(), tree_before: "a".into(), tree_after: "b".into(), reasons: Default::default(), syntax_only: true, build_check: None, agent: Default::default(), tags: Vec::new(), configurations: None };
+    let mut step = Step {
+        index: 0,
+        intent: "test".into(),
+        claims: Vec::new(),
+        tree_before: "a".into(),
+        tree_after: "b".into(),
+        reasons: Default::default(),
+        syntax_only: true,
+        build_check: None,
+        agent: Default::default(),
+        tags: Vec::new(),
+        configurations: None,
+    };
     if let Some(text) = intent {
-        step.agent.intent = vec![IntentFile { path: "claims.rs".into(), text: text.into() }];
+        step.agent.intent = vec![IntentFile {
+            path: "claims.rs".into(),
+            text: text.into(),
+        }];
     }
-    let outcome = verify_step_with(&StepInput { step: &step, before: &old, after: &new }, &Claims(data), &NoOracle, true);
+    let outcome = verify_step_with(
+        &StepInput {
+            step: &step,
+            before: &old,
+            after: &new,
+        },
+        &Claims(data),
+        &NoOracle,
+        true,
+    );
     Run { outcome, _dirs: (d1, d2) }
 }
 
@@ -199,7 +239,11 @@ const NEW: &str = "/// The next value.\npub fn f(x: u32) -> u32 {\n    let a = x
 const CLAIM_F: &str = "use semilla_intent::prelude::*;\n#[same(demo::f)]\nfn f_same(x: u32) -> bool { before::demo::f(x) == after::demo::f(x) }\n";
 
 fn f_links() -> CompiledClaims {
-    compiled(&[("before::demo::f", Some("before::demo::f")), ("after::demo::f", Some("after::demo::f"))], &[("f_same", &["demo::f"], &["demo::f"])], &[])
+    compiled(
+        &[("before::demo::f", Some("before::demo::f")), ("after::demo::f", Some("after::demo::f"))],
+        &[("f_same", &["demo::f"], &["demo::f"])],
+        &[],
+    )
 }
 
 // rule+ R79.1-1
@@ -210,7 +254,10 @@ fn each_changed_node_has_exactly_one_entry_and_the_counts_add_up() {
     let nodes: Vec<&semilla_syntax::Edit> = run.outcome.edits.iter().filter(|edit| astmap::is_node(edit)).collect();
     assert_eq!(map.nodes, nodes.len());
     assert_eq!(map.entries.len(), nodes.len(), "{:#?}", map.entries);
-    assert_eq!(map.count(AstState::Claim) + map.count(AstState::Semilla) + map.count(AstState::NotMapped), map.nodes);
+    assert_eq!(
+        map.count(AstState::Claim) + map.count(AstState::Semilla) + map.count(AstState::NotMapped),
+        map.nodes
+    );
     // The entries are in the order of the syntax diff: entry I is node I.
     for (entry, edit) in map.entries.iter().zip(&nodes) {
         assert_eq!(entry.at, edit.anchor().unwrap().to_string());
@@ -224,7 +271,11 @@ fn a_file_edit_is_not_a_node_of_the_ast_diff() {
     let old = [("src/lib.rs", OLD), ("README.md", "old\n")];
     let new = [("src/lib.rs", OLD), ("README.md", "new\n")];
     let run = run79(&old, &new, None, None, false);
-    assert!(run.outcome.edits.iter().any(|edit| edit.kind == semilla_syntax::EditKind::FileChanged), "{:#?}", run.outcome.edits);
+    assert!(
+        run.outcome.edits.iter().any(|edit| edit.kind == semilla_syntax::EditKind::FileChanged),
+        "{:#?}",
+        run.outcome.edits
+    );
     assert_eq!(run.map().nodes, 0);
     assert!(run.map().entries.is_empty());
 }
@@ -238,7 +289,11 @@ fn a_compiled_claim_anchors_its_item_and_maps_each_node_inside_it() {
     let added = run.entry("added", "demo::f/S1");
     assert_eq!((added.state, added.by.as_str(), added.rule.as_str()), (AstState::Claim, "i1", "R79.2-3"));
     assert_eq!(run.entry("changed", "demo::f").state, AstState::Claim);
-    assert!(run.map().anchors.iter().any(|line| line == "i1: same `demo::f` → `demo::f`"), "{:?}", run.map().anchors);
+    assert!(
+        run.map().anchors.iter().any(|line| line == "i1: same `demo::f` → `demo::f`"),
+        "{:?}",
+        run.map().anchors
+    );
 }
 
 // rule+ R79.2-3
@@ -246,10 +301,21 @@ fn a_compiled_claim_anchors_its_item_and_maps_each_node_inside_it() {
 fn an_anchor_of_a_type_maps_the_nodes_inside_it() {
     // A type has no call: its scope path is the anchor, and it maps each field of the type.
     let intent = "use semilla_intent::prelude::*;\n#[change(demo::Cart)]\nfn cart_changes(b: &before::demo::Cart, a: &after::demo::Cart) -> bool { let _ = (b, a); true }\n";
-    let data = compiled(&[("before::demo::Cart", Some("before::demo::Cart")), ("after::demo::Cart", Some("after::demo::Cart"))], &[("cart_changes", &[], &[])], &[]);
+    let data = compiled(
+        &[
+            ("before::demo::Cart", Some("before::demo::Cart")),
+            ("after::demo::Cart", Some("after::demo::Cart")),
+        ],
+        &[("cart_changes", &[], &[])],
+        &[],
+    );
     let run = run79(&files(&lib(OLD_T)), &files(&lib(NEW_T)), Some(intent), Some(Ok(data)), false);
     let extra = run.entry("added", "demo::Cart.extra");
-    assert_eq!((extra.state, extra.by.as_str(), extra.rule.as_str()), (AstState::Claim, "i1", "R79.2-3"), "{extra:?}");
+    assert_eq!(
+        (extra.state, extra.by.as_str(), extra.rule.as_str()),
+        (AstState::Claim, "i1", "R79.2-3"),
+        "{extra:?}"
+    );
 }
 
 // rule- R79.2-3
@@ -265,18 +331,29 @@ fn an_anchor_does_not_map_a_node_of_another_item() {
 #[test]
 fn a_call_of_a_generic_claim_anchors_the_definition_with_its_parameters() {
     assert_eq!(astmap::no_args("bitflags::iter::IterNamed::<B>::new"), "bitflags::iter::IterNamed::new");
-    assert_eq!(astmap::no_args("<bitflags::iter::IterNamed<B> as core::iter::traits::iterator::Iterator>::next"), "<bitflags::iter::IterNamed as core::iter::traits::iterator::Iterator>::next");
+    assert_eq!(
+        astmap::no_args("<bitflags::iter::IterNamed<B> as core::iter::traits::iterator::Iterator>::next"),
+        "<bitflags::iter::IterNamed as core::iter::traits::iterator::Iterator>::next"
+    );
     // The claim calls the instance `demo::Bag::<u8>::new`; rustc resolves the scope to the
     // definition `demo::Bag::<T>::new`.
     let old = "pub struct Bag<T>(Vec<T>);\nimpl<T> Bag<T> {\n    pub fn new() -> Self {\n        Bag(Vec::new())\n    }\n}\n";
-    let new = "pub struct Bag<T>(Vec<T>);\nimpl<T> Bag<T> {\n    pub fn new() -> Self {\n        let _marker = 1u8;\n        Bag(Vec::new())\n    }\n}\n";
+    let new =
+        "pub struct Bag<T>(Vec<T>);\nimpl<T> Bag<T> {\n    pub fn new() -> Self {\n        let _marker = 1u8;\n        Bag(Vec::new())\n    }\n}\n";
     let (_dir, tree) = load_files(&[("src/lib.rs", new)]);
     let method = tree.items.keys().find(|path| path.ends_with("::new")).unwrap().clone();
     let intent = "use semilla_intent::prelude::*;\n#[same(demo::Bag::new)]\nfn bag_new() -> bool { let _ = (before::demo::Bag::<u8>::new(), after::demo::Bag::<u8>::new()); true }\n";
     let def_old = format!("before::{}", method.replace("::new", "::<T>::new"));
     let def_new = format!("after::{}", method.replace("::new", "::<T>::new"));
     let call = method.replace("::new", "::<u8>::new");
-    let data = compiled(&[("before::demo::Bag::new", Some(def_old.as_str())), ("after::demo::Bag::new", Some(def_new.as_str()))], &[("bag_new", &[call.as_str()], &[call.as_str()])], &[]);
+    let data = compiled(
+        &[
+            ("before::demo::Bag::new", Some(def_old.as_str())),
+            ("after::demo::Bag::new", Some(def_new.as_str())),
+        ],
+        &[("bag_new", &[call.as_str()], &[call.as_str()])],
+        &[],
+    );
     let run = run79(&[("src/lib.rs", old)], &[("src/lib.rs", new)], Some(intent), Some(Ok(data)), true);
     let inserted = run.entry("added", &format!("{method}/S0"));
     assert_eq!((inserted.state, inserted.by.as_str()), (AstState::Claim, "i1"), "{:?}", run.map().anchors);
@@ -288,17 +365,37 @@ fn the_anchor_comes_from_the_definition_that_rustc_resolved_never_from_the_text(
     // No compiled claims: no anchor, and the map says why.
     let run = run79(&files(&lib(OLD)), &files(&lib(NEW)), Some(CLAIM_F), None, false);
     assert!(open(run.entry("added", "demo::f/S1")));
-    assert!(run.map().gap.as_deref().is_some_and(|gap| gap.contains("the claims that rustc compiles")), "{:?}", run.map().gap);
+    assert!(
+        run.map().gap.as_deref().is_some_and(|gap| gap.contains("the claims that rustc compiles")),
+        "{:?}",
+        run.map().gap
+    );
     // The scope text `demo::f` resolves (by rustc) to `demo::g`: the anchor is `g`.
-    let data = compiled(&[("before::demo::f", Some("before::demo::g")), ("after::demo::f", Some("after::demo::g"))], &[("f_same", &["demo::g"], &["demo::g"])], &[]);
+    let data = compiled(
+        &[("before::demo::f", Some("before::demo::g")), ("after::demo::f", Some("after::demo::g"))],
+        &[("f_same", &["demo::g"], &["demo::g"])],
+        &[],
+    );
     let run = run79(&files(&lib(OLD)), &files(&lib(NEW)), Some(CLAIM_F), Some(Ok(data)), false);
     assert!(open(run.entry("added", "demo::f/S1")));
     assert_eq!(run.entry("added", "demo::g/S0").state, AstState::Claim);
     // A property that does not call the new version gives no anchor of it.
-    let data = compiled(&[("before::demo::f", Some("before::demo::f")), ("after::demo::f", Some("after::demo::f"))], &[("f_same", &["demo::f"], &[])], &[]);
+    let data = compiled(
+        &[("before::demo::f", Some("before::demo::f")), ("after::demo::f", Some("after::demo::f"))],
+        &[("f_same", &["demo::f"], &[])],
+        &[],
+    );
     let run = run79(&files(&lib(OLD)), &files(&lib(NEW)), Some(CLAIM_F), Some(Ok(data)), false);
-    assert!(run.map().anchors.iter().any(|line| line.contains("does not call `after::demo::f`")), "{:?}", run.map().anchors);
-    assert!(run.map().anchors.iter().any(|line| line == "i1: same `demo::f` → (none)"), "{:?}", run.map().anchors);
+    assert!(
+        run.map().anchors.iter().any(|line| line.contains("does not call `after::demo::f`")),
+        "{:?}",
+        run.map().anchors
+    );
+    assert!(
+        run.map().anchors.iter().any(|line| line == "i1: same `demo::f` → (none)"),
+        "{:?}",
+        run.map().anchors
+    );
 }
 
 const OLD_ADD: &str = "pub fn f(x: u32) -> u32 {\n    x + 1\n}\n";
@@ -308,7 +405,11 @@ const NEW_ADD: &str = "pub fn f(x: u32) -> u32 {\n    x + 1\n}\n\npub fn g(x: u3
 #[test]
 fn an_anchor_whose_node_and_kind_fit_is_no_error() {
     let intent = "use semilla_intent::prelude::*;\n#[new(demo::g)]\nfn g_new(x: u32) -> bool { after::demo::g(x) == after::demo::f(x) * 2 }\n";
-    let data = compiled(&[("after::demo::g", Some("after::demo::g"))], &[("g_new", &[], &["demo::g", "demo::f"])], &[]);
+    let data = compiled(
+        &[("after::demo::g", Some("after::demo::g"))],
+        &[("g_new", &[], &["demo::g", "demo::f"])],
+        &[],
+    );
     let run = run79(&files(&lib(OLD_ADD)), &files(&lib(NEW_ADD)), Some(intent), Some(Ok(data)), false);
     assert!(run.map().errors.is_empty(), "{:?}", run.map().errors);
     assert_eq!(run.entry("added", "demo::g").state, AstState::Claim);
@@ -322,20 +423,46 @@ fn an_anchor_that_does_not_fit_is_an_error_of_its_claim_with_the_place_and_the_e
     let data = compiled(&[("after::demo::f", Some("after::demo::f"))], &[("f_new", &[], &["demo::f"])], &[]);
     let run = run79(&files(&lib(OLD_ADD)), &files(&lib(NEW_ADD)), Some(intent), Some(Ok(data)), false);
     assert_eq!(run.map().errors.len(), 1, "{:?}", run.map().errors);
-    assert!(run.map().errors[0].starts_with("i1 claims.rs:2:7: [S0120] `#[new(demo::f)]` expects an item that the step adds"), "{}", run.map().errors[0]);
+    assert!(
+        run.map().errors[0].starts_with("i1 claims.rs:2:7: [S0120] `#[new(demo::f)]` expects an item that the step adds"),
+        "{}",
+        run.map().errors[0]
+    );
     let claim = run.outcome.report.intent_claims.iter().find(|claim| claim.id == "i1").unwrap();
     assert_eq!(claim.result, IntentResult::Error, "{claim:?}");
     assert!(!run.outcome.report.accepted());
     // A relation of a function: the expected kind is a type.
     let intent = "use semilla_intent::prelude::*;\n#[relation(before::demo::f, after::demo::f)]\nfn rel(b: u32, a: u32) -> bool { a == b }\n";
-    let data = compiled(&[("before::demo::f", Some("before::demo::f")), ("after::demo::f", Some("after::demo::f"))], &[], &[]);
+    let data = compiled(
+        &[("before::demo::f", Some("before::demo::f")), ("after::demo::f", Some("after::demo::f"))],
+        &[],
+        &[],
+    );
     let run = run79(&files(&lib(OLD_ADD)), &files(&lib(NEW_ADD)), Some(intent), Some(Ok(data)), false);
-    assert!(run.map().errors.iter().any(|error| error.contains("a relation expects a type")), "{:?}", run.map().errors);
+    assert!(
+        run.map().errors.iter().any(|error| error.contains("a relation expects a type")),
+        "{:?}",
+        run.map().errors
+    );
     // A definition with no node in a tree with a name record (an item that a macro makes).
     let intent = "use semilla_intent::prelude::*;\n#[same(demo::made)]\nfn made() {}\n";
-    let data = compiled(&[("before::demo::made", Some("before::demo::made")), ("after::demo::made", Some("after::demo::made"))], &[], &[]);
+    let data = compiled(
+        &[
+            ("before::demo::made", Some("before::demo::made")),
+            ("after::demo::made", Some("after::demo::made")),
+        ],
+        &[],
+        &[],
+    );
     let run = run79(&files(&lib(OLD_ADD)), &files(&lib(NEW_ADD)), Some(intent), Some(Ok(data)), true);
-    assert!(run.map().errors.iter().any(|error| error.contains("has no node of it; expected an item of the source")), "{:?}", run.map().errors);
+    assert!(
+        run.map()
+            .errors
+            .iter()
+            .any(|error| error.contains("has no node of it; expected an item of the source")),
+        "{:?}",
+        run.map().errors
+    );
 }
 
 const OLD_T: &str = "pub struct Cart {\n    pub items: Vec<u32>,\n}\n\npub fn total(c: &Cart) -> u32 {\n    c.items.iter().sum()\n}\n";
@@ -345,25 +472,58 @@ const NEW_T: &str = "pub struct Cart {\n    pub entries: Vec<u64>,\n    pub extr
 #[test]
 fn a_relation_maps_the_two_types_and_each_field_that_it_reads() {
     let intent = "use semilla_intent::prelude::*;\n#[relation(before::demo::Cart, after::demo::Cart)]\nfn cart(b: &before::demo::Cart, a: &after::demo::Cart) -> bool { a.entries.len() == b.items.len() }\n";
-    let data = compiled(&[("before::demo::Cart", Some("before::demo::Cart")), ("after::demo::Cart", Some("after::demo::Cart"))], &[], &[("cart", 0, "demo::Cart", "items"), ("cart", 1, "demo::Cart", "entries")]);
+    let data = compiled(
+        &[
+            ("before::demo::Cart", Some("before::demo::Cart")),
+            ("after::demo::Cart", Some("after::demo::Cart")),
+        ],
+        &[],
+        &[("cart", 0, "demo::Cart", "items"), ("cart", 1, "demo::Cart", "entries")],
+    );
     let run = run79(&files(&lib(OLD_T)), &files(&lib(NEW_T)), Some(intent), Some(Ok(data)), false);
     assert!(run.map().errors.is_empty(), "{:?}", run.map().errors);
-    for entry in run.map().entries.iter().filter(|entry| entry.at == "demo::Cart.items" || entry.at == "demo::Cart.entries" || entry.at == "demo::Cart") {
+    for entry in run
+        .map()
+        .entries
+        .iter()
+        .filter(|entry| entry.at == "demo::Cart.items" || entry.at == "demo::Cart.entries" || entry.at == "demo::Cart")
+    {
         assert_eq!((entry.state, entry.rule.as_str()), (AstState::Claim, "R79.2-4"), "{entry:?}");
     }
-    assert!(run.map().anchors.iter().any(|line| line.contains("reads `demo::Cart.items` | `demo::Cart.entries`")), "{:?}", run.map().anchors);
+    assert!(
+        run.map()
+            .anchors
+            .iter()
+            .any(|line| line.contains("reads `demo::Cart.items` | `demo::Cart.entries`")),
+        "{:?}",
+        run.map().anchors
+    );
 }
 
 // rule- R79.2-4
 #[test]
 fn a_relation_does_not_map_a_field_that_it_does_not_read() {
     let intent = "use semilla_intent::prelude::*;\n#[relation(before::demo::Cart, after::demo::Cart)]\nfn cart(b: &before::demo::Cart, a: &after::demo::Cart) -> bool { a.entries.len() == b.items.len() }\n";
-    let data = compiled(&[("before::demo::Cart", Some("before::demo::Cart")), ("after::demo::Cart", Some("after::demo::Cart"))], &[], &[("cart", 0, "demo::Cart", "items"), ("cart", 1, "demo::Cart", "entries")]);
+    let data = compiled(
+        &[
+            ("before::demo::Cart", Some("before::demo::Cart")),
+            ("after::demo::Cart", Some("after::demo::Cart")),
+        ],
+        &[],
+        &[("cart", 0, "demo::Cart", "items"), ("cart", 1, "demo::Cart", "entries")],
+    );
     let run = run79(&files(&lib(OLD_T)), &files(&lib(NEW_T)), Some(intent), Some(Ok(data)), false);
     let extra = run.entry("added", "demo::Cart.extra");
     assert_ne!(extra.state, AstState::Claim, "{extra:?}");
     // A read of a type that is not a type of the relation maps nothing.
-    let data = compiled(&[("before::demo::Cart", Some("before::demo::Cart")), ("after::demo::Cart", Some("after::demo::Cart"))], &[], &[("cart", 1, "demo::Other", "extra")]);
+    let data = compiled(
+        &[
+            ("before::demo::Cart", Some("before::demo::Cart")),
+            ("after::demo::Cart", Some("after::demo::Cart")),
+        ],
+        &[],
+        &[("cart", 1, "demo::Other", "extra")],
+    );
     let run = run79(&files(&lib(OLD_T)), &files(&lib(NEW_T)), Some(intent), Some(Ok(data)), false);
     assert_ne!(run.entry("added", "demo::Cart.extra").state, AstState::Claim);
 }
@@ -377,7 +537,10 @@ fn the_matcher_maps_a_node_with_a_partner() {
     let run = run79(&files(&lib(OLD_M)), &files(&lib(NEW_M)), None, None, false);
     let moved: Vec<_> = run.map().entries.iter().filter(|entry| entry.change == "moved").collect();
     assert!(!moved.is_empty(), "{:#?}", run.map().entries);
-    assert!(moved.iter().all(|entry| entry.state == AstState::Semilla && entry.rule == "R79.3-1"), "{moved:?}");
+    assert!(
+        moved.iter().all(|entry| entry.state == AstState::Semilla && entry.rule == "R79.3-1"),
+        "{moved:?}"
+    );
     let literal = run.map().entries.iter().find(|entry| entry.node == "literal").expect("a changed literal");
     assert_eq!((literal.state, literal.by.as_str()), (AstState::Semilla, "a pair at one place"));
 }
@@ -396,10 +559,21 @@ const NEW_DOC: &str = "/// The next value.\npub fn f(x: u32) -> u32 {\n    // on
 #[test]
 fn a_doc_a_comment_and_test_code_are_mapped_by_semilla() {
     let run = run79(&files(&lib(OLD)), &files(&lib(NEW_DOC)), None, None, false);
-    assert!(run.map().entries.iter().all(|entry| entry.state == AstState::Semilla), "{:#?}", run.map().entries);
+    assert!(
+        run.map().entries.iter().all(|entry| entry.state == AstState::Semilla),
+        "{:#?}",
+        run.map().entries
+    );
     let test = run.entry("added", "demo::tests::t");
-    assert_eq!((test.rule.as_str(), test.by.as_str()), ("R79.3-2", "test, bench, or example code: no claim names it"));
-    assert!(run.map().entries.iter().any(|entry| entry.node == "docs" && entry.rule == "R79.3-2"), "{:#?}", run.map().entries);
+    assert_eq!(
+        (test.rule.as_str(), test.by.as_str()),
+        ("R79.3-2", "test, bench, or example code: no claim names it")
+    );
+    assert!(
+        run.map().entries.iter().any(|entry| entry.node == "docs" && entry.rule == "R79.3-2"),
+        "{:#?}",
+        run.map().entries
+    );
 }
 
 // rule- R79.3-2
@@ -407,7 +581,11 @@ fn a_doc_a_comment_and_test_code_are_mapped_by_semilla() {
 fn a_statement_of_code_that_is_not_a_test_is_not_mapped_by_the_rule_of_no_code() {
     let new = NEW_DOC.replace("    a\n}\n\npub fn g", "    let c = 1;\n    a\n}\n\npub fn g");
     let run = run79(&files(&lib(OLD)), &files(&lib(&new)), None, None, false);
-    assert!(run.map().entries.iter().any(|entry| entry.at.starts_with("demo::f/") && open(entry)), "{:#?}", run.map().entries);
+    assert!(
+        run.map().entries.iter().any(|entry| entry.at.starts_with("demo::f/") && open(entry)),
+        "{:#?}",
+        run.map().entries
+    );
 }
 
 const OLD_R: &str = "pub fn f(x: u32) -> u32 {\n    helper(x)\n}\n\nfn helper(x: u32) -> u32 {\n    x + 1\n}\n\nfn dead_a(x: u32) -> u32 {\n    dead_b(x)\n}\n\nfn dead_b(x: u32) -> u32 {\n    dead_a(x)\n}\n\npub fn api(x: u32) -> u32 {\n    x\n}\n";
@@ -421,7 +599,11 @@ fn a_removed_item_with_no_reader_is_mapped_by_semilla() {
         // Two removed items that read only each other have no reader.
         for at in ["demo::dead_a", "demo::dead_b"] {
             let entry = run.entry("removed", at);
-            assert_eq!((entry.state, entry.rule.as_str()), (AstState::Semilla, "R79.3-3"), "names: {names}: {entry:?}");
+            assert_eq!(
+                (entry.state, entry.rule.as_str()),
+                (AstState::Semilla, "R79.3-3"),
+                "names: {names}: {entry:?}"
+            );
         }
     }
 }
@@ -449,7 +631,11 @@ fn an_added_item_that_no_old_code_reaches_is_mapped_by_semilla() {
     for names in [false, true] {
         let run = run79(&files(&lib(OLD_A)), &files(&lib(NEW_A)), None, None, names);
         let entry = run.entry("added", "demo::extra");
-        assert_eq!((entry.state, entry.rule.as_str()), (AstState::Semilla, "R79.3-4"), "names: {names}: {entry:?}");
+        assert_eq!(
+            (entry.state, entry.rule.as_str()),
+            (AstState::Semilla, "R79.3-4"),
+            "names: {names}: {entry:?}"
+        );
     }
 }
 
@@ -473,11 +659,31 @@ const NEW_U: &str = "use std::collections::BTreeMap;\nuse std::collections::Hash
 #[test]
 fn an_unused_use_line_and_a_use_line_of_changed_readers_are_mapped_by_semilla() {
     let run = run79(&files(&lib(OLD_U)), &files(&lib(NEW_U)), None, None, true);
-    let states: Vec<(AstState, String)> = run.map().entries.iter().filter(|entry| entry.node == "`use` line").map(|entry| (entry.state, entry.by.clone())).collect();
+    let states: Vec<(AstState, String)> = run
+        .map()
+        .entries
+        .iter()
+        .filter(|entry| entry.node == "`use` line")
+        .map(|entry| (entry.state, entry.by.clone()))
+        .collect();
     assert_eq!(states.len(), 3, "{:#?}", run.map().entries);
     // `BTreeMap` has no reader; `HashSet` and `BTreeSet` have readers that change (`f`, `g`).
-    assert_eq!(states.iter().filter(|(state, by)| *state == AstState::Semilla && by == "an unused `use` line (the name record)").count(), 1, "{states:?}");
-    assert_eq!(states.iter().filter(|(state, by)| *state == AstState::Semilla && by.starts_with("a part of the changes of its readers")).count(), 2, "{states:?}");
+    assert_eq!(
+        states
+            .iter()
+            .filter(|(state, by)| *state == AstState::Semilla && by == "an unused `use` line (the name record)")
+            .count(),
+        1,
+        "{states:?}"
+    );
+    assert_eq!(
+        states
+            .iter()
+            .filter(|(state, by)| *state == AstState::Semilla && by.starts_with("a part of the changes of its readers"))
+            .count(),
+        2,
+        "{states:?}"
+    );
 }
 
 // rule+ R79.3-5
@@ -489,7 +695,14 @@ fn a_use_line_that_only_moves_names_between_the_lines_of_its_module_is_mapped_by
     let lines: Vec<_> = run.map().entries.iter().filter(|entry| entry.node == "`use` line").collect();
     assert_eq!(lines.len(), 3, "{:#?}", run.map().entries);
     for entry in lines {
-        assert_eq!((entry.state, entry.by.as_str()), (AstState::Semilla, "a new form of the `use` lines: each name of the line stays imported in its module"), "{entry:?}");
+        assert_eq!(
+            (entry.state, entry.by.as_str()),
+            (
+                AstState::Semilla,
+                "a new form of the `use` lines: each name of the line stays imported in its module"
+            ),
+            "{entry:?}"
+        );
     }
 }
 
@@ -519,7 +732,9 @@ fn the_pass_is_polynomial_on_a_large_step() {
     let mut new = String::new();
     for index in 0..300 {
         old.push_str(&format!("pub fn old_{index}(x: u32) -> u32 {{\n    let a = x + {index};\n    a\n}}\n"));
-        new.push_str(&format!("pub fn new_{index}(x: u32) -> u32 {{\n    let a = x * {index};\n    let b = a + 1;\n    b\n}}\n"));
+        new.push_str(&format!(
+            "pub fn new_{index}(x: u32) -> u32 {{\n    let a = x * {index};\n    let b = a + 1;\n    b\n}}\n"
+        ));
     }
     let started = std::time::Instant::now();
     let run = run79(&[("src/lib.rs", &old)], &[("src/lib.rs", &new)], None, None, true);
@@ -550,10 +765,16 @@ fn a_node_that_is_not_mapped_gives_its_texts_and_a_template() {
     let entry = run.entry("added", "demo::f/S1");
     assert_eq!(entry.after, "let b = a + 0;");
     assert!(entry.before.is_empty());
-    assert_eq!(entry.template, "#[same(demo::f)] fn f(x: u32) -> bool { after::demo::f(x) == before::demo::f(x) }");
+    assert_eq!(
+        entry.template,
+        "#[same(demo::f)] fn f(x: u32) -> bool { after::demo::f(x) == before::demo::f(x) }"
+    );
     // [R92.3-1] The node has no MIR element and no partner: an addition, with its template.
     let lines = astmap::lines(run.map(), None, 0).join("\n");
-    assert!(lines.contains("[R92.3-1]: added `let` `demo::f/S1` (src/lib.rs:4): add, syntax only in f3"), "{lines}");
+    assert!(
+        lines.contains("[R92.3-1]: added `let` `demo::f/S1` (src/lib.rs:4): add, syntax only in f3"),
+        "{lines}"
+    );
 }
 
 // rule- R79.5-1
@@ -575,7 +796,10 @@ fn the_coverage_line_of_the_map_replaces_the_ast_line_and_the_node_lines_follow_
     let gap = run.outcome.report.gap_lines(Some(10));
     // [R106.1-2] A step with a statement has the line of the phases first (design 106).
     assert!(gap[0].trim_start().starts_with("phases: the statements explain "), "{gap:#?}");
-    assert!(gap[1].trim_start().starts_with("changed lines: ") && gap[1].contains("; changed nodes: "), "{gap:#?}");
+    assert!(
+        gap[1].trim_start().starts_with("changed lines: ") && gap[1].contains("; changed nodes: "),
+        "{gap:#?}"
+    );
     // A node that is not mapped is no reject: the step passes with J > 0.
     assert!(run.map().entries.iter().any(open));
     run.outcome.report.intent_claims.retain(|claim| claim.result != IntentResult::Claimed);
@@ -588,7 +812,10 @@ fn a_report_with_no_map_has_no_coverage_line() {
     let mut run = run79(&files(&lib(OLD)), &files(&lib(NEW)), Some(CLAIM_F), Some(Ok(f_links())), false);
     run.outcome.report.ast = None;
     let lines = intent::semantic_lines(&run.outcome.report, Some(10));
-    assert!(!lines.iter().any(|line| line.contains("AST changes") || line.contains("changed nodes:")), "{lines:#?}");
+    assert!(
+        !lines.iter().any(|line| line.contains("AST changes") || line.contains("changed nodes:")),
+        "{lines:#?}"
+    );
     assert!(!run.outcome.report.gap_lines(Some(10)).iter().any(|line| line.contains("changed nodes:")));
 }
 
@@ -598,10 +825,17 @@ fn a_step_with_no_intent_file_has_the_coverage_line_and_the_full_text_lists_each
     let run = run79(&files(&lib(OLD)), &files(&lib(NEW)), None, None, false);
     let short = intent::semantic_lines(&run.outcome.report, Some(10));
     assert!(!short.iter().any(|line| line.contains("AST changes")), "{short:#?}");
-    assert!(run.outcome.report.gap_lines(Some(10))[0].trim_start().starts_with("changed lines: ") && run.outcome.report.gap_lines(Some(10))[0].contains("; changed nodes: "));
+    assert!(
+        run.outcome.report.gap_lines(Some(10))[0].trim_start().starts_with("changed lines: ")
+            && run.outcome.report.gap_lines(Some(10))[0].contains("; changed nodes: ")
+    );
     // The full text lists each node with its number.
     let full = intent::semantic_lines(&run.outcome.report, None);
-    assert_eq!(full.iter().filter(|line| line.trim_start().starts_with('n')).count(), run.map().nodes, "{full:#?}");
+    assert_eq!(
+        full.iter().filter(|line| line.trim_start().starts_with('n')).count(),
+        run.map().nodes,
+        "{full:#?}"
+    );
 }
 
 // rule- R90.5-3
@@ -609,7 +843,10 @@ fn a_step_with_no_intent_file_has_the_coverage_line_and_the_full_text_lists_each
 fn a_step_with_no_intent_file_shows_no_claim_section_and_no_node_line_in_the_semantic_lines() {
     let run = run79(&files(&lib(OLD)), &files(&lib(NEW)), None, None, false);
     let short = intent::semantic_lines(&run.outcome.report, Some(10)).join("\n");
-    assert!(!short.contains("semantic changes") && !short.contains("not mapped [") && !short.contains("template:"), "{short}");
+    assert!(
+        !short.contains("semantic changes") && !short.contains("not mapped [") && !short.contains("template:"),
+        "{short}"
+    );
     assert!(run.outcome.report.intent_claims.is_empty() && run.outcome.report.coverage.is_empty());
 }
 
@@ -623,25 +860,46 @@ fn an_added_impl_block_and_its_associated_type_take_the_state_of_its_members() {
     let next = new.items.keys().find(|path| path.ends_with("::next")).expect("the method").clone();
     let def = format!("after::{next}");
     let intent = "use semilla_intent::prelude::*;\n#[new(<demo::W as core::iter::Iterator>::next)]\nfn next_new() -> bool { true }\n";
-    let data = compiled(&[("after::demo::W::next", Some(def.as_str()))], &[("next_new", &[], &[next.as_str()])], &[]);
+    let data = compiled(
+        &[("after::demo::W::next", Some(def.as_str()))],
+        &[("next_new", &[], &[next.as_str()])],
+        &[],
+    );
     let run = run79(&[("src/lib.rs", OLD_I)], &[("src/lib.rs", NEW_I)], Some(intent), Some(Ok(data)), true);
     assert!(run.map().errors.is_empty(), "{:?}", run.map().errors);
     for node in ["fn", "impl", "type"] {
-        let entry = run.map().entries.iter().find(|entry| entry.node == node).unwrap_or_else(|| panic!("no {node}: {:#?}", run.map().entries));
+        let entry = run
+            .map()
+            .entries
+            .iter()
+            .find(|entry| entry.node == node)
+            .unwrap_or_else(|| panic!("no {node}: {:#?}", run.map().entries));
         assert_eq!(entry.state, AstState::Claim, "{entry:?}");
         assert_eq!(entry.by, "i1", "{entry:?}");
     }
-    assert!(run.map().entries.iter().any(|entry| entry.node == "impl" && entry.rule == "R79.3-6"), "{:#?}", run.map().entries);
+    assert!(
+        run.map().entries.iter().any(|entry| entry.node == "impl" && entry.rule == "R79.3-6"),
+        "{:#?}",
+        run.map().entries
+    );
 }
 
 // rule+ R79.3-6
 #[test]
 fn an_added_module_file_takes_the_state_of_the_items_below_its_path() {
     let old = [("src/lib.rs", "pub fn f() -> u32 {\n    1\n}\n")];
-    let new = [("src/lib.rs", "mod extra;\n\npub fn f() -> u32 {\n    1\n}\n"), ("src/extra.rs", "pub fn unused() -> u32 {\n    2\n}\n")];
+    let new = [
+        ("src/lib.rs", "mod extra;\n\npub fn f() -> u32 {\n    1\n}\n"),
+        ("src/extra.rs", "pub fn unused() -> u32 {\n    2\n}\n"),
+    ];
     let run = run79(&old, &new, None, None, false);
     let module = run.entry("added", "demo::extra");
-    assert_eq!((module.state, module.rule.as_str()), (AstState::Semilla, "R79.3-6"), "{:#?}", run.map().entries);
+    assert_eq!(
+        (module.state, module.rule.as_str()),
+        (AstState::Semilla, "R79.3-6"),
+        "{:#?}",
+        run.map().entries
+    );
 }
 
 // rule- R79.3-6
@@ -649,10 +907,19 @@ fn an_added_module_file_takes_the_state_of_the_items_below_its_path() {
 fn an_added_impl_block_with_a_member_that_is_not_mapped_is_not_mapped() {
     let run = run79(&[("src/lib.rs", OLD_I)], &[("src/lib.rs", NEW_I)], None, None, true);
     for node in ["fn", "impl", "type"] {
-        let entry = run.map().entries.iter().find(|entry| entry.node == node).unwrap_or_else(|| panic!("no {node}: {:#?}", run.map().entries));
+        let entry = run
+            .map()
+            .entries
+            .iter()
+            .find(|entry| entry.node == node)
+            .unwrap_or_else(|| panic!("no {node}: {:#?}", run.map().entries));
         assert!(open(entry), "{entry:?}");
     }
     // The method of the trait impl gives its qualified path, not a template.
     let method = run.map().entries.iter().find(|entry| entry.node == "fn").unwrap();
-    assert!(method.template.starts_with("no template: an item of a trait impl has no plain path"), "{}", method.template);
+    assert!(
+        method.template.starts_with("no template: an item of a trait impl has no plain path"),
+        "{}",
+        method.template
+    );
 }

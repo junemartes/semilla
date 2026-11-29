@@ -23,7 +23,20 @@ pub(crate) struct Texts<'a> {
 }
 
 /// The variables that can change the result of a git command. Semilla removes each one.
-const REMOVED_ENV: &[&str] = &["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG", "GIT_NAMESPACE", "GIT_ATTR_SOURCE"];
+const REMOVED_ENV: &[&str] = &[
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_EXTERNAL_DIFF",
+    "GIT_DIFF_OPTS",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG",
+    "GIT_NAMESPACE",
+    "GIT_ATTR_SOURCE",
+];
 
 /// A folder that the function removes at its end.
 struct Scratch(PathBuf);
@@ -38,8 +51,15 @@ impl Drop for Scratch {
 fn scratch() -> Option<Scratch> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     for _ in 0..16 {
-        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|time| time.subsec_nanos()).unwrap_or(0);
-        let dir = std::env::temp_dir().join(format!("semilla-linediff-{}-{}-{stamp}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|time| time.subsec_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!(
+            "semilla-linediff-{}-{}-{stamp}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         if std::fs::create_dir(&dir).is_ok() {
             return Some(Scratch(dir));
         }
@@ -85,7 +105,10 @@ pub(crate) fn git_hunks(files: &[Texts]) -> Option<Vec<Vec<GitHunk>>> {
         } else if let Some(rest) = line.strip_prefix("@@ -") {
             let (old, rest) = rest.split_once(" +")?;
             let (new, _) = rest.split_once(" @@")?;
-            out[current?].push(GitHunk { old: header_side(old)?, new: header_side(new)? });
+            out[current?].push(GitHunk {
+                old: header_side(old)?,
+                new: header_side(new)?,
+            });
         }
     }
     // The check of the output: the lines that are in no hunk are equal lines of the two texts.
@@ -109,7 +132,13 @@ fn header_side(text: &str) -> Option<(usize, usize)> {
 fn run(root: &Path) -> Option<String> {
     let mut command = Command::new("git");
     command.arg("--no-pager");
-    for setting in ["core.quotePath=false", "core.autocrlf=false", "core.safecrlf=false", "core.attributesFile=/dev/null", "core.fsmonitor=false"] {
+    for setting in [
+        "core.quotePath=false",
+        "core.autocrlf=false",
+        "core.safecrlf=false",
+        "core.attributesFile=/dev/null",
+        "core.fsmonitor=false",
+    ] {
         command.arg("-c").arg(setting);
     }
     command.arg("diff").arg("--no-index");
@@ -118,7 +147,14 @@ fn run(root: &Path) -> Option<String> {
     for name in REMOVED_ENV {
         command.env_remove(name);
     }
-    command.env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_SYSTEM", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_ATTR_NOSYSTEM", "1").env("GIT_TERMINAL_PROMPT", "0").env("GIT_OPTIONAL_LOCKS", "0").env("LC_ALL", "C");
+    command
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_ATTR_NOSYSTEM", "1")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("LC_ALL", "C");
     // Git does not look for a repository above the folder.
     command.env("GIT_CEILING_DIRECTORIES", root);
     command.current_dir(root).stdin(Stdio::null()).stderr(Stdio::null());
@@ -162,10 +198,22 @@ mod tests {
     #[test]
     fn the_command_gives_the_hunks_of_each_file() {
         let files = [
-            Texts { old: Some("a\nb\nc\n"), new: Some("a\nB\nc\nd\n") },
-            Texts { old: None, new: Some("new\n") },
-            Texts { old: Some("x\ny\n"), new: None },
-            Texts { old: Some("1\n2\n3\n"), new: Some("1\n3\n") },
+            Texts {
+                old: Some("a\nb\nc\n"),
+                new: Some("a\nB\nc\nd\n"),
+            },
+            Texts {
+                old: None,
+                new: Some("new\n"),
+            },
+            Texts {
+                old: Some("x\ny\n"),
+                new: None,
+            },
+            Texts {
+                old: Some("1\n2\n3\n"),
+                new: Some("1\n3\n"),
+            },
         ];
         let hunks = git_hunks(&files).expect("git runs");
         assert_eq!(hunks[0], [GitHunk { old: (2, 1), new: (2, 1) }, GitHunk { old: (3, 0), new: (4, 1) }]);
@@ -173,15 +221,29 @@ mod tests {
         assert_eq!(hunks[2], [GitHunk { old: (1, 2), new: (0, 0) }]);
         assert_eq!(hunks[3], [GitHunk { old: (2, 1), new: (1, 0) }]);
         // A line with a different line ending is a changed line of git.
-        let hunks = git_hunks(&[Texts { old: Some("a\r\nb\n"), new: Some("a\nb\n") }]).unwrap();
+        let hunks = git_hunks(&[Texts {
+            old: Some("a\r\nb\n"),
+            new: Some("a\nb\n"),
+        }])
+        .unwrap();
         assert_eq!(hunks[0], [GitHunk { old: (1, 1), new: (1, 1) }]);
         // Negative: equal texts have no hunk.
-        assert_eq!(git_hunks(&[Texts { old: Some("a\n"), new: Some("a\n") }]).unwrap()[0], []);
+        assert_eq!(
+            git_hunks(&[Texts {
+                old: Some("a\n"),
+                new: Some("a\n")
+            }])
+            .unwrap()[0],
+            []
+        );
     }
 
     #[test]
     fn hunks_that_are_not_a_diff_of_the_texts_do_not_agree() {
-        let texts = Texts { old: Some("a\nb\nc\n"), new: Some("a\nB\nc\n") };
+        let texts = Texts {
+            old: Some("a\nb\nc\n"),
+            new: Some("a\nB\nc\n"),
+        };
         assert!(agrees(&texts, &[GitHunk { old: (2, 1), new: (2, 1) }]));
         // Negative: the hunk is at a line that is equal, and the changed line is in no hunk.
         assert!(!agrees(&texts, &[GitHunk { old: (1, 1), new: (1, 1) }]));

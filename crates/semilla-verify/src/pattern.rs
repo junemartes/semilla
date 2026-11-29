@@ -47,7 +47,11 @@ fn matches(pattern: &Node, node: &Node, bindings: &mut BTreeMap<String, String>)
     if pattern.children.is_empty() {
         return pattern.text == node.text;
     }
-    pattern.children.iter().zip(&node.children).all(|(p, n)| p.role == n.role && matches(p, n, bindings))
+    pattern
+        .children
+        .iter()
+        .zip(&node.children)
+        .all(|(p, n)| p.role == n.role && matches(p, n, bindings))
 }
 
 /// Builds the text of `to` with the bindings, in normalized token form.
@@ -95,24 +99,46 @@ fn sites<'a>(pattern: &Node, root: &'a Node, out: &mut Vec<(Vec<String>, &'a Nod
 }
 
 fn to_anchor(item: &str, path: &[String]) -> Anchor {
-    let text = std::iter::once(item.to_string()).chain(path.iter().cloned()).collect::<Vec<_>>().join("/");
+    let text = std::iter::once(item.to_string())
+        .chain(path.iter().cloned())
+        .collect::<Vec<_>>()
+        .join("/");
     text.parse().unwrap_or_else(|_| Anchor::item(item))
 }
 
 pub fn check(context: &Context, claim: &Claim) -> Outcome {
     let (Some(from), Some(to)) = (claim.arg_str("from"), claim.arg_str("to")) else {
-        return outcome(ClaimStatus::Malformed { reason: "`rewrite-pattern` needs `from` and `to`".into() }, Vec::new());
+        return outcome(
+            ClaimStatus::Malformed {
+                reason: "`rewrite-pattern` needs `from` and `to`".into(),
+            },
+            Vec::new(),
+        );
     };
     let Some(pattern) = parse_pattern(from) else {
-        return outcome(ClaimStatus::Malformed { reason: format!("`{from}` is not an expression pattern") }, Vec::new());
+        return outcome(
+            ClaimStatus::Malformed {
+                reason: format!("`{from}` is not an expression pattern"),
+            },
+            Vec::new(),
+        );
     };
     if parse_pattern(to).is_none() {
-        return outcome(ClaimStatus::Malformed { reason: format!("`{to}` is not an expression pattern") }, Vec::new());
+        return outcome(
+            ClaimStatus::Malformed {
+                reason: format!("`{to}` is not an expression pattern"),
+            },
+            Vec::new(),
+        );
     }
     // The scope: one item (the anchor), or the whole workspace.
     // The scope: an item, or a module or a crate (all its items).
     let scope = claim.at.as_ref().map(|a| a.item.clone());
-    let in_scope = |item: &str| scope.as_ref().is_none_or(|scope| item == scope || item.starts_with(&format!("{scope}::")));
+    let in_scope = |item: &str| {
+        scope
+            .as_ref()
+            .is_none_or(|scope| item == scope || item.starts_with(&format!("{scope}::")))
+    };
     // `sites`: `all` (the default), or the exact list of the site anchors.
     let listed: Option<Vec<String>> = match claim.args.get("sites") {
         None => None,
@@ -124,7 +150,9 @@ pub fn check(context: &Context, claim: &Claim) -> Outcome {
     let mut explains = Vec::new();
     let mut rewritten = Vec::new();
     for (index, edit) in context.edits.iter().enumerate() {
-        let (Some(before_anchor), Some(after_anchor)) = (&edit.before, &edit.after) else { continue };
+        let (Some(before_anchor), Some(after_anchor)) = (&edit.before, &edit.after) else {
+            continue;
+        };
         if !in_scope(&before_anchor.item) {
             continue;
         }
@@ -145,7 +173,9 @@ pub fn check(context: &Context, claim: &Claim) -> Outcome {
                 }
             }
             match (site.parent(), after_site.parent()) {
-                (Some(parent), Some(after_parent)) if !parent.path.is_empty() && !matches!(parent.path.last(), Some(Segment::Stmt(_))) || site.path.len() > 1 => {
+                (Some(parent), Some(after_parent))
+                    if !parent.path.is_empty() && !matches!(parent.path.last(), Some(Segment::Stmt(_))) || site.path.len() > 1 =>
+                {
                     site = parent;
                     after_site = after_parent;
                 }
@@ -168,13 +198,21 @@ pub fn check(context: &Context, claim: &Claim) -> Outcome {
             sites(&pattern, body, &mut found);
             for (path, _, _) in found {
                 let anchor = to_anchor(&item.path, &path);
-                if !rewritten.iter().any(|done| done == &anchor || done.contains(&anchor) || anchor.contains(done)) {
+                if !rewritten
+                    .iter()
+                    .any(|done| done == &anchor || done.contains(&anchor) || anchor.contains(done))
+                {
                     missed.push(anchor.to_string());
                 }
             }
         }
         if !missed.is_empty() {
-            let mut result = outcome(ClaimStatus::Refuted { reason: format!("{} site(s) match `{from}` but were not rewritten: {}", missed.len(), missed.join(", ")) }, Vec::new());
+            let mut result = outcome(
+                ClaimStatus::Refuted {
+                    reason: format!("{} site(s) match `{from}` but were not rewritten: {}", missed.len(), missed.join(", ")),
+                },
+                Vec::new(),
+            );
             result.hint = Some("Rewrite the missed sites, or use `sites: [..]` with the exact list.".into());
             return result;
         }
@@ -185,10 +223,20 @@ pub fn check(context: &Context, claim: &Claim) -> Outcome {
         done.sort();
         wanted.sort();
         if done != wanted {
-            return outcome(ClaimStatus::Refuted { reason: format!("`sites` lists {}, but the rewritten sites are {}", wanted.join(", "), done.join(", ")) }, Vec::new());
+            return outcome(
+                ClaimStatus::Refuted {
+                    reason: format!("`sites` lists {}, but the rewritten sites are {}", wanted.join(", "), done.join(", ")),
+                },
+                Vec::new(),
+            );
         }
     }
-    let mut result = outcome(ClaimStatus::Verified { proof: format!("pattern ({} sites)", rewritten.len()) }, explains);
+    let mut result = outcome(
+        ClaimStatus::Verified {
+            proof: format!("pattern ({} sites)", rewritten.len()),
+        },
+        explains,
+    );
     result.before = Some(from.to_string());
     result.after = Some(to.to_string());
     result
@@ -232,4 +280,3 @@ mod tests {
         assert!(!matches(&pattern, &no, &mut BTreeMap::new()));
     }
 }
-

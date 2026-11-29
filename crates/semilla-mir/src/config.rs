@@ -47,8 +47,8 @@ use rustc_data_structures::steal::Steal;
 use rustc_hir::def::DefKind;
 use rustc_middle::mir::visit::{MutVisitor, Visitor};
 use rustc_middle::mir::{
-    self, BasicBlock, BasicBlockData, Body, CallSource, Const, Local, LocalDecl, Location, Operand, Place, Rvalue,
-    SourceInfo, StatementKind, Terminator, TerminatorKind, UnwindAction,
+    self, BasicBlock, BasicBlockData, Body, CallSource, Const, Local, LocalDecl, Location, Operand, Place, Rvalue, SourceInfo, StatementKind,
+    Terminator, TerminatorKind, UnwindAction,
 };
 use rustc_middle::ty::{self, Ty, TyCtxt};
 use rustc_span::def_id::{DefId, LocalDefId};
@@ -105,7 +105,11 @@ impl Source {
             Source::Macro { identity, quiet: false } => Some(identity.clone()),
             Source::Static { path, text } => {
                 let name = path.rsplit("::").next().unwrap_or(path);
-                Some(if text.is_empty() { format!("static `{name}`") } else { format!("static `{name}` (`{text}`)") })
+                Some(if text.is_empty() {
+                    format!("static `{name}`")
+                } else {
+                    format!("static `{name}` (`{text}`)")
+                })
             }
             _ => None,
         }
@@ -151,7 +155,12 @@ fn opaque_mir<'tcx>(tcx: TyCtxt<'tcx>, def: LocalDefId) -> &'tcx Steal<Body<'tcx
     }
     // The `main` function of the test harness has no code of the user: it gives the list of
     // the tests to the test runner. The driver reads its form (`harness.rs`).
-    if tcx.sess.is_test_crate() && matches!(tcx.def_span(def).ctxt().outer_expn_data().kind, ExpnKind::AstPass(rustc_span::hygiene::AstPass::TestHarness)) {
+    if tcx.sess.is_test_crate()
+        && matches!(
+            tcx.def_span(def).ctxt().outer_expn_data().kind,
+            ExpnKind::AstPass(rustc_span::hygiene::AstPass::TestHarness)
+        )
+    {
         return steal;
     }
     let mut body = steal.steal();
@@ -209,7 +218,10 @@ fn black_box_def(tcx: TyCtxt<'_>) -> Option<DefId> {
     }
     let found = (|| {
         let core = tcx.crates(()).iter().copied().find(|krate| tcx.crate_name(*krate).as_str() == "core")?;
-        let root = DefId { krate: core, index: rustc_span::def_id::CRATE_DEF_INDEX };
+        let root = DefId {
+            krate: core,
+            index: rustc_span::def_id::CRATE_DEF_INDEX,
+        };
         let child = |module: DefId, name: &str| {
             tcx.module_children(module)
                 .iter()
@@ -310,7 +322,10 @@ fn hidden_call(tcx: TyCtxt<'_>, span: Span) -> Option<Source> {
         return None;
     }
     let text = tcx.sess.source_map().span_to_snippet(span).ok()?;
-    is_call_text(&text).then(|| Source::Macro { identity: call_text(tcx, span, rustc_span::sym::line), quiet: true })
+    is_call_text(&text).then(|| Source::Macro {
+        identity: call_text(tcx, span, rustc_span::sym::line),
+        quiet: true,
+    })
 }
 
 /// True if `text` has the form of one macro call: a path, `!`, and one group in delimiters.
@@ -320,9 +335,13 @@ fn is_call_text(text: &str) -> bool {
     let path = path.trim_end();
     let is_path = !path.is_empty()
         && !path.starts_with(|first: char| first.is_ascii_digit())
-        && path.chars().all(|part| part.is_alphanumeric() || part == '_' || part == ':' || part == '$');
+        && path
+            .chars()
+            .all(|part| part.is_alphanumeric() || part == '_' || part == ':' || part == '$');
     let rest = rest.trim_start();
-    let group = [('(', ')'), ('[', ']'), ('{', '}')].iter().any(|(open, close)| rest.starts_with(*open) && rest.ends_with(*close));
+    let group = [('(', ')'), ('[', ']'), ('{', '}')]
+        .iter()
+        .any(|(open, close)| rest.starts_with(*open) && rest.ends_with(*close));
     is_path && group
 }
 
@@ -340,7 +359,11 @@ fn call_text(tcx: TyCtxt<'_>, call_site: Span, name: rustc_span::Symbol) -> Stri
         Ok(text) => {
             let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
             let text = text.strip_prefix("$crate::").unwrap_or(&text).to_string();
-            if text.chars().count() > 120 { format!("{}…", text.chars().take(120).collect::<String>()) } else { text }
+            if text.chars().count() > 120 {
+                format!("{}…", text.chars().take(120).collect::<String>())
+            } else {
+                text
+            }
         }
         Err(_) => format!("{name}!"),
     }
@@ -408,7 +431,12 @@ fn hir_sources(tcx: TyCtxt<'_>, def: LocalDefId) -> std::rc::Rc<Vec<(Span, Strin
                     _ => false,
                 };
             if !free {
-                let text = self.tcx.sess.source_map().span_to_snippet(expr.span).unwrap_or_else(|_| "a pattern".to_string());
+                let text = self
+                    .tcx
+                    .sess
+                    .source_map()
+                    .span_to_snippet(expr.span)
+                    .unwrap_or_else(|_| "a pattern".to_string());
                 self.patterns.push((expr.span, text.split_whitespace().collect::<Vec<_>>().join(" ")));
             }
             intravisit::walk_pat_expr(self, expr);
@@ -417,14 +445,22 @@ fn hir_sources(tcx: TyCtxt<'_>, def: LocalDefId) -> std::rc::Rc<Vec<(Span, Strin
     let mut patterns = Vec::new();
     if let Some(body) = tcx.hir_maybe_body_owned_by(def) {
         if tcx.has_typeck_results(def) {
-            let mut sources = Sources { tcx, typeck: tcx.typeck(def), patterns: Vec::new(), paths: Vec::new() };
+            let mut sources = Sources {
+                tcx,
+                typeck: tcx.typeck(def),
+                patterns: Vec::new(),
+                paths: Vec::new(),
+            };
             sources.visit_body(body);
             // The `main` function of the test harness names each test descriptor (a static) with
             // the span of the test function. The record of this `main` does not show its MIR
             // (see `harness.rs`). A note for this span marks each constant of the descriptor,
             // and only if the compiler reads the `main` function first (batch 5s).
             let harness = tcx.sess.is_test_crate()
-                && matches!(tcx.def_span(def).ctxt().outer_expn_data().kind, ExpnKind::AstPass(rustc_span::hygiene::AstPass::TestHarness))
+                && matches!(
+                    tcx.def_span(def).ctxt().outer_expn_data().kind,
+                    ExpnKind::AstPass(rustc_span::hygiene::AstPass::TestHarness)
+                )
                 && tcx.entry_fn(()).is_some_and(|(entry, _)| entry == def.to_def_id());
             if harness {
                 sources.paths.clear();
@@ -481,12 +517,17 @@ const FREE_FILE: &str = "semilla-free";
 /// metadata of a crate does not tell where a literal comes from. The driver writes the file
 /// before rustc writes the metadata file, so a user of the crate always finds it.
 fn write_free_constants(tcx: TyCtxt<'_>) {
-    let rustc_session::config::OutFileName::Real(metadata) = tcx.output_filenames(()).path(rustc_session::config::OutputType::Metadata) else { return };
+    let rustc_session::config::OutFileName::Real(metadata) = tcx.output_filenames(()).path(rustc_session::config::OutputType::Metadata) else {
+        return;
+    };
     let mut lines = String::new();
     // The reader is in another crate: a constant below a `cfg` attribute is not in the list.
     let _reader = Reader::set(None);
     for def in tcx.hir_body_owners() {
-        if !matches!(tcx.def_kind(def), DefKind::Const { .. } | DefKind::AssocConst { .. } | DefKind::Static { .. }) {
+        if !matches!(
+            tcx.def_kind(def),
+            DefKind::Const { .. } | DefKind::AssocConst { .. } | DefKind::Static { .. }
+        ) {
             continue;
         }
         if tcx.generics_of(def).count() == 0 && def_is_free(tcx, def.to_def_id(), false) {
@@ -508,12 +549,20 @@ thread_local! {
 fn foreign_is_free(tcx: TyCtxt<'_>, def_id: DefId) -> bool {
     let known = FOREIGN_FREE.with(|lists| lists.borrow().get(&def_id.krate).is_some());
     if !known {
-        let list = tcx.used_crate_source(def_id.krate).paths().find_map(|path| std::fs::read_to_string(path.with_extension(FREE_FILE)).ok());
+        let list = tcx
+            .used_crate_source(def_id.krate)
+            .paths()
+            .find_map(|path| std::fs::read_to_string(path.with_extension(FREE_FILE)).ok());
         let list = list.map(|text| text.lines().map(str::to_string).collect());
         FOREIGN_FREE.with(|lists| lists.borrow_mut().insert(def_id.krate, list));
     }
     let hash = format!("{:?}", tcx.def_path_hash(def_id));
-    FOREIGN_FREE.with(|lists| lists.borrow().get(&def_id.krate).is_some_and(|list| list.as_ref().is_some_and(|list| list.contains(&hash))))
+    FOREIGN_FREE.with(|lists| {
+        lists
+            .borrow()
+            .get(&def_id.krate)
+            .is_some_and(|list| list.as_ref().is_some_and(|list| list.contains(&hash)))
+    })
 }
 
 /// True for a crate that the driver compiles: the local crate or a workspace crate (it has a
@@ -601,7 +650,10 @@ fn static_source(tcx: TyCtxt<'_>, def_id: DefId) -> Source {
         .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "))
         .filter(|text| text.chars().count() <= 40 && !text.contains('`'))
         .unwrap_or_default();
-    Source::Static { path: def_path(tcx, def_id), text }
+    Source::Static {
+        path: def_path(tcx, def_id),
+        text,
+    }
 }
 
 fn def_path(tcx: TyCtxt<'_>, def_id: DefId) -> String {
@@ -626,7 +678,9 @@ fn unevaluated_is_free<'tcx>(tcx: TyCtxt<'tcx>, unevaluated: &mir::UnevaluatedCo
     FREE.with(|free| free.borrow_mut().insert(key, None));
     // A promoted constant of a local body: its MIR decides.
     let result = unevaluated.def.as_local().is_some_and(|local| {
-        tcx.promoted_mir(local.to_def_id()).get(promoted).is_some_and(|body| body_is_free(tcx, body))
+        tcx.promoted_mir(local.to_def_id())
+            .get(promoted)
+            .is_some_and(|body| body_is_free(tcx, body))
     });
     FREE.with(|free| free.borrow_mut().insert(key, Some(result)));
     result
@@ -637,8 +691,13 @@ fn unevaluated_is_free<'tcx>(tcx: TyCtxt<'tcx>, unevaluated: &mir::UnevaluatedCo
 /// The reason for each entry: the standard library has one definition of the alias, with no
 /// `cfg`, and its target is `Result` with an error type of the standard library. The paths are
 /// the definition paths of the pinned toolchain. A path that a new toolchain moves is opaque.
-const FREE_ALIASES: [&str; 5] =
-    ["core::io::error::Result", "core::fmt::Result", "std::thread::Result", "std::sync::poison::LockResult", "std::sync::poison::TryLockResult"];
+const FREE_ALIASES: [&str; 5] = [
+    "core::io::error::Result",
+    "core::fmt::Result",
+    "std::thread::Result",
+    "std::sync::poison::LockResult",
+    "std::sync::poison::TryLockResult",
+];
 
 thread_local! {
     /// The result of `aliases` for each item.
@@ -676,7 +735,10 @@ pub fn aliases(tcx: TyCtxt<'_>, def: LocalDefId) -> std::rc::Rc<Vec<String>> {
             intravisit::walk_path(self, path);
         }
     }
-    let mut paths = Paths { tcx, found: Default::default() };
+    let mut paths = Paths {
+        tcx,
+        found: Default::default(),
+    };
     let node = tcx.hir_node_by_def_id(def);
     if let Some(decl) = node.fn_decl() {
         paths.visit_fn_decl(decl);
@@ -724,7 +786,11 @@ fn def_is_free(tcx: TyCtxt<'_>, def_id: DefId, generic: bool) -> bool {
             let plain = !tcx.is_mutable_static(def_id)
                 && !tcx.is_foreign_item(def_id)
                 && !tcx.is_thread_local_static(def_id)
-                && tcx.type_of(def_id).instantiate_identity().skip_norm_wip().is_freeze(tcx, ty::TypingEnv::fully_monomorphized());
+                && tcx
+                    .type_of(def_id)
+                    .instantiate_identity()
+                    .skip_norm_wip()
+                    .is_freeze(tcx, ty::TypingEnv::fully_monomorphized());
             plain
                 && match def_id.as_local() {
                     Some(local) => {
@@ -866,7 +932,11 @@ pub fn uses(tcx: TyCtxt<'_>, def: LocalDefId) -> Vec<String> {
             // A member of an `impl`: the body uses the self type of the `impl`, also if the
             // text names the type by an alias.
             if matches!(self.tcx.def_kind(def_id), DefKind::AssocFn | DefKind::AssocConst | DefKind::AssocTy) {
-                if let Some(parent) = self.tcx.opt_parent(def_id).filter(|parent| matches!(self.tcx.def_kind(*parent), DefKind::Impl { .. })) {
+                if let Some(parent) = self
+                    .tcx
+                    .opt_parent(def_id)
+                    .filter(|parent| matches!(self.tcx.def_kind(*parent), DefKind::Impl { .. }))
+                {
                     let ty = self.tcx.type_of(parent).instantiate_identity().skip_norm_wip();
                     self.ty(ty);
                 }
@@ -905,7 +975,13 @@ pub fn uses(tcx: TyCtxt<'_>, def: LocalDefId) -> Vec<String> {
                     let owner = match kind {
                         DefKind::Struct | DefKind::Enum | DefKind::Union => Some(def_id),
                         DefKind::Variant => self.tcx.opt_parent(def_id),
-                        DefKind::Ctor(..) => self.tcx.opt_parent(def_id).map(|parent| if self.tcx.def_kind(parent) == DefKind::Variant { self.tcx.parent(parent) } else { parent }),
+                        DefKind::Ctor(..) => self.tcx.opt_parent(def_id).map(|parent| {
+                            if self.tcx.def_kind(parent) == DefKind::Variant {
+                                self.tcx.parent(parent)
+                            } else {
+                                parent
+                            }
+                        }),
                         _ => None,
                     };
                     if let Some(owner) = owner {
@@ -931,7 +1007,10 @@ pub fn uses(tcx: TyCtxt<'_>, def: LocalDefId) -> Vec<String> {
             intravisit::walk_path(self, path);
         }
         fn visit_expr(&mut self, expr: &'tcx rustc_hir::Expr<'tcx>) {
-            for ty in [self.typeck.expr_ty_opt(expr), self.typeck.expr_ty_adjusted_opt(expr)].into_iter().flatten() {
+            for ty in [self.typeck.expr_ty_opt(expr), self.typeck.expr_ty_adjusted_opt(expr)]
+                .into_iter()
+                .flatten()
+            {
                 self.ty(ty);
             }
             // Each step of an adjustment: the method lookup tries the methods of each of these
@@ -966,7 +1045,11 @@ pub fn uses(tcx: TyCtxt<'_>, def: LocalDefId) -> Vec<String> {
                 // A field of a struct: the name selects the field in each configuration. A field
                 // of a union reads the layout.
                 ExprKind::Field(base, _) => {
-                    if let Some(ty) = self.typeck.expr_ty_adjusted_opt(base).filter(|ty| !matches!(ty.peel_refs().kind(), ty::Adt(adt, _) if adt.is_struct())) {
+                    if let Some(ty) = self
+                        .typeck
+                        .expr_ty_adjusted_opt(base)
+                        .filter(|ty| !matches!(ty.peel_refs().kind(), ty::Adt(adt, _) if adt.is_struct()))
+                    {
                         self.touch(ty);
                     }
                 }
@@ -1017,7 +1100,11 @@ pub fn uses(tcx: TyCtxt<'_>, def: LocalDefId) -> Vec<String> {
     if tcx.hir_maybe_body_owned_by(def).is_none() {
         return Vec::new();
     }
-    let mut uses = Uses { tcx, typeck: tcx.typeck(def), out: Default::default() };
+    let mut uses = Uses {
+        tcx,
+        typeck: tcx.typeck(def),
+        out: Default::default(),
+    };
     let node = tcx.hir_node_by_def_id(def);
     if let Some(decl) = node.fn_decl() {
         uses.visit_fn_decl(decl);
@@ -1114,7 +1201,11 @@ pub fn names(tcx: TyCtxt<'_>, def: LocalDefId) -> Vec<(NameUse, usize)> {
             if !span.ctxt().is_root() {
                 mac = Some("?".to_string());
             }
-            let line = if span.is_dummy() { 0 } else { self.tcx.sess.source_map().lookup_char_pos(span.lo()).line };
+            let line = if span.is_dummy() {
+                0
+            } else {
+                self.tcx.sess.source_map().lookup_char_pos(span.lo()).line
+            };
             Some((mac, line))
         }
         fn add(&mut self, ident: Ident, member: bool, qual: Option<String>, prefix: bool) {
@@ -1128,7 +1219,18 @@ pub fn names(tcx: TyCtxt<'_>, def: LocalDefId) -> Vec<(NameUse, usize)> {
             }
             let Some((mac, line)) = self.origin(ident.span) else { return };
             let word = word.strip_prefix("r#").unwrap_or(&word).to_string();
-            *self.out.entry(NameUse { word, member, qual, prefix, mac, line, rival }).or_default() += 1;
+            *self
+                .out
+                .entry(NameUse {
+                    word,
+                    member,
+                    qual,
+                    prefix,
+                    mac,
+                    line,
+                    rival,
+                })
+                .or_default() += 1;
         }
         /// The qualifier that the segment gives to the next segment.
         fn qual_of(&self, segment: &rustc_hir::PathSegment<'tcx>) -> String {
@@ -1209,7 +1311,10 @@ pub fn names(tcx: TyCtxt<'_>, def: LocalDefId) -> Vec<(NameUse, usize)> {
                 let rival = self.results(id).and_then(|typeck| match typeck.type_dependent_def(id) {
                     Some((DefKind::AssocFn | DefKind::AssocConst, winner)) => {
                         let finder = crate::rival::Finder { tcx: self.tcx, typeck };
-                        join(join(finder.path_item(id, segment.ident.name, winner), finder.uses(id, "path", winner)), finder.feature("path", winner))
+                        join(
+                            join(finder.path_item(id, segment.ident.name, winner), finder.uses(id, "path", winner)),
+                            finder.feature("path", winner),
+                        )
                     }
                     _ => None,
                 });
@@ -1266,7 +1371,12 @@ pub fn names(tcx: TyCtxt<'_>, def: LocalDefId) -> Vec<(NameUse, usize)> {
         return Vec::new();
     }
     let typeck = tcx.hir_maybe_body_owned_by(def).map(|_| tcx.typeck(def));
-    let mut names = Names { tcx, typeck, out: Default::default(), tail: None };
+    let mut names = Names {
+        tcx,
+        typeck,
+        out: Default::default(),
+        tail: None,
+    };
     let node = tcx.hir_node_by_def_id(def);
     if let Some(decl) = node.fn_decl() {
         names.visit_fn_decl(decl);
@@ -1324,8 +1434,10 @@ fn body_is_free<'tcx>(tcx: TyCtxt<'tcx>, body: &Body<'tcx>) -> bool {
                 Rvalue::CopyForDeref(..) | Rvalue::Discriminant(..) => true,
                 Rvalue::BinaryOp(..) | Rvalue::UnaryOp(..) => !has_target_width(rvalue.ty(self.body, self.tcx)),
                 Rvalue::Cast(kind, _, ty) => {
-                    matches!(kind, mir::CastKind::IntToInt | mir::CastKind::IntToFloat | mir::CastKind::FloatToInt | mir::CastKind::FloatToFloat)
-                        && !has_target_width(*ty)
+                    matches!(
+                        kind,
+                        mir::CastKind::IntToInt | mir::CastKind::IntToFloat | mir::CastKind::FloatToInt | mir::CastKind::FloatToFloat
+                    ) && !has_target_width(*ty)
                 }
                 _ => false,
             };
@@ -1441,9 +1553,10 @@ fn is_target_operation<'tcx>(tcx: TyCtxt<'tcx>, body: &Body<'tcx>, rvalue: &Rval
 /// with an array.
 fn is_array_unsize<'tcx>(tcx: TyCtxt<'tcx>, body: &Body<'tcx>, rvalue: &Rvalue<'tcx>) -> bool {
     match rvalue {
-        Rvalue::Cast(mir::CastKind::PointerCoercion(ty::adjustment::PointerCoercion::Unsize, _), operand, _) => {
-            operand.ty(body, tcx).walk().any(|part| part.as_type().is_some_and(|ty| matches!(ty.kind(), ty::Array(..))))
-        }
+        Rvalue::Cast(mir::CastKind::PointerCoercion(ty::adjustment::PointerCoercion::Unsize, _), operand, _) => operand
+            .ty(body, tcx)
+            .walk()
+            .any(|part| part.as_type().is_some_and(|ty| matches!(ty.kind(), ty::Array(..)))),
         _ => false,
     }
 }
@@ -1541,7 +1654,10 @@ thread_local! {
 /// takes from its incremental data.
 fn note_origins(tcx: TyCtxt<'_>) {
     for def in tcx.mir_keys(()).iter().copied() {
-        if !matches!(tcx.def_kind(def), DefKind::Fn | DefKind::AssocFn | DefKind::Closure | DefKind::SyntheticCoroutineBody) {
+        if !matches!(
+            tcx.def_kind(def),
+            DefKind::Fn | DefKind::AssocFn | DefKind::Closure | DefKind::SyntheticCoroutineBody
+        ) {
             continue;
         }
         if !tcx.is_mir_available(def.to_def_id()) {
@@ -1550,7 +1666,9 @@ fn note_origins(tcx: TyCtxt<'_>) {
         let body = tcx.optimized_mir(def.to_def_id());
         for block in body.basic_blocks.iter() {
             let Some(terminator) = &block.terminator else { continue };
-            let TerminatorKind::Call { func, args, .. } = &terminator.kind else { continue };
+            let TerminatorKind::Call { func, args, .. } = &terminator.kind else {
+                continue;
+            };
             if !func.const_fn_def().is_some_and(|(def_id, _)| is_black_box(tcx, def_id)) {
                 continue;
             }
@@ -1642,7 +1760,13 @@ fn make_opaque<'tcx>(tcx: TyCtxt<'tcx>, def: LocalDefId, body: &mut Body<'tcx>) 
         let count = body.basic_blocks[block].statements.len();
         for at in 0..=count {
             let (blocks, locals) = (body.basic_blocks.as_mut(), &body.local_decls);
-            let mut replace = Replace { tcx, locals, local, any: false, found: None };
+            let mut replace = Replace {
+                tcx,
+                locals,
+                local,
+                any: false,
+                found: None,
+            };
             match blocks[block].statements.get_mut(at) {
                 Some(statement) => replace.visit_statement(statement, Location::START),
                 None => replace.visit_terminator(blocks[block].terminator_mut(), Location::START),
@@ -1661,13 +1785,20 @@ fn make_opaque<'tcx>(tcx: TyCtxt<'tcx>, def: LocalDefId, body: &mut Body<'tcx>) 
     while index < body.basic_blocks.len() {
         let block = BasicBlock::from_usize(index);
         index += 1;
-        let found = body.basic_blocks[block].statements.iter().position(|statement| is_macro_variant(tcx, statement));
+        let found = body.basic_blocks[block]
+            .statements
+            .iter()
+            .position(|statement| is_macro_variant(tcx, statement));
         let Some(at) = found else { continue };
         let source_info = body.basic_blocks[block].statements[at].source_info;
-        let StatementKind::Assign(assign) = &body.basic_blocks[block].statements[at].kind else { unreachable!() };
+        let StatementKind::Assign(assign) = &body.basic_blocks[block].statements[at].kind else {
+            unreachable!()
+        };
         let ty = assign.0.ty(&body.local_decls, tcx).ty;
         let local = body.local_decls.push(LocalDecl::new(ty, source_info.span));
-        let StatementKind::Assign(assign) = &mut body.basic_blocks.as_mut()[block].statements[at].kind else { unreachable!() };
+        let StatementKind::Assign(assign) = &mut body.basic_blocks.as_mut()[block].statements[at].kind else {
+            unreachable!()
+        };
         let destination = std::mem::replace(&mut assign.0, Place::from(local));
         // The span of the call gives the source to the printer. The rest of the block goes to
         // a new block. The loop reads it later.
@@ -1686,10 +1817,14 @@ fn make_opaque<'tcx>(tcx: TyCtxt<'tcx>, def: LocalDefId, body: &mut Body<'tcx>) 
         });
         let Some(at) = found else { continue };
         let source_info = body.basic_blocks[block].statements[at].source_info;
-        let StatementKind::Assign(assign) = &body.basic_blocks[block].statements[at].kind else { unreachable!() };
+        let StatementKind::Assign(assign) = &body.basic_blocks[block].statements[at].kind else {
+            unreachable!()
+        };
         let ty = assign.0.ty(&body.local_decls, tcx).ty;
         let local = body.local_decls.push(LocalDecl::new(ty, source_info.span));
-        let StatementKind::Assign(assign) = &mut body.basic_blocks.as_mut()[block].statements[at].kind else { unreachable!() };
+        let StatementKind::Assign(assign) = &mut body.basic_blocks.as_mut()[block].statements[at].kind else {
+            unreachable!()
+        };
         let destination = std::mem::replace(&mut assign.0, Place::from(local));
         // The rest of the block goes to a new block. The loop reads it later.
         pass.call(body, block, at + 1, Operand::Move(Place::from(local)), ty, destination, DUMMY_SP);
@@ -1713,7 +1848,9 @@ fn make_opaque<'tcx>(tcx: TyCtxt<'tcx>, def: LocalDefId, body: &mut Body<'tcx>) 
         let count = body.basic_blocks[block].statements.len();
         let mut done = false;
         for at in 0..count {
-            let StatementKind::Assign(assign) = &body.basic_blocks[block].statements[at].kind else { continue };
+            let StatementKind::Assign(assign) = &body.basic_blocks[block].statements[at].kind else {
+                continue;
+            };
             if !is_target_operation(tcx, body, &assign.1) {
                 continue;
             }
@@ -1728,7 +1865,13 @@ fn make_opaque<'tcx>(tcx: TyCtxt<'tcx>, def: LocalDefId, body: &mut Body<'tcx>) 
                 continue;
             }
             let (blocks, locals) = (body.basic_blocks.as_mut(), &body.local_decls);
-            let mut replace = Replace { tcx, locals, local, any: true, found: None };
+            let mut replace = Replace {
+                tcx,
+                locals,
+                local,
+                any: true,
+                found: None,
+            };
             replace.visit_statement(&mut blocks[block].statements[at], Location::START);
             if let Some((operand, ty, _)) = replace.found {
                 pass.before(body, block, at, operand, ty, Mark::Plain);
@@ -1754,7 +1897,13 @@ fn make_opaque<'tcx>(tcx: TyCtxt<'tcx>, def: LocalDefId, body: &mut Body<'tcx>) 
         match first_or_result {
             Some(true) => {
                 let (blocks, locals) = (body.basic_blocks.as_mut(), &body.local_decls);
-                let mut replace = Replace { tcx, locals, local, any: true, found: None };
+                let mut replace = Replace {
+                    tcx,
+                    locals,
+                    local,
+                    any: true,
+                    found: None,
+                };
                 match &mut blocks[block].terminator_mut().kind {
                     // Not the function of the call.
                     TerminatorKind::Call { args, .. } => {
@@ -1853,7 +2002,10 @@ impl<'tcx> Pass<'tcx> {
                     _ => DUMMY_SP,
                 };
                 let candidates = [operand_span, span, body.span];
-                if let Some(free) = candidates.into_iter().find(|span| !span.is_dummy() && span_source(self.tcx, *span).is_none()) {
+                if let Some(free) = candidates
+                    .into_iter()
+                    .find(|span| !span.is_dummy() && span_source(self.tcx, *span).is_none())
+                {
                     self.call(body, block, at, operand, ty, Place::from(result), free);
                     return;
                 }
@@ -1870,13 +2022,18 @@ impl<'tcx> Pass<'tcx> {
         let source_info = blocks[block].terminator().source_info;
         let is_cleanup = blocks[block].is_cleanup;
         let new_block = BasicBlock::from_usize(blocks.len());
-        let TerminatorKind::Call { destination, target, .. } = &mut blocks[block].terminator_mut().kind else { return };
+        let TerminatorKind::Call { destination, target, .. } = &mut blocks[block].terminator_mut().kind else {
+            return;
+        };
         let old_destination = std::mem::replace(destination, Place::from(local));
         let old_target = target.replace(new_block);
         let ty = old_destination.ty(&body.local_decls, self.tcx).ty;
         let function = Operand::function_handle(self.tcx, self.black_box, &[ty.into()], DUMMY_SP);
         let terminator = Terminator {
-            source_info: SourceInfo { span: DUMMY_SP, scope: source_info.scope },
+            source_info: SourceInfo {
+                span: DUMMY_SP,
+                scope: source_info.scope,
+            },
             kind: TerminatorKind::Call {
                 func: function,
                 args: Box::new([rustc_span::dummy_spanned(Operand::Move(Place::from(local)))]),

@@ -36,8 +36,17 @@ impl Conv<'_> {
         let offset = (offset as isize + self.shift).max(0) as usize;
         let line = self.lines.partition_point(|start| *start <= offset).max(1);
         let start = self.lines[line - 1];
-        let column = self.text.get(start..offset.min(self.text.len())).map(|part| part.chars().count()).unwrap_or(0) + 1;
-        Place { file: self.file.to_string(), line, column }
+        let column = self
+            .text
+            .get(start..offset.min(self.text.len()))
+            .map(|part| part.chars().count())
+            .unwrap_or(0)
+            + 1;
+        Place {
+            file: self.file.to_string(),
+            line,
+            column,
+        }
     }
 
     fn place(&self, range: TextRange) -> Place {
@@ -48,12 +57,20 @@ impl Conv<'_> {
         let range = node.text_range();
         let start = usize::from(range.start());
         // The first token that is not trivia (a comment before an item is a part of its node).
-        let first = node.descendants_with_tokens().filter_map(|element| element.into_token()).find(|token| !token.kind().is_trivia()).map(|token| usize::from(token.text_range().start())).unwrap_or(start);
+        let first = node
+            .descendants_with_tokens()
+            .filter_map(|element| element.into_token())
+            .find(|token| !token.kind().is_trivia())
+            .map(|token| usize::from(token.text_range().start()))
+            .unwrap_or(start);
         self.at(first)
     }
 
     fn error(&self, node: &SyntaxNode, message: impl Into<String>) -> Error {
-        Error { place: self.node_place(node), message: message.into() }
+        Error {
+            place: self.node_place(node),
+            message: message.into(),
+        }
     }
 }
 
@@ -61,13 +78,23 @@ impl Conv<'_> {
 pub fn parse_file(path: &str, text: &str) -> Result<File, Vec<Error>> {
     let parse = ast::SourceFile::parse(text, Edition::Edition2024);
     let conv = Conv::new(path, text);
-    let mut errors: Vec<Error> = parse.errors().iter().map(|error| Error { place: conv.place(error.range()), message: format!("the Rust parser {}", rust_message(&error.to_string())) }).collect();
+    let mut errors: Vec<Error> = parse
+        .errors()
+        .iter()
+        .map(|error| Error {
+            place: conv.place(error.range()),
+            message: format!("the Rust parser {}", rust_message(&error.to_string())),
+        })
+        .collect();
     if !errors.is_empty() {
         errors.sort();
         errors.dedup();
         return Err(errors);
     }
-    let mut file = File { path: path.to_string(), items: Vec::new() };
+    let mut file = File {
+        path: path.to_string(),
+        items: Vec::new(),
+    };
     for item in parse.tree().items() {
         match item {
             ast::Item::Use(_) => {}
@@ -79,7 +106,10 @@ pub fn parse_file(path: &str, text: &str) -> Result<File, Vec<Error>> {
                 Ok(items) => file.items.extend(items),
                 Err(mut found) => errors.append(&mut found),
             },
-            other => errors.push(conv.error(other.syntax(), "expected a claim (a function with an attribute), a relation (a function with no attribute), `intent!(\"TEXT\")`, or a `use` item")),
+            other => errors.push(conv.error(
+                other.syntax(),
+                "expected a claim (a function with an attribute), a relation (a function with no attribute), `intent!(\"TEXT\")`, or a `use` item",
+            )),
         }
     }
     if errors.is_empty() { Ok(file) } else { Err(errors) }
@@ -102,16 +132,26 @@ fn rust_message(message: &str) -> String {
 fn intent_text(conv: &Conv, call: &ast::MacroCall) -> Result<Item, Error> {
     let name = call.path().map(|path| path.syntax().text().to_string()).unwrap_or_default();
     if name != "intent" {
-        return Err(conv.error(call.syntax(), format!("expected `intent!(\"TEXT\")`; `{name}!` is not an item of the intent language")));
+        return Err(conv.error(
+            call.syntax(),
+            format!("expected `intent!(\"TEXT\")`; `{name}!` is not an item of the intent language"),
+        ));
     }
-    let tree = call.token_tree().ok_or_else(|| conv.error(call.syntax(), "expected `intent!(\"TEXT\")`"))?;
+    let tree = call
+        .token_tree()
+        .ok_or_else(|| conv.error(call.syntax(), "expected `intent!(\"TEXT\")`"))?;
     let inner = tree.syntax().text().to_string();
     let inner = inner.trim().trim_start_matches(['(', '[', '{']).trim_end_matches([')', ']', '}']).trim();
     let literal = ast::SourceFile::parse(&format!("const _: &str = {inner};"), Edition::Edition2024);
-    let text = literal.tree().syntax().descendants().find_map(ast::Literal::cast).and_then(|literal| match literal.kind() {
-        ast::LiteralKind::String(text) => text.value().ok().map(|value| value.to_string()),
-        _ => None,
-    });
+    let text = literal
+        .tree()
+        .syntax()
+        .descendants()
+        .find_map(ast::Literal::cast)
+        .and_then(|literal| match literal.kind() {
+            ast::LiteralKind::String(text) => text.value().ok().map(|value| value.to_string()),
+            _ => None,
+        });
     match text {
         Some(text) if literal.errors().is_empty() => Ok(Item::Intent(text, conv.node_place(call.syntax()))),
         _ => Err(conv.error(call.syntax(), "expected one string literal: `intent!(\"TEXT\")`")),
@@ -139,7 +179,11 @@ fn function_items(conv: &Conv, function: &ast::Fn) -> Result<Vec<Item>, Vec<Erro
     }
     // A claim of a later batch next to a claim of this batch (`#[same] #[pair_loop]`): the
     // claim of this batch is the claim, and the later attribute makes it "claimed".
-    let later: Vec<String> = kinds.iter().filter(|(name, ..)| claim_kind(name) == ClaimKind::Later).map(|(name, ..)| name.clone()).collect();
+    let later: Vec<String> = kinds
+        .iter()
+        .filter(|(name, ..)| claim_kind(name) == ClaimKind::Later)
+        .map(|(name, ..)| name.clone())
+        .collect();
     let main: Vec<&(String, Vec<Target>, Options, Place)> = kinds.iter().filter(|(name, ..)| claim_kind(name) != ClaimKind::Later).collect();
     let chosen: Vec<&(String, Vec<Target>, Options, Place)> = if main.is_empty() { kinds.iter().take(1).collect() } else { main };
     for (name, targets, options, place) in chosen {
@@ -152,32 +196,68 @@ fn function_items(conv: &Conv, function: &ast::Fn) -> Result<Vec<Item>, Vec<Erro
         match kind {
             ClaimKind::Rename | ClaimKind::Moved | ClaimKind::Rewrite => {
                 if targets.len() != 2 {
-                    errors.push(Error { place: place.clone(), message: format!("expected two targets: `#[{name}(A, B)]`") });
+                    errors.push(Error {
+                        place: place.clone(),
+                        message: format!("expected two targets: `#[{name}(A, B)]`"),
+                    });
                     continue;
                 }
                 if func.body.is_some() {
-                    errors.push(Error { place: func.place.clone(), message: format!("expected an empty body: `#[{name}(A, B)] fn {}() {{}}`", func.name) });
+                    errors.push(Error {
+                        place: func.place.clone(),
+                        message: format!("expected an empty body: `#[{name}(A, B)] fn {}() {{}}`", func.name),
+                    });
                     continue;
                 }
-                items.push(Item::Claim(Claim { kind, attribute: name.clone(), targets: targets.clone(), options, func: func.clone(), place: place.clone() }));
+                items.push(Item::Claim(Claim {
+                    kind,
+                    attribute: name.clone(),
+                    targets: targets.clone(),
+                    options,
+                    func: func.clone(),
+                    place: place.clone(),
+                }));
             }
-            ClaimKind::Later => items.push(Item::Claim(Claim { kind, attribute: name.clone(), targets: targets.clone(), options, func: func.clone(), place: place.clone() })),
+            ClaimKind::Later => items.push(Item::Claim(Claim {
+                kind,
+                attribute: name.clone(),
+                targets: targets.clone(),
+                options,
+                func: func.clone(),
+                place: place.clone(),
+            })),
             _ => {
                 if targets.is_empty() {
-                    errors.push(Error { place: place.clone(), message: format!("expected an item: `#[{name}(ITEM)]`") });
+                    errors.push(Error {
+                        place: place.clone(),
+                        message: format!("expected an item: `#[{name}(ITEM)]`"),
+                    });
                     continue;
                 }
                 if kind == ClaimKind::Different && !func.params.is_empty() {
-                    errors.push(Error { place: func.place.clone(), message: format!("expected no parameter: a `different` claim has one input, so `fn {}()`", func.name) });
+                    errors.push(Error {
+                        place: func.place.clone(),
+                        message: format!("expected no parameter: a `different` claim has one input, so `fn {}()`", func.name),
+                    });
                     continue;
                 }
                 if kind != ClaimKind::Same && func.body.is_none() {
-                    errors.push(Error { place: func.place.clone(), message: format!("expected a body: a `{name}` claim is a property, a `bool` expression") });
+                    errors.push(Error {
+                        place: func.place.clone(),
+                        message: format!("expected a body: a `{name}` claim is a property, a `bool` expression"),
+                    });
                     continue;
                 }
                 // `#[same(A, B, C)]`: one claim for each item.
                 for target in targets {
-                    items.push(Item::Claim(Claim { kind, attribute: name.clone(), targets: vec![target.clone()], options: options.clone(), func: func.clone(), place: place.clone() }));
+                    items.push(Item::Claim(Claim {
+                        kind,
+                        attribute: name.clone(),
+                        targets: vec![target.clone()],
+                        options: options.clone(),
+                        func: func.clone(),
+                        place: place.clone(),
+                    }));
                 }
             }
         }
@@ -203,7 +283,10 @@ fn attribute(conv: &Conv, attr: &ast::Attr) -> Result<(String, Vec<Target>, Opti
     let place = conv.node_place(attr.syntax());
     if !CLAIMS.iter().any(|(known, _)| *known == name) {
         let names: Vec<String> = CLAIMS.iter().map(|(name, _)| name.to_string()).collect();
-        return Err(Error { place, message: format!("expected a claim attribute ({}); `#[{name}]` is not one", crate::quoted_list(&names)) });
+        return Err(Error {
+            place,
+            message: format!("expected a claim attribute ({}); `#[{name}]` is not one", crate::quoted_list(&names)),
+        });
     }
     let Some(tree) = attr.syntax().descendants().find_map(ast::TokenTree::cast) else {
         return Ok((name, Vec::new(), Options::default(), place));
@@ -213,7 +296,11 @@ fn attribute(conv: &Conv, attr: &ast::Attr) -> Result<(String, Vec<Target>, Opti
     if claim_kind(&name) == ClaimKind::Later {
         let inner = tree.syntax().text().to_string();
         let text = inner[1..inner.len().saturating_sub(1)].trim().to_string();
-        let targets = if text.is_empty() { Vec::new() } else { vec![Target::Text(text, place.clone())] };
+        let targets = if text.is_empty() {
+            Vec::new()
+        } else {
+            vec![Target::Text(text, place.clone())]
+        };
         return Ok((name, targets, Options::default(), place));
     }
     let inner = tree.syntax().text().to_string();
@@ -223,9 +310,18 @@ fn attribute(conv: &Conv, attr: &ast::Attr) -> Result<(String, Vec<Target>, Opti
     let mut arg_conv = Conv::new(conv.file, conv.text);
     arg_conv.shift = usize::from(tree.syntax().text_range().start()) as isize + 1 - WRAP.len() as isize;
     if let Some(error) = parse.errors().first() {
-        return Err(Error { place: arg_conv.place(error.range()), message: format!("expected the arguments of `#[{name}(…)]`: paths, text literals, and `key = value` options; the Rust parser {}", rust_message(&error.to_string())) });
+        return Err(Error {
+            place: arg_conv.place(error.range()),
+            message: format!(
+                "expected the arguments of `#[{name}(…)]`: paths, text literals, and `key = value` options; the Rust parser {}",
+                rust_message(&error.to_string())
+            ),
+        });
     }
-    let call = parse.tree().syntax().descendants().find_map(ast::CallExpr::cast).ok_or_else(|| Error { place: place.clone(), message: format!("expected the arguments of `#[{name}(…)]`") })?;
+    let call = parse.tree().syntax().descendants().find_map(ast::CallExpr::cast).ok_or_else(|| Error {
+        place: place.clone(),
+        message: format!("expected the arguments of `#[{name}(…)]`"),
+    })?;
     let mut targets = Vec::new();
     let mut options = Options::default();
     for arg in call.arg_list().into_iter().flat_map(|list| list.args()) {
@@ -235,28 +331,67 @@ fn attribute(conv: &Conv, attr: &ast::Attr) -> Result<(String, Vec<Target>, Opti
                 let key = bin.lhs().map(|lhs| lhs.syntax().text().to_string()).unwrap_or_default();
                 let value = bin.rhs();
                 match (key.as_str(), value) {
-                    ("cfg", Some(ast::Expr::Literal(literal))) => options.cfg = Some(string_value(&literal).ok_or_else(|| Error { place: arg_place.clone(), message: "expected a text: `cfg = \"…\"`".into() })?),
-                    ("reason", Some(ast::Expr::Literal(literal))) => options.reason = Some(string_value(&literal).ok_or_else(|| Error { place: arg_place.clone(), message: "expected a text: `reason = \"…\"`".into() })?),
+                    ("cfg", Some(ast::Expr::Literal(literal))) => {
+                        options.cfg = Some(string_value(&literal).ok_or_else(|| Error {
+                            place: arg_place.clone(),
+                            message: "expected a text: `cfg = \"…\"`".into(),
+                        })?)
+                    }
+                    ("reason", Some(ast::Expr::Literal(literal))) => {
+                        options.reason = Some(string_value(&literal).ok_or_else(|| Error {
+                            place: arg_place.clone(),
+                            message: "expected a text: `reason = \"…\"`".into(),
+                        })?)
+                    }
                     ("except", Some(ast::Expr::ArrayExpr(list))) => {
                         for item in list.exprs() {
                             let text = item.syntax().text().to_string();
                             if !text.chars().all(|c| c.is_alphanumeric() || c == '_') {
-                                return Err(Error { place: arg_conv.node_place(item.syntax()), message: format!("expected a name in `except = [...]` (for example {}), not `{text}`", crate::quoted_list(&EXCEPT.iter().map(|name| name.to_string()).collect::<Vec<_>>())) });
+                                return Err(Error {
+                                    place: arg_conv.node_place(item.syntax()),
+                                    message: format!(
+                                        "expected a name in `except = [...]` (for example {}), not `{text}`",
+                                        crate::quoted_list(&EXCEPT.iter().map(|name| name.to_string()).collect::<Vec<_>>())
+                                    ),
+                                });
                             }
                             options.except.push(text);
                         }
                     }
-                    _ => return Err(Error { place: arg_place, message: format!("expected an option `cfg = \"…\"`, `reason = \"…\"`, or `except = [NAME, …]`, not `{}`", arg.syntax().text()) }),
+                    _ => {
+                        return Err(Error {
+                            place: arg_place,
+                            message: format!(
+                                "expected an option `cfg = \"…\"`, `reason = \"…\"`, or `except = [NAME, …]`, not `{}`",
+                                arg.syntax().text()
+                            ),
+                        });
+                    }
                 }
             }
             ast::Expr::PathExpr(path) => match path.path() {
                 Some(path) => targets.push(Target::Path(ipath(&arg_conv, &path)?)),
-                None => return Err(Error { place: arg_place, message: "expected a path".into() }),
+                None => {
+                    return Err(Error {
+                        place: arg_place,
+                        message: "expected a path".into(),
+                    });
+                }
             },
-            ast::Expr::Literal(literal) if string_value(literal).is_some() => targets.push(Target::Text(string_value(literal).unwrap_or_default(), arg_place)),
+            ast::Expr::Literal(literal) if string_value(literal).is_some() => {
+                targets.push(Target::Text(string_value(literal).unwrap_or_default(), arg_place))
+            }
             // A pattern of `rewrite` (`.inner`) or a path with a generic argument: the text.
             _ if name == "rewrite" => targets.push(Target::Text(arg.syntax().text().to_string(), arg_place)),
-            _ => return Err(Error { place: arg_place, message: format!("expected an item path (`shop::total`, `after::shop::Cart::len`) or an option, not `{}`", arg.syntax().text()) }),
+            _ => {
+                return Err(Error {
+                    place: arg_place,
+                    message: format!(
+                        "expected an item path (`shop::total`, `after::shop::Cart::len`) or an option, not `{}`",
+                        arg.syntax().text()
+                    ),
+                });
+            }
         }
     }
     Ok((name, targets, options, place))
@@ -307,7 +442,9 @@ fn func(conv: &Conv, function: &ast::Fn) -> Result<Func, Vec<Error>> {
     };
     let body = match function.body() {
         Some(block) => {
-            let empty = block.stmt_list().is_none_or(|list| list.statements().next().is_none() && list.tail_expr().is_none());
+            let empty = block
+                .stmt_list()
+                .is_none_or(|list| list.statements().next().is_none() && list.tail_expr().is_none());
             if empty {
                 None
             } else {
@@ -325,7 +462,17 @@ fn func(conv: &Conv, function: &ast::Fn) -> Result<Func, Vec<Error>> {
             None
         }
     };
-    if errors.is_empty() { Ok(Func { name, params, ret, body, place }) } else { Err(errors) }
+    if errors.is_empty() {
+        Ok(Func {
+            name,
+            params,
+            ret,
+            body,
+            place,
+        })
+    } else {
+        Err(errors)
+    }
 }
 
 /// A path with its version prefix.
@@ -335,9 +482,18 @@ fn ipath(conv: &Conv, path: &ast::Path) -> Result<IPath, Error> {
     let mut generics = Vec::new();
     for segment in path.segments() {
         if segment.type_anchor().is_some() {
-            return Err(Error { place, message: format!("expected a path with no `<T as Trait>` part; give the path of the function of the version as its record name (`semilla intent check` lists the candidates), not `{}`", path.syntax().text()) });
+            return Err(Error {
+                place,
+                message: format!(
+                    "expected a path with no `<T as Trait>` part; give the path of the function of the version as its record name (`semilla intent check` lists the candidates), not `{}`",
+                    path.syntax().text()
+                ),
+            });
         }
-        let name = segment.name_ref().map(|name| name.text().to_string()).unwrap_or_else(|| segment.syntax().text().to_string());
+        let name = segment
+            .name_ref()
+            .map(|name| name.text().to_string())
+            .unwrap_or_else(|| segment.syntax().text().to_string());
         generics.clear();
         if let Some(list) = segment.generic_arg_list() {
             for arg in list.generic_args() {
@@ -360,10 +516,18 @@ fn ipath(conv: &Conv, path: &ast::Path) -> Result<IPath, Error> {
     if version.is_some() {
         segments.remove(0);
         if segments.is_empty() {
-            return Err(Error { place, message: "expected a path after the version prefix: `before::shop::f`".into() });
+            return Err(Error {
+                place,
+                message: "expected a path after the version prefix: `before::shop::f`".into(),
+            });
         }
     }
-    Ok(IPath { version, segments, generics, place })
+    Ok(IPath {
+        version,
+        segments,
+        generics,
+        place,
+    })
 }
 
 /// A type.
@@ -383,7 +547,10 @@ fn rtype(conv: &Conv, ty: &ast::Type) -> Result<Type, Error> {
             None => return Err(conv.error(ty.syntax(), "expected a type in `[…]`")),
         },
         ast::Type::ArrayType(array) => {
-            let length = array.const_arg().map(|arg| arg.syntax().text().to_string()).and_then(|text| text.replace('_', "").parse::<u64>().ok());
+            let length = array
+                .const_arg()
+                .map(|arg| arg.syntax().text().to_string())
+                .and_then(|text| text.replace('_', "").parse::<u64>().ok());
             match (array.ty(), length) {
                 (Some(inner), Some(length)) => Type::Array(Box::new(rtype(conv, &inner)?), length),
                 _ => Type::Other(ty.syntax().text().to_string()),
@@ -404,14 +571,22 @@ fn expr(conv: &Conv, e: &ast::Expr) -> Result<Expr, Error> {
     let boxed = |inner: Option<ast::Expr>, what: &str| -> Result<Box<Expr>, Error> {
         match inner {
             Some(inner) => Ok(Box::new(expr(conv, &inner)?)),
-            None => Err(Error { place: place.clone(), message: format!("expected {what}") }),
+            None => Err(Error {
+                place: place.clone(),
+                message: format!("expected {what}"),
+            }),
         }
     };
     let kind = match e {
         ast::Expr::Literal(literal) => ExprKind::Lit(match literal.kind() {
             ast::LiteralKind::IntNumber(number) => match number.value() {
                 Ok(value) => Lit::Int(value, number.suffix().map(str::to_string)),
-                Err(_) => return Err(Error { place, message: format!("expected an integer that fits in 128 bits, not `{text}`") }),
+                Err(_) => {
+                    return Err(Error {
+                        place,
+                        message: format!("expected an integer that fits in 128 bits, not `{text}`"),
+                    });
+                }
             },
             ast::LiteralKind::Bool(value) => Lit::Bool(value),
             ast::LiteralKind::String(value) => Lit::Str(value.value().map(|value| value.to_string()).unwrap_or_default()),
@@ -425,13 +600,26 @@ fn expr(conv: &Conv, e: &ast::Expr) -> Result<Expr, Error> {
             Some(path) => ExprKind::Path(ipath(conv, &path)?),
             None => ExprKind::Other(text.clone()),
         },
-        ast::Expr::ParenExpr(paren) => return expr(conv, &paren.expr().ok_or_else(|| Error { place: place.clone(), message: "expected an expression in `(…)`".into() })?),
+        ast::Expr::ParenExpr(paren) => {
+            return expr(
+                conv,
+                &paren.expr().ok_or_else(|| Error {
+                    place: place.clone(),
+                    message: "expected an expression in `(…)`".into(),
+                })?,
+            );
+        }
         ast::Expr::PrefixExpr(prefix) => {
             let op = match prefix.op_kind() {
                 Some(ast::UnaryOp::Not) => UnOp::Not,
                 Some(ast::UnaryOp::Neg) => UnOp::Neg,
                 Some(ast::UnaryOp::Deref) => UnOp::Deref,
-                None => return Err(Error { place, message: "expected an operator".into() }),
+                None => {
+                    return Err(Error {
+                        place,
+                        message: "expected an operator".into(),
+                    });
+                }
             };
             ExprKind::Unary(op, boxed(prefix.expr(), "an operand")?)
         }
@@ -441,10 +629,22 @@ fn expr(conv: &Conv, e: &ast::Expr) -> Result<Expr, Error> {
                 Some(ast::BinaryOp::LogicOp(ast::LogicOp::Or)) => BinOp::Or,
                 Some(ast::BinaryOp::CmpOp(ast::CmpOp::Eq { negated: false })) => BinOp::Eq,
                 Some(ast::BinaryOp::CmpOp(ast::CmpOp::Eq { negated: true })) => BinOp::Ne,
-                Some(ast::BinaryOp::CmpOp(ast::CmpOp::Ord { ordering: ast::Ordering::Less, strict: true })) => BinOp::Lt,
-                Some(ast::BinaryOp::CmpOp(ast::CmpOp::Ord { ordering: ast::Ordering::Less, strict: false })) => BinOp::Le,
-                Some(ast::BinaryOp::CmpOp(ast::CmpOp::Ord { ordering: ast::Ordering::Greater, strict: true })) => BinOp::Gt,
-                Some(ast::BinaryOp::CmpOp(ast::CmpOp::Ord { ordering: ast::Ordering::Greater, strict: false })) => BinOp::Ge,
+                Some(ast::BinaryOp::CmpOp(ast::CmpOp::Ord {
+                    ordering: ast::Ordering::Less,
+                    strict: true,
+                })) => BinOp::Lt,
+                Some(ast::BinaryOp::CmpOp(ast::CmpOp::Ord {
+                    ordering: ast::Ordering::Less,
+                    strict: false,
+                })) => BinOp::Le,
+                Some(ast::BinaryOp::CmpOp(ast::CmpOp::Ord {
+                    ordering: ast::Ordering::Greater,
+                    strict: true,
+                })) => BinOp::Gt,
+                Some(ast::BinaryOp::CmpOp(ast::CmpOp::Ord {
+                    ordering: ast::Ordering::Greater,
+                    strict: false,
+                })) => BinOp::Ge,
                 Some(ast::BinaryOp::ArithOp(op)) => match op {
                     ast::ArithOp::Add => BinOp::Add,
                     ast::ArithOp::Sub => BinOp::Sub,
@@ -457,12 +657,23 @@ fn expr(conv: &Conv, e: &ast::Expr) -> Result<Expr, Error> {
                     ast::ArithOp::BitOr => BinOp::BitOr,
                     ast::ArithOp::BitAnd => BinOp::BitAnd,
                 },
-                Some(ast::BinaryOp::Assignment { .. }) | None => return Ok(Expr { kind: ExprKind::Other("an assignment".into()), place, text }),
+                Some(ast::BinaryOp::Assignment { .. }) | None => {
+                    return Ok(Expr {
+                        kind: ExprKind::Other("an assignment".into()),
+                        place,
+                        text,
+                    });
+                }
             };
             ExprKind::Binary(op, boxed(bin.lhs(), "a left operand")?, boxed(bin.rhs(), "a right operand")?)
         }
         ast::Expr::CallExpr(call) => {
-            let args = call.arg_list().into_iter().flat_map(|list| list.args()).map(|arg| expr(conv, &arg)).collect::<Result<Vec<_>, _>>()?;
+            let args = call
+                .arg_list()
+                .into_iter()
+                .flat_map(|list| list.args())
+                .map(|arg| expr(conv, &arg))
+                .collect::<Result<Vec<_>, _>>()?;
             match call.expr() {
                 Some(ast::Expr::PathExpr(path)) if path.path().is_some() => ExprKind::Call(ipath(conv, &path.path().unwrap())?, args),
                 _ => ExprKind::Other("a call of a value that is not a path".into()),
@@ -470,23 +681,41 @@ fn expr(conv: &Conv, e: &ast::Expr) -> Result<Expr, Error> {
         }
         ast::Expr::MethodCallExpr(call) => {
             if call.generic_arg_list().is_some() {
-                return Ok(Expr { kind: ExprKind::Other("a method call with generic arguments".into()), place, text });
+                return Ok(Expr {
+                    kind: ExprKind::Other("a method call with generic arguments".into()),
+                    place,
+                    text,
+                });
             }
             let name = call.name_ref().map(|name| name.text().to_string()).unwrap_or_default();
-            let args = call.arg_list().into_iter().flat_map(|list| list.args()).map(|arg| expr(conv, &arg)).collect::<Result<Vec<_>, _>>()?;
+            let args = call
+                .arg_list()
+                .into_iter()
+                .flat_map(|list| list.args())
+                .map(|arg| expr(conv, &arg))
+                .collect::<Result<Vec<_>, _>>()?;
             ExprKind::Method(boxed(call.receiver(), "a receiver")?, name, args)
         }
         ast::Expr::FieldExpr(field) => {
             let name = match field.field_access() {
                 Some(ast::FieldKind::Name(name)) => name.text().to_string(),
                 Some(ast::FieldKind::Index(token)) => token.text().to_string(),
-                None => return Err(Error { place, message: "expected a field name".into() }),
+                None => {
+                    return Err(Error {
+                        place,
+                        message: "expected a field name".into(),
+                    });
+                }
             };
             if name.contains('.') {
                 // `x.0.1` is one float token: two field reads.
                 let mut inner = boxed(field.expr(), "a value")?;
                 for part in name.split('.') {
-                    inner = Box::new(Expr { kind: ExprKind::Field(inner, part.to_string()), place: place.clone(), text: text.clone() });
+                    inner = Box::new(Expr {
+                        kind: ExprKind::Field(inner, part.to_string()),
+                        place: place.clone(),
+                        text: text.clone(),
+                    });
                 }
                 return Ok(*inner);
             }
@@ -495,7 +724,11 @@ fn expr(conv: &Conv, e: &ast::Expr) -> Result<Expr, Error> {
         ast::Expr::IndexExpr(index) => ExprKind::Index(boxed(index.base(), "a sequence")?, boxed(index.index(), "an index")?),
         ast::Expr::IfExpr(e) => {
             if matches!(e.condition(), Some(ast::Expr::LetExpr(_))) {
-                return Ok(Expr { kind: ExprKind::Other("`if let`".into()), place, text });
+                return Ok(Expr {
+                    kind: ExprKind::Other("`if let`".into()),
+                    place,
+                    text,
+                });
             }
             let then = boxed(e.then_branch().map(ast::Expr::BlockExpr), "a block")?;
             let other = match e.else_branch() {
@@ -507,7 +740,11 @@ fn expr(conv: &Conv, e: &ast::Expr) -> Result<Expr, Error> {
         }
         ast::Expr::BlockExpr(block) => {
             if block.modifier().is_some() || block.label().is_some() {
-                return Ok(Expr { kind: ExprKind::Other("a block with a modifier or a label".into()), place, text });
+                return Ok(Expr {
+                    kind: ExprKind::Other("a block with a modifier or a label".into()),
+                    place,
+                    text,
+                });
             }
             let mut stmts = Vec::new();
             let list = block.stmt_list();
@@ -517,20 +754,36 @@ fn expr(conv: &Conv, e: &ast::Expr) -> Result<Expr, Error> {
                         let name = statement.pat().map(|pat| pat.syntax().text().to_string()).unwrap_or_default();
                         let name = name.trim_start_matches("mut ").to_string();
                         if !name.chars().all(|c| c.is_alphanumeric() || c == '_') || statement.let_else().is_some() {
-                            return Ok(Expr { kind: ExprKind::Other("a `let` with a pattern".into()), place, text });
+                            return Ok(Expr {
+                                kind: ExprKind::Other("a `let` with a pattern".into()),
+                                place,
+                                text,
+                            });
                         }
                         let ty = match statement.ty() {
                             Some(ty) => Some(rtype(conv, &ty)?),
                             None => None,
                         };
-                        let Some(init) = statement.initializer() else { return Ok(Expr { kind: ExprKind::Other("a `let` with no value".into()), place, text }) };
+                        let Some(init) = statement.initializer() else {
+                            return Ok(Expr {
+                                kind: ExprKind::Other("a `let` with no value".into()),
+                                place,
+                                text,
+                            });
+                        };
                         stmts.push(Stmt::Let(name, ty, expr(conv, &init)?));
                     }
                     ast::Stmt::ExprStmt(statement) => match statement.expr() {
                         Some(inner) => stmts.push(Stmt::Expr(expr(conv, &inner)?)),
                         None => {}
                     },
-                    ast::Stmt::Item(_) => return Ok(Expr { kind: ExprKind::Other("an item in a block".into()), place, text }),
+                    ast::Stmt::Item(_) => {
+                        return Ok(Expr {
+                            kind: ExprKind::Other("an item in a block".into()),
+                            place,
+                            text,
+                        });
+                    }
                 }
             }
             let tail = match list.and_then(|list| list.tail_expr()) {
@@ -542,33 +795,65 @@ fn expr(conv: &Conv, e: &ast::Expr) -> Result<Expr, Error> {
         ast::Expr::ClosureExpr(closure) => {
             let count = closure.param_list().map(|list| list.params().count()).unwrap_or(0);
             if count > 0 {
-                return Ok(Expr { kind: ExprKind::Other("a closure with parameters".into()), place, text });
+                return Ok(Expr {
+                    kind: ExprKind::Other("a closure with parameters".into()),
+                    place,
+                    text,
+                });
             }
             ExprKind::Closure(boxed(closure.body(), "a closure body")?)
         }
         ast::Expr::RefExpr(reference) => {
             if reference.raw_token().is_some() {
-                return Ok(Expr { kind: ExprKind::Other("a raw reference".into()), place, text });
+                return Ok(Expr {
+                    kind: ExprKind::Other("a raw reference".into()),
+                    place,
+                    text,
+                });
             }
             ExprKind::Ref(reference.mut_token().is_some(), boxed(reference.expr(), "a value")?)
         }
         ast::Expr::TupleExpr(tuple) => ExprKind::Tuple(tuple.fields().map(|item| expr(conv, &item)).collect::<Result<_, _>>()?),
         ast::Expr::CastExpr(cast) => match cast.ty() {
             Some(ty) => ExprKind::Cast(boxed(cast.expr(), "a value")?, rtype(conv, &ty)?),
-            None => return Err(Error { place, message: "expected a type after `as`".into() }),
+            None => {
+                return Err(Error {
+                    place,
+                    message: "expected a type after `as`".into(),
+                });
+            }
         },
         ast::Expr::RecordExpr(record) => {
-            let Some(path) = record.path() else { return Ok(Expr { kind: ExprKind::Other("a struct expression with no path".into()), place, text }) };
+            let Some(path) = record.path() else {
+                return Ok(Expr {
+                    kind: ExprKind::Other("a struct expression with no path".into()),
+                    place,
+                    text,
+                });
+            };
             let list = record.record_expr_field_list();
             if list.as_ref().is_some_and(|list| list.dotdot_token().is_some()) {
-                return Ok(Expr { kind: ExprKind::Other("a struct expression with `..`".into()), place, text });
+                return Ok(Expr {
+                    kind: ExprKind::Other("a struct expression with `..`".into()),
+                    place,
+                    text,
+                });
             }
             let mut fields = Vec::new();
             for field in list.iter().flat_map(|list| list.fields()) {
                 let name = field.field_name().map(|name| name.text().to_string()).unwrap_or_default();
                 let value = match field.expr() {
                     Some(value) => expr(conv, &value)?,
-                    None => Expr { kind: ExprKind::Path(IPath { version: None, segments: vec![name.clone()], generics: Vec::new(), place: conv.node_place(field.syntax()) }), place: conv.node_place(field.syntax()), text: name.clone() },
+                    None => Expr {
+                        kind: ExprKind::Path(IPath {
+                            version: None,
+                            segments: vec![name.clone()],
+                            generics: Vec::new(),
+                            place: conv.node_place(field.syntax()),
+                        }),
+                        place: conv.node_place(field.syntax()),
+                        text: name.clone(),
+                    },
                 };
                 fields.push((name, value));
             }
@@ -576,7 +861,11 @@ fn expr(conv: &Conv, e: &ast::Expr) -> Result<Expr, Error> {
         }
         ast::Expr::ArrayExpr(array) => {
             if array.semicolon_token().is_some() {
-                return Ok(Expr { kind: ExprKind::Other("an array with a repeat count".into()), place, text });
+                return Ok(Expr {
+                    kind: ExprKind::Other("an array with a repeat count".into()),
+                    place,
+                    text,
+                });
             }
             ExprKind::Array(array.exprs().map(|item| expr(conv, &item)).collect::<Result<_, _>>()?)
         }
@@ -586,7 +875,10 @@ fn expr(conv: &Conv, e: &ast::Expr) -> Result<Expr, Error> {
         ast::Expr::RangeExpr(_) => ExprKind::Other("a range".into()),
         ast::Expr::TryExpr(_) => ExprKind::Other("the operator `?`".into()),
         ast::Expr::ReturnExpr(_) => ExprKind::Other("`return`".into()),
-        other => ExprKind::Other(format!("the construct `{}`", other.syntax().text().to_string().chars().take(40).collect::<String>())),
+        other => ExprKind::Other(format!(
+            "the construct `{}`",
+            other.syntax().text().to_string().chars().take(40).collect::<String>()
+        )),
     };
     Ok(Expr { kind, place, text })
 }
@@ -639,10 +931,12 @@ pub struct Names<'a> {
 fn by_name<'a>(path: &'a str, type_path: &'a dyn Fn(&str) -> Option<String>) -> Names<'a> {
     let owner = path.rsplit_once("::").map(|(owner, _)| owner).unwrap_or(path);
     Names {
-        path: Box::new(move |written: &str, _: usize, _: usize| match type_path(written).filter(|_| !written.contains("::")) {
-            Some(found) => Named::Path(format!("before::{found}")),
-            None => Named::Written,
-        }),
+        path: Box::new(
+            move |written: &str, _: usize, _: usize| match type_path(written).filter(|_| !written.contains("::")) {
+                Some(found) => Named::Path(format!("before::{found}")),
+                None => Named::Written,
+            },
+        ),
         receiver: Ok(format!("before::{owner}")),
         call: Box::new(move |version: &str| Ok(format!("{version}::{path}"))),
         generic: Vec::new(),
@@ -652,13 +946,24 @@ fn by_name<'a>(path: &'a str, type_path: &'a dyn Fn(&str) -> Option<String>) -> 
 /// [R87.2-1] The generic parameters (types and constants) of the first impl block of a text.
 pub fn impl_generics(text: &str) -> Vec<String> {
     let parse = ast::SourceFile::parse(text, Edition::Edition2024);
-    let Some(block) = parse.tree().syntax().descendants().find_map(ast::Impl::cast) else { return Vec::new() };
-    block.generic_param_list().into_iter().flat_map(|list| list.type_or_const_params()).filter_map(|param| param.name().map(|name| name.text().to_string())).collect()
+    let Some(block) = parse.tree().syntax().descendants().find_map(ast::Impl::cast) else {
+        return Vec::new();
+    };
+    block
+        .generic_param_list()
+        .into_iter()
+        .flat_map(|list| list.type_or_const_params())
+        .filter_map(|param| param.name().map(|name| name.text().to_string()))
+        .collect()
 }
 
 /// [R87.2-1] The template of a `same` claim for two signatures, with the names of each version
 /// (design 87). `path` is the scope path of the item.
-pub fn same_template_named(path: &str, (old_signature, old_names): (&str, &Names), (new_signature, new_names): (&str, &Names)) -> Result<String, String> {
+pub fn same_template_named(
+    path: &str,
+    (old_signature, old_names): (&str, &Names),
+    (new_signature, new_names): (&str, &Names),
+) -> Result<String, String> {
     let old = read_signature(old_signature, old_names)?;
     let new = read_signature(new_signature, new_names)?;
     let calls = ((old_names.call)("before")?, (new_names.call)("after")?);
@@ -679,13 +984,33 @@ struct Sig {
 fn read_signature(signature: &str, names: &Names) -> Result<Sig, String> {
     {
         let parse = ast::SourceFile::parse(&format!("{signature} {{}}"), Edition::Edition2024);
-        let function = parse.tree().syntax().descendants().find_map(ast::Fn::cast).ok_or_else(|| format!("the signature `{signature}` does not parse"))?;
-        let name = function.name().map(|name| name.text().to_string()).ok_or_else(|| "the signature has no name".to_string())?;
-        let mut generics: Vec<String> = function.generic_param_list().into_iter().flat_map(|list| list.type_or_const_params()).filter_map(|param| param.name().map(|name| name.text().to_string())).collect();
+        let function = parse
+            .tree()
+            .syntax()
+            .descendants()
+            .find_map(ast::Fn::cast)
+            .ok_or_else(|| format!("the signature `{signature}` does not parse"))?;
+        let name = function
+            .name()
+            .map(|name| name.text().to_string())
+            .ok_or_else(|| "the signature has no name".to_string())?;
+        let mut generics: Vec<String> = function
+            .generic_param_list()
+            .into_iter()
+            .flat_map(|list| list.type_or_const_params())
+            .filter_map(|param| param.name().map(|name| name.text().to_string()))
+            .collect();
         generics.extend(names.generic.iter().cloned());
         let type_path = &*names.path;
         let list = function.param_list().ok_or_else(|| "the signature has no parameters".to_string())?;
-        let ty_text = |ty: &ast::Type, what: &str| -> Result<String, String> { claim_type(ty, &generics, type_path).map_err(|cause| format!("the type `{}` of {what} has no form in a claim ({cause})", compact(&ty.syntax().text().to_string()))) };
+        let ty_text = |ty: &ast::Type, what: &str| -> Result<String, String> {
+            claim_type(ty, &generics, type_path).map_err(|cause| {
+                format!(
+                    "the type `{}` of {what} has no form in a claim ({cause})",
+                    compact(&ty.syntax().text().to_string())
+                )
+            })
+        };
         let mut params = Vec::new();
         let mut places = Vec::new();
         // [R69.5-3] The receiver of a method is a value of the type of the `impl` block.
@@ -694,7 +1019,10 @@ fn read_signature(signature: &str, names: &Names) -> Result<Sig, String> {
             if receiver.ty().is_some() {
                 return Err("the receiver has a type of its own (`self: …`)".into());
             }
-            let owner = names.receiver.clone().map_err(|cause| format!("the receiver has no form in a claim ({cause})"))?;
+            let owner = names
+                .receiver
+                .clone()
+                .map_err(|cause| format!("the receiver has no form in a claim ({cause})"))?;
             let reference = if receiver.amp_token().is_some() { "&" } else { "" };
             // [R82.3-2] `&mut self`: a value of the claim that the call takes as `&mut`.
             if receiver.mut_token().is_some() && receiver.amp_token().is_some() {
@@ -743,8 +1071,13 @@ fn same_body(path: &str, old: &Sig, new: &Sig, (old_path, new_path): &(String, S
     let mut old_args: Vec<String> = Vec::new();
     // [R82.3-2] A place of the old version is a place of the new version too.
     for name in old.places.iter().chain(&new.places) {
-        if old.params.iter().any(|(known, _)| known == name) && new.params.iter().any(|(known, _)| known == name) && (old.places.contains(name) != new.places.contains(name)) {
-            return Err(format!("the parameter `{name}` is `&mut` in one version only: write the claim with a value of each version"));
+        if old.params.iter().any(|(known, _)| known == name)
+            && new.params.iter().any(|(known, _)| known == name)
+            && (old.places.contains(name) != new.places.contains(name))
+        {
+            return Err(format!(
+                "the parameter `{name}` is `&mut` in one version only: write the claim with a value of each version"
+            ));
         }
     }
     for (name, ty) in &old.params {
@@ -760,7 +1093,11 @@ fn same_body(path: &str, old: &Sig, new: &Sig, (old_path, new_path): &(String, S
         if ty.contains("before::") {
             declared.push(format!("{name}_before: {ty}"));
             declared.push(format!("{name}_after: {}", ty.replace("before::", "after::")));
-            let (b, a) = if ty.starts_with('&') { (format!("{name}_before"), format!("{name}_after")) } else { (format!("&{name}_before"), format!("&{name}_after")) };
+            let (b, a) = if ty.starts_with('&') {
+                (format!("{name}_before"), format!("{name}_after"))
+            } else {
+                (format!("&{name}_before"), format!("&{name}_after"))
+            };
             guards.push(format!("same({b}, {a})"));
             old_args.push(format!("{name}_before"));
         } else {
@@ -784,14 +1121,26 @@ fn same_body(path: &str, old: &Sig, new: &Sig, (old_path, new_path): &(String, S
             }
         }
     }
-    let (old_call, new_call) = (format!("{old_path}({})", old_args.join(", ")), format!("{new_path}({})", new_args.join(", ")));
+    let (old_call, new_call) = (
+        format!("{old_path}({})", old_args.join(", ")),
+        format!("{new_path}({})", new_args.join(", ")),
+    );
     let same_type = old.ret == new.ret && !old.ret.contains("before::");
     // [R82.3-2] With a place: the two calls, the two results, and the values of the places after
     // the calls.
-    let places: Vec<String> = old.places.iter().filter(|name| new.places.contains(name)).map(|name| format!("same(&{name}_before, &{name}_after)")).collect();
+    let places: Vec<String> = old
+        .places
+        .iter()
+        .filter(|name| new.places.contains(name))
+        .map(|name| format!("same(&{name}_before, &{name}_after)"))
+        .collect();
     if !places.is_empty() {
         let result = if same_type { "new == old" } else { "true" };
-        let body = format!("!({}) || {{ let old = {old_call}; let new = {new_call}; {result} && {} }}", guards.join(" && "), places.join(" && "));
+        let body = format!(
+            "!({}) || {{ let old = {old_call}; let new = {new_call}; {result} && {} }}",
+            guards.join(" && "),
+            places.join(" && ")
+        );
         return Ok(format!("#[same({path})] fn {}({}) -> bool {{ {body} }}", old.name, declared.join(", ")));
     }
     let body = match (guards.is_empty(), same_type) {
@@ -821,10 +1170,29 @@ pub fn version_template_named(kind: &str, path: &str, signature: &str, names: &N
     // [R82.3-2] A place (`&mut self`, a `&mut T` parameter) is a value of the claim that the
     // call takes as `&mut`.
     let place = |name: &String| sig.places.contains(name);
-    let params: Vec<String> = sig.params.iter().map(|(name, ty)| format!("{}{name}: {}", if place(name) { "mut " } else { "" }, ty.replace("before::", &format!("{version}::")))).collect();
-    let args: Vec<String> = sig.params.iter().map(|(name, _)| if place(name) { format!("&mut {name}") } else { name.clone() }).collect();
+    let params: Vec<String> = sig
+        .params
+        .iter()
+        .map(|(name, ty)| {
+            format!(
+                "{}{name}: {}",
+                if place(name) { "mut " } else { "" },
+                ty.replace("before::", &format!("{version}::"))
+            )
+        })
+        .collect();
+    let args: Vec<String> = sig
+        .params
+        .iter()
+        .map(|(name, _)| if place(name) { format!("&mut {name}") } else { name.clone() })
+        .collect();
     let value = if kind == "removed" { "old" } else { "new" };
-    Ok(format!("#[{kind}({path})] fn {}_{kind}({}) -> bool {{ let {value} = {call}({}); true }}", sig.name, params.join(", "), args.join(", ")))
+    Ok(format!(
+        "#[{kind}({path})] fn {}_{kind}({}) -> bool {{ let {value} = {call}({}); true }}",
+        sig.name,
+        params.join(", "),
+        args.join(", ")
+    ))
 }
 
 /// [R79.5-1] The template of a claim on a type: a `#[relation]` of the two versions that reads
@@ -834,9 +1202,14 @@ pub fn version_template_named(kind: &str, path: &str, signature: &str, names: &N
 /// arguments (`<T>`). The agent writes the relation in place of `true`.
 pub fn type_template(kind: &str, path: &str, generics: &str, args: &str, fields: &[(bool, String)]) -> String {
     let name = path.rsplit("::").next().unwrap_or(path).to_lowercase();
-    let reads: String = fields.iter().map(|(new, field)| format!("let _ = &{}.{field}; ", if *new { "a" } else { "b" })).collect();
+    let reads: String = fields
+        .iter()
+        .map(|(new, field)| format!("let _ = &{}.{field}; ", if *new { "a" } else { "b" }))
+        .collect();
     match kind {
-        "relation" => format!("#[relation(before::{path}, after::{path})] fn {name}_relation{generics}(b: &before::{path}{args}, a: &after::{path}{args}) -> bool {{ {reads}true }}"),
+        "relation" => format!(
+            "#[relation(before::{path}, after::{path})] fn {name}_relation{generics}(b: &before::{path}{args}, a: &after::{path}{args}) -> bool {{ {reads}true }}"
+        ),
         "removed" => format!("#[removed({path})] fn {name}_removed{generics}(b: &before::{path}{args}) -> bool {{ {reads}let _ = b; true }}"),
         _ => format!("#[new({path})] fn {name}_new{generics}(a: &after::{path}{args}) -> bool {{ {reads}let _ = a; true }}"),
     }
@@ -857,7 +1230,23 @@ pub fn value_template(kind: &str, path: &str) -> String {
 /// tree has a space between each two tokens).
 fn compact(text: &str) -> String {
     let mut out = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    for (from, to) in [("& ", "&"), (" (", "("), ("( ", "("), (" )", ")"), (" <", "<"), ("< ", "<"), (" >", ">"), (" ,", ","), (" ::", "::"), (":: ", "::"), (" [", "["), ("[ ", "["), (" ]", "]"), (" ;", ";"), (")->", ") ->")] {
+    for (from, to) in [
+        ("& ", "&"),
+        (" (", "("),
+        ("( ", "("),
+        (" )", ")"),
+        (" <", "<"),
+        ("< ", "<"),
+        (" >", ">"),
+        (" ,", ","),
+        (" ::", "::"),
+        (":: ", "::"),
+        (" [", "["),
+        ("[ ", "["),
+        (" ]", "]"),
+        (" ;", ";"),
+        (")->", ") ->"),
+    ] {
         out = out.replace(from, to);
     }
     out
@@ -875,16 +1264,34 @@ fn claim_type(ty: &ast::Type, generics: &[String], type_path: &dyn Fn(&str, usiz
             }
             format!("&{}", claim_type(&inner, generics, type_path)?)
         }
-        ast::Type::TupleType(tuple) => format!("({})", tuple.fields().map(|item| claim_type(&item, generics, type_path)).collect::<Result<Vec<_>, _>>()?.join(", ")),
-        ast::Type::SliceType(slice) => format!("[{}]", claim_type(&slice.ty().ok_or_else(|| "a slice with no type".to_string())?, generics, type_path)?),
-        ast::Type::ArrayType(array) => format!("[{}; {}]", claim_type(&array.ty().ok_or_else(|| "an array with no type".to_string())?, generics, type_path)?, array.const_arg().map(|arg| arg.syntax().text().to_string()).unwrap_or_default()),
+        ast::Type::TupleType(tuple) => format!(
+            "({})",
+            tuple
+                .fields()
+                .map(|item| claim_type(&item, generics, type_path))
+                .collect::<Result<Vec<_>, _>>()?
+                .join(", ")
+        ),
+        ast::Type::SliceType(slice) => format!(
+            "[{}]",
+            claim_type(&slice.ty().ok_or_else(|| "a slice with no type".to_string())?, generics, type_path)?
+        ),
+        ast::Type::ArrayType(array) => format!(
+            "[{}; {}]",
+            claim_type(&array.ty().ok_or_else(|| "an array with no type".to_string())?, generics, type_path)?,
+            array.const_arg().map(|arg| arg.syntax().text().to_string()).unwrap_or_default()
+        ),
         ast::Type::ParenType(paren) => claim_type(&paren.ty().ok_or_else(|| "no type".to_string())?, generics, type_path)?,
         ast::Type::PathType(path_type) => {
             let path = path_type.path().ok_or_else(|| "no path".to_string())?;
             let segments: Vec<ast::PathSegment> = path.segments().collect();
             let last = segments.last().ok_or_else(|| "no path".to_string())?;
             let name = last.name_ref().map(|name| name.text().to_string()).unwrap_or_default();
-            if name == "Self" || segments.iter().any(|segment| segment.name_ref().is_some_and(|name| name.text() == "Self")) {
+            if name == "Self"
+                || segments
+                    .iter()
+                    .any(|segment| segment.name_ref().is_some_and(|name| name.text() == "Self"))
+            {
                 return Err("`Self`".into());
             }
             if generics.contains(&name) {
@@ -900,11 +1307,22 @@ fn claim_type(ty: &ast::Type, generics: &[String], type_path: &dyn Fn(&str, usiz
                     }
                 }
             }
-            let tail = if args.is_empty() { String::new() } else { format!("<{}>", args.join(", ")) };
+            let tail = if args.is_empty() {
+                String::new()
+            } else {
+                format!("<{}>", args.join(", "))
+            };
             // [R87.2-1] The names of the item give the path: a type of a member crate gets its
             // path with the version prefix; a primitive type keeps its path.
-            let written = segments.iter().map(|segment| segment.name_ref().map(|name| name.text().to_string()).unwrap_or_default()).collect::<Vec<_>>().join("::");
-            let range = last.name_ref().map(|name| name.syntax().text_range()).unwrap_or(path.syntax().text_range());
+            let written = segments
+                .iter()
+                .map(|segment| segment.name_ref().map(|name| name.text().to_string()).unwrap_or_default())
+                .collect::<Vec<_>>()
+                .join("::");
+            let range = last
+                .name_ref()
+                .map(|name| name.syntax().text_range())
+                .unwrap_or(path.syntax().text_range());
             match type_path(&written, usize::from(range.start()), usize::from(range.end())) {
                 Named::Path(found) => format!("{found}{tail}"),
                 Named::Written => format!("{written}{tail}"),
@@ -989,10 +1407,19 @@ fn two() {}
         // The place of a claim is the place of its attribute.
         assert_eq!((claims[1].place.line, claims[1].place.column), (8, 1));
         // A version prefix of a call.
-        let Some(Expr { kind: ExprKind::Block(_, Some(tail)), .. }) = &claims[1].func.body else { panic!() };
+        let Some(Expr {
+            kind: ExprKind::Block(_, Some(tail)),
+            ..
+        }) = &claims[1].func.body
+        else {
+            panic!()
+        };
         let ExprKind::Binary(BinOp::Eq, left, _) = &tail.kind else { panic!() };
         let ExprKind::Call(path, args) = &left.kind else { panic!() };
-        assert_eq!((path.version, path.name(), args.len()), (Some(Version::After), "shop::parse".to_string(), 2));
+        assert_eq!(
+            (path.version, path.name(), args.len()),
+            (Some(Version::After), "shop::parse".to_string(), 2)
+        );
         assert_eq!((path.place.line, path.place.column), (10, 5));
     }
 
@@ -1004,7 +1431,10 @@ fn two() {}
         assert!(errors[0].message.contains("expected"), "{errors:?}");
         let errors = parse_file("i.rs", "#[sme(shop::f)]\nfn f() {}\n").unwrap_err();
         assert_eq!(errors[0].place.line, 1);
-        assert!(errors[0].message.contains("expected a claim attribute") && errors[0].message.contains("`same`"), "{errors:?}");
+        assert!(
+            errors[0].message.contains("expected a claim attribute") && errors[0].message.contains("`same`"),
+            "{errors:?}"
+        );
         let errors = parse_file("i.rs", "struct S;\n").unwrap_err();
         assert!(errors[0].message.starts_with("expected a claim"), "{errors:?}");
         let errors = parse_file("i.rs", "#[different(shop::f)]\nfn f(x: u8) -> bool { true }\n").unwrap_err();
@@ -1024,20 +1454,59 @@ fn two() {}
     fn a_template_is_a_complete_claim_or_names_the_type_that_a_claim_cannot_name() {
         let types = |name: &str| (name == "Date").then(|| "cal::naive::Date".to_string());
         // Another return type: the body names the two results, and `true` waits for the relation.
-        let found = same_template("cal::first", "fn first(v: &Vec<u32>) -> u32", "fn first(v: &Vec<u32>) -> Option<u32>", &types).unwrap();
-        assert_eq!(found, "#[same(cal::first)] fn first(v: &Vec<u32>) -> bool { let old = before::cal::first(v); let new = after::cal::first(v); true }");
+        let found = same_template(
+            "cal::first",
+            "fn first(v: &Vec<u32>) -> u32",
+            "fn first(v: &Vec<u32>) -> Option<u32>",
+            &types,
+        )
+        .unwrap();
+        assert_eq!(
+            found,
+            "#[same(cal::first)] fn first(v: &Vec<u32>) -> bool { let old = before::cal::first(v); let new = after::cal::first(v); true }"
+        );
         // A lifetime goes away; a type of the crate gets its path with the version prefix.
-        let found = same_template("cal::show", "fn show<'a>(d: &'a Date) -> u8", "fn show<'a>(d: &'a Date, wide: bool) -> u8", &types).unwrap();
+        let found = same_template(
+            "cal::show",
+            "fn show<'a>(d: &'a Date) -> u8",
+            "fn show<'a>(d: &'a Date, wide: bool) -> u8",
+            &types,
+        )
+        .unwrap();
         // [R78.1-5] A value of a type of the workspace is one parameter of each version.
-        assert_eq!(found, "#[same(cal::show)] fn show(d_before: &before::cal::naive::Date, d_after: &after::cal::naive::Date, wide: bool) -> bool { !(same(d_before, d_after)) || after::cal::show(d_after, wide) == before::cal::show(d_before) }");
+        assert_eq!(
+            found,
+            "#[same(cal::show)] fn show(d_before: &before::cal::naive::Date, d_after: &after::cal::naive::Date, wide: bool) -> bool { !(same(d_before, d_after)) || after::cal::show(d_after, wide) == before::cal::show(d_before) }"
+        );
         // The negative cases: a type that a claim cannot name gives the cause, never a template.
-        let error = same_template("cal::sum", "fn sum<I: IntoIterator>(it: I) -> u8", "fn sum<I: IntoIterator>(it: I, k: u8) -> u8", &types).unwrap_err();
+        let error = same_template(
+            "cal::sum",
+            "fn sum<I: IntoIterator>(it: I) -> u8",
+            "fn sum<I: IntoIterator>(it: I, k: u8) -> u8",
+            &types,
+        )
+        .unwrap_err();
         assert_eq!(error, "the type `I` of the parameter `it` has no form in a claim (a generic parameter)");
-        let error = same_template("cal::sum", "fn sum(it: impl Iterator<Item = u8>) -> u8", "fn sum(it: impl Iterator<Item = u8>, k: u8) -> u8", &types).unwrap_err();
+        let error = same_template(
+            "cal::sum",
+            "fn sum(it: impl Iterator<Item = u8>) -> u8",
+            "fn sum(it: impl Iterator<Item = u8>, k: u8) -> u8",
+            &types,
+        )
+        .unwrap_err();
         assert!(error.contains("`impl …`"), "{error}");
         // A type that is not a type of the crate keeps its path.
-        let found = same_template("cal::put", "fn put(t: std::time::Duration) -> u8", "fn put(t: std::time::Duration, k: u8) -> u8", &types).unwrap();
-        assert_eq!(found, "#[same(cal::put)] fn put(t: std::time::Duration, k: u8) -> bool { after::cal::put(t, k) == before::cal::put(t) }");
+        let found = same_template(
+            "cal::put",
+            "fn put(t: std::time::Duration) -> u8",
+            "fn put(t: std::time::Duration, k: u8) -> u8",
+            &types,
+        )
+        .unwrap();
+        assert_eq!(
+            found,
+            "#[same(cal::put)] fn put(t: std::time::Duration, k: u8) -> bool { after::cal::put(t, k) == before::cal::put(t) }"
+        );
     }
 
     // rule+ R82.3-2
@@ -1048,25 +1517,52 @@ fn two() {}
         // R82.3-2 (positive): `&mut self` is a value of each version that the call takes as
         // `&mut`; the claim compares the results and the values after the calls.
         let found = same_template("shop::Doc::push", "fn push(&mut self, x: u8)", "fn push(&mut self, x: u8)", &types).unwrap();
-        assert_eq!(found, "#[same(shop::Doc::push)] fn push(mut this_before: before::shop::Doc, mut this_after: after::shop::Doc, x: u8) -> bool { !(same(&this_before, &this_after)) || { let old = before::shop::Doc::push(&mut this_before, x); let new = after::shop::Doc::push(&mut this_after, x); new == old && same(&this_before, &this_after) } }");
+        assert_eq!(
+            found,
+            "#[same(shop::Doc::push)] fn push(mut this_before: before::shop::Doc, mut this_after: after::shop::Doc, x: u8) -> bool { !(same(&this_before, &this_after)) || { let old = before::shop::Doc::push(&mut this_before, x); let new = after::shop::Doc::push(&mut this_after, x); new == old && same(&this_before, &this_after) } }"
+        );
         // A `&mut` parameter of a type of another crate: the same form.
-        let found = same_template("shop::add_to", "fn add_to(v: &mut u64, x: u64)", "fn add_to(v: &mut u64, x: u64, twice: bool)", &types).unwrap();
-        assert_eq!(found, "#[same(shop::add_to)] fn add_to(mut v_before: u64, mut v_after: u64, x: u64, twice: bool) -> bool { !(same(&v_before, &v_after)) || { let old = before::shop::add_to(&mut v_before, x); let new = after::shop::add_to(&mut v_after, x, twice); new == old && same(&v_before, &v_after) } }");
+        let found = same_template(
+            "shop::add_to",
+            "fn add_to(v: &mut u64, x: u64)",
+            "fn add_to(v: &mut u64, x: u64, twice: bool)",
+            &types,
+        )
+        .unwrap();
+        assert_eq!(
+            found,
+            "#[same(shop::add_to)] fn add_to(mut v_before: u64, mut v_after: u64, x: u64, twice: bool) -> bool { !(same(&v_before, &v_after)) || { let old = before::shop::add_to(&mut v_before, x); let new = after::shop::add_to(&mut v_after, x, twice); new == old && same(&v_before, &v_after) } }"
+        );
         // R82.3-2 (negative): a parameter that is `&mut` in one version only, and a `&mut`
         // inside a type, give the cause, never a template.
         let error = same_template("shop::get", "fn get(v: &u64) -> u64", "fn get(v: &mut u64) -> u64", &types).unwrap_err();
         assert!(error.contains("`&mut` in one version only"), "{error}");
-        let error = same_template("shop::pick", "fn pick(v: Option<&mut u64>) -> u64", "fn pick(v: Option<&mut u64>, k: u8) -> u64", &types).unwrap_err();
+        let error = same_template(
+            "shop::pick",
+            "fn pick(v: Option<&mut u64>) -> u64",
+            "fn pick(v: Option<&mut u64>, k: u8) -> u64",
+            &types,
+        )
+        .unwrap_err();
         assert!(error.contains("`&mut` inside a type"), "{error}");
         // [R79.5-1] The template of an added or a removed item has the same form of a place:
         // rustc accepts the call with `&mut` of a value of the claim.
         let found = version_template("new", "shop::Doc::push", "fn push(&mut self, x: u8)", &types).unwrap();
-        assert_eq!(found, "#[new(shop::Doc::push)] fn push_new(mut this: after::shop::Doc, x: u8) -> bool { let new = after::shop::Doc::push(&mut this, x); true }");
+        assert_eq!(
+            found,
+            "#[new(shop::Doc::push)] fn push_new(mut this: after::shop::Doc, x: u8) -> bool { let new = after::shop::Doc::push(&mut this, x); true }"
+        );
         let found = version_template("removed", "shop::add_to", "fn add_to(v: &mut u64, x: u64)", &types).unwrap();
-        assert_eq!(found, "#[removed(shop::add_to)] fn add_to_removed(mut v: u64, x: u64) -> bool { let old = before::shop::add_to(&mut v, x); true }");
+        assert_eq!(
+            found,
+            "#[removed(shop::add_to)] fn add_to_removed(mut v: u64, x: u64) -> bool { let old = before::shop::add_to(&mut v, x); true }"
+        );
         // A plain reference stays a parameter of the claim.
         let found = version_template("new", "shop::Doc::len", "fn len(&self) -> usize", &types).unwrap();
-        assert_eq!(found, "#[new(shop::Doc::len)] fn len_new(this: &after::shop::Doc) -> bool { let new = after::shop::Doc::len(this); true }");
+        assert_eq!(
+            found,
+            "#[new(shop::Doc::len)] fn len_new(this: &after::shop::Doc) -> bool { let new = after::shop::Doc::len(this); true }"
+        );
     }
 
     // rule+ R67.6-1
@@ -1074,15 +1570,28 @@ fn two() {}
     fn a_template_has_the_parameters_of_the_old_version() {
         let none = |_: &str| None;
         let found = same_template("shop::parse", "fn parse(x: u32) -> bool", "fn parse(x: u32, strict: bool) -> bool", &none).unwrap();
-        assert_eq!(found, "#[same(shop::parse)] fn parse(x: u32, strict: bool) -> bool { after::shop::parse(x, strict) == before::shop::parse(x) }");
+        assert_eq!(
+            found,
+            "#[same(shop::parse)] fn parse(x: u32, strict: bool) -> bool { after::shop::parse(x, strict) == before::shop::parse(x) }"
+        );
         assert!(same_template("shop::parse", "struct S;", "fn f() {}", &none).is_err());
     }
 
     #[test]
     fn a_construct_outside_the_language_is_a_node_and_not_an_error() {
-        let file = parse_file("i.rs", "#[same(shop::f)]\nfn f(x: u8) -> bool { match x { _ => true } }\n#[pair_loop(before = \"src/lib.rs:4\")]\nfn g() {}\n").unwrap();
+        let file = parse_file(
+            "i.rs",
+            "#[same(shop::f)]\nfn f(x: u8) -> bool { match x { _ => true } }\n#[pair_loop(before = \"src/lib.rs:4\")]\nfn g() {}\n",
+        )
+        .unwrap();
         let claims: Vec<&Claim> = file.claims().collect();
-        let Some(Expr { kind: ExprKind::Block(_, Some(tail)), .. }) = &claims[0].func.body else { panic!() };
+        let Some(Expr {
+            kind: ExprKind::Block(_, Some(tail)),
+            ..
+        }) = &claims[0].func.body
+        else {
+            panic!()
+        };
         assert_eq!(tail.kind, ExprKind::Other("`match`".into()));
         assert_eq!(claims[1].kind, ClaimKind::Later);
     }

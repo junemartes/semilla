@@ -36,7 +36,20 @@ fn claim(id: &str, op: &str, at: Option<&str>, args: Value) -> Claim {
 }
 
 fn result(claim: &str, step: usize, status: ClaimStatus, category: Option<Category>) -> ClaimResult {
-    ClaimResult { build_code: None, claim: claim.to_string(), step, status, category, effect: None, witness: None, hint: None, before: None, after: None, affected: Vec::new(), complete_calls: Vec::new() }
+    ClaimResult {
+        build_code: None,
+        claim: claim.to_string(),
+        step,
+        status,
+        category,
+        effect: None,
+        witness: None,
+        hint: None,
+        before: None,
+        after: None,
+        affected: Vec::new(),
+        complete_calls: Vec::new(),
+    }
 }
 
 fn verified(claim: &str, step: usize, proof: &str, category: Category) -> ClaimResult {
@@ -67,7 +80,10 @@ fn step(index: usize, intent: &str, claims: Vec<Claim>) -> Step {
 
 fn subgroup(group: &str, role: Role, title: &str, claims: &[&str], edited: bool, why: &str) -> Subgroup {
     // The engine gives each subgroup the ID `<group>:<role>`.
-    let role_name = serde_json::to_value(role).ok().and_then(|value| value.as_str().map(str::to_string)).unwrap_or_default();
+    let role_name = serde_json::to_value(role)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_string))
+        .unwrap_or_default();
     Subgroup {
         id: format!("{group}:{role_name}"),
         group: group.to_string(),
@@ -95,25 +111,50 @@ pub fn demo_changeset() -> ChangeSet {
             2,
             "Return 0 for an empty cart",
             vec![
-                claim("c3", "add-if", Some(&format!("{TOTAL}/S0")), json!({ "cond": "self.items.is_empty()", "then": "return 0;" })),
-                claim("c4", "change-operator", Some(&format!("{TOTAL}/S1.0/cond")), json!({ "from": ">", "to": ">=" })),
+                claim(
+                    "c3",
+                    "add-if",
+                    Some(&format!("{TOTAL}/S0")),
+                    json!({ "cond": "self.items.is_empty()", "then": "return 0;" }),
+                ),
+                claim(
+                    "c4",
+                    "change-operator",
+                    Some(&format!("{TOTAL}/S1.0/cond")),
+                    json!({ "from": ">", "to": ">=" }),
+                ),
             ],
         ),
         step(
             3,
             "Test the empty cart",
-            vec![claim("c5", "add-item", Some("shop_core::cart::tests::empty_cart_total"), json!({ "kind": "fn", "test": true }))],
+            vec![claim(
+                "c5",
+                "add-item",
+                Some("shop_core::cart::tests::empty_cart_total"),
+                json!({ "kind": "fn", "test": true }),
+            )],
         ),
         step(
             4,
             "Extract the price of a line",
-            vec![claim("c6", "extract-function", Some(&format!("{TOTAL}/S2.1")), json!({ "new": "shop_core::cart::line_total" }))],
+            vec![claim(
+                "c6",
+                "extract-function",
+                Some(&format!("{TOTAL}/S2.1")),
+                json!({ "new": "shop_core::cart::line_total" }),
+            )],
         ),
         step(
             5,
             "Move line_total to the billing module",
             vec![
-                claim("c7", "move-item", Some("shop_core::cart::line_total"), json!({ "to": "shop_core::billing::line_total" })),
+                claim(
+                    "c7",
+                    "move-item",
+                    Some("shop_core::cart::line_total"),
+                    json!({ "to": "shop_core::billing::line_total" }),
+                ),
                 claim("c8", "invert-if", Some("shop_core::billing::line_total/S0"), json!({})),
             ],
         ),
@@ -122,12 +163,32 @@ pub fn demo_changeset() -> ChangeSet {
             "Return Result from Cart::total",
             vec![
                 claim("c9", "add-item", Some("shop_core::cart::CartError"), json!({ "kind": "enum" })),
-                claim("c10", "change-signature", Some(TOTAL), json!({ "from": "-> u32", "to": "-> Result<u32, CartError>" })),
+                claim(
+                    "c10",
+                    "change-signature",
+                    Some(TOTAL),
+                    json!({ "from": "-> u32", "to": "-> Result<u32, CartError>" }),
+                ),
                 claim("c11", "wrap-expression", Some(&format!("{TOTAL}/tail")), json!({ "with": "Ok" })),
-                claim("c12", "wrap-expression", Some(&format!("{TOTAL}/S0/then/S0/value")), json!({ "with": "Ok" })),
+                claim(
+                    "c12",
+                    "wrap-expression",
+                    Some(&format!("{TOTAL}/S0/then/S0/value")),
+                    json!({ "with": "Ok" }),
+                ),
                 claim("c13", "delete-statement", Some(&format!("{TOTAL}/S2.0/then/S0")), json!({})),
-                claim("c14", "add-return", Some(&format!("{TOTAL}/S2.0/then/S0")), json!({ "value": "Err(CartError::TooMany(item.qty))" })),
-                claim("c15", "bump-dependency", None, json!({ "crate": "thiserror", "to": "2.0", "file": "shop_core/Cargo.toml" })),
+                claim(
+                    "c14",
+                    "add-return",
+                    Some(&format!("{TOTAL}/S2.0/then/S0")),
+                    json!({ "value": "Err(CartError::TooMany(item.qty))" }),
+                ),
+                claim(
+                    "c15",
+                    "bump-dependency",
+                    None,
+                    json!({ "crate": "thiserror", "to": "2.0", "file": "shop_core/Cargo.toml" }),
+                ),
             ],
         ),
         step(
@@ -187,11 +248,25 @@ pub fn demo_changeset() -> ChangeSet {
         ),
         subgroup("G1", Role::Tests, "Cover the empty cart", &["c5"], false, ""),
         subgroup("G2", Role::Interface, "Error type and signature", &["c9", "c10"], false, ""),
-        subgroup("G2", Role::Core, "Return errors for bad quantities", &["c11", "c12", "c13", "c14", "c18"], false, ""),
+        subgroup(
+            "G2",
+            Role::Core,
+            "Return errors for bad quantities",
+            &["c11", "c12", "c13", "c14", "c18"],
+            false,
+            "",
+        ),
         subgroup("G2", Role::Config, "Dependency for the error type", &["c15"], false, ""),
         subgroup("G2", Role::Propagation, "Call sites", &["c16", "c17"], false, ""),
         subgroup("G3", Role::Mechanical, "Extract and move line_total", &["c6", "c7"], false, ""),
-        subgroup("G3", Role::Custom, "Discount check", &["c8"], true, "The agent says that the inverted check changes no result."),
+        subgroup(
+            "G3",
+            Role::Custom,
+            "Discount check",
+            &["c8"],
+            true,
+            "The agent says that the inverted check changes no result.",
+        ),
     ];
     let mut subgroups = subgroups;
     for sub in &mut subgroups {
@@ -222,7 +297,14 @@ pub fn demo_report() -> Report {
     c4.effect = Some(Effect::Widen);
     c4.witness = Some("item.qty = 100, MAX_QTY = 100".into());
     let mut c8 = texts(
-        result("c8", 5, ClaimStatus::Refuted { reason: "the MIR is different: the branches compare a float.".into() }, None),
+        result(
+            "c8",
+            5,
+            ClaimStatus::Refuted {
+                reason: "the MIR is different: the branches compare a float.".into(),
+            },
+            None,
+        ),
         "if item.discount == 0.0 { base } else { base - item.discount }",
         "if item.discount != 0.0 { base - item.discount } else { base }",
     );
@@ -240,7 +322,14 @@ pub fn demo_report() -> Report {
         StepReport {
             step: 2,
             intent: "Return 0 for an empty cart".into(),
-            claims: vec![texts(verified("c3", 2, "shape", Category::Semantics), "", "if self.items.is_empty() {\n    return 0;\n}"), c4],
+            claims: vec![
+                texts(
+                    verified("c3", 2, "shape", Category::Semantics),
+                    "",
+                    "if self.items.is_empty() {\n    return 0;\n}",
+                ),
+                c4,
+            ],
             ..Default::default()
         },
         StepReport {
@@ -256,13 +345,20 @@ pub fn demo_report() -> Report {
         StepReport {
             step: 4,
             intent: "Extract the price of a line".into(),
-            claims: vec![texts(verified("c6", 4, "N1", Category::Semantics), "sum += item.price * item.qty;", "sum += line_total(item);")],
+            claims: vec![texts(
+                verified("c6", 4, "N1", Category::Semantics),
+                "sum += item.price * item.qty;",
+                "sum += line_total(item);",
+            )],
             ..Default::default()
         },
         StepReport {
             step: 5,
             intent: "Move line_total to the billing module".into(),
-            claims: vec![texts(verified("c7", 5, "N1", Category::Move), "cart::line_total", "billing::line_total"), c8],
+            claims: vec![
+                texts(verified("c7", 5, "N1", Category::Move), "cart::line_total", "billing::line_total"),
+                c8,
+            ],
             ..Default::default()
         },
         StepReport {
@@ -278,7 +374,11 @@ pub fn demo_report() -> Report {
                 texts(verified("c11", 6, "shape", Category::Semantics), "sum", "Ok(sum)"),
                 texts(verified("c12", 6, "shape", Category::Semantics), "return 0;", "return Ok(0);"),
                 texts(verified("c13", 6, "shape", Category::Semantics), "continue;", ""),
-                texts(verified("c14", 6, "shape", Category::Semantics), "", "return Err(CartError::TooMany(item.qty));"),
+                texts(
+                    verified("c14", 6, "shape", Category::Semantics),
+                    "",
+                    "return Err(CartError::TooMany(item.qty));",
+                ),
                 texts(verified("c15", 6, "file", Category::Manifest), "", "thiserror = \"2.0\""),
             ],
             ..Default::default()
@@ -290,7 +390,11 @@ pub fn demo_report() -> Report {
             intent: "Update the callers of Cart::total".into(),
             claims: vec![
                 texts(verified("c16", 7, "shape", Category::Semantics), "cart.total()", "cart.total()?"),
-                texts(verified("c17", 7, "free", Category::Semantics), "load_cart(&path).unwrap()", "load_cart(&path)?"),
+                texts(
+                    verified("c17", 7, "free", Category::Semantics),
+                    "load_cart(&path).unwrap()",
+                    "load_cart(&path)?",
+                ),
                 texts(
                     verified("c18", 7, "shape", Category::Semantics),
                     "pub fn legacy_total(cart: &Cart) -> u32 {\n    cart.total().checked_add(0).expect(\"total\")\n}",
@@ -381,36 +485,57 @@ pub fn demo_tree() -> TreeNode {
                 .mark(Category::Semantics, Compare::CodeDifferent)
                 .claims(&["c10"])
                 .diff("⟦-> u32⟧→⟦-> Result<u32, CartError>⟧"),
-            tree(&t("S0"), "if self.items.is_empty() { return Ok(0) }", Status::Added).mark(Category::Semantics, Compare::CodeDifferent).claims(&["c3", "c12"]),
+            tree(&t("S0"), "if self.items.is_empty() { return Ok(0) }", Status::Added)
+                .mark(Category::Semantics, Compare::CodeDifferent)
+                .claims(&["c3", "c12"]),
             tree(&t("S1"), "let mut sum = 0;", Status::Same),
-            tree(&t("S2"), "for item in &self.items", Status::Changed).summary("3 semantics · 1 extract").children(vec![
-                tree(&t("S2/body/S0"), "if item.qty >= MAX_QTY …", Status::Changed).mark(Category::Semantics, Compare::CodeDifferent).children(vec![
-                    tree(&t("S2/body/S0/cond"), "cond", Status::Changed)
+            tree(&t("S2"), "for item in &self.items", Status::Changed)
+                .summary("3 semantics · 1 extract")
+                .children(vec![
+                    tree(&t("S2/body/S0"), "if item.qty >= MAX_QTY …", Status::Changed)
                         .mark(Category::Semantics, Compare::CodeDifferent)
-                        .claims(&["c4"])
-                        .diff("item.qty ⟦>⟧→⟦>=⟧ MAX_QTY"),
-                    tree(&t("S2/body/S0/then/S0"), "continue;", Status::Removed).mark(Category::Semantics, Compare::CodeDifferent).claims(&["c13"]),
-                    tree(&t("S2/body/S0/then/S1"), "return Err(CartError::TooMany(item.qty));", Status::Added)
-                        .mark(Category::Semantics, Compare::CodeDifferent)
-                        .claims(&["c14"]),
+                        .children(vec![
+                            tree(&t("S2/body/S0/cond"), "cond", Status::Changed)
+                                .mark(Category::Semantics, Compare::CodeDifferent)
+                                .claims(&["c4"])
+                                .diff("item.qty ⟦>⟧→⟦>=⟧ MAX_QTY"),
+                            tree(&t("S2/body/S0/then/S0"), "continue;", Status::Removed)
+                                .mark(Category::Semantics, Compare::CodeDifferent)
+                                .claims(&["c13"]),
+                            tree(&t("S2/body/S0/then/S1"), "return Err(CartError::TooMany(item.qty));", Status::Added)
+                                .mark(Category::Semantics, Compare::CodeDifferent)
+                                .claims(&["c14"]),
+                        ]),
+                    tree(&t("S2/body/S1"), "sum += item.price * item.qty  →  line_total(item)", Status::Extracted)
+                        .mark(Category::Semantics, Compare::CodeEqual)
+                        .claims(&["c6"]),
                 ]),
-                tree(&t("S2/body/S1"), "sum += item.price * item.qty  →  line_total(item)", Status::Extracted)
-                    .mark(Category::Semantics, Compare::CodeEqual)
-                    .claims(&["c6"]),
-            ]),
-            tree(&t("tail"), "tail", Status::Changed).mark(Category::Semantics, Compare::CodeDifferent).claims(&["c11"]).diff("⟦sum⟧→⟦Ok(sum)⟧"),
+            tree(&t("tail"), "tail", Status::Changed)
+                .mark(Category::Semantics, Compare::CodeDifferent)
+                .claims(&["c11"])
+                .diff("⟦sum⟧→⟦Ok(sum)⟧"),
         ]);
-    let cart = tree("shop_core::cart", "mod cart", Status::Changed).summary("10 code different · 3 code equal").children(vec![
-        total,
-        tree("shop_core::cart::Cart::len", "fn Cart::count → Cart::len", Status::Moved).mark(Category::Rename, Compare::CodeEqual).claims(&["c2"]),
-        tree("shop_core::cart::CartError", "enum CartError", Status::Added).mark(Category::Semantics, Compare::CodeDifferent).claims(&["c9"]),
-        tree("shop_core::cart::tests", "mod tests", Status::Changed).summary("1 new test").children(vec![
-            tree("shop_core::cart::tests::empty_cart_total", "fn empty_cart_total", Status::Added).mark(Category::Semantics, Compare::CodeDifferent).claims(&["c5"]),
-            tree("shop_core::cart::tests::len_counts_items", "fn len_counts_items", Status::Same),
-        ]),
-        tree("shop_core::cart::Cart", "struct Cart", Status::Same),
-        tree("shop_core::cart::MAX_QTY", "const MAX_QTY", Status::Same),
-    ]);
+    let cart = tree("shop_core::cart", "mod cart", Status::Changed)
+        .summary("10 code different · 3 code equal")
+        .children(vec![
+            total,
+            tree("shop_core::cart::Cart::len", "fn Cart::count → Cart::len", Status::Moved)
+                .mark(Category::Rename, Compare::CodeEqual)
+                .claims(&["c2"]),
+            tree("shop_core::cart::CartError", "enum CartError", Status::Added)
+                .mark(Category::Semantics, Compare::CodeDifferent)
+                .claims(&["c9"]),
+            tree("shop_core::cart::tests", "mod tests", Status::Changed)
+                .summary("1 new test")
+                .children(vec![
+                    tree("shop_core::cart::tests::empty_cart_total", "fn empty_cart_total", Status::Added)
+                        .mark(Category::Semantics, Compare::CodeDifferent)
+                        .claims(&["c5"]),
+                    tree("shop_core::cart::tests::len_counts_items", "fn len_counts_items", Status::Same),
+                ]),
+            tree("shop_core::cart::Cart", "struct Cart", Status::Same),
+            tree("shop_core::cart::MAX_QTY", "const MAX_QTY", Status::Same),
+        ]);
     let billing = tree("shop_core::billing", "mod billing", Status::Added).children(vec![
         tree("shop_core::billing::line_total", "fn line_total   ⤴ from Cart::total", Status::Extracted)
             .mark(Category::Move, Compare::CodeEqual)
@@ -422,13 +547,17 @@ pub fn demo_tree() -> TreeNode {
                     .diff("if ⟦item.discount == 0.0⟧→⟦item.discount != 0.0⟧, branches swapped"),
             ]),
     ]);
-    let report = tree("shop_core::report", "mod report", Status::Changed).summary("1 uncovered · 1 semantics").children(vec![
-        tree("shop_core::report::summary", "fn summary", Status::Uncovered).children(vec![
-            tree("shop_core::report::summary/S0", "let total = …", Status::Uncovered).diff("⟦cart.total()⟧→⟦cart.total().unwrap_or(0)⟧"),
-        ]),
-        tree("shop_core::report::legacy_total", "fn legacy_total", Status::Removed).mark(Category::Semantics, Compare::CodeDifferent).claims(&["c18"]),
-        tree("shop_core::report::format_line", "fn format_line", Status::Same),
-    ]);
+    let report = tree("shop_core::report", "mod report", Status::Changed)
+        .summary("1 uncovered · 1 semantics")
+        .children(vec![
+            tree("shop_core::report::summary", "fn summary", Status::Uncovered).children(vec![
+                tree("shop_core::report::summary/S0", "let total = …", Status::Uncovered).diff("⟦cart.total()⟧→⟦cart.total().unwrap_or(0)⟧"),
+            ]),
+            tree("shop_core::report::legacy_total", "fn legacy_total", Status::Removed)
+                .mark(Category::Semantics, Compare::CodeDifferent)
+                .claims(&["c18"]),
+            tree("shop_core::report::format_line", "fn format_line", Status::Same),
+        ]);
     let core = tree("shop_core", "crate shop_core", Status::Changed)
         .summary("11 code different · 3 code equal · 1 no code · 1 uncovered")
         .children(vec![
@@ -446,7 +575,10 @@ pub fn demo_tree() -> TreeNode {
                 .mark(Category::Semantics, Compare::CodeDifferent)
                 .claims(&["c17"])
                 .diff("load_cart(&path)⟦.unwrap()⟧→⟦?⟧"),
-            tree("shop_cli::run/S1", "let total = …", Status::Changed).mark(Category::Semantics, Compare::CodeDifferent).claims(&["c16"]).diff("cart.total()⟦⟧→⟦?⟧"),
+            tree("shop_cli::run/S1", "let total = …", Status::Changed)
+                .mark(Category::Semantics, Compare::CodeDifferent)
+                .claims(&["c16"])
+                .diff("cart.total()⟦⟧→⟦?⟧"),
             tree("shop_cli::run/S2", "println!(\"{}\", report::summary(&cart))", Status::Same),
         ]),
         tree("shop_cli::main", "fn main", Status::Same),
@@ -456,11 +588,22 @@ pub fn demo_tree() -> TreeNode {
 }
 
 fn flow_node(id: &str, label: &str, kind: FlowKind, status: Status, anchor: Option<&str>) -> FlowNode {
-    FlowNode { id: id.to_string(), label: label.to_string(), kind, status, anchor: anchor.map(str::to_string) }
+    FlowNode {
+        id: id.to_string(),
+        label: label.to_string(),
+        kind,
+        status,
+        anchor: anchor.map(str::to_string),
+    }
 }
 
 fn flow_edge(from: &str, to: &str, label: Option<&str>, status: Status) -> FlowEdge {
-    FlowEdge { from: from.to_string(), to: to.to_string(), label: label.map(str::to_string), status }
+    FlowEdge {
+        from: from.to_string(),
+        to: to.to_string(),
+        label: label.map(str::to_string),
+        status,
+    }
 }
 
 /// Builds two flow views: `Cart::total` and `shop_cli::run`.
@@ -509,7 +652,13 @@ pub fn demo_flows() -> Vec<FlowGraph> {
         nodes: vec![
             flow_node("n0", "from: main", Stub, Same, Some("shop_cli::main")),
             flow_node("n1", "entry: run", Entry, Same, None),
-            flow_node("n2", "let cart = load_cart(&path)⟦.unwrap()⟧→⟦?⟧", Statement, Changed, Some("shop_cli::run/S0")),
+            flow_node(
+                "n2",
+                "let cart = load_cart(&path)⟦.unwrap()⟧→⟦?⟧",
+                Statement,
+                Changed,
+                Some("shop_cli::run/S0"),
+            ),
             flow_node("n3", "to: load_cart", Stub, Same, Some("shop_cli::load_cart")),
             flow_node("n4", "return Err (from ?)", Exit, Added, Some("shop_cli::run/S0")),
             flow_node("n5", "let total = cart.total()⟦⟧→⟦?⟧", Statement, Changed, Some("shop_cli::run/S1")),
@@ -585,7 +734,12 @@ fn external(id: &str, badges: &[&str]) -> GraphNode {
 }
 
 fn edge(from: &str, to: &str, kind: GraphEdgeKind, status: Status) -> GraphEdge {
-    GraphEdge { from: from.to_string(), to: to.to_string(), kind, status }
+    GraphEdge {
+        from: from.to_string(),
+        to: to.to_string(),
+        kind,
+        status,
+    }
 }
 
 /// Builds the workspace graph: 2 crates, 5 modules, 13 items, and 3 external functions.
@@ -596,14 +750,50 @@ pub fn demo_graph() -> WorkspaceGraph {
         graph_node("shop_core", "shop_core", Crate, None, Changed, 16, false, false),
         graph_node("shop_cli", "shop_cli", Crate, None, Changed, 2, false, false),
         graph_node("shop_core::cart", "cart", Module, Some("shop_core"), Changed, 13, false, false),
-        graph_node("shop_core::cart::tests", "tests", Module, Some("shop_core::cart"), Changed, 1, false, true),
+        graph_node(
+            "shop_core::cart::tests",
+            "tests",
+            Module,
+            Some("shop_core::cart"),
+            Changed,
+            1,
+            false,
+            true,
+        ),
         graph_node("shop_core::billing", "billing", Module, Some("shop_core"), Added, 3, false, false),
         graph_node("shop_core::report", "report", Module, Some("shop_core"), Changed, 2, false, false),
         graph_node("shop_core::cart::Cart", "Cart", Type, Some("shop_core::cart"), Same, 0, true, false),
-        graph_node("shop_core::cart::MAX_QTY", "MAX_QTY", Other, Some("shop_core::cart"), Same, 0, true, false),
-        graph_node("shop_core::cart::CartError", "CartError", Type, Some("shop_core::cart"), Added, 1, true, false),
+        graph_node(
+            "shop_core::cart::MAX_QTY",
+            "MAX_QTY",
+            Other,
+            Some("shop_core::cart"),
+            Same,
+            0,
+            true,
+            false,
+        ),
+        graph_node(
+            "shop_core::cart::CartError",
+            "CartError",
+            Type,
+            Some("shop_core::cart"),
+            Added,
+            1,
+            true,
+            false,
+        ),
         graph_node(TOTAL, "Cart::total", Function, Some("shop_core::cart"), Changed, 9, true, false),
-        graph_node("shop_core::cart::Cart::len", "Cart::len", Function, Some("shop_core::cart"), Moved, 1, true, false),
+        graph_node(
+            "shop_core::cart::Cart::len",
+            "Cart::len",
+            Function,
+            Some("shop_core::cart"),
+            Moved,
+            1,
+            true,
+            false,
+        ),
         graph_node(
             "shop_core::cart::tests::empty_cart_total",
             "empty_cart_total",
@@ -624,10 +814,46 @@ pub fn demo_graph() -> WorkspaceGraph {
             true,
             true,
         ),
-        graph_node("shop_core::billing::line_total", "line_total", Function, Some("shop_core::billing"), Extracted, 3, true, false),
-        graph_node("shop_core::report::summary", "summary", Function, Some("shop_core::report"), Uncovered, 1, true, false),
-        graph_node("shop_core::report::format_line", "format_line", Function, Some("shop_core::report"), Same, 0, false, false),
-        graph_node("shop_core::report::legacy_total", "legacy_total", Function, Some("shop_core::report"), Removed, 1, true, false),
+        graph_node(
+            "shop_core::billing::line_total",
+            "line_total",
+            Function,
+            Some("shop_core::billing"),
+            Extracted,
+            3,
+            true,
+            false,
+        ),
+        graph_node(
+            "shop_core::report::summary",
+            "summary",
+            Function,
+            Some("shop_core::report"),
+            Uncovered,
+            1,
+            true,
+            false,
+        ),
+        graph_node(
+            "shop_core::report::format_line",
+            "format_line",
+            Function,
+            Some("shop_core::report"),
+            Same,
+            0,
+            false,
+            false,
+        ),
+        graph_node(
+            "shop_core::report::legacy_total",
+            "legacy_total",
+            Function,
+            Some("shop_core::report"),
+            Removed,
+            1,
+            true,
+            false,
+        ),
         graph_node("shop_cli::main", "main", Function, Some("shop_cli"), Same, 0, true, false),
         graph_node("shop_cli::run", "run", Function, Some("shop_cli"), Changed, 2, false, false),
         graph_node("shop_cli::load_cart", "load_cart", Function, Some("shop_cli"), Same, 0, false, false),
@@ -649,13 +875,21 @@ pub fn demo_graph() -> WorkspaceGraph {
         edge("shop_core::report::legacy_total", TOTAL, GraphEdgeKind::Call, Removed),
         edge(TOTAL, "shop_core::billing::line_total", GraphEdgeKind::Call, Added),
         edge("shop_core::cart::tests::empty_cart_total", TOTAL, GraphEdgeKind::Call, Added),
-        edge("shop_core::cart::tests::len_counts_items", "shop_core::cart::Cart::len", GraphEdgeKind::Call, Same),
+        edge(
+            "shop_core::cart::tests::len_counts_items",
+            "shop_core::cart::Cart::len",
+            GraphEdgeKind::Call,
+            Same,
+        ),
     ];
     WorkspaceGraph { nodes, edges }
 }
 
 fn pair(before: Option<&str>, after: Option<&str>) -> SourcePair {
-    SourcePair { before: before.map(str::to_string), after: after.map(str::to_string) }
+    SourcePair {
+        before: before.map(str::to_string),
+        after: after.map(str::to_string),
+    }
 }
 
 /// Builds the source text before and after, by anchor text.
@@ -675,7 +909,10 @@ pub fn demo_sources() -> BTreeMap<String, SourcePair> {
             ),
         ),
     );
-    add(&format!("{TOTAL}/S2/body/S0/cond"), pair(Some("item.qty > MAX_QTY"), Some("item.qty >= MAX_QTY")));
+    add(
+        &format!("{TOTAL}/S2/body/S0/cond"),
+        pair(Some("item.qty > MAX_QTY"), Some("item.qty >= MAX_QTY")),
+    );
     add(
         "shop_core::cart::Cart::len",
         pair(
@@ -694,10 +931,12 @@ pub fn demo_sources() -> BTreeMap<String, SourcePair> {
     );
     add(
         "shop_core::cart::tests::empty_cart_total",
-        pair(None, Some("#[test]\nfn empty_cart_total() {\n    assert_eq!(Cart::default().total(), Ok(0));\n}")),
+        pair(
+            None,
+            Some("#[test]\nfn empty_cart_total() {\n    assert_eq!(Cart::default().total(), Ok(0));\n}"),
+        ),
     );
-    let len_test =
-        "#[test]\nfn len_counts_items() {\n    let cart = Cart::with_items(vec![Item::new(10, 2)]);\n    assert_eq!(cart.len(), 1);\n}";
+    let len_test = "#[test]\nfn len_counts_items() {\n    let cart = Cart::with_items(vec![Item::new(10, 2)]);\n    assert_eq!(cart.len(), 1);\n}";
     add("shop_core::cart::tests::len_counts_items", pair(Some(len_test), Some(len_test)));
     add(
         "shop_core::billing::line_total",
@@ -712,14 +951,15 @@ pub fn demo_sources() -> BTreeMap<String, SourcePair> {
         "shop_core::report::summary",
         pair(
             Some("pub fn summary(cart: &Cart) -> String {\n    let total = cart.total();\n    format_line(\"total\", total)\n}"),
-            Some(
-                "pub fn summary(cart: &Cart) -> String {\n    let total = cart.total().unwrap_or(0);\n    format_line(\"total\", total)\n}",
-            ),
+            Some("pub fn summary(cart: &Cart) -> String {\n    let total = cart.total().unwrap_or(0);\n    format_line(\"total\", total)\n}"),
         ),
     );
     add(
         "shop_core::report::legacy_total",
-        pair(Some("pub fn legacy_total(cart: &Cart) -> u32 {\n    cart.total().checked_add(0).expect(\"total\")\n}"), None),
+        pair(
+            Some("pub fn legacy_total(cart: &Cart) -> u32 {\n    cart.total().checked_add(0).expect(\"total\")\n}"),
+            None,
+        ),
     );
     let format_line = "fn format_line(name: &str, value: u32) -> String {\n    let bytes = format!(\"{name}: {value}\").into_bytes();\n    // SAFETY: format! gives valid UTF-8.\n    unsafe { String::from_utf8_unchecked(bytes) }\n}";
     add("shop_core::report::format_line", pair(Some(format_line), Some(format_line)));
@@ -738,7 +978,13 @@ pub fn demo_sources() -> BTreeMap<String, SourcePair> {
     );
     let load = "fn load_cart(path: &str) -> Result<Cart, Box<dyn Error>> {\n    let text = std::fs::read_to_string(path)?;\n    Ok(serde_json::from_str(&text)?)\n}";
     add("shop_cli::load_cart", pair(Some(load), Some(load)));
-    add("shop_core/Cargo.toml", pair(Some("[dependencies]\nserde = \"1\""), Some("[dependencies]\nserde = \"1\"\nthiserror = \"2.0\"")));
+    add(
+        "shop_core/Cargo.toml",
+        pair(
+            Some("[dependencies]\nserde = \"1\""),
+            Some("[dependencies]\nserde = \"1\"\nthiserror = \"2.0\""),
+        ),
+    );
     sources
 }
 

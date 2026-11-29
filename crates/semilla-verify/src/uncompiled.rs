@@ -23,12 +23,12 @@
 
 use std::collections::BTreeSet;
 
-use semilla_syntax::tt::{Delimiter, LineColumn, Spacing, TokenStream, TokenTree};
 use semilla_syntax::Workspace;
+use semilla_syntax::tt::{Delimiter, LineColumn, Spacing, TokenStream, TokenTree};
 
+use crate::ConfigTruth;
 use crate::cfgcond::{self, Pred};
 use crate::checks::BodyIndex;
-use crate::ConfigTruth;
 
 /// The start of the text of the spotlight.
 pub(crate) const START: &str = "inactive code: ";
@@ -69,7 +69,9 @@ fn flatten(stream: TokenStream, out: &mut Vec<Token>) {
             let group = if is_punct(trees.get(index + 1), '!') { index + 2 } else { index + 1 };
             if let Some(TokenTree::Group(found)) = trees.get(group) {
                 let content: Vec<TokenTree> = found.stream().into_iter().take(2).collect();
-                let doc = found.delimiter() == Delimiter::Bracket && matches!(content.first(), Some(TokenTree::Ident(name)) if name == "doc") && is_punct(content.get(1), '=');
+                let doc = found.delimiter() == Delimiter::Bracket
+                    && matches!(content.first(), Some(TokenTree::Ident(name)) if name == "doc")
+                    && is_punct(content.get(1), '=');
                 if doc {
                     index = group + 1;
                     continue;
@@ -85,16 +87,28 @@ fn flatten(stream: TokenStream, out: &mut Vec<Token>) {
                     Delimiter::None => ("", ""),
                 };
                 if !open.is_empty() {
-                    out.push(Token { text: open.into(), at: at(group.span_open().start()) });
+                    out.push(Token {
+                        text: open.into(),
+                        at: at(group.span_open().start()),
+                    });
                 }
                 flatten(group.stream(), out);
                 if !close.is_empty() {
-                    out.push(Token { text: close.into(), at: at(group.span_close().start()) });
+                    out.push(Token {
+                        text: close.into(),
+                        at: at(group.span_close().start()),
+                    });
                 }
             }
             // The spacing is a part of the token: a macro can see it.
-            TokenTree::Punct(punct) => out.push(Token { text: format!("{}{}", punct.as_char(), if punct.spacing() == Spacing::Joint { "~" } else { "" }), at: at(punct.span().start()) }),
-            tree => out.push(Token { text: tree.to_string(), at: at(tree.span().start()) }),
+            TokenTree::Punct(punct) => out.push(Token {
+                text: format!("{}{}", punct.as_char(), if punct.spacing() == Spacing::Joint { "~" } else { "" }),
+                at: at(punct.span().start()),
+            }),
+            tree => out.push(Token {
+                text: tree.to_string(),
+                at: at(tree.span().start()),
+            }),
         }
         index += 1;
     }
@@ -186,7 +200,13 @@ fn diff(old: &[Token], new: &[Token]) -> (Vec<bool>, Vec<bool>) {
         }
         out
     };
-    let key = |list: &[Token], range: &(usize, usize)| -> String { list[range.0..range.1].iter().map(|token| token.text.as_str()).collect::<Vec<_>>().join("\u{1}") };
+    let key = |list: &[Token], range: &(usize, usize)| -> String {
+        list[range.0..range.1]
+            .iter()
+            .map(|token| token.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\u{1}")
+    };
     let (old_lines, new_lines) = (lines(old), lines(new));
     let old_keys: Vec<String> = old_lines.iter().map(|range| key(old, range)).collect();
     let new_keys: Vec<String> = new_lines.iter().map(|range| key(new, range)).collect();
@@ -209,8 +229,14 @@ fn diff(old: &[Token], new: &[Token]) -> (Vec<bool>, Vec<bool>) {
         }
         if first_row == row && first_column == column {
             // The two lists do not agree (this cannot occur). Mark the rest.
-            old_changed.iter_mut().skip(old_lines.get(row).map_or(old.len(), |range| range.0)).for_each(|flag| *flag = true);
-            new_changed.iter_mut().skip(new_lines.get(column).map_or(new.len(), |range| range.0)).for_each(|flag| *flag = true);
+            old_changed
+                .iter_mut()
+                .skip(old_lines.get(row).map_or(old.len(), |range| range.0))
+                .for_each(|flag| *flag = true);
+            new_changed
+                .iter_mut()
+                .skip(new_lines.get(column).map_or(new.len(), |range| range.0))
+                .for_each(|flag| *flag = true);
             break;
         }
         // The tokens of the line group.
@@ -222,7 +248,10 @@ fn diff(old: &[Token], new: &[Token]) -> (Vec<bool>, Vec<bool>) {
                 (lines[first].0, lines[end - 1].1)
             }
         };
-        let (old_span, new_span) = (span(&old_lines, first_row, row, old.len()), span(&new_lines, first_column, column, new.len()));
+        let (old_span, new_span) = (
+            span(&old_lines, first_row, row, old.len()),
+            span(&new_lines, first_column, column, new.len()),
+        );
         let (a, b) = crate::opaque::token_diff(&old[old_span.0..old_span.1], &new[new_span.0..new_span.1], |a, b| a.text == b.text);
         for (offset, flag) in a.into_iter().enumerate() {
             old_changed[old_span.0 + offset] = flag;
@@ -269,7 +298,9 @@ impl Region {
 /// `cfg_attr(P, cfg(Q))` (the node exists if `P` is false or `Q` is true). `content` is the
 /// list of the tokens in the brackets of the attribute.
 fn condition(content: &[TokenTree]) -> Option<(Pred, String)> {
-    let [TokenTree::Ident(path), TokenTree::Group(list)] = content else { return None };
+    let [TokenTree::Ident(path), TokenTree::Group(list)] = content else {
+        return None;
+    };
     if list.delimiter() != Delimiter::Parenthesis {
         return None;
     }
@@ -286,7 +317,9 @@ fn condition(content: &[TokenTree]) -> Option<(Pred, String)> {
     let mut found: Option<Pred> = None;
     for part in parts {
         let inner = match (part.first(), part.get(1), part.len()) {
-            (Some(TokenTree::Ident(name)), Some(TokenTree::Group(group)), 2) if name == "cfg" && group.delimiter() == Delimiter::Parenthesis => cfgcond::parse(&group.stream().into_iter().collect::<Vec<_>>()),
+            (Some(TokenTree::Ident(name)), Some(TokenTree::Group(group)), 2) if name == "cfg" && group.delimiter() == Delimiter::Parenthesis => {
+                cfgcond::parse(&group.stream().into_iter().collect::<Vec<_>>())
+            }
             // A `cfg_attr` in a `cfg_attr` can have a `cfg`: Semilla does not evaluate it.
             (Some(TokenTree::Ident(name)), _, _) if name == "cfg_attr" => Pred::Other,
             _ => continue,
@@ -306,7 +339,13 @@ fn condition(content: &[TokenTree]) -> Option<(Pred, String)> {
 /// of a module, a function, or a block applies to that node.
 fn regions(text: &str) -> Vec<Region> {
     use semilla_syntax::rs::{AstNode, Lines, SyntaxKind, ast, code_range};
-    let parsed = [semilla_syntax::rs::Edition::Edition2021, semilla_syntax::rs::Edition::Edition2024, semilla_syntax::rs::Edition::Edition2015].into_iter().find_map(|edition| semilla_syntax::rs::parse_file(text, edition).ok());
+    let parsed = [
+        semilla_syntax::rs::Edition::Edition2021,
+        semilla_syntax::rs::Edition::Edition2024,
+        semilla_syntax::rs::Edition::Edition2015,
+    ]
+    .into_iter()
+    .find_map(|edition| semilla_syntax::rs::parse_file(text, edition).ok());
     let Some(file) = parsed else { return Vec::new() };
     let lines = Lines::new(text);
     let pos = |offset: usize| lines.pos(offset);
@@ -318,38 +357,71 @@ fn regions(text: &str) -> Vec<Region> {
     for node in file.syntax().descendants() {
         if node.kind() == SyntaxKind::ATTR {
             let stream = TokenStream::from_node(&node);
-            let content: Vec<TokenTree> = stream.into_iter().find_map(|tree| match tree {
-                TokenTree::Group(group) if group.delimiter() == Delimiter::Bracket => Some(group.stream().into_iter().collect()),
-                _ => None,
-            }).unwrap_or_default();
+            let content: Vec<TokenTree> = stream
+                .into_iter()
+                .find_map(|tree| match tree {
+                    TokenTree::Group(group) if group.delimiter() == Delimiter::Bracket => Some(group.stream().into_iter().collect()),
+                    _ => None,
+                })
+                .unwrap_or_default();
             let Some((pred, shown)) = condition(&content) else { continue };
             let Some(mut owner) = node.parent() else { continue };
             // An inner attribute in a list or a block applies to the node of the list.
-            if matches!(owner.kind(), SyntaxKind::ITEM_LIST | SyntaxKind::ASSOC_ITEM_LIST | SyntaxKind::EXTERN_ITEM_LIST | SyntaxKind::MATCH_ARM_LIST | SyntaxKind::STMT_LIST) {
+            if matches!(
+                owner.kind(),
+                SyntaxKind::ITEM_LIST
+                    | SyntaxKind::ASSOC_ITEM_LIST
+                    | SyntaxKind::EXTERN_ITEM_LIST
+                    | SyntaxKind::MATCH_ARM_LIST
+                    | SyntaxKind::STMT_LIST
+            ) {
                 owner = owner.parent().unwrap_or(owner);
                 if owner.kind() == SyntaxKind::BLOCK_EXPR && owner.parent().is_some_and(|parent| parent.kind() == SyntaxKind::FN) {
                     owner = owner.parent().unwrap_or(owner);
                 }
             }
-            let (start, end) = if owner.kind() == SyntaxKind::SOURCE_FILE { ((0, 0), (usize::MAX, usize::MAX)) } else { span(&owner) };
-            out.push(Region { start, end, attr: span(&node), preds: vec![pred], macro_input: false, text: shown });
+            let (start, end) = if owner.kind() == SyntaxKind::SOURCE_FILE {
+                ((0, 0), (usize::MAX, usize::MAX))
+            } else {
+                span(&owner)
+            };
+            out.push(Region {
+                start,
+                end,
+                attr: span(&node),
+                preds: vec![pred],
+                macro_input: false,
+                text: shown,
+            });
             continue;
         }
         // The syntax tree does not go into the input of a macro call. A `cfg` condition in
         // the input can remove a part of it.
         let (first, tree, name) = if let Some(call) = ast::MacroCall::cast(node.clone()) {
-            let name = call.path().and_then(|path| path.segment()).and_then(|segment| segment.name_ref()).map(|name| name.text().to_string()).unwrap_or_default();
+            let name = call
+                .path()
+                .and_then(|path| path.segment())
+                .and_then(|segment| segment.name_ref())
+                .map(|name| name.text().to_string())
+                .unwrap_or_default();
             (call.path().map(|path| path.syntax().text_range().start()), call.token_tree(), name)
         } else if let Some(definition) = ast::MacroRules::cast(node.clone()) {
-            (definition.macro_rules_token().map(|token| token.text_range().start()), definition.token_tree(), "macro_rules".to_string())
+            (
+                definition.macro_rules_token().map(|token| token.text_range().start()),
+                definition.token_tree(),
+                "macro_rules".to_string(),
+            )
         } else {
             continue;
         };
         let (Some(first), Some(tree)) = (first, tree) else { continue };
-        let input: TokenStream = TokenStream::from_node(tree.syntax()).into_iter().flat_map(|tree| match tree {
-            TokenTree::Group(group) => group.stream(),
-            _ => TokenStream::new(),
-        }).collect();
+        let input: TokenStream = TokenStream::from_node(tree.syntax())
+            .into_iter()
+            .flat_map(|tree| match tree {
+                TokenTree::Group(group) => group.stream(),
+                _ => TokenStream::new(),
+            })
+            .collect();
         let mut preds: Vec<Pred> = Vec::new();
         for condition in cfgcond::conditions(input) {
             let pred = cfgcond::parse(&condition.into_iter().collect::<Vec<_>>());
@@ -359,7 +431,14 @@ fn regions(text: &str) -> Vec<Region> {
         }
         if !preds.is_empty() {
             let (start, end) = (pos(usize::from(first)), pos(usize::from(tree.syntax().text_range().end())));
-            out.push(Region { start, end, attr: ((0, 0), (0, 0)), preds, macro_input: true, text: name });
+            out.push(Region {
+                start,
+                end,
+                attr: ((0, 0), (0, 0)),
+                preds,
+                macro_input: true,
+                text: name,
+            });
         }
     }
     out
@@ -382,11 +461,26 @@ pub(crate) struct Dead {
 /// The text for a file that no checked unit reads: the `cfg` attributes of the modules of the
 /// file, if the syntax has them.
 fn unread(workspace: &Workspace, file: &str) -> String {
-    let mut modules: Vec<&semilla_syntax::Item> = workspace.items.values().filter(|item| item.kind == semilla_syntax::ItemKind::Mod && item.file != file).collect();
-    modules.retain(|module| workspace.items.values().any(|item| item.file == file && crate::checks::is_child(&item.path, &module.path)));
+    let mut modules: Vec<&semilla_syntax::Item> = workspace
+        .items
+        .values()
+        .filter(|item| item.kind == semilla_syntax::ItemKind::Mod && item.file != file)
+        .collect();
+    modules.retain(|module| {
+        workspace
+            .items
+            .values()
+            .any(|item| item.file == file && crate::checks::is_child(&item.path, &module.path))
+    });
     let attrs: Vec<String> = modules
         .iter()
-        .flat_map(|module| module.attrs.iter().filter(|attr| attr.contains("cfg")).map(|attr| format!("`{}` at `{}`", cfgcond::show(&crate::srcconfig::compact(attr)), module.path)))
+        .flat_map(|module| {
+            module
+                .attrs
+                .iter()
+                .filter(|attr| attr.contains("cfg"))
+                .map(|attr| format!("`{}` at `{}`", cfgcond::show(&crate::srcconfig::compact(attr)), module.path))
+        })
         .collect();
     match attrs.is_empty() {
         true => format!("{NOT_COMPILED} (no checked unit reads the file `{file}`)"),
@@ -405,9 +499,22 @@ fn check(around: &[&Region], file: &str, side: usize, others: &[crate::OtherConf
     }
     // A feature that the conditions name comes first: `--features x` for `feature = "x"`.
     let mut named = BTreeSet::new();
-    around.iter().flat_map(|region| &region.preds).for_each(|pred| cfgcond::atoms(pred, &mut named));
-    let first: Vec<String> = named.iter().filter_map(|atom| atom.strip_prefix("feature=\"")?.strip_suffix('"').map(|name| format!("--features {name}"))).collect();
-    let order = others.iter().filter(|other| first.contains(&other.option)).chain(others.iter().filter(|other| !first.contains(&other.option)));
+    around
+        .iter()
+        .flat_map(|region| &region.preds)
+        .for_each(|pred| cfgcond::atoms(pred, &mut named));
+    let first: Vec<String> = named
+        .iter()
+        .filter_map(|atom| {
+            atom.strip_prefix("feature=\"")?
+                .strip_suffix('"')
+                .map(|name| format!("--features {name}"))
+        })
+        .collect();
+    let order = others
+        .iter()
+        .filter(|other| first.contains(&other.option))
+        .chain(others.iter().filter(|other| !first.contains(&other.option)));
     for other in order {
         let units: Vec<&crate::Unit> = other.truths[side].units.iter().filter(|unit| unit.files.contains(file)).collect();
         if units.iter().any(|unit| around.iter().all(|region| region.compiled(unit, &units))) {
@@ -420,8 +527,16 @@ fn check(around: &[&Region], file: &str, side: usize, others: &[crate::OtherConf
 
 /// The clause for conditions that no configuration of Semilla makes true.
 fn no_option(preds: &[&Pred], others: &[crate::OtherConfig], side: usize) -> String {
-    let host: BTreeSet<String> = others.first().and_then(|other| other.truths[side].units.first()).map(|unit| unit.cfg.clone()).unwrap_or_default();
-    if preds.iter().any(|pred| target_value(pred, &host) == Some(false)) { "not on this target".to_string() } else { "no option of Semilla switches the condition".to_string() }
+    let host: BTreeSet<String> = others
+        .first()
+        .and_then(|other| other.truths[side].units.first())
+        .map(|unit| unit.cfg.clone())
+        .unwrap_or_default();
+    if preds.iter().any(|pred| target_value(pred, &host) == Some(false)) {
+        "not on this target".to_string()
+    } else {
+        "no option of Semilla switches the condition".to_string()
+    }
 }
 
 /// [R85.4-1] The clause for a file that no checked unit reads: the `cfg` attributes of the
@@ -431,17 +546,43 @@ fn whole_check(workspace: &Workspace, file: &str, side: usize, others: &[crate::
     if others.is_empty() {
         return None;
     }
-    let modules: Vec<&semilla_syntax::Item> = workspace.items.values().filter(|item| item.kind == semilla_syntax::ItemKind::Mod && item.file != file && workspace.items.values().any(|child| child.file == file && crate::checks::is_child(&child.path, &item.path))).collect();
+    let modules: Vec<&semilla_syntax::Item> = workspace
+        .items
+        .values()
+        .filter(|item| {
+            item.kind == semilla_syntax::ItemKind::Mod
+                && item.file != file
+                && workspace
+                    .items
+                    .values()
+                    .any(|child| child.file == file && crate::checks::is_child(&child.path, &item.path))
+        })
+        .collect();
     // A target with `required-features` (a bench, an example, a test, a binary).
     if let Some(other) = others.iter().find(|other| other.roots[side].contains(file)) {
         return Some(format!("`{}` checks it", other.option));
     }
-    let preds: Vec<(Pred, &str)> = modules.iter().flat_map(|module| module.attrs.iter().flat_map(|attr| cfgcond::own_conditions(attr)).map(|pred| (pred, module.file.as_str()))).collect();
+    let preds: Vec<(Pred, &str)> = modules
+        .iter()
+        .flat_map(|module| {
+            module
+                .attrs
+                .iter()
+                .flat_map(|attr| cfgcond::own_conditions(attr))
+                .map(|pred| (pred, module.file.as_str()))
+        })
+        .collect();
     if preds.is_empty() {
         return Some("Semilla finds no option that checks it".to_string());
     }
     for other in others {
-        let true_in = |pred: &Pred, owner: &str| other.truths[side].units.iter().filter(|unit| unit.files.contains(owner)).any(|unit| cfgcond::eval(pred, &unit.cfg) == Some(true));
+        let true_in = |pred: &Pred, owner: &str| {
+            other.truths[side]
+                .units
+                .iter()
+                .filter(|unit| unit.files.contains(owner))
+                .any(|unit| cfgcond::eval(pred, &unit.cfg) == Some(true))
+        };
         if preds.iter().all(|(pred, owner)| true_in(pred, owner)) {
             return Some(format!("`{}` checks it", other.option));
         }
@@ -455,13 +596,22 @@ fn whole_check(workspace: &Workspace, file: &str, side: usize, others: &[crate::
 /// such piece. One configuration gives its words of cargo; more give one `--configuration NAME`
 /// for each.
 pub(crate) fn check_note(dead: &[Dead], others: &[crate::OtherConfig]) -> Option<String> {
-    let used: Vec<&crate::OtherConfig> = others.iter().filter(|other| dead.iter().any(|entry| entry.cause.contains(&format!("`{}` checks it", other.option)))).collect();
+    let used: Vec<&crate::OtherConfig> = others
+        .iter()
+        .filter(|other| dead.iter().any(|entry| entry.cause.contains(&format!("`{}` checks it", other.option))))
+        .collect();
     let options = match used.as_slice() {
         [] => return None,
         [one] => one.option.clone(),
-        more => more.iter().map(|other| format!("--configuration '{}'", other.name)).collect::<Vec<_>>().join(" "),
+        more => more
+            .iter()
+            .map(|other| format!("--configuration '{}'", other.name))
+            .collect::<Vec<_>>()
+            .join(" "),
     };
-    Some(format!("to check the changed code that no checked configuration compiles, add `{options}` to the command (or `--configuration full`)"))
+    Some(format!(
+        "to check the changed code that no checked configuration compiles, add `{options}` to the command (or `--configuration full`)"
+    ))
 }
 
 /// [R85.4-4] The subject of a key of a manifest: a dependency (`dependencies.NAME…`,
@@ -474,7 +624,9 @@ enum Subject {
 fn subject(part: &str) -> Option<Subject> {
     let mut words = part.split('.');
     match (words.next()?, words.next()) {
-        ("dependencies" | "dev-dependencies" | "build-dependencies", Some(name)) => Some(Subject::Dependency(name.split([':', ' ']).next()?.trim_matches('"').to_string())),
+        ("dependencies" | "dev-dependencies" | "build-dependencies", Some(name)) => {
+            Some(Subject::Dependency(name.split([':', ' ']).next()?.trim_matches('"').to_string()))
+        }
         ("features", Some(name)) => Some(Subject::Feature(name.split([':', ' ']).next()?.trim_matches('"').to_string())),
         _ => None,
     }
@@ -490,7 +642,15 @@ fn uses(subject: &Subject, state: Option<&BTreeSet<String>>, dependencies: Optio
         Subject::Dependency(name) => match dependencies.and_then(|list| list.get(name)) {
             None => false,
             Some(false) => true,
-            Some(true) => on(name) || on(&format!("dep:{name}")) || state.is_some_and(|state| state.iter().any(|entry| entry.strip_prefix(name.as_str()).is_some_and(|rest| rest.starts_with('/')))),
+            Some(true) => {
+                on(name)
+                    || on(&format!("dep:{name}"))
+                    || state.is_some_and(|state| {
+                        state
+                            .iter()
+                            .any(|entry| entry.strip_prefix(name.as_str()).is_some_and(|rest| rest.starts_with('/')))
+                    })
+            }
         },
     }
 }
@@ -500,12 +660,20 @@ fn uses(subject: &Subject, state: Option<&BTreeSet<String>>, dependencies: Optio
 /// code`. It gets `no compare` with a note that names the option (design 85).
 pub(crate) fn manifest_checks(report: &mut semilla_core::StepReport, table: &crate::FeatureTable, others: &[crate::OtherConfig]) {
     use semilla_core::{Category, Compare};
-    for fact in report.facts.iter_mut().filter(|fact| fact.category == Category::Manifest && fact.compare == Compare::NoCode) {
+    for fact in report
+        .facts
+        .iter_mut()
+        .filter(|fact| fact.category == Category::Manifest && fact.compare == Compare::NoCode)
+    {
         // The part of a manifest fact is `FOLDER/Cargo.toml:KEY …`.
-        let Some((file, key)) = fact.part.split_once("Cargo.toml:") else { continue };
+        let Some((file, key)) = fact.part.split_once("Cargo.toml:") else {
+            continue;
+        };
         let Some(subject) = subject(key) else { continue };
         let folder = file.trim_end_matches('/');
-        let used = |states: &[std::collections::BTreeMap<String, BTreeSet<String>>; 2]| (0..2).any(|side| uses(&subject, states[side].get(folder), table.dependencies[side].get(folder)));
+        let used = |states: &[std::collections::BTreeMap<String, BTreeSet<String>>; 2]| {
+            (0..2).any(|side| uses(&subject, states[side].get(folder), table.dependencies[side].get(folder)))
+        };
         if used(&table.checked) {
             continue;
         }
@@ -513,7 +681,14 @@ pub(crate) fn manifest_checks(report: &mut semilla_core::StepReport, table: &cra
         let own = match &subject {
             Subject::Dependency(name) | Subject::Feature(name) => format!("--features {name}"),
         };
-        let Some(other) = others.iter().filter(|other| other.option == own).chain(others.iter()).find(|other| used(&other.states)) else { continue };
+        let Some(other) = others
+            .iter()
+            .filter(|other| other.option == own)
+            .chain(others.iter())
+            .find(|other| used(&other.states))
+        else {
+            continue;
+        };
         let what = match &subject {
             Subject::Dependency(name) => format!("the dependency `{name}`"),
             Subject::Feature(name) => format!("the feature `{name}`"),
@@ -558,7 +733,10 @@ pub(crate) fn dead_edits(sides: [&Workspace; 2], truths: &[Vec<ConfigTruth>; 2],
         // A side with no file has no token. A text that is not a token list has one token.
         let fallback = |index: usize| -> Vec<Token> {
             match &lists[index] {
-                Some(None) => vec![Token { text: texts[index].cloned().unwrap_or_default(), at: (1, 0) }],
+                Some(None) => vec![Token {
+                    text: texts[index].cloned().unwrap_or_default(),
+                    at: (1, 0),
+                }],
                 _ => Vec::new(),
             }
         };
@@ -574,11 +752,21 @@ pub(crate) fn dead_edits(sides: [&Workspace; 2], truths: &[Vec<ConfigTruth>; 2],
                 continue;
             }
             let known = !truths[side].is_empty() && truths[side].iter().all(|truth| truth.known);
-            let units: Vec<&crate::Unit> = truths[side].iter().flat_map(|truth| truth.units.iter()).filter(|unit| unit.files.contains(file.as_str())).collect();
+            let units: Vec<&crate::Unit> = truths[side]
+                .iter()
+                .flat_map(|truth| truth.units.iter())
+                .filter(|unit| unit.files.contains(file.as_str()))
+                .collect();
             if known && units.is_empty() {
                 let cause = with_check(unread(sides[side], file), whole_check(sides[side], file, side, others));
                 for (token, _) in list.iter().zip(&changed).filter(|(_, flag)| **flag) {
-                    out.insert(Dead { file: file.to_string(), side, line: token.at.0, cause: cause.clone(), whole: true });
+                    out.insert(Dead {
+                        file: file.to_string(),
+                        side,
+                        line: token.at.0,
+                        cause: cause.clone(),
+                        whole: true,
+                    });
                 }
                 continue;
             }
@@ -588,7 +776,10 @@ pub(crate) fn dead_edits(sides: [&Workspace; 2], truths: &[Vec<ConfigTruth>; 2],
             }
             for (token, _) in list.iter().zip(&changed).filter(|(_, flag)| **flag) {
                 let inside = |range: (At, At)| range.0 <= token.at && token.at < range.1;
-                let around: Vec<&Region> = regions.iter().filter(|region| inside((region.start, region.end)) && !inside(region.attr)).collect();
+                let around: Vec<&Region> = regions
+                    .iter()
+                    .filter(|region| inside((region.start, region.end)) && !inside(region.attr))
+                    .collect();
                 if around.is_empty() {
                     continue;
                 }
@@ -601,7 +792,10 @@ pub(crate) fn dead_edits(sides: [&Workspace; 2], truths: &[Vec<ConfigTruth>; 2],
                 }
                 // The conditions that no unit makes true. If each one is true in a unit, the
                 // cause is the set of the conditions.
-                let mut blocked: Vec<&&Region> = around.iter().filter(|region| !known || !units.iter().any(|unit| region.compiled(unit, &units))).collect();
+                let mut blocked: Vec<&&Region> = around
+                    .iter()
+                    .filter(|region| !known || !units.iter().any(|unit| region.compiled(unit, &units)))
+                    .collect();
                 if blocked.is_empty() {
                     blocked = around.iter().collect();
                 }
@@ -609,7 +803,10 @@ pub(crate) fn dead_edits(sides: [&Workspace; 2], truths: &[Vec<ConfigTruth>; 2],
                 let mut macros: Vec<String> = Vec::new();
                 for region in blocked {
                     let (list, text) = match region.macro_input {
-                        true => (&mut macros, format!("the input of `{}!` at {file}:{} has a `cfg` condition", region.text, region.start.0)),
+                        true => (
+                            &mut macros,
+                            format!("the input of `{}!` at {file}:{} has a `cfg` condition", region.text, region.start.0),
+                        ),
                         false => (&mut attrs, format!("`{}` at {file}:{}", region.text, region.attr.0.0)),
                     };
                     if !list.contains(&text) {
@@ -617,10 +814,20 @@ pub(crate) fn dead_edits(sides: [&Workspace; 2], truths: &[Vec<ConfigTruth>; 2],
                     }
                 }
                 let cause = match attrs.is_empty() {
-                    false => format!("{NOT_COMPILED} ({}{})", attrs.join(", "), check(&around, file, side, others).map(|text| format!("; {text}")).unwrap_or_default()),
+                    false => format!(
+                        "{NOT_COMPILED} ({}{})",
+                        attrs.join(", "),
+                        check(&around, file, side, others).map(|text| format!("; {text}")).unwrap_or_default()
+                    ),
                     true => format!("{UNSEEN} ({})", macros.join(", ")),
                 };
-                out.insert(Dead { file: file.to_string(), side, line: token.at.0, cause, whole: false });
+                out.insert(Dead {
+                    file: file.to_string(),
+                    side,
+                    line: token.at.0,
+                    cause,
+                    whole: false,
+                });
             }
         }
     }
@@ -639,7 +846,10 @@ fn span_of(workspace: &Workspace, anchor: &semilla_core::Anchor) -> Option<(Stri
         Some(semilla_syntax::Resolved::Item(item)) => Some((item.file.clone(), item.line_start, item.line_end)),
         None => {
             // A member (`k::Pair.a`) or a part of a signature: the range of the item.
-            let item = workspace.items.get(&anchor.item).or_else(|| workspace.items.get(anchor.item.rsplit_once('.')?.0))?;
+            let item = workspace
+                .items
+                .get(&anchor.item)
+                .or_else(|| workspace.items.get(anchor.item.rsplit_once('.')?.0))?;
             Some((item.file.clone(), item.line_start, item.line_end))
         }
     }
@@ -651,32 +861,61 @@ fn span_of(workspace: &Workspace, anchor: &semilla_core::Anchor) -> Option<(Stri
 /// 2. The fact with the smallest edit range around a dead line gets the spotlight, and it is
 ///    not neutral.
 /// 3. A dead line with no fact gets a new fact.
-pub(crate) fn apply(dead: &[Dead], sides: [&Workspace; 2], step: &semilla_core::Step, edits: &[semilla_syntax::Edit], fact_of: &[Option<usize>], renames: &semilla_syntax::Renames, report: &mut semilla_core::StepReport) {
+pub(crate) fn apply(
+    dead: &[Dead],
+    sides: [&Workspace; 2],
+    step: &semilla_core::Step,
+    edits: &[semilla_syntax::Edit],
+    fact_of: &[Option<usize>],
+    renames: &semilla_syntax::Renames,
+    report: &mut semilla_core::StepReport,
+) {
     use semilla_core::{Anchor, Category, ClaimStatus, Compare};
     if dead.is_empty() {
         return;
     }
-    let hit = |side: usize, span: &(String, usize, usize)| dead.iter().find(|entry| entry.side == side && entry.file == span.0 && span.1 <= entry.line && entry.line <= span.2);
+    let hit = |side: usize, span: &(String, usize, usize)| {
+        dead.iter()
+            .find(|entry| entry.side == side && entry.file == span.0 && span.1 <= entry.line && entry.line <= span.2)
+    };
     // 1. The identity claims.
     // A derived identity (design 38.10) is no claim of the agent: its facts get `no compare`
     // below, and the rename or the move stays one fact.
-    for claim in step.claims.iter().filter(|claim| matches!(claim.op.as_str(), "rename" | "move-item") && !claim.id.starts_with("derived-identity-")) {
+    for claim in step
+        .claims
+        .iter()
+        .filter(|claim| matches!(claim.op.as_str(), "rename" | "move-item") && !claim.id.starts_with("derived-identity-"))
+    {
         let Some(at) = &claim.at else { continue };
         let new = renames.items.get(&at.item).cloned().unwrap_or_else(|| at.item.clone());
-        let found = span_of(sides[0], &Anchor::item(&at.item)).and_then(|span| hit(0, &span)).or_else(|| span_of(sides[1], &Anchor::item(&new)).and_then(|span| hit(1, &span)));
+        let found = span_of(sides[0], &Anchor::item(&at.item))
+            .and_then(|span| hit(0, &span))
+            .or_else(|| span_of(sides[1], &Anchor::item(&new)).and_then(|span| hit(1, &span)));
         let Some(found) = found else { continue };
-        for result in report.claims.iter_mut().filter(|result| result.claim == claim.id && result.status.is_verified()) {
-            result.status = ClaimStatus::Refuted { reason: format!("{}, so Semilla cannot compare the code of `{}`", found.cause, at.item) };
+        for result in report
+            .claims
+            .iter_mut()
+            .filter(|result| result.claim == claim.id && result.status.is_verified())
+        {
+            result.status = ClaimStatus::Refuted {
+                reason: format!("{}, so Semilla cannot compare the code of `{}`", found.cause, at.item),
+            };
             result.hint = Some("Remove the claim. Semilla derives the facts of the edit. They need a reason.".into());
         }
     }
     // 2. The ranges of each fact: (the fact, the side, the range).
     let mut spans: Vec<(usize, usize, (String, usize, usize))> = Vec::new();
-    for (edit, fact) in edits.iter().zip(fact_of).filter_map(|(edit, fact)| fact.filter(|fact| *fact < report.facts.len()).map(|fact| (edit, fact))) {
+    for (edit, fact) in edits
+        .iter()
+        .zip(fact_of)
+        .filter_map(|(edit, fact)| fact.filter(|fact| *fact < report.facts.len()).map(|fact| (edit, fact)))
+    {
         for (side, anchor) in [&edit.before, &edit.after].into_iter().enumerate() {
             match anchor {
                 Some(anchor) => spans.extend(span_of(sides[side], anchor).map(|span| (fact, side, span))),
-                None if edit.before.is_none() && edit.after.is_none() => spans.extend(edit.file.clone().map(|file| (fact, side, (file, edit.line, edit.line)))),
+                None if edit.before.is_none() && edit.after.is_none() => {
+                    spans.extend(edit.file.clone().map(|file| (fact, side, (file, edit.line, edit.line))))
+                }
                 None => {}
             }
         }
@@ -696,12 +935,25 @@ pub(crate) fn apply(dead: &[Dead], sides: [&Workspace; 2], step: &semilla_core::
     let mut quiet: BTreeSet<usize> = BTreeSet::new();
     let mut whole_files: BTreeSet<String> = BTreeSet::new();
     for entry in dead {
-        let around: Vec<&(usize, usize, (String, usize, usize))> = spans.iter().filter(|(_, side, span)| *side == entry.side && span.0 == entry.file && span.1 <= entry.line && entry.line <= span.2).collect();
+        let around: Vec<&(usize, usize, (String, usize, usize))> = spans
+            .iter()
+            .filter(|(_, side, span)| *side == entry.side && span.0 == entry.file && span.1 <= entry.line && entry.line <= span.2)
+            .collect();
         let least = around.iter().map(|(_, _, span)| span.2 - span.1).min();
-        let mut owners: Vec<usize> = around.iter().filter(|(_, _, span)| Some(span.2 - span.1) == least).map(|(fact, _, _)| *fact).collect();
+        let mut owners: Vec<usize> = around
+            .iter()
+            .filter(|(_, _, span)| Some(span.2 - span.1) == least)
+            .map(|(fact, _, _)| *fact)
+            .collect();
         let item = sides[entry.side].item_at(&entry.file, entry.line).map(|item| item.path.clone());
         if owners.is_empty() {
-            owners = report.facts.iter().enumerate().filter(|(_, fact)| item.is_some() && fact.at.as_ref().map(|at| &at.item) == item.as_ref()).map(|(index, _)| index).collect();
+            owners = report
+                .facts
+                .iter()
+                .enumerate()
+                .filter(|(_, fact)| item.is_some() && fact.at.as_ref().map(|at| &at.item) == item.as_ref())
+                .map(|(index, _)| index)
+                .collect();
         }
         owners.sort();
         owners.dedup();
@@ -734,7 +986,12 @@ pub(crate) fn apply(dead: &[Dead], sides: [&Workspace; 2], step: &semilla_core::
         None => step.reasons.get(&fact.part).cloned(),
     };
     let no_compare = |fact: &mut semilla_core::Fact| {
-        let place = fact.at.as_ref().map(|at| at.item.clone()).or_else(|| fact.file.clone()).unwrap_or_default();
+        let place = fact
+            .at
+            .as_ref()
+            .map(|at| at.item.clone())
+            .or_else(|| fact.file.clone())
+            .unwrap_or_default();
         let note = format!("{NO_COMPARE} no checked configuration compiles `{place}`");
         fact.compare = Compare::NoCompare;
         fact.note = Some(match fact.note.take() {
@@ -776,11 +1033,20 @@ pub(crate) fn apply(dead: &[Dead], sides: [&Workspace; 2], step: &semilla_core::
     // The spotlight list of the report has one line for each file that no unit reads.
     if !whole_files.is_empty() {
         let in_whole = |line: &str| {
-            let item = line.strip_prefix(START).and_then(|rest| rest.rsplit_once("(no checked configuration compiles `")).and_then(|(_, rest)| rest.strip_suffix("`)"));
-            item.is_some_and(|item| sides.iter().any(|side| side.items.get(item).is_some_and(|found| whole_files.contains(&found.file))))
+            let item = line
+                .strip_prefix(START)
+                .and_then(|rest| rest.rsplit_once("(no checked configuration compiles `"))
+                .and_then(|(_, rest)| rest.strip_suffix("`)"));
+            item.is_some_and(|item| {
+                sides
+                    .iter()
+                    .any(|side| side.items.get(item).is_some_and(|found| whole_files.contains(&found.file)))
+            })
         };
         report.spotlight.retain(|line| !in_whole(line));
-        report.spotlight.extend(whole_files.iter().map(|file| format!("{START}{file} (no checked unit reads the file)")));
+        report
+            .spotlight
+            .extend(whole_files.iter().map(|file| format!("{START}{file} (no checked unit reads the file)")));
     }
     // 3. The new facts.
     for ((item, file), list) in free {
@@ -800,7 +1066,10 @@ pub(crate) fn apply(dead: &[Dead], sides: [&Workspace; 2], step: &semilla_core::
             status: "derived".into(),
             category: Category::Text,
             compare: Compare::NoCompare,
-            note: Some(format!("{NO_COMPARE} no checked configuration compiles `{}`", item.clone().unwrap_or_else(|| file.clone()))),
+            note: Some(format!(
+                "{NO_COMPARE} no checked configuration compiles `{}`",
+                item.clone().unwrap_or_else(|| file.clone())
+            )),
             spotlight: true,
             spotlight_why: Some(spotlight_text(&list)),
             ..Default::default()
@@ -827,11 +1096,23 @@ fn target_value(pred: &Pred, host: &BTreeSet<String>) -> Option<bool> {
         Pred::Not(inner) => target_value(inner, host).map(|value| !value),
         Pred::All(list) => {
             let values: Vec<Option<bool>> = list.iter().map(|pred| target_value(pred, host)).collect();
-            if values.contains(&Some(false)) { Some(false) } else if values.iter().all(|value| *value == Some(true)) { Some(true) } else { None }
+            if values.contains(&Some(false)) {
+                Some(false)
+            } else if values.iter().all(|value| *value == Some(true)) {
+                Some(true)
+            } else {
+                None
+            }
         }
         Pred::Any(list) => {
             let values: Vec<Option<bool>> = list.iter().map(|pred| target_value(pred, host)).collect();
-            if values.contains(&Some(true)) { Some(true) } else if values.iter().all(|value| *value == Some(false)) { Some(false) } else { None }
+            if values.contains(&Some(true)) {
+                Some(true)
+            } else if values.iter().all(|value| *value == Some(false)) {
+                Some(false)
+            } else {
+                None
+            }
         }
     }
 }
@@ -853,7 +1134,13 @@ impl TargetHidden {
     /// The line of the step output.
     pub fn text(&self, target: &str) -> String {
         let lines: Vec<String> = self.changed.iter().map(|line| format!("{}:{line}", self.file)).collect();
-        format!("! build check: not built: the check did not build the changed code under `{}` at {}:{} (changed lines: {}): the target of the check ({target}) makes the condition false", self.attr, self.file, self.line, lines.join(", "))
+        format!(
+            "! build check: not built: the check did not build the changed code under `{}` at {}:{} (changed lines: {}): the target of the check ({target}) makes the condition false",
+            self.attr,
+            self.file,
+            self.line,
+            lines.join(", ")
+        )
     }
 }
 
@@ -872,7 +1159,10 @@ pub fn target_hidden(sides: [&Workspace; 2], host: &BTreeSet<String>) -> Vec<Tar
         let Some(new) = tokens(text) else { continue };
         let old = old.and_then(|old| tokens(old)).unwrap_or_default();
         let (_, changed) = diff(&old, &new);
-        let regions: Vec<Region> = regions(text).into_iter().filter(|region| !region.macro_input && region.preds.len() == 1).collect();
+        let regions: Vec<Region> = regions(text)
+            .into_iter()
+            .filter(|region| !region.macro_input && region.preds.len() == 1)
+            .collect();
         for (token, _) in new.iter().zip(&changed).filter(|(_, flag)| **flag) {
             let inside = |range: (At, At)| range.0 <= token.at && token.at < range.1;
             for region in regions.iter().filter(|region| inside((region.start, region.end)) && !inside(region.attr)) {
@@ -886,7 +1176,12 @@ pub fn target_hidden(sides: [&Workspace; 2], host: &BTreeSet<String>) -> Vec<Tar
                             entry.changed.push(token.at.0);
                         }
                     }
-                    None => found.push(TargetHidden { file: file.clone(), line, attr: region.text.clone(), changed: vec![token.at.0] }),
+                    None => found.push(TargetHidden {
+                        file: file.clone(),
+                        line,
+                        attr: region.text.clone(),
+                        changed: vec![token.at.0],
+                    }),
                 }
             }
         }
@@ -897,7 +1192,11 @@ pub fn target_hidden(sides: [&Workspace; 2], host: &BTreeSet<String>) -> Vec<Tar
 
 /// R68.12-1: the true atoms of the output of `rustc --print cfg` (`target_os="linux"`, `unix`).
 pub fn print_cfg_atoms(text: &str) -> BTreeSet<String> {
-    text.lines().map(str::trim).filter(|line| !line.is_empty()).map(|line| line.split_whitespace().collect::<String>()).collect()
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(|line| line.split_whitespace().collect::<String>())
+        .collect()
 }
 
 #[cfg(test)]

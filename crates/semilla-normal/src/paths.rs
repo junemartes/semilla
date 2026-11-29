@@ -50,7 +50,12 @@ thread_local! {
 /// Runs `apply` with the replacer of a rename map: the replacer of the last call of this thread
 /// if the map is equal, else a new one.
 pub fn with_renames<R>(renames: &[(String, String)], apply: impl FnOnce(&Replacer) -> R) -> R {
-    let known = LAST_RENAMES.with(|last| last.borrow().as_ref().filter(|(map, _)| map.as_slice() == renames).map(|(_, replacer)| replacer.clone()));
+    let known = LAST_RENAMES.with(|last| {
+        last.borrow()
+            .as_ref()
+            .filter(|(map, _)| map.as_slice() == renames)
+            .map(|(_, replacer)| replacer.clone())
+    });
     let replacer = match known {
         Some(replacer) => replacer,
         None => {
@@ -226,7 +231,12 @@ impl Replacer {
         for first in buckets.keys().chain(generic.keys()).filter(|first| first.is_ascii()) {
             ascii_starts[*first as usize] = true;
         }
-        Replacer { buckets, generic, mode, ascii_starts }
+        Replacer {
+            buckets,
+            generic,
+            mode,
+            ascii_starts,
+        }
     }
 
     /// The match of a generic key at the start of `rest`: the length of the match and the new
@@ -339,9 +349,7 @@ impl Replacer {
             }
             index = match self.mode {
                 Mode::Functions => candidate,
-                Mode::Rename => {
-                    candidate + text[candidate..].chars().next().expect("a character").len_utf8()
-                }
+                Mode::Rename => candidate + text[candidate..].chars().next().expect("a character").len_utf8(),
             };
         }
         if copied == 0 {
@@ -393,14 +401,20 @@ mod tests {
         let renames = map(&[("k::foo", "k::bar")]);
         assert!(matches!(rename_cow("k::other(_1)", &renames), std::borrow::Cow::Borrowed(_)));
         assert!(matches!(rename_cow("k::foo(_1)", &[]), std::borrow::Cow::Borrowed(_)));
-        assert!(matches!(Replacer::functions(&map(&[("k::f", "#1")])).apply_cow("fn() {k::g}"), std::borrow::Cow::Borrowed(_)));
+        assert!(matches!(
+            Replacer::functions(&map(&[("k::f", "#1")])).apply_cow("fn() {k::g}"),
+            std::borrow::Cow::Borrowed(_)
+        ));
     }
 
     // rule- R86.3-1
     #[test]
     fn a_rename_with_a_match_makes_the_new_text() {
         let renames = map(&[("k::foo", "k::bar")]);
-        assert_eq!(rename_cow("x k::foo(_1)", &renames), std::borrow::Cow::<str>::Owned("x k::bar(_1)".to_string()));
+        assert_eq!(
+            rename_cow("x k::foo(_1)", &renames),
+            std::borrow::Cow::<str>::Owned("x k::bar(_1)".to_string())
+        );
         assert_eq!(Replacer::functions(&map(&[("k::f", "#1")])).apply_cow("a {{k::f}"), "a {{#1}");
     }
 

@@ -41,14 +41,21 @@ impl NormalOracle {
     pub(crate) fn gate_templates(&self, step: &Step, asks: &[Ask]) -> Option<Vec<Verdict>> {
         let driver = semilla_normal::cargo::find_driver().ok()?;
         let settings = semilla_normal::cargo::settings_key(&self.repo.cache_dir(), Some(&driver));
-        let stamp = std::fs::metadata(&driver).and_then(|meta| meta.modified()).map(|time| format!("{time:?}")).unwrap_or_default();
+        let stamp = std::fs::metadata(&driver)
+            .and_then(|meta| meta.modified())
+            .map(|time| format!("{time:?}"))
+            .unwrap_or_default();
         let mut keyed = format!("{}\n{}\n{settings}\n{stamp}\n", step.tree_before, step.tree_after);
         for ask in asks {
             keyed.push_str(&format!("{}\n{}\n", ask.forms.join("\n"), ask.expect.join("\n")));
         }
         let folder = self.repo.cache_dir().join("intent");
         let stored = folder.join(format!("gate-{:016x}.json", fnv(keyed.as_bytes())));
-        if let Some(found) = std::fs::read_to_string(&stored).ok().and_then(|text| serde_json::from_str::<Vec<Verdict>>(&text).ok()).filter(|found| found.len() == asks.len()) {
+        if let Some(found) = std::fs::read_to_string(&stored)
+            .ok()
+            .and_then(|text| serde_json::from_str::<Vec<Verdict>>(&text).ok())
+            .filter(|found| found.len() == asks.len())
+        {
             crate::timing("the gate of the claim templates (from the cache)", std::time::Instant::now());
             return Some(found);
         }
@@ -67,7 +74,10 @@ impl NormalOracle {
     /// path of each template must name its body (R87.2-1).
     fn gate_rounds(&self, step: &Step, asks: &[Ask]) -> Option<Vec<Verdict>> {
         let mut choice = vec![0usize; asks.len()];
-        let mut verdict: Vec<Option<Verdict>> = asks.iter().map(|ask| ask.forms.is_empty().then(|| Err("the template has no text".to_string()))).collect();
+        let mut verdict: Vec<Option<Verdict>> = asks
+            .iter()
+            .map(|ask| ask.forms.is_empty().then(|| Err("the template has no text".to_string())))
+            .collect();
         for _ in 0..ROUNDS {
             let live: Vec<usize> = (0..asks.len()).filter(|at| verdict[*at].is_none()).collect();
             if live.is_empty() {
@@ -92,16 +102,30 @@ impl NormalOracle {
                 }
             }
         }
-        Some(verdict.into_iter().map(|found| found.unwrap_or_else(|| Err("the gate stopped after its rounds of compiles".into()))).collect())
+        Some(
+            verdict
+                .into_iter()
+                .map(|found| found.unwrap_or_else(|| Err("the gate stopped after its rounds of compiles".into())))
+                .collect(),
+        )
     }
 
     /// The errors of one compile of the templates `live` (each with its chosen form), by the
     /// index of the template. An error with no line of a template (a panic of the compiler, an
     /// error of the facade) splits the list in two halves until one template has it. With no
     /// error: the check of the compile.
-    fn gate_errors(&self, step: &Step, asks: &[Ask], choice: &[usize], live: &[usize]) -> Option<(BTreeMap<usize, String>, Option<crate::intentcrate::Check>)> {
+    fn gate_errors(
+        &self,
+        step: &Step,
+        asks: &[Ask],
+        choice: &[usize],
+        live: &[usize],
+    ) -> Option<(BTreeMap<usize, String>, Option<crate::intentcrate::Check>)> {
         let texts: Vec<&str> = live.iter().map(|at| asks[*at].forms[choice[*at]].as_str()).collect();
-        let sources = vec![Source { path: FILE.into(), text: file_text(&texts) }];
+        let sources = vec![Source {
+            path: FILE.into(),
+            text: file_text(&texts),
+        }];
         let check = match crate::intentcrate::check_shared(self, &step.tree_before, &step.tree_after, &sources) {
             Ok(check) => check,
             Err(error) => {
@@ -109,17 +133,32 @@ impl NormalOracle {
                 // fails): the first line of the cause, and the first error of rustc in it.
                 let text = format!("{error:#}");
                 let first = text.lines().next().unwrap_or("").trim_end_matches(':');
-                let rustc = text.lines().map(str::trim).find(|line| line.starts_with("error")).map(|line| format!(" ({line})")).unwrap_or_default();
+                let rustc = text
+                    .lines()
+                    .map(str::trim)
+                    .find(|line| line.starts_with("error"))
+                    .map(|line| format!(" ({line})"))
+                    .unwrap_or_default();
                 let cause = format!("the check of the intent files stops before the templates: {first}{rustc}");
                 return Some((live.iter().map(|at| (*at, cause.clone())).collect(), None));
             }
         };
         let mut placed: BTreeMap<usize, String> = BTreeMap::new();
         let mut loose: Vec<String> = Vec::new();
-        let owner = |file: Option<&str>, line: usize| -> Option<usize> { (file == Some(FILE) && line >= 3).then(|| line - 3).filter(|index| *index < live.len()) };
+        let owner = |file: Option<&str>, line: usize| -> Option<usize> {
+            (file == Some(FILE) && line >= 3).then(|| line - 3).filter(|index| *index < live.len())
+        };
         for diagnostic in check.compiled.diagnostics.iter().filter(|d| d.level == "error") {
-            let text = format!("error{}: {}", diagnostic.code.as_ref().map(|code| format!("[{code}]")).unwrap_or_default(), diagnostic.message);
-            let text = if is_panic(&diagnostic.message) || is_panic(&diagnostic.rendered) { "the compiler stopped with an internal error on this template".to_string() } else { text };
+            let text = format!(
+                "error{}: {}",
+                diagnostic.code.as_ref().map(|code| format!("[{code}]")).unwrap_or_default(),
+                diagnostic.message
+            );
+            let text = if is_panic(&diagnostic.message) || is_panic(&diagnostic.rendered) {
+                "the compiler stopped with an internal error on this template".to_string()
+            } else {
+                text
+            };
             match owner(diagnostic.file.as_deref(), diagnostic.line) {
                 Some(index) => {
                     placed.entry(live[index]).or_insert(text);
@@ -177,13 +216,18 @@ fn names_its_body(check: &crate::intentcrate::Check, ask: &Ask, line: usize) -> 
                     if wanted.is_empty() {
                         continue;
                     }
-                    let Some(entry) = check.compiled.links.iter().find(|entry| entry.path == link) else { continue };
+                    let Some(entry) = check.compiled.links.iter().find(|entry| entry.path == link) else {
+                        continue;
+                    };
                     let mut named: Vec<&String> = entry.resolved.iter().collect();
                     named.extend(entry.also.iter());
                     let same = |a: &str, b: &str| a == b || semilla_intent::plain_name(a) == semilla_intent::plain_name(b);
                     if !named.iter().any(|name| wanted.iter().any(|want| same(name, want))) {
                         let got = entry.resolved.clone().unwrap_or_else(|| "no item".into());
-                        return Err(format!("the scope path `{link}` names `{got}`, not the body `{}` of the template", wanted[0]));
+                        return Err(format!(
+                            "the scope path `{link}` names `{got}`, not the body `{}` of the template",
+                            wanted[0]
+                        ));
                     }
                 }
             }

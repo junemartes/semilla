@@ -19,7 +19,12 @@ const NEW: &str = "pub fn size(a: u32) -> u32 {\n    a + 2\n}\n\npub fn twice(a:
 const NEXT: &str = "pub fn size(a: u32) -> u32 {\n    a + 2\n}\n\npub fn twice(a: u32) -> u32 {\n    let b = a;\n    b * 2\n}\n";
 
 fn git(repo: &Path, args: &[&str]) {
-    let output = Command::new("git").current_dir(repo).args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args).output().unwrap();
+    let output = Command::new("git")
+        .current_dir(repo)
+        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+        .args(args)
+        .output()
+        .unwrap();
     assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
 }
 
@@ -46,14 +51,24 @@ fn semilla(repo: &Path, args: &[&str]) -> (Option<i32>, String, String) {
     let root = workspace_root();
     let mut command = Command::new(env!("CARGO_BIN_EXE_semilla"));
     command.current_dir(repo).args(args);
-    command.env("SEMILLA_MIR_DRIVER", root.join("target/debug/semilla-mir-driver")).env("SEMILLA_CACHE_DIR", cache(repo)).env("SEMILLA_TIMING", "1");
-    command.env_remove("SEMILLA_COMPILED").env_remove("SEMILLA_NO_CHECK").env_remove("SEMILLA_TEST_RULE_OFF");
+    command
+        .env("SEMILLA_MIR_DRIVER", root.join("target/debug/semilla-mir-driver"))
+        .env("SEMILLA_CACHE_DIR", cache(repo))
+        .env("SEMILLA_TIMING", "1");
+    command
+        .env_remove("SEMILLA_COMPILED")
+        .env_remove("SEMILLA_NO_CHECK")
+        .env_remove("SEMILLA_TEST_RULE_OFF");
     let z3 = root.join(".semilla/tools/z3");
     if z3.exists() {
         command.env("SEMILLA_Z3", z3);
     }
     let output = command.output().unwrap();
-    (output.status.code(), String::from_utf8_lossy(&output.stdout).into_owned(), String::from_utf8_lossy(&output.stderr).into_owned())
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
 }
 
 /// The runs of the tasks of the time line (R96.7-1): the name, the start, and the end.
@@ -77,9 +92,17 @@ fn task<'a>(all: &'a [(String, f64, f64)], name: &str) -> Vec<&'a (String, f64, 
 /// A count of a timing line of a phase, or zero.
 fn count(stderr: &str, phase: &str, name: &str) -> u64 {
     let prefixes = [format!("[timing] total of {phase} ("), format!("[timing] count of {phase} (")];
-    let Some(inner) = stderr.lines().find_map(|line| prefixes.iter().find_map(|prefix| line.strip_prefix(prefix.as_str()))) else { return 0 };
+    let Some(inner) = stderr
+        .lines()
+        .find_map(|line| prefixes.iter().find_map(|prefix| line.strip_prefix(prefix.as_str())))
+    else {
+        return 0;
+    };
     let inner = inner.rsplit_once(')').map(|(inner, _)| inner).unwrap_or(inner);
-    inner.split(", ").find_map(|part| part.strip_suffix(name).and_then(|number| number.trim().parse().ok())).unwrap_or(0)
+    inner
+        .split(", ")
+        .find_map(|part| part.strip_suffix(name).and_then(|number| number.trim().parse().ok()))
+        .unwrap_or(0)
 }
 
 /// The files of the folders with the name `name` in the cache, to a depth of 4.
@@ -119,7 +142,14 @@ fn a_step_after_a_step_runs_its_tasks_while_the_new_tree_builds() {
     let loads = task(&all, "the load of a syntax tree");
     assert!(loads.iter().any(|(_, start, _)| *start >= builds[0].1), "{err}");
     // R96.2-1: the task of each unit starts at its message, while cargo builds.
-    assert!(count(&err, "the tasks of the units at their messages (design 96)", "units done during the build") >= 1, "{err}");
+    assert!(
+        count(
+            &err,
+            "the tasks of the units at their messages (design 96)",
+            "units done during the build"
+        ) >= 1,
+        "{err}"
+    );
     // R96.3-1: the opaque inputs come from the guess while the tree builds, and a run uses them.
     let guess = task(&all, "the guess of the opaque inputs");
     assert_eq!(guess.len(), 1, "{err}");
@@ -131,7 +161,10 @@ fn a_step_after_a_step_runs_its_tasks_while_the_new_tree_builds() {
     assert_eq!(task(&all, "the store of the result of the change set").len(), 1, "{err}");
     let mut reports = Vec::new();
     files_named(&cache(&repo), "reports", 4, &mut reports);
-    assert!(reports.iter().any(|file| file.file_name().is_some_and(|name| name == "session.json")), "{reports:?}");
+    assert!(
+        reports.iter().any(|file| file.file_name().is_some_and(|name| name == "session.json")),
+        "{reports:?}"
+    );
 }
 
 // rule- R96.1-1
@@ -161,7 +194,11 @@ fn a_step_with_an_intent_file_makes_its_pair_when_the_builds_end() {
     assert_eq!(code, Some(0), "{out}\n{err}");
     std::fs::write(repo.join("src/lib.rs"), NEXT).unwrap();
     std::fs::create_dir_all(repo.join(".semilla/intent")).unwrap();
-    std::fs::write(repo.join(".semilla/intent/pr.rs"), "use semilla_intent::prelude::*;\n\n#[same(depot::size)]\nfn size_same() {}\n").unwrap();
+    std::fs::write(
+        repo.join(".semilla/intent/pr.rs"),
+        "use semilla_intent::prelude::*;\n\n#[same(depot::size)]\nfn size_same() {}\n",
+    )
+    .unwrap();
     let (code, out, err) = semilla(&repo, &["step", "add a local", "--intent", ".semilla/intent/pr.rs"]);
     assert_eq!(code, Some(0), "{out}\n{err}");
     let all = runs(&err);
@@ -170,7 +207,10 @@ fn a_step_with_an_intent_file_makes_its_pair_when_the_builds_end() {
     // the reads of the claims): that check has tasks with no work, after the first ones.
     assert!(!builds.is_empty() && !pair.is_empty(), "{err}");
     // The pair starts after the builds, before the end of the check of the step.
-    assert!(pair[0].1 >= task(&all, "a build")[0].2 && pair[0].1 <= task(&all, "the check of the step")[0].2, "{err}");
+    assert!(
+        pair[0].1 >= task(&all, "a build")[0].2 && pair[0].1 <= task(&all, "the check of the step")[0].2,
+        "{err}"
+    );
 }
 
 // rule+ R96.8-1
@@ -186,7 +226,10 @@ fn a_fast_step_runs_its_build_check_while_it_checks_the_step() {
     assert!(check.len() == 1 && step.len() == 1, "{err}");
     assert!(check[0].1 <= step[0].2, "{err}");
     // The result line has the time of the task, not "a stored result".
-    assert!(out.lines().any(|line| line.starts_with("build check: passes (") && line.ends_with(" s)")), "{out}");
+    assert!(
+        out.lines().any(|line| line.starts_with("build check: passes (") && line.ends_with(" s)")),
+        "{out}"
+    );
     let mut results = Vec::new();
     files_named(&cache(&repo), "results", 4, &mut results);
     assert_eq!(results.len(), 1, "{results:?}");

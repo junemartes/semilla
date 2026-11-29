@@ -76,11 +76,20 @@ impl ReviewFile {
             Ok(text) => match serde_json::from_str(&text) {
                 Ok(file) => file,
                 Err(error) => {
-                    eprintln!("semilla ui: warning: cannot read {}: {error}. The review state starts empty.", path.display());
-                    ReviewFile { version: 1, ..Default::default() }
+                    eprintln!(
+                        "semilla ui: warning: cannot read {}: {error}. The review state starts empty.",
+                        path.display()
+                    );
+                    ReviewFile {
+                        version: 1,
+                        ..Default::default()
+                    }
                 }
             },
-            Err(_) => ReviewFile { version: 1, ..Default::default() },
+            Err(_) => ReviewFile {
+                version: 1,
+                ..Default::default()
+            },
         }
     }
 
@@ -105,7 +114,13 @@ impl ReviewFile {
     }
 
     pub fn mark(&mut self, claim: &str, hash: &str, now: u64) {
-        self.claims.insert(claim.to_string(), ReviewEntry { hash: hash.to_string(), marked_at: now });
+        self.claims.insert(
+            claim.to_string(),
+            ReviewEntry {
+                hash: hash.to_string(),
+                marked_at: now,
+            },
+        );
     }
 
     pub fn unmark(&mut self, claim: &str) {
@@ -121,7 +136,13 @@ impl ReviewFile {
     pub fn set_pair(&mut self, key: &str, decision: Option<&str>, now: u64) {
         match decision {
             Some(decision) => {
-                self.pairs.insert(key.to_string(), PairDecision { decision: decision.to_string(), marked_at: now });
+                self.pairs.insert(
+                    key.to_string(),
+                    PairDecision {
+                        decision: decision.to_string(),
+                        marked_at: now,
+                    },
+                );
             }
             None => {
                 self.pairs.remove(key);
@@ -194,7 +215,10 @@ fn canonical(value: &Value, out: &mut String) {
 
 /// The current time in seconds since the Unix epoch.
 pub fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|time| time.as_secs()).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|time| time.as_secs())
+        .unwrap_or(0)
 }
 
 #[cfg(test)]

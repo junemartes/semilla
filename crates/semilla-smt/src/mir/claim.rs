@@ -47,7 +47,11 @@ pub enum ClaimVerdict {
     Proved { method: String },
     /// An exact input for which the body is false or panics, and the part that fails. `run`:
     /// the calls of the suggested test of the counterexample (design 75, R75.1-3).
-    False { input: String, detail: String, run: Option<Box<semilla_core::run::RunCase>> },
+    False {
+        input: String,
+        detail: String,
+        run: Option<Box<semilla_core::run::RunCase>>,
+    },
     /// Semilla cannot check the claim: the cause.
     Claimed { cause: String },
 }
@@ -83,7 +87,8 @@ pub struct ClaimOptions {
 pub const DRY_CAUSE: &str = "not checked: `semilla intent check` checks the references and the types only";
 
 /// The cause of a claim that can fail only for an input that the model does not give exactly.
-const NO_EXACT: &str = "the claim can fail for an input that depends on the result of a call or on a value that the check does not model (no exact input)";
+const NO_EXACT: &str =
+    "the claim can fail for an input that depends on the result of a call or on a value that the check does not model (no exact input)";
 
 /// The most paths of one claim.
 const MAX_CLAIM_PATHS: usize = 256;
@@ -94,7 +99,16 @@ const MAX_RELATIONS: usize = 8;
 pub const MAX_DEPENDENCE: usize = 16;
 
 /// Checks one claim with a property body against the two trees.
-pub fn check_claim(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: &Tree, step: &Step, options: ClaimOptions, budget: Option<crate::budget::Budget>) -> ClaimCheck {
+pub fn check_claim(
+    solver: &Solver,
+    file: &File,
+    claim: &Claim,
+    old: &Tree,
+    new: &Tree,
+    step: &Step,
+    options: ClaimOptions,
+    budget: Option<crate::budget::Budget>,
+) -> ClaimCheck {
     let (mut checked, steps) = crate::budget::with(budget, || check_claim_in(solver, file, claim, old, new, step, options));
     checked.steps = steps;
     checked
@@ -123,7 +137,13 @@ fn check_claim_in(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: 
         let missing: Vec<String> = [(Version::Before, old_name), (Version::After, new_name)]
             .into_iter()
             .filter(|(version, name)| name.as_ref().is_none_or(|name| !first.reads.contains(&(*version, name.clone()))))
-            .map(|(version, name)| format!("`{}::{}`", version.prefix(), name.unwrap_or_else(|| item.trim_start_matches("before::").trim_start_matches("after::").to_string())))
+            .map(|(version, name)| {
+                format!(
+                    "`{}::{}`",
+                    version.prefix(),
+                    name.unwrap_or_else(|| item.trim_start_matches("before::").trim_start_matches("after::").to_string())
+                )
+            })
             .collect();
         if !missing.is_empty() {
             let method = match &first.verdict {
@@ -131,7 +151,10 @@ fn check_claim_in(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: 
                 _ => String::new(),
             };
             first.verdict = ClaimVerdict::Claimed {
-                cause: format!("the claim does not call {}: a proof of a claim on `{item}` needs the two versions of the item (the body alone is true by {method})", missing.join(" and ")),
+                cause: format!(
+                    "the claim does not call {}: a proof of a claim on `{item}` needs the two versions of the item (the body alone is true by {method})",
+                    missing.join(" and ")
+                ),
             };
         }
     }
@@ -148,7 +171,9 @@ fn check_claim_in(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: 
         for (version, name) in [(Version::Before, old_name), (Version::After, new_name)] {
             let Some(name) = name else { continue };
             let free = Some((version, name.clone(), item.clone()));
-            let found = with_free(version == Version::Before, &name, || attempt_with(solver, file, claim, old, new, step, options, inline_all, &mut queries, free));
+            let found = with_free(version == Version::Before, &name, || {
+                attempt_with(solver, file, claim, old, new, step, options, inline_all, &mut queries, free)
+            });
             let method = match &first.verdict {
                 ClaimVerdict::Proved { method } => method.clone(),
                 _ => String::new(),
@@ -162,7 +187,10 @@ fn check_claim_in(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: 
                     version.prefix()
                 ),
                 // No answer: the safe side, no proof.
-                ClaimVerdict::Claimed { cause } => format!("the check that the claim depends on `{}::{name}` gives no result: {cause}", version.prefix()),
+                ClaimVerdict::Claimed { cause } => format!(
+                    "the check that the claim depends on `{}::{name}` gives no result: {cause}",
+                    version.prefix()
+                ),
             };
             first.verdict = ClaimVerdict::Claimed { cause };
             break;
@@ -184,7 +212,10 @@ fn check_claim_in(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: 
             }
         }
         let mut candidates: Vec<(Version, String)> = Vec::new();
-        let inlined = first.inlined.iter().flat_map(|name| [(Version::Before, name.clone()), (Version::After, name.clone())]);
+        let inlined = first
+            .inlined
+            .iter()
+            .flat_map(|name| [(Version::Before, name.clone()), (Version::After, name.clone())]);
         for (version, name) in first.reads.iter().cloned().chain(inlined) {
             let key = (version, name.clone());
             if (step.changed)(&name) && (ev.tree(version).workspace)(&name).is_some() && !depends.contains(&key) && !candidates.contains(&key) {
@@ -193,7 +224,9 @@ fn check_claim_in(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: 
         }
         for (version, name) in candidates.into_iter().take(MAX_DEPENDENCE) {
             let free = Some((version, name.clone(), item.clone()));
-            let found = with_free(version == Version::Before, &name, || attempt_with(solver, file, claim, old, new, step, options, inline_all, &mut queries, free));
+            let found = with_free(version == Version::Before, &name, || {
+                attempt_with(solver, file, claim, old, new, step, options, inline_all, &mut queries, free)
+            });
             let uses = match &found.verdict {
                 ClaimVerdict::False { .. } => true,
                 ClaimVerdict::Claimed { cause } => cause == NO_EXACT,
@@ -204,16 +237,28 @@ fn check_claim_in(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: 
             }
         }
     }
-    ClaimCheck { verdict: first.verdict, errors: first.errors, reads: first.reads.into_iter().collect(), depends, queries, millis: started.elapsed().as_millis(), steps: 0 }
+    ClaimCheck {
+        verdict: first.verdict,
+        errors: first.errors,
+        reads: first.reads.into_iter().collect(),
+        depends,
+        queries,
+        millis: started.elapsed().as_millis(),
+        steps: 0,
+    }
 }
 
 /// [R69.5-2] True for a coercion that the model encodes: a shared reference to a vector or an
 /// array of one element type to a shared reference to a slice of that type.
 fn coerces_to_slice(value: &Ty, param: &Ty) -> bool {
-    let (Some(IrTy::Ref(false, from)), Some(IrTy::Ref(false, to))) = (value.get(), param.get()) else { return false };
+    let (Some(IrTy::Ref(false, from)), Some(IrTy::Ref(false, to))) = (value.get(), param.get()) else {
+        return false;
+    };
     let (from, to) = (value.at(*from), param.at(*to));
     match (from.get(), to.get()) {
-        (Some(IrTy::Seq { e: x, k, .. }), Some(IrTy::Seq { e: y, k: slice, n: None })) => slice == "s" && k != "s" && same_type(&from.at(*x), &to.at(*y), 0, &|text: &str| text.to_string()),
+        (Some(IrTy::Seq { e: x, k, .. }), Some(IrTy::Seq { e: y, k: slice, n: None })) => {
+            slice == "s" && k != "s" && same_type(&from.at(*x), &to.at(*y), 0, &|text: &str| text.to_string())
+        }
         _ => false,
     }
 }
@@ -235,22 +280,55 @@ struct Attempt {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn attempt(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: &Tree, step: &Step, options: ClaimOptions, inline_all: bool, queries: &mut usize) -> Attempt {
+fn attempt(
+    solver: &Solver,
+    file: &File,
+    claim: &Claim,
+    old: &Tree,
+    new: &Tree,
+    step: &Step,
+    options: ClaimOptions,
+    inline_all: bool,
+    queries: &mut usize,
+) -> Attempt {
     attempt_with(solver, file, claim, old, new, step, options, inline_all, queries, None)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn attempt_with(solver: &Solver, file: &File, claim: &Claim, old: &Tree, new: &Tree, step: &Step, options: ClaimOptions, inline_all: bool, queries: &mut usize, free: Option<(Version, String, String)>) -> Attempt {
+fn attempt_with(
+    solver: &Solver,
+    file: &File,
+    claim: &Claim,
+    old: &Tree,
+    new: &Tree,
+    step: &Step,
+    options: ClaimOptions,
+    inline_all: bool,
+    queries: &mut usize,
+    free: Option<(Version, String, String)>,
+) -> Attempt {
     let mut ev = Eval::new(file, old, new, step, options, inline_all);
     ev.free = free;
     let verdict = match ev.claim(solver, claim, queries) {
         Ok(verdict) => verdict,
         Err(Fail::Error(error)) => {
-            return Attempt { verdict: ClaimVerdict::Claimed { cause: format!("an error of the claim: {}", error.message) }, errors: vec![error], reads: ev.reads, inlined: ev.inlined };
+            return Attempt {
+                verdict: ClaimVerdict::Claimed {
+                    cause: format!("an error of the claim: {}", error.message),
+                },
+                errors: vec![error],
+                reads: ev.reads,
+                inlined: ev.inlined,
+            };
         }
         Err(Fail::Claimed(cause)) => ClaimVerdict::Claimed { cause },
     };
-    Attempt { verdict, errors: Vec::new(), reads: ev.reads, inlined: ev.inlined }
+    Attempt {
+        verdict,
+        errors: Vec::new(),
+        reads: ev.reads,
+        inlined: ev.inlined,
+    }
 }
 
 /// A value of the claim: the value, its type, and the version of the names of its type (`None`
@@ -300,7 +378,12 @@ enum Shown {
 enum Out {
     Val(Val),
     /// A panic: the kind, the arguments, and the text of the expression.
-    Panic { kind: String, args: Vec<V>, msg: Option<String>, at: String },
+    Panic {
+        kind: String,
+        args: Vec<V>,
+        msg: Option<String>,
+        at: String,
+    },
     /// An abort: the text of the expression.
     Abort(String),
 }
@@ -340,7 +423,10 @@ struct Eval<'a, 'b> {
 }
 
 fn fail(place: &semilla_intent::Place, message: impl Into<String>) -> Fail {
-    Fail::Error(Error { place: place.clone(), message: message.into() })
+    Fail::Error(Error {
+        place: place.clone(),
+        message: message.into(),
+    })
 }
 
 /// The integer form of a type: the width and the sign.
@@ -385,7 +471,14 @@ fn ty_text_in(ty: &Ty, depth: usize) -> String {
         Some(IrTy::Unit) => "()".into(),
         Some(IrTy::Never) => "!".into(),
         Some(IrTy::Int(w, s)) => format!("{}{w}", if *s { "i" } else { "u" }),
-        Some(IrTy::Tuple(items)) => format!("({})", items.iter().map(|item| ty_text_in(&ty.at(*item), depth + 1)).collect::<Vec<_>>().join(", ")),
+        Some(IrTy::Tuple(items)) => format!(
+            "({})",
+            items
+                .iter()
+                .map(|item| ty_text_in(&ty.at(*item), depth + 1))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
         Some(IrTy::Adt { n, .. }) | Some(IrTy::Opaque { n, .. }) | Some(IrTy::Clo { n, .. }) => n.clone(),
         Some(IrTy::Ref(true, inner)) => format!("&mut {}", ty_text_in(&ty.at(*inner), depth + 1)),
         Some(IrTy::Ref(false, inner)) => format!("&{}", ty_text_in(&ty.at(*inner), depth + 1)),
@@ -419,10 +512,21 @@ fn filler(ty: &Ty, depth: usize) -> V {
         Some(IrTy::Char) => V::Bv(bv_lit(0, 32), 32),
         Some(IrTy::Unit) => V::Unit,
         Some(IrTy::Tuple(items)) => V::Tup(items.iter().map(|item| filler(&ty.at(*item), depth + 1)).collect()),
-        Some(IrTy::Adt { e: false, v, .. }) => V::Tup(v.first().map(|list| list.iter().map(|item| filler(&ty.at(*item), depth + 1)).collect()).unwrap_or_default()),
+        Some(IrTy::Adt { e: false, v, .. }) => V::Tup(
+            v.first()
+                .map(|list| list.iter().map(|item| filler(&ty.at(*item), depth + 1)).collect())
+                .unwrap_or_default(),
+        ),
         Some(IrTy::Adt { e: true, v, d, dt, .. }) => {
             let (w, ds) = discriminants(&ty.ir, d, *dt);
-            V::Enum { d: bv_lit(ds.first().copied().unwrap_or(0), w), w, ds, f: v.iter().map(|list| list.iter().map(|item| filler(&ty.at(*item), depth + 1)).collect()).collect() }
+            V::Enum {
+                d: bv_lit(ds.first().copied().unwrap_or(0), w),
+                w,
+                ds,
+                f: v.iter()
+                    .map(|list| list.iter().map(|item| filler(&ty.at(*item), depth + 1)).collect())
+                    .collect(),
+            }
         }
         Some(IrTy::Seq { e, .. }) => match SeqE::of(&ty.at(*e)) {
             Some(e) => V::Seq(Sq::empty(e)),
@@ -467,8 +571,14 @@ impl<'a, 'b> Eval<'a, 'b> {
     /// Adds a type to the arena.
     fn add(&mut self, ty: IrTy) -> Ty {
         self.arena.push(ty);
-        self.arena_ir = Arc::new(Ir { t: self.arena.clone(), ..Ir::default() });
-        Ty { ir: self.arena_ir.clone(), id: (self.arena.len() - 1) as u32 }
+        self.arena_ir = Arc::new(Ir {
+            t: self.arena.clone(),
+            ..Ir::default()
+        });
+        Ty {
+            ir: self.arena_ir.clone(),
+            id: (self.arena.len() - 1) as u32,
+        }
     }
 
     /// The index of a type of a form in the arena (a copy of the type and of its parts).
@@ -487,18 +597,35 @@ impl<'a, 'b> Eval<'a, 'b> {
         let copied = match ty.get().cloned() {
             Some(IrTy::Tuple(items)) => IrTy::Tuple(items.iter().map(|item| self.import(&ty.at(*item))).collect()),
             Some(IrTy::Adt { n, v, vn, d, dt, e, fs }) => {
-                let v = v.iter().map(|list| list.iter().map(|item| self.import(&ty.at(*item))).collect()).collect();
+                let v = v
+                    .iter()
+                    .map(|list| list.iter().map(|item| self.import(&ty.at(*item))).collect())
+                    .collect();
                 let dt = dt.map(|dt| self.import(&ty.at(dt)));
                 IrTy::Adt { n, v, vn, d, dt, e, fs }
             }
             Some(IrTy::Ref(m, inner)) => IrTy::Ref(m, self.import(&ty.at(inner))),
-            Some(IrTy::Seq { e, n, k }) => IrTy::Seq { e: self.import(&ty.at(e)), n, k },
-            Some(IrTy::Clo { n, v, g, d, s, q }) => IrTy::Clo { n, v: v.iter().map(|item| self.import(&ty.at(*item))).collect(), g, d, s, q },
+            Some(IrTy::Seq { e, n, k }) => IrTy::Seq {
+                e: self.import(&ty.at(e)),
+                n,
+                k,
+            },
+            Some(IrTy::Clo { n, v, g, d, s, q }) => IrTy::Clo {
+                n,
+                v: v.iter().map(|item| self.import(&ty.at(*item))).collect(),
+                g,
+                d,
+                s,
+                q,
+            },
             Some(other) => other,
             None => IrTy::Opaque { n: "?".into(), d: false },
         };
         self.arena[id as usize] = copied;
-        self.arena_ir = Arc::new(Ir { t: self.arena.clone(), ..Ir::default() });
+        self.arena_ir = Arc::new(Ir {
+            t: self.arena.clone(),
+            ..Ir::default()
+        });
         id
     }
 
@@ -530,7 +657,12 @@ impl<'a, 'b> Eval<'a, 'b> {
         let tree = self.tree(version);
         let mut found = None;
         // The forms of the bodies that the claim names first, then each form.
-        let mut names: Vec<String> = self.reads.iter().filter(|(ver, _)| *ver == version).map(|(_, name)| name.clone()).collect();
+        let mut names: Vec<String> = self
+            .reads
+            .iter()
+            .filter(|(ver, _)| *ver == version)
+            .map(|(_, name)| name.clone())
+            .collect();
         names.extend(tree.names.iter().cloned());
         'search: for name in names {
             let Some(form) = (tree.workspace)(&name) else { continue };
@@ -540,7 +672,10 @@ impl<'a, 'b> Eval<'a, 'b> {
                     _ => continue,
                 };
                 if n == text {
-                    found = Some(Ty { ir: form.clone(), id: index as u32 });
+                    found = Some(Ty {
+                        ir: form.clone(),
+                        id: index as u32,
+                    });
                     break 'search;
                 }
             }
@@ -572,13 +707,18 @@ impl<'a, 'b> Eval<'a, 'b> {
 
     /// The crates of the workspace of a tree: the first segment of each body name.
     fn is_workspace_crate(&self, segment: &str) -> bool {
-        [self.old, self.new].iter().any(|tree| tree.names.iter().any(|name| name.split("::").next() == Some(segment)))
+        [self.old, self.new]
+            .iter()
+            .any(|tree| tree.names.iter().any(|name| name.split("::").next() == Some(segment)))
     }
 
     /// The type of a type of the claim, and the version of its names.
     fn resolve_type(&mut self, ty: &Type) -> Result<(Ty, Option<Version>), Fail> {
         match ty {
-            Type::Ref(true, _) => Err(Fail::Claimed(format!("a `&mut` type (`{}`): the claims of this batch read values only", ty.text()))),
+            Type::Ref(true, _) => Err(Fail::Claimed(format!(
+                "a `&mut` type (`{}`): the claims of this batch read values only",
+                ty.text()
+            ))),
             Type::Ref(false, inner) => {
                 let (inner, ver) = self.resolve_type(inner)?;
                 Ok((self.ref_to(&inner), ver))
@@ -599,7 +739,10 @@ impl<'a, 'b> Eval<'a, 'b> {
             Type::Slice(inner) | Type::Array(inner, _) => {
                 let (found, ver) = self.resolve_type(inner)?;
                 if SeqE::of(&found).is_none() {
-                    return Err(Fail::Claimed(format!("a sequence of `{}`: the model has sequences of integers, `char`, and `bool` only", ty_text(&found))));
+                    return Err(Fail::Claimed(format!(
+                        "a sequence of `{}`: the model has sequences of integers, `char`, and `bool` only",
+                        ty_text(&found)
+                    )));
                 }
                 let e = self.import(&found);
                 let (n, k) = match ty {
@@ -621,7 +764,12 @@ impl<'a, 'b> Eval<'a, 'b> {
                 "char" => Some(IrTy::Char),
                 "usize" => Some(IrTy::Int(64, false)),
                 "isize" => Some(IrTy::Int(64, true)),
-                other => other.strip_prefix('u').or_else(|| other.strip_prefix('i')).and_then(|bits| bits.parse::<u32>().ok()).filter(|bits| [8, 16, 32, 64, 128].contains(bits)).map(|bits| IrTy::Int(bits, other.starts_with('i'))),
+                other => other
+                    .strip_prefix('u')
+                    .or_else(|| other.strip_prefix('i'))
+                    .and_then(|bits| bits.parse::<u32>().ok())
+                    .filter(|bits| [8, 16, 32, 64, 128].contains(bits))
+                    .map(|bits| IrTy::Int(bits, other.starts_with('i'))),
             };
             if let Some(scalar) = scalar {
                 return Ok((self.add(scalar), None));
@@ -636,62 +784,116 @@ impl<'a, 'b> Eval<'a, 'b> {
             match (name.as_str(), args.as_slice()) {
                 ("Vec", [item]) => {
                     if SeqE::of(item).is_none() {
-                        return Err(Fail::Claimed(format!("a `Vec<{}>`: the model has sequences of integers, `char`, and `bool` only", ty_text(item))));
+                        return Err(Fail::Claimed(format!(
+                            "a `Vec<{}>`: the model has sequences of integers, `char`, and `bool` only",
+                            ty_text(item)
+                        )));
                     }
                     let e = self.import(item);
                     return Ok((self.add(IrTy::Seq { e, n: None, k: "v".into() }), ver));
                 }
                 ("Option", [item]) => {
                     let text = format!("std::option::Option<{}>", ty_text(item));
-                    let found = match ver.and_then(|ver| self.named_type(ver, &text)).or_else(|| self.named_type(Version::After, &text)).or_else(|| self.named_type(Version::Before, &text)) {
+                    let found = match ver
+                        .and_then(|ver| self.named_type(ver, &text))
+                        .or_else(|| self.named_type(Version::After, &text))
+                        .or_else(|| self.named_type(Version::Before, &text))
+                    {
                         Some(found) => found,
                         None => {
                             let item = self.import(item);
                             let dt = self.add(IrTy::Int(64, true)).id;
-                            self.add(IrTy::Adt { n: text, v: vec![Vec::new(), vec![item]], vn: vec!["None".into(), "Some".into()], d: vec!["0".into(), "1".into()], dt: Some(dt), e: true, fs: vec![Vec::new(), vec!["0".into()]] })
+                            self.add(IrTy::Adt {
+                                n: text,
+                                v: vec![Vec::new(), vec![item]],
+                                vn: vec!["None".into(), "Some".into()],
+                                d: vec!["0".into(), "1".into()],
+                                dt: Some(dt),
+                                e: true,
+                                fs: vec![Vec::new(), vec!["0".into()]],
+                            })
                         }
                     };
                     return Ok((found, ver));
                 }
                 ("Result", [ok, err]) => {
                     let text = format!("std::result::Result<{}, {}>", ty_text(ok), ty_text(err));
-                    let found = match ver.and_then(|ver| self.named_type(ver, &text)).or_else(|| self.named_type(Version::After, &text)).or_else(|| self.named_type(Version::Before, &text)) {
+                    let found = match ver
+                        .and_then(|ver| self.named_type(ver, &text))
+                        .or_else(|| self.named_type(Version::After, &text))
+                        .or_else(|| self.named_type(Version::Before, &text))
+                    {
                         Some(found) => found,
                         None => {
                             let (ok, err) = (self.import(ok), self.import(err));
                             let dt = self.add(IrTy::Int(64, true)).id;
-                            self.add(IrTy::Adt { n: text, v: vec![vec![ok], vec![err]], vn: vec!["Ok".into(), "Err".into()], d: vec!["0".into(), "1".into()], dt: Some(dt), e: true, fs: vec![vec!["0".into()], vec!["0".into()]] })
+                            self.add(IrTy::Adt {
+                                n: text,
+                                v: vec![vec![ok], vec![err]],
+                                vn: vec!["Ok".into(), "Err".into()],
+                                d: vec!["0".into(), "1".into()],
+                                dt: Some(dt),
+                                e: true,
+                                fs: vec![vec!["0".into()], vec!["0".into()]],
+                            })
                         }
                     };
                     return Ok((found, ver));
                 }
                 ("String", []) => {
                     let text = "std::string::String".to_string();
-                    let found = self.named_type(Version::After, &text).or_else(|| self.named_type(Version::Before, &text)).unwrap_or_else(|| self.add(IrTy::Opaque { n: text, d: true }));
+                    let found = self
+                        .named_type(Version::After, &text)
+                        .or_else(|| self.named_type(Version::Before, &text))
+                        .unwrap_or_else(|| self.add(IrTy::Opaque { n: text, d: true }));
                     return Ok((found, None));
                 }
                 _ => {}
             }
         }
-        let text = if path.generics.is_empty() { name.clone() } else { format!("{name}<{}>", path.generics.iter().map(Type::text).collect::<Vec<_>>().join(", ")) };
+        let text = if path.generics.is_empty() {
+            name.clone()
+        } else {
+            format!("{name}<{}>", path.generics.iter().map(Type::text).collect::<Vec<_>>().join(", "))
+        };
         match path.version {
             Some(version) => match self.named_type(version, &text) {
                 Some(found) => Ok((found, Some(version))),
                 None => {
                     let candidates = self.type_candidates(version, &name);
-                    Err(fail(&path.place, format!("`{}`: the {} version has no type `{text}` in the compiler data of its bodies{}", path.text(), version.word(), candidate_text(&candidates))))
+                    Err(fail(
+                        &path.place,
+                        format!(
+                            "`{}`: the {} version has no type `{text}` in the compiler data of its bodies{}",
+                            path.text(),
+                            version.word(),
+                            candidate_text(&candidates)
+                        ),
+                    ))
                 }
             },
             None => {
                 let (a, b) = (self.named_type(Version::Before, &text), self.named_type(Version::After, &text));
                 match (a, b) {
                     (Some(a), Some(b)) if same_type(&a, &b, 0, self.old.rename) => Ok((b, Some(Version::After))),
-                    (Some(_), Some(_)) => Err(fail(&path.place, format!("`{text}` is a different type in the two versions: write `before::{text}` or `after::{text}`"))),
-                    (Some(_), None) => Err(fail(&path.place, format!("only the old version has the type `{text}`: write `before::{text}`"))),
-                    (None, Some(_)) => Err(fail(&path.place, format!("only the new version has the type `{text}`: write `after::{text}`"))),
+                    (Some(_), Some(_)) => Err(fail(
+                        &path.place,
+                        format!("`{text}` is a different type in the two versions: write `before::{text}` or `after::{text}`"),
+                    )),
+                    (Some(_), None) => Err(fail(
+                        &path.place,
+                        format!("only the old version has the type `{text}`: write `before::{text}`"),
+                    )),
+                    (None, Some(_)) => Err(fail(
+                        &path.place,
+                        format!("only the new version has the type `{text}`: write `after::{text}`"),
+                    )),
                     (None, None) if self.is_workspace_crate(&path.segments[0]) => {
                         let candidates = self.type_candidates(Version::After, &name);
-                        Err(fail(&path.place, format!("no version has the type `{text}`{}", candidate_text(&candidates))))
+                        Err(fail(
+                            &path.place,
+                            format!("no version has the type `{text}`{}", candidate_text(&candidates)),
+                        ))
                     }
                     (None, None) => Err(Fail::Claimed(format!("the type `{text}` is outside the model of this batch"))),
                 }
@@ -703,7 +905,9 @@ impl<'a, 'b> Eval<'a, 'b> {
     // The claim.
 
     fn claim(&mut self, solver: &Solver, claim: &Claim, queries: &mut usize) -> Result<ClaimVerdict, Fail> {
-        let Some(body) = &claim.func.body else { return Err(Fail::Claimed("the claim has no body".into())) };
+        let Some(body) = &claim.func.body else {
+            return Err(Fail::Claimed("the claim has no body".into()));
+        };
         // The bodies that the claim calls first: their forms have the types of the claim.
         let mut calls = Vec::new();
         semilla_intent::calls_of(body, &mut calls);
@@ -724,7 +928,8 @@ impl<'a, 'b> Eval<'a, 'b> {
                 }
                 other => other,
             })?;
-            let value = input(&mut self.decls, &ty, name, &mut world.slots, &mut world.types, &mut muts, 0).map_err(|Stop(cause)| Fail::Claimed(format!("the parameter `{name}`: {cause}")))?;
+            let value = input(&mut self.decls, &ty, name, &mut world.slots, &mut world.types, &mut muts, 0)
+                .map_err(|Stop(cause)| Fail::Claimed(format!("the parameter `{name}`: {cause}")))?;
             self.decls.inputs.push((name.clone(), value.clone(), ty.clone()));
             world.env.push((name.clone(), Val { v: value, ty, ver }));
         }
@@ -735,7 +940,13 @@ impl<'a, 'b> Eval<'a, 'b> {
             match &out {
                 Out::Val(value) => {
                     let V::Bool(term) = &value.v else {
-                        return Err(fail(&body.place, format!("the body of a claim must be a `bool` expression; it has the type `{}`", ty_text(&value.ty))));
+                        return Err(fail(
+                            &body.place,
+                            format!(
+                                "the body of a claim must be a `bool` expression; it has the type `{}`",
+                                ty_text(&value.ty)
+                            ),
+                        ));
                     };
                     let failed = and(&[and(&world.pc), not(term)]);
                     if lit_bool(&failed) != Some(false) {
@@ -770,12 +981,20 @@ impl<'a, 'b> Eval<'a, 'b> {
         if self.decls.consts.len() > 1 {
             text.push_str(&format!("(assert (distinct {}))\n", self.decls.consts.join(" ")));
         }
-        text.push_str(&format!("(assert (or {} false))\n", (0..fails.len()).map(|index| format!("|f{index}|")).collect::<Vec<_>>().join(" ")));
+        text.push_str(&format!(
+            "(assert (or {} false))\n",
+            (0..fails.len()).map(|index| format!("|f{index}|")).collect::<Vec<_>>().join(" ")
+        ));
         let mut symbols: Vec<String> = Vec::new();
         for (_, value, _) in &self.decls.inputs {
             terms_of(value, &mut symbols);
         }
-        for slot in self.decls.inputs.iter().filter_map(|(_, value, _)| if let V::Ptr(loc) = value { Some(loc.slot) } else { None }) {
+        for slot in self
+            .decls
+            .inputs
+            .iter()
+            .filter_map(|(_, value, _)| if let V::Ptr(loc) = value { Some(loc.slot) } else { None })
+        {
             if let Some(found) = fails.first().and_then(|(_, world, _)| world.slots.get(slot)) {
                 terms_of(found, &mut symbols);
             }
@@ -799,8 +1018,11 @@ impl<'a, 'b> Eval<'a, 'b> {
             Answer::Sat(model) => model,
         };
         let mut model: BTreeMap<String, String> = model.into_iter().collect();
-        let pick = |model: &BTreeMap<String, String>| (0..fails.len()).find(|index| model.get(&format!("|f{index}|")).map(String::as_str) == Some("true"));
-        let Some(mut index) = pick(&model) else { return Err(Fail::Claimed("the model of the solver has no failed path".into())) };
+        let pick =
+            |model: &BTreeMap<String, String>| (0..fails.len()).find(|index| model.get(&format!("|f{index}|")).map(String::as_str) == Some("true"));
+        let Some(mut index) = pick(&model) else {
+            return Err(Fail::Claimed("the model of the solver has no failed path".into()));
+        };
         // [R67.3-2] A false claim needs an exact model (design 61.4).
         if !fails[index].0.x {
             // An exact failed path can exist next to an inexact one.
@@ -808,7 +1030,10 @@ impl<'a, 'b> Eval<'a, 'b> {
             let mut found = None;
             if !exact.is_empty() {
                 let mut only = text.clone();
-                only.push_str(&format!("(assert (or {} false))\n", exact.iter().map(|index| format!("|f{index}|")).collect::<Vec<_>>().join(" ")));
+                only.push_str(&format!(
+                    "(assert (or {} false))\n",
+                    exact.iter().map(|index| format!("|f{index}|")).collect::<Vec<_>>().join(" ")
+                ));
                 *queries += 1;
                 if let Ok((_, Answer::Sat(other))) = solver.check(&only, &symbols) {
                     let other: BTreeMap<String, String> = other.into_iter().collect();
@@ -844,7 +1069,10 @@ impl<'a, 'b> Eval<'a, 'b> {
                 list.push(format!("(<= (seq.len {symbol}) {most})"));
                 if let SeqE::Bv(w) = e {
                     for at in 0..most {
-                        list.push(format!("(=> (< {at} (seq.len {symbol})) (bvule (seq.nth {symbol} {at}) {}))", bv_lit(bound, *w).s));
+                        list.push(format!(
+                            "(=> (< {at} (seq.len {symbol})) (bvule (seq.nth {symbol} {at}) {}))",
+                            bv_lit(bound, *w).s
+                        ));
                     }
                 }
             }
@@ -855,7 +1083,10 @@ impl<'a, 'b> Eval<'a, 'b> {
             if numbers.is_empty() && self.decls.seqs.is_empty() {
                 break;
             }
-            let mut list: Vec<String> = numbers.iter().map(|(term, w)| format!("(bvule {term} {})", bv_lit(bound, *w).s)).collect();
+            let mut list: Vec<String> = numbers
+                .iter()
+                .map(|(term, w)| format!("(bvule {term} {})", bv_lit(bound, *w).s))
+                .collect();
             list.extend(short(most, bound));
             let narrow = format!("{text}{selected}(assert (and {} true))\n", list.join(" "));
             *queries += 1;
@@ -926,11 +1157,24 @@ impl<'a, 'b> Eval<'a, 'b> {
         }
         let shown_input = |value: &V, ty: &Ty| -> String {
             match (value, ty.get()) {
-                (V::Ptr(loc), Some(IrTy::Ref(_, inner))) if loc.path.is_empty() => format!("&{}", world.slots.get(loc.slot).map(|target| value_text(target, Some(&ty.at(*inner)), &values)).unwrap_or_else(|| "?".into())),
+                (V::Ptr(loc), Some(IrTy::Ref(_, inner))) if loc.path.is_empty() => format!(
+                    "&{}",
+                    world
+                        .slots
+                        .get(loc.slot)
+                        .map(|target| value_text(target, Some(&ty.at(*inner)), &values))
+                        .unwrap_or_else(|| "?".into())
+                ),
                 _ => value_text(value, Some(ty), &values),
             }
         };
-        let input = self.decls.inputs.iter().map(|(name, value, ty)| format!("{name} = {}", shown_input(value, ty))).collect::<Vec<_>>().join(", ");
+        let input = self
+            .decls
+            .inputs
+            .iter()
+            .map(|(name, value, ty)| format!("{name} = {}", shown_input(value, ty)))
+            .collect::<Vec<_>>()
+            .join(", ");
         let input = if input.is_empty() { "the input of the claim".to_string() } else { input };
         let mut parts: Vec<String> = world
             .shown
@@ -943,10 +1187,21 @@ impl<'a, 'b> Eval<'a, 'b> {
         parts.dedup();
         let head = match out {
             Out::Val(_) => "the body is false".to_string(),
-            Out::Panic { kind, msg, at, .. } => format!("`{at}` panics ({}) outside `panics`", super::panic_text(&Exit::Panic { kind: kind.clone(), args: Vec::new(), msg: msg.clone() })),
+            Out::Panic { kind, msg, at, .. } => format!(
+                "`{at}` panics ({}) outside `panics`",
+                super::panic_text(&Exit::Panic {
+                    kind: kind.clone(),
+                    args: Vec::new(),
+                    msg: msg.clone()
+                })
+            ),
             Out::Abort(at) => format!("`{at}` aborts"),
         };
-        let detail = if parts.is_empty() { head } else { format!("{head}: {}", parts.join("; ")) };
+        let detail = if parts.is_empty() {
+            head
+        } else {
+            format!("{head}: {}", parts.join("; "))
+        };
         let run = self.run_case(world, &values);
         Ok(ClaimVerdict::False { input, detail, run })
     }
@@ -969,11 +1224,19 @@ impl<'a, 'b> Eval<'a, 'b> {
                     let (mode, expr) = match (&arg.v, arg.ty.get()) {
                         (V::Ptr(loc), Some(IrTy::Ref(mutable, inner))) if loc.path.is_empty() => {
                             let target = world.slots.get(loc.slot).ok_or_else(|| "a reference with no target".to_string());
-                            (if *mutable { ArgMode::Mut } else { ArgMode::Ref }, target.and_then(|target| rust_expr(target, Some(&arg.ty.at(*inner)), values)))
+                            (
+                                if *mutable { ArgMode::Mut } else { ArgMode::Ref },
+                                target.and_then(|target| rust_expr(target, Some(&arg.ty.at(*inner)), values)),
+                            )
                         }
                         _ => (ArgMode::Value, rust_expr(&arg.v, Some(&arg.ty), values)),
                     };
-                    RunArg { name: format!("argument {} of `{}::{}`", at + 1, call.version.prefix(), call.name), expr, mode, var: None }
+                    RunArg {
+                        name: format!("argument {} of `{}::{}`", at + 1, call.version.prefix(), call.name),
+                        expr,
+                        mode,
+                        var: None,
+                    }
                 })
                 .collect();
             let exit = match &call.exit {
@@ -981,13 +1244,31 @@ impl<'a, 'b> Eval<'a, 'b> {
                 Exit::Panic { kind, msg, .. } => RunExit::Panics(msg.clone().or_else(|| self.decls.kinds.get(kind).cloned())),
                 Exit::Abort | Exit::Cut => RunExit::Aborts,
             };
-            let side = if call.version == Version::Before { RunSide::Before } else { RunSide::After };
-            let found = RunCall { side, name: call.name.clone(), target: String::new(), args, expect: RunOut { exit, muts: Vec::new() }, file: String::new(), line: 0, value: false, bind: None };
+            let side = if call.version == Version::Before {
+                RunSide::Before
+            } else {
+                RunSide::After
+            };
+            let found = RunCall {
+                side,
+                name: call.name.clone(),
+                target: String::new(),
+                args,
+                expect: RunOut { exit, muts: Vec::new() },
+                file: String::new(),
+                line: 0,
+                value: false,
+                bind: None,
+            };
             if !calls.contains(&found) {
                 calls.push(found);
             }
         }
-        Some(Box::new(RunCase { calls, blind: None, sequence: false }))
+        Some(Box::new(RunCase {
+            calls,
+            blind: None,
+            sequence: false,
+        }))
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1062,13 +1343,29 @@ impl<'a, 'b> Eval<'a, 'b> {
                     ev.bind(branches, |ev, world, at| {
                         let (world, seq) = ev.deref_all(world, base_value.clone());
                         let (V::Seq(sq), Some(IrTy::Seq { e: elem, .. })) = (&seq.v, seq.ty.get().cloned()) else {
-                            return Err(fail(&e.place, format!("an index needs a sequence (a `Vec`, a slice, or an array of scalars), not `{}`", ty_text(&seq.ty))));
+                            return Err(fail(
+                                &e.place,
+                                format!(
+                                    "an index needs a sequence (a `Vec`, a slice, or an array of scalars), not `{}`",
+                                    ty_text(&seq.ty)
+                                ),
+                            ));
                         };
-                        let V::Bv(i, 64) = &at.v else { return Err(fail(&e.place, format!("an index must be a `usize`, not `{}`", ty_text(&at.ty)))) };
+                        let V::Bv(i, 64) = &at.v else {
+                            return Err(fail(&e.place, format!("an index must be a `usize`, not `{}`", ty_text(&at.ty))));
+                        };
                         let inside = sq.has(i);
                         let mut out = Vec::new();
                         if let Some(next) = Self::with(&world, &not(&inside)) {
-                            out.push((next, Out::Panic { kind: "index out of bounds".into(), args: Vec::new(), msg: None, at: e.text.clone() }));
+                            out.push((
+                                next,
+                                Out::Panic {
+                                    kind: "index out of bounds".into(),
+                                    args: Vec::new(),
+                                    msg: None,
+                                    at: e.text.clone(),
+                                },
+                            ));
                         }
                         if let Some(next) = Self::with(&world, &inside) {
                             out.push((next, Self::val(sq.at(i), seq.ty.at(elem), seq.ver)));
@@ -1081,7 +1378,12 @@ impl<'a, 'b> Eval<'a, 'b> {
                 let bool_ty = self.bool_ty();
                 let branches = self.eval(condition, world, Some(&bool_ty))?;
                 self.bind(branches, |ev, world, value| {
-                    let V::Bool(c) = &value.v else { return Err(fail(&condition.place, format!("the condition of `if` must be a `bool`, not `{}`", ty_text(&value.ty)))) };
+                    let V::Bool(c) = &value.v else {
+                        return Err(fail(
+                            &condition.place,
+                            format!("the condition of `if` must be a `bool`, not `{}`", ty_text(&value.ty)),
+                        ));
+                    };
                     let mut out = Vec::new();
                     if let Some(next) = Self::with(&world, c) {
                         out.extend(ev.eval(then, next, want)?);
@@ -1099,8 +1401,14 @@ impl<'a, 'b> Eval<'a, 'b> {
                 })
             }
             ExprKind::Block(stmts, tail) => self.block(stmts, tail.as_deref(), world, want, 0),
-            ExprKind::Closure(_) => Err(Fail::Claimed(format!("a closure outside the argument of `panics`, `panics_with`, `returns`, or `same_outcome` (`{}`)", e.text))),
-            ExprKind::Ref(true, _) => Err(Fail::Claimed(format!("a `&mut` reference (`{}`): the claims of this batch read values only", e.text))),
+            ExprKind::Closure(_) => Err(Fail::Claimed(format!(
+                "a closure outside the argument of `panics`, `panics_with`, `returns`, or `same_outcome` (`{}`)",
+                e.text
+            ))),
+            ExprKind::Ref(true, _) => Err(Fail::Claimed(format!(
+                "a `&mut` reference (`{}`): the claims of this batch read values only",
+                e.text
+            ))),
             ExprKind::Ref(false, inner) => {
                 let inner_want = want.and_then(|want| match want.get() {
                     Some(IrTy::Ref(_, id)) => Some(want.at(*id)),
@@ -1115,7 +1423,17 @@ impl<'a, 'b> Eval<'a, 'b> {
                         _ => ev.ref_to(&value.ty),
                     };
                     let target = world.slots.len() - 1;
-                    Ok(vec![(world, Self::val(V::Ptr(Loc { slot: target, path: Vec::new() }), ty, value.ver))])
+                    Ok(vec![(
+                        world,
+                        Self::val(
+                            V::Ptr(Loc {
+                                slot: target,
+                                path: Vec::new(),
+                            }),
+                            ty,
+                            value.ver,
+                        ),
+                    )])
                 })
             }
             ExprKind::Tuple(items) => {
@@ -1131,7 +1449,10 @@ impl<'a, 'b> Eval<'a, 'b> {
                     let ids: Vec<u32> = values.iter().map(|value| ev.import(&value.ty)).collect();
                     let ver = values.iter().find_map(|value| value.ver);
                     let ty = ev.add(IrTy::Tuple(ids));
-                    Ok(vec![(world, Self::val(V::Tup(values.into_iter().map(|value| value.v).collect()), ty, ver))])
+                    Ok(vec![(
+                        world,
+                        Self::val(V::Tup(values.into_iter().map(|value| value.v).collect()), ty, ver),
+                    )])
                 })
             }
             ExprKind::Array(items) => {
@@ -1144,9 +1465,16 @@ impl<'a, 'b> Eval<'a, 'b> {
                 self.sequence(items, &wants, world, &mut |ev, world, values| {
                     let elem = match values.first() {
                         Some(first) => first.ty.clone(),
-                        None => elem_want.clone().ok_or_else(|| Fail::Claimed(format!("an empty array with no known type (`{}`)", e.text)))?,
+                        None => elem_want
+                            .clone()
+                            .ok_or_else(|| Fail::Claimed(format!("an empty array with no known type (`{}`)", e.text)))?,
                     };
-                    let Some(kind) = SeqE::of(&elem) else { return Err(Fail::Claimed(format!("an array of `{}`: the model has sequences of integers, `char`, and `bool` only", ty_text(&elem)))) };
+                    let Some(kind) = SeqE::of(&elem) else {
+                        return Err(Fail::Claimed(format!(
+                            "an array of `{}`: the model has sequences of integers, `char`, and `bool` only",
+                            ty_text(&elem)
+                        )));
+                    };
                     let mut seq = Sq::empty(kind);
                     for value in &values {
                         let term = kind.term(&value.v).map_err(|Stop(cause)| Fail::Claimed(cause))?;
@@ -1158,7 +1486,11 @@ impl<'a, 'b> Eval<'a, 'b> {
                         Some(want) if matches!(want.get(), Some(IrTy::Seq { .. })) => want.clone(),
                         _ => {
                             let e_id = ev.import(&elem);
-                            ev.add(IrTy::Seq { e: e_id, n: Some(values.len() as u64), k: "a".into() })
+                            ev.add(IrTy::Seq {
+                                e: e_id,
+                                n: Some(values.len() as u64),
+                                k: "a".into(),
+                            })
                         }
                     };
                     Ok(vec![(world, Self::val(V::Seq(seq), ty, None))])
@@ -1169,17 +1501,28 @@ impl<'a, 'b> Eval<'a, 'b> {
                 let branches = self.eval(inner, world, None)?;
                 self.bind(branches, |_, world, value| {
                     let from_signed = int_of(&value.ty).is_some_and(|(_, s)| s);
-                    let found = cast(value.v.clone(), target.get(), from_signed).map_err(|Stop(cause)| Fail::Claimed(format!("{cause} (`{}`)", e.text)))?;
+                    let found =
+                        cast(value.v.clone(), target.get(), from_signed).map_err(|Stop(cause)| Fail::Claimed(format!("{cause} (`{}`)", e.text)))?;
                     Ok(vec![(world, Self::val(found, target.clone(), None))])
                 })
             }
             ExprKind::Struct(path, fields) => self.struct_value(e, path, fields, world),
-            ExprKind::Other(kind) => Err(Fail::Claimed(format!("{kind} is outside the language of this batch (`{}` at {})", short(&e.text), e.place))),
+            ExprKind::Other(kind) => Err(Fail::Claimed(format!(
+                "{kind} is outside the language of this batch (`{}` at {})",
+                short(&e.text),
+                e.place
+            ))),
         }
     }
 
     /// Evaluates a list of expressions in order, then calls `then` with the values.
-    fn sequence(&mut self, items: &[Expr], wants: &[Option<Ty>], world: World, then: &mut dyn FnMut(&mut Self, World, Vec<Val>) -> Result<Branches, Fail>) -> Result<Branches, Fail> {
+    fn sequence(
+        &mut self,
+        items: &[Expr],
+        wants: &[Option<Ty>],
+        world: World,
+        then: &mut dyn FnMut(&mut Self, World, Vec<Val>) -> Result<Branches, Fail>,
+    ) -> Result<Branches, Fail> {
         let mut partial: Vec<(World, Vec<Val>)> = vec![(world, Vec::new())];
         let mut done: Branches = Vec::new();
         for (index, item) in items.iter().enumerate() {
@@ -1249,39 +1592,79 @@ impl<'a, 'b> Eval<'a, 'b> {
         match lit {
             Lit::Bool(value) => {
                 let ty = self.bool_ty();
-                Ok(Val { v: V::Bool(t(value.to_string())), ty, ver: None })
+                Ok(Val {
+                    v: V::Bool(t(value.to_string())),
+                    ty,
+                    ver: None,
+                })
             }
             Lit::Char(value) => {
                 let ty = self.add(IrTy::Char);
-                Ok(Val { v: V::Bv(bv_lit(*value as u128, 32), 32), ty, ver: None })
+                Ok(Val {
+                    v: V::Bv(bv_lit(*value as u128, 32), 32),
+                    ty,
+                    ver: None,
+                })
             }
             Lit::Int(value, suffix) => {
                 let ty = match suffix {
-                    Some(suffix) => self.path_type(&IPath { version: None, segments: vec![suffix.clone()], generics: Vec::new(), place: e.place.clone() })?.0,
+                    Some(suffix) => {
+                        self.path_type(&IPath {
+                            version: None,
+                            segments: vec![suffix.clone()],
+                            generics: Vec::new(),
+                            place: e.place.clone(),
+                        })?
+                        .0
+                    }
                     None => match want.filter(|want| int_of(want).is_some() && !matches!(want.get(), Some(IrTy::Char))) {
                         Some(want) => want.clone(),
                         None => self.add(IrTy::Int(32, true)),
                     },
                 };
                 let Some((w, signed)) = int_of(&ty).filter(|_| !matches!(ty.get(), Some(IrTy::Char))) else {
-                    return Err(fail(&e.place, format!("the integer `{}` cannot have the type `{}`", e.text, ty_text(&ty))));
+                    return Err(fail(
+                        &e.place,
+                        format!("the integer `{}` cannot have the type `{}`", e.text, ty_text(&ty)),
+                    ));
                 };
                 let limit: u128 = match (signed, negative) {
-                    (false, false) => if w >= 128 { u128::MAX } else { (1u128 << w) - 1 },
+                    (false, false) => {
+                        if w >= 128 {
+                            u128::MAX
+                        } else {
+                            (1u128 << w) - 1
+                        }
+                    }
                     (false, true) => 0,
                     (true, false) => (1u128 << (w - 1)) - 1,
                     (true, true) => 1u128 << (w - 1),
                 };
                 if *value > limit {
-                    return Err(fail(&e.place, format!("the integer `{}{}` does not fit in the type `{}`", if negative { "-" } else { "" }, value, ty_text(&ty))));
+                    return Err(fail(
+                        &e.place,
+                        format!(
+                            "the integer `{}{}` does not fit in the type `{}`",
+                            if negative { "-" } else { "" },
+                            value,
+                            ty_text(&ty)
+                        ),
+                    ));
                 }
                 let mask = if w >= 128 { u128::MAX } else { (1u128 << w) - 1 };
                 let bits = if negative { value.wrapping_neg() & mask } else { *value };
-                Ok(Val { v: V::Bv(bv_lit(bits, w), w), ty, ver: None })
+                Ok(Val {
+                    v: V::Bv(bv_lit(bits, w), w),
+                    ty,
+                    ver: None,
+                })
             }
             Lit::Str(_) => Err(Fail::Claimed(format!("a text value (`{}`) outside `panics_with`", e.text))),
             // [R77.3-2] The cause names the kind of the literal (a fact of the Rust syntax).
-            Lit::Other(text) => Err(Fail::Claimed(format!("the literal `{text}` is outside the model ({})", semilla_intent::literal_kind(text)))),
+            Lit::Other(text) => Err(Fail::Claimed(format!(
+                "the literal `{text}` is outside the model ({})",
+                semilla_intent::literal_kind(text)
+            ))),
         }
     }
 
@@ -1293,21 +1676,32 @@ impl<'a, 'b> Eval<'a, 'b> {
                 return Ok(vec![(world, Out::Val(value))]);
             }
             if name == "None" {
-                let ty = want.filter(|want| variant_kind(want) == Some("Option")).cloned().ok_or_else(|| Fail::Claimed(format!("`None` with no known type (`{}`): compare it with a value of a known type", e.text)))?;
+                let ty = want.filter(|want| variant_kind(want) == Some("Option")).cloned().ok_or_else(|| {
+                    Fail::Claimed(format!(
+                        "`None` with no known type (`{}`): compare it with a value of a known type",
+                        e.text
+                    ))
+                })?;
                 let value = self.variant_value(&ty, 0, Vec::new())?;
                 return Ok(vec![(world, Self::val(value, ty, None))]);
             }
             if self.file.relation(name).is_some() {
                 return Err(fail(&path.place, format!("the relation `{name}` is a function: call it, `{name}(…)`")));
             }
-            return Err(fail(&path.place, format!("no local value `{name}`; the values of a claim are its parameters and its `let` values")));
+            return Err(fail(
+                &path.place,
+                format!("no local value `{name}`; the values of a claim are its parameters and its `let` values"),
+            ));
         }
         // A unit variant of an enum of a version: `after::shop::Kind::A`.
         if let Some((ty, index, ver)) = self.variant_of(path)? {
             let value = self.variant_value(&ty, index, Vec::new())?;
             return Ok(vec![(world, Self::val(value, ty, ver))]);
         }
-        Err(Fail::Claimed(format!("the path `{}` is not a value of this batch (a constant or a static is outside the language of this batch)", path.text())))
+        Err(Fail::Claimed(format!(
+            "the path `{}` is not a value of this batch (a constant or a static is outside the language of this batch)",
+            path.text()
+        )))
     }
 
     /// The enum type and the variant index of a path `PATH::Variant` of a version.
@@ -1315,7 +1709,11 @@ impl<'a, 'b> Eval<'a, 'b> {
         if path.segments.len() < 2 {
             return Ok(None);
         }
-        let type_path = IPath { segments: path.segments[..path.segments.len() - 1].to_vec(), generics: Vec::new(), ..path.clone() };
+        let type_path = IPath {
+            segments: path.segments[..path.segments.len() - 1].to_vec(),
+            generics: Vec::new(),
+            ..path.clone()
+        };
         let versions: Vec<Version> = match path.version {
             Some(version) => vec![version],
             None => vec![Version::After, Version::Before],
@@ -1327,7 +1725,16 @@ impl<'a, 'b> Eval<'a, 'b> {
             {
                 return match vn.iter().position(|name| *name == variant) {
                     Some(index) => Ok(Some((ty.clone(), index, Some(version)))),
-                    None => Err(fail(&path.place, format!("`{}`: the {} `{}` has no variant `{variant}`; its variants: {}", path.text(), version.word(), type_path.name(), semilla_intent::quoted_list(vn)))),
+                    None => Err(fail(
+                        &path.place,
+                        format!(
+                            "`{}`: the {} `{}` has no variant `{variant}`; its variants: {}",
+                            path.text(),
+                            version.word(),
+                            type_path.name(),
+                            semilla_intent::quoted_list(vn)
+                        ),
+                    )),
                 };
             }
         }
@@ -1337,16 +1744,27 @@ impl<'a, 'b> Eval<'a, 'b> {
     /// The value of a variant of an enum type with its fields (the other variants get a value
     /// with no meaning).
     fn variant_value(&mut self, ty: &Ty, index: usize, fields: Vec<V>) -> Result<V, Fail> {
-        let Some(IrTy::Adt { e: true, v, d, dt, .. }) = ty.get() else { return Err(Fail::Claimed("a variant of a type that is not an enum".into())) };
+        let Some(IrTy::Adt { e: true, v, d, dt, .. }) = ty.get() else {
+            return Err(Fail::Claimed("a variant of a type that is not an enum".into()));
+        };
         let (w, ds) = discriminants(&ty.ir, d, *dt);
         let mut values: Vec<Vec<V>> = v.iter().map(|list| list.iter().map(|item| filler(&ty.at(*item), 0)).collect()).collect();
         if let Some(slot) = values.get_mut(index) {
             if slot.len() != fields.len() {
-                return Err(Fail::Claimed(format!("a variant with {} fields gets {} values", slot.len(), fields.len())));
+                return Err(Fail::Claimed(format!(
+                    "a variant with {} fields gets {} values",
+                    slot.len(),
+                    fields.len()
+                )));
             }
             *slot = fields;
         }
-        Ok(V::Enum { d: bv_lit(ds.get(index).copied().unwrap_or(index as u128), w), w, ds, f: values })
+        Ok(V::Enum {
+            d: bv_lit(ds.get(index).copied().unwrap_or(index as u128), w),
+            w,
+            ds,
+            f: values,
+        })
     }
 
     /// Reads through each reference of a value (a field read and a method call auto-deref).
@@ -1356,7 +1774,11 @@ impl<'a, 'b> Eval<'a, 'b> {
                 (V::Ptr(loc), Some(IrTy::Ref(_, inner))) => {
                     let inner = value.ty.at(*inner);
                     let Some(target) = read_loc(&world, loc) else { break };
-                    value = Val { v: target, ty: inner, ver: value.ver };
+                    value = Val {
+                        v: target,
+                        ty: inner,
+                        ver: value.ver,
+                    };
                 }
                 _ => break,
             }
@@ -1368,31 +1790,69 @@ impl<'a, 'b> Eval<'a, 'b> {
         let index_of = |names: &[String]| names.iter().position(|known| known == name);
         let (index, field_ty) = match value.ty.get() {
             Some(IrTy::Tuple(items)) => {
-                let index = name.parse::<usize>().ok().filter(|index| *index < items.len()).ok_or_else(|| fail(&e.place, format!("the tuple `{}` has no field `{name}`", ty_text(&value.ty))))?;
+                let index = name
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|index| *index < items.len())
+                    .ok_or_else(|| fail(&e.place, format!("the tuple `{}` has no field `{name}`", ty_text(&value.ty))))?;
                 (index, value.ty.at(items[index]))
             }
             Some(IrTy::Adt { n, e: false, v, fs, .. }) => {
                 let names = fs.first().cloned().unwrap_or_default();
                 let fields = v.first().cloned().unwrap_or_default();
                 if names.len() != fields.len() {
-                    return Err(Fail::Claimed(format!("the records of `{n}` have no field names (a record of an earlier driver)")));
+                    return Err(Fail::Claimed(format!(
+                        "the records of `{n}` have no field names (a record of an earlier driver)"
+                    )));
                 }
                 match index_of(&names) {
                     Some(index) => (index, value.ty.at(fields[index])),
                     None => {
                         let which = value.ver.map(|ver| format!("the {} ", ver.word())).unwrap_or_else(|| "the type ".into());
-                        let path = value.ver.map(|ver| format!("{}::{n}.{name}", ver.prefix())).unwrap_or_else(|| format!("{n}.{name}"));
-                        return Err(fail(&e.place, format!("`{path}`: {which}`{n}` has no field `{name}`; its fields: {}", if names.is_empty() { "none".to_string() } else { semilla_intent::quoted_list(&names) })));
+                        let path = value
+                            .ver
+                            .map(|ver| format!("{}::{n}.{name}", ver.prefix()))
+                            .unwrap_or_else(|| format!("{n}.{name}"));
+                        return Err(fail(
+                            &e.place,
+                            format!(
+                                "`{path}`: {which}`{n}` has no field `{name}`; its fields: {}",
+                                if names.is_empty() {
+                                    "none".to_string()
+                                } else {
+                                    semilla_intent::quoted_list(&names)
+                                }
+                            ),
+                        ));
                     }
                 }
             }
-            Some(IrTy::Adt { n, e: true, .. }) => return Err(Fail::Claimed(format!("a field of the enum `{n}` (`{}`): the language of this batch has no `match`", e.text))),
-            Some(IrTy::Opaque { n, .. }) => return Err(Fail::Claimed(format!("a field of `{n}`, a type that the model does not encode (`{}`)", e.text))),
+            Some(IrTy::Adt { n, e: true, .. }) => {
+                return Err(Fail::Claimed(format!(
+                    "a field of the enum `{n}` (`{}`): the language of this batch has no `match`",
+                    e.text
+                )));
+            }
+            Some(IrTy::Opaque { n, .. }) => {
+                return Err(Fail::Claimed(format!(
+                    "a field of `{n}`, a type that the model does not encode (`{}`)",
+                    e.text
+                )));
+            }
             _ => return Err(fail(&e.place, format!("the type `{}` has no field `{name}`", ty_text(&value.ty)))),
         };
-        let V::Tup(items) = &value.v else { return Err(Fail::Claimed(format!("a field of a value that the model does not encode (`{}`)", e.text))) };
-        let found = items.get(index).cloned().ok_or_else(|| Fail::Claimed(format!("a field with no value (`{}`)", e.text)))?;
-        Ok(Val { v: found, ty: field_ty, ver: value.ver })
+        let V::Tup(items) = &value.v else {
+            return Err(Fail::Claimed(format!("a field of a value that the model does not encode (`{}`)", e.text)));
+        };
+        let found = items
+            .get(index)
+            .cloned()
+            .ok_or_else(|| Fail::Claimed(format!("a field with no value (`{}`)", e.text)))?;
+        Ok(Val {
+            v: found,
+            ty: field_ty,
+            ver: value.ver,
+        })
     }
 
     fn unary(&mut self, e: &Expr, op: UnOp, inner: &Expr, world: World, want: Option<&Ty>) -> Result<Branches, Fail> {
@@ -1405,7 +1865,8 @@ impl<'a, 'b> Eval<'a, 'b> {
         self.bind(branches, |ev, world, value| match op {
             UnOp::Deref => match (&value.v, value.ty.get()) {
                 (V::Ptr(loc), Some(IrTy::Ref(_, id))) => {
-                    let found = read_loc(&world, loc).ok_or_else(|| Fail::Claimed(format!("a reference to a value that the claim does not have (`{}`)", e.text)))?;
+                    let found = read_loc(&world, loc)
+                        .ok_or_else(|| Fail::Claimed(format!("a reference to a value that the claim does not have (`{}`)", e.text)))?;
                     let ty = value.ty.at(*id);
                     Ok(vec![(world, Self::val(found, ty, value.ver))])
                 }
@@ -1424,7 +1885,15 @@ impl<'a, 'b> Eval<'a, 'b> {
                 let overflow = eq_t(term, &min);
                 let mut out = Vec::new();
                 if let Some(next) = Self::with(&world, &overflow) {
-                    out.push((next, Out::Panic { kind: "overflow neg".into(), args: Vec::new(), msg: None, at: e.text.clone() }));
+                    out.push((
+                        next,
+                        Out::Panic {
+                            kind: "overflow neg".into(),
+                            args: Vec::new(),
+                            msg: None,
+                            at: e.text.clone(),
+                        },
+                    ));
                 }
                 if let Some(next) = Self::with(&world, &not(&overflow)) {
                     out.push((next, Self::val(V::Bv(app("bvneg", &[term]), *w), value.ty.clone(), None)));
@@ -1440,7 +1909,12 @@ impl<'a, 'b> Eval<'a, 'b> {
             let bool_ty = self.bool_ty();
             let branches = self.eval(left, world, Some(&bool_ty))?;
             return self.bind(branches, |ev, world, value| {
-                let V::Bool(c) = &value.v else { return Err(fail(&left.place, format!("`{}` needs `bool` values, not `{}`", op.text(), ty_text(&value.ty)))) };
+                let V::Bool(c) = &value.v else {
+                    return Err(fail(
+                        &left.place,
+                        format!("`{}` needs `bool` values, not `{}`", op.text(), ty_text(&value.ty)),
+                    ));
+                };
                 let mut out = Vec::new();
                 // The right side runs only if the left side does not decide (Rust short-circuits).
                 let (stop, go) = if op == BinOp::And { (not(c), c.clone()) } else { (c.clone(), not(c)) };
@@ -1451,7 +1925,12 @@ impl<'a, 'b> Eval<'a, 'b> {
                     let bool_ty = ev.bool_ty();
                     for (world, outcome) in ev.eval(right, next, Some(&bool_ty))? {
                         match outcome {
-                            Out::Val(found) if !matches!(found.v, V::Bool(_)) => return Err(fail(&right.place, format!("`{}` needs `bool` values, not `{}`", op.text(), ty_text(&found.ty)))),
+                            Out::Val(found) if !matches!(found.v, V::Bool(_)) => {
+                                return Err(fail(
+                                    &right.place,
+                                    format!("`{}` needs `bool` values, not `{}`", op.text(), ty_text(&found.ty)),
+                                ));
+                            }
                             other => out.push((world, other)),
                         }
                     }
@@ -1461,13 +1940,22 @@ impl<'a, 'b> Eval<'a, 'b> {
         }
         let compare = matches!(op, BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge);
         // A literal takes the type of the other side: the other side first.
-        let literal_left = matches!(left.kind, ExprKind::Lit(_)) || matches!(&left.kind, ExprKind::Unary(UnOp::Neg, inner) if matches!(inner.kind, ExprKind::Lit(_)));
+        let literal_left = matches!(left.kind, ExprKind::Lit(_))
+            || matches!(&left.kind, ExprKind::Unary(UnOp::Neg, inner) if matches!(inner.kind, ExprKind::Lit(_)));
         let none_left = matches!(&left.kind, ExprKind::Path(path) if path.version.is_none() && path.segments == ["None"]);
-        let (first, second, swapped) = if literal_left || none_left { (right, left, true) } else { (left, right, false) };
+        let (first, second, swapped) = if literal_left || none_left {
+            (right, left, true)
+        } else {
+            (left, right, false)
+        };
         let first_want = if compare { None } else { want };
         let branches = self.eval(first, world, first_want)?;
         self.bind(branches, |ev, world, a| {
-            let want_b = if matches!(op, BinOp::Shl | BinOp::Shr) { None } else { Some(a.ty.clone()) };
+            let want_b = if matches!(op, BinOp::Shl | BinOp::Shr) {
+                None
+            } else {
+                Some(a.ty.clone())
+            };
             let branches = ev.eval(second, world, want_b.as_ref())?;
             let a = a.clone();
             ev.bind(branches, |ev, world, b| {
@@ -1500,11 +1988,22 @@ impl<'a, 'b> Eval<'a, 'b> {
                         let found = binary(name, &a.v, &b.v, false, None).map_err(|Stop(cause)| Fail::Claimed(cause))?;
                         return Ok(vec![(world, Self::val(found, a.ty.clone(), None))]);
                     }
-                    return Err(fail(&e.place, format!("`{}` needs integers, not `{}` and `{}`", op.text(), ty_text(&a.ty), ty_text(&b.ty))));
+                    return Err(fail(
+                        &e.place,
+                        format!("`{}` needs integers, not `{}` and `{}`", op.text(), ty_text(&a.ty), ty_text(&b.ty)),
+                    ));
                 };
                 let shift = matches!(op, BinOp::Shl | BinOp::Shr);
                 if !shift && (w != wb || int_of(&a.ty) != int_of(&b.ty)) {
-                    return Err(fail(&e.place, format!("the two sides of `{}` have the types `{}` and `{}`", op.text(), ty_text(&a.ty), ty_text(&b.ty))));
+                    return Err(fail(
+                        &e.place,
+                        format!(
+                            "the two sides of `{}` have the types `{}` and `{}`",
+                            op.text(),
+                            ty_text(&a.ty),
+                            ty_text(&b.ty)
+                        ),
+                    ));
                 }
                 let ty = a.ty.clone();
                 let name = match op {
@@ -1539,15 +2038,42 @@ impl<'a, 'b> Eval<'a, 'b> {
                 let (value, fails, kind) = match op {
                     BinOp::Div | BinOp::Rem => {
                         let zero = eq_t(y, &bv_lit(0, w));
-                        let overflow = if signed { and(&[eq_t(x, &bv_lit(1u128 << (w - 1), w)), eq_t(y, &bv_lit(if w >= 128 { u128::MAX } else { (1u128 << w) - 1 }, w))]) } else { t("false") };
+                        let overflow = if signed {
+                            and(&[
+                                eq_t(x, &bv_lit(1u128 << (w - 1), w)),
+                                eq_t(y, &bv_lit(if w >= 128 { u128::MAX } else { (1u128 << w) - 1 }, w)),
+                            ])
+                        } else {
+                            t("false")
+                        };
                         let found = binary(name, &a.v, &b.v, signed, None).map_err(|Stop(cause)| Fail::Claimed(cause))?;
                         let mut out = Vec::new();
                         if let Some(next) = Self::with(&world, &zero) {
-                            out.push((next, Out::Panic { kind: if op == BinOp::Div { "division by zero".into() } else { "remainder by zero".into() }, args: Vec::new(), msg: None, at: e.text.clone() }));
+                            out.push((
+                                next,
+                                Out::Panic {
+                                    kind: if op == BinOp::Div {
+                                        "division by zero".into()
+                                    } else {
+                                        "remainder by zero".into()
+                                    },
+                                    args: Vec::new(),
+                                    msg: None,
+                                    at: e.text.clone(),
+                                },
+                            ));
                         }
                         let rest = not(&zero);
                         if let Some(next) = Self::with(&world, &and(&[rest.clone(), overflow.clone()])) {
-                            out.push((next, Out::Panic { kind: format!("overflow {name}"), args: Vec::new(), msg: None, at: e.text.clone() }));
+                            out.push((
+                                next,
+                                Out::Panic {
+                                    kind: format!("overflow {name}"),
+                                    args: Vec::new(),
+                                    msg: None,
+                                    at: e.text.clone(),
+                                },
+                            ));
                         }
                         if let Some(next) = Self::with(&world, &and(&[rest, not(&overflow)])) {
                             out.push((next, Self::val(found, ty, None)));
@@ -1563,7 +2089,15 @@ impl<'a, 'b> Eval<'a, 'b> {
                 };
                 let mut out = Vec::new();
                 if let Some(next) = Self::with(&world, &fails) {
-                    out.push((next, Out::Panic { kind, args: Vec::new(), msg: None, at: e.text.clone() }));
+                    out.push((
+                        next,
+                        Out::Panic {
+                            kind,
+                            args: Vec::new(),
+                            msg: None,
+                            at: e.text.clone(),
+                        },
+                    ));
                 }
                 if let Some(next) = Self::with(&world, &not(&fails)) {
                     out.push((next, Self::val(value, ty, None)));
@@ -1586,7 +2120,10 @@ impl<'a, 'b> Eval<'a, 'b> {
             _ => same_type(&x.ty, &y.ty, 0, &|text: &str| text.to_string()),
         };
         if !same(&a, &b) {
-            return Err(fail(&e.place, format!("the two sides of `==` have the types `{}` and `{}`", ty_text(&a.ty), ty_text(&b.ty))));
+            return Err(fail(
+                &e.place,
+                format!("the two sides of `==` have the types `{}` and `{}`", ty_text(&a.ty), ty_text(&b.ty)),
+            ));
         }
         match self.value_compare(&a.ty, 0) {
             Compare::Values => {
@@ -1604,18 +2141,34 @@ impl<'a, 'b> Eval<'a, 'b> {
                 let version = a.ver.or(b.ver).unwrap_or(Version::After);
                 let tree = self.tree(version);
                 let base = name.split('<').next().unwrap_or(&name).to_string();
-                let method = tree.names.iter().find(|known| known.starts_with(&format!("<{base} as ")) && known.contains("PartialEq") && known.ends_with(">::eq")).cloned();
+                let method = tree
+                    .names
+                    .iter()
+                    .find(|known| known.starts_with(&format!("<{base} as ")) && known.contains("PartialEq") && known.ends_with(">::eq"))
+                    .cloned();
                 let Some(method) = method else {
-                    return Err(Fail::Claimed(format!("`==` on `{name}`: the {} version has no body of its `PartialEq::eq`", version.word())));
+                    return Err(Fail::Claimed(format!(
+                        "`==` on `{name}`: the {} version has no body of its `PartialEq::eq`",
+                        version.word()
+                    )));
                 };
-                let Some(form) = (tree.workspace)(&method) else { return Err(Fail::Claimed(format!("`==` on `{name}`: no form of `{method}`"))) };
+                let Some(form) = (tree.workspace)(&method) else {
+                    return Err(Fail::Claimed(format!("`==` on `{name}`: no form of `{method}`")));
+                };
                 let mut world = world;
                 let mut args = Vec::new();
                 for value in [a, b] {
                     world.slots.push(value.v.clone());
                     world.types.push(Some(value.ty.clone()));
                     let ty = self.ref_to(&value.ty);
-                    args.push(Val { v: V::Ptr(Loc { slot: world.slots.len() - 1, path: Vec::new() }), ty, ver: value.ver });
+                    args.push(Val {
+                        v: V::Ptr(Loc {
+                            slot: world.slots.len() - 1,
+                            path: Vec::new(),
+                        }),
+                        ty,
+                        ver: value.ver,
+                    });
                 }
                 self.run_call(world, version, &method, form, args, &e.text)
             }
@@ -1675,14 +2228,26 @@ impl<'a, 'b> Eval<'a, 'b> {
                 let good = if kind == "Option" { 1 } else { 0 };
                 let bool_ty = self.bool_ty();
                 match name {
-                    "is_some" | "is_ok" if (name == "is_some") == (kind == "Option") => return Ok(vec![(world, Self::val(V::Bool(is(good)), bool_ty, None))]),
-                    "is_none" | "is_err" if (name == "is_none") == (kind == "Option") => return Ok(vec![(world, Self::val(V::Bool(not(&is(good))), bool_ty, None))]),
+                    "is_some" | "is_ok" if (name == "is_some") == (kind == "Option") => {
+                        return Ok(vec![(world, Self::val(V::Bool(is(good)), bool_ty, None))]);
+                    }
+                    "is_none" | "is_err" if (name == "is_none") == (kind == "Option") => {
+                        return Ok(vec![(world, Self::val(V::Bool(not(&is(good))), bool_ty, None))]);
+                    }
                     "unwrap" => {
                         let Some(IrTy::Adt { v, .. }) = value.ty.get() else { unreachable!() };
                         let field_ty = value.ty.at(v[good][0]);
                         let mut out = Vec::new();
                         if let Some(next) = Self::with(&world, &not(&is(good))) {
-                            out.push((next, Out::Panic { kind: format!("`unwrap` on {}", if kind == "Option" { "`None`" } else { "`Err`" }), args: Vec::new(), msg: None, at: e.text.clone() }));
+                            out.push((
+                                next,
+                                Out::Panic {
+                                    kind: format!("`unwrap` on {}", if kind == "Option" { "`None`" } else { "`Err`" }),
+                                    args: Vec::new(),
+                                    msg: None,
+                                    at: e.text.clone(),
+                                },
+                            ));
                         }
                         if let Some(next) = Self::with(&world, &is(good)) {
                             out.push((next, Self::val(f[good][0].clone(), field_ty, value.ver)));
@@ -1705,30 +2270,82 @@ impl<'a, 'b> Eval<'a, 'b> {
             // `m::<impl Type>::name`, or `<Type as Trait>::name`.
             let found = match semilla_intent::loose_match(&inherent, tree.names.iter()) {
                 Ok(found) => found,
-                Err(list) => return Err(fail(&e.place, format!("`{}::{inherent}` names two or more methods; call one of them with its path: {}", version.prefix(), semilla_intent::quoted_list(&list)))),
+                Err(list) => {
+                    return Err(fail(
+                        &e.place,
+                        format!(
+                            "`{}::{inherent}` names two or more methods; call one of them with its path: {}",
+                            version.prefix(),
+                            semilla_intent::quoted_list(&list)
+                        ),
+                    ));
+                }
             };
             let Some(method) = found else {
-                let methods: Vec<String> = tree.names.iter().filter(|known| known.starts_with(&format!("{base}::")) || known.starts_with(&format!("<{base} as "))).cloned().collect();
-                return Err(fail(&e.place, format!("`{}::{base}::{name}`: the {} `{base}` has no method `{name}`{}", version.prefix(), version.word(), candidate_text(&semilla_intent::candidates(&inherent, &methods, 6)))));
+                let methods: Vec<String> = tree
+                    .names
+                    .iter()
+                    .filter(|known| known.starts_with(&format!("{base}::")) || known.starts_with(&format!("<{base} as ")))
+                    .cloned()
+                    .collect();
+                return Err(fail(
+                    &e.place,
+                    format!(
+                        "`{}::{base}::{name}`: the {} `{base}` has no method `{name}`{}",
+                        version.prefix(),
+                        version.word(),
+                        candidate_text(&semilla_intent::candidates(&inherent, &methods, 6))
+                    ),
+                ));
             };
-            let Some(form) = (tree.workspace)(&method) else { return Err(Fail::Claimed(format!("the method `{method}` has no MIR form in the {} version (no record of the body in this unit, or a record with no form), so the check cannot run it", version.word()))) };
+            let Some(form) = (tree.workspace)(&method) else {
+                return Err(Fail::Claimed(format!(
+                    "the method `{method}` has no MIR form in the {} version (no record of the body in this unit, or a record with no form), so the check cannot run it",
+                    version.word()
+                )));
+            };
             let first = form.l.get(1).map(|id| Ty { ir: form.clone(), id: *id });
             let mut world = world;
             let receiver_value = match first.as_ref().and_then(|ty| ty.get()) {
-                Some(IrTy::Ref(true, _)) => return Err(Fail::Claimed(format!("the method `{method}` takes `&mut self`: the claims of this batch read values only"))),
+                Some(IrTy::Ref(true, _)) => {
+                    return Err(Fail::Claimed(format!(
+                        "the method `{method}` takes `&mut self`: the claims of this batch read values only"
+                    )));
+                }
                 Some(IrTy::Ref(false, _)) => {
                     world.slots.push(value.v.clone());
                     world.types.push(Some(value.ty.clone()));
-                    Val { v: V::Ptr(Loc { slot: world.slots.len() - 1, path: Vec::new() }), ty: first.clone().unwrap(), ver: value.ver }
+                    Val {
+                        v: V::Ptr(Loc {
+                            slot: world.slots.len() - 1,
+                            path: Vec::new(),
+                        }),
+                        ty: first.clone().unwrap(),
+                        ver: value.ver,
+                    }
                 }
                 _ => value.clone(),
             };
             return self.call_form(e, world, version, &method, form, vec![receiver_value], args);
         }
         if modeled {
-            return Err(fail(&e.place, format!("the method `{name}` needs a receiver of the types {}, not `{}`", semilla_intent::prelude::METHODS.iter().find(|(known, _)| *known == name).map(|(_, types)| *types).unwrap_or(""), ty_text(&value.ty))));
+            return Err(fail(
+                &e.place,
+                format!(
+                    "the method `{name}` needs a receiver of the types {}, not `{}`",
+                    semilla_intent::prelude::METHODS
+                        .iter()
+                        .find(|(known, _)| *known == name)
+                        .map(|(_, types)| *types)
+                        .unwrap_or(""),
+                    ty_text(&value.ty)
+                ),
+            ));
         }
-        Err(Fail::Claimed(format!("the method `{name}` of `{}` is outside the model of this batch", ty_text(&value.ty))))
+        Err(Fail::Claimed(format!(
+            "the method `{name}` of `{}` is outside the model of this batch",
+            ty_text(&value.ty)
+        )))
     }
 
     fn call(&mut self, e: &Expr, path: &IPath, args: &[Expr], world: World, want: Option<&Ty>) -> Result<Branches, Fail> {
@@ -1740,7 +2357,10 @@ impl<'a, 'b> Eval<'a, 'b> {
                     return Err(Fail::Claimed(format!("`{name}` is a part of batch {batch}")));
                 }
                 if args.len() != *count {
-                    return Err(fail(&e.place, format!("`{name}` takes {count} argument(s); the claim gives {}", args.len())));
+                    return Err(fail(
+                        &e.place,
+                        format!("`{name}` takes {count} argument(s); the claim gives {}", args.len()),
+                    ));
                 }
                 return self.prelude(e, &name, args, world);
             }
@@ -1762,15 +2382,37 @@ impl<'a, 'b> Eval<'a, 'b> {
                     return self.variant_call(e, ty, index, ver, args, world);
                 }
                 let candidates = semilla_intent::candidates(&name, tree.names, 6);
-                Err(fail(&path.place, format!("`{}`: the {} version has no function `{name}`{}", path.text(), version.word(), candidate_text(&candidates))))
+                Err(fail(
+                    &path.place,
+                    format!(
+                        "`{}`: the {} version has no function `{name}`{}",
+                        path.text(),
+                        version.word(),
+                        candidate_text(&candidates)
+                    ),
+                ))
             }
             None => {
-                let (a, b) = (self.function(Version::Before, &name, &path.place)?, self.function(Version::After, &name, &path.place)?);
+                let (a, b) = (
+                    self.function(Version::Before, &name, &path.place)?,
+                    self.function(Version::After, &name, &path.place)?,
+                );
                 match (a, b) {
-                    (Some((old_name, _)), Some((found, form))) if !(self.step.changed)(&found) && !(self.step.changed)(&old_name) => self.call_form(e, world, Version::After, &found, form, Vec::new(), args),
-                    (Some(_), Some(_)) => Err(fail(&path.place, format!("`{name}` has a different body in the two versions: write `before::{name}` or `after::{name}`"))),
-                    (Some(_), None) => Err(fail(&path.place, format!("only the old version has the function `{name}`: write `before::{name}`"))),
-                    (None, Some(_)) => Err(fail(&path.place, format!("only the new version has the function `{name}`: write `after::{name}`"))),
+                    (Some((old_name, _)), Some((found, form))) if !(self.step.changed)(&found) && !(self.step.changed)(&old_name) => {
+                        self.call_form(e, world, Version::After, &found, form, Vec::new(), args)
+                    }
+                    (Some(_), Some(_)) => Err(fail(
+                        &path.place,
+                        format!("`{name}` has a different body in the two versions: write `before::{name}` or `after::{name}`"),
+                    )),
+                    (Some(_), None) => Err(fail(
+                        &path.place,
+                        format!("only the old version has the function `{name}`: write `before::{name}`"),
+                    )),
+                    (None, Some(_)) => Err(fail(
+                        &path.place,
+                        format!("only the new version has the function `{name}`: write `after::{name}`"),
+                    )),
                     (None, None) => {
                         if let Some((ty, index, ver)) = self.variant_of(path)? {
                             return self.variant_call(e, ty, index, ver, args, world);
@@ -1782,9 +2424,17 @@ impl<'a, 'b> Eval<'a, 'b> {
                                 _ => None,
                             }));
                             let candidates = semilla_intent::candidates(&name, &names, 6);
-                            return Err(fail(&path.place, format!("no function `{name}` in the two versions, in the relations of the file, or in the prelude{}", candidate_text(&candidates))));
+                            return Err(fail(
+                                &path.place,
+                                format!(
+                                    "no function `{name}` in the two versions, in the relations of the file, or in the prelude{}",
+                                    candidate_text(&candidates)
+                                ),
+                            ));
                         }
-                        Err(Fail::Claimed(format!("the call of `{name}` (a function outside the workspace) is outside the model of this batch")))
+                        Err(Fail::Claimed(format!(
+                            "the call of `{name}` (a function outside the workspace) is outside the model of this batch"
+                        )))
                     }
                 }
             }
@@ -1801,13 +2451,30 @@ impl<'a, 'b> Eval<'a, 'b> {
         match semilla_intent::loose_match(name, tree.names.iter()) {
             Ok(Some(found)) => Ok((tree.workspace)(&found).map(|form| (found, form))),
             Ok(None) => Ok(None),
-            Err(list) => Err(fail(place, format!("`{}::{name}` names two or more bodies of the {} version; write one of them: {}", version.prefix(), version.word(), semilla_intent::quoted_list(&list)))),
+            Err(list) => Err(fail(
+                place,
+                format!(
+                    "`{}::{name}` names two or more bodies of the {} version; write one of them: {}",
+                    version.prefix(),
+                    version.word(),
+                    semilla_intent::quoted_list(&list)
+                ),
+            )),
         }
     }
 
     /// Evaluates the arguments with the parameter types of a form, then runs the form.
     #[allow(clippy::too_many_arguments)]
-    fn call_form(&mut self, e: &Expr, world: World, version: Version, name: &str, form: Arc<Ir>, first: Vec<Val>, args: &[Expr]) -> Result<Branches, Fail> {
+    fn call_form(
+        &mut self,
+        e: &Expr,
+        world: World,
+        version: Version,
+        name: &str,
+        form: Arc<Ir>,
+        first: Vec<Val>,
+        args: &[Expr],
+    ) -> Result<Branches, Fail> {
         if let Some(cause) = &form.u {
             return Err(Fail::Claimed(format!("`{name}` has no form ({cause})")));
         }
@@ -1816,7 +2483,9 @@ impl<'a, 'b> Eval<'a, 'b> {
             let path = format!("{}::{name}", version.prefix());
             return Err(fail(&e.place, format!("`{path}` takes {} argument(s); the claim gives {count}", form.a)));
         }
-        let wants: Vec<Option<Ty>> = (first.len()..form.a).map(|index| form.l.get(index + 1).map(|id| Ty { ir: form.clone(), id: *id })).collect();
+        let wants: Vec<Option<Ty>> = (first.len()..form.a)
+            .map(|index| form.l.get(index + 1).map(|id| Ty { ir: form.clone(), id: *id }))
+            .collect();
         let place = e.place.clone();
         let text = e.text.clone();
         self.sequence(args, &wants, world, &mut |ev, world, values| {
@@ -1824,7 +2493,10 @@ impl<'a, 'b> Eval<'a, 'b> {
             all.extend(values);
             // The type of each argument must be the type of the parameter.
             for (index, value) in all.iter().enumerate() {
-                let param = Ty { ir: form.clone(), id: form.l[index + 1] };
+                let param = Ty {
+                    ir: form.clone(),
+                    id: form.l[index + 1],
+                };
                 let rename_old = ev.old.rename;
                 let fits = match (value.ver, version) {
                     (Some(Version::Before), Version::After) => same_type(&value.ty, &param, 0, rename_old),
@@ -1838,17 +2510,31 @@ impl<'a, 'b> Eval<'a, 'b> {
                     if coerces_to_slice(&value.ty, &param) {
                         continue;
                     }
-                    let message = format!("the argument {} of `{}::{name}` has the type `{}`; the parameter has the type `{}`", index + 1, version.prefix(), ty_text(&value.ty), ty_text(&param));
+                    let message = format!(
+                        "the argument {} of `{}::{name}` has the type `{}`; the parameter has the type `{}`",
+                        index + 1,
+                        version.prefix(),
+                        ty_text(&value.ty),
+                        ty_text(&param)
+                    );
                     // [R69.5-2] Rust can coerce at a reference, a pointer, a box, a trait object,
                     // or a function pointer, and from `!`: the hand type check does not know
                     // each coercion, so the claim is "claimed", never an error.
                     if may_coerce(&value.ty, &param) {
-                        return Err(Fail::Claimed(format!("{message}: Rust can coerce it, and the check does not model this coercion")));
+                        return Err(Fail::Claimed(format!(
+                            "{message}: Rust can coerce it, and the check does not model this coercion"
+                        )));
                     }
-                    return Err(Fail::Error(Error { place: place.clone(), message }));
+                    return Err(Fail::Error(Error {
+                        place: place.clone(),
+                        message,
+                    }));
                 }
                 if let Some(IrTy::Ref(true, _)) = param.get() {
-                    return Err(Fail::Claimed(format!("the parameter {} of `{name}` is `&mut`: the claims of this batch read values only", index + 1)));
+                    return Err(Fail::Claimed(format!(
+                        "the parameter {} of `{name}` is `&mut`: the claims of this batch read values only",
+                        index + 1
+                    )));
                 }
             }
             ev.run_call(world, version, name, form.clone(), all, &text)
@@ -1873,7 +2559,9 @@ impl<'a, 'b> Eval<'a, 'b> {
             }
             _ => {
                 let new = find(Version::After, &name);
-                let renamed = new.as_ref().and_then(|new| self.old.names.iter().find(|old| (self.old.rename)(old) == *new && *old != new).cloned());
+                let renamed = new
+                    .as_ref()
+                    .and_then(|new| self.old.names.iter().find(|old| (self.old.rename)(old) == *new && *old != new).cloned());
                 let old = renamed.or_else(|| find(Version::Before, &name));
                 (old, new)
             }
@@ -1883,7 +2571,10 @@ impl<'a, 'b> Eval<'a, 'b> {
     /// Runs the body of a version with the arguments (R67.3-5).
     fn run_call(&mut self, world: World, version: Version, name: &str, form: Arc<Ir>, args: Vec<Val>, text: &str) -> Result<Branches, Fail> {
         self.reads.insert((version, name.to_string()));
-        let ret = Ty { ir: form.clone(), id: form.l[0] };
+        let ret = Ty {
+            ir: form.clone(),
+            id: form.l[0],
+        };
         if let Some((free, free_name, item)) = self.free.clone()
             && free == version
             && free_name == name
@@ -1901,12 +2592,26 @@ impl<'a, 'b> Eval<'a, 'b> {
             return Ok(vec![(world, Self::val(value, ret, Some(version)))]);
         }
         let tree = self.tree(version);
-        let side = Side { ir: form.clone(), workspace: tree.workspace, std: tree.std, rename: tree.rename };
+        let side = Side {
+            ir: form.clone(),
+            workspace: tree.workspace,
+            std: tree.std,
+            rename: tree.rename,
+        };
         let inputs: Vec<V> = args.iter().map(|value| value.v.clone()).collect();
         let mut state = start_state(&side, &inputs, &world.slots, &world.types);
         state.pc = world.pc.clone();
         state.frames[0].name = name.to_string();
-        let paths = run_state(&side, self.step, self.inline_all, &mut self.decls, state, &[], version == Version::Before, LoopMode::Plain);
+        let paths = run_state(
+            &side,
+            self.step,
+            self.inline_all,
+            &mut self.decls,
+            state,
+            &[],
+            version == Version::Before,
+            LoopMode::Plain,
+        );
         self.inlined.extend(paths.inlined.iter().cloned());
         if let Some((_, cause)) = paths.stops.first() {
             if crate::budget::is_stop(cause) {
@@ -1919,19 +2624,36 @@ impl<'a, 'b> Eval<'a, 'b> {
             let mut next = world.clone();
             next.pc = vec![path.pc.clone()];
             next.effects.extend(path.effects.iter().cloned());
-            next.runs.push(CallRun { version, name: name.to_string(), args: args.clone(), exit: path.exit.clone(), ret: ret.clone() });
+            next.runs.push(CallRun {
+                version,
+                name: name.to_string(),
+                args: args.clone(),
+                exit: path.exit.clone(),
+                ret: ret.clone(),
+            });
             match path.exit {
                 Exit::Return(value) => {
                     if refers_beyond(&value, world.slots.len()) {
-                        return Err(Fail::Claimed(format!("`{text}` returns a reference to a value of the callee: the model of this batch does not keep the memory of a call")));
+                        return Err(Fail::Claimed(format!(
+                            "`{text}` returns a reference to a value of the callee: the model of this batch does not keep the memory of a call"
+                        )));
                     }
                     next.shown.push((text.to_string(), Shown::Value(value.clone(), ret.clone())));
                     out.push((next, Self::val(value, ret.clone(), Some(version))));
                 }
                 Exit::Panic { .. } => {
-                    next.shown.push((text.to_string(), Shown::Text(format!("panics ({})", super::panic_text(&path.exit)))));
+                    next.shown
+                        .push((text.to_string(), Shown::Text(format!("panics ({})", super::panic_text(&path.exit)))));
                     let Exit::Panic { kind, args, msg } = path.exit else { unreachable!() };
-                    out.push((next, Out::Panic { kind, args, msg, at: text.to_string() }));
+                    out.push((
+                        next,
+                        Out::Panic {
+                            kind,
+                            args,
+                            msg,
+                            at: text.to_string(),
+                        },
+                    ));
                 }
                 Exit::Abort => out.push((next, Out::Abort(text.to_string()))),
                 Exit::Cut => return Err(Fail::Claimed("a loop head".into())),
@@ -1964,8 +2686,13 @@ impl<'a, 'b> Eval<'a, 'b> {
         for arg in &args {
             behind(&world, &arg.v, &mut deep, 0);
         }
-        let shown = if version == Version::Before { (self.old.rename)(name) } else { name.to_string() };
-        let parts = free_parts(&mut self.decls, version == Version::Before, name, &shown, &deep, &ret).map_err(|cause| Fail::Claimed(format!("`{text}` with a free result: {}", cause.0)))?;
+        let shown = if version == Version::Before {
+            (self.old.rename)(name)
+        } else {
+            name.to_string()
+        };
+        let parts = free_parts(&mut self.decls, version == Version::Before, name, &shown, &deep, &ret)
+            .map_err(|cause| Fail::Claimed(format!("`{text}` with a free result: {}", cause.0)))?;
         let mut next = world;
         next.effects.push(parts.effect);
         next.shown.push((text.to_string(), Shown::Value(parts.value.clone(), ret.clone())));
@@ -1976,7 +2703,10 @@ impl<'a, 'b> Eval<'a, 'b> {
         let Some(IrTy::Adt { v, .. }) = ty.get().cloned() else { unreachable!() };
         let fields = v.get(index).cloned().unwrap_or_default();
         if fields.len() != args.len() {
-            return Err(fail(&e.place, format!("the variant takes {} value(s); the claim gives {}", fields.len(), args.len())));
+            return Err(fail(
+                &e.place,
+                format!("the variant takes {} value(s); the claim gives {}", fields.len(), args.len()),
+            ));
         }
         let wants: Vec<Option<Ty>> = fields.iter().map(|id| Some(ty.at(*id))).collect();
         self.sequence(args, &wants, world, &mut |ev, world, values| {
@@ -1984,7 +2714,14 @@ impl<'a, 'b> Eval<'a, 'b> {
                 if let Some(want) = want
                     && !same_type(&value.ty, want, 0, &|text: &str| text.to_string())
                 {
-                    return Err(fail(&e.place, format!("a value of the type `{}` where the variant has the type `{}`", ty_text(&value.ty), ty_text(want))));
+                    return Err(fail(
+                        &e.place,
+                        format!(
+                            "a value of the type `{}` where the variant has the type `{}`",
+                            ty_text(&value.ty),
+                            ty_text(want)
+                        ),
+                    ));
                 }
             }
             let value = ev.variant_value(&ty, index, values.into_iter().map(|value| value.v).collect())?;
@@ -2013,9 +2750,22 @@ impl<'a, 'b> Eval<'a, 'b> {
                     let text = format!("std::option::Option<{}>", ty_text(&value.ty));
                     let item = ev.import(&value.ty);
                     let dt = ev.add(IrTy::Int(64, true)).id;
-                    ev.add(IrTy::Adt { n: text, v: vec![Vec::new(), vec![item]], vn: vec!["None".into(), "Some".into()], d: vec!["0".into(), "1".into()], dt: Some(dt), e: true, fs: vec![Vec::new(), vec!["0".into()]] })
+                    ev.add(IrTy::Adt {
+                        n: text,
+                        v: vec![Vec::new(), vec![item]],
+                        vn: vec!["None".into(), "Some".into()],
+                        d: vec!["0".into(), "1".into()],
+                        dt: Some(dt),
+                        e: true,
+                        fs: vec![Vec::new(), vec!["0".into()]],
+                    })
                 }
-                None => return Err(Fail::Claimed(format!("`{name}(…)` with no known type (`{}`): compare it with a value of a known type", e.text))),
+                None => {
+                    return Err(Fail::Claimed(format!(
+                        "`{name}(…)` with no known type (`{}`): compare it with a value of a known type",
+                        e.text
+                    )));
+                }
             };
             let v = ev.variant_value(&ty, index, vec![value.v.clone()])?;
             Ok(vec![(world, Self::val(v, ty, value.ver))])
@@ -2024,7 +2774,9 @@ impl<'a, 'b> Eval<'a, 'b> {
 
     fn struct_value(&mut self, e: &Expr, path: &IPath, fields: &[(String, Expr)], world: World) -> Result<Branches, Fail> {
         let (ty, ver) = self.path_type(path)?;
-        let Some(IrTy::Adt { n, e: false, v, fs, .. }) = ty.get().cloned() else { return Err(fail(&e.place, format!("`{}` is not a struct", path.text()))) };
+        let Some(IrTy::Adt { n, e: false, v, fs, .. }) = ty.get().cloned() else {
+            return Err(fail(&e.place, format!("`{}` is not a struct", path.text())));
+        };
         let names = fs.first().cloned().unwrap_or_default();
         let types = v.first().cloned().unwrap_or_default();
         if names.len() != types.len() {
@@ -2034,25 +2786,51 @@ impl<'a, 'b> Eval<'a, 'b> {
         for name in &names {
             match fields.iter().find(|(known, _)| known == name) {
                 Some((_, value)) => ordered.push(value),
-                None => return Err(fail(&e.place, format!("the struct expression has no value for the field `{name}` of `{n}`"))),
+                None => {
+                    return Err(fail(
+                        &e.place,
+                        format!("the struct expression has no value for the field `{name}` of `{n}`"),
+                    ));
+                }
             }
         }
         if let Some((extra, _)) = fields.iter().find(|(known, _)| !names.contains(known)) {
-            return Err(fail(&e.place, format!("`{n}` has no field `{extra}`; its fields: {}", semilla_intent::quoted_list(&names))));
+            return Err(fail(
+                &e.place,
+                format!("`{n}` has no field `{extra}`; its fields: {}", semilla_intent::quoted_list(&names)),
+            ));
         }
         let items: Vec<Expr> = ordered.into_iter().cloned().collect();
         let wants: Vec<Option<Ty>> = types.iter().map(|id| Some(ty.at(*id))).collect();
-        self.sequence(&items, &wants, world, &mut |_, world, values| Ok(vec![(world, Self::val(V::Tup(values.into_iter().map(|value| value.v).collect()), ty.clone(), ver))]))
+        self.sequence(&items, &wants, world, &mut |_, world, values| {
+            Ok(vec![(
+                world,
+                Self::val(V::Tup(values.into_iter().map(|value| value.v).collect()), ty.clone(), ver),
+            )])
+        })
     }
 
     fn relation(&mut self, e: &Expr, func: &Func, args: &[Expr], world: World) -> Result<Branches, Fail> {
         if self.relations >= MAX_RELATIONS {
-            return Err(Fail::Claimed(format!("a relation calls relations deeper than {MAX_RELATIONS} levels (`{}`)", func.name)));
+            return Err(Fail::Claimed(format!(
+                "a relation calls relations deeper than {MAX_RELATIONS} levels (`{}`)",
+                func.name
+            )));
         }
         if func.params.len() != args.len() {
-            return Err(fail(&e.place, format!("the relation `{}` takes {} argument(s); the claim gives {}", func.name, func.params.len(), args.len())));
+            return Err(fail(
+                &e.place,
+                format!(
+                    "the relation `{}` takes {} argument(s); the claim gives {}",
+                    func.name,
+                    func.params.len(),
+                    args.len()
+                ),
+            ));
         }
-        let Some(body) = func.body.clone() else { return Err(fail(&e.place, format!("the relation `{}` has no body", func.name))) };
+        let Some(body) = func.body.clone() else {
+            return Err(fail(&e.place, format!("the relation `{}` has no body", func.name)));
+        };
         let mut wants = Vec::new();
         for (_, ty, _) in &func.params {
             wants.push(Some(self.resolve_type(ty)?.0));
@@ -2069,7 +2847,15 @@ impl<'a, 'b> Eval<'a, 'b> {
                     && !same_type(&value.ty, want, 0, &|text: &str| text.to_string())
                     && !same_type(&value.ty, want, 0, ev.old.rename)
                 {
-                    return Err(fail(&e.place, format!("an argument of the type `{}` where the relation `{}` takes `{}`", ty_text(&value.ty), func.name, ty_text(want))));
+                    return Err(fail(
+                        &e.place,
+                        format!(
+                            "an argument of the type `{}` where the relation `{}` takes `{}`",
+                            ty_text(&value.ty),
+                            func.name,
+                            ty_text(want)
+                        ),
+                    ));
                 }
             }
             world.env = names.iter().cloned().zip(values).collect();
@@ -2152,18 +2938,40 @@ impl<'a, 'b> Eval<'a, 'b> {
                         let as_path = |outcome: &Out, effects: &[Effect]| -> PathOut {
                             let exit = match outcome {
                                 Out::Val(value) => Exit::Return(value.v.clone()),
-                                Out::Panic { kind, args, msg, .. } => Exit::Panic { kind: kind.clone(), args: if self.options.except_panic_message { Vec::new() } else { args.clone() }, msg: msg.clone() },
+                                Out::Panic { kind, args, msg, .. } => Exit::Panic {
+                                    kind: kind.clone(),
+                                    args: if self.options.except_panic_message { Vec::new() } else { args.clone() },
+                                    msg: msg.clone(),
+                                },
                                 Out::Abort(_) => Exit::Abort,
                             };
-                            PathOut { pc: t("true"), effects: effects.to_vec(), trace: Vec::new(), calls: Vec::new(), exit, after: Vec::new(), cut: None }
+                            PathOut {
+                                pc: t("true"),
+                                effects: effects.to_vec(),
+                                trace: Vec::new(),
+                                calls: Vec::new(),
+                                exit,
+                                after: Vec::new(),
+                                cut: None,
+                            }
                         };
                         if let (Out::Val(x), Out::Val(y)) = (&left, &right)
                             && !same_type(&x.ty, &y.ty, 0, &|text: &str| text.to_string())
                             && !same_type(&x.ty, &y.ty, 0, self.old.rename)
                         {
-                            return Err(fail(&e.place, format!("the two closures of `same_outcome` have the types `{}` and `{}`", ty_text(&x.ty), ty_text(&y.ty))));
+                            return Err(fail(
+                                &e.place,
+                                format!(
+                                    "the two closures of `same_outcome` have the types `{}` and `{}`",
+                                    ty_text(&x.ty),
+                                    ty_text(&y.ty)
+                                ),
+                            ));
                         }
-                        let d = outcome_differs(&as_path(&left, &left_world.effects[start.min(left_world.effects.len())..]), &as_path(&right, &right_world.effects[start.min(right_world.effects.len())..]));
+                        let d = outcome_differs(
+                            &as_path(&left, &left_world.effects[start.min(left_world.effects.len())..]),
+                            &as_path(&right, &right_world.effects[start.min(right_world.effects.len())..]),
+                        );
                         let mut next = right_world.clone();
                         next.env = world.env.clone();
                         next.effects = world.effects.clone();
@@ -2211,13 +3019,21 @@ fn read_loc(world: &World, loc: &Loc) -> Option<V> {
 
 /// The text of a list of candidates, after a message.
 fn candidate_text(candidates: &[String]) -> String {
-    if candidates.is_empty() { String::new() } else { format!("; candidates: {}", semilla_intent::quoted_list(candidates)) }
+    if candidates.is_empty() {
+        String::new()
+    } else {
+        format!("; candidates: {}", semilla_intent::quoted_list(candidates))
+    }
 }
 
 /// The first 60 characters of a text, on one line.
 fn short(text: &str) -> String {
     let line: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if line.chars().count() > 60 { format!("{}…", line.chars().take(60).collect::<String>()) } else { line }
+    if line.chars().count() > 60 {
+        format!("{}…", line.chars().take(60).collect::<String>())
+    } else {
+        line
+    }
 }
 
 thread_local! {

@@ -48,21 +48,39 @@ fn fast_file(cache_root: &std::path::Path, before: &str, after: &str) -> Option<
 pub(crate) fn check_fast(cache_root: &std::path::Path, root: &std::path::Path, before: &str, after: &str, files: &[Source]) -> Result<Option<Check>> {
     let files = &full_texts(files);
     let started = Instant::now();
-    let Some(fast) = fast_file(cache_root, before, after) else { return Ok(None) };
+    let Some(fast) = fast_file(cache_root, before, after) else {
+        return Ok(None);
+    };
     let Ok(folder) = std::fs::read_to_string(&fast) else { return Ok(None) };
-    let Some(prepared) = semilla_normal::intent::prepared_at(cache_root, std::path::Path::new(folder.trim()))? else { return Ok(None) };
+    let Some(prepared) = semilla_normal::intent::prepared_at(cache_root, std::path::Path::new(folder.trim()))? else {
+        return Ok(None);
+    };
     let (heads, mut findings) = heads_of(files);
     let sources = compile_sources(files, &heads, &findings);
     let mut compiled = compile(&prepared, &sources, root)?;
     clean_panic(&mut compiled, &heads, &sources, &|sources| compile(&prepared, sources, root).ok());
     findings.extend(link_findings(&compiled, &heads));
     generated_places(&mut compiled, &mut findings, files);
-    Ok(Some(Check { compiled, heads, findings, cold: false, build: Duration::ZERO, took: started.elapsed(), second: None }))
+    Ok(Some(Check {
+        compiled,
+        heads,
+        findings,
+        cold: false,
+        build: Duration::ZERO,
+        took: started.elapsed(),
+        second: None,
+    }))
 }
 
 /// [R105.4-1] The intent files with the attribute statements of each file of the method form.
 fn full_texts(files: &[Source]) -> Vec<Source> {
-    files.iter().map(|file| Source { path: file.path.clone(), text: semilla_intent::methods::full_text(&file.path, &file.text) }).collect()
+    files
+        .iter()
+        .map(|file| Source {
+            path: file.path.clone(),
+            text: semilla_intent::methods::full_text(&file.path, &file.text),
+        })
+        .collect()
 }
 
 /// [R105.4-1] A message of rustc or of Semilla at a line of the generated statements of a file of
@@ -71,18 +89,30 @@ fn full_texts(files: &[Source]) -> Vec<Source> {
 /// the call) goes away: the two compiles of one text give one error.
 fn generated_places(compiled: &mut Compiled, findings: &mut Vec<semilla_intent::heads::Finding>, files: &[Source]) {
     for file in files {
-        let Some(lowered) = semilla_intent::methods::lower(&file.path, &file.text) else { continue };
+        let Some(lowered) = semilla_intent::methods::lower(&file.path, &file.text) else {
+            continue;
+        };
         let generated = |line: usize| line > lowered.user_lines;
-        let own: Vec<(usize, usize)> = compiled.diagnostics.iter().filter(|d| d.level == "error" && d.file.as_deref() == Some(file.path.as_str()) && !generated(d.line)).map(|d| (d.line, d.column)).collect();
+        let own: Vec<(usize, usize)> = compiled
+            .diagnostics
+            .iter()
+            .filter(|d| d.level == "error" && d.file.as_deref() == Some(file.path.as_str()) && !generated(d.line))
+            .map(|d| (d.line, d.column))
+            .collect();
         compiled.diagnostics.retain_mut(|d| {
             if d.file.as_deref() != Some(file.path.as_str()) || !generated(d.line) {
                 return true;
             }
-            let Some(call) = semilla_intent::methods::call_at(&lowered.calls, d.line) else { return true };
+            let Some(call) = semilla_intent::methods::call_at(&lowered.calls, d.line) else {
+                return true;
+            };
             if own.iter().any(|(line, _)| (call.line..=call.end_line).contains(line)) {
                 return false;
             }
-            d.rendered = format!("{}\n  --> {}:{}:{} (the statement that Semilla reads from `s.{}`)", d.rendered, file.path, call.line, call.column, call.method);
+            d.rendered = format!(
+                "{}\n  --> {}:{}:{} (the statement that Semilla reads from `s.{}`)",
+                d.rendered, file.path, call.line, call.column, call.method
+            );
             d.line = call.line;
             d.column = call.column;
             true
@@ -104,13 +134,29 @@ fn link_findings(compiled: &Compiled, heads: &[(String, Vec<semilla_intent::head
         for head in heads {
             for (index, (scope, at)) in head.scope.iter().zip(&head.scope_at).enumerate() {
                 for link in semilla_intent::heads::head_links(head, index, scope) {
-                    let Some(entry) = compiled.links.iter().find(|entry| entry.path == link) else { continue };
+                    let Some(entry) = compiled.links.iter().find(|entry| entry.path == link) else {
+                        continue;
+                    };
                     if entry.resolved.is_some() {
                         continue;
                     }
                     let near = semilla_intent::candidates(&link, &entry.near, 3);
-                    let tail = if near.is_empty() { String::new() } else { format!("; candidates: {}", semilla_intent::quoted_list(&near)) };
-                    found.push(semilla_intent::heads::Finding { code: "S0112", error: true, file: file.clone(), line: at.0, column: at.1, start: at.2, end: at.3, message: format!("the scope path `{link}` names no item of the version{tail}"), fix: None });
+                    let tail = if near.is_empty() {
+                        String::new()
+                    } else {
+                        format!("; candidates: {}", semilla_intent::quoted_list(&near))
+                    };
+                    found.push(semilla_intent::heads::Finding {
+                        code: "S0112",
+                        error: true,
+                        file: file.clone(),
+                        line: at.0,
+                        column: at.1,
+                        start: at.2,
+                        end: at.3,
+                        message: format!("the scope path `{link}` names no item of the version{tail}"),
+                        fix: None,
+                    });
                 }
             }
         }
@@ -166,7 +212,10 @@ fn pair_key(oracle: &crate::oracle::NormalOracle, before: &str, after: &str) -> 
     let config = semilla_normal::Configuration::DEV;
     let folder = |tree: &str| -> Result<String> {
         let cache = oracle.cache_folder(tree, "n0", &config)?.1;
-        let time = std::fs::metadata(cache.join(".complete")).and_then(|meta| meta.modified()).map(|time| format!("{time:?}")).unwrap_or_default();
+        let time = std::fs::metadata(cache.join(".complete"))
+            .and_then(|meta| meta.modified())
+            .map(|time| format!("{time:?}"))
+            .unwrap_or_default();
         Ok(format!("{} {time}", cache.display()))
     };
     Ok(format!("{}\n{}\n{}", oracle.repo.cache_dir().display(), folder(before)?, folder(after)?))
@@ -189,19 +238,35 @@ pub(crate) fn check_shared(oracle: &crate::oracle::NormalOracle, before: &str, a
 }
 
 /// The compile of the intent files against a pair, then the meaning of each attribute.
-fn finish(oracle: &crate::oracle::NormalOracle, made: &Pair, heads: Vec<(String, Vec<semilla_intent::heads::Head>)>, findings: Vec<semilla_intent::heads::Finding>, files: &[Source]) -> Result<Check> {
+fn finish(
+    oracle: &crate::oracle::NormalOracle,
+    made: &Pair,
+    heads: Vec<(String, Vec<semilla_intent::heads::Head>)>,
+    findings: Vec<semilla_intent::heads::Finding>,
+    files: &[Source],
+) -> Result<Check> {
     let prepared = &made.prepared;
     let sources = compile_sources(files, &heads, &findings);
     // [R99.4-1] The parts of the gate and of the intent check are on the time line (design 99).
     let _span = semilla_core::tasks::span("the compile of the intent crate");
     let mut compiled = compile(prepared, &sources, &oracle.repo.root)?;
-    clean_panic(&mut compiled, &heads, &sources, &|sources| compile(prepared, sources, &oracle.repo.root).ok());
+    clean_panic(&mut compiled, &heads, &sources, &|sources| {
+        compile(prepared, sources, &oracle.repo.root).ok()
+    });
     qualified_links(&mut compiled, &heads);
     let mut findings = findings;
     findings.extend(link_findings(&compiled, &heads));
     generated_places(&mut compiled, &mut findings, files);
     let build = made.build;
-    Ok(Check { compiled, heads, findings, cold: prepared.made, build: if build.as_millis() > 50 { build } else { Duration::ZERO }, took: made.checking.elapsed(), second: made.second })
+    Ok(Check {
+        compiled,
+        heads,
+        findings,
+        cold: prepared.made,
+        build: if build.as_millis() > 50 { build } else { Duration::ZERO },
+        took: made.checking.elapsed(),
+        second: made.second,
+    })
 }
 
 /// [R102.9-1] The one resolution of a qualified scope path `<T as Trait>::item` (D2): the link of
@@ -216,11 +281,21 @@ pub(crate) fn qualified_links(compiled: &mut semilla_normal::intent::Compiled, h
                 let Some(wanted) = qualified_trait(scope) else { continue };
                 // The trait as rustc resolved it (a link of the trait path), else as written.
                 let written: String = wanted.chars().filter(|c| !c.is_whitespace()).collect();
-                let resolved = compiled.links.iter().find(|link| link.path == written).and_then(|link| link.resolved.clone()).unwrap_or(written.clone());
+                let resolved = compiled
+                    .links
+                    .iter()
+                    .find(|link| link.path == written)
+                    .and_then(|link| link.resolved.clone())
+                    .unwrap_or(written.clone());
                 for path in semilla_intent::heads::head_links(head, index, scope) {
-                    let Some(link) = compiled.links.iter_mut().find(|link| link.path == path) else { continue };
+                    let Some(link) = compiled.links.iter_mut().find(|link| link.path == path) else {
+                        continue;
+                    };
                     let candidates: Vec<String> = link.resolved.iter().chain(&link.also).cloned().collect();
-                    if let Some(found) = candidates.iter().find(|name| impl_trait(name).is_some_and(|name| same_trait(&name, &resolved) || same_trait(&name, &written))) {
+                    if let Some(found) = candidates
+                        .iter()
+                        .find(|name| impl_trait(name).is_some_and(|name| same_trait(&name, &resolved) || same_trait(&name, &written)))
+                    {
                         link.resolved = Some(found.clone());
                     }
                 }
@@ -249,7 +324,11 @@ pub(crate) fn impl_trait(name: &str) -> Option<String> {
 /// (a trait of the standard library has a path in `core`, `alloc`, and `std`: one definition,
 /// design 68.9).
 pub(crate) fn same_trait(a: &str, b: &str) -> bool {
-    let tail = |path: &str| path.split_once("::").map(|(_, rest)| rest.to_string()).unwrap_or_else(|| path.to_string());
+    let tail = |path: &str| {
+        path.split_once("::")
+            .map(|(_, rest)| rest.to_string())
+            .unwrap_or_else(|| path.to_string())
+    };
     a == b || (a.contains("::") && b.contains("::") && tail(a) == tail(b))
 }
 
@@ -263,9 +342,24 @@ fn pair(oracle: &crate::oracle::NormalOracle, before: &str, after: &str) -> Resu
     for tree in [before, after] {
         oracle.records_or_build(tree, "n0", &config, false)?;
         let (_, cache, _, _) = oracle.cache_folder(tree, "n0", &config)?;
-        let found = if crate::git::is_empty_tree(tree) { Some(Libraries { members: Vec::new(), deps: Vec::new() }) } else { read_libraries(&cache) };
-        let found = found.with_context(|| format!("the cache of the build of tree {tree} has no metadata for the intent crate (a cache of an older driver): remove {}", cache.display()))?;
-        let time = std::fs::metadata(cache.join(".complete")).and_then(|meta| meta.modified()).map(|time| format!("{time:?}")).unwrap_or_default();
+        let found = if crate::git::is_empty_tree(tree) {
+            Some(Libraries {
+                members: Vec::new(),
+                deps: Vec::new(),
+            })
+        } else {
+            read_libraries(&cache)
+        };
+        let found = found.with_context(|| {
+            format!(
+                "the cache of the build of tree {tree} has no metadata for the intent crate (a cache of an older driver): remove {}",
+                cache.display()
+            )
+        })?;
+        let time = std::fs::metadata(cache.join(".complete"))
+            .and_then(|meta| meta.modified())
+            .map(|time| format!("{time:?}"))
+            .unwrap_or_default();
         keys.push_str(&format!("{}\n{time}\n", cache.display()));
         libraries.push(found);
     }
@@ -295,7 +389,10 @@ fn pair(oracle: &crate::oracle::NormalOracle, before: &str, after: &str) -> Resu
         let found = if folder.join(".complete").exists() {
             semilla_normal::intent::second_build(&oracle.repo.cache_dir(), &second_key, &base.join(&name), &names)
         } else {
-            oracle.repo.checkout_build(&base.join(&name), before).and_then(|()| semilla_normal::intent::second_build(&oracle.repo.cache_dir(), &second_key, &base.join(&name), &names))
+            oracle
+                .repo
+                .checkout_build(&base.join(&name), before)
+                .and_then(|()| semilla_normal::intent::second_build(&oracle.repo.cache_dir(), &second_key, &base.join(&name), &names))
         };
         lock.unlock()?;
         let (libraries, built) = found?;
@@ -308,12 +405,20 @@ fn pair(oracle: &crate::oracle::NormalOracle, before: &str, after: &str) -> Resu
     if let Some(fast) = fast_file(&oracle.repo.cache_dir(), before, after) {
         let _ = std::fs::write(fast, prepared.folder.display().to_string());
     }
-    Ok(Pair { prepared, build, checking, second })
+    Ok(Pair {
+        prepared,
+        build,
+        checking,
+        second,
+    })
 }
 
 /// [R87.3-1] True for the text of an internal error of the compiler (a panic).
 pub(crate) fn is_panic(text: &str) -> bool {
-    text.contains("panicked at") || text.contains("unexpectedly panicked") || text.contains("internal compiler error") || text.starts_with("the driver stopped")
+    text.contains("panicked at")
+        || text.contains("unexpectedly panicked")
+        || text.contains("internal compiler error")
+        || text.starts_with("the driver stopped")
 }
 
 /// The claims of the files: the index of the file, the first line, the end line (exclusive),
@@ -321,7 +426,9 @@ pub(crate) fn is_panic(text: &str) -> bool {
 fn claim_units(heads: &[(String, Vec<semilla_intent::heads::Head>)], files: &[Source]) -> Vec<(usize, usize, usize, String)> {
     let mut units: Vec<(usize, usize, usize, String)> = Vec::new();
     for (file_at, file) in files.iter().enumerate() {
-        let Some((_, list)) = heads.iter().find(|(path, _)| *path == file.path) else { continue };
+        let Some((_, list)) = heads.iter().find(|(path, _)| *path == file.path) else {
+            continue;
+        };
         let mut starts: Vec<(usize, String)> = Vec::new();
         for head in list {
             if !starts.iter().any(|(_, name)| *name == head.function) {
@@ -350,33 +457,61 @@ fn with_claims(files: &[Source], units: &[(usize, usize, usize, String)], chosen
                 .enumerate()
                 .map(|(at, line)| {
                     let number = at + 1;
-                    let blank = units.iter().enumerate().any(|(unit, (f, start, end, _))| *f == file_at && (*start..*end).contains(&number) && !chosen.contains(&unit));
+                    let blank = units
+                        .iter()
+                        .enumerate()
+                        .any(|(unit, (f, start, end, _))| *f == file_at && (*start..*end).contains(&number) && !chosen.contains(&unit));
                     if blank { "" } else { line }
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
-            Source { path: file.path.clone(), text: format!("{text}\n") }
+            Source {
+                path: file.path.clone(),
+                text: format!("{text}\n"),
+            }
         })
         .collect()
 }
 
 /// [R87.3-1] The files for rustc: a claim with a scope path that rustc cannot take (`S0113`) is
 /// blank lines, so the compiler never sees it (the finding of Semilla is its error).
-fn compile_sources(files: &[Source], heads: &[(String, Vec<semilla_intent::heads::Head>)], findings: &[semilla_intent::heads::Finding]) -> Vec<Source> {
+fn compile_sources(
+    files: &[Source],
+    heads: &[(String, Vec<semilla_intent::heads::Head>)],
+    findings: &[semilla_intent::heads::Finding],
+) -> Vec<Source> {
     let units = claim_units(heads, files);
-    let chosen: Vec<usize> = (0..units.len()).filter(|unit| {
-        let (file_at, start, end, _) = &units[*unit];
-        !findings.iter().any(|finding| finding.code == "S0113" && finding.file == files[*file_at].path && (*start..*end).contains(&finding.line))
-    }).collect();
-    if chosen.len() == units.len() { files.to_vec() } else { with_claims(files, &units, &chosen) }
+    let chosen: Vec<usize> = (0..units.len())
+        .filter(|unit| {
+            let (file_at, start, end, _) = &units[*unit];
+            !findings
+                .iter()
+                .any(|finding| finding.code == "S0113" && finding.file == files[*file_at].path && (*start..*end).contains(&finding.line))
+        })
+        .collect();
+    if chosen.len() == units.len() {
+        files.to_vec()
+    } else {
+        with_claims(files, &units, &chosen)
+    }
 }
 
 /// [R87.3-1] A compile that stops with an internal error of the compiler (a panic) gives one
 /// error of Semilla (`S0121`) at the place of the claim whose compile alone stops the compiler,
 /// in place of the text of the panic. The search compiles halves of the claims (the other
 /// claims are blank lines, so no line moves).
-fn clean_panic(compiled: &mut Compiled, heads: &[(String, Vec<semilla_intent::heads::Head>)], files: &[Source], again: &dyn Fn(&[Source]) -> Option<Compiled>) {
-    let panicked = |compiled: &Compiled| compiled.diagnostics.iter().any(|d| d.level == "error" && (is_panic(&d.message) || is_panic(&d.rendered)));
+fn clean_panic(
+    compiled: &mut Compiled,
+    heads: &[(String, Vec<semilla_intent::heads::Head>)],
+    files: &[Source],
+    again: &dyn Fn(&[Source]) -> Option<Compiled>,
+) {
+    let panicked = |compiled: &Compiled| {
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.level == "error" && (is_panic(&d.message) || is_panic(&d.rendered)))
+    };
     if !panicked(compiled) {
         return;
     }
@@ -394,16 +529,36 @@ fn clean_panic(compiled: &mut Compiled, heads: &[(String, Vec<semilla_intent::he
             break;
         }
     }
-    let message = compiled.diagnostics.iter().find(|d| d.level == "error" && (is_panic(&d.message) || is_panic(&d.rendered))).map(|d| d.message.lines().next().unwrap_or("").to_string()).unwrap_or_default();
+    let message = compiled
+        .diagnostics
+        .iter()
+        .find(|d| d.level == "error" && (is_panic(&d.message) || is_panic(&d.rendered)))
+        .map(|d| d.message.lines().next().unwrap_or("").to_string())
+        .unwrap_or_default();
     let _ = message;
-    compiled.diagnostics.retain(|d| !(is_panic(&d.message) || is_panic(&d.rendered)) && !(d.level != "error" && d.file.is_none()));
+    compiled
+        .diagnostics
+        .retain(|d| !(is_panic(&d.message) || is_panic(&d.rendered)) && !(d.level != "error" && d.file.is_none()));
     let (file, line, function) = match set.first().and_then(|at| units.get(*at)) {
         Some((file_at, line, _, function)) if set.len() == 1 => (Some(files[*file_at].path.clone()), *line, format!("the claim `fn {function}`")),
         _ => (None, 0, "a claim of the intent files (the search found no one claim)".to_string()),
     };
     let place = file.as_ref().map(|file| format!("\n  --> {file}:{line}:1")).unwrap_or_default();
-    let text = format!("the compiler stopped with an internal error at {function}; Semilla does not check this claim (`semilla intent explain S0121`)");
-    compiled.diagnostics.insert(0, semilla_normal::intent::Diagnostic { level: "error".into(), code: Some("S0121".into()), message: text.clone(), file, line, column: 1, rendered: format!("error[S0121]: {text}{place}"), fixes: Vec::new() });
+    let text =
+        format!("the compiler stopped with an internal error at {function}; Semilla does not check this claim (`semilla intent explain S0121`)");
+    compiled.diagnostics.insert(
+        0,
+        semilla_normal::intent::Diagnostic {
+            level: "error".into(),
+            code: Some("S0121".into()),
+            message: text.clone(),
+            file,
+            line,
+            column: 1,
+            rendered: format!("error[S0121]: {text}{place}"),
+            fixes: Vec::new(),
+        },
+    );
 }
 
 /// The text of a finding of Semilla, in the form of a message of rustc.
@@ -413,8 +568,22 @@ pub(crate) fn render_finding(finding: &semilla_intent::heads::Finding, text: &st
     let width = finding.line.to_string().len();
     let pad = " ".repeat(width);
     let start_column = finding.column.saturating_sub(1);
-    let length = text.get(finding.start..finding.end).map(|part| part.lines().next().unwrap_or("").chars().count()).unwrap_or(1).max(1);
-    let mut out = format!("{word}[{}]: {}\n{pad}--> {}:{}:{}\n{pad} |\n{} | {line_text}\n{pad} | {}{}\n", finding.code, finding.message, finding.file, finding.line, finding.column, finding.line, " ".repeat(start_column), "^".repeat(length));
+    let length = text
+        .get(finding.start..finding.end)
+        .map(|part| part.lines().next().unwrap_or("").chars().count())
+        .unwrap_or(1)
+        .max(1);
+    let mut out = format!(
+        "{word}[{}]: {}\n{pad}--> {}:{}:{}\n{pad} |\n{} | {line_text}\n{pad} | {}{}\n",
+        finding.code,
+        finding.message,
+        finding.file,
+        finding.line,
+        finding.column,
+        finding.line,
+        " ".repeat(start_column),
+        "^".repeat(length)
+    );
     if let Some((_, _, replacement)) = &finding.fix {
         out.push_str(&format!("{pad} = help: write `{}`\n", replacement.trim()));
     }
@@ -428,10 +597,22 @@ mod tests {
 
     /// A compile of the test: a panic if a file has a line with `bad`.
     fn fake(sources: &[Source]) -> Compiled {
-        let mut compiled = Compiled { ok: true, ..Default::default() };
+        let mut compiled = Compiled {
+            ok: true,
+            ..Default::default()
+        };
         if sources.iter().any(|source| source.text.lines().any(|line| line.contains("bad"))) {
             compiled.ok = false;
-            compiled.diagnostics.push(semilla_normal::intent::Diagnostic { level: "error".into(), code: None, message: "the driver stopped: thread 'rustc' panicked at compiler/rustc_middle/src/ty/assoc.rs".into(), file: None, line: 0, column: 0, rendered: "thread 'rustc' panicked at …".into(), fixes: Vec::new() });
+            compiled.diagnostics.push(semilla_normal::intent::Diagnostic {
+                level: "error".into(),
+                code: None,
+                message: "the driver stopped: thread 'rustc' panicked at compiler/rustc_middle/src/ty/assoc.rs".into(),
+                file: None,
+                line: 0,
+                column: 0,
+                rendered: "thread 'rustc' panicked at …".into(),
+                fixes: Vec::new(),
+            });
         }
         compiled
     }
@@ -441,16 +622,28 @@ mod tests {
     #[test]
     fn a_panic_of_the_compiler_is_one_error_of_semilla_at_the_place_of_its_claim() {
         let text = "use semilla_intent::prelude::*;\n\n#[same(shop::a)]\nfn a_same() {}\n\n#[same(shop::bad)]\nfn bad_same() {}\n\n#[same(shop::c)]\nfn c_same() {}\n";
-        let files = vec![Source { path: "i.rs".into(), text: text.into() }];
+        let files = vec![Source {
+            path: "i.rs".into(),
+            text: text.into(),
+        }];
         let (heads, _) = heads_of(&files);
         let mut compiled = fake(&files);
         clean_panic(&mut compiled, &heads, &files, &|sources| Some(fake(sources)));
         assert_eq!(compiled.diagnostics.len(), 1, "{:?}", compiled.diagnostics);
         let found = &compiled.diagnostics[0];
-        assert_eq!((found.code.as_deref(), found.file.as_deref(), found.line), (Some("S0121"), Some("i.rs"), 6));
-        assert!(found.message.contains("the claim `fn bad_same`") && !found.rendered.contains("panicked"), "{found:?}");
+        assert_eq!(
+            (found.code.as_deref(), found.file.as_deref(), found.line),
+            (Some("S0121"), Some("i.rs"), 6)
+        );
+        assert!(
+            found.message.contains("the claim `fn bad_same`") && !found.rendered.contains("panicked"),
+            "{found:?}"
+        );
         // The negative case: a compile with no panic keeps its messages.
-        let clean = vec![Source { path: "i.rs".into(), text: text.replace("bad", "b") }];
+        let clean = vec![Source {
+            path: "i.rs".into(),
+            text: text.replace("bad", "b"),
+        }];
         let (heads, _) = heads_of(&clean);
         let mut compiled = fake(&clean);
         clean_panic(&mut compiled, &heads, &clean, &|sources| Some(fake(sources)));
@@ -467,8 +660,14 @@ mod tests102 {
     fn same_trait_names_one_trait_and_not_another() {
         assert!(same_trait("core::fmt::Display", "std::fmt::Display"));
         assert!(!same_trait("core::fmt::Debug", "std::fmt::Display"));
-        assert_eq!(impl_trait("after::<shop::E as core::fmt::Debug>::fmt").as_deref(), Some("core::fmt::Debug"));
-        assert_eq!(qualified_trait("<shop::E as core::fmt::Display>::fmt").as_deref(), Some("core::fmt::Display"));
+        assert_eq!(
+            impl_trait("after::<shop::E as core::fmt::Debug>::fmt").as_deref(),
+            Some("core::fmt::Debug")
+        );
+        assert_eq!(
+            qualified_trait("<shop::E as core::fmt::Display>::fmt").as_deref(),
+            Some("core::fmt::Display")
+        );
         assert_eq!(qualified_trait("shop::E::fmt"), None);
     }
 }
@@ -478,23 +677,47 @@ mod tests105 {
     use super::*;
 
     fn diagnostic(line: usize, message: &str) -> semilla_normal::intent::Diagnostic {
-        semilla_normal::intent::Diagnostic { level: "error".into(), code: Some("E0425".into()), message: message.into(), file: Some("step.rs".into()), line, column: 1, rendered: format!("error[E0425]: {message}"), fixes: Vec::new() }
+        semilla_normal::intent::Diagnostic {
+            level: "error".into(),
+            code: Some("E0425".into()),
+            message: message.into(),
+            file: Some("step.rs".into()),
+            line,
+            column: 1,
+            rendered: format!("error[E0425]: {message}"),
+            fixes: Vec::new(),
+        }
     }
 
     // rule+ R105.1-1
     #[test]
     fn a_message_at_a_generated_line_goes_to_the_place_of_its_call() {
-        let text = semilla_intent::methods::full_text("step.rs", "fn g(s: &mut Step) {\n    s.changed(after::shop::f, \"x\");\n    s.changed(after::shop::h, \"y\");\n}\n");
+        let text = semilla_intent::methods::full_text(
+            "step.rs",
+            "fn g(s: &mut Step) {\n    s.changed(after::shop::f, \"x\");\n    s.changed(after::shop::h, \"y\");\n}\n",
+        );
         let lowered = semilla_intent::methods::lower("step.rs", &text).unwrap();
         let (first, second) = (lowered.calls[0].lines.0, lowered.calls[1].lines.0);
-        let files = vec![Source { path: "step.rs".into(), text }];
+        let files = vec![Source {
+            path: "step.rs".into(),
+            text,
+        }];
         // The first call has its own error of rustc (line 2): the error of its statement goes away.
         // The second call has none: the error of its statement moves to line 3.
-        let mut compiled = Compiled { diagnostics: vec![diagnostic(2, "no `f`"), diagnostic(first, "no `f`"), diagnostic(second, "no `h`")], ..Default::default() };
+        let mut compiled = Compiled {
+            diagnostics: vec![diagnostic(2, "no `f`"), diagnostic(first, "no `f`"), diagnostic(second, "no `h`")],
+            ..Default::default()
+        };
         let mut findings = Vec::new();
         generated_places(&mut compiled, &mut findings, &files);
         let places: Vec<(usize, &str)> = compiled.diagnostics.iter().map(|d| (d.line, d.message.as_str())).collect();
         assert_eq!(places, [(2, "no `f`"), (3, "no `h`")]);
-        assert!(compiled.diagnostics[1].rendered.contains("step.rs:3:5 (the statement that Semilla reads from `s.changed`)"), "{}", compiled.diagnostics[1].rendered);
+        assert!(
+            compiled.diagnostics[1]
+                .rendered
+                .contains("step.rs:3:5 (the statement that Semilla reads from `s.changed`)"),
+            "{}",
+            compiled.diagnostics[1].rendered
+        );
     }
 }

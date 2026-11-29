@@ -22,7 +22,12 @@ fn ensure_driver(scratch: &Path) -> PathBuf {
         return path;
     }
     let target = scratch.join("driver-target");
-    let status = Command::new("cargo").args(["build", "-p", "semilla-mir", "--target-dir"]).arg(&target).current_dir(semilla_normal::cargo::semilla_workspace()).status().expect("cargo runs");
+    let status = Command::new("cargo")
+        .args(["build", "-p", "semilla-mir", "--target-dir"])
+        .arg(&target)
+        .current_dir(semilla_normal::cargo::semilla_workspace())
+        .status()
+        .expect("cargo runs");
     assert!(status.success(), "cannot build the driver");
     target.join("debug/semilla-mir-driver")
 }
@@ -31,12 +36,19 @@ fn ensure_driver(scratch: &Path) -> PathBuf {
 fn records(scratch: &Path, name: &str, source: &str) -> Vec<semilla_normal::BodyRecord> {
     let root = scratch.join(name);
     let _ = std::fs::remove_dir_all(&root);
-    write(&root.join("Cargo.toml"), "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n");
+    write(
+        &root.join("Cargo.toml"),
+        "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    );
     write(&root.join("src/lib.rs"), source);
     let out = scratch.join(format!("records-{name}"));
     let _ = std::fs::remove_dir_all(&out);
     semilla_normal::run_cargo_check(&root, "n0", &out, &scratch.join(format!("target-{name}"))).unwrap_or_else(|error| panic!("{error:#}"));
-    semilla_normal::read_records(&out).unwrap().into_iter().filter(|record| record.level == "n0").collect()
+    semilla_normal::read_records(&out)
+        .unwrap()
+        .into_iter()
+        .filter(|record| record.level == "n0")
+        .collect()
 }
 
 fn form(record: &semilla_normal::BodyRecord) -> Arc<Ir> {
@@ -66,14 +78,20 @@ impl Versions {
         std::fs::create_dir_all(&scratch).unwrap();
         // SAFETY: the tests of this file set the variable to one value before each build.
         unsafe { std::env::set_var("SEMILLA_MIR_DRIVER", ensure_driver(&scratch)) };
-        let versions = Versions { old: records(&scratch, "old", old), new: records(&scratch, "new", new) };
+        let versions = Versions {
+            old: records(&scratch, "old", old),
+            new: records(&scratch, "new", new),
+        };
         let _ = std::fs::remove_dir_all(&scratch);
         versions
     }
 
     /// Checks each claim of an intent text, in order.
     fn check(&self, intent: &str, dry: bool) -> Vec<(ClaimVerdict, Vec<String>)> {
-        self.check_all(intent, dry).into_iter().map(|(verdict, errors, _)| (verdict, errors)).collect()
+        self.check_all(intent, dry)
+            .into_iter()
+            .map(|(verdict, errors, _)| (verdict, errors))
+            .collect()
     }
 
     /// Checks each claim of an intent text, in order: the verdict, the errors, and the dependence
@@ -81,26 +99,61 @@ impl Versions {
     fn check_all(&self, intent: &str, dry: bool) -> Vec<(ClaimVerdict, Vec<String>, Vec<String>)> {
         let file = semilla_intent::parse_file("intent.rs", intent).unwrap_or_else(|errors| panic!("{errors:?}"));
         let solver = semilla_smt::Solver::find().expect("a Z3 solver");
-        let texts = |records: &[semilla_normal::BodyRecord]| -> BTreeMap<String, String> { records.iter().map(|record| (record.name.clone(), record.text.clone())).collect() };
+        let texts = |records: &[semilla_normal::BodyRecord]| -> BTreeMap<String, String> {
+            records.iter().map(|record| (record.name.clone(), record.text.clone())).collect()
+        };
         let (ta, tb) = (texts(&self.old), texts(&self.new));
-        let changed: BTreeSet<String> = ta.keys().chain(tb.keys()).filter(|name| ta.get(*name) != tb.get(*name)).cloned().collect();
+        let changed: BTreeSet<String> = ta
+            .keys()
+            .chain(tb.keys())
+            .filter(|name| ta.get(*name) != tb.get(*name))
+            .cloned()
+            .collect();
         let changed_names: Vec<String> = changed.iter().cloned().collect();
         let is_changed = |name: &str| changed.contains(name);
-        let step = Step { changed: &is_changed, changed_names: &changed_names };
-        let find = |records: &[semilla_normal::BodyRecord], name: &str| records.iter().find(|record| record.name == name && record.q.is_some()).map(form);
+        let step = Step {
+            changed: &is_changed,
+            changed_names: &changed_names,
+        };
+        let find =
+            |records: &[semilla_normal::BodyRecord], name: &str| records.iter().find(|record| record.name == name && record.q.is_some()).map(form);
         let wa = |name: &str| find(&self.old, name);
         let wb = |name: &str| find(&self.new, name);
         let (sa, sb) = (std_forms(&self.old), std_forms(&self.new));
         let same = |text: &str| text.to_string();
-        let names = |records: &[semilla_normal::BodyRecord]| -> Vec<String> { records.iter().map(|record| record.name.clone()).collect::<BTreeSet<_>>().into_iter().collect() };
+        let names = |records: &[semilla_normal::BodyRecord]| -> Vec<String> {
+            records
+                .iter()
+                .map(|record| record.name.clone())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect()
+        };
         let (na, nb) = (names(&self.old), names(&self.new));
-        let old = Tree { workspace: &wa, std: &sa, rename: &same, names: &na };
-        let new = Tree { workspace: &wb, std: &sb, rename: &same, names: &nb };
+        let old = Tree {
+            workspace: &wa,
+            std: &sa,
+            rename: &same,
+            names: &na,
+        };
+        let new = Tree {
+            workspace: &wb,
+            std: &sb,
+            rename: &same,
+            names: &nb,
+        };
         file.claims()
             .map(|claim| {
-                let options = ClaimOptions { except_panic_message: claim.options.except.iter().any(|name| name == "panic_message"), dry };
+                let options = ClaimOptions {
+                    except_panic_message: claim.options.except.iter().any(|name| name == "panic_message"),
+                    dry,
+                };
                 let checked = check_claim(&solver, &file, claim, &old, &new, &step, options, None);
-                let depends = checked.depends.iter().map(|(version, name)| format!("{}::{name}", version.prefix())).collect();
+                let depends = checked
+                    .depends
+                    .iter()
+                    .map(|(version, name)| format!("{}::{name}", version.prefix()))
+                    .collect();
                 (checked.verdict, checked.errors.iter().map(|error| error.to_string()).collect(), depends)
             })
             .collect()
@@ -373,7 +426,10 @@ fn a_wrong_property_claim_is_false_with_an_exact_input() {
     let found = verdicts();
     let text = false_input(&found[1]);
     assert!(text.starts_with("x = 4 |"), "{text}");
-    assert!(text.contains("`after::shop::parse(x, true)` returns false") && text.contains("`before::shop::parse(x)` returns true"), "{text}");
+    assert!(
+        text.contains("`after::shop::parse(x, true)` returns false") && text.contains("`before::shop::parse(x)` returns true"),
+        "{text}"
+    );
 }
 
 // rule+ R67.3-3
@@ -405,9 +461,15 @@ fn a_claim_reads_a_private_field_of_a_version() {
 fn a_field_that_the_version_does_not_have_is_an_error_with_the_fields() {
     let found = &verdicts()[6];
     assert_eq!(found.1.len(), 1, "{found:?}");
-    assert!(found.1[0].contains("`after::shop::Cart.items`: the new `shop::Cart` has no field `items`; its fields: `entries`, `len`"), "{found:?}");
+    assert!(
+        found.1[0].contains("`after::shop::Cart.items`: the new `shop::Cart` has no field `items`; its fields: `entries`, `len`"),
+        "{found:?}"
+    );
     let found = &verdicts()[11];
-    assert!(found.1[0].contains("the new version has no function `shop::ad`") && found.1[0].contains("`shop::add`"), "{found:?}");
+    assert!(
+        found.1[0].contains("the new version has no function `shop::ad`") && found.1[0].contains("`shop::add`"),
+        "{found:?}"
+    );
 }
 
 // rule+ R67.3-5
@@ -415,7 +477,10 @@ fn a_field_that_the_version_does_not_have_is_an_error_with_the_fields() {
 fn a_callee_that_the_step_changes_is_inlined() {
     // `cost` has one text in the two versions, and its callee `tier` changes.
     let text = false_input(&verdicts()[13]);
-    assert!(text.contains("`after::shop::cost(k)` returns") && text.contains("`before::shop::cost(k)` returns"), "{text}");
+    assert!(
+        text.contains("`after::shop::cost(k)` returns") && text.contains("`before::shop::cost(k)` returns"),
+        "{text}"
+    );
 }
 
 // rule- R67.3-5
@@ -483,7 +548,10 @@ fn a_different_claim_with_no_difference_is_false() {
 #[test]
 fn a_claim_sees_two_panic_messages_as_two_outcomes() {
     let text = false_input(&verdicts()[19]);
-    assert!(text.starts_with("x = 10 |") && text.contains("with the message \"too big\"") && text.contains("with the message \"x is too big\""), "{text}");
+    assert!(
+        text.starts_with("x = 10 |") && text.contains("with the message \"too big\"") && text.contains("with the message \"x is too big\""),
+        "{text}"
+    );
 }
 
 // rule- R69.3-1
@@ -498,7 +566,10 @@ fn a_claim_that_does_not_call_the_two_versions_of_its_item_is_claimed() {
     let cause = claimed(&verdicts()[21]);
     assert!(cause.contains("does not call `before::shop::half` and `after::shop::half`"), "{cause}");
     let cause = claimed(&verdicts()[22]);
-    assert!(cause.contains("does not call `after::shop::half`") && !cause.contains("before::shop::half`"), "{cause}");
+    assert!(
+        cause.contains("does not call `after::shop::half`") && !cause.contains("before::shop::half`"),
+        "{cause}"
+    );
     let cause = claimed(&verdicts()[23]);
     assert!(cause.contains("does not call `before::shop::uses` and `after::shop::uses`"), "{cause}");
 }
@@ -552,9 +623,11 @@ fn a_coercion_of_rust_is_never_a_type_error() {
 #[test]
 fn a_scalar_of_another_type_is_a_type_error() {
     let found = &verdicts()[27];
-    assert!(found.1.len() == 1 && found.1[0].contains("has the type `u64`; the parameter has the type `u32`"), "{found:?}");
+    assert!(
+        found.1.len() == 1 && found.1[0].contains("has the type `u64`; the parameter has the type `u32`"),
+        "{found:?}"
+    );
 }
-
 
 const DEPENDS_OLD: &str = r##"
 pub fn step(x: u32) -> u32 { x + 1 }
@@ -600,13 +673,25 @@ fn a_proof_depends_on_each_changed_body_whose_result_it_uses() {
     // `twice` is the same text in the two versions; its changed callee `step` is inlined, and the
     // proof fails when `step` returns a free value: the proof depends on `step`.
     assert!(matches!(found[0].0, ClaimVerdict::Proved { .. }), "{:?}", found[0]);
-    assert!(found[0].2.contains(&"before::shop::step".to_string()) && found[0].2.contains(&"after::shop::step".to_string()), "{:?}", found[0].2);
+    assert!(
+        found[0].2.contains(&"before::shop::step".to_string()) && found[0].2.contains(&"after::shop::step".to_string()),
+        "{:?}",
+        found[0].2
+    );
     assert!(found[0].2.contains(&"after::shop::twice".to_string()), "{:?}", found[0].2);
     // The negative cases: the claim reads the changed `noise`, but its truth does not depend on
     // the result of `noise`; a false claim and a claimed claim explain nothing.
     assert!(matches!(found[1].0, ClaimVerdict::Proved { .. }), "{:?}", found[1]);
     assert!(!found[1].2.iter().any(|name| name.ends_with("::noise")), "{:?}", found[1].2);
     assert!(found[1].2.contains(&"after::shop::step".to_string()), "{:?}", found[1].2);
-    assert!(matches!(found[2].0, ClaimVerdict::False { .. }) && found[2].2.is_empty(), "{:?}", found[2]);
-    assert!(matches!(found[3].0, ClaimVerdict::Claimed { .. }) && found[3].2.is_empty(), "{:?}", found[3]);
+    assert!(
+        matches!(found[2].0, ClaimVerdict::False { .. }) && found[2].2.is_empty(),
+        "{:?}",
+        found[2]
+    );
+    assert!(
+        matches!(found[3].0, ClaimVerdict::Claimed { .. }) && found[3].2.is_empty(),
+        "{:?}",
+        found[3]
+    );
 }

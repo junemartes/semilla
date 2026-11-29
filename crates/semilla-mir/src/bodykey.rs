@@ -101,7 +101,18 @@ impl Keys {
         let (unit, implementors, workspace) = crate::guarded(|| unit_hash(tcx, level))?;
         let (anchors, columns) = crate::guarded(|| anchor_table(tcx)).unwrap_or_default();
         ANCHOR_TEXT.with(|text| *text.borrow_mut() = serde_json::to_string(&anchors).ok());
-        Some(Keys { known, unit, mir: Default::default(), mentions: Default::default(), items: Default::default(), reach: Default::default(), implementors, workspace, anchors: crate::anchors::Table::new(anchors), columns })
+        Some(Keys {
+            known,
+            unit,
+            mir: Default::default(),
+            mentions: Default::default(),
+            items: Default::default(),
+            reach: Default::default(),
+            implementors,
+            workspace,
+            anchors: crate::anchors::Table::new(anchors),
+            columns,
+        })
     }
 
     /// [R99.8-1] A place of a key: the item that holds it (its identity and the columns of its
@@ -138,7 +149,10 @@ impl Keys {
             let lo = map.lookup_byte_offset(current.lo());
             let hi = map.lookup_byte_offset(current.hi());
             let (lo_file, hi_file) = (table_name(&lo.sf), table_name(&hi.sf));
-            let (start, end) = (lo.sf.original_relative_byte_pos(current.lo()).0 as i64, hi.sf.original_relative_byte_pos(current.hi()).0 as i64);
+            let (start, end) = (
+                lo.sf.original_relative_byte_pos(current.lo()).0 as i64,
+                hi.sf.original_relative_byte_pos(current.hi()).0 as i64,
+            );
             let (first, last) = (line_column(&lo.sf, current.lo()), line_column(&hi.sf, current.hi()));
             out.push_str(&format!(
                 "{} {} {} {} {} {} {} {}; ",
@@ -168,8 +182,16 @@ impl Keys {
         }
         let lo = tcx.sess.source_map().lookup_byte_offset(span.lo());
         let name = table_name(&lo.sf);
-        let (start, end) = (lo.sf.original_relative_byte_pos(span.lo()).0 as i64, lo.sf.original_relative_byte_pos(span.hi()).0 as i64);
-        format!("{} {} {}", file_name(&lo.sf), self.relative(crate::anchors::Kind::Byte, &name, start), self.relative(crate::anchors::Kind::Byte, &name, end))
+        let (start, end) = (
+            lo.sf.original_relative_byte_pos(span.lo()).0 as i64,
+            lo.sf.original_relative_byte_pos(span.hi()).0 as i64,
+        );
+        format!(
+            "{} {} {}",
+            file_name(&lo.sf),
+            self.relative(crate::anchors::Kind::Byte, &name, start),
+            self.relative(crate::anchors::Kind::Byte, &name, end)
+        )
     }
 
     /// True if the store has a record with this key.
@@ -182,7 +204,14 @@ impl Keys {
         if let Some(found) = self.mir.borrow().get(&def) {
             return *found;
         }
-        let found = crate::guarded(|| if def.is_local() { mir_hash(tcx, def) } else { extern_body(tcx, def, &self.workspace).map(|body| stable(tcx, body)) }).flatten();
+        let found = crate::guarded(|| {
+            if def.is_local() {
+                mir_hash(tcx, def)
+            } else {
+                extern_body(tcx, def, &self.workspace).map(|body| stable(tcx, body))
+            }
+        })
+        .flatten();
         self.mir.borrow_mut().insert(def, found);
         found
     }
@@ -224,12 +253,21 @@ impl Keys {
         let mut stack: Vec<DefId> = Vec::new();
         let mut frames: Vec<Frame> = Vec::new();
         let mut counter = 0usize;
-        let start = |item: DefId, index: &mut HashMap<DefId, (usize, usize)>, counter: &mut usize, stack: &mut Vec<DefId>, on_stack: &mut HashSet<DefId>| -> Frame {
+        let start = |item: DefId,
+                     index: &mut HashMap<DefId, (usize, usize)>,
+                     counter: &mut usize,
+                     stack: &mut Vec<DefId>,
+                     on_stack: &mut HashSet<DefId>|
+         -> Frame {
             index.insert(item, (*counter, *counter));
             *counter += 1;
             stack.push(item);
             on_stack.insert(item);
-            Frame { item, next: self.mentions(tcx, item), at: 0 }
+            Frame {
+                item,
+                next: self.mentions(tcx, item),
+                at: 0,
+            }
         };
         frames.push(start(def, &mut index, &mut counter, &mut stack, &mut on_stack));
         while let Some(frame) = frames.last_mut() {
@@ -276,7 +314,11 @@ impl Keys {
             for member in &members {
                 let (path, closure, generic, place) = self.item(tcx, *member);
                 let named = closure || (generic_places && generic);
-                own.push((path, self.mir(tcx, *member).unwrap_or(Fingerprint::ZERO), if named { place } else { std::rc::Rc::from("") }));
+                own.push((
+                    path,
+                    self.mir(tcx, *member).unwrap_or(Fingerprint::ZERO),
+                    if named { place } else { std::rc::Rc::from("") },
+                ));
                 for next in self.mentions(tcx, *member) {
                     if let Some(found) = self.reach.borrow().get(&(next, generic_places)) {
                         outside.insert(*found);
@@ -315,7 +357,12 @@ impl Keys {
             place.push_str("full ");
             place.push_str(&self.place(tcx, tcx.source_span(local).source_callsite()));
         }
-        let found = (tcx.def_path_hash(def).0, tcx.is_closure_like(def), tcx.generics_of(def).requires_monomorphization(tcx), std::rc::Rc::from(place));
+        let found = (
+            tcx.def_path_hash(def).0,
+            tcx.is_closure_like(def),
+            tcx.generics_of(def).requires_monomorphization(tcx),
+            std::rc::Rc::from(place),
+        );
         self.items.borrow_mut().insert(def, found.clone());
         found
     }
@@ -392,9 +439,17 @@ fn body_of<'tcx>(tcx: TyCtxt<'tcx>, def: DefId) -> Option<&'tcx rustc_middle::mi
 /// [R93.3-1] The MIR of an item of a crate of the workspace that this crate uses, if its
 /// metadata has it (a generic or an inline function): the record of a body reads it through
 /// an instance or an effect summary.
-fn extern_body<'tcx>(tcx: TyCtxt<'tcx>, def: DefId, workspace: &HashSet<rustc_span::def_id::CrateNum>) -> Option<&'tcx rustc_middle::mir::Body<'tcx>> {
+fn extern_body<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    def: DefId,
+    workspace: &HashSet<rustc_span::def_id::CrateNum>,
+) -> Option<&'tcx rustc_middle::mir::Body<'tcx>> {
     use rustc_hir::def::DefKind;
-    if def.is_local() || !workspace.contains(&def.krate) || !matches!(tcx.def_kind(def), DefKind::Fn | DefKind::AssocFn | DefKind::Closure) || !tcx.is_mir_available(def) {
+    if def.is_local()
+        || !workspace.contains(&def.krate)
+        || !matches!(tcx.def_kind(def), DefKind::Fn | DefKind::AssocFn | DefKind::Closure)
+        || !tcx.is_mir_available(def)
+    {
         return None;
     }
     Some(tcx.optimized_mir(def))
@@ -405,7 +460,13 @@ fn file_name(file: &rustc_span::SourceFile) -> std::rc::Rc<str> {
     thread_local! {
         static NAMES: std::cell::RefCell<HashMap<u32, std::rc::Rc<str>>> = std::cell::RefCell::new(HashMap::new());
     }
-    NAMES.with(|names| names.borrow_mut().entry(file.start_pos.0).or_insert_with(|| std::rc::Rc::from(format!("{:?}", file.name))).clone())
+    NAMES.with(|names| {
+        names
+            .borrow_mut()
+            .entry(file.start_pos.0)
+            .or_insert_with(|| std::rc::Rc::from(format!("{:?}", file.name)))
+            .clone()
+    })
 }
 
 /// [R99.8-1] The line (from 1) of a position, and its column in bytes from the start of the
@@ -434,7 +495,16 @@ fn anchor_table(tcx: TyCtxt<'_>) -> (Vec<crate::anchors::FileAnchors>, Vec<Vec<(
     let mut columns: Vec<Vec<(usize, usize)>> = Vec::new();
     let mut index: HashMap<String, usize> = HashMap::new();
     for local in tcx.hir_crate_items(()).definitions() {
-        if matches!(tcx.def_kind(local), DefKind::TyParam | DefKind::LifetimeParam | DefKind::ConstParam | DefKind::Use | DefKind::ExternCrate | DefKind::ForeignMod | DefKind::GlobalAsm) {
+        if matches!(
+            tcx.def_kind(local),
+            DefKind::TyParam
+                | DefKind::LifetimeParam
+                | DefKind::ConstParam
+                | DefKind::Use
+                | DefKind::ExternCrate
+                | DefKind::ForeignMod
+                | DefKind::GlobalAsm
+        ) {
             continue;
         }
         let span = tcx.source_span(local).source_callsite();
@@ -499,7 +569,12 @@ fn places_key<'tcx>(keys: &Keys, tcx: TyCtxt<'tcx>, def: DefId, extra: &[DefId],
     let lo = map.lookup_char_pos(body.span.lo());
     let hi = map.lookup_char_pos(body.span.hi());
     let file = table_name(&lo.file);
-    places.insert(format!("lines {} {} {}", keys.relative_line(&file, lo.line as i64), lo.col.0, keys.relative_line(&file, hi.line as i64)));
+    places.insert(format!(
+        "lines {} {} {}",
+        keys.relative_line(&file, lo.line as i64),
+        lo.col.0,
+        keys.relative_line(&file, hi.line as i64)
+    ));
     // The definitions that the MIR names (the resolved callees come from the mentions of the
     // key, [`Keys::places`]).
     let mut named: HashSet<DefId> = HashSet::new();
@@ -571,7 +646,12 @@ fn places_key<'tcx>(keys: &Keys, tcx: TyCtxt<'tcx>, def: DefId, extra: &[DefId],
 /// and coroutine in a type of a local or a constant (and the callee of a resolved call), each
 /// constant (`Unevaluated`), and each static that a constant points to. The walk goes into the
 /// MIR of the crates of the workspace that this crate uses.
-fn mentions_of(tcx: TyCtxt<'_>, def: DefId, implementors: &HashMap<DefId, Vec<DefId>>, workspace: &HashSet<rustc_span::def_id::CrateNum>) -> Vec<DefId> {
+fn mentions_of(
+    tcx: TyCtxt<'_>,
+    def: DefId,
+    implementors: &HashMap<DefId, Vec<DefId>>,
+    workspace: &HashSet<rustc_span::def_id::CrateNum>,
+) -> Vec<DefId> {
     use rustc_middle::mir::visit::Visitor;
     struct Walk<'a, 'tcx> {
         tcx: TyCtxt<'tcx>,
@@ -638,7 +718,13 @@ fn mentions_of(tcx: TyCtxt<'_>, def: DefId, implementors: &HashMap<DefId, Vec<De
                     }
                 }
                 Some(GlobalAlloc::Memory(memory)) if depth < 8 => {
-                    let pointers: Vec<_> = memory.inner().provenance().ptrs().iter().map(|(_, provenance)| provenance.alloc_id()).collect();
+                    let pointers: Vec<_> = memory
+                        .inner()
+                        .provenance()
+                        .ptrs()
+                        .iter()
+                        .map(|(_, provenance)| provenance.alloc_id())
+                        .collect();
                     for next in pointers {
                         self.alloc(next, depth + 1);
                     }
@@ -660,7 +746,9 @@ fn mentions_of(tcx: TyCtxt<'_>, def: DefId, implementors: &HashMap<DefId, Vec<De
                         self.found.extend(local.iter().copied());
                     }
                 }
-                rustc_middle::mir::Const::Val(rustc_middle::mir::ConstValue::Scalar(rustc_middle::mir::interpret::Scalar::Ptr(pointer, _)), _) => self.alloc(pointer.provenance.alloc_id(), 0),
+                rustc_middle::mir::Const::Val(rustc_middle::mir::ConstValue::Scalar(rustc_middle::mir::interpret::Scalar::Ptr(pointer, _)), _) => {
+                    self.alloc(pointer.provenance.alloc_id(), 0)
+                }
                 rustc_middle::mir::Const::Val(rustc_middle::mir::ConstValue::Indirect { alloc_id, .. }, _) => self.alloc(alloc_id, 0),
                 rustc_middle::mir::Const::Val(rustc_middle::mir::ConstValue::Slice { alloc_id, .. }, _) => self.alloc(alloc_id, 0),
                 _ => {}
@@ -670,8 +758,16 @@ fn mentions_of(tcx: TyCtxt<'_>, def: DefId, implementors: &HashMap<DefId, Vec<De
             self.add_ty(decl.ty);
         }
     }
-    let Some(body) = body_of(tcx, def).or_else(|| extern_body(tcx, def, workspace)) else { return Vec::new() };
-    let mut walk = Walk { tcx, implementors, workspace, typing: ty::TypingEnv::post_analysis(tcx, def), found: HashSet::new() };
+    let Some(body) = body_of(tcx, def).or_else(|| extern_body(tcx, def, workspace)) else {
+        return Vec::new();
+    };
+    let mut walk = Walk {
+        tcx,
+        implementors,
+        workspace,
+        typing: ty::TypingEnv::post_analysis(tcx, def),
+        found: HashSet::new(),
+    };
     walk.visit_body(body);
     for constant in body.required_consts() {
         walk.visit_const_operand(constant, rustc_middle::mir::Location::START);
@@ -758,7 +854,10 @@ pub(crate) fn interface_hash(tcx: TyCtxt<'_>) -> Option<String> {
         let mut values: Vec<(Fingerprint, Fingerprint)> = Vec::new();
         for item in tcx.iter_local_def_id() {
             let def = item.to_def_id();
-            let evaluated = matches!(tcx.def_kind(def), DefKind::Const { .. } | DefKind::AssocConst { .. } | DefKind::Static { .. }) || (matches!(tcx.def_kind(def), DefKind::Fn | DefKind::AssocFn) && tcx.is_const_fn(def));
+            let evaluated = matches!(
+                tcx.def_kind(def),
+                DefKind::Const { .. } | DefKind::AssocConst { .. } | DefKind::Static { .. }
+            ) || (matches!(tcx.def_kind(def), DefKind::Fn | DefKind::AssocFn) && tcx.is_const_fn(def));
             if evaluated && let Some(hash) = mir_hash(tcx, def) {
                 values.push((tcx.def_path_hash(def).0, hash));
             }
@@ -784,14 +883,21 @@ pub(crate) fn write_interface(args: &[String], hash: &str) {
         let flag = if arg == "-C" { args.get(at + 1)? } else { arg.strip_prefix("-C")? };
         flag.strip_prefix("extra-filename=").map(str::to_string)
     });
-    let (Some(folder), Some(name), Some(extra)) = (value("--out-dir"), value("--crate-name"), extra) else { return };
-    if !args.windows(2).any(|pair| pair[0] == "--crate-type" && matches!(pair[1].as_str(), "lib" | "rlib")) {
+    let (Some(folder), Some(name), Some(extra)) = (value("--out-dir"), value("--crate-name"), extra) else {
+        return;
+    };
+    if !args
+        .windows(2)
+        .any(|pair| pair[0] == "--crate-type" && matches!(pair[1].as_str(), "lib" | "rlib"))
+    {
         return;
     }
     let folder = std::path::Path::new(&folder);
     let interface = folder.join(format!("lib{name}{extra}.semilla-interface"));
     let _ = std::fs::remove_file(&interface);
-    let Some(state) = file_state(&folder.join(format!("lib{name}{extra}.rmeta"))) else { return };
+    let Some(state) = file_state(&folder.join(format!("lib{name}{extra}.rmeta"))) else {
+        return;
+    };
     let _ = std::fs::write(interface, format!("{INTERFACE_FORMAT} {state} {hash}\n"));
 }
 
@@ -847,7 +953,9 @@ fn local_part_now(tcx: TyCtxt<'_>) -> (Fingerprint, HashMap<DefId, Vec<DefId>>) 
                     add(stable(tcx, &header.trait_ref.skip_binder()));
                     let is_drop = Some(header.trait_ref.skip_binder().def_id) == drop_trait;
                     for impl_item in tcx.associated_item_def_ids(def) {
-                        let Some(trait_item) = tcx.associated_item(*impl_item).trait_item_def_id() else { continue };
+                        let Some(trait_item) = tcx.associated_item(*impl_item).trait_item_def_id() else {
+                            continue;
+                        };
                         implementors.entry(trait_item).or_default().push(*impl_item);
                         // The drop glue of a type runs the body of its `Drop` impl.
                         if is_drop && let Some(hash) = crate::guarded(|| mir_hash(tcx, *impl_item)).flatten() {
@@ -858,7 +966,10 @@ fn local_part_now(tcx: TyCtxt<'_>) -> (Fingerprint, HashMap<DefId, Vec<DefId>>) 
             }
             _ => {}
         }
-        if matches!(kind, DefKind::Struct | DefKind::Enum | DefKind::Union | DefKind::Impl { .. } | DefKind::Trait | DefKind::Fn | DefKind::AssocFn) {
+        if matches!(
+            kind,
+            DefKind::Struct | DefKind::Enum | DefKind::Union | DefKind::Impl { .. } | DefKind::Trait | DefKind::Fn | DefKind::AssocFn
+        ) {
             // The clauses, with no span.
             for (clause, _) in tcx.clauses_of(def).clauses {
                 add(stable(tcx, clause));
@@ -873,4 +984,3 @@ fn local_part_now(tcx: TyCtxt<'_>) -> (Fingerprint, HashMap<DefId, Vec<DefId>>) 
     }
     (hasher.finish(), implementors)
 }
-

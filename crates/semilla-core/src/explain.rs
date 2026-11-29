@@ -83,19 +83,30 @@ impl EntryState {
         let line = self.state_line();
         match self.state {
             // [R106.2-3] A false statement covers no place: the entry is what Semilla gives alone.
-            State::Derived | State::Follows if !self.false_statement.is_empty() => format!("{line}; the statement {} that names it is false: its places are a part of the rest (R106.2-3)", self.false_statement),
+            State::Derived | State::Follows if !self.false_statement.is_empty() => format!(
+                "{line}; the statement {} that names it is false: its places are a part of the rest (R106.2-3)",
+                self.false_statement
+            ),
             _ => line,
         }
     }
 
     fn state_line(&self) -> String {
         match self.state {
-            State::Remaining if !self.sentence.is_empty() => format!("stated by {}, not checked (a sentence on a scope); Semilla alone: {}", self.sentence, self.why),
+            State::Remaining if !self.sentence.is_empty() => format!(
+                "stated by {}, not checked (a sentence on a scope); Semilla alone: {}",
+                self.sentence, self.why
+            ),
             State::Remaining => format!("remaining: {}", self.why),
             State::Follows => format!("follows {}: {}", self.by, self.why),
             State::Form => format!("stated by {}: the form holds ({})", self.by, self.why),
             State::Derived if self.follows.is_empty() => format!("derived by Semilla: {}", self.why),
-            State::Derived => format!("derived by Semilla: {}; {} line(s) follow it: {}", self.why, self.follows.iter().map(Position::lines).sum::<usize>(), Position::list(&self.follows)),
+            State::Derived => format!(
+                "derived by Semilla: {}; {} line(s) follow it: {}",
+                self.why,
+                self.follows.iter().map(Position::lines).sum::<usize>(),
+                Position::list(&self.follows)
+            ),
         }
     }
 }
@@ -157,7 +168,12 @@ pub struct Line {
 
 impl Line {
     fn position(&self) -> Position {
-        Position { file: self.file.clone(), old: self.old, start: self.line, end: self.line }
+        Position {
+            file: self.file.clone(),
+            old: self.old,
+            start: self.line,
+            end: self.line,
+        }
     }
 }
 
@@ -209,11 +225,26 @@ pub fn changed_lines(step: &StepReport) -> Vec<Position> {
         .flat_map(|hunk| {
             [true, false].into_iter().filter_map(move |old| {
                 let (start, count) = hunk.side(old);
-                (count > 0).then(|| Position { file: hunk.file.clone(), old, start, end: start + count - 1 })
+                (count > 0).then(|| Position {
+                    file: hunk.file.clone(),
+                    old,
+                    start,
+                    end: start + count - 1,
+                })
             })
         })
         .collect();
-    let mut out: Vec<Position> = Position::normal(ranges).into_iter().flat_map(|range| (range.start..=range.end).map(move |line| Position { file: range.file.clone(), old: range.old, start: line, end: line })).collect();
+    let mut out: Vec<Position> = Position::normal(ranges)
+        .into_iter()
+        .flat_map(|range| {
+            (range.start..=range.end).map(move |line| Position {
+                file: range.file.clone(),
+                old: range.old,
+                start: line,
+                end: line,
+            })
+        })
+        .collect();
     out.dedup();
     out
 }
@@ -241,7 +272,13 @@ pub fn explain(step: &StepReport) -> Explained {
     }
     let mut lines = Vec::with_capacity(changed.len());
     for position in changed {
-        let holders: Vec<&Fact> = by_file.get(position.file.as_str()).into_iter().flatten().copied().filter(|fact| has_line(fact, &position)).collect();
+        let holders: Vec<&Fact> = by_file
+            .get(position.file.as_str())
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|fact| has_line(fact, &position))
+            .collect();
         // The state of each holder for this line.
         let mut best: Option<(Group, String, bool)> = None;
         let mut open: Option<String> = None;
@@ -264,13 +301,38 @@ pub fn explain(step: &StepReport) -> Explained {
             }
         }
         let found = match (open, best) {
-            (None, Some((group, by, follows))) => Line { file: position.file.clone(), old: position.old, line: position.start, group, by, follows },
+            (None, Some((group, by, follows))) => Line {
+                file: position.file.clone(),
+                old: position.old,
+                line: position.start,
+                group,
+                by,
+                follows,
+            },
             (open, _) => {
                 // [R102.6-1] The narrowest sentence explains a line that nothing else explains.
-                let sentence = step.sentences.iter().filter(|sentence| sentence.holds(&position)).min_by_key(|sentence| (sentence.width(), sentence.id.clone()));
+                let sentence = step
+                    .sentences
+                    .iter()
+                    .filter(|sentence| sentence.holds(&position))
+                    .min_by_key(|sentence| (sentence.width(), sentence.id.clone()));
                 match sentence {
-                    Some(sentence) => Line { file: position.file.clone(), old: position.old, line: position.start, group: Group::Sentence, by: sentence.id.clone(), follows: false },
-                    None => Line { file: position.file.clone(), old: position.old, line: position.start, group: Group::Remaining, by: open.unwrap_or_default(), follows: false },
+                    Some(sentence) => Line {
+                        file: position.file.clone(),
+                        old: position.old,
+                        line: position.start,
+                        group: Group::Sentence,
+                        by: sentence.id.clone(),
+                        follows: false,
+                    },
+                    None => Line {
+                        file: position.file.clone(),
+                        old: position.old,
+                        line: position.start,
+                        group: Group::Remaining,
+                        by: open.unwrap_or_default(),
+                        follows: false,
+                    },
                 }
             }
         };
@@ -300,7 +362,11 @@ pub fn coverage_line(step: &StepReport, explained: &Explained) -> String {
         }
     }
     let follows = explained.follows();
-    let follows = if follows == 0 { String::new() } else { format!(", {follows} follow other entries") };
+    let follows = if follows == 0 {
+        String::new()
+    } else {
+        format!(", {follows} follow other entries")
+    };
     format!(
         "changed lines: {total}; derived by Semilla: {derived} ({}{follows}); stated: {} (form: {form}, sentence only: {sentence}; {}); remaining: {remaining} ({})",
         plural(entries, "entry").replace("entrys", "entries"),
@@ -337,7 +403,12 @@ pub fn after_intent_line(step: &StepReport, explained: &Explained) -> Option<Str
 /// [R102.7-3] The last line of `semilla step` and `semilla fact`: `remaining diff: H hunk(s), L of
 /// T changed line(s)`.
 pub fn remaining_line(step: &StepReport, explained: &Explained) -> String {
-    format!("remaining diff: {} hunk(s), {} of {} changed line(s)", step.remaining.len(), explained.count(Group::Remaining), explained.lines.len())
+    format!(
+        "remaining diff: {} hunk(s), {} of {} changed line(s)",
+        step.remaining.len(),
+        explained.count(Group::Remaining),
+        explained.lines.len()
+    )
 }
 
 /// [R102.7-1] One hunk of the remaining diff: a normal unified diff hunk with context, its
@@ -372,9 +443,25 @@ impl RemainingHunk {
     /// The lines of the hunk in an output: the head, the diff lines, the cause, the nearest
     /// statement, and the hints.
     pub fn text(&self) -> Vec<String> {
-        let mut out = vec![format!("{} {}", self.header, if self.item.is_empty() { String::new() } else { format!("`{}`", self.item) }).trim_end().to_string()];
+        let mut out = vec![
+            format!(
+                "{} {}",
+                self.header,
+                if self.item.is_empty() {
+                    String::new()
+                } else {
+                    format!("`{}`", self.item)
+                }
+            )
+            .trim_end()
+            .to_string(),
+        ];
         out.extend(self.lines.iter().cloned());
-        let entries = if self.entries.is_empty() { String::new() } else { format!(" ({})", self.entries.join(", ")) };
+        let entries = if self.entries.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", self.entries.join(", "))
+        };
         out.push(format!("  cause{entries}: {}", self.cause));
         if !self.nearest.is_empty() {
             out.push(format!("  nearest statement: {}", self.nearest));
@@ -399,7 +486,10 @@ pub fn remaining_lines(step: &StepReport, limit: Option<usize>, command: &str) -
     for (at, hunk) in step.remaining.iter().enumerate() {
         if limit.is_some_and(|limit| shown >= limit) {
             let rest: usize = step.remaining[at..].iter().map(|hunk| hunk.changed).sum();
-            out.push(format!("… {} more hunk(s) with {rest} changed line(s) ({command})", step.remaining.len() - at));
+            out.push(format!(
+                "… {} more hunk(s) with {rest} changed line(s) ({command})",
+                step.remaining.len() - at
+            ));
             break;
         }
         if hunk.file != file {
@@ -455,26 +545,67 @@ pub fn proves_lines(report: &StepReport, before: Option<usize>) -> Vec<String> {
     }
     out.push("what each statement proves:".to_string());
     for statement in &report.method_calls {
-        let lines: Vec<&crate::explain::Line> = explained.lines.iter().filter(|line| !statement.id.is_empty() && line.by == statement.id && matches!(line.group, crate::explain::Group::Form | crate::explain::Group::Sentence)).collect();
-        let mut places: Vec<String> = lines.iter().take(6).map(|line| format!("{}:{}{}", line.file, if line.old { "-" } else { "" }, line.line)).collect();
+        let lines: Vec<&crate::explain::Line> = explained
+            .lines
+            .iter()
+            .filter(|line| {
+                !statement.id.is_empty()
+                    && line.by == statement.id
+                    && matches!(line.group, crate::explain::Group::Form | crate::explain::Group::Sentence)
+            })
+            .collect();
+        let mut places: Vec<String> = lines
+            .iter()
+            .take(6)
+            .map(|line| format!("{}:{}{}", line.file, if line.old { "-" } else { "" }, line.line))
+            .collect();
         if lines.len() > 6 {
             places.push(format!("and {} more", lines.len() - 6));
         }
-        let names: Vec<String> = [(!statement.group.is_empty()).then(|| format!("group `{}`", statement.group)), (!statement.id.is_empty()).then(|| statement.id.clone())].into_iter().flatten().collect();
-        let names = if names.is_empty() { String::new() } else { format!(" ({})", names.join(", ")) };
-        let only = if statement.result == "shown" { String::new() } else if places.is_empty() { "; only it explains 0 changed line(s)".to_string() } else { format!("; only it explains {} changed line(s): {}", lines.len(), places.join(", ")) };
-        out.push(format!("  {} at {}:{}{names}: {}{only}", statement.method, statement.file, statement.line, statement.result));
+        let names: Vec<String> = [
+            (!statement.group.is_empty()).then(|| format!("group `{}`", statement.group)),
+            (!statement.id.is_empty()).then(|| statement.id.clone()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let names = if names.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", names.join(", "))
+        };
+        let only = if statement.result == "shown" {
+            String::new()
+        } else if places.is_empty() {
+            "; only it explains 0 changed line(s)".to_string()
+        } else {
+            format!("; only it explains {} changed line(s): {}", lines.len(), places.join(", "))
+        };
+        out.push(format!(
+            "  {} at {}:{}{names}: {}{only}",
+            statement.method, statement.file, statement.line, statement.result
+        ));
         // At most three lines below the first line.
         let mut below: Vec<String> = Vec::new();
         if !statement.check.is_empty() {
             // The binding of the holes at the first site, from the entry of the statement.
             // Only a pair of code has holes; a binding on one line.
-            let binding = report.facts.iter().filter(|fact| statement.check.contains("closure pair fits") && fact.source.iter().any(|source| *source == statement.id)).find_map(|fact| fact.check.split_once("at the first site ").map(|(_, rest)| rest.split("; ").next().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ")));
+            let binding = report
+                .facts
+                .iter()
+                .filter(|fact| statement.check.contains("closure pair fits") && fact.source.iter().any(|source| *source == statement.id))
+                .find_map(|fact| {
+                    fact.check
+                        .split_once("at the first site ")
+                        .map(|(_, rest)| rest.split("; ").next().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" "))
+                });
             let check = match binding {
-                Some(binding) if !statement.check.contains("at the first site") && !binding.is_empty() => match statement.check.split_once("; case table: ") {
-                    Some((head, table)) => format!("{head}; at the first site {binding}; case table: {table}"),
-                    None => format!("{}; at the first site {binding}", statement.check),
-                },
+                Some(binding) if !statement.check.contains("at the first site") && !binding.is_empty() => {
+                    match statement.check.split_once("; case table: ") {
+                        Some((head, table)) => format!("{head}; at the first site {binding}; case table: {table}"),
+                        None => format!("{}; at the first site {binding}", statement.check),
+                    }
+                }
                 _ => statement.check.split_whitespace().collect::<Vec<_>>().join(" "),
             };
             below.push(format!("    check: {check}"));
@@ -504,16 +635,41 @@ mod tests {
     use crate::report::{DiffHunk, Fact};
 
     fn at(old: bool, start: usize, end: usize) -> Position {
-        Position { file: "src/lib.rs".into(), old, start, end }
+        Position {
+            file: "src/lib.rs".into(),
+            old,
+            start,
+            end,
+        }
     }
 
     fn fact(id: &str, positions: Vec<Position>, state: State) -> Fact {
-        Fact { id: id.into(), positions, state: Some(EntryState { state, by: "Semilla".into(), why: "a test".into(), ..Default::default() }), ..Default::default() }
+        Fact {
+            id: id.into(),
+            positions,
+            state: Some(EntryState {
+                state,
+                by: "Semilla".into(),
+                why: "a test".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
     }
 
     /// A step with 6 changed lines: old 2-3, new 2-5.
     fn step(facts: Vec<Fact>) -> StepReport {
-        StepReport { facts, hunks: vec![DiffHunk { file: "src/lib.rs".into(), old_start: 2, old_count: 2, new_start: 2, new_count: 4 }], ..Default::default() }
+        StepReport {
+            facts,
+            hunks: vec![DiffHunk {
+                file: "src/lib.rs".into(),
+                old_start: 2,
+                old_count: 2,
+                new_start: 2,
+                new_count: 4,
+            }],
+            ..Default::default()
+        }
     }
 
     // rule+ R102.2-1
@@ -523,19 +679,40 @@ mod tests {
     fn each_changed_line_is_in_exactly_one_group_and_a_line_of_no_entry_is_remaining() {
         // R102.2-1 (positive): a line of a derived entry is explained; a line of a remaining
         // entry is not.
-        let report = step(vec![fact("f1", vec![at(true, 2, 3), at(false, 2, 3)], State::Derived), fact("f2", vec![at(false, 4, 4)], State::Remaining)]);
+        let report = step(vec![
+            fact("f1", vec![at(true, 2, 3), at(false, 2, 3)], State::Derived),
+            fact("f2", vec![at(false, 4, 4)], State::Remaining),
+        ]);
         let found = explain(&report);
         assert_eq!(found.lines.len(), 6);
         assert_eq!((found.count(Group::Derived), found.count(Group::Remaining)), (4, 2));
         // R102.2-1 (negative): a line that no entry holds (new line 5) is remaining, never lost.
-        assert!(found.lines.iter().any(|line| line.line == 5 && !line.old && line.group == Group::Remaining && line.by.is_empty()));
+        assert!(
+            found
+                .lines
+                .iter()
+                .any(|line| line.line == 5 && !line.old && line.group == Group::Remaining && line.by.is_empty())
+        );
         // A line of two entries is explained only when each entry is explained.
-        let both = step(vec![fact("f1", vec![at(false, 2, 5), at(true, 2, 3)], State::Derived), fact("f2", vec![at(false, 2, 2)], State::Remaining)]);
+        let both = step(vec![
+            fact("f1", vec![at(false, 2, 5), at(true, 2, 3)], State::Derived),
+            fact("f2", vec![at(false, 2, 2)], State::Remaining),
+        ]);
         let found = explain(&both);
-        assert!(found.lines.iter().any(|line| line.line == 2 && !line.old && line.group == Group::Remaining && line.by == "f2"));
+        assert!(
+            found
+                .lines
+                .iter()
+                .any(|line| line.line == 2 && !line.old && line.group == Group::Remaining && line.by == "f2")
+        );
         // R102.8-1: the sum holds: T = D + S + R, and S = F + Q.
         let line = coverage_line(&both, &found);
-        assert!(line.starts_with("changed lines: 6; derived by Semilla: 5 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 1 ("), "{line}");
+        assert!(
+            line.starts_with(
+                "changed lines: 6; derived by Semilla: 5 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 1 ("
+            ),
+            "{line}"
+        );
     }
 
     // rule+ R102.6-1
@@ -543,10 +720,23 @@ mod tests {
     // rule+ R102.6-4
     #[test]
     fn the_narrowest_sentence_explains_a_remaining_line_and_never_a_derived_line() {
-        let mut report = step(vec![fact("f1", vec![at(true, 2, 3), at(false, 2, 3)], State::Remaining), fact("f2", vec![at(false, 4, 5)], State::Derived)]);
+        let mut report = step(vec![
+            fact("f1", vec![at(true, 2, 3), at(false, 2, 3)], State::Remaining),
+            fact("f2", vec![at(false, 4, 5)], State::Derived),
+        ]);
         report.sentences = vec![
-            Sentence { id: "a1".into(), scope: "depot::shop".into(), text: "the module".into(), lines: vec![at(true, 1, 30), at(false, 1, 30)] },
-            Sentence { id: "a2".into(), scope: "depot::shop::pick".into(), text: "the item".into(), lines: vec![at(true, 2, 2), at(false, 2, 2)] },
+            Sentence {
+                id: "a1".into(),
+                scope: "depot::shop".into(),
+                text: "the module".into(),
+                lines: vec![at(true, 1, 30), at(false, 1, 30)],
+            },
+            Sentence {
+                id: "a2".into(),
+                scope: "depot::shop::pick".into(),
+                text: "the item".into(),
+                lines: vec![at(true, 2, 2), at(false, 2, 2)],
+            },
         ];
         let found = explain(&report);
         // R102.6-1 (positive): the narrowest sentence wins for its lines; the module sentence
@@ -555,7 +745,13 @@ mod tests {
         assert_eq!(found.lines.iter().filter(|line| line.by == "a1").count(), 2);
         // R102.6-1 (negative): a derived line stays derived (a sentence explains only the lines
         // that nothing else explains).
-        assert!(found.lines.iter().filter(|line| line.line >= 4 && !line.old).all(|line| line.group == Group::Derived));
+        assert!(
+            found
+                .lines
+                .iter()
+                .filter(|line| line.line >= 4 && !line.old)
+                .all(|line| line.group == Group::Derived)
+        );
         // R102.6-4: a sentence is "stated, not checked", never "the form holds".
         assert_eq!(found.count(Group::Form), 0);
         // R102.8-1: the sentence lines are a part of the count "stated".
@@ -563,8 +759,17 @@ mod tests {
         assert!(line.contains("stated: 4 (form: 0, sentence only: 4; 2 statements)"), "{line}");
         let lines = sentence_lines(&report, &found);
         assert!(lines.iter().all(|line| line.contains("stated, not checked")), "{lines:?}");
-        let state = EntryState { state: State::Remaining, sentence: "a1".into(), why: "a new shape".into(), ..Default::default() };
-        assert!(state.line().starts_with("stated by a1, not checked (a sentence on a scope)"), "{}", state.line());
+        let state = EntryState {
+            state: State::Remaining,
+            sentence: "a1".into(),
+            why: "a new shape".into(),
+            ..Default::default()
+        };
+        assert!(
+            state.line().starts_with("stated by a1, not checked (a sentence on a scope)"),
+            "{}",
+            state.line()
+        );
     }
 
     // rule+ R102.5-1

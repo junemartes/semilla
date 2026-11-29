@@ -6,14 +6,18 @@
 
 use std::collections::BTreeSet;
 
-use semilla_core::report::{parse_tag, Fact, Place, Position, StepReport, Tag};
+use semilla_core::report::{Fact, Place, Position, StepReport, Tag, parse_tag};
 use semilla_syntax::Workspace;
 
 use crate::{StepInput, StepOutcome};
 
 /// The text of a file of a tree.
 fn file_text<'a>(workspace: &'a Workspace, file: &str) -> Option<&'a str> {
-    workspace.rust_files.get(file).or_else(|| workspace.other_files.get(file)).map(String::as_str)
+    workspace
+        .rust_files
+        .get(file)
+        .or_else(|| workspace.other_files.get(file))
+        .map(String::as_str)
 }
 
 /// The count of the lines of a file of a tree, or `None` if the tree does not have the file as
@@ -41,8 +45,21 @@ fn selected<'a>(report: &'a StepReport, places: &[Place]) -> Selected<'a> {
 
 /// The lines of a fact that the tag does not select.
 fn outside(fact: &Fact, selected: &Selected) -> Vec<Position> {
-    let lines = fact.positions.iter().flat_map(|position| (position.start..=position.end).map(move |line| (position, line)));
-    Position::normal(lines.filter(|(position, line)| !selected.contains(&(position.file.as_str(), position.old, *line))).map(|(position, line)| Position { file: position.file.clone(), old: position.old, start: line, end: line }).collect())
+    let lines = fact
+        .positions
+        .iter()
+        .flat_map(|position| (position.start..=position.end).map(move |line| (position, line)));
+    Position::normal(
+        lines
+            .filter(|(position, line)| !selected.contains(&(position.file.as_str(), position.old, *line)))
+            .map(|(position, line)| Position {
+                file: position.file.clone(),
+                old: position.old,
+                start: line,
+                end: line,
+            })
+            .collect(),
+    )
 }
 
 /// The place of a fact in a tag (design 55.3, rules 4 and 5).
@@ -87,11 +104,28 @@ fn nearest(report: &StepReport, place: &Place) -> Vec<String> {
     let Some((old, start, end)) = place.lines else { return Vec::new() };
     let mut found: Vec<Position> = Vec::new();
     for tree in [old, !old] {
-        let all = Position::normal(report.facts.iter().flat_map(|fact| fact.positions.iter()).chain(&report.no_fact).filter(|position| position.file == place.file && position.old == tree).cloned().collect());
+        let all = Position::normal(
+            report
+                .facts
+                .iter()
+                .flat_map(|fact| fact.positions.iter())
+                .chain(&report.no_fact)
+                .filter(|position| position.file == place.file && position.old == tree)
+                .cloned()
+                .collect(),
+        );
         // The line numbers of the other tree do not compare with the place: its first and
         // its last position help the agent as well as a nearer one.
-        let before = if tree == old { all.iter().filter(|position| position.end < start).next_back() } else { all.first() };
-        let after = if tree == old { all.iter().find(|position| position.start > end) } else { all.last().filter(|_| all.len() > 1) };
+        let before = if tree == old {
+            all.iter().filter(|position| position.end < start).next_back()
+        } else {
+            all.first()
+        };
+        let after = if tree == old {
+            all.iter().find(|position| position.start > end)
+        } else {
+            all.last().filter(|_| all.len() > 1)
+        };
         found.extend(before.into_iter().chain(after).cloned());
         if !found.is_empty() {
             break;
@@ -104,16 +138,33 @@ fn nearest(report: &StepReport, place: &Place) -> Vec<String> {
 fn one_tag(input: &StepInput, report: &StepReport, text: &str) -> Tag {
     let (places, name) = match parse_tag(text) {
         Ok(found) => found,
-        Err(error) => return Tag { name: text.to_string(), error: Some(error), form: true, ..Default::default() },
+        Err(error) => {
+            return Tag {
+                name: text.to_string(),
+                error: Some(error),
+                form: true,
+                ..Default::default()
+            };
+        }
     };
-    let mut tag = Tag { name, places: places.iter().map(Place::text).collect(), ..Default::default() };
+    let mut tag = Tag {
+        name,
+        places: places.iter().map(Place::text).collect(),
+        ..Default::default()
+    };
     let changed: BTreeSet<&str> = report.hunks.iter().map(|hunk| hunk.file.as_str()).collect();
     for place in &places {
         // The form: a line number after the last line of the file.
         if let Some((old, _, end)) = place.lines.filter(|_| !place.empty) {
             let tree = if old { input.before } else { input.after };
             if let Some(count) = line_count(tree, &place.file).filter(|count| end > *count) {
-                tag.error = Some(format!("the position `{}` of the tag `{}` is after the last line: `{}` has {count} line(s) in the {} tree", place.text(), tag.name, place.file, if old { "old" } else { "new" }));
+                tag.error = Some(format!(
+                    "the position `{}` of the tag `{}` is after the last line: `{}` has {count} line(s) in the {} tree",
+                    place.text(),
+                    tag.name,
+                    place.file,
+                    if old { "old" } else { "new" }
+                ));
                 tag.form = true;
                 return tag;
             }
@@ -124,16 +175,42 @@ fn one_tag(input: &StepInput, report: &StepReport, text: &str) -> Tag {
         }
         let cause = if !changed.contains(place.file.as_str()) {
             let mut files: Vec<&str> = changed.iter().copied().collect();
-            let more = if files.len() > 6 { format!(", and {} more", files.len() - 6) } else { String::new() };
+            let more = if files.len() > 6 {
+                format!(", and {} more", files.len() - 6)
+            } else {
+                String::new()
+            };
             files.truncate(6);
-            format!("the step does not change the file `{}`; the changed files: {}{more}", place.file, files.join(", "))
+            format!(
+                "the step does not change the file `{}`; the changed files: {}{more}",
+                place.file,
+                files.join(", ")
+            )
         } else if place.empty {
-            let headers: Vec<String> = report.hunks.iter().filter(|hunk| hunk.file == place.file).map(|hunk| hunk.header()).collect();
-            let more = if headers.len() > 6 { format!(", and {} more", headers.len() - 6) } else { String::new() };
-            format!("no hunk of `{}` has the side `{}`; the hunks of the file: {}{more}", place.file, place.text().rsplit(':').next().unwrap_or_default(), headers[..headers.len().min(6)].join(", "))
+            let headers: Vec<String> = report
+                .hunks
+                .iter()
+                .filter(|hunk| hunk.file == place.file)
+                .map(|hunk| hunk.header())
+                .collect();
+            let more = if headers.len() > 6 {
+                format!(", and {} more", headers.len() - 6)
+            } else {
+                String::new()
+            };
+            format!(
+                "no hunk of `{}` has the side `{}`; the hunks of the file: {}{more}",
+                place.file,
+                place.text().rsplit(':').next().unwrap_or_default(),
+                headers[..headers.len().min(6)].join(", ")
+            )
         } else {
             let near = nearest(report, place);
-            format!("the step has no edit in `{}`; the nearest positions with an edit: {}", place.text(), near.join(", "))
+            format!(
+                "the step has no edit in `{}`; the nearest positions with an edit: {}",
+                place.text(),
+                near.join(", ")
+            )
         };
         tag.error = Some(format!("the tag `{}` has a position with no edit: {cause}", tag.name));
         return tag;
@@ -144,7 +221,11 @@ fn one_tag(input: &StepInput, report: &StepReport, text: &str) -> Tag {
             InTag::Full => tag.facts.push(fact.id.clone()),
             InTag::Part => {
                 tag.partial.push(fact.id.clone());
-                tag.notes.push(format!("in part: {} has lines that are not in the tag: {}", fact.id, Position::list(&outside(fact, &selected))));
+                tag.notes.push(format!(
+                    "in part: {} has lines that are not in the tag: {}",
+                    fact.id,
+                    Position::list(&outside(fact, &selected))
+                ));
             }
             InTag::No => {}
         }
@@ -170,9 +251,27 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
                 return String::new();
             }
             let facts: Vec<&Fact> = agent.facts.iter().filter_map(|id| report.fact(id)).collect();
-            let items: BTreeSet<String> = facts.iter().map(|fact| fact.at.as_ref().map(|at| at.item.clone()).or_else(|| fact.file.clone()).unwrap_or_default()).collect();
-            let part = if agent.partial.is_empty() { String::new() } else { format!(", and a part of {} more fact(s)", agent.partial.len()) };
-            format!("covers {} fact(s) in {} item(s) with {} changed line(s){part}", facts.len(), items.len(), report.line_count(&agent.facts))
+            let items: BTreeSet<String> = facts
+                .iter()
+                .map(|fact| {
+                    fact.at
+                        .as_ref()
+                        .map(|at| at.item.clone())
+                        .or_else(|| fact.file.clone())
+                        .unwrap_or_default()
+                })
+                .collect();
+            let part = if agent.partial.is_empty() {
+                String::new()
+            } else {
+                format!(", and a part of {} more fact(s)", agent.partial.len())
+            };
+            format!(
+                "covers {} fact(s) in {} item(s) with {} changed line(s){part}",
+                facts.len(),
+                items.len(),
+                report.line_count(&agent.facts)
+            )
         })
         .collect();
     for (agent, width) in report.agent_facts.iter_mut().zip(widths) {

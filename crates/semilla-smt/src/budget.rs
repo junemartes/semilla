@@ -99,10 +99,13 @@ pub fn with<R>(budget: Option<Budget>, f: impl FnOnce() -> R) -> (R, u64) {
     let start = used();
     let own = budget.map(|budget| (start.saturating_add(budget.steps), budget.safety));
     let end = match (outer, own) {
-        (Some((a, x)), Some((b, y))) => Some((a.min(b), match (x, y) {
-            (Some(x), Some(y)) => Some(x.min(y)),
-            (x, y) => x.or(y),
-        })),
+        (Some((a, x)), Some((b, y))) => Some((
+            a.min(b),
+            match (x, y) {
+                (Some(x), Some(y)) => Some(x.min(y)),
+                (x, y) => x.or(y),
+            },
+        )),
         (a, b) => a.or(b),
     };
     END.with(|cell| cell.set(end));

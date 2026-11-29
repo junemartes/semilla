@@ -19,7 +19,7 @@ use std::fmt::Write as _;
 use serde::Serialize;
 
 use semilla_core::view::FlowGraph;
-use semilla_core::{text, Category, Report, Uncovered};
+use semilla_core::{Category, Report, Uncovered, text};
 
 use crate::ctx::{Ctx, category_label, contains, item_of};
 use crate::review::ReviewFile;
@@ -142,7 +142,11 @@ pub fn render_html(data: &UiData) -> String {
     let _ = writeln!(out, "<h1>{}</h1>", esc(&model.title()));
     let _ = writeln!(out, "<p class=\"muted\">{}</p>", esc(text::AGENT_TEXT_NOTE));
     // An uncovered change is an internal error. The report shows the part only when one exists.
-    let uncovered = if model.uncovered().is_empty() { "" } else { "<a href=\"#uncovered\">Uncovered changes</a>" };
+    let uncovered = if model.uncovered().is_empty() {
+        ""
+    } else {
+        "<a href=\"#uncovered\">Uncovered changes</a>"
+    };
     let _ = writeln!(
         out,
         "<nav class=\"toc\"><a href=\"#summary\">Summary</a><a href=\"#groups\">Groups</a>{uncovered}\
@@ -210,10 +214,18 @@ fn md_remaining(out: &mut String, model: &Model) {
         return;
     }
     let _ = writeln!(out, "## Remaining diff\n");
-    let _ = writeln!(out, "Nothing explains these lines: no entry that Semilla derives, no statement whose form holds, no entry that they follow, and no sentence of the agent.\n");
+    let _ = writeln!(
+        out,
+        "Nothing explains these lines: no entry that Semilla derives, no statement whose form holds, no entry that they follow, and no sentence of the agent.\n"
+    );
     for step in steps {
         let explained = semilla_core::explain::explain(step);
-        let _ = writeln!(out, "Step {}: {}\n", step.step, md(&semilla_core::explain::coverage_line(step, &explained)));
+        let _ = writeln!(
+            out,
+            "Step {}: {}\n",
+            step.step,
+            md(&semilla_core::explain::coverage_line(step, &explained))
+        );
         for line in semilla_core::explain::sentence_lines(step, &explained) {
             let _ = writeln!(out, "- {}", md_with_code(&line));
         }
@@ -254,13 +266,20 @@ impl<'a> Model<'a> {
     fn new(data: &'a UiData) -> Model<'a> {
         let ctx = Ctx::new(data.clone());
         let summary = summary::changeset(&ctx, &ReviewFile::default());
-        let views: Vec<&ClaimView> =
-            summary.groups.iter().flat_map(|group| group.subgroups.iter()).flat_map(|sub| sub.claims.iter()).collect();
+        let views: Vec<&ClaimView> = summary
+            .groups
+            .iter()
+            .flat_map(|group| group.subgroups.iter())
+            .flat_map(|sub| sub.claims.iter())
+            .collect();
 
         // The flow views: first in the order of the claims that use them, then the others.
         let mut flows: Vec<usize> = Vec::new();
         for view in &views {
-            if let Some(index) = view.flow.as_deref().and_then(|function| data.flows.iter().position(|flow| flow.function == function))
+            if let Some(index) = view
+                .flow
+                .as_deref()
+                .and_then(|function| data.flows.iter().position(|flow| flow.function == function))
                 && !flows.contains(&index)
             {
                 flows.push(index);
@@ -275,7 +294,10 @@ impl<'a> Model<'a> {
         // The sources: first in the order of the claims, then the others. Only changed texts.
         let mut sources: Vec<String> = Vec::new();
         let mut seen: BTreeSet<String> = BTreeSet::new();
-        let keys = views.iter().filter_map(|view| view.at.as_deref()).filter_map(|at| ctx.source(at).map(|(key, _)| key.to_string()));
+        let keys = views
+            .iter()
+            .filter_map(|view| view.at.as_deref())
+            .filter_map(|at| ctx.source(at).map(|(key, _)| key.to_string()));
         for key in keys.chain(data.sources.keys().cloned()) {
             if seen.insert(key.clone()) && data.sources.get(&key).is_some_and(|pair| pair.before != pair.after) {
                 sources.push(key);
@@ -284,8 +306,18 @@ impl<'a> Model<'a> {
         // Only the smallest changed parts: a source goes out when a changed part of the same
         // item is inside it (for example `f/S0/cond` is inside `f`).
         let changed = sources.clone();
-        sources.retain(|key| !changed.iter().any(|other| other != key && item_of(other) == item_of(key) && contains(key, other)));
-        Model { data, ctx, summary, flows, sources }
+        sources.retain(|key| {
+            !changed
+                .iter()
+                .any(|other| other != key && item_of(other) == item_of(key) && contains(key, other))
+        });
+        Model {
+            data,
+            ctx,
+            summary,
+            flows,
+            sources,
+        }
     }
 
     fn report(&self) -> &Report {
@@ -309,7 +341,10 @@ impl<'a> Model<'a> {
                 if !placed.insert(step.step) {
                     continue;
                 }
-                out.extend(step.uncovered.iter().map(|uncovered| UncoveredItem { group: Some(group.id.clone()), uncovered }));
+                out.extend(step.uncovered.iter().map(|uncovered| UncoveredItem {
+                    group: Some(group.id.clone()),
+                    uncovered,
+                }));
             }
         }
         for step in report.steps.iter().filter(|step| !placed.contains(&step.step)) {
@@ -320,12 +355,20 @@ impl<'a> Model<'a> {
 
     /// The spotlight items of all steps, as `(step, text)`.
     fn spotlight(&self) -> Vec<(usize, &str)> {
-        self.report().steps.iter().flat_map(|step| step.spotlight.iter().map(move |text| (step.step, text.as_str()))).collect()
+        self.report()
+            .steps
+            .iter()
+            .flat_map(|step| step.spotlight.iter().map(move |text| (step.step, text.as_str())))
+            .collect()
     }
 
     /// The public API changes of all steps, as `(step, text)`.
     fn api_changes(&self) -> Vec<(usize, &str)> {
-        self.report().steps.iter().flat_map(|step| step.api_changes.iter().map(move |text| (step.step, text.as_str()))).collect()
+        self.report()
+            .steps
+            .iter()
+            .flat_map(|step| step.api_changes.iter().map(move |text| (step.step, text.as_str())))
+            .collect()
     }
 
     /// A notice for a phase 1 report.
@@ -338,7 +381,12 @@ impl<'a> Model<'a> {
             "" => "unknown".to_string(),
             "syntax" => "1 (syntax)".to_string(),
             // Design 50: a change set with no compiled step has no phase 2.
-            "full" if self.report().steps.iter().any(|step| !step.facts.is_empty()) && self.report().steps.iter().flat_map(|step| &step.facts).all(|fact| fact.compare.is_off()) => "syntax tree (no compiled check)".to_string(),
+            "full"
+                if self.report().steps.iter().any(|step| !step.facts.is_empty())
+                    && self.report().steps.iter().flat_map(|step| &step.facts).all(|fact| fact.compare.is_off()) =>
+            {
+                "syntax tree (no compiled check)".to_string()
+            }
             "full" => "2 (full)".to_string(),
             other => other.to_string(),
         }
@@ -348,9 +396,23 @@ impl<'a> Model<'a> {
     fn facts(&self) -> Vec<(&'static str, String)> {
         let summary = &self.summary;
         let report = self.report();
-        let api = if report.api_level.is_some() { summary.api_level.to_string() } else { format!("{} (estimate)", summary.api_level) };
+        let api = if report.api_level.is_some() {
+            summary.api_level.to_string()
+        } else {
+            format!("{} (estimate)", summary.api_level)
+        };
         let mut facts = vec![
-            ("Result", (if summary.not_complete { "not complete" } else if summary.accepted { "accepted" } else { "rejected" }).to_string()),
+            (
+                "Result",
+                (if summary.not_complete {
+                    "not complete"
+                } else if summary.accepted {
+                    "accepted"
+                } else {
+                    "rejected"
+                })
+                .to_string(),
+            ),
             ("Facts", summary.fact_counts.text.clone()),
             ("Phase", self.phase_label()),
             ("Groups", summary.groups.len().to_string()),
@@ -378,7 +440,11 @@ impl<'a> Model<'a> {
     fn agent_lines(&self) -> Vec<String> {
         let count: usize = self.report().steps.iter().map(|step| step.agent_facts.len()).sum();
         let facts = (count > 0).then(|| format!("facts of the agent: {count}, each one checked against the edit"));
-        facts.into_iter().chain(self.report().gap_line()).chain(self.report().comment_count_line()).collect()
+        facts
+            .into_iter()
+            .chain(self.report().gap_line())
+            .chain(self.report().comment_count_line())
+            .collect()
     }
 
     fn flow_index(&self, function: &str) -> Option<usize> {
@@ -388,12 +454,14 @@ impl<'a> Model<'a> {
     /// The source of a claim anchor: the same anchor, else the first changed part inside it,
     /// else the source of its item.
     fn source_index(&self, at: &str) -> Option<usize> {
-        self.sources.iter().position(|source| source == at).or_else(|| self.sources.iter().position(|source| contains(at, source))).or_else(
-            || {
+        self.sources
+            .iter()
+            .position(|source| source == at)
+            .or_else(|| self.sources.iter().position(|source| contains(at, source)))
+            .or_else(|| {
                 let (key, _) = self.ctx.source(at)?;
                 self.sources.iter().position(|source| source == key)
-            },
-        )
+            })
     }
 
     /// The steps of a group, with their intents and claims.
@@ -411,7 +479,9 @@ impl<'a> Model<'a> {
                         .filter(|intent| !intent.is_empty())
                         .or_else(|| report.map(|report| report.intent.clone()))
                         .unwrap_or_default(),
-                    claims: step.map(|step| step.claims.iter().map(|claim| claim.id.clone()).collect()).unwrap_or_default(),
+                    claims: step
+                        .map(|step| step.claims.iter().map(|claim| claim.id.clone()).collect())
+                        .unwrap_or_default(),
                     errors: report.map(|report| report.errors.clone()).unwrap_or_default(),
                 }
             })
@@ -441,7 +511,11 @@ impl<'a> Model<'a> {
         };
         let (key, pair) = found(&key).or_else(|| moved.as_deref().and_then(found))?;
         let text = pair.after.as_deref().filter(|text| !text.trim().is_empty())?;
-        Some(NewCode { label, key: key.to_string(), text: text.to_string() })
+        Some(NewCode {
+            label,
+            key: key.to_string(),
+            text: text.to_string(),
+        })
     }
 
     fn flow(&self, position: usize) -> &FlowGraph {
@@ -460,10 +534,12 @@ impl<'a> Model<'a> {
             .filter_map(|view| view.fact.at.as_ref().map(|at| at.item.as_str()))
             .collect();
         let mut seen: BTreeSet<&str> = BTreeSet::new();
-        (0..self.flows.len()).filter(|position| {
-            let item = item_of(&self.flow(*position).function);
-            bodies.contains(item) && seen.insert(item)
-        }).collect()
+        (0..self.flows.len())
+            .filter(|position| {
+                let item = item_of(&self.flow(*position).function);
+                bodies.contains(item) && seen.insert(item)
+            })
+            .collect()
     }
 
     /// The diff of a fact for the short report, or `None`.
@@ -479,7 +555,11 @@ impl<'a> Model<'a> {
         if fact.part == "identity" {
             return None;
         }
-        let pair = fact.at.as_ref().and_then(|at| self.data.fact_sources.get(&format!("{}:{at}", view.step))).filter(|pair| pair.before != pair.after);
+        let pair = fact
+            .at
+            .as_ref()
+            .and_then(|at| self.data.fact_sources.get(&format!("{}:{at}", view.step)))
+            .filter(|pair| pair.before != pair.after);
         let part = fact.at.as_ref().is_some_and(|at| !at.path.is_empty());
         let lines = |text: &Option<String>| text.as_deref().map_or(0, |text| text.lines().count());
         match (pair, &fact.content) {
@@ -487,7 +567,15 @@ impl<'a> Model<'a> {
                 let short = lines(&pair.before) <= 1 && lines(&pair.after) <= 1 && content.is_none();
                 // A diff block is never empty (batch 6a, A2): the content of the fact is
                 // the block if the diff of the sources has no line.
-                (!short).then(|| diff_text(&dedent(pair.before.as_deref().unwrap_or("")), &dedent(pair.after.as_deref().unwrap_or("")))).filter(|diff| !diff.trim().is_empty()).or_else(|| content.clone())
+                (!short)
+                    .then(|| {
+                        diff_text(
+                            &dedent(pair.before.as_deref().unwrap_or("")),
+                            &dedent(pair.after.as_deref().unwrap_or("")),
+                        )
+                    })
+                    .filter(|diff| !diff.trim().is_empty())
+                    .or_else(|| content.clone())
             }
             (_, Some(content)) => Some(content.clone()),
             _ => None,
@@ -511,7 +599,11 @@ struct StatusText {
 impl StatusText {
     fn of(view: &ClaimView) -> StatusText {
         let Some(result) = &view.result else {
-            return StatusText { name: "no result".to_string(), detail: None, mark: String::new() };
+            return StatusText {
+                name: "no result".to_string(),
+                detail: None,
+                mark: String::new(),
+            };
         };
         let value = serde_json::to_value(&result.status).unwrap_or_default();
         let name = value.get("status").and_then(|name| name.as_str()).unwrap_or(view.status).to_string();
@@ -528,7 +620,11 @@ impl StatusText {
                 (!parts.is_empty()).then(|| parts.join("; "))
             }
         };
-        StatusText { name, detail, mark: result.mark() }
+        StatusText {
+            name,
+            detail,
+            mark: result.mark(),
+        }
     }
 
     /// The CSS class: the status name, or `other` for an unknown name.
@@ -579,7 +675,10 @@ struct NewCode {
 impl NewCode {
     /// False if the claim diff already shows the same text.
     fn adds_to(&self, view: &ClaimView) -> bool {
-        view.result.as_ref().and_then(|result| result.after.as_deref()).is_none_or(|after| after.trim() != self.text.trim())
+        view.result
+            .as_ref()
+            .and_then(|result| result.after.as_deref())
+            .is_none_or(|after| after.trim() != self.text.trim())
     }
 }
 
@@ -653,8 +752,17 @@ fn result_word(summary: &crate::summary::ChangeSetSummary) -> &'static str {
 /// `semilla tag`: the result word, the steps, the facts by compare result, the claims.
 fn result_line(model: &Model) -> String {
     let summary = &model.summary;
-    let steps = if summary.step_count == 1 { "1 step".to_string() } else { format!("{} steps", summary.step_count) };
-    format!("result: {} · {steps} · {} · {}", result_word(summary), summary.fact_counts.text, counts_text(&summary.counts))
+    let steps = if summary.step_count == 1 {
+        "1 step".to_string()
+    } else {
+        format!("{} steps", summary.step_count)
+    };
+    format!(
+        "result: {} · {steps} · {} · {}",
+        result_word(summary),
+        summary.fact_counts.text,
+        counts_text(&summary.counts)
+    )
 }
 
 /// True if a notice of the report has the line of the scope of the compare results (it comes
@@ -666,7 +774,10 @@ fn config_scope_shown(report: &Report) -> bool {
 /// The counts as text, for example `3 claims: 2 verified, 1 refuted`.
 fn counts_text(counts: &Counts) -> String {
     // I6: a count of proofs says how many used changed build code.
-    let (verified, partial) = (format!("verified{}", counts.marked_text), format!("partial{}", counts.partial_marked_text));
+    let (verified, partial) = (
+        format!("verified{}", counts.marked_text),
+        format!("partial{}", counts.partial_marked_text),
+    );
     let parts: Vec<String> = [
         (counts.verified, verified.as_str()),
         (counts.partial, partial.as_str()),
@@ -681,8 +792,16 @@ fn counts_text(counts: &Counts) -> String {
     .filter(|(count, _)| *count > 0)
     .map(|(count, label)| format!("{count} {label}"))
     .collect();
-    let claims = if counts.claims == 1 { "1 claim".to_string() } else { format!("{} claims", counts.claims) };
-    if parts.is_empty() { claims } else { format!("{claims}: {}", parts.join(", ")) }
+    let claims = if counts.claims == 1 {
+        "1 claim".to_string()
+    } else {
+        format!("{} claims", counts.claims)
+    };
+    if parts.is_empty() {
+        claims
+    } else {
+        format!("{claims}: {}", parts.join(", "))
+    }
 }
 
 fn risk_dots(risk: u8) -> String {
@@ -699,12 +818,19 @@ fn signed(value: i64) -> String {
 }
 
 fn short_hash(hash: &str) -> String {
-    if hash.is_empty() { "—".to_string() } else { hash.chars().take(12).collect() }
+    if hash.is_empty() {
+        "—".to_string()
+    } else {
+        hash.chars().take(12).collect()
+    }
 }
 
 /// The serde name of an enum value, for example `ctrl_flow` or `api`.
 fn serde_name<T: Serialize>(value: &T) -> String {
-    serde_json::to_value(value).ok().and_then(|value| value.as_str().map(str::to_string)).unwrap_or_default()
+    serde_json::to_value(value)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_string))
+        .unwrap_or_default()
 }
 
 /// The Mermaid text of a flow view. The class colors are light, so the label text is dark in
@@ -712,18 +838,37 @@ fn serde_name<T: Serialize>(value: &T) -> String {
 fn mermaid_text(flow: &FlowGraph) -> String {
     let text = flow.to_mermaid();
     // A class that no node uses needs no definition.
-    let used = |line: &str| line.trim_start().strip_prefix("classDef ").and_then(|rest| rest.split(' ').next()).is_none_or(|class| text.contains(&format!(":::{class}")));
+    let used = |line: &str| {
+        line.trim_start()
+            .strip_prefix("classDef ")
+            .and_then(|rest| rest.split(' ').next())
+            .is_none_or(|class| text.contains(&format!(":::{class}")))
+    };
     text.lines()
         .filter(|line| used(line))
-        .map(|line| if line.trim_start().starts_with("classDef ") { format!("{line},color:#1a1a1a") } else { line.to_string() })
+        .map(|line| {
+            if line.trim_start().starts_with("classDef ") {
+                format!("{line},color:#1a1a1a")
+            } else {
+                line.to_string()
+            }
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }
 
 /// The text without the indent that all its lines have.
 fn dedent(text: &str) -> String {
-    let indent = text.lines().filter(|line| !line.trim().is_empty()).map(|line| line.len() - line.trim_start().len()).min().unwrap_or(0);
-    text.lines().map(|line| line.get(indent..).unwrap_or(line.trim_start())).collect::<Vec<_>>().join("\n")
+    let indent = text
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.len() - line.trim_start().len())
+        .min()
+        .unwrap_or(0);
+    text.lines()
+        .map(|line| line.get(indent..).unwrap_or(line.trim_start()))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// The breadcrumb of a flow view, or `None` if it only repeats the heading: the heading of a
@@ -777,7 +922,11 @@ fn subgroup_marks(sub: &SubgroupSummary) -> Vec<String> {
 
 /// The claim details as `(label, value)`: the category, the step, the effect, the witness, the file.
 fn claim_meta(view: &ClaimView) -> Vec<(&'static str, String)> {
-    let category = if view.property { "property".to_string() } else { category_label(view.category).to_string() };
+    let category = if view.property {
+        "property".to_string()
+    } else {
+        category_label(view.category).to_string()
+    };
     let mut meta = vec![("category", category)];
     if let Some(step) = view.step {
         meta.push(("step", step.to_string()));
@@ -824,7 +973,11 @@ fn line_diff<'t>(before: &'t str, after: &'t str) -> Vec<(Line, &'t str)> {
         let mut lcs = vec![vec![0u32; m + 1]; n + 1];
         for i in (0..n).rev() {
             for j in (0..m).rev() {
-                lcs[i][j] = if mid_a[i] == mid_b[j] { lcs[i + 1][j + 1] + 1 } else { lcs[i + 1][j].max(lcs[i][j + 1]) };
+                lcs[i][j] = if mid_a[i] == mid_b[j] {
+                    lcs[i + 1][j + 1] + 1
+                } else {
+                    lcs[i + 1][j].max(lcs[i][j + 1])
+                };
             }
         }
         let (mut i, mut j) = (0, 0);
@@ -865,8 +1018,16 @@ fn diff_text(before: &str, after: &str) -> String {
 
 /// The source pair as a diff, with headers as in a unified diff.
 fn source_diff(key: &str, pair: &SourcePair) -> String {
-    let before = if pair.before.is_some() { format!("--- before: {key}") } else { "--- (does not exist before)".to_string() };
-    let after = if pair.after.is_some() { format!("+++ after: {key}") } else { "+++ (does not exist after)".to_string() };
+    let before = if pair.before.is_some() {
+        format!("--- before: {key}")
+    } else {
+        "--- (does not exist before)".to_string()
+    };
+    let after = if pair.after.is_some() {
+        format!("+++ after: {key}")
+    } else {
+        "+++ (does not exist after)".to_string()
+    };
     let body = diff_text(pair.before.as_deref().unwrap_or(""), pair.after.as_deref().unwrap_or(""));
     format!("{before}\n{after}\n{body}")
 }
@@ -920,8 +1081,13 @@ fn script_safe(script: &str) -> std::borrow::Cow<'_, str> {
 /// The line under the title "Spotlight" (batch 5w, D4). The section and the summary count
 /// different things, so the line gives the two counts and says what each one is.
 fn spotlight_counts(lines: usize, facts: usize) -> String {
-    let (line_noun, fact_noun) = (if lines == 1 { "line names" } else { "lines name" }, if facts == 1 { "fact" } else { "facts" });
-    format!("{lines} {line_noun} sensitive code that a step changed. The summary counts a different thing: {facts} {fact_noun} with a spotlight. Each such fact shows its spotlight and its reason in its group.")
+    let (line_noun, fact_noun) = (
+        if lines == 1 { "line names" } else { "lines name" },
+        if facts == 1 { "fact" } else { "facts" },
+    );
+    format!(
+        "{lines} {line_noun} sensitive code that a step changed. The summary counts a different thing: {facts} {fact_noun} with a spotlight. Each such fact shows its spotlight and its reason in its group."
+    )
 }
 
 fn html_list(out: &mut String, class: &str, items: &[String]) {
@@ -935,7 +1101,12 @@ fn html_list(out: &mut String, class: &str, items: &[String]) {
 fn html_diff(out: &mut String, before: &str, after: &str, header: Option<(&str, &str)>) {
     out.push_str("<pre class=\"diff\">");
     if let Some((old, new)) = header {
-        let _ = write!(out, "<span class=\"muted\">{}\n</span><span class=\"muted\">{}\n</span>", esc(old), esc(new));
+        let _ = write!(
+            out,
+            "<span class=\"muted\">{}\n</span><span class=\"muted\">{}\n</span>",
+            esc(old),
+            esc(new)
+        );
     }
     for (kind, line) in line_diff(before, after) {
         let (class, mark) = match kind {
@@ -963,7 +1134,11 @@ fn html_summary(out: &mut String, model: &Model) {
         _ => "bad",
     };
     let line = result_line(model);
-    let _ = writeln!(out, "<p class=\"verdict\">result: <span class=\"chip {class}\">{verdict}</span>{}</p>", esc(line.trim_start_matches(&format!("result: {verdict}"))));
+    let _ = writeln!(
+        out,
+        "<p class=\"verdict\">result: <span class=\"chip {class}\">{verdict}</span>{}</p>",
+        esc(line.trim_start_matches(&format!("result: {verdict}")))
+    );
     for line in model.agent_lines() {
         let _ = writeln!(out, "<p class=\"note\">{}</p>", esc(&line));
     }
@@ -1006,7 +1181,11 @@ fn html_summary(out: &mut String, model: &Model) {
     let spotlight = model.spotlight();
     if !spotlight.is_empty() {
         out.push_str("<h3>Spotlight</h3>\n");
-        let _ = writeln!(out, "<p class=\"note\">{}</p>", esc(&spotlight_counts(spotlight.len(), model.summary.fact_counts.spotlight)));
+        let _ = writeln!(
+            out,
+            "<p class=\"note\">{}</p>",
+            esc(&spotlight_counts(spotlight.len(), model.summary.fact_counts.spotlight))
+        );
         let items: Vec<String> = spotlight.iter().map(|(step, text)| format!("step {step}: {text}")).collect();
         html_list(out, "spotlight", &items);
     }
@@ -1030,7 +1209,12 @@ fn html_groups(out: &mut String, model: &Model) {
         out.push_str("<p class=\"muted\">No groups.</p>\n");
     }
     for group in &model.summary.groups {
-        let _ = writeln!(out, "<section class=\"group\" id=\"group-{}\" data-group=\"{}\">", esc(&group.id), esc(&group.id));
+        let _ = writeln!(
+            out,
+            "<section class=\"group\" id=\"group-{}\" data-group=\"{}\">",
+            esc(&group.id),
+            esc(&group.id)
+        );
         let _ = writeln!(
             out,
             "<div class=\"group-head\"><span class=\"kind\">{}</span><code>{}</code> <span class=\"muted\">{}</span><h3>{}</h3><span class=\"risk\" title=\"{}\">{}</span></div>",
@@ -1044,7 +1228,12 @@ fn html_groups(out: &mut String, model: &Model) {
         if !group.why.is_empty() {
             let _ = writeln!(out, "<p>{}</p>", esc(&agent_text(group, &group.why)));
         }
-        let _ = writeln!(out, "<p class=\"muted\">{} · {}</p>", esc(&risk_text(group)), esc(&group_meta(group).join(" · ")));
+        let _ = writeln!(
+            out,
+            "<p class=\"muted\">{} · {}</p>",
+            esc(&risk_text(group)),
+            esc(&group_meta(group).join(" · "))
+        );
         // Design 28.3: the build code changes of the group come first, each with its diff.
         let code = fact_items(model, Some(&group.steps), true, Some(true));
         if !code.is_empty() {
@@ -1081,9 +1270,19 @@ fn html_steps(out: &mut String, model: &Model, group: &GroupSummary) {
     }
     out.push_str("<ul class=\"steps\">\n");
     for step in &steps {
-        let _ = write!(out, "<li data-step=\"{}\">step {}: {}", step.index, step.index, esc(&text::quoted(&step.intent)));
+        let _ = write!(
+            out,
+            "<li data-step=\"{}\">step {}: {}",
+            step.index,
+            step.index,
+            esc(&text::quoted(&step.intent))
+        );
         if !step.claims.is_empty() {
-            let links: Vec<String> = step.claims.iter().map(|id| format!("<a href=\"#claim-{0}\"><code>{0}</code></a>", esc(id))).collect();
+            let links: Vec<String> = step
+                .claims
+                .iter()
+                .map(|id| format!("<a href=\"#claim-{0}\"><code>{0}</code></a>", esc(id)))
+                .collect();
             let _ = write!(out, " — {}", links.join(", "));
         }
         for error in &step.errors {
@@ -1099,9 +1298,18 @@ fn html_subgroup(out: &mut String, model: &Model, sub: &SubgroupSummary) {
     let folded = if sub.folded { " folded" } else { "" };
     let _ = writeln!(out, "<details class=\"subgroup{folded}\" data-subgroup=\"{}\"{open}>", esc(&sub.id));
     out.push_str("<summary>");
-    let _ = write!(out, "<span class=\"role\">{}</span> <span>{}</span>", esc(sub.role_label), esc(&sub.title));
+    let _ = write!(
+        out,
+        "<span class=\"role\">{}</span> <span>{}</span>",
+        esc(sub.role_label),
+        esc(&sub.title)
+    );
     for mark in subgroup_marks(sub) {
-        let class = if mark == "edited by agent" || mark.starts_with("new claims") { "chip warn" } else { "chip" };
+        let class = if mark == "edited by agent" || mark.starts_with("new claims") {
+            "chip warn"
+        } else {
+            "chip"
+        };
         let _ = write!(out, " <span class=\"{class}\">{}</span>", esc(&mark));
     }
     let _ = write!(out, " <span class=\"muted\">{}</span>", esc(&counts_text(&sub.counts)));
@@ -1127,7 +1335,13 @@ fn html_subgroup(out: &mut String, model: &Model, sub: &SubgroupSummary) {
 
 fn html_claim(out: &mut String, model: &Model, view: &ClaimView) {
     let status = StatusText::of(view);
-    let _ = writeln!(out, "<li class=\"claim {}\" id=\"claim-{}\" data-claim=\"{}\">", esc(status.css()), esc(&view.id), esc(&view.id));
+    let _ = writeln!(
+        out,
+        "<li class=\"claim {}\" id=\"claim-{}\" data-claim=\"{}\">",
+        esc(status.css()),
+        esc(&view.id),
+        esc(&view.id)
+    );
     let _ = write!(
         out,
         "<div class=\"claim-head\"><span class=\"icon\" title=\"{}\">{}</span><code>{}</code><code>{}</code>",
@@ -1164,7 +1378,12 @@ fn html_claim(out: &mut String, model: &Model, view: &ClaimView) {
     if let Some(checked) = view.result.as_ref().and_then(|result| result.after.as_deref()).filter(|_| view.property) {
         let _ = writeln!(out, "<p class=\"checked\">Checked: {}</p>", esc(checked));
     } else if let Some((before, after)) = rename_text(view) {
-        let _ = writeln!(out, "<div class=\"rename\"><code>{}</code> → <code>{}</code></div>", esc(&before), esc(&after));
+        let _ = writeln!(
+            out,
+            "<div class=\"rename\"><code>{}</code> → <code>{}</code></div>",
+            esc(&before),
+            esc(&after)
+        );
     } else if let Some(result) = &view.result
         && (result.before.is_some() || result.after.is_some())
     {
@@ -1188,7 +1407,11 @@ fn html_uncovered(out: &mut String, model: &Model) {
         return;
     }
     out.push_str("<h2 id=\"uncovered\">Uncovered changes</h2>\n");
-    let _ = writeln!(out, "<p class=\"notice bad\">An internal error: {} change(s) have no fact. Semilla rejects the change set.</p>", items.len());
+    let _ = writeln!(
+        out,
+        "<p class=\"notice bad\">An internal error: {} change(s) have no fact. Semilla rejects the change set.</p>",
+        items.len()
+    );
     out.push_str("<ul class=\"uncovered\">\n");
     for item in &items {
         let uncovered = item.uncovered;
@@ -1229,7 +1452,11 @@ fn html_flows(out: &mut String, model: &Model) {
         let text = mermaid_text(flow);
         // Mermaid reads the text of the element and decodes the HTML entities.
         let _ = writeln!(out, "<pre class=\"mermaid\">{}</pre>", esc_block(&text));
-        let _ = writeln!(out, "<details><summary class=\"muted\">Mermaid text</summary><pre>{}</pre></details>", esc_block(&text));
+        let _ = writeln!(
+            out,
+            "<details><summary class=\"muted\">Mermaid text</summary><pre>{}</pre></details>",
+            esc_block(&text)
+        );
         out.push_str("</div>\n");
     }
 }
@@ -1243,9 +1470,22 @@ fn html_sources(out: &mut String, model: &Model) {
         let pair = model.source(key);
         let _ = writeln!(out, "<details class=\"source\" id=\"source-{index}\" data-source=\"{}\" open>", esc(key));
         let _ = writeln!(out, "<summary><code>{}</code></summary>", esc(key));
-        let old = if pair.before.is_some() { format!("--- before: {key}") } else { "--- (does not exist before)".to_string() };
-        let new = if pair.after.is_some() { format!("+++ after: {key}") } else { "+++ (does not exist after)".to_string() };
-        html_diff(out, pair.before.as_deref().unwrap_or(""), pair.after.as_deref().unwrap_or(""), Some((&old, &new)));
+        let old = if pair.before.is_some() {
+            format!("--- before: {key}")
+        } else {
+            "--- (does not exist before)".to_string()
+        };
+        let new = if pair.after.is_some() {
+            format!("+++ after: {key}")
+        } else {
+            "+++ (does not exist after)".to_string()
+        };
+        html_diff(
+            out,
+            pair.before.as_deref().unwrap_or(""),
+            pair.after.as_deref().unwrap_or(""),
+            Some((&old, &new)),
+        );
         out.push_str("</details>\n");
     }
 }
@@ -1263,7 +1503,17 @@ fn md_with_code(text: &str) -> String {
     }
     // A code part has no backtick and no line break: it cannot close its span.
     let last = parts.len() - 1;
-    parts.iter().enumerate().map(|(index, part)| if index % 2 == 1 { format!("`{}`", text::inline(part)) } else { md_part(part, index == 0, index == last) }).collect()
+    parts
+        .iter()
+        .enumerate()
+        .map(|(index, part)| {
+            if index % 2 == 1 {
+                format!("`{}`", text::inline(part))
+            } else {
+                md_part(part, index == 0, index == last)
+            }
+        })
+        .collect()
 }
 
 /// Escapes inline Markdown text (5k, A2). Each hidden character shows as an escape, also a
@@ -1281,7 +1531,11 @@ fn md_part(text: &str, first: bool, last: bool) -> String {
     let text = if first { text.trim_start_matches(' ') } else { text.as_str() };
     let mut out = String::with_capacity(text.len());
     // The digits at the start: `1.` and `1)` start a list.
-    let digits = if first { text.chars().take_while(char::is_ascii_digit).count() } else { 0 };
+    let digits = if first {
+        text.chars().take_while(char::is_ascii_digit).count()
+    } else {
+        0
+    };
     for (index, c) in text.chars().enumerate() {
         match c {
             '<' => out.push_str("&lt;"),
@@ -1313,7 +1567,11 @@ fn md_part(text: &str, first: bool, last: bool) -> String {
 fn code(text: &str) -> String {
     let text = text::inline(text);
     let ticks = "`".repeat(longest_run(&text, '`') + 1);
-    let pad = if text.starts_with('`') || text.ends_with('`') || text.starts_with(' ') { " " } else { "" };
+    let pad = if text.starts_with('`') || text.ends_with('`') || text.starts_with(' ') {
+        " "
+    } else {
+        ""
+    };
     format!("{ticks}{pad}{text}{pad}{ticks}")
 }
 
@@ -1370,7 +1628,12 @@ fn fact_place(model: &Model, view: &crate::summary::FactView) -> Result<usize, u
     if let Some(section) = view.fact.section() {
         return Err(section);
     }
-    let agent = model.report().steps.iter().find(|step| step.step == view.step).and_then(|step| step.agent_facts.iter().position(|agent| agent.facts.contains(&view.fact.id)));
+    let agent = model
+        .report()
+        .steps
+        .iter()
+        .find(|step| step.step == view.step)
+        .and_then(|step| step.agent_facts.iter().position(|agent| agent.facts.contains(&view.fact.id)));
     agent.ok_or(view.fact.filled_group())
 }
 
@@ -1383,7 +1646,11 @@ fn sectioned(reports: &[&semilla_core::report::StepReport]) -> bool {
 /// [R92.8-1] The groups of the list of the facts that Semilla gives: the sections of the one list
 /// (design 90, 92), or the groups of a record of an earlier version.
 fn fact_groups(reports: &[&semilla_core::report::StepReport]) -> (&'static [&'static str], &'static str) {
-    if sectioned(reports) { (semilla_core::report::ENTRY_SECTIONS, "Entries of the map of the diff") } else { (semilla_core::report::FILLED_GROUPS, "Derived facts") }
+    if sectioned(reports) {
+        (semilla_core::report::ENTRY_SECTIONS, "Entries of the map of the diff")
+    } else {
+        (semilla_core::report::FILLED_GROUPS, "Derived facts")
+    }
 }
 
 /// True if the step of the fact has a tag (design 55.3): the fact shows in the group of its tag.
@@ -1398,11 +1665,20 @@ const GAP_POSITIONS_MAX: usize = 6;
 /// The lines of the cover check of the steps that need the reader (design 55.4): the changed
 /// lines with no fact.
 fn no_fact_lines(reports: &[&semilla_core::report::StepReport]) -> Vec<String> {
-    reports.iter().flat_map(|step| step.no_fact_lines().into_iter().map(move |line| format!("{} (step {})", line, step.step))).collect()
+    reports
+        .iter()
+        .flat_map(|step| step.no_fact_lines().into_iter().map(move |line| format!("{} (step {})", line, step.step)))
+        .collect()
 }
 
 /// The fact items of [`fact_items`] that `keep` selects.
-fn fact_items_where(model: &Model, steps: Option<&[usize]>, full: bool, code: Option<bool>, keep: &dyn Fn(&crate::summary::FactView) -> bool) -> Vec<(String, Option<String>)> {
+fn fact_items_where(
+    model: &Model,
+    steps: Option<&[usize]>,
+    full: bool,
+    code: Option<bool>,
+    keep: &dyn Fn(&crate::summary::FactView) -> bool,
+) -> Vec<(String, Option<String>)> {
     let mut views: Vec<&crate::summary::FactView> = model
         .summary
         .facts
@@ -1423,12 +1699,22 @@ fn fact_items_where(model: &Model, steps: Option<&[usize]>, full: bool, code: Op
             // [R90.5-1] The head of an entry of the map of the diff (design 90).
             let origin = fact.entry_head().unwrap_or_else(|| origin.to_string());
             // [R92.5-1] The line "not stated" of an entry, with the statement that states it.
-            let open = model.report().steps.iter().find(|step| step.step == view.step).and_then(|step| step.not_stated_line(fact)).map(|line| format!(" · {line}")).unwrap_or_default();
+            let open = model
+                .report()
+                .steps
+                .iter()
+                .find(|step| step.step == view.step)
+                .and_then(|step| step.not_stated_line(fact))
+                .map(|line| format!(" · {line}"))
+                .unwrap_or_default();
             // Design 54.7: a long text and a text with more than one line are in a block
             // below the fact line.
             // R71.1-1: a text over the budget shows the changed part, the sizes, and the command.
             let command = semilla_core::budget::full_text_command(&fact.id, view.step);
-            let budget = text::Budget { command: Some(&command), keep: fact.category == semilla_core::Category::Docs };
+            let budget = text::Budget {
+                command: Some(&command),
+                keep: fact.category == semilla_core::Category::Docs,
+            };
             let (line, blocks) = text::fact_layout_with(&fact.description, Some(budget));
             let mut text = format!("step {}: {} {origin}: {line} [{}]{}", view.step, fact.id, fact.label(), fact.mark());
             for group in fact.sites.iter().filter(|group| !fact.names_sites(group)) {
@@ -1453,19 +1739,42 @@ fn fact_items_where(model: &Model, steps: Option<&[usize]>, full: bool, code: Op
             // Design 35.2: the mismatch mark. The text of the change gives no cause for
             // different compiled code.
             if fact.mismatch() {
-                text.push_str(&format!("; {}{}", semilla_core::report::MISMATCH.trim_end_matches(':'), if fact.affected.is_empty() { String::new() } else { list(&fact.affected) }));
+                text.push_str(&format!(
+                    "; {}{}",
+                    semilla_core::report::MISMATCH.trim_end_matches(':'),
+                    if fact.affected.is_empty() { String::new() } else { list(&fact.affected) }
+                ));
             } else if !fact.affected.is_empty() {
-                text.push_str(&format!("; {} affected bod{}{}", fact.affected.len(), if fact.affected.len() == 1 { "y" } else { "ies" }, list(&fact.affected)));
+                text.push_str(&format!(
+                    "; {} affected bod{}{}",
+                    fact.affected.len(),
+                    if fact.affected.len() == 1 { "y" } else { "ies" },
+                    list(&fact.affected)
+                ));
             }
             // Two or more edits in one body (design 36.5).
             text.push_str(&fact.other_edits_text());
             if !fact.equal_sites.is_empty() {
-                let count = if full || fact.equal_sites.len() <= semilla_core::report::LIST_LIMIT { String::new() } else { format!("{} ", fact.equal_sites.len()) };
-                text.push_str(&format!("; {count}{}{}{}", semilla_core::report::EQUAL_SITES, fact.part_mark(), list(&fact.equal_sites)));
+                let count = if full || fact.equal_sites.len() <= semilla_core::report::LIST_LIMIT {
+                    String::new()
+                } else {
+                    format!("{} ", fact.equal_sites.len())
+                };
+                text.push_str(&format!(
+                    "; {count}{}{}{}",
+                    semilla_core::report::EQUAL_SITES,
+                    fact.part_mark(),
+                    list(&fact.equal_sites)
+                ));
             }
             // The branch mark (design 40.4). With the graph data of the step (design 60, C1),
             // the lines `control flow:` of the fact replace it, at the end of the item.
-            let flow = model.report().steps.iter().find(|step| step.step == view.step).and_then(|step| step.flow.as_ref());
+            let flow = model
+                .report()
+                .steps
+                .iter()
+                .find(|step| step.step == view.step)
+                .and_then(|step| step.flow.as_ref());
             if flow.is_none()
                 && let Some(branches) = &fact.branches
             {
@@ -1487,7 +1796,11 @@ fn fact_items_where(model: &Model, steps: Option<&[usize]>, full: bool, code: Op
                 text.push_str(&format!("; note: no spotlight; the agent gave a reason: {}", text::quoted(reason)));
             }
             if let Some(why) = &fact.spotlight_why {
-                text.push_str(&format!("; spotlight: {why}; {}: {}", fact.reason_label(), fact.reason.as_deref().map(text::quoted).unwrap_or_else(|| "MISSING".into())));
+                text.push_str(&format!(
+                    "; spotlight: {why}; {}: {}",
+                    fact.reason_label(),
+                    fact.reason.as_deref().map(text::quoted).unwrap_or_else(|| "MISSING".into())
+                ));
             }
             // [R98.8-1] The graph part of the entry (design 98), then the lines of its changes.
             if let Some(graph) = flow.and_then(|flow| flow.entries.get(&fact.id)) {
@@ -1511,9 +1824,18 @@ fn fact_items_where(model: &Model, steps: Option<&[usize]>, full: bool, code: Op
             }
             // [R92.5-1] The line "not stated" is the last part of the item.
             text.push_str(&open.replacen(" · ", "; ", 1));
-            let diff = if full { fact.content.clone() } else { model.fact_diff(view).or_else(|| fact.content.clone().filter(|_| fact.build_code_change)) };
+            let diff = if full {
+                fact.content.clone()
+            } else {
+                model.fact_diff(view).or_else(|| fact.content.clone().filter(|_| fact.build_code_change))
+            };
             // The blocks of the fact text have the full text of each side: no second diff.
-            (view.step, fact.id.as_str(), text, if blocks.is_empty() { diff } else { Some(blocks.join("\n")) })
+            (
+                view.step,
+                fact.id.as_str(),
+                text,
+                if blocks.is_empty() { diff } else { Some(blocks.join("\n")) },
+            )
         })
         .collect();
     without_equal_diffs(items)
@@ -1532,11 +1854,18 @@ fn without_equal_diffs(items: Vec<(usize, &str, String, Option<String>)>) -> Vec
         // Batch 7b, part 5.8, and design 38.9 (the merge of the text output): the same text
         // with the same diff block (or with no block) shows one time. The first fact names the
         // second fact.
-        if let Some((_, _, _, _, position)) = shown.iter().find(|(known, _, block, text, _)| *known == step && *block == content && *text == plain) {
+        if let Some((_, _, _, _, position)) = shown
+            .iter()
+            .find(|(known, _, block, text, _)| *known == step && *block == content && *text == plain)
+        {
             result[*position].0.push_str(&format!("; also {id}"));
             continue;
         }
-        let first = content.as_ref().and_then(|content| shown.iter().find(|(known, _, block, _, _)| *known == step && block.as_ref() == Some(content)));
+        let first = content.as_ref().and_then(|content| {
+            shown
+                .iter()
+                .find(|(known, _, block, _, _)| *known == step && block.as_ref() == Some(content))
+        });
         match first {
             Some((_, first, _, _, _)) => result.push((format!("{text}; the same diff as {first}"), None)),
             None => {
@@ -1582,7 +1911,13 @@ fn md_facts(out: &mut String, model: &Model, steps: &[usize], full: bool) {
         let _ = writeln!(out, "{}.\n", md(semilla_core::report::AGENT_FACTS_NOTE));
         for step in &reports {
             for (index, agent) in step.agent_facts.iter().enumerate() {
-                let _ = writeln!(out, "- step {}: {} {}", step.step, if agent.holds { "✓" } else { "✗" }, md_with_code(&agent.line()));
+                let _ = writeln!(
+                    out,
+                    "- step {}: {} {}",
+                    step.step,
+                    if agent.holds { "✓" } else { "✗" },
+                    md_with_code(&agent.line())
+                );
                 for line in agent.lines() {
                     let _ = writeln!(out, "  - {}", md_with_code(&line));
                 }
@@ -1610,21 +1945,53 @@ fn md_facts(out: &mut String, model: &Model, steps: &[usize], full: bool) {
     // of an earlier version.
     let gaps: usize = reports.iter().filter(|step| !sectioned(&[**step])).map(|step| step.gaps.len()).sum();
     if gaps > 0 {
-        let items: usize = reports.iter().filter(|step| !sectioned(&[**step])).map(|step| step.gap_items().len()).sum();
-        let places: usize = reports.iter().filter(|step| !sectioned(&[**step])).flat_map(|step| &step.gaps).map(|gap| gap.places.len()).sum();
+        let items: usize = reports
+            .iter()
+            .filter(|step| !sectioned(&[**step]))
+            .map(|step| step.gap_items().len())
+            .sum();
+        let places: usize = reports
+            .iter()
+            .filter(|step| !sectioned(&[**step]))
+            .flat_map(|step| &step.gaps)
+            .map(|gap| gap.places.len())
+            .sum();
         let _ = writeln!(out, "#### Not stated ({items})\n");
         let _ = writeln!(out, "{}\n", md(&semilla_core::report::gap_count_line(items, places).unwrap_or_default()));
         for step in reports.iter().filter(|step| !sectioned(&[**step])) {
             for gap in &step.gaps {
-                let tags = step.tags_of(&gap.facts).map(|tags| format!("; {}", md_with_code(&tags))).unwrap_or_default();
+                let tags = step
+                    .tags_of(&gap.facts)
+                    .map(|tags| format!("; {}", md_with_code(&tags)))
+                    .unwrap_or_default();
                 // The lines of the edits (design 55.2), if the list is short.
                 let positions = step.positions_of(&gap.facts);
-                let lines = if positions.is_empty() || positions.len() > GAP_POSITIONS_MAX { String::new() } else { format!("; lines: {}", md(&semilla_core::Position::list(&positions))) };
-                let _ = writeln!(out, "- step {}: {}; in: {}{lines}{tags}", step.step, md_with_code(&gap.line()), gap.items.iter().map(|item| code(item)).collect::<Vec<_>>().join(", "));
+                let lines = if positions.is_empty() || positions.len() > GAP_POSITIONS_MAX {
+                    String::new()
+                } else {
+                    format!("; lines: {}", md(&semilla_core::Position::list(&positions)))
+                };
+                let _ = writeln!(
+                    out,
+                    "- step {}: {}; in: {}{lines}{tags}",
+                    step.step,
+                    md_with_code(&gap.line()),
+                    gap.items.iter().map(|item| code(item)).collect::<Vec<_>>().join(", ")
+                );
             }
         }
         out.push('\n');
-    } else if let Some(line) = reports.iter().any(|step| sectioned(&[*step]) && !step.gaps.is_empty()).then(|| semilla_core::report::gap_count_line(reports.iter().map(|step| step.gap_items().len()).sum(), reports.iter().flat_map(|step| &step.gaps).map(|gap| gap.places.len()).sum())).flatten() {
+    } else if let Some(line) = reports
+        .iter()
+        .any(|step| sectioned(&[*step]) && !step.gaps.is_empty())
+        .then(|| {
+            semilla_core::report::gap_count_line(
+                reports.iter().map(|step| step.gap_items().len()).sum(),
+                reports.iter().flat_map(|step| &step.gaps).map(|gap| gap.places.len()).sum(),
+            )
+        })
+        .flatten()
+    {
         // [R92.5-1] The count line stays; each line of the list is below its entries.
         let _ = writeln!(out, "{}\n", md(&line));
     } else if count > 0 {
@@ -1636,14 +2003,22 @@ fn md_facts(out: &mut String, model: &Model, steps: &[usize], full: bool) {
     let tags: usize = reports.iter().map(|step| step.tags.len()).sum();
     if tags > 0 {
         let _ = writeln!(out, "#### Tags of the agent ({tags})\n");
-        let _ = writeln!(out, "A tag is a name of the agent for a part of a step. It is not a fact, and Semilla does not check the name.\n");
+        let _ = writeln!(
+            out,
+            "A tag is a name of the agent for a part of a step. It is not a fact, and Semilla does not check the name.\n"
+        );
         for step in reports.iter().filter(|step| !step.tags.is_empty()) {
             for (index, tag) in step.tags.iter().enumerate() {
                 let _ = writeln!(out, "Step {}, {}:\n", step.step, md_with_code(&step.tag_head(tag)));
                 let group = semilla_core::report::TagGroup::Tag(index);
                 let facts = fact_items_where(model, Some(&[step.step]), full, Some(false), &|view| step.tag_group(&view.fact) == group);
                 md_fact_items(out, &facts, "");
-                for (ids, place) in step.shown_in_other_tag(index).iter().zip(["above", "below"]).filter(|(ids, _)| !ids.is_empty()) {
+                for (ids, place) in step
+                    .shown_in_other_tag(index)
+                    .iter()
+                    .zip(["above", "below"])
+                    .filter(|(ids, _)| !ids.is_empty())
+                {
                     let _ = writeln!(out, "- also in this tag, shown in a tag {place}: {}", ids.join(", "));
                 }
                 // Design 55.3, rule 5: a fact that is in the tag in part, with its other lines.
@@ -1654,14 +2029,25 @@ fn md_facts(out: &mut String, model: &Model, steps: &[usize], full: bool) {
             }
             let outside = step.not_in_a_tag();
             if !outside.is_empty() {
-                let _ = writeln!(out, "Step {}, not in a tag: {}; {} changed line(s):\n", step.step, step.count_text(&outside), step.line_count(&outside));
+                let _ = writeln!(
+                    out,
+                    "Step {}, not in a tag: {}; {} changed line(s):\n",
+                    step.step,
+                    step.count_text(&outside),
+                    step.line_count(&outside)
+                );
                 let facts = fact_items_where(model, Some(&[step.step]), full, Some(false), &|view| outside.contains(&view.fact.id));
                 md_fact_list(out, &facts);
             }
             // Design 55.3, rule 6: a fact with no position is not a part of the count above.
             let unplaced = step.no_position();
             if !unplaced.is_empty() {
-                let _ = writeln!(out, "Step {}, facts with no position (a tag selects changed lines; these facts have none): {}:\n", step.step, step.count_text(&unplaced));
+                let _ = writeln!(
+                    out,
+                    "Step {}, facts with no position (a tag selects changed lines; these facts have none): {}:\n",
+                    step.step,
+                    step.count_text(&unplaced)
+                );
                 let facts = fact_items_where(model, Some(&[step.step]), full, Some(false), &|view| unplaced.contains(&view.fact.id));
                 md_fact_list(out, &facts);
             }
@@ -1671,7 +2057,10 @@ fn md_facts(out: &mut String, model: &Model, steps: &[usize], full: bool) {
     for line in no_fact_lines(&reports) {
         let _ = writeln!(out, "{}\n", md_with_code(&line));
     }
-    let total = fact_items_where(model, Some(steps), full, Some(false), &|view| fact_place(model, view).is_err() && !in_tagged_step(model, view)).len();
+    let total = fact_items_where(model, Some(steps), full, Some(false), &|view| {
+        fact_place(model, view).is_err() && !in_tagged_step(model, view)
+    })
+    .len();
     let (groups, title) = fact_groups(&reports);
     if total > 0 {
         let _ = writeln!(out, "#### {title} ({total})\n");
@@ -1680,7 +2069,11 @@ fn md_facts(out: &mut String, model: &Model, steps: &[usize], full: bool) {
             if let Some(map) = &step.ast {
                 // [R102.8-1] The one count of design 102, then the counts of the map.
                 let line = if step.has_states() {
-                    format!("{}; {}", semilla_core::explain::coverage_line(step, &semilla_core::explain::explain(step)), semilla_core::report::map_node_line(map, &step.facts, step.flow.as_ref()))
+                    format!(
+                        "{}; {}",
+                        semilla_core::explain::coverage_line(step, &semilla_core::explain::explain(step)),
+                        semilla_core::report::map_node_line(map, &step.facts, step.flow.as_ref())
+                    )
                 } else {
                     semilla_core::report::map_coverage_line(map, &step.facts, step.flow.as_ref())
                 };
@@ -1690,9 +2083,15 @@ fn md_facts(out: &mut String, model: &Model, steps: &[usize], full: bool) {
     }
     // [R98.4-1] The graph changes of a body with no entry are lines of the section "compiled
     // code that changes with no edit" (design 98).
-    let no_entry: Vec<(usize, &semilla_core::report::NoEntryGraph)> = reports.iter().filter(|step| step.tags.is_empty()).flat_map(|step| step.flow.iter().flat_map(|flow| flow.no_entry.iter()).map(|body| (step.step, body))).collect();
+    let no_entry: Vec<(usize, &semilla_core::report::NoEntryGraph)> = reports
+        .iter()
+        .filter(|step| step.tags.is_empty())
+        .flat_map(|step| step.flow.iter().flat_map(|flow| flow.no_entry.iter()).map(|body| (step.step, body)))
+        .collect();
     for (group, name) in groups.iter().enumerate() {
-        let facts = fact_items_where(model, Some(steps), full, Some(false), &|view| fact_place(model, view) == Err(group) && !in_tagged_step(model, view));
+        let facts = fact_items_where(model, Some(steps), full, Some(false), &|view| {
+            fact_place(model, view) == Err(group) && !in_tagged_step(model, view)
+        });
         let alone = sectioned(&reports) && *name == semilla_core::report::NO_EDIT_SECTION && !no_entry.is_empty();
         if facts.is_empty() && !alone {
             continue;
@@ -1711,7 +2110,10 @@ fn md_facts(out: &mut String, model: &Model, steps: &[usize], full: bool) {
         }
     }
     // Design 58.9: the comments of the changed items, each one with its first fact.
-    let comments: Vec<(usize, &semilla_core::Fact, &semilla_core::RelatedComment)> = reports.iter().flat_map(|step| step.comment_list().into_iter().map(|(fact, comment)| (step.step, fact, comment))).collect();
+    let comments: Vec<(usize, &semilla_core::Fact, &semilla_core::RelatedComment)> = reports
+        .iter()
+        .flat_map(|step| step.comment_list().into_iter().map(|(fact, comment)| (step.step, fact, comment)))
+        .collect();
     if !comments.is_empty() {
         let _ = writeln!(out, "#### Comments of the changed items ({})\n", comments.len());
         if let Some(line) = semilla_core::report::comment_count_line(reports.iter().map(|step| step.comments_no_edit()).sum()) {
@@ -1739,10 +2141,20 @@ fn html_facts(out: &mut String, model: &Model, steps: &[usize]) {
     let reports: Vec<&semilla_core::report::StepReport> = model.report().steps.iter().filter(|step| steps.contains(&step.step)).collect();
     let count: usize = reports.iter().map(|step| step.agent_facts.len()).sum();
     if count > 0 {
-        let _ = writeln!(out, "<h4>Facts of the agent ({count})</h4>\n<p class=\"muted\">{}.</p>\n<ul class=\"agent-facts\">", esc(semilla_core::report::AGENT_FACTS_NOTE));
+        let _ = writeln!(
+            out,
+            "<h4>Facts of the agent ({count})</h4>\n<p class=\"muted\">{}.</p>\n<ul class=\"agent-facts\">",
+            esc(semilla_core::report::AGENT_FACTS_NOTE)
+        );
         for step in &reports {
             for (index, agent) in step.agent_facts.iter().enumerate() {
-                let _ = write!(out, "<li>step {}: {} {}", step.step, if agent.holds { "✓" } else { "✗" }, esc(&agent.line()));
+                let _ = write!(
+                    out,
+                    "<li>step {}: {} {}",
+                    step.step,
+                    if agent.holds { "✓" } else { "✗" },
+                    esc(&agent.line())
+                );
                 for line in agent.lines() {
                     let _ = write!(out, "<br>{}", esc(&line));
                 }
@@ -1765,16 +2177,45 @@ fn html_facts(out: &mut String, model: &Model, steps: &[usize]) {
     }
     let gaps: usize = reports.iter().filter(|step| !sectioned(&[**step])).map(|step| step.gaps.len()).sum();
     if gaps > 0 {
-        let items: usize = reports.iter().filter(|step| !sectioned(&[**step])).map(|step| step.gap_items().len()).sum();
-        let places: usize = reports.iter().filter(|step| !sectioned(&[**step])).flat_map(|step| &step.gaps).map(|gap| gap.places.len()).sum();
-        let _ = writeln!(out, "<h4>Not stated ({items})</h4>\n<p class=\"muted\">{}</p>\n<ul class=\"gaps\">", esc(&semilla_core::report::gap_count_line(items, places).unwrap_or_default()));
+        let items: usize = reports
+            .iter()
+            .filter(|step| !sectioned(&[**step]))
+            .map(|step| step.gap_items().len())
+            .sum();
+        let places: usize = reports
+            .iter()
+            .filter(|step| !sectioned(&[**step]))
+            .flat_map(|step| &step.gaps)
+            .map(|gap| gap.places.len())
+            .sum();
+        let _ = writeln!(
+            out,
+            "<h4>Not stated ({items})</h4>\n<p class=\"muted\">{}</p>\n<ul class=\"gaps\">",
+            esc(&semilla_core::report::gap_count_line(items, places).unwrap_or_default())
+        );
         for step in reports.iter().filter(|step| !sectioned(&[**step])) {
             for gap in &step.gaps {
-                let _ = writeln!(out, "<li>step {}: {}; in: {}</li>", step.step, esc(&gap.line()), esc(&gap.items.join(", ")));
+                let _ = writeln!(
+                    out,
+                    "<li>step {}: {}; in: {}</li>",
+                    step.step,
+                    esc(&gap.line()),
+                    esc(&gap.items.join(", "))
+                );
             }
         }
         out.push_str("</ul>\n");
-    } else if let Some(line) = reports.iter().any(|step| sectioned(&[*step]) && !step.gaps.is_empty()).then(|| semilla_core::report::gap_count_line(reports.iter().map(|step| step.gap_items().len()).sum(), reports.iter().flat_map(|step| &step.gaps).map(|gap| gap.places.len()).sum())).flatten() {
+    } else if let Some(line) = reports
+        .iter()
+        .any(|step| sectioned(&[*step]) && !step.gaps.is_empty())
+        .then(|| {
+            semilla_core::report::gap_count_line(
+                reports.iter().map(|step| step.gap_items().len()).sum(),
+                reports.iter().flat_map(|step| &step.gaps).map(|gap| gap.places.len()).sum(),
+            )
+        })
+        .flatten()
+    {
         // [R92.5-1] The count line stays; each line of the list is below its entries.
         let _ = writeln!(out, "<p class=\"muted\">{}</p>", esc(&line));
     } else if count > 0 {
@@ -1784,10 +2225,19 @@ fn html_facts(out: &mut String, model: &Model, steps: &[usize]) {
     // counts and the numbers of its facts. The lists of the facts stay as they are.
     let tags: usize = reports.iter().map(|step| step.tags.len()).sum();
     if tags > 0 {
-        let _ = writeln!(out, "<h4>Tags of the agent ({tags})</h4>\n<p class=\"muted\">A tag is a name of the agent for a part of a step. It is not a fact.</p>\n<ul class=\"tags\">");
+        let _ = writeln!(
+            out,
+            "<h4>Tags of the agent ({tags})</h4>\n<p class=\"muted\">A tag is a name of the agent for a part of a step. It is not a fact.</p>\n<ul class=\"tags\">"
+        );
         for step in &reports {
             for tag in &step.tags {
-                let _ = writeln!(out, "<li>step {}: {}; facts: {}</li>", step.step, esc(&step.tag_head(tag)), esc(&tag.facts.iter().chain(&tag.partial).cloned().collect::<Vec<_>>().join(", ")));
+                let _ = writeln!(
+                    out,
+                    "<li>step {}: {}; facts: {}</li>",
+                    step.step,
+                    esc(&step.tag_head(tag)),
+                    esc(&tag.facts.iter().chain(&tag.partial).cloned().collect::<Vec<_>>().join(", "))
+                );
             }
         }
         out.push_str("</ul>\n");
@@ -1814,7 +2264,10 @@ fn html_facts(out: &mut String, model: &Model, steps: &[usize]) {
         html_fact_list(out, &facts);
     }
     // Design 58.9: the comments of the changed items, each one with its first fact.
-    let comments: Vec<(usize, &semilla_core::Fact, &semilla_core::RelatedComment)> = reports.iter().flat_map(|step| step.comment_list().into_iter().map(|(fact, comment)| (step.step, fact, comment))).collect();
+    let comments: Vec<(usize, &semilla_core::Fact, &semilla_core::RelatedComment)> = reports
+        .iter()
+        .flat_map(|step| step.comment_list().into_iter().map(|(fact, comment)| (step.step, fact, comment)))
+        .collect();
     if comments.is_empty() {
         return;
     }
@@ -1856,7 +2309,11 @@ fn md_summary(out: &mut String, model: &Model, full: bool) {
     }
     out.push_str("## Summary\n\n");
     let verdict = result_word(summary);
-    let _ = writeln!(out, "{}\n", md(&result_line(model)).replacen(&format!("result: {verdict}"), &format!("result: **{verdict}**"), 1));
+    let _ = writeln!(
+        out,
+        "{}\n",
+        md(&result_line(model)).replacen(&format!("result: {verdict}"), &format!("result: **{verdict}**"), 1)
+    );
     for line in model.agent_lines() {
         let _ = writeln!(out, "{}\n", md(&line));
     }
@@ -1884,8 +2341,19 @@ fn md_summary(out: &mut String, model: &Model, full: bool) {
         ("Organization errors", report.organization.clone()),
         ("Warnings", report.warnings.clone()),
         ("Pair warnings", report.pairs.iter().map(|pair| pair.text()).collect()),
-        ("Spotlight", model.spotlight().iter().map(|(step, text)| format!("step {step}: {text}")).collect()),
-        ("Public API changes", model.api_changes().iter().filter(|_| full).map(|(step, text)| format!("step {step}: {text}")).collect()),
+        (
+            "Spotlight",
+            model.spotlight().iter().map(|(step, text)| format!("step {step}: {text}")).collect(),
+        ),
+        (
+            "Public API changes",
+            model
+                .api_changes()
+                .iter()
+                .filter(|_| full)
+                .map(|(step, text)| format!("step {step}: {text}"))
+                .collect(),
+        ),
     ];
     for (title, items) in lists {
         if items.is_empty() {
@@ -1908,7 +2376,14 @@ fn md_groups(out: &mut String, model: &Model, full: bool) {
         out.push_str("No groups.\n\n");
     }
     for group in &model.summary.groups {
-        let _ = writeln!(out, "### {} · {} · {} · {}\n", code(&group.id), md(&steps_label(&group.steps)), md(&format!("{}{}", serde_name(&group.kind), group.kind_mark)), md(&agent_text(group, &group.title)));
+        let _ = writeln!(
+            out,
+            "### {} · {} · {} · {}\n",
+            code(&group.id),
+            md(&steps_label(&group.steps)),
+            md(&format!("{}{}", serde_name(&group.kind), group.kind_mark)),
+            md(&agent_text(group, &group.title))
+        );
         if !group.why.is_empty() {
             let _ = writeln!(out, "{}\n", md(&agent_text(group, &group.why)));
         }
@@ -1943,9 +2418,25 @@ fn md_groups(out: &mut String, model: &Model, full: bool) {
     }
     // A step with no group: its facts show here, so that each fact shows one time.
     let grouped: BTreeSet<usize> = model.summary.groups.iter().flat_map(|group| group.steps.iter().copied()).collect();
-    let free: Vec<usize> = model.report().steps.iter().map(|step| step.step).filter(|step| !grouped.contains(step)).collect();
-    let (code, facts) = (fact_items(model, Some(&free), full, Some(true)), fact_items(model, Some(&free), full, Some(false)));
-    if !code.is_empty() || !facts.is_empty() || model.report().steps.iter().any(|step| free.contains(&step.step) && !step.agent_facts.is_empty()) {
+    let free: Vec<usize> = model
+        .report()
+        .steps
+        .iter()
+        .map(|step| step.step)
+        .filter(|step| !grouped.contains(step))
+        .collect();
+    let (code, facts) = (
+        fact_items(model, Some(&free), full, Some(true)),
+        fact_items(model, Some(&free), full, Some(false)),
+    );
+    if !code.is_empty()
+        || !facts.is_empty()
+        || model
+            .report()
+            .steps
+            .iter()
+            .any(|step| free.contains(&step.step) && !step.agent_facts.is_empty())
+    {
         out.push_str("### Steps with no group\n\n");
     }
     if !code.is_empty() {
@@ -1983,11 +2474,19 @@ fn md_new_code(out: &mut String, new: &NewCode, indent: &str) {
 
 fn md_subgroup(out: &mut String, model: &Model, sub: &SubgroupSummary) {
     let marks = subgroup_marks(sub);
-    let marks = if marks.is_empty() { String::new() } else { format!(" · _{}_", md(&marks.join(" · "))) };
+    let marks = if marks.is_empty() {
+        String::new()
+    } else {
+        format!(" · _{}_", md(&marks.join(" · ")))
+    };
     if sub.folded {
         // A folded subgroup is one line with the counts. It has no claim (design 35.7).
         let ids: Vec<String> = sub.claims.iter().map(|view| code(&view.id)).collect();
-        let ids = if ids.is_empty() { String::new() } else { format!(" — {}", ids.join(", ")) };
+        let ids = if ids.is_empty() {
+            String::new()
+        } else {
+            format!(" — {}", ids.join(", "))
+        };
         let _ = writeln!(
             out,
             "- ▸ **{}** · {}{marks} · folded: {} ({}){ids}",
@@ -2004,7 +2503,12 @@ fn md_subgroup(out: &mut String, model: &Model, sub: &SubgroupSummary) {
     // A location is a file, or a module or a crate when the item has no file (a removed item).
     let is_file = |location: &&String| location.contains('/') || location.contains('.');
     let files: Vec<String> = sub.locations.iter().filter(is_file).map(|location| code(location)).collect();
-    let modules: Vec<String> = sub.locations.iter().filter(|location| !is_file(location)).map(|location| code(location)).collect();
+    let modules: Vec<String> = sub
+        .locations
+        .iter()
+        .filter(|location| !is_file(location))
+        .map(|location| code(location))
+        .collect();
     if !files.is_empty() {
         lines.push(format!("Files: {}", files.join(" · ")));
     }
@@ -2079,7 +2583,11 @@ fn md_uncovered(out: &mut String, model: &Model) {
         return;
     }
     out.push_str("## Uncovered changes\n\n");
-    let _ = writeln!(out, "**An internal error: {} change(s) have no fact.** Semilla rejects the change set.\n", items.len());
+    let _ = writeln!(
+        out,
+        "**An internal error: {} change(s) have no fact.** Semilla rejects the change set.\n",
+        items.len()
+    );
     for item in &items {
         let uncovered = item.uncovered;
         let mut meta = vec![format!("step {}", uncovered.step), format!("view {}", md(&serde_name(&uncovered.view)))];
@@ -2152,7 +2660,14 @@ fn md_control_flow(out: &mut String, model: &Model) {
                 out.push('\n');
             }
             None if !body.list.is_empty() => {
-                let _ = writeln!(out, "{}\n", md(&format!("The changed part has more than {} points: the list only.", semilla_core::report::FLOW_CHART_POINTS)));
+                let _ = writeln!(
+                    out,
+                    "{}\n",
+                    md(&format!(
+                        "The changed part has more than {} points: the list only.",
+                        semilla_core::report::FLOW_CHART_POINTS
+                    ))
+                );
             }
             None => {}
         }
@@ -2171,7 +2686,10 @@ fn md_expansions(out: &mut String, model: &Model) {
     let mut parts: Vec<(usize, &str, Vec<&semilla_core::report::ExpansionSite>)> = Vec::new();
     for step in &model.report().steps {
         for site in step.flow.iter().flat_map(|flow| flow.expansions.iter()) {
-            match parts.iter_mut().find(|(known, key, list)| *known == step.step && *key == site.key && list[0].diff == site.diff) {
+            match parts
+                .iter_mut()
+                .find(|(known, key, list)| *known == step.step && *key == site.key && list[0].diff == site.diff)
+            {
                 Some((_, _, list)) => list.push(site),
                 None => parts.push((step.step, site.key.as_str(), vec![site])),
             }
@@ -2183,13 +2701,26 @@ fn md_expansions(out: &mut String, model: &Model) {
     out.push_str("## Macro expansions\n\n");
     for (index, (step, _, list)) in parts.iter().enumerate() {
         let first = list[0];
-        let calls: Vec<String> = list.iter().map(|site| format!("{} at {} ({})", md_with_code(&site.call), code(&site.at), line_link(&site.place))).collect();
+        let calls: Vec<String> = list
+            .iter()
+            .map(|site| format!("{} at {} ({})", md_with_code(&site.call), code(&site.at), line_link(&site.place)))
+            .collect();
         if index >= EXPANSION_PARTS {
             // R76.1-1: a part with no diff names the command that prints it.
-            let _ = writeln!(out, "- step {step}: {}: {} ({})", calls.join(", "), md(&first.result), code(&semilla_core::budget::expansion_command(&first.place, *step)));
+            let _ = writeln!(
+                out,
+                "- step {step}: {}: {} ({})",
+                calls.join(", "),
+                md(&first.result),
+                code(&semilla_core::budget::expansion_command(&first.place, *step))
+            );
             continue;
         }
-        let title = if list.len() == 1 { calls[0].clone() } else { format!("{} calls of {}", list.len(), md_with_code(&first.definition)) };
+        let title = if list.len() == 1 {
+            calls[0].clone()
+        } else {
+            format!("{} calls of {}", list.len(), md_with_code(&first.definition))
+        };
         let _ = writeln!(out, "### {title} (step {step})\n");
         if list.len() > 1 {
             for call in &calls {
@@ -2211,7 +2742,13 @@ fn md_expansions(out: &mut String, model: &Model) {
         }
     }
     if parts.len() > EXPANSION_PARTS {
-        let _ = writeln!(out, "{}\n", md(&format!("The parts after the first {EXPANSION_PARTS} have no diff: the command of each part prints it.")));
+        let _ = writeln!(
+            out,
+            "{}\n",
+            md(&format!(
+                "The parts after the first {EXPANSION_PARTS} have no diff: the command of each part prints it."
+            ))
+        );
     }
 }
 
@@ -2229,11 +2766,16 @@ fn md_reached(out: &mut String, model: &Model) {
     if items.is_empty() {
         return;
     }
-    out.push_str("## Reached callers
+    out.push_str(
+        "## Reached callers
 
-");
+",
+    );
     for (step, id, links) in items {
-        let list: Vec<String> = links.iter().map(|(name, place)| format!("{} ({})", code(name), line_link(place))).collect();
+        let list: Vec<String> = links
+            .iter()
+            .map(|(name, place)| format!("{} ({})", code(name), line_link(place)))
+            .collect();
         let _ = writeln!(out, "- step {step}, {id}: {}", list.join(", "));
     }
     out.push('\n');
@@ -2243,7 +2785,9 @@ fn md_reached(out: &mut String, model: &Model) {
 /// line of the old tree (`src/lib.rs:-12`) has no link: the repository has the new tree.
 fn line_link(place: &str) -> String {
     match place.rsplit_once(':') {
-        Some((file, line)) if !line.starts_with('-') && line.bytes().all(|b| b.is_ascii_digit()) && !line.is_empty() => format!("[{}]({file}#L{line})", md(place)),
+        Some((file, line)) if !line.starts_with('-') && line.bytes().all(|b| b.is_ascii_digit()) && !line.is_empty() => {
+            format!("[{}]({file}#L{line})", md(place))
+        }
         _ => code(place),
     }
 }
@@ -2251,7 +2795,13 @@ fn line_link(place: &str) -> String {
 /// The Mermaid text of a flowchart (design 60, C4). An added element has the mark `+` and a
 /// green class; a removed element has the mark `−`, a red class, and a dashed line.
 fn flow_chart(chart: &semilla_core::report::FlowChart) -> String {
-    let escape = |text: &str| text.replace('"', "#quot;").replace('<', "#lt;").replace('>', "#gt;").replace('|', "#124;").replace('`', "'");
+    let escape = |text: &str| {
+        text.replace('"', "#quot;")
+            .replace('<', "#lt;")
+            .replace('>', "#gt;")
+            .replace('|', "#124;")
+            .replace('`', "'")
+    };
     let mut lines = vec!["flowchart TD".to_string()];
     for node in &chart.nodes {
         let sign = match node.mark.as_str() {
@@ -2260,7 +2810,13 @@ fn flow_chart(chart: &semilla_core::report::FlowChart) -> String {
             "changed" => "~ ",
             _ => "",
         };
-        lines.push(format!("  {}[\"{sign}{}<br/>{}\"]:::{}", node.id, escape(&node.label), escape(&node.place), node.mark));
+        lines.push(format!(
+            "  {}[\"{sign}{}<br/>{}\"]:::{}",
+            node.id,
+            escape(&node.label),
+            escape(&node.place),
+            node.mark
+        ));
     }
     for edge in &chart.edges {
         let (arrow, sign) = match edge.mark.as_str() {
@@ -2318,11 +2874,30 @@ mod tests {
     fn the_text_of_the_agent_cannot_start_a_block() {
         // Batch 5k, A2: inline text stays on one line and in its block.
         assert_eq!(md("a\nresult: accepted\u{1b}[8m"), "a\\\\nresult: accepted\\\\u{1b}\\[8m");
-        for start in ["# title", "> quote", "- item", "+ item", "* item", "1. item", "2) item", "```", "~~~", "| a | b |", "<details>", "=== ", "    code", "\tcode", "---"] {
+        for start in [
+            "# title",
+            "> quote",
+            "- item",
+            "+ item",
+            "* item",
+            "1. item",
+            "2) item",
+            "```",
+            "~~~",
+            "| a | b |",
+            "<details>",
+            "=== ",
+            "    code",
+            "\tcode",
+            "---",
+        ] {
             let text = md(start);
             let first = text.chars().next().unwrap();
             assert!(first == '\\' || first == '&' || first.is_ascii_alphanumeric(), "{start:?} gives {text:?}");
-            assert!(!text.contains('\n') && !text.contains('|') || text.contains("\\|"), "{start:?} gives {text:?}");
+            assert!(
+                !text.contains('\n') && !text.contains('|') || text.contains("\\|"),
+                "{start:?} gives {text:?}"
+            );
         }
         assert_eq!(md("1. item"), "1\\. item");
         assert_eq!(md("a | b"), "a \\| b");
@@ -2342,13 +2917,30 @@ mod tests {
     #[test]
     fn the_review_shows_the_sections_of_the_one_list() {
         use semilla_core::report::{EntryKind, Fact, StepReport};
-        let entry = |id: &str, kind: Option<EntryKind>| Fact { id: id.into(), kind, nodes: vec![1], ..Default::default() };
-        let step = StepReport { facts: vec![entry("f1", Some(EntryKind::Replace))], ..Default::default() };
+        let entry = |id: &str, kind: Option<EntryKind>| Fact {
+            id: id.into(),
+            kind,
+            nodes: vec![1],
+            ..Default::default()
+        };
+        let step = StepReport {
+            facts: vec![entry("f1", Some(EntryKind::Replace))],
+            ..Default::default()
+        };
         assert!(sectioned(&[&step]));
-        assert_eq!(fact_groups(&[&step]), (semilla_core::report::ENTRY_SECTIONS, "Entries of the map of the diff"));
-        assert_eq!(capitalized(semilla_core::report::NO_EDIT_SECTION), "Compiled code that changes with no edit");
+        assert_eq!(
+            fact_groups(&[&step]),
+            (semilla_core::report::ENTRY_SECTIONS, "Entries of the map of the diff")
+        );
+        assert_eq!(
+            capitalized(semilla_core::report::NO_EDIT_SECTION),
+            "Compiled code that changes with no edit"
+        );
         // Negative: a record of an earlier version (no kind) keeps the groups of before.
-        let old = StepReport { facts: vec![entry("f1", None)], ..Default::default() };
+        let old = StepReport {
+            facts: vec![entry("f1", None)],
+            ..Default::default()
+        };
         assert!(!sectioned(&[&old]));
         assert_eq!(fact_groups(&[&old]), (semilla_core::report::FILLED_GROUPS, "Derived facts"));
     }
@@ -2364,18 +2956,53 @@ mod tests {
         // Batch 5y, C2: two facts of one step with the same diff block. An equal block in a
         // different step stays.
         let block = Some("- a\n+ b".to_string());
-        let items = vec![(0, "f1", "one".to_string(), block.clone()), (0, "f2", "two".to_string(), block.clone()), (0, "f3", "three".to_string(), None), (1, "f1", "four".to_string(), block.clone())];
+        let items = vec![
+            (0, "f1", "one".to_string(), block.clone()),
+            (0, "f2", "two".to_string(), block.clone()),
+            (0, "f3", "three".to_string(), None),
+            (1, "f1", "four".to_string(), block.clone()),
+        ];
         let list = without_equal_diffs(items);
-        assert_eq!(list, [("one".to_string(), block.clone()), ("two; the same diff as f1".to_string(), None), ("three".to_string(), None), ("four".to_string(), block.clone())]);
+        assert_eq!(
+            list,
+            [
+                ("one".to_string(), block.clone()),
+                ("two; the same diff as f1".to_string(), None),
+                ("three".to_string(), None),
+                ("four".to_string(), block.clone())
+            ]
+        );
         // Batch 7b, part 5.8: two facts of one step with the same text and the same diff block
         // show the change one time.
-        let items = vec![(0, "f1", "step 0: f1 derived: one".to_string(), block.clone()), (0, "f2", "step 0: f2 derived: one".to_string(), block.clone()), (1, "f1", "step 1: f1 derived: one".to_string(), block.clone())];
-        assert_eq!(without_equal_diffs(items), [("step 0: f1 derived: one; also f2".to_string(), block.clone()), ("step 1: f1 derived: one".to_string(), block.clone())]);
+        let items = vec![
+            (0, "f1", "step 0: f1 derived: one".to_string(), block.clone()),
+            (0, "f2", "step 0: f2 derived: one".to_string(), block.clone()),
+            (1, "f1", "step 1: f1 derived: one".to_string(), block.clone()),
+        ];
+        assert_eq!(
+            without_equal_diffs(items),
+            [
+                ("step 0: f1 derived: one; also f2".to_string(), block.clone()),
+                ("step 1: f1 derived: one".to_string(), block.clone())
+            ]
+        );
         // Design 38.9: the merge of the text output. The same text with no block shows one
         // time. The same text with a different block shows two times.
         let other = Some("- a\n+ c".to_string());
-        let items = vec![(0, "f1", "step 0: f1 derived: two".to_string(), None), (0, "f2", "step 0: f2 derived: two".to_string(), None), (0, "f3", "step 0: f3 derived: two".to_string(), block.clone()), (0, "f4", "step 0: f4 derived: two".to_string(), other.clone())];
-        assert_eq!(without_equal_diffs(items), [("step 0: f1 derived: two; also f2".to_string(), None), ("step 0: f3 derived: two".to_string(), block), ("step 0: f4 derived: two".to_string(), other)]);
+        let items = vec![
+            (0, "f1", "step 0: f1 derived: two".to_string(), None),
+            (0, "f2", "step 0: f2 derived: two".to_string(), None),
+            (0, "f3", "step 0: f3 derived: two".to_string(), block.clone()),
+            (0, "f4", "step 0: f4 derived: two".to_string(), other.clone()),
+        ];
+        assert_eq!(
+            without_equal_diffs(items),
+            [
+                ("step 0: f1 derived: two; also f2".to_string(), None),
+                ("step 0: f3 derived: two".to_string(), block),
+                ("step 0: f4 derived: two".to_string(), other)
+            ]
+        );
     }
 
     #[test]

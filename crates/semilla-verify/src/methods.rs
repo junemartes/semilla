@@ -29,7 +29,9 @@ const KEEPS: [&str; 2] = ["equal code", "undefined on the two sides"];
 /// argument in its statement (the link of rustc, R78.1-3 and R103.6-1). Each other file, and each
 /// path with no link or with a link to the same text, stays.
 pub fn definition_paths(path: &str, text: &str, links: &BTreeMap<String, Option<String>>) -> String {
-    let Some(lowered) = semilla_intent::methods::lower(path, text) else { return text.to_string() };
+    let Some(lowered) = semilla_intent::methods::lower(path, text) else {
+        return text.to_string();
+    };
     let mut lines: Vec<String> = lowered.text.lines().map(str::to_string).collect();
     for call in &lowered.calls {
         for item in &call.items {
@@ -87,7 +89,10 @@ fn fact_texts(call: &Call, file: &semilla_intent::File) -> Vec<String> {
     // Two targets of one `change` statement are one fact (R90.4-1).
     if out.len() > 1 && out.iter().all(|text| text.contains('=')) {
         let reason = out[0].split_once('=').map(|(_, reason)| reason.to_string()).unwrap_or_default();
-        let names: Vec<String> = out.iter().filter_map(|text| text.split_once('=').map(|(names, _)| names.to_string())).collect();
+        let names: Vec<String> = out
+            .iter()
+            .filter_map(|text| text.split_once('=').map(|(names, _)| names.to_string()))
+            .collect();
         out.push(format!("{}={reason}", names.join(",")));
     }
     out
@@ -97,7 +102,9 @@ fn fact_texts(call: &Call, file: &semilla_intent::File) -> Vec<String> {
 /// (`FILE: TABLE.KEY`), or an item path of the syntax tree (a module, an impl block, a test).
 fn present(tree: &Workspace, text: &str) -> bool {
     if let Some((file, key)) = text.split_once(": ") {
-        let Some(content) = tree.other_files.get(file.trim()).or_else(|| tree.rust_files.get(file.trim())) else { return false };
+        let Some(content) = tree.other_files.get(file.trim()).or_else(|| tree.rust_files.get(file.trim())) else {
+            return false;
+        };
         return manifest_has(content, key.trim());
     }
     let name = text.trim().trim_start_matches("./");
@@ -192,10 +199,20 @@ fn case_class(label: &str, text: &str) -> Option<Result<(), String>> {
             _ => {}
         }
     }
-    let list = |names: &[String]| if names.is_empty() { "no function".to_string() } else { names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ") };
+    let list = |names: &[String]| {
+        if names.is_empty() {
+            "no function".to_string()
+        } else {
+            names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")
+        }
+    };
     match (sure, calls) {
         (true, _) => Some(Ok(())),
-        (false, Some((old, new))) => Some(Err(format!("the form cannot decide; the two sides call {} and {}", list(&old), list(&new)))),
+        (false, Some((old, new))) => Some(Err(format!(
+            "the form cannot decide; the two sides call {} and {}",
+            list(&old),
+            list(&new)
+        ))),
         (false, None) => Some(Err("the form cannot decide; only the drops differ".into())),
     }
 }
@@ -210,8 +227,22 @@ fn cases_of(report: &StepReport, id: &str) -> (Vec<String>, Option<String>, Opti
     let mut binding = String::new();
     // The entries of the statement: its own list (the facts of the agent fact), or the source of
     // the entry.
-    let own: Vec<String> = report.agent_facts.iter().filter(|fact| fact.id == id).flat_map(|fact| fact.facts.iter().chain(&fact.partial).map(|text| text.split([' ', ':']).next().unwrap_or("").to_string())).collect();
-    for fact in report.facts.iter().filter(|fact| own.contains(&fact.id) || fact.source.iter().any(|source| source == id)) {
+    let own: Vec<String> = report
+        .agent_facts
+        .iter()
+        .filter(|fact| fact.id == id)
+        .flat_map(|fact| {
+            fact.facts
+                .iter()
+                .chain(&fact.partial)
+                .map(|text| text.split([' ', ':']).next().unwrap_or("").to_string())
+        })
+        .collect();
+    for fact in report
+        .facts
+        .iter()
+        .filter(|fact| own.contains(&fact.id) || fact.source.iter().any(|source| source == id))
+    {
         if binding.is_empty()
             && let Some((_, rest)) = fact.check.split_once("at the first site ")
         {
@@ -219,14 +250,21 @@ fn cases_of(report: &StepReport, id: &str) -> (Vec<String>, Option<String>, Opti
         }
         for line in &fact.cases {
             let Some((_, rest)) = line.split_once("): ") else { continue };
-            let label = KEEPS.iter().chain(["changed", "accepts more", "accepts less", "new", "removed"].iter()).find(|label| rest.starts_with(*label)).copied().unwrap_or("");
+            let label = KEEPS
+                .iter()
+                .chain(["changed", "accepts more", "accepts less", "new", "removed"].iter())
+                .find(|label| rest.starts_with(*label))
+                .copied()
+                .unwrap_or("");
             if label.is_empty() {
                 continue;
             }
             labels.push(label.to_string());
             match case_class(label, rest) {
                 Some(Ok(())) if first_other.is_none() => first_other = Some(format!("{}: {line}", fact.id)),
-                Some(Err(cause)) if undecided.is_none() => undecided = Some(format!("{cause} ({}: {})", fact.id, line.split(" (").next().unwrap_or(line))),
+                Some(Err(cause)) if undecided.is_none() => {
+                    undecided = Some(format!("{cause} ({}: {})", fact.id, line.split(" (").next().unwrap_or(line)))
+                }
                 _ => {}
             }
         }
@@ -241,7 +279,11 @@ fn count_text(labels: &[String]) -> String {
             order.push(label);
         }
     }
-    order.iter().map(|label| format!("{} {label}", labels.iter().filter(|known| known == label).count())).collect::<Vec<_>>().join(", ")
+    order
+        .iter()
+        .map(|label| format!("{} {label}", labels.iter().filter(|known| known == label).count()))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// [R105.6-2] A statement whose form does not hold for a cause that its fact of the agent does
@@ -263,11 +305,21 @@ fn other_edit(report: &StepReport, call: &Call) -> Option<String> {
         .iter()
         .find(|fact| {
             fact.at.as_ref().is_some_and(|at| at.item == new)
-                && !matches!(fact.kind, Some(semilla_core::EntryKind::Rename | semilla_core::EntryKind::Move | semilla_core::EntryKind::SameCode))
+                && !matches!(
+                    fact.kind,
+                    Some(semilla_core::EntryKind::Rename | semilla_core::EntryKind::Move | semilla_core::EntryKind::SameCode)
+                )
                 && !fact.syntax_only
                 && fact.category.can_change_behavior()
         })
-        .map(|fact| format!("{} ({} at `{}`)", fact.id, fact.kind.map(|kind| kind.name()).unwrap_or("an edit"), fact.at.as_ref().map(|at| at.to_string()).unwrap_or_default()))
+        .map(|fact| {
+            format!(
+                "{} ({} at `{}`)",
+                fact.id,
+                fact.kind.map(|kind| kind.name()).unwrap_or("an edit"),
+                fact.at.as_ref().map(|at| at.to_string()).unwrap_or_default()
+            )
+        })
 }
 
 /// [R105.4-3] The judgment of a pair from its state (R104.1-3): "equal code", "different: N
@@ -301,12 +353,31 @@ fn pair_state(check: &str) -> Option<String> {
 /// when each element place is moved code; "not decided" with the real edits inside the map
 /// (R104.4-2), each with its own entry.
 fn map_judgment(report: &StepReport, result: &str) -> String {
-    let number = |marker: &str| result.split(marker).next().filter(|head| head.len() < result.len()).and_then(|head| head.rsplit(' ').next()).map(str::to_string);
+    let number = |marker: &str| {
+        result
+            .split(marker)
+            .next()
+            .filter(|head| head.len() < result.len())
+            .and_then(|head| head.rsplit(' ').next())
+            .map(str::to_string)
+    };
     let moved = number(" element place(s) of moved code");
     let differ = number(" element place(s) differ");
-    let edits: Vec<String> = report.facts.iter().filter(|fact| fact.check.contains("a real edit inside the map")).map(|fact| fact.id.clone()).collect();
+    let edits: Vec<String> = report
+        .facts
+        .iter()
+        .filter(|fact| fact.check.contains("a real edit inside the map"))
+        .map(|fact| fact.id.clone())
+        .collect();
     match (moved, differ) {
-        (_, Some(count)) => format!("not decided: {count} element place(s) differ: the real edits inside the map{}", if edits.is_empty() { String::new() } else { format!(" ({})", edits.join(", ")) }),
+        (_, Some(count)) => format!(
+            "not decided: {count} element place(s) differ: the real edits inside the map{}",
+            if edits.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", edits.join(", "))
+            }
+        ),
         (Some(count), None) => format!("equal code ({count} element place(s) are moved code, equal under the maps)"),
         (None, None) => "equal code (the moved code is equal code with the call put in)".into(),
     }
@@ -316,26 +387,56 @@ fn map_judgment(report: &StepReport, result: &str) -> String {
 /// the attribute form as a call (the head line names it as the file writes it).
 fn statements_of(file: &semilla_core::IntentFile) -> Vec<(Call, String)> {
     if let Some(lowered) = semilla_intent::methods::lower(&file.path, &file.text) {
-        return lowered.calls.into_iter().map(|call| {
-            let label = format!("s.{}", call.method);
-            (call, label)
-        }).collect();
+        return lowered
+            .calls
+            .into_iter()
+            .map(|call| {
+                let label = format!("s.{}", call.method);
+                (call, label)
+            })
+            .collect();
     }
-    let Ok(parsed) = crate::intent::parse_files(std::slice::from_ref(file)) else { return Vec::new() };
+    let Ok(parsed) = crate::intent::parse_files(std::slice::from_ref(file)) else {
+        return Vec::new();
+    };
     let mut out: Vec<(Call, String)> = Vec::new();
     for item in parsed.iter().flat_map(|file| &file.items) {
-        let blank = |kind: &str, function: &str, line: usize| Call { group: String::new(), method: String::new(), function: function.to_string(), kind: kind.to_string(), line, column: 1, start: 0, end: 0, end_line: line, why: String::new(), items: Vec::new(), strings: Vec::new(), one_side: Vec::new(), lines: (0, 0), sentence: String::new(), error: None };
+        let blank = |kind: &str, function: &str, line: usize| Call {
+            group: String::new(),
+            method: String::new(),
+            function: function.to_string(),
+            kind: kind.to_string(),
+            line,
+            column: 1,
+            start: 0,
+            end: 0,
+            end_line: line,
+            why: String::new(),
+            items: Vec::new(),
+            strings: Vec::new(),
+            one_side: Vec::new(),
+            lines: (0, 0),
+            sentence: String::new(),
+            error: None,
+        };
         match item {
             semilla_intent::Item::Intent(_, place) => out.push((blank("intent", "", place.line), "intent!(…)".to_string())),
             semilla_intent::Item::Claim(claim) => {
-                if let Some((known, label)) = out.iter_mut().find(|(known, _)| !known.function.is_empty() && known.function == claim.func.name && known.kind == claim.attribute) {
+                if let Some((known, label)) = out
+                    .iter_mut()
+                    .find(|(known, _)| !known.function.is_empty() && known.function == claim.func.name && known.kind == claim.attribute)
+                {
                     known.items.extend(claim.targets.iter().map(|target| target.text()));
                     *label = format!("#[{}({})] fn {}", claim.attribute, known.items.join(", "), claim.func.name);
                     continue;
                 }
                 let mut call = blank(&claim.attribute, &claim.func.name, claim.place.line);
                 call.items = claim.targets.iter().map(|target| target.text()).collect();
-                let label = if call.items.is_empty() { format!("#[{}] fn {}", claim.attribute, claim.func.name) } else { format!("#[{}({})] fn {}", claim.attribute, call.items.join(", "), claim.func.name) };
+                let label = if call.items.is_empty() {
+                    format!("#[{}] fn {}", claim.attribute, claim.func.name)
+                } else {
+                    format!("#[{}({})] fn {}", claim.attribute, call.items.join(", "), claim.func.name)
+                };
                 out.push((call, label));
             }
             semilla_intent::Item::Relation(_) => {}
@@ -345,7 +446,12 @@ fn statements_of(file: &semilla_core::IntentFile) -> Vec<(Call, String)> {
     let lines = file.text.lines().count();
     let starts: Vec<usize> = out.iter().map(|(call, _)| call.line).collect();
     for (call, _) in &mut out {
-        call.end_line = starts.iter().copied().filter(|line| *line > call.line).min().map_or(lines, |next| next - 1);
+        call.end_line = starts
+            .iter()
+            .copied()
+            .filter(|line| *line > call.line)
+            .min()
+            .map_or(lines, |next| next - 1);
     }
     out
 }
@@ -355,8 +461,17 @@ fn table_judgment(report: &StepReport, id: &str) -> (String, String) {
     let (labels, sure, undecided, binding) = cases_of(report, id);
     let judgment = match (labels.is_empty(), sure, undecided) {
         (true, _, _) => {
-            let cause = report.facts.iter().filter(|fact| fact.source.iter().any(|source| source == id)).flat_map(|fact| fact.cases.iter()).find_map(|line| line.strip_prefix("no case table: ")).map(str::to_string);
-            format!("not decided: no case table{}", cause.map(|cause| format!(" ({cause})")).unwrap_or_default())
+            let cause = report
+                .facts
+                .iter()
+                .filter(|fact| fact.source.iter().any(|source| source == id))
+                .flat_map(|fact| fact.cases.iter())
+                .find_map(|line| line.strip_prefix("no case table: "))
+                .map(str::to_string);
+            format!(
+                "not decided: no case table{}",
+                cause.map(|cause| format!(" ({cause})")).unwrap_or_default()
+            )
         }
         (false, Some(case), _) => format!("different: {case}"),
         (false, None, Some(cause)) => format!("not decided: {cause}"),
@@ -385,9 +500,19 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, outcome: 
         let parsed = semilla_intent::heads::as_file(&file.path, &semilla_intent::methods::full_text(&file.path, &file.text));
         for (call, label) in statements_of(file) {
             let call = &call;
-            let mut entry = MethodStatement { method: label, file: file.path.clone(), line: call.line, column: call.column, group: call.group.clone(), ..Default::default() };
+            let mut entry = MethodStatement {
+                method: label,
+                file: file.path.clone(),
+                line: call.line,
+                column: call.column,
+                group: call.group.clone(),
+                ..Default::default()
+            };
             for (name, old) in &call.one_side {
-                entry.notes.push(format!("a hole of one side: the {} code reads `{name}` (R105.3-3)", if *old { "old" } else { "new" }));
+                entry.notes.push(format!(
+                    "a hole of one side: the {} code reads `{name}` (R105.3-3)",
+                    if *old { "old" } else { "new" }
+                ));
             }
             let place = format!("{}:{}", file.path, call.line);
             if let Some(error) = &call.error {
@@ -396,7 +521,9 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, outcome: 
                 found.push(entry);
                 continue;
             }
-            let claim = report.intent_claims.iter().position(|claim| claim.place == place && (claim.kind == call.kind || (call.kind == "intent" && claim.result == IntentResult::Shown)));
+            let claim = report.intent_claims.iter().position(|claim| {
+                claim.place == place && (claim.kind == call.kind || (call.kind == "intent" && claim.result == IntentResult::Shown))
+            });
             if call.kind == "intent" {
                 entry.result = "shown".into();
                 entry.id = claim.map(|at| report.intent_claims[at].id.clone()).unwrap_or_default();
@@ -405,13 +532,24 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, outcome: 
                 continue;
             }
             let texts = fact_texts(call, &parsed);
-            let agent = report.agent_facts.iter().position(|fact| fact.options.iter().any(|option| texts.iter().any(|text| text.split_whitespace().eq(option.split_whitespace()))) || texts.iter().any(|text| text.split_whitespace().eq(fact.text.split_whitespace())));
-            entry.id = agent.map(|at| report.agent_facts[at].id.clone()).or_else(|| claim.map(|at| report.intent_claims[at].id.clone())).unwrap_or_default();
+            let agent = report.agent_facts.iter().position(|fact| {
+                fact.options
+                    .iter()
+                    .any(|option| texts.iter().any(|text| text.split_whitespace().eq(option.split_whitespace())))
+                    || texts.iter().any(|text| text.split_whitespace().eq(fact.text.split_whitespace()))
+            });
+            entry.id = agent
+                .map(|at| report.agent_facts[at].id.clone())
+                .or_else(|| claim.map(|at| report.intent_claims[at].id.clone()))
+                .unwrap_or_default();
             // [R105.7-3] A compiler error: at the call, the statement is false; else a statement
             // that needs the compiled file is not checked.
             if broken {
                 let end = call.end_line.max(call.line);
-                if let Some((_, _, text)) = messages.iter().find(|(path, line, _)| *path == file.path && (call.line..=end).contains(line)) {
+                if let Some((_, _, text)) = messages
+                    .iter()
+                    .find(|(path, line, _)| *path == file.path && (call.line..=end).contains(line))
+                {
                     entry.result = "false".into();
                     entry.cause = format!("the compiler gives an error at this statement: {}", text.lines().next().unwrap_or(""));
                     // A claim of the attribute form keeps its result of today (an error of the claim).
@@ -421,10 +559,17 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, outcome: 
                     found.push(entry);
                     continue;
                 }
-                let compiled = matches!(call.kind.as_str(), "rewrite" | "relation" | "same" | "different" | "new" | "removed" | "invariant" | "contract" | "lemma") || (call.kind == "change" && claim.is_some_and(|at| !matches!(report.intent_claims[at].result, IntentResult::Stated)));
+                let compiled = matches!(
+                    call.kind.as_str(),
+                    "rewrite" | "relation" | "same" | "different" | "new" | "removed" | "invariant" | "contract" | "lemma"
+                ) || (call.kind == "change"
+                    && claim.is_some_and(|at| !matches!(report.intent_claims[at].result, IntentResult::Stated)));
                 if compiled {
                     entry.result = "not checked".into();
-                    entry.cause = format!("the file has a compiler error (above), and this statement needs the compiled file: `semilla intent check {}` gives each error", file.path);
+                    entry.cause = format!(
+                        "the file has a compiler error (above), and this statement needs the compiled file: `semilla intent check {}` gives each error",
+                        file.path
+                    );
                     found.push(entry);
                     continue;
                 }
@@ -440,9 +585,13 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, outcome: 
                         let (old, new) = (present(input.before, text), present(input.after, text));
                         side_cause = match call.method.as_str() {
                             "added" if !new => Some(format!("`{text}` is not in the new tree")),
-                            "added" if old => Some(format!("`{text}` is in the old tree too: an added thing has no old partner (write `s.changed`)")),
+                            "added" if old => Some(format!(
+                                "`{text}` is in the old tree too: an added thing has no old partner (write `s.changed`)"
+                            )),
                             "removed" if !old => Some(format!("`{text}` is not in the old tree")),
-                            "removed" if new => Some(format!("`{text}` is in the new tree too: a removed thing has no new partner (write `s.changed`)")),
+                            "removed" if new => Some(format!(
+                                "`{text}` is in the new tree too: a removed thing has no new partner (write `s.changed`)"
+                            )),
                             _ if !old && !new => Some(format!("`{text}` names nothing of the two trees")),
                             _ => None,
                         };
@@ -458,7 +607,10 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, outcome: 
                         entry.cause = cause;
                     } else if !holds {
                         entry.result = "false".into();
-                        entry.cause = std::iter::once(result.trim_start_matches("false: ").to_string()).chain(nearest).collect::<Vec<_>>().join("; ");
+                        entry.cause = std::iter::once(result.trim_start_matches("false: ").to_string())
+                            .chain(nearest)
+                            .collect::<Vec<_>>()
+                            .join("; ");
                     } else if sentence {
                         entry.result = "stated".into();
                         entry.check = format!("a sentence ({})", result.trim_start_matches("holds: "));
@@ -470,16 +622,35 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, outcome: 
                             "rewrite" => {
                                 let (judgment, binding) = table_judgment(report, &id);
                                 let (labels, _, _, _) = cases_of(report, &id);
-                                let binding = if binding.is_empty() { String::new() } else { format!("; at the first site {binding}") };
-                                let table = if labels.is_empty() { String::new() } else { format!("; case table: {}", count_text(&labels)) };
+                                let binding = if binding.is_empty() {
+                                    String::new()
+                                } else {
+                                    format!("; at the first site {binding}")
+                                };
+                                let table = if labels.is_empty() {
+                                    String::new()
+                                } else {
+                                    format!("; case table: {}", count_text(&labels))
+                                };
                                 entry.check = format!("{}{binding}{table}", result.trim_start_matches("holds: "));
                                 entry.judgment = judgment;
                             }
                             "rename" | "moved" => {
                                 entry.check = result.trim_start_matches("holds: ").to_string();
                                 // [R105.4-3] The state of the pair (R104.1-3) in the check of its entry.
-                                let own: Vec<String> = report.agent_facts[at].facts.iter().map(|text| text.split([' ', ':']).next().unwrap_or("").to_string()).collect();
-                                let state = report.facts.iter().filter(|fact| own.contains(&fact.id) && matches!(fact.kind, Some(semilla_core::EntryKind::Rename | semilla_core::EntryKind::Move))).find_map(|fact| pair_state(&fact.check));
+                                let own: Vec<String> = report.agent_facts[at]
+                                    .facts
+                                    .iter()
+                                    .map(|text| text.split([' ', ':']).next().unwrap_or("").to_string())
+                                    .collect();
+                                let state = report
+                                    .facts
+                                    .iter()
+                                    .filter(|fact| {
+                                        own.contains(&fact.id)
+                                            && matches!(fact.kind, Some(semilla_core::EntryKind::Rename | semilla_core::EntryKind::Move))
+                                    })
+                                    .find_map(|fact| pair_state(&fact.check));
                                 entry.judgment = match state {
                                     Some(judgment) => judgment,
                                     None => match other_edit(report, call) {
@@ -494,7 +665,8 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, outcome: 
                             }
                             "relation" => {
                                 entry.check = result.trim_start_matches("holds: ").to_string();
-                                entry.judgment = "equal code under the map for each use that follows (R103.3-1); not decided for each other use".into();
+                                entry.judgment =
+                                    "equal code under the map for each use that follows (R103.3-1); not decided for each other use".into();
                             }
                             _ => {
                                 entry.check = result.trim_start_matches("holds: ").to_string();
@@ -510,7 +682,11 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, outcome: 
                         IntentResult::Proved => {
                             entry.result = "the form holds".into();
                             entry.check = format!("the claim is proved ({detail})");
-                            entry.judgment = if call.kind == "same" { format!("equal code (the compare proves the two versions equal: {detail})") } else { "not decided: a property claim is not a compare".into() };
+                            entry.judgment = if call.kind == "same" {
+                                format!("equal code (the compare proves the two versions equal: {detail})")
+                            } else {
+                                "not decided: a property claim is not a compare".into()
+                            };
                         }
                         IntentResult::False => {
                             entry.result = "false".into();
@@ -528,8 +704,14 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, outcome: 
                             let item = call.items.first().map(|item| plain(item)).unwrap_or_default();
                             let (old, new) = (input.before.items.contains_key(&item), input.after.items.contains_key(&item));
                             let wrong = match call.kind.as_str() {
-                                "new" if !new || old => Some(format!("`{item}` is {}: it is not an item that the step adds", if new { "in the old tree too" } else { "not in the new tree" })),
-                                "removed" if !old || new => Some(format!("`{item}` is {}: it is not an item that the step removes", if old { "in the new tree too" } else { "not in the old tree" })),
+                                "new" if !new || old => Some(format!(
+                                    "`{item}` is {}: it is not an item that the step adds",
+                                    if new { "in the old tree too" } else { "not in the new tree" }
+                                )),
+                                "removed" if !old || new => Some(format!(
+                                    "`{item}` is {}: it is not an item that the step removes",
+                                    if old { "in the new tree too" } else { "not in the old tree" }
+                                )),
                                 _ => None,
                             };
                             match wrong {
@@ -542,7 +724,11 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, outcome: 
                                 None if matches!(call.kind.as_str(), "new" | "removed") => {
                                     entry.result = "the form holds".into();
                                     entry.check = format!("the step {} `{item}`", if call.kind == "new" { "adds" } else { "removes" });
-                                    entry.judgment = format!("not decided: {} code with no {} partner", if call.kind == "new" { "new" } else { "removed" }, if call.kind == "new" { "old" } else { "new" });
+                                    entry.judgment = format!(
+                                        "not decided: {} code with no {} partner",
+                                        if call.kind == "new" { "new" } else { "removed" },
+                                        if call.kind == "new" { "old" } else { "new" }
+                                    );
                                 }
                                 None => {
                                     entry.result = "stated".into();
@@ -572,16 +758,39 @@ mod tests {
     // rule- R105.4-11
     #[test]
     fn the_judgment_of_a_pair_and_of_a_map_comes_from_their_checks() {
-        let state = pair_state("R90.2-5, the pair check holds; a pair with 2 other entries (R104.1-3): f2, f3; the compiled code of 1 of 1 body(ies) differs under the name map");
-        assert_eq!(state.as_deref(), Some("different: 2 other entries: f2, f3; the compiled code of 1 of 1 body(ies) differs under the name map"));
-        assert_eq!(pair_state("the pair check holds; not compared (R104.1-3): the compare has 2 body(ies) of the pair on one side only").as_deref(), Some("not decided: not compared: the compare has 2 body(ies) of the pair on one side only"));
-        assert_eq!(pair_state("the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map").as_deref(), Some("equal code (the compiled code of 1 body(ies) is equal under the name map)"));
+        let state = pair_state(
+            "R90.2-5, the pair check holds; a pair with 2 other entries (R104.1-3): f2, f3; the compiled code of 1 of 1 body(ies) differs under the name map",
+        );
+        assert_eq!(
+            state.as_deref(),
+            Some("different: 2 other entries: f2, f3; the compiled code of 1 of 1 body(ies) differs under the name map")
+        );
+        assert_eq!(
+            pair_state("the pair check holds; not compared (R104.1-3): the compare has 2 body(ies) of the pair on one side only").as_deref(),
+            Some("not decided: not compared: the compare has 2 body(ies) of the pair on one side only")
+        );
+        assert_eq!(
+            pair_state("the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map").as_deref(),
+            Some("equal code (the compiled code of 1 body(ies) is equal under the name map)")
+        );
         assert_eq!(pair_state("the pair check holds"), None);
         // [R106.3-1] The state of all maps together (design 106).
         assert_eq!(pair_state("the pair check holds; equal code under the maps (R104.1-3, R106.3-1): the compiled code of 1 body(ies) is equal under the name map and the pair of types `fn view`").as_deref(), Some("equal code under the maps (the compiled code of 1 body(ies) is equal under the name map and the pair of types `fn view`)"));
         let report = StepReport::default();
-        assert_eq!(map_judgment(&report, "holds: the map check finds 3 element place(s) of moved code (equal under the maps); 2 element place(s) differ: real edits inside the map (R104.4-2) (R104.4-1)"), "not decided: 2 element place(s) differ: the real edits inside the map");
-        assert_eq!(map_judgment(&report, "holds: the map check finds 4 element place(s) of moved code (equal under the maps) (R104.4-1)"), "equal code (4 element place(s) are moved code, equal under the maps)");
+        assert_eq!(
+            map_judgment(
+                &report,
+                "holds: the map check finds 3 element place(s) of moved code (equal under the maps); 2 element place(s) differ: real edits inside the map (R104.4-2) (R104.4-1)"
+            ),
+            "not decided: 2 element place(s) differ: the real edits inside the map"
+        );
+        assert_eq!(
+            map_judgment(
+                &report,
+                "holds: the map check finds 4 element place(s) of moved code (equal under the maps) (R104.4-1)"
+            ),
+            "equal code (4 element place(s) are moved code, equal under the maps)"
+        );
     }
 
     // rule+ R105.5-2
@@ -590,14 +799,23 @@ mod tests {
     fn a_case_with_other_calls_is_not_decided_and_a_case_with_other_values_is_a_difference() {
         let calls = "changed (the result: `RefMut::<'_, K, V>::reserve_entries(&mut IndexMapCore::<K, V>::borrow_mut(&mut (*m)), n)` → `IndexMapCore::<K, V>::reserve_entries(&mut (*m), n)`)";
         let found = case_class("changed", calls).unwrap().unwrap_err();
-        assert!(found.contains("`RefMut::reserve_entries`, `IndexMapCore::borrow_mut` and `IndexMapCore::reserve_entries`"), "{found}");
+        assert!(
+            found.contains("`RefMut::reserve_entries`, `IndexMapCore::borrow_mut` and `IndexMapCore::reserve_entries`"),
+            "{found}"
+        );
         assert!(case_class("changed", "changed (the drops: none → `const u32 = 0`)").unwrap().is_err());
         let clone = "changed (the result: `<T as Clone>::clone(&shared (*x))` → `<T as ToOwned>::to_owned(&shared (*x))`; the effects: call `<T as Clone>::clone(&shared (*x))` → call `<T as ToOwned>::to_owned(&shared (*x))`)";
         assert_eq!(callees("`<T as Clone>::clone(&shared (*x))`"), ["clone"]);
-        assert_eq!(case_class("changed", clone), Some(Err("the form cannot decide; the two sides call `clone` and `to_owned`".into())));
+        assert_eq!(
+            case_class("changed", clone),
+            Some(Err("the form cannot decide; the two sides call `clone` and `to_owned`".into()))
+        );
         // Negative: the same calls with another value, an end of another kind, and a case with no
         // partner are differences for sure.
-        assert_eq!(case_class("changed", "changed (the result: `f(x, const 1_u32)` → `f(x, const 2_u32)`)"), Some(Ok(())));
+        assert_eq!(
+            case_class("changed", "changed (the result: `f(x, const 1_u32)` → `f(x, const 2_u32)`)"),
+            Some(Ok(()))
+        );
         assert_eq!(case_class("changed", "changed (the end: returns `x` → a panic (`fail()`))"), Some(Ok(())));
         assert_eq!(case_class("new", "new (after: returns `x`)"), Some(Ok(())));
         assert_eq!(case_class("equal code", "equal code (both returns `x`)"), None);

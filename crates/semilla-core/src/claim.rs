@@ -28,11 +28,13 @@ impl Claim {
     /// Returns a list of strings argument (for example `affects`).
     pub fn arg_list(&self, name: &str) -> Vec<String> {
         match self.args.get(name) {
-            Some(serde_json::Value::Array(values)) => {
-                values.iter().filter_map(|value| value.as_str().map(str::to_string)).collect()
-            }
+            Some(serde_json::Value::Array(values)) => values.iter().filter_map(|value| value.as_str().map(str::to_string)).collect(),
             // The comma form `a,b,c` is the same list as `["a", "b", "c"]`.
-            Some(serde_json::Value::String(value)) => value.split(',').map(|part| part.trim().to_string()).filter(|part| !part.is_empty()).collect(),
+            Some(serde_json::Value::String(value)) => value
+                .split(',')
+                .map(|part| part.trim().to_string())
+                .filter(|part| !part.is_empty())
+                .collect(),
             _ => Vec::new(),
         }
     }
@@ -184,7 +186,11 @@ pub enum BuildCheck {
 
 /// "the target A" or "the targets A, B", with the verb for one target or for many.
 fn targets_text(targets: &[String], one: &str, many: &str) -> String {
-    if targets.len() == 1 { format!("the target {} {one}", targets[0]) } else { format!("the targets {} {many}", targets.join(", ")) }
+    if targets.len() == 1 {
+        format!("the target {} {one}", targets[0])
+    } else {
+        format!("the targets {} {many}", targets.join(", "))
+    }
 }
 
 impl BuildCheck {
@@ -215,14 +221,30 @@ impl BuildCheck {
                     lines.push(format!("{} before the step and after it, so Semilla did not check a new error of the step in {these}, or in a target that needs {them}", targets_text(targets, "does not build", "do not build")));
                 }
                 if !not_checked.is_empty() {
-                    let (it, error) = if not_checked.len() == 1 { ("it", "this error") } else { ("them", "these errors") };
-                    let cause = if base_failed.is_empty() { "a different target did not build then".to_string() } else { format!("{} then", targets_text(base_failed, "did not build", "did not build")) };
-                    lines.push(format!("{} after the step, and cargo did not check {it} before the step ({cause}), so Semilla cannot tell if the step makes {error}", targets_text(not_checked, "does not build", "do not build")));
+                    let (it, error) = if not_checked.len() == 1 {
+                        ("it", "this error")
+                    } else {
+                        ("them", "these errors")
+                    };
+                    let cause = if base_failed.is_empty() {
+                        "a different target did not build then".to_string()
+                    } else {
+                        format!("{} then", targets_text(base_failed, "did not build", "did not build"))
+                    };
+                    lines.push(format!(
+                        "{} after the step, and cargo did not check {it} before the step ({cause}), so Semilla cannot tell if the step makes {error}",
+                        targets_text(not_checked, "does not build", "do not build")
+                    ));
                 }
                 lines
             }
-            BuildCheck::Fails { targets, .. } => vec![format!("{} after the commit (they build before it)", targets_text(targets, "does not build", "do not build"))],
-            BuildCheck::CannotRun { cause } => vec![format!("the check cannot run on the machine of the tag ({cause}), so Semilla did not check that this code builds")],
+            BuildCheck::Fails { targets, .. } => vec![format!(
+                "{} after the commit (they build before it)",
+                targets_text(targets, "does not build", "do not build")
+            )],
+            BuildCheck::CannotRun { cause } => vec![format!(
+                "the check cannot run on the machine of the tag ({cause}), so Semilla did not check that this code builds"
+            )],
         }
     }
 
@@ -256,14 +278,22 @@ pub fn build_check_lines(steps: &[Step]) -> Vec<String> {
             let place = if list.len() == steps.len() && list.len() > 1 {
                 "each step".to_string()
             } else {
-                format!("step{} {}", if list.len() == 1 { "" } else { "s" }, list.iter().map(|index| index.to_string()).collect::<Vec<_>>().join(", "))
+                format!(
+                    "step{} {}",
+                    if list.len() == 1 { "" } else { "s" },
+                    list.iter().map(|index| index.to_string()).collect::<Vec<_>>().join(", ")
+                )
             };
-            let why: String = check.limits(&[]).iter().enumerate().map(|(index, limit)| format!("{}{limit}", if index == 0 { ": " } else { "; " })).collect();
+            let why: String = check
+                .limits(&[])
+                .iter()
+                .enumerate()
+                .map(|(index, limit)| format!("{}{limit}", if index == 0 { ": " } else { "; " }))
+                .collect();
             format!("{}build check of {place}: {}{why}", if check.is_gap() { "! " } else { "" }, check.text())
         })
         .collect()
 }
-
 
 /// The kind of a group. Some kinds have rules that the verifier checks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -412,7 +442,9 @@ pub struct PairRefusal {
 impl ChangeSet {
     /// Finds a claim and its step by claim ID.
     pub fn claim(&self, id: &str) -> Option<(&Step, &Claim)> {
-        self.steps.iter().find_map(|step| step.claims.iter().find(|claim| claim.id == id).map(|claim| (step, claim)))
+        self.steps
+            .iter()
+            .find_map(|step| step.claims.iter().find(|claim| claim.id == id).map(|claim| (step, claim)))
     }
 
     /// Returns the next free claim ID.
@@ -447,7 +479,10 @@ mod tests {
         let old: Step = serde_json::from_str(json).unwrap();
         assert!(!old.syntax_only);
         assert_eq!(old.build_check, Some(BuildCheck::NotRun));
-        assert_eq!(build_check_lines(std::slice::from_ref(&old)), ["! build check of step 0: not run: the author turned the check off, so Semilla did not check that this code builds"]);
+        assert_eq!(
+            build_check_lines(std::slice::from_ref(&old)),
+            ["! build check of step 0: not run: the author turned the check off, so Semilla did not check that this code builds"]
+        );
         let set: ChangeSet = serde_json::from_str(&format!(r#"{{"base_tree":"x","head_tree":"y","steps":[{json}]}}"#)).unwrap();
         assert_eq!(set.steps.len(), 1);
     }
@@ -472,14 +507,29 @@ mod tests {
         assert_eq!(old.build_check, None);
         assert_eq!(serde_json::to_string(&old).unwrap(), json);
         assert!(build_check_lines(std::slice::from_ref(&old)).is_empty());
-        let step = |index: usize, check: BuildCheck| Step { index, build_check: Some(check), ..old.clone() };
+        let step = |index: usize, check: BuildCheck| Step {
+            index,
+            build_check: Some(check),
+            ..old.clone()
+        };
         let stored = serde_json::to_string(&step(0, BuildCheck::NotRun)).unwrap();
         assert!(stored.ends_with(r#""build_check":{"result":"not_run"}}"#), "{stored}");
         assert_eq!(serde_json::from_str::<Step>(&stored).unwrap().build_check, Some(BuildCheck::NotRun));
-        assert_eq!(build_check_lines(&[step(0, BuildCheck::Passes), step(1, BuildCheck::Passes)]), ["build check of each step: passes"]);
-        let base = BuildCheck::BaseFails { targets: vec!["`demo` (bench \"speed\")".to_string()], not_checked: Vec::new() };
         assert_eq!(
-            build_check_lines(&[step(0, BuildCheck::Passes), step(1, BuildCheck::NotRun), step(2, base), step(3, BuildCheck::NotRun)]),
+            build_check_lines(&[step(0, BuildCheck::Passes), step(1, BuildCheck::Passes)]),
+            ["build check of each step: passes"]
+        );
+        let base = BuildCheck::BaseFails {
+            targets: vec!["`demo` (bench \"speed\")".to_string()],
+            not_checked: Vec::new(),
+        };
+        assert_eq!(
+            build_check_lines(&[
+                step(0, BuildCheck::Passes),
+                step(1, BuildCheck::NotRun),
+                step(2, base),
+                step(3, BuildCheck::NotRun)
+            ]),
             [
                 "build check of step 0: passes",
                 "! build check of steps 1, 3: not run: the author turned the check off, so Semilla did not check that this code builds",
@@ -488,21 +538,34 @@ mod tests {
         );
         // Only a tree in which each target builds has the word `passes`.
         let api = vec!["`shop` (test \"api\")".to_string()];
-        let unknown = BuildCheck::BaseFails { targets: Vec::new(), not_checked: api.clone() };
+        let unknown = BuildCheck::BaseFails {
+            targets: Vec::new(),
+            not_checked: api.clone(),
+        };
         assert!(!unknown.text().contains("passes") && unknown.is_gap());
         let stored = serde_json::to_string(&unknown).unwrap();
         assert_eq!(stored, r#"{"result":"base_fails","targets":[],"not_checked":["`shop` (test \"api\")"]}"#);
         assert_eq!(serde_json::from_str::<BuildCheck>(&stored).unwrap(), unknown);
         // A record of batch 9a4 has no second list.
-        assert_eq!(serde_json::from_str::<BuildCheck>(r#"{"result":"base_fails","targets":["a"]}"#).unwrap(), BuildCheck::BaseFails { targets: vec!["a".to_string()], not_checked: Vec::new() });
+        assert_eq!(
+            serde_json::from_str::<BuildCheck>(r#"{"result":"base_fails","targets":["a"]}"#).unwrap(),
+            BuildCheck::BaseFails {
+                targets: vec!["a".to_string()],
+                not_checked: Vec::new()
+            }
+        );
         assert_eq!(
             build_check_lines(&[step(0, unknown.clone())]),
-            ["! build check of step 0: no new failure found: the target `shop` (test \"api\") does not build after the step, and cargo did not check it before the step (a different target did not build then), so Semilla cannot tell if the step makes this error"]
+            [
+                "! build check of step 0: no new failure found: the target `shop` (test \"api\") does not build after the step, and cargo did not check it before the step (a different target did not build then), so Semilla cannot tell if the step makes this error"
+            ]
         );
         // The command that records the step names the targets that did not build before it.
         assert_eq!(
             unknown.limits(&["`shop` (lib)".to_string(), "`shop` (lib test)".to_string()]),
-            ["the target `shop` (test \"api\") does not build after the step, and cargo did not check it before the step (the targets `shop` (lib), `shop` (lib test) did not build then), so Semilla cannot tell if the step makes this error"]
+            [
+                "the target `shop` (test \"api\") does not build after the step, and cargo did not check it before the step (the targets `shop` (lib), `shop` (lib test) did not build then), so Semilla cannot tell if the step makes this error"
+            ]
         );
         assert!(BuildCheck::Passes.limits(&[]).is_empty() && !BuildCheck::Passes.is_gap());
     }
@@ -512,16 +575,25 @@ mod tests {
         let step = Step {
             index: 0,
             intent: String::new(),
-            claims: vec![Claim { id: "c2".into(), op: "rename".into(), at: None, args: Default::default() }],
+            claims: vec![Claim {
+                id: "c2".into(),
+                op: "rename".into(),
+                at: None,
+                args: Default::default(),
+            }],
             tree_before: String::new(),
             tree_after: String::new(),
             reasons: Default::default(),
             syntax_only: false,
             build_check: None,
             agent: Default::default(),
-            tags: Vec::new(), configurations: None,
+            tags: Vec::new(),
+            configurations: None,
         };
-        let set = ChangeSet { steps: vec![step], ..Default::default() };
+        let set = ChangeSet {
+            steps: vec![step],
+            ..Default::default()
+        };
         assert_eq!(set.next_claim_id(), "c3");
     }
 }

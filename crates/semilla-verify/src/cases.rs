@@ -69,12 +69,21 @@ pub(crate) struct Callees {
 
 impl Callees {
     pub(crate) fn new(texts: &BTreeMap<String, String>) -> Callees {
-        Callees { texts: texts.iter().map(|(path, text)| (path_key(path), text.clone())).collect(), variants: BTreeMap::new() }
+        Callees {
+            texts: texts.iter().map(|(path, text)| (path_key(path), text.clone())).collect(),
+            variants: BTreeMap::new(),
+        }
     }
 
     /// The callees and the count of the fields of each variant.
     pub(crate) fn with_variants(texts: &BTreeMap<String, String>, variants: &BTreeMap<String, usize>) -> Callees {
-        Callees { variants: variants.iter().map(|(variant, count)| (crate::rewrites::std_paths(&crate::rewrites::strip_facade(variant)), *count)).collect(), ..Callees::new(texts) }
+        Callees {
+            variants: variants
+                .iter()
+                .map(|(variant, count)| (crate::rewrites::std_paths(&crate::rewrites::strip_facade(variant)), *count))
+                .collect(),
+            ..Callees::new(texts)
+        }
     }
 }
 
@@ -83,12 +92,23 @@ impl Callees {
 /// the driver), so the other parts of the value have no drop code. `((r as V).V.0: T)` is `r`.
 fn whole_drop(drop: &str, path: &Path, variants: &BTreeMap<String, usize>) -> String {
     let Some(rest) = drop.strip_prefix("((") else { return drop.to_string() };
-    let Some((subject, after)) = rest.split_once(" as ") else { return drop.to_string() };
-    let Some((variant, field)) = after.split_once(").") else { return drop.to_string() };
+    let Some((subject, after)) = rest.split_once(" as ") else {
+        return drop.to_string();
+    };
+    let Some((variant, field)) = after.split_once(").") else {
+        return drop.to_string();
+    };
     let one_field = variants.get(variant) == Some(&1);
     let chosen = matches!(path.decisions.get(subject), Some(Choice::In(set)) if set.len() == 1 && set.contains(variant));
-    let field_zero = field.strip_prefix(variant).and_then(|rest| rest.strip_prefix(".0: ")).is_some_and(|rest| rest.ends_with(')'));
-    if one_field && chosen && field_zero && !subject.contains('(') { subject.to_string() } else { drop.to_string() }
+    let field_zero = field
+        .strip_prefix(variant)
+        .and_then(|rest| rest.strip_prefix(".0: "))
+        .is_some_and(|rest| rest.ends_with(')'));
+    if one_field && chosen && field_zero && !subject.contains('(') {
+        subject.to_string()
+    } else {
+        drop.to_string()
+    }
 }
 
 /// The key of a callee path: the paths of the standard library under one name, with no generic
@@ -191,8 +211,12 @@ fn replace_words(text: &str, map: &BTreeMap<String, String>) -> String {
     let mut at = 0;
     while at < text.len() {
         let c = bytes[at];
-        if (c.is_ascii_alphabetic() || c == b'_') && (at == 0 || !(bytes[at - 1].is_ascii_alphanumeric() || bytes[at - 1] == b'_' || bytes[at - 1] == b':' || bytes[at - 1] == b'#')) {
-            let end = text[at..].find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map_or(text.len(), |len| at + len);
+        if (c.is_ascii_alphabetic() || c == b'_')
+            && (at == 0 || !(bytes[at - 1].is_ascii_alphanumeric() || bytes[at - 1] == b'_' || bytes[at - 1] == b':' || bytes[at - 1] == b'#'))
+        {
+            let end = text[at..]
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .map_or(text.len(), |len| at + len);
             let word = &text[at..end];
             match map.get(word).filter(|_| !text[end..].starts_with("::") && !text[end..].starts_with('#')) {
                 Some(new) => out.push_str(new),
@@ -273,7 +297,10 @@ fn bool_choice(expr: &str, truth: bool) -> (String, Choice, Option<BTreeSet<Stri
             if let Some((subject, table)) = discriminant(disc)
                 && let Some(number) = constant.rsplit_once(" = ").map(|(_, n)| n.to_string())
             {
-                let variant = table.as_ref().and_then(|table| table.iter().find(|(_, n)| *n == number).map(|(name, _)| name.clone())).unwrap_or(number);
+                let variant = table
+                    .as_ref()
+                    .and_then(|table| table.iter().find(|(_, n)| *n == number).map(|(name, _)| name.clone()))
+                    .unwrap_or(number);
                 let universe: Option<BTreeSet<String>> = table.map(|table| table.into_iter().map(|(name, _)| name).collect());
                 let set: BTreeSet<String> = [variant].into();
                 return (subject, if truth == equal { Choice::In(set) } else { Choice::NotIn(set) }, universe);
@@ -294,7 +321,12 @@ fn choice(expr: &str, value: Option<&str>, others: &[String]) -> (String, Choice
     }
     if let Some((subject, table)) = discriminant(expr) {
         let universe: Option<BTreeSet<String>> = table.as_ref().map(|table| table.iter().map(|(name, _)| name.clone()).collect());
-        let name = |text: &str| -> String { table.as_ref().and_then(|table| table.iter().find(|(_, n)| n == text).map(|(name, _)| name.clone())).unwrap_or_else(|| text.to_string()) };
+        let name = |text: &str| -> String {
+            table
+                .as_ref()
+                .and_then(|table| table.iter().find(|(_, n)| n == text).map(|(name, _)| name.clone()))
+                .unwrap_or_else(|| text.to_string())
+        };
         return match value {
             Some(value) => (subject, Choice::In([name(value)].into()), universe),
             None => (subject, Choice::NotIn(others.iter().map(|other| name(other)).collect()), universe),
@@ -328,7 +360,11 @@ fn discriminant(text: &str) -> Option<(String, Option<Vec<(String, String)>>)> {
     let close = close?;
     let subject = rest[..close].to_string();
     let tail = &rest[close + 1..];
-    let table = tail.split_once(" values [").and_then(|(_, list)| list.strip_suffix(']')).map(|list| list.split(", ").filter_map(|pair| pair.split_once(" = ").map(|(name, n)| (name.to_string(), n.to_string()))).collect());
+    let table = tail.split_once(" values [").and_then(|(_, list)| list.strip_suffix(']')).map(|list| {
+        list.split(", ")
+            .filter_map(|pair| pair.split_once(" = ").map(|(name, n)| (name.to_string(), n.to_string())))
+            .collect()
+    });
     Some((subject, table))
 }
 
@@ -356,7 +392,11 @@ impl Path {
 
     /// The key of the case: each decision in the order of its subject.
     pub fn key(&self) -> String {
-        self.decisions.iter().map(|(subject, choice)| decision_text(subject, choice)).collect::<Vec<_>>().join(", ")
+        self.decisions
+            .iter()
+            .map(|(subject, choice)| decision_text(subject, choice))
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 }
 
@@ -379,7 +419,9 @@ pub(crate) fn short(text: &str) -> String {
         if c.is_ascii_alphabetic() || c == b'_' {
             let mut end = at;
             loop {
-                let word_end = text[end..].find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map_or(text.len(), |len| end + len);
+                let word_end = text[end..]
+                    .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                    .map_or(text.len(), |len| end + len);
                 if text[word_end..].starts_with("::") && text[word_end + 2..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') {
                     end = word_end + 2;
                     continue;
@@ -461,7 +503,16 @@ fn call_parts(text: &str) -> Option<(Option<usize>, String, Vec<String>)> {
 /// [R101.5-1] The runs of one body from a block, with the values of the locals: each end with
 /// its path.
 #[allow(clippy::too_many_arguments)]
-fn run(ctx: &mut Ctx<'_>, body: &Mir, stack: &[String], depth: usize, frame: usize, env: BTreeMap<usize, String>, path: Path, block: usize) -> Vec<(Path, Exit)> {
+fn run(
+    ctx: &mut Ctx<'_>,
+    body: &Mir,
+    stack: &[String],
+    depth: usize,
+    frame: usize,
+    env: BTreeMap<usize, String>,
+    path: Path,
+    block: usize,
+) -> Vec<(Path, Exit)> {
     let name = stack.last().map(String::as_str).unwrap_or("");
     let mut out = Vec::new();
     let mut todo: Vec<(BTreeMap<usize, String>, Path, usize)> = vec![(env, path, block)];
@@ -499,7 +550,9 @@ fn run(ctx: &mut Ctx<'_>, body: &Mir, stack: &[String], depth: usize, frame: usi
                         let value = subst(right, &env, frame);
                         env.insert(local, value);
                     }
-                    Some((left, right)) => path.effects.push(format!("write `{}` = `{}`", subst(left, &env, frame), subst(right, &env, frame))),
+                    Some((left, right)) => path
+                        .effects
+                        .push(format!("write `{}` = `{}`", subst(left, &env, frame), subst(right, &env, frame))),
                     None => path.effects.push(subst(&text, &env, frame)),
                 }
                 continue;
@@ -511,19 +564,32 @@ fn run(ctx: &mut Ctx<'_>, body: &Mir, stack: &[String], depth: usize, frame: usi
                 crate::rewrites::Kind::Unreachable => out.push((path.clone(), Exit::Ended(End::Unreachable))),
                 crate::rewrites::Kind::Goto(target) => todo.push((env.clone(), path.clone(), target)),
                 crate::rewrites::Kind::Switch(targets) => {
-                    let Some(operand) = text.strip_prefix("switchInt(").and_then(|rest| rest.split_once(") -> [")).map(|(operand, _)| operand.to_string()) else {
+                    let Some(operand) = text
+                        .strip_prefix("switchInt(")
+                        .and_then(|rest| rest.split_once(") -> ["))
+                        .map(|(operand, _)| operand.to_string())
+                    else {
                         ctx.error = Some(format!("a branch that Semilla does not read: `{text}`"));
                         return Vec::new();
                     };
                     let expr = subst(&operand, &env, frame);
-                    let list = text.rsplit_once(" -> [").map(|(_, list)| list.trim_end_matches(']').to_string()).unwrap_or_default();
-                    let values: Vec<String> = top_parts(&list).iter().filter_map(|arm| arm.rsplit_once(": bb").map(|(value, _)| value.to_string())).collect();
+                    let list = text
+                        .rsplit_once(" -> [")
+                        .map(|(_, list)| list.trim_end_matches(']').to_string())
+                        .unwrap_or_default();
+                    let values: Vec<String> = top_parts(&list)
+                        .iter()
+                        .filter_map(|arm| arm.rsplit_once(": bb").map(|(value, _)| value.to_string()))
+                        .collect();
                     let listed: Vec<String> = values.iter().filter(|value| *value != "otherwise").cloned().collect();
                     for (value, target) in values.iter().zip(&targets) {
                         let otherwise = value == "otherwise";
                         // The `otherwise` arm of a full `match` on a discriminant (a block with
                         // only `unreachable`) is no case: no value takes it.
-                        let only_unreachable = body.blocks.get(target).is_some_and(|list| list.len() == 1 && body.elements[list[0]].0 == "unreachable");
+                        let only_unreachable = body
+                            .blocks
+                            .get(target)
+                            .is_some_and(|list| list.len() == 1 && body.elements[list[0]].0 == "unreachable");
                         if otherwise && only_unreachable && discriminant(&expr).is_some() {
                             continue;
                         }
@@ -544,19 +610,35 @@ fn run(ctx: &mut Ctx<'_>, body: &Mir, stack: &[String], depth: usize, frame: usi
                     }
                 }
                 crate::rewrites::Kind::Normal(target) if text.starts_with("drop(") => {
-                    let place = text.strip_prefix("drop(").and_then(|rest| rest.split_once(") -> ")).map(|(place, _)| place).unwrap_or("");
+                    let place = text
+                        .strip_prefix("drop(")
+                        .and_then(|rest| rest.split_once(") -> "))
+                        .map(|(place, _)| place)
+                        .unwrap_or("");
                     path.drops.push(subst(place, &env, frame));
                     todo.push((env.clone(), path.clone(), target));
                 }
                 crate::rewrites::Kind::Normal(target) if text.starts_with("assert(") => {
-                    let cond = text.strip_prefix("assert(").and_then(|rest| rest.split_once(") -> ")).map(|(cond, _)| cond.to_string()).unwrap_or_default();
+                    let cond = text
+                        .strip_prefix("assert(")
+                        .and_then(|rest| rest.split_once(") -> "))
+                        .map(|(cond, _)| cond.to_string())
+                        .unwrap_or_default();
                     let cond = subst(&cond, &env, frame);
                     let mut fails = path.clone();
-                    if fails.decide(format!("assert {cond}"), Choice::In(["fails".to_string()].into()), Some(["fails".to_string(), "holds".to_string()].into())) {
+                    if fails.decide(
+                        format!("assert {cond}"),
+                        Choice::In(["fails".to_string()].into()),
+                        Some(["fails".to_string(), "holds".to_string()].into()),
+                    ) {
                         out.push((fails, Exit::Ended(End::Panic(format!("assert {}", short(&cond))))));
                     }
                     let mut holds = path.clone();
-                    if holds.decide(format!("assert {cond}"), Choice::In(["holds".to_string()].into()), Some(["fails".to_string(), "holds".to_string()].into())) {
+                    if holds.decide(
+                        format!("assert {cond}"),
+                        Choice::In(["holds".to_string()].into()),
+                        Some(["fails".to_string(), "holds".to_string()].into()),
+                    ) {
                         todo.push((env.clone(), holds, target));
                     }
                 }
@@ -572,13 +654,20 @@ fn run(ctx: &mut Ctx<'_>, body: &Mir, stack: &[String], depth: usize, frame: usi
                     let args: Vec<String> = args.iter().map(|arg| subst(arg, &env, frame)).collect();
                     let key = path_key(&callee);
                     // [R101.4-1] A small callee goes in (no recursion, at most 3 levels).
-                    let inline = (depth < MOST_DEPTH && !stack.contains(&key)).then(|| ctx.callees.texts.get(&key)).flatten().cloned();
+                    let inline = (depth < MOST_DEPTH && !stack.contains(&key))
+                        .then(|| ctx.callees.texts.get(&key))
+                        .flatten()
+                        .cloned();
                     match inline {
                         Some(callee_text) => {
                             // The generic parameters of the callee are the arguments of the call.
                             let names: Vec<String> = generic_names(&callee_text);
                             let given = generic_args(&callee);
-                            let map: BTreeMap<String, String> = if names.len() == given.len() { names.into_iter().zip(given).collect() } else { BTreeMap::new() };
+                            let map: BTreeMap<String, String> = if names.len() == given.len() {
+                                names.into_iter().zip(given).collect()
+                            } else {
+                                BTreeMap::new()
+                            };
                             let callee_mir = parse_mir(&replace_words(&callee_text, &map));
                             ctx.frames += 1;
                             let inner_frame = ctx.frames;
@@ -594,7 +683,9 @@ fn run(ctx: &mut Ctx<'_>, body: &Mir, stack: &[String], depth: usize, frame: usi
                                         }
                                         todo.push((next_env, inner_path, target));
                                     }
-                                    (Exit::Returned(_), None) => out.push((inner_path, Exit::Ended(End::Panic(format!("{} returns", short(&callee)))))),
+                                    (Exit::Returned(_), None) => {
+                                        out.push((inner_path, Exit::Ended(End::Panic(format!("{} returns", short(&callee))))))
+                                    }
                                     (Exit::Ended(end), _) => out.push((inner_path, Exit::Ended(end))),
                                 }
                             }
@@ -630,10 +721,15 @@ fn run(ctx: &mut Ctx<'_>, body: &Mir, stack: &[String], depth: usize, frame: usi
 
 /// The names of the type parameters of a signature line.
 fn generic_names(text: &str) -> Vec<String> {
-    let Some(first) = text.lines().find(|line| line.starts_with("fn _(")) else { return Vec::new() };
+    let Some(first) = text.lines().find(|line| line.starts_with("fn _(")) else {
+        return Vec::new();
+    };
     let Some(at) = first.rfind(" generics <") else { return Vec::new() };
     let list = first[at + " generics <".len()..].trim_end_matches(" {").trim_end_matches('>');
-    list.split(", ").filter_map(|part| part.rsplit_once('#').map(|(name, _)| name.to_string())).filter(|name| !name.is_empty()).collect()
+    list.split(", ")
+        .filter_map(|part| part.rsplit_once('#').map(|(name, _)| name.to_string()))
+        .filter(|name| !name.is_empty())
+        .collect()
 }
 
 /// [R101.5-1] The cases of one closure (its canonical text with the facade removed): each path
@@ -645,7 +741,11 @@ pub(crate) fn cases(text: &str, names: &[String], callees: &Callees) -> Result<V
     for arg in 2..=mir.args {
         env.insert(arg, names.get(arg - 2).cloned().unwrap_or_else(|| format!("p{}", arg - 1)));
     }
-    let mut ctx = Ctx { callees, error: None, frames: 0 };
+    let mut ctx = Ctx {
+        callees,
+        error: None,
+        frames: 0,
+    };
     let found = run(&mut ctx, &mir, &[String::new()], 0, 0, env, Path::default(), 0);
     if let Some(error) = ctx.error {
         return Err(error);
@@ -700,24 +800,44 @@ fn label(old: &(Path, End), new: &(Path, End)) -> (&'static str, String) {
     let returns = |end: &End| matches!(end, End::Return(_));
     match (old_end, new_end) {
         (End::Unreachable, End::Unreachable) => return ("undefined on the two sides", "the two paths end in `unreachable`".into()),
-        (End::Unreachable | End::Panic(_), End::Return(_)) => return ("accepts more", format!("before: {}; after: {}", end_text(old_end), end_text(new_end))),
-        (End::Return(_), End::Unreachable | End::Panic(_)) => return ("accepts less", format!("before: {}; after: {}", end_text(old_end), end_text(new_end))),
+        (End::Unreachable | End::Panic(_), End::Return(_)) => {
+            return ("accepts more", format!("before: {}; after: {}", end_text(old_end), end_text(new_end)));
+        }
+        (End::Return(_), End::Unreachable | End::Panic(_)) => {
+            return ("accepts less", format!("before: {}; after: {}", end_text(old_end), end_text(new_end)));
+        }
         _ => {}
     }
     let mut differs: Vec<String> = Vec::new();
     if old_end != new_end {
         if returns(old_end) && returns(new_end) {
-            differs.push(format!("the result: {} → {}", end_text(old_end).trim_start_matches("returns "), end_text(new_end).trim_start_matches("returns ")));
+            differs.push(format!(
+                "the result: {} → {}",
+                end_text(old_end).trim_start_matches("returns "),
+                end_text(new_end).trim_start_matches("returns ")
+            ));
         } else {
             differs.push(format!("the end: {} → {}", end_text(old_end), end_text(new_end)));
         }
     }
     if old_path.effects != new_path.effects {
-        let list = |effects: &[String]| if effects.is_empty() { "none".to_string() } else { effects.iter().map(|effect| short(effect)).collect::<Vec<_>>().join(", ") };
+        let list = |effects: &[String]| {
+            if effects.is_empty() {
+                "none".to_string()
+            } else {
+                effects.iter().map(|effect| short(effect)).collect::<Vec<_>>().join(", ")
+            }
+        };
         differs.push(format!("the effects: {} → {}", list(&old_path.effects), list(&new_path.effects)));
     }
     if old_path.drops != new_path.drops {
-        let list = |drops: &[String]| if drops.is_empty() { "none".to_string() } else { drops.iter().map(|drop| format!("`{}`", short(drop))).collect::<Vec<_>>().join(", ") };
+        let list = |drops: &[String]| {
+            if drops.is_empty() {
+                "none".to_string()
+            } else {
+                drops.iter().map(|drop| format!("`{}`", short(drop))).collect::<Vec<_>>().join(", ")
+            }
+        };
         differs.push(format!("the drops: {} → {}", list(&old_path.drops), list(&new_path.drops)));
     }
     if differs.is_empty() {
@@ -740,12 +860,20 @@ pub(crate) fn table(old: &[(Path, End)], new: &[(Path, End)]) -> Vec<Line> {
                 let (label, text) = label(case, &new[*at]);
                 out.push(Line { key, label, text });
             }
-            None => out.push(Line { key, label: "removed", text: format!("before: {}", end_text(&case.1)) }),
+            None => out.push(Line {
+                key,
+                label: "removed",
+                text: format!("before: {}", end_text(&case.1)),
+            }),
         }
     }
     for (at, case) in new.iter().enumerate() {
         if !used.contains(&at) {
-            out.push(Line { key: case.0.key(), label: "new", text: format!("after: {}", end_text(&case.1)) });
+            out.push(Line {
+                key: case.0.key(),
+                label: "new",
+                text: format!("after: {}", end_text(&case.1)),
+            });
         }
     }
     out
@@ -760,12 +888,20 @@ pub(crate) fn counts(lines: &[Line]) -> String {
             order.push(line.label);
         }
     }
-    order.iter().map(|label| format!("{} {label}", lines.iter().filter(|line| line.label == *label).count())).collect::<Vec<_>>().join(", ")
+    order
+        .iter()
+        .map(|label| format!("{} {label}", lines.iter().filter(|line| line.label == *label).count()))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// The line of one case in the output.
 pub(crate) fn line_text(number: usize, line: &Line) -> String {
-    let key = if line.key.is_empty() { "each input".to_string() } else { line.key.clone() };
+    let key = if line.key.is_empty() {
+        "each input".to_string()
+    } else {
+        line.key.clone()
+    };
     format!("case {number} ({key}): {} ({})", line.label, line.text)
 }
 

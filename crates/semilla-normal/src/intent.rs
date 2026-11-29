@@ -22,8 +22,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail};
 use crate::cargo::Library;
+use anyhow::{Context, Result, bail};
 
 /// The folder of the saved metadata in the cache folder of a build.
 const META: &str = "meta";
@@ -63,7 +63,9 @@ pub fn save_libraries(cache: &Path, built: &crate::Built) -> Result<()> {
 fn unit_identity(cache: &Path, records: &[String], library: &Library) -> Option<String> {
     let stem = library.file.file_stem()?.to_str()?;
     let hash = stem.rsplit_once('-')?.1;
-    let record = records.iter().find(|name| name.starts_with(&format!("{}.", library.name)) && name.ends_with(&format!(".{hash}.jsonl")))?;
+    let record = records
+        .iter()
+        .find(|name| name.starts_with(&format!("{}.", library.name)) && name.ends_with(&format!(".{hash}.jsonl")))?;
     let text = std::fs::read_to_string(cache.join(record)).ok()?;
     let line = text.lines().next()?;
     let value: serde_json::Value = serde_json::from_str(line).ok()?;
@@ -102,7 +104,13 @@ fn crate_hash(bytes: &[u8]) -> Option<[u8; 16]> {
 pub fn renamed_members(before: &Libraries, after: &Libraries) -> Result<Vec<String>> {
     let mut names = Vec::new();
     for member in &before.members {
-        let Some(twin) = after.members.iter().find(|other| other.name == member.name && !member.identity.is_empty() && other.identity == member.identity) else { continue };
+        let Some(twin) = after
+            .members
+            .iter()
+            .find(|other| other.name == member.name && !member.identity.is_empty() && other.identity == member.identity)
+        else {
+            continue;
+        };
         let (old, new) = (std::fs::read(&member.file)?, std::fs::read(&twin.file)?);
         if crate_hash(&old) != crate_hash(&new) && !names.contains(&member.name) {
             names.push(member.name.clone());
@@ -131,7 +139,9 @@ pub fn second_build(cache_root: &Path, key: &str, workspace: &Path, names: &[Str
     let mut list = Vec::new();
     for mut library in crate::cargo::unit_libraries(&stdout, &workspace) {
         if library.member {
-            let Some(name) = library.file.file_name().map(|name| name.to_os_string()) else { continue };
+            let Some(name) = library.file.file_name().map(|name| name.to_os_string()) else {
+                continue;
+            };
             std::fs::copy(&library.file, meta.join(&name))?;
             library.file = PathBuf::from(name);
         }
@@ -160,7 +170,11 @@ pub struct Prepared {
 /// The toolchain programs and their environment.
 fn tool(program: &str) -> Result<Command> {
     let root = crate::cargo::toolchain_root()?;
-    let mut command = Command::new(if program == "rustc" { root.join("bin/rustc") } else { PathBuf::from(program) });
+    let mut command = Command::new(if program == "rustc" {
+        root.join("bin/rustc")
+    } else {
+        PathBuf::from(program)
+    });
     crate::cargo::build_environment(&mut command, &root, None);
     command.env("RUSTC_ICE", "0");
     Ok(command)
@@ -177,7 +191,10 @@ fn run(mut command: Command, what: &str) -> Result<()> {
 /// [R78.1-3] The prelude crate and its attribute crate, compiled one time for each toolchain.
 pub fn prelude(cache_root: &Path) -> Result<PathBuf> {
     let root = crate::cargo::toolchain_root()?;
-    let key = format!("{:016x}", fnv(format!("{}\n{MACROS_SOURCE}\n{PRELUDE_SOURCE}", root.display()).as_bytes()));
+    let key = format!(
+        "{:016x}",
+        fnv(format!("{}\n{MACROS_SOURCE}\n{PRELUDE_SOURCE}", root.display()).as_bytes())
+    );
     let folder = cache_root.join("intent").join(format!("prelude-{key}"));
     if folder.join(".complete").exists() {
         return Ok(folder);
@@ -188,11 +205,54 @@ pub fn prelude(cache_root: &Path) -> Result<PathBuf> {
     std::fs::write(partial.join("src/macros.rs"), MACROS_SOURCE)?;
     std::fs::write(partial.join("src/prelude.rs"), PRELUDE_SOURCE)?;
     let mut macros = tool("rustc")?;
-    macros.args(["--edition", "2024", "--crate-type", "proc-macro", "--crate-name", "semilla_intent_macros", "--cap-lints", "allow", "-C", "metadata=semilla-intent-macros", "--extern", "proc_macro", "--out-dir"]).arg(&partial).arg(partial.join("src/macros.rs"));
+    macros
+        .args([
+            "--edition",
+            "2024",
+            "--crate-type",
+            "proc-macro",
+            "--crate-name",
+            "semilla_intent_macros",
+            "--cap-lints",
+            "allow",
+            "-C",
+            "metadata=semilla-intent-macros",
+            "--extern",
+            "proc_macro",
+            "--out-dir",
+        ])
+        .arg(&partial)
+        .arg(partial.join("src/macros.rs"));
     run(macros, "the attribute crate of the intent language")?;
-    let dylib = std::fs::read_dir(&partial)?.flatten().map(|entry| entry.path()).find(|path| path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("libsemilla_intent_macros"))).context("the attribute crate has no library file")?;
+    let dylib = std::fs::read_dir(&partial)?
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| {
+            path.file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with("libsemilla_intent_macros"))
+        })
+        .context("the attribute crate has no library file")?;
     let mut prelude = tool("rustc")?;
-    prelude.args(["--edition", "2024", "--crate-type", "lib", "--crate-name", "semilla_intent", "--emit", "metadata", "--cap-lints", "allow", "-C", "metadata=semilla-intent-prelude", "-o"]).arg(partial.join("libsemilla_intent.rmeta")).arg("--extern").arg(format!("semilla_intent_macros={}", dylib.display())).arg(partial.join("src/prelude.rs"));
+    prelude
+        .args([
+            "--edition",
+            "2024",
+            "--crate-type",
+            "lib",
+            "--crate-name",
+            "semilla_intent",
+            "--emit",
+            "metadata",
+            "--cap-lints",
+            "allow",
+            "-C",
+            "metadata=semilla-intent-prelude",
+            "-o",
+        ])
+        .arg(partial.join("libsemilla_intent.rmeta"))
+        .arg("--extern")
+        .arg(format!("semilla_intent_macros={}", dylib.display()))
+        .arg(partial.join("src/prelude.rs"));
     run(prelude, "the prelude of the intent language")?;
     std::fs::write(partial.join(".complete"), "")?;
     match std::fs::rename(&partial, &folder) {
@@ -209,7 +269,9 @@ pub fn prelude(cache_root: &Path) -> Result<PathBuf> {
 /// The FNV-1a hash of 64 bits: a fixed function, so a key and an identity are the same on each
 /// machine.
 pub fn fnv(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3))
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 /// [R78.1-1] [R78.1-2] Prepares the open folders and the facades of a pair of trees. The key
@@ -219,7 +281,15 @@ pub fn prepare(cache_root: &Path, key: &str, before: &Libraries, after: &Librari
     let folder = cache_root.join("intent").join(format!("pair-{key}"));
     let open = [folder.join("open/before"), folder.join("open/after")];
     let names = [facade_names(before), facade_names(after)];
-    let prepared = |made| Prepared { folder: folder.clone(), open: open.clone(), deps: folder.join("deps"), facade: folder.join("facade"), prelude: prelude.clone(), names: names.clone(), made };
+    let prepared = |made| Prepared {
+        folder: folder.clone(),
+        open: open.clone(),
+        deps: folder.join("deps"),
+        facade: folder.join("facade"),
+        prelude: prelude.clone(),
+        names: names.clone(),
+        made,
+    };
     if folder.join(".complete").exists() {
         return Ok(prepared(false));
     }
@@ -228,7 +298,12 @@ pub fn prepare(cache_root: &Path, key: &str, before: &Libraries, after: &Librari
         std::fs::create_dir_all(part)?;
     }
     // The dependencies of the two trees: one link for each file name (one name is one unit).
-    for library in before.deps.iter().chain(&after.deps).chain(renamed.into_iter().flat_map(|renamed| &renamed.deps)) {
+    for library in before
+        .deps
+        .iter()
+        .chain(&after.deps)
+        .chain(renamed.into_iter().flat_map(|renamed| &renamed.deps))
+    {
         let Some(name) = library.file.file_name() else { continue };
         let link = folder.join("deps").join(name);
         if !link.exists() && library.file.exists() {
@@ -246,7 +321,10 @@ pub fn prepare(cache_root: &Path, key: &str, before: &Libraries, after: &Librari
     }
     for member in &before.members {
         let bytes = std::fs::read(&member.file).with_context(|| format!("cannot read {}", member.file.display()))?;
-        let twin = after.members.iter().find(|other| other.name == member.name && !member.identity.is_empty() && other.identity == member.identity);
+        let twin = after
+            .members
+            .iter()
+            .find(|other| other.name == member.name && !member.identity.is_empty() && other.identity == member.identity);
         if let Some(twin) = twin {
             let other = std::fs::read(&twin.file)?;
             if crate_hash(&bytes).is_some() && crate_hash(&bytes) == crate_hash(&other) {
@@ -257,8 +335,22 @@ pub fn prepare(cache_root: &Path, key: &str, before: &Libraries, after: &Librari
             }
             // [R78.1-2] One identity and two crate hashes: the copy of the second build, whose
             // identity rustc made new (also the symbol of a proc-macro crate).
-            let Some(copy) = renamed.and_then(|renamed| renamed.members.iter().find(|other| other.name == member.name && other.proc_macro == member.proc_macro && other.features == member.features).or_else(|| renamed.members.iter().find(|other| other.name == member.name && other.proc_macro == member.proc_macro))) else {
-                bail!("the old member `{}` has the crate identity of the new member and no copy of the second build", member.name);
+            let Some(copy) = renamed.and_then(|renamed| {
+                renamed
+                    .members
+                    .iter()
+                    .find(|other| other.name == member.name && other.proc_macro == member.proc_macro && other.features == member.features)
+                    .or_else(|| {
+                        renamed
+                            .members
+                            .iter()
+                            .find(|other| other.name == member.name && other.proc_macro == member.proc_macro)
+                    })
+            }) else {
+                bail!(
+                    "the old member `{}` has the crate identity of the new member and no copy of the second build",
+                    member.name
+                );
             };
             let Some(name) = copy.file.file_name() else { continue };
             let target = open[0].join(name);
@@ -274,7 +366,18 @@ pub fn prepare(cache_root: &Path, key: &str, before: &Libraries, after: &Librari
     for (index, side) in ["before", "after"].into_iter().enumerate() {
         let mut text = String::from("//! The facade of one tree (design 78, R78.1-1).\n");
         let mut command = tool("rustc")?;
-        command.args(["--edition", "2021", "--crate-type", "lib", "--crate-name", side, "--emit", "metadata", "--cap-lints", "allow"]);
+        command.args([
+            "--edition",
+            "2021",
+            "--crate-type",
+            "lib",
+            "--crate-name",
+            side,
+            "--emit",
+            "metadata",
+            "--cap-lints",
+            "allow",
+        ]);
         command.arg("-C").arg(format!("metadata=semilla-intent-{side}-{key}"));
         // One unit for each library name: a package can have two library units (two feature
         // sets). The facade names the unit with the most features; each unit stays in the open
@@ -306,12 +409,25 @@ pub fn prepared_at(cache_root: &Path, folder: &Path) -> Result<Option<Prepared>>
     }
     let prelude = prelude(cache_root)?;
     let open = [folder.join("open/before"), folder.join("open/after")];
-    Ok(Some(Prepared { folder: folder.to_path_buf(), open, deps: folder.join("deps"), facade: folder.join("facade"), prelude, names: [Vec::new(), Vec::new()], made: false }))
+    Ok(Some(Prepared {
+        folder: folder.to_path_buf(),
+        open,
+        deps: folder.join("deps"),
+        facade: folder.join("facade"),
+        prelude,
+        names: [Vec::new(), Vec::new()],
+        made: false,
+    }))
 }
 
 /// The names of the libraries of a facade (no proc-macro crate).
 fn facade_names(libraries: &Libraries) -> Vec<String> {
-    let mut names: Vec<String> = libraries.members.iter().filter(|member| !member.proc_macro).map(|member| member.name.clone()).collect();
+    let mut names: Vec<String> = libraries
+        .members
+        .iter()
+        .filter(|member| !member.proc_macro)
+        .map(|member| member.name.clone())
+        .collect();
     names.sort();
     names.dedup();
     names
@@ -319,7 +435,13 @@ fn facade_names(libraries: &Libraries) -> Vec<String> {
 
 /// The search folders of each compile of a pair.
 fn search_folders(prepared: &Prepared) -> Vec<PathBuf> {
-    vec![prepared.open[0].clone(), prepared.open[1].clone(), prepared.deps.clone(), prepared.facade.clone(), prepared.prelude.clone()]
+    vec![
+        prepared.open[0].clone(),
+        prepared.open[1].clone(),
+        prepared.deps.clone(),
+        prepared.facade.clone(),
+        prepared.prelude.clone(),
+    ]
 }
 
 /// One intent file: the path of the user (relative to the repository) and its text.
@@ -407,8 +529,13 @@ pub struct Compiled {
 pub fn module_names(files: &[Source]) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for (index, file) in files.iter().enumerate() {
-        let stem = Path::new(&file.path).file_stem().map(|stem| stem.to_string_lossy().replace('-', "_")).unwrap_or_default();
-        let plain = !stem.is_empty() && stem.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) && stem.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        let stem = Path::new(&file.path)
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().replace('-', "_"))
+            .unwrap_or_default();
+        let plain = !stem.is_empty()
+            && stem.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+            && stem.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
         let name = if plain && !names.contains(&stem) { stem } else { format!("f{index}") };
         names.push(name);
     }
@@ -433,10 +560,25 @@ fn compile_in(prepared: &Prepared, files: &[Source], workspace_root: &Path, open
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(folder.join("src"))?;
     let modules = module_names(files);
-    let mut root = String::from("// The intent crate (design 78). Each module is one intent file.\n#![allow(dead_code, unused_imports, unused_variables, unused_mut, non_snake_case, clippy::all)]\n");
+    let mut root = String::from(
+        "// The intent crate (design 78). Each module is one intent file.\n#![allow(dead_code, unused_imports, unused_variables, unused_mut, non_snake_case, clippy::all)]\n",
+    );
     let driver = crate::cargo::find_driver()?;
     let mut command = tool(&driver.to_string_lossy())?;
-    command.args(["--level", "n0", "--", "--edition", "2024", "--crate-type", "lib", "--crate-name", CLAIMS_CRATE, "--emit", "metadata", "--error-format=json"]);
+    command.args([
+        "--level",
+        "n0",
+        "--",
+        "--edition",
+        "2024",
+        "--crate-type",
+        "lib",
+        "--crate-name",
+        CLAIMS_CRATE,
+        "--emit",
+        "metadata",
+        "--error-format=json",
+    ]);
     for (file, module) in files.iter().zip(&modules) {
         let copy = folder.join("src").join(format!("{module}.rs"));
         // [R78.1-4] The prelude of the language in each file, as in 10r1: an import at the start
@@ -455,13 +597,21 @@ fn compile_in(prepared: &Prepared, files: &[Source], workspace_root: &Path, open
     for (name, file) in [("before", "libbefore.rmeta"), ("after", "libafter.rmeta")] {
         command.arg("--extern").arg(format!("{name}={}", prepared.facade.join(file).display()));
     }
-    command.arg("--extern").arg(format!("semilla_intent={}", prepared.prelude.join("libsemilla_intent.rmeta").display()));
+    command
+        .arg("--extern")
+        .arg(format!("semilla_intent={}", prepared.prelude.join("libsemilla_intent.rmeta").display()));
     for search in search_folders(prepared) {
         command.arg("-L").arg(format!("dependency={}", search.display()));
     }
-    command.arg("-o").arg(folder.join(format!("lib{CLAIMS_CRATE}.rmeta"))).arg(folder.join("src/lib.rs"));
+    command
+        .arg("-o")
+        .arg(folder.join(format!("lib{CLAIMS_CRATE}.rmeta")))
+        .arg(folder.join("src/lib.rs"));
     if open {
-        command.env("SEMILLA_INTENT_OPEN", format!("{}\n{}", prepared.open[0].display(), prepared.open[1].display()));
+        command.env(
+            "SEMILLA_INTENT_OPEN",
+            format!("{}\n{}", prepared.open[0].display(), prepared.open[1].display()),
+        );
     }
     command.env("SEMILLA_INTENT_PRELUDE", &prepared.prelude);
     command.current_dir(workspace_root);
@@ -470,7 +620,11 @@ fn compile_in(prepared: &Prepared, files: &[Source], workspace_root: &Path, open
     let stderr = String::from_utf8_lossy(&output.stderr);
     let texts: Vec<(&str, &str)> = files.iter().map(|file| (file.path.as_str(), file.text.as_str())).collect();
     let diagnostics = parse_diagnostics(&stderr, &texts);
-    let records = if output.status.success() { crate::parse_records(&stdout).unwrap_or_default() } else { Vec::new() };
+    let records = if output.status.success() {
+        crate::parse_records(&stdout).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let _ = std::fs::remove_dir_all(&folder);
     let links = stderr
         .lines()
@@ -478,12 +632,28 @@ fn compile_in(prepared: &Prepared, files: &[Source], workspace_root: &Path, open
         .find(|value| value["$message_type"].as_str() == Some("semilla_links"))
         .and_then(|value| serde_json::from_value::<Vec<Link>>(value["links"].clone()).ok())
         .unwrap_or_default();
-    let mut compiled = Compiled { links, records, diagnostics, modules, ok: output.status.success(), took: started.elapsed() };
+    let mut compiled = Compiled {
+        links,
+        records,
+        diagnostics,
+        modules,
+        ok: output.status.success(),
+        took: started.elapsed(),
+    };
     // A failure with no error message (an internal error of the driver): the text of the
     // driver is the error.
     if !compiled.ok && !compiled.diagnostics.iter().any(|d| d.level == "error") {
         let text: String = stderr.lines().filter(|line| !line.starts_with('{')).collect::<Vec<_>>().join("\n");
-        compiled.diagnostics.push(Diagnostic { level: "error".into(), code: None, message: format!("the driver stopped: {}", text.lines().next().unwrap_or("no message")), file: None, line: 0, column: 0, rendered: text, fixes: Vec::new() });
+        compiled.diagnostics.push(Diagnostic {
+            level: "error".into(),
+            code: None,
+            message: format!("the driver stopped: {}", text.lines().next().unwrap_or("no message")),
+            file: None,
+            line: 0,
+            column: 0,
+            rendered: text,
+            fixes: Vec::new(),
+        });
     }
     Ok(compiled)
 }
@@ -492,7 +662,8 @@ fn compile_in(prepared: &Prepared, files: &[Source], workspace_root: &Path, open
 /// file that starts with an inner attribute or an inner doc comment (the import goes at the end).
 pub fn prelude_prefix(text: &str) -> Option<&'static str> {
     let first = text.trim_start();
-    (!first.starts_with("#!") && !first.starts_with("//!") && !first.starts_with("/*!")).then_some("#[allow(unused_imports)] use semilla_intent::prelude::*; ")
+    (!first.starts_with("#!") && !first.starts_with("//!") && !first.starts_with("/*!"))
+        .then_some("#[allow(unused_imports)] use semilla_intent::prelude::*; ")
 }
 
 /// The messages of rustc (`--error-format=json`). The summary lines ("aborting due to …") are
@@ -500,7 +671,9 @@ pub fn prelude_prefix(text: &str) -> Option<&'static str> {
 pub fn parse_diagnostics(stderr: &str, files: &[(&str, &str)]) -> Vec<Diagnostic> {
     let mut found = Vec::new();
     for line in stderr.lines() {
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
         if value["$message_type"].as_str() != Some("diagnostic") {
             continue;
         }
@@ -514,12 +687,22 @@ pub fn parse_diagnostics(stderr: &str, files: &[(&str, &str)]) -> Vec<Diagnostic
             continue;
         }
         let code = value["code"]["code"].as_str().map(str::to_string);
-        let primary = value["spans"].as_array().into_iter().flatten().find(|span| span["is_primary"].as_bool() == Some(true));
+        let primary = value["spans"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|span| span["is_primary"].as_bool() == Some(true));
         let file = primary.and_then(|span| span["file_name"].as_str()).map(str::to_string);
         let line_number = primary.and_then(|span| span["line_start"].as_u64()).unwrap_or(0) as usize;
         let mut column = primary.and_then(|span| span["column_start"].as_u64()).unwrap_or(0) as usize;
         // [R78.1-4] Line 1 of the copy starts with the import of the prelude.
-        let shift = |file: Option<&str>| files.iter().find(|(path, _)| Some(*path) == file).and_then(|(_, text)| prelude_prefix(text)).map_or(0, str::len);
+        let shift = |file: Option<&str>| {
+            files
+                .iter()
+                .find(|(path, _)| Some(*path) == file)
+                .and_then(|(_, text)| prelude_prefix(text))
+                .map_or(0, str::len)
+        };
         if line_number == 1 {
             column = column.saturating_sub(shift(file.as_deref()));
         }
@@ -531,7 +714,16 @@ pub fn parse_diagnostics(stderr: &str, files: &[(&str, &str)]) -> Vec<Diagnostic
                 rendered = without_prefix(&rendered, path, prefix);
             }
         }
-        found.push(Diagnostic { level, code, message, file, line: line_number, column, rendered, fixes });
+        found.push(Diagnostic {
+            level,
+            code,
+            message,
+            file,
+            line: line_number,
+            column,
+            rendered,
+            fixes,
+        });
     }
     found
 }
@@ -551,12 +743,19 @@ fn without_prefix(rendered: &str, path: &str, prefix: &str) -> String {
             in_file = place.starts_with(&format!("{path}:"));
             after_first = false;
             let marker = &trimmed[..4];
-            let moved = place.strip_prefix(&format!("{path}:1:")).and_then(|column| column.parse::<usize>().ok()).map(|column| format!("{indent}{marker}{path}:1:{}", column.saturating_sub(n).max(1)));
+            let moved = place
+                .strip_prefix(&format!("{path}:1:"))
+                .and_then(|column| column.parse::<usize>().ok())
+                .map(|column| format!("{indent}{marker}{path}:1:{}", column.saturating_sub(n).max(1)));
             out.push(moved.unwrap_or_else(|| line.to_string()));
             continue;
         }
         if in_file {
-            if let Some(rest) = trimmed.strip_prefix("1 | ").or_else(|| trimmed.strip_prefix("1 + ")).and_then(|rest| rest.strip_prefix(prefix).map(|source| (&trimmed[..4], source))) {
+            if let Some(rest) = trimmed
+                .strip_prefix("1 | ")
+                .or_else(|| trimmed.strip_prefix("1 + "))
+                .and_then(|rest| rest.strip_prefix(prefix).map(|source| (&trimmed[..4], source)))
+            {
                 out.push(format!("{indent}{}{}", rest.0, rest.1));
                 after_first = true;
                 continue;
@@ -579,15 +778,30 @@ fn without_prefix(rendered: &str, path: &str, prefix: &str) -> String {
 /// The machine-applicable suggestions of a message and of its children, in the files of the user.
 fn collect_fixes(value: &serde_json::Value, files: &[(&str, &str)], fixes: &mut Vec<Fix>) {
     for span in value["spans"].as_array().into_iter().flatten() {
-        let (Some(text), Some("MachineApplicable")) = (span["suggested_replacement"].as_str(), span["suggestion_applicability"].as_str()) else { continue };
+        let (Some(text), Some("MachineApplicable")) = (span["suggested_replacement"].as_str(), span["suggestion_applicability"].as_str()) else {
+            continue;
+        };
         let Some(file) = span["file_name"].as_str() else { continue };
         if !files.iter().any(|(path, _)| *path == file) {
             continue;
         }
-        let (Some(start), Some(end)) = (span["byte_start"].as_u64(), span["byte_end"].as_u64()) else { continue };
-        let shift = files.iter().find(|(path, _)| *path == file).and_then(|(_, text)| prelude_prefix(text)).map_or(0, str::len);
-        let (Some(start), Some(end)) = ((start as usize).checked_sub(shift), (end as usize).checked_sub(shift)) else { continue };
-        fixes.push(Fix { file: file.to_string(), start, end, text: text.to_string() });
+        let (Some(start), Some(end)) = (span["byte_start"].as_u64(), span["byte_end"].as_u64()) else {
+            continue;
+        };
+        let shift = files
+            .iter()
+            .find(|(path, _)| *path == file)
+            .and_then(|(_, text)| prelude_prefix(text))
+            .map_or(0, str::len);
+        let (Some(start), Some(end)) = ((start as usize).checked_sub(shift), (end as usize).checked_sub(shift)) else {
+            continue;
+        };
+        fixes.push(Fix {
+            file: file.to_string(),
+            start,
+            end,
+            text: text.to_string(),
+        });
     }
     for child in value["children"].as_array().into_iter().flatten() {
         collect_fixes(child, files, fixes);
@@ -616,7 +830,24 @@ mod tests {
 
     #[test]
     fn module_names_are_rust_names_with_no_twin() {
-        let files = [Source { path: ".semilla/intent/pr.rs".into(), text: String::new() }, Source { path: "x/pr.rs".into(), text: String::new() }, Source { path: "a/9-x.rs".into(), text: String::new() }, Source { path: "a/before.rs".into(), text: String::new() }];
+        let files = [
+            Source {
+                path: ".semilla/intent/pr.rs".into(),
+                text: String::new(),
+            },
+            Source {
+                path: "x/pr.rs".into(),
+                text: String::new(),
+            },
+            Source {
+                path: "a/9-x.rs".into(),
+                text: String::new(),
+            },
+            Source {
+                path: "a/before.rs".into(),
+                text: String::new(),
+            },
+        ];
         assert_eq!(module_names(&files), ["pr", "f1", "f2", "before"]);
     }
 
@@ -626,12 +857,21 @@ mod tests {
         let text = "#[same(shop::parse)] fn f() -> u8 { 1u16 }\n";
         let prefix = prelude_prefix(text).unwrap();
         let column = prefix.len() + 37;
-        let rendered = format!("error[E0308]: mismatched types\n --> a.rs:1:{column}\n  |\n1 | {prefix}#[same(shop::parse)] fn f() -> u8 {{ 1u16 }}\n  | {}^^^^ expected `u8`\n", " ".repeat(column - 1));
+        let rendered = format!(
+            "error[E0308]: mismatched types\n --> a.rs:1:{column}\n  |\n1 | {prefix}#[same(shop::parse)] fn f() -> u8 {{ 1u16 }}\n  | {}^^^^ expected `u8`\n",
+            " ".repeat(column - 1)
+        );
         let message = serde_json::json!({"$message_type": "diagnostic", "message": "mismatched types", "level": "error", "code": {"code": "E0308"}, "rendered": rendered, "children": [],
             "spans": [{"is_primary": true, "file_name": "a.rs", "line_start": 1, "column_start": column, "byte_start": column - 1, "byte_end": column + 3, "suggested_replacement": "1u8", "suggestion_applicability": "MachineApplicable"}]});
         let found = parse_diagnostics(&message.to_string(), &[("a.rs", text)]);
         assert_eq!((found[0].line, found[0].column), (1, 37));
-        assert_eq!(found[0].rendered, format!("error[E0308]: mismatched types\n --> a.rs:1:37\n  |\n1 | #[same(shop::parse)] fn f() -> u8 {{ 1u16 }}\n  | {}^^^^ expected `u8`", " ".repeat(36)));
+        assert_eq!(
+            found[0].rendered,
+            format!(
+                "error[E0308]: mismatched types\n --> a.rs:1:37\n  |\n1 | #[same(shop::parse)] fn f() -> u8 {{ 1u16 }}\n  | {}^^^^ expected `u8`",
+                " ".repeat(36)
+            )
+        );
         assert_eq!(apply_fixes(text, &[&found[0].fixes[0]]), "#[same(shop::parse)] fn f() -> u8 { 1u8 }\n");
     }
 
@@ -650,10 +890,14 @@ mod tests {
 
     #[test]
     fn fixes_apply_from_the_end_and_skip_an_overlap() {
-        let fix = |start, end, text: &str| Fix { file: "f".into(), start, end, text: text.into() };
+        let fix = |start, end, text: &str| Fix {
+            file: "f".into(),
+            start,
+            end,
+            text: text.into(),
+        };
         let (a, b, c) = (fix(0, 1, "X"), fix(4, 5, "Y"), fix(3, 5, "Z"));
         assert_eq!(apply_fixes("abcdef", &[&a, &b]), "XbcdYf");
         assert_eq!(apply_fixes("abcdef", &[&b, &c]), "abcdYf");
     }
 }
-

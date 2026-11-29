@@ -62,15 +62,15 @@ use std::collections::HashMap;
 
 use rustc_public::abi::VariantsShape;
 use rustc_public::mir::{
-    AggregateKind, AssertMessage, BinOp, Body, Local, NonDivergingIntrinsic, Operand, Place,
-    ProjectionElem, Rvalue, StatementKind, TerminatorKind, UnOp, UnwindAction,
+    AggregateKind, AssertMessage, BinOp, Body, Local, NonDivergingIntrinsic, Operand, Place, ProjectionElem, Rvalue, StatementKind, TerminatorKind,
+    UnOp, UnwindAction,
 };
 use rustc_public::ty::{AdtKind, RigidTy, Ty, TyKind, VariantIdx};
 use rustc_public_bridge::IndexedVal;
 
 use crate::print::{
-    DiscriminantUse, FieldName, Printer, aggregate_fields, borrow_kind_text, cast_kind_text, cast_note,
-    discriminant_table, field_name, table_text, variant_path,
+    DiscriminantUse, FieldName, Printer, aggregate_fields, borrow_kind_text, cast_kind_text, cast_note, discriminant_table, field_name, table_text,
+    variant_path,
 };
 
 /// The leaves of the bool constants, in the form of the printer.
@@ -93,7 +93,10 @@ pub fn body_term(body: &Body, generics: &str) -> Option<BodyTerm> {
     builder.generics = generics.to_string();
     let root = builder.root().ok()?;
     let rules = builder.rules.iter().map(|rule| rule.to_string()).collect();
-    Some(BodyTerm { text: builder.nodes.render(root), rules })
+    Some(BodyTerm {
+        text: builder.nodes.render(root),
+        rules,
+    })
 }
 
 type Id = usize;
@@ -183,13 +186,7 @@ impl Nodes {
                 Node::Cmp(op, a, b) => {
                     format!("(ICmp {} {} {})", quote(op), reference(a), reference(b))
                 }
-                Node::Assert(c, m, u, s) => format!(
-                    "(Assert {} {} {} {})",
-                    reference(c),
-                    reference(m),
-                    reference(u),
-                    reference(s)
-                ),
+                Node::Assert(c, m, u, s) => format!("(Assert {} {} {} {})", reference(c), reference(m), reference(u), reference(s)),
                 Node::Load(t, a, s) => {
                     format!("(Load {} {} {})", reference(t), reference(a), reference(s))
                 }
@@ -332,8 +329,7 @@ impl<'a> Builder<'a> {
     /// Builds the term of the whole body: the signature and the outcome tree.
     fn root(&mut self) -> Result<Id> {
         let body = self.body;
-        let mut signature: Vec<String> =
-            body.arg_locals().iter().map(|decl| self.printer.ty(decl.ty)).collect();
+        let mut signature: Vec<String> = body.arg_locals().iter().map(|decl| self.printer.ty(decl.ty)).collect();
         signature.push(self.printer.ty(body.ret_local().ty));
         let signature = self.leaf(format!("signature {}{}", signature.join(", "), self.generics));
 
@@ -350,7 +346,11 @@ impl<'a> Builder<'a> {
                 locals[arg] = Some(value);
             }
         }
-        let env = Env { locals, state, facts: Vec::new() };
+        let env = Env {
+            locals,
+            state,
+            facts: Vec::new(),
+        };
         let outcome = self.block(0, env)?;
         Ok(self.app("body", vec![signature, outcome]))
     }
@@ -411,12 +411,10 @@ impl<'a> Builder<'a> {
                 // A switch on a discriminant tests the variants by name (see `print.rs`), in the
                 // order of the names.
                 let names = match discr {
-                    Operand::Copy(place) | Operand::Move(place) if place.projection.is_empty() => {
-                        match self.printer.discriminant_use(place.local) {
-                            Some(DiscriminantUse::Switch(table)) => Some(table.clone()),
-                            _ => None,
-                        }
-                    }
+                    Operand::Copy(place) | Operand::Move(place) if place.projection.is_empty() => match self.printer.discriminant_use(place.local) {
+                        Some(DiscriminantUse::Switch(table)) => Some(table.clone()),
+                        _ => None,
+                    },
                     _ => None,
                 };
                 let mut branches: Vec<(u128, usize)> = branches;
@@ -482,9 +480,13 @@ impl<'a> Builder<'a> {
                 }
                 self.block(*target, env)
             }
-            TerminatorKind::Call { func, args, destination, target: Some(target), .. }
-                if args.len() == 1 && crate::is_opaque_wrap(func) =>
-            {
+            TerminatorKind::Call {
+                func,
+                args,
+                destination,
+                target: Some(target),
+                ..
+            } if args.len() == 1 && crate::is_opaque_wrap(func) => {
                 // The opaque value of `config.rs`: a pure function of the argument that no
                 // rule can read.
                 let value = match &args[0] {
@@ -501,7 +503,13 @@ impl<'a> Builder<'a> {
                 self.write(destination, result, &mut env)?;
                 self.block(*target, env)
             }
-            TerminatorKind::Call { func, args, destination, target, unwind } => {
+            TerminatorKind::Call {
+                func,
+                args,
+                destination,
+                target,
+                unwind,
+            } => {
                 let function = self.operand(func, &mut env)?;
                 let mut values = Vec::new();
                 for arg in args {
@@ -518,7 +526,13 @@ impl<'a> Builder<'a> {
                     None => Ok(self.app("diverge", vec![env.state])),
                 }
             }
-            TerminatorKind::Assert { cond, expected, msg, target, unwind } => {
+            TerminatorKind::Assert {
+                cond,
+                expected,
+                msg,
+                target,
+                unwind,
+            } => {
                 let value = self.operand(cond, &mut env)?;
                 let condition = if *expected { value } else { self.not(value) };
                 if self.known(&env, condition) == Some(true) {
@@ -566,15 +580,9 @@ impl<'a> Builder<'a> {
             AssertMessage::OverflowNeg(_) => self.leaf("panic overflow neg"),
             AssertMessage::DivisionByZero(_) => self.leaf("panic division by zero"),
             AssertMessage::RemainderByZero(_) => self.leaf("panic remainder by zero"),
-            AssertMessage::ResumedAfterReturn(kind) => {
-                self.leaf(format!("panic resumed after return {kind:?}"))
-            }
-            AssertMessage::ResumedAfterPanic(kind) => {
-                self.leaf(format!("panic resumed after panic {kind:?}"))
-            }
-            AssertMessage::ResumedAfterDrop(kind) => {
-                self.leaf(format!("panic resumed after drop {kind:?}"))
-            }
+            AssertMessage::ResumedAfterReturn(kind) => self.leaf(format!("panic resumed after return {kind:?}")),
+            AssertMessage::ResumedAfterPanic(kind) => self.leaf(format!("panic resumed after panic {kind:?}")),
+            AssertMessage::ResumedAfterDrop(kind) => self.leaf(format!("panic resumed after drop {kind:?}")),
             AssertMessage::MisalignedPointerDereference { required, found } => {
                 let required = self.operand(required, env)?;
                 let found = self.operand(found, env)?;
@@ -601,7 +609,9 @@ impl<'a> Builder<'a> {
             }
             StatementKind::SetDiscriminant { place, variant_index } => {
                 let ty = place.ty(self.body.locals()).map_err(|_| Unsupported)?;
-                let TyKind::RigidTy(RigidTy::Adt(def, _)) = ty.kind() else { return Err(Unsupported) };
+                let TyKind::RigidTy(RigidTy::Adt(def, _)) = ty.kind() else {
+                    return Err(Unsupported);
+                };
                 let old = self.read(place, env)?;
                 let variant = self.leaf(format!("variant {}", variant_path(def, *variant_index)));
                 let value = self.app("set-discriminant", vec![old, variant]);
@@ -731,15 +741,16 @@ impl<'a> Builder<'a> {
                         let mut pairs: Vec<(String, Id)> = names.into_iter().zip(values.iter().copied()).collect();
                         pairs.sort();
                         let list: Vec<&str> = pairs.iter().map(|(name, _)| name.as_str()).collect();
-                        (format!("aggregate {head} fields [{}]", list.join(", ")), pairs.iter().map(|(_, id)| *id).collect())
+                        (
+                            format!("aggregate {head} fields [{}]", list.join(", ")),
+                            pairs.iter().map(|(_, id)| *id).collect(),
+                        )
                     }
                     None => (format!("aggregate {head}"), values.clone()),
                 };
                 let id = self.app(name, children);
                 let info = match kind {
-                    AggregateKind::Tuple | AggregateKind::Closure(..) => {
-                        Some(AggregateInfo::Fields(values))
-                    }
+                    AggregateKind::Tuple | AggregateKind::Closure(..) => Some(AggregateInfo::Fields(values)),
                     AggregateKind::Adt(def, variant, _, _, None) => match def.kind() {
                         AdtKind::Struct => Some(AggregateInfo::Fields(values)),
                         AdtKind::Enum => Some(AggregateInfo::Variant(variant.to_index(), values)),
@@ -801,7 +812,9 @@ impl<'a> Builder<'a> {
     /// `discriminant`: the switches test the variants by name. Another discriminant of an enum
     /// has the value of each variant in its name, because its value matters (see `print.rs`).
     fn discriminant_name(&mut self, ty: Ty, local: Option<Local>) -> String {
-        let TyKind::RigidTy(RigidTy::Adt(def, _)) = ty.kind() else { return "discriminant".into() };
+        let TyKind::RigidTy(RigidTy::Adt(def, _)) = ty.kind() else {
+            return "discriminant".into();
+        };
         if def.kind() != AdtKind::Enum {
             return "discriminant".into();
         }
@@ -866,9 +879,7 @@ impl<'a> Builder<'a> {
                         path.push(projection);
                         Location::Value(local, path)
                     }
-                    Location::Memory(address) => {
-                        Location::Memory(self.app("at", vec![projection, address]))
-                    }
+                    Location::Memory(address) => Location::Memory(self.app("at", vec![projection, address])),
                 };
             }
             variant = match elem {
@@ -893,10 +904,7 @@ impl<'a> Builder<'a> {
                     FieldName::Member(name) => name,
                     FieldName::Position => index.to_string(),
                 };
-                let id = self.leaf(format!(
-                    "{} {name} {text}",
-                    if union { "union field" } else { "field" }
-                ));
+                let id = self.leaf(format!("{} {name} {text}", if union { "union field" } else { "field" }));
                 if !union {
                     self.struct_fields.insert(id, *index);
                 }
@@ -906,14 +914,16 @@ impl<'a> Builder<'a> {
                 let index = self.read(&Place::from(*local), env)?;
                 self.app("index", vec![index])
             }
-            ProjectionElem::ConstantIndex { offset, min_length, from_end } => {
-                self.leaf(format!("constant index {offset} {min_length} {from_end}"))
-            }
-            ProjectionElem::Subslice { from, to, from_end } => {
-                self.leaf(format!("subslice {from} {to} {from_end}"))
-            }
+            ProjectionElem::ConstantIndex {
+                offset,
+                min_length,
+                from_end,
+            } => self.leaf(format!("constant index {offset} {min_length} {from_end}")),
+            ProjectionElem::Subslice { from, to, from_end } => self.leaf(format!("subslice {from} {to} {from_end}")),
             ProjectionElem::Downcast(variant) => {
-                let TyKind::RigidTy(RigidTy::Adt(def, _)) = base.kind() else { return Err(Unsupported) };
+                let TyKind::RigidTy(RigidTy::Adt(def, _)) = base.kind() else {
+                    return Err(Unsupported);
+                };
                 let id = self.leaf(format!("downcast {}", variant_path(def, *variant)));
                 self.downcasts.insert(id, variant.to_index());
                 id
@@ -963,8 +973,7 @@ impl<'a> Builder<'a> {
             let common = path.iter().zip(&written).take_while(|(a, b)| a == b).count();
             if common < written.len() && common < path.len() {
                 let (a, b) = (path[common], written[common]);
-                if let (Some(x), Some(y)) = (self.struct_fields.get(&a), self.struct_fields.get(&b))
-                {
+                if let (Some(x), Some(y)) = (self.struct_fields.get(&a), self.struct_fields.get(&b)) {
                     if x != y {
                         self.rules.insert("read-after-write");
                         return self.get_path(old, path);
@@ -1090,9 +1099,7 @@ pub fn address_taken_locals(body: &Body) -> Vec<Local> {
         for statement in &block.statements {
             if let StatementKind::Assign(_, rvalue) = &statement.kind {
                 let place = match rvalue {
-                    Rvalue::Ref(_, _, place)
-                    | Rvalue::AddressOf(_, place)
-                    | Rvalue::Reborrow(_, _, place) => place,
+                    Rvalue::Ref(_, _, place) | Rvalue::AddressOf(_, place) | Rvalue::Reborrow(_, _, place) => place,
                     _ => continue,
                 };
                 if !place.projection.iter().any(|elem| matches!(elem, ProjectionElem::Deref)) {

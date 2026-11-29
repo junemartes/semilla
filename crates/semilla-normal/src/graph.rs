@@ -86,14 +86,22 @@ impl RecordGraph {
             && !other.co
             && self.a == other.a
             && self.p.len() == other.p.len()
-            && self.p.iter().zip(&other.p).all(|(a, b)| a.k == b.k && (a.t == b.t || (a.v.is_some() && a.v == b.v)) && a.m == b.m && a.x == b.x)
+            && self
+                .p
+                .iter()
+                .zip(&other.p)
+                .all(|(a, b)| a.k == b.k && (a.t == b.t || (a.v.is_some() && a.v == b.v)) && a.m == b.m && a.x == b.x)
     }
 
     /// The place of a range of a point: the file, the start, and the end.
     pub fn place(&self, range: &Option<[i64; 3]>) -> Option<crate::elements::Place> {
         let [file, start, end] = (*range)?;
         let file = self.f.get(usize::try_from(file).ok()?)?;
-        Some(crate::elements::Place { file: file.clone(), start: usize::try_from(start).ok()?, end: usize::try_from(end).ok()? })
+        Some(crate::elements::Place {
+            file: file.clone(),
+            start: usize::try_from(start).ok()?,
+            end: usize::try_from(end).ok()?,
+        })
     }
 }
 
@@ -104,9 +112,19 @@ pub struct GraphPair {
     /// True if the side has a record of the body.
     pub old_body: bool,
     pub new_body: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none", serialize_with = "serialize_shared", deserialize_with = "deserialize_shared")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_shared",
+        deserialize_with = "deserialize_shared"
+    )]
     pub old: Option<std::sync::Arc<RecordGraph>>,
-    #[serde(default, skip_serializing_if = "Option::is_none", serialize_with = "serialize_shared", deserialize_with = "deserialize_shared")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_shared",
+        deserialize_with = "deserialize_shared"
+    )]
     pub new: Option<std::sync::Arc<RecordGraph>>,
     /// The name and the target of the record of each side (for the equivalence check, design
     /// 61).
@@ -148,7 +166,11 @@ pub fn renamed(graph: &std::sync::Arc<RecordGraph>, renames: &[(String, String)]
     }
     // A fast test first: most call texts name no renamed path.
     let named = |text: &str| renames.iter().any(|(old, _)| text.contains(old.as_str()));
-    if !graph.p.iter().any(|point| (matches!(point.k.as_str(), "call" | "panic") && point.m.is_none() && named(&point.t)) || point.x.iter().any(|text| named(text))) {
+    if !graph
+        .p
+        .iter()
+        .any(|point| (matches!(point.k.as_str(), "call" | "panic") && point.m.is_none() && named(&point.t)) || point.x.iter().any(|text| named(text)))
+    {
         return graph.clone();
     }
     // One replacer for the graph: its build is the larger part of the work.
@@ -175,17 +197,33 @@ mod tests {
     use super::*;
 
     fn point(kind: &str, text: &str, at: i64) -> RecordPoint {
-        RecordPoint { k: kind.into(), t: text.into(), m: None, r: Some([0, at, at + 1]), c: None, x: Vec::new(), v: None }
+        RecordPoint {
+            k: kind.into(),
+            t: text.into(),
+            m: None,
+            r: Some([0, at, at + 1]),
+            c: None,
+            x: Vec::new(),
+            v: None,
+        }
     }
 
     // rule+ R60.3-7
     // rule- R60.3-7
     #[test]
     fn two_graphs_with_the_same_points_in_order_and_the_same_arrows_have_the_same_shape() {
-        let old = RecordGraph { p: vec![point("entry", "", 0), point("branch", "x > 3", 10), point("return", "", 20)], a: vec![(0, 1, String::new()), (1, 2, "true".into()), (1, 2, "false".into())], f: vec!["src/lib.rs".into()], ..RecordGraph::default() };
+        let old = RecordGraph {
+            p: vec![point("entry", "", 0), point("branch", "x > 3", 10), point("return", "", 20)],
+            a: vec![(0, 1, String::new()), (1, 2, "true".into()), (1, 2, "false".into())],
+            f: vec!["src/lib.rs".into()],
+            ..RecordGraph::default()
+        };
         // A new place (the body moved down) keeps the shape.
         let mut moved = old.clone();
-        moved.p.iter_mut().for_each(|point| point.r = point.r.map(|[file, start, end]| [file, start + 40, end + 40]));
+        moved
+            .p
+            .iter_mut()
+            .for_each(|point| point.r = point.r.map(|[file, start, end]| [file, start + 40, end + 40]));
         assert!(old.same_shape(&moved));
         // The negative cases: a new text, a new label.
         let mut text = old.clone();
@@ -195,7 +233,10 @@ mod tests {
         label.a[2].2 = "otherwise".into();
         assert!(!old.same_shape(&label));
         // Two coroutine graphs have no points. The empty lists are not a proof.
-        let coroutine = RecordGraph { co: true, ..RecordGraph::default() };
+        let coroutine = RecordGraph {
+            co: true,
+            ..RecordGraph::default()
+        };
         assert!(!coroutine.same_shape(&coroutine.clone()));
     }
 }

@@ -135,7 +135,9 @@ impl<'tcx> Finder<'tcx> {
     /// True for a trait that the compiler decides from the type alone (`Sized`).
     fn sized_like(&self, trait_id: DefId) -> bool {
         use rustc_attr_ir::LangItem;
-        [LangItem::Sized, LangItem::MetaSized, LangItem::PointeeSized].into_iter().any(|item| self.tcx.is_lang_item(trait_id, item))
+        [LangItem::Sized, LangItem::MetaSized, LangItem::PointeeSized]
+            .into_iter()
+            .any(|item| self.tcx.is_lang_item(trait_id, item))
     }
     /// True if only the standard library can have an `impl` of the trait for the type (the
     /// orphan rule). The trait is of the standard library and has no parameter: a type
@@ -157,7 +159,18 @@ impl<'tcx> Finder<'tcx> {
                     None => return false,
                 },
                 ty::Adt(adt, _) => return std(adt.did()),
-                ty::Bool | ty::Char | ty::Int(_) | ty::Uint(_) | ty::Float(_) | ty::Str | ty::Never | ty::Slice(_) | ty::Array(..) | ty::Tuple(_) | ty::RawPtr(..) | ty::FnPtr(..) => return true,
+                ty::Bool
+                | ty::Char
+                | ty::Int(_)
+                | ty::Uint(_)
+                | ty::Float(_)
+                | ty::Str
+                | ty::Never
+                | ty::Slice(_)
+                | ty::Array(..)
+                | ty::Tuple(_)
+                | ty::RawPtr(..)
+                | ty::FnPtr(..) => return true,
                 ty::Dynamic(preds, ..) => return preds.principal_def_id().is_none_or(std),
                 _ => return false,
             };
@@ -196,7 +209,10 @@ impl<'tcx> Finder<'tcx> {
                 }
             };
         }
-        if matches!(real.kind(), ty::Alias(..) | ty::Infer(..) | ty::Error(..) | ty::Bound(..) | ty::Placeholder(..)) {
+        if matches!(
+            real.kind(),
+            ty::Alias(..) | ty::Infer(..) | ty::Error(..) | ty::Bound(..) | ty::Placeholder(..)
+        ) {
             return None;
         }
         if matches!(real.kind(), ty::Param(param) if param.index >= MARK) {
@@ -204,8 +220,20 @@ impl<'tcx> Finder<'tcx> {
         }
         match (pattern.kind(), real.kind()) {
             (ty::Alias(..) | ty::Infer(..) | ty::Error(..) | ty::Bound(..) | ty::Placeholder(..), _) => None,
-            (ty::Ref(_, a, ma), ty::Ref(_, b, mb)) => if ma != mb { Some(false) } else { self.bind_with(*a, *b, map, marked) },
-            (ty::RawPtr(a, ma), ty::RawPtr(b, mb)) => if ma != mb { Some(false) } else { self.bind_with(*a, *b, map, marked) },
+            (ty::Ref(_, a, ma), ty::Ref(_, b, mb)) => {
+                if ma != mb {
+                    Some(false)
+                } else {
+                    self.bind_with(*a, *b, map, marked)
+                }
+            }
+            (ty::RawPtr(a, ma), ty::RawPtr(b, mb)) => {
+                if ma != mb {
+                    Some(false)
+                } else {
+                    self.bind_with(*a, *b, map, marked)
+                }
+            }
             (ty::Slice(a), ty::Slice(b)) => self.bind_with(*a, *b, map, marked),
             (ty::Array(a, la), ty::Array(b, lb)) => {
                 let first = self.bind_with(*a, *b, map, marked)?;
@@ -322,7 +350,10 @@ impl<'tcx> Finder<'tcx> {
                 need.foreign = true;
             }
         }
-        if matches!(self_ty.kind(), ty::Alias(..) | ty::Infer(..) | ty::Error(..) | ty::Bound(..) | ty::Placeholder(..)) {
+        if matches!(
+            self_ty.kind(),
+            ty::Alias(..) | ty::Infer(..) | ty::Error(..) | ty::Bound(..) | ty::Placeholder(..)
+        ) {
             need.open(why);
             return;
         }
@@ -377,7 +408,10 @@ impl<'tcx> Finder<'tcx> {
             (None, Some(why)) => format!("a trait fact ({why})"),
             (None, None) => "a trait fact".to_string(),
         };
-        let message = format!("the {what} means `{}` now because of {fact}; a different configuration can change that fact", self.path(item));
+        let message = format!(
+            "the {what} means `{}` now because of {fact}; a different configuration can change that fact",
+            self.path(item)
+        );
         Some(format!("{}|{}", kinds.join(" "), short(&message)))
     }
 
@@ -390,7 +424,8 @@ impl<'tcx> Finder<'tcx> {
         }
         let env = ty::TypingEnv::post_analysis(tcx, self.typeck.hir_owner.def_id);
         let trait_ref = if trait_ref.has_aliases() {
-            tcx.try_normalize_erasing_regions(env, ty::Unnormalized::new(trait_ref)).unwrap_or(trait_ref)
+            tcx.try_normalize_erasing_regions(env, ty::Unnormalized::new(trait_ref))
+                .unwrap_or(trait_ref)
         } else {
             trait_ref
         };
@@ -414,7 +449,12 @@ impl<'tcx> Finder<'tcx> {
         {
             return;
         }
-        if depth > 4 || matches!(self_ty.kind(), ty::Alias(..) | ty::Infer(..) | ty::Error(..) | ty::Bound(..) | ty::Placeholder(..)) {
+        if depth > 4
+            || matches!(
+                self_ty.kind(),
+                ty::Alias(..) | ty::Infer(..) | ty::Error(..) | ty::Bound(..) | ty::Placeholder(..)
+            )
+        {
             via.open(why);
             return;
         }
@@ -446,12 +486,14 @@ impl<'tcx> Finder<'tcx> {
                 Some(true) => {
                     if imp.is_local() || crate::config::is_workspace_crate(tcx, imp.krate) {
                         via.used.insert((tcx.item_name(trait_id).to_string(), self.head(self_ty)));
-                        via.first.get_or_insert_with(|| format!("impl {} for {}", self.path(trait_id), self.text(self_ty)));
+                        via.first
+                            .get_or_insert_with(|| format!("impl {} for {}", self.path(trait_id), self.text(self_ty)));
                     } else if self.outside(imp) {
                         // A feature of that crate can remove the `impl`. Semilla does not
                         // read that crate.
                         via.foreign = true;
-                        via.first.get_or_insert_with(|| format!("impl {} for {}", self.path(trait_id), self.text(self_ty)));
+                        via.first
+                            .get_or_insert_with(|| format!("impl {} for {}", self.path(trait_id), self.text(self_ty)));
                     }
                     self.holds_bounds(imp, &map, depth, via);
                 }
@@ -479,7 +521,8 @@ impl<'tcx> Finder<'tcx> {
     }
 
     fn has_mark(&self, arg: GenericArg<'tcx>) -> bool {
-        arg.walk().any(|part| matches!(part.as_type().map(|ty| ty.kind()), Some(ty::Param(param)) if param.index >= MARK))
+        arg.walk()
+            .any(|part| matches!(part.as_type().map(|ty| ty.kind()), Some(ty::Param(param)) if param.index >= MARK))
     }
 
     /// Gives a binding to each parameter of the `impl` that a bound of the form
@@ -495,14 +538,20 @@ impl<'tcx> Finder<'tcx> {
             let mut progress = false;
             for clause in tcx.clauses_of(imp).instantiate(tcx, args).clauses {
                 let clause = clause.skip_norm_wip();
-                let ty::ClauseKind::Projection(pred) = clause.kind().skip_binder() else { continue };
+                let ty::ClauseKind::Projection(pred) = clause.kind().skip_binder() else {
+                    continue;
+                };
                 let Some(pattern) = pred.term.as_type() else { continue };
                 if !self.has_mark(pattern.into()) || pred.projection_term.args.iter().any(|arg| self.has_mark(arg)) {
                     continue;
                 }
-                let ty::AliasTermKind::ProjectionTy { def_id } = pred.projection_term.kind else { continue };
+                let ty::AliasTermKind::ProjectionTy { def_id } = pred.projection_term.kind else {
+                    continue;
+                };
                 let alias = Ty::new_projection(tcx, ty::IsRigid::No, def_id, pred.projection_term.args);
-                let Ok(real) = tcx.try_normalize_erasing_regions(env, ty::Unnormalized::new(alias)) else { continue };
+                let Ok(real) = tcx.try_normalize_erasing_regions(env, ty::Unnormalized::new(alias)) else {
+                    continue;
+                };
                 if real.has_aliases() || real.references_error() {
                     continue;
                 }
@@ -561,7 +610,9 @@ impl<'tcx> Finder<'tcx> {
     }
 
     fn unstable(&self, def_id: DefId) -> bool {
-        self.tcx.lookup_stability(def_id).is_some_and(|stability| stability.is_unstable() && !self.tcx.features().enabled(stability.feature))
+        self.tcx
+            .lookup_stability(def_id)
+            .is_some_and(|stability| stability.is_unstable() && !self.tcx.features().enabled(stability.feature))
     }
 
     /// False only if the compiler says that `self_ty: Trait` does not hold now.
@@ -585,15 +636,26 @@ impl<'tcx> Finder<'tcx> {
         // An unstable item in the code of a macro of the standard library needs no feature of
         // the crate: each configuration permits it.
         let gate = |def_id: DefId| {
-            tcx.lookup_stability(def_id).filter(|stability| stability.is_unstable() && tcx.features().enabled(stability.feature)).map(|stability| stability.feature)
+            tcx.lookup_stability(def_id)
+                .filter(|stability| stability.is_unstable() && tcx.features().enabled(stability.feature))
+                .map(|stability| stability.feature)
         };
-        let feature = gate(winner).or_else(|| tcx.opt_parent(winner).filter(|parent| matches!(tcx.def_kind(*parent), DefKind::Trait)).and_then(gate))?;
-        let message = format!("the {what} means `{}` now by the feature `{feature}`; a configuration with no such feature can select a different item", self.path(winner));
+        let feature = gate(winner).or_else(|| {
+            tcx.opt_parent(winner)
+                .filter(|parent| matches!(tcx.def_kind(*parent), DefKind::Trait))
+                .and_then(gate)
+        })?;
+        let message = format!(
+            "the {what} means `{}` now by the feature `{feature}`; a configuration with no such feature can select a different item",
+            self.path(winner)
+        );
         Some(format!("unstable|{}", short(&message)))
     }
 
     fn visible(&self, item: DefId, from: rustc_hir::HirId) -> bool {
-        self.tcx.visibility(item).is_accessible_from(self.tcx.parent_module(from).to_def_id(), self.tcx)
+        self.tcx
+            .visibility(item)
+            .is_accessible_from(self.tcx.parent_module(from).to_def_id(), self.tcx)
     }
 
     /// The next step of the list of steps.
@@ -618,7 +680,12 @@ impl<'tcx> Finder<'tcx> {
             return None;
         }
         let mut kinds = Vec::new();
-        for (flag, word) in [(need.open, "open"), (need.foreign, "foreign"), (need.auto, "auto"), (need.unstable, "unstable")] {
+        for (flag, word) in [
+            (need.open, "open"),
+            (need.foreign, "foreign"),
+            (need.auto, "auto"),
+            (need.unstable, "unstable"),
+        ] {
             if flag {
                 kinds.push(word.to_string());
             }
@@ -651,9 +718,13 @@ impl<'tcx> Finder<'tcx> {
         if features.arbitrary_self_types() || features.arbitrary_self_types_pointers() {
             return unknown(need, "a receiver of an unstable form matches");
         }
-        let winner_inherent = tcx.opt_parent(winner).is_some_and(|parent| matches!(tcx.def_kind(parent), DefKind::Impl { of_trait: false }));
+        let winner_inherent = tcx
+            .opt_parent(winner)
+            .is_some_and(|parent| matches!(tcx.def_kind(parent), DefKind::Impl { of_trait: false }));
         // The steps to the winner, from the adjustments of the receiver.
-        let Some(start) = self.typeck.expr_ty_opt(receiver) else { return unknown(need, "the receiver has a type") };
+        let Some(start) = self.typeck.expr_ty_opt(receiver) else {
+            return unknown(need, "the receiver has a type");
+        };
         let mut steps = vec![start];
         let (mut borrow, mut unsize, mut state) = (None, false, 0);
         for adjustment in self.typeck.expr_adjustments(receiver) {
@@ -695,7 +766,11 @@ impl<'tcx> Finder<'tcx> {
         let erased = tcx.lifetimes.re_erased;
         let mut positions: Vec<Option<Ty<'tcx>>> = Vec::new();
         for step in steps.iter().copied() {
-            positions.extend([Some(step), Some(Ty::new_imm_ref(tcx, erased, step)), Some(Ty::new_mut_ref(tcx, erased, step))]);
+            positions.extend([
+                Some(step),
+                Some(Ty::new_imm_ref(tcx, erased, step)),
+                Some(Ty::new_mut_ref(tcx, erased, step)),
+            ]);
         }
         if let Some(slice) = array {
             positions.extend([None, Some(Ty::new_imm_ref(tcx, erased, slice)), Some(Ty::new_mut_ref(tcx, erased, slice))]);
@@ -754,10 +829,19 @@ impl<'tcx> Finder<'tcx> {
         }
         // The candidates of the traits in scope. At the position of the winner, a second trait
         // is an error (or the winner stays).
-        let mut traits: Vec<DefId> = tcx.in_scope_traits(expr.hir_id).unwrap_or_default().iter().map(|candidate| candidate.def_id).collect();
+        let mut traits: Vec<DefId> = tcx
+            .in_scope_traits(expr.hir_id)
+            .unwrap_or_default()
+            .iter()
+            .map(|candidate| candidate.def_id)
+            .collect();
         let mut seen = std::collections::HashSet::new();
         traits.retain(|trait_id| seen.insert(*trait_id));
-        let last = if features.supertrait_item_shadowing() { winner_at + 1 } else { winner_at };
+        let last = if features.supertrait_item_shadowing() {
+            winner_at + 1
+        } else {
+            winner_at
+        };
         for trait_id in traits {
             for item in tcx.associated_items(trait_id).filter_by_name_unhygienic(name) {
                 if !item.is_method() {
@@ -775,7 +859,9 @@ impl<'tcx> Finder<'tcx> {
                         // The compiler puts an unstable candidate that holds after each stable
                         // one. A build with the feature gives it its rank. An unstable candidate
                         // that does not hold needs a new trait fact first, as a stable one does.
-                        (Some(true), Some(self_ty)) if (self.unstable(item.def_id) || self.unstable(trait_id)) && self.may_hold(trait_id, self_ty) => {
+                        (Some(true), Some(self_ty))
+                            if (self.unstable(item.def_id) || self.unstable(trait_id)) && self.may_hold(trait_id, self_ty) =>
+                        {
                             need.unstable = true;
                         }
                         (Some(true), Some(self_ty)) => self.newly(trait_id, self_ty, 0, &mut need),
@@ -836,8 +922,7 @@ impl<'tcx> Finder<'tcx> {
 /// The name of a primitive type stays (`str::len`).
 fn short(text: &str) -> String {
     const KEEP: [&str; 19] = [
-        "str", "bool", "char", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64", "crate",
-        "dyn",
+        "str", "bool", "char", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64", "crate", "dyn",
     ];
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::new();

@@ -6,7 +6,13 @@ use crate::diffmap::NodeKind;
 use crate::transforms::Plan;
 
 fn kind(rule: &'static str) -> NodeKind {
-    NodeKind { kind: EntryKind::Replace, syntax_only: false, rule, check: String::new(), order: None }
+    NodeKind {
+        kind: EntryKind::Replace,
+        syntax_only: false,
+        rule,
+        check: String::new(),
+        order: None,
+    }
 }
 
 #[test]

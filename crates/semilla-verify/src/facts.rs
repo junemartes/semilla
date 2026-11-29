@@ -29,7 +29,18 @@ pub struct Derived {
 type Key = (String, String);
 
 /// Derives the facts from the edits that no claim explains.
-pub fn derive(step: &Step, edits: &[Edit], owners: &[Option<usize>], before: &Workspace, after: &Workspace, bodies: &[BodyComparison], body_index: &BodyIndex, callees: Option<&BTreeMap<String, crate::ItemFacts>>, renames: &semilla_syntax::Renames, syntax_sites: bool) -> Derived {
+pub fn derive(
+    step: &Step,
+    edits: &[Edit],
+    owners: &[Option<usize>],
+    before: &Workspace,
+    after: &Workspace,
+    bodies: &[BodyComparison],
+    body_index: &BodyIndex,
+    callees: Option<&BTreeMap<String, crate::ItemFacts>>,
+    renames: &semilla_syntax::Renames,
+    syntax_sites: bool,
+) -> Derived {
     let mut keys: Vec<Key> = Vec::new();
     let mut parts: BTreeMap<Key, (Anchor, Vec<usize>, Vec<String>)> = BTreeMap::new();
     let mut fact_key: Vec<Option<Key>> = vec![None; edits.len()];
@@ -52,7 +63,13 @@ pub fn derive(step: &Step, edits: &[Edit], owners: &[Option<usize>], before: &Wo
         if !added && edit.kind != EditKind::ItemRemoved {
             continue;
         }
-        let (Some(anchor), ws) = (if added { (edit.after.as_ref(), after) } else { (edit.before.as_ref(), before) }) else { continue };
+        let (Some(anchor), ws) = (if added {
+            (edit.after.as_ref(), after)
+        } else {
+            (edit.before.as_ref(), before)
+        }) else {
+            continue;
+        };
         let Some(item) = ws.items.get(&anchor.item) else { continue };
         let verb = if added { "added" } else { "removed" };
         match item.kind {
@@ -61,8 +78,15 @@ pub fn derive(step: &Step, edits: &[Edit], owners: &[Option<usize>], before: &Wo
                 // A member of a type that the same step adds or removes belongs to the fact
                 // "added `T`" or "removed `T`" (trial 4, D6). It gets no fact of its own. The
                 // type is the owner, or the owner of the variant for a field of a variant.
-                let same_change = |path: &str| free.iter().any(|&other| other != index && edits[other].kind == edit.kind && edits[other].item() == Some(path));
-                let variant_owner = ws.items.get(&owner).filter(|parent| parent.kind == ItemKind::Variant).map(|parent| owner_of(&parent.path));
+                let same_change = |path: &str| {
+                    free.iter()
+                        .any(|&other| other != index && edits[other].kind == edit.kind && edits[other].item() == Some(path))
+                };
+                let variant_owner = ws
+                    .items
+                    .get(&owner)
+                    .filter(|parent| parent.kind == ItemKind::Variant)
+                    .map(|parent| owner_of(&parent.path));
                 if same_change(&owner) && variant_owner.is_none() || variant_owner.as_deref().is_some_and(|root| same_change(root)) {
                     continue;
                 }
@@ -70,26 +94,48 @@ pub fn derive(step: &Step, edits: &[Edit], owners: &[Option<usize>], before: &Wo
                 if let Some(tuple) = tuple_owner(&item.path, item.kind).filter(|tuple| !same_change(tuple)) {
                     let key = (tuple.clone(), "tuple fields".to_string());
                     fact_key[index] = Some(key.clone());
-                    add(key, Anchor::item(&tuple), index, tuple_description(&tuple, before, after, renames), &mut keys);
+                    add(
+                        key,
+                        Anchor::item(&tuple),
+                        index,
+                        tuple_description(&tuple, before, after, renames),
+                        &mut keys,
+                    );
                     continue;
                 }
                 // A field of a new or removed variant belongs to the variant fact.
-                let parent_edit = free.iter().find(|&&other| other != index && edits[other].kind == edit.kind && edits[other].item() == Some(owner.as_str()));
+                let parent_edit = free
+                    .iter()
+                    .find(|&&other| other != index && edits[other].kind == edit.kind && edits[other].item() == Some(owner.as_str()));
                 let target = if parent_edit.is_some() { owner.clone() } else { item.path.clone() };
                 let key = (target.clone(), format!("member {verb}"));
                 fact_key[index] = Some(key.clone());
                 let what = if item.kind == ItemKind::Variant { "variant" } else { "field" };
                 // The signature of a tuple variant has no field types: add them.
                 let fields = tuple_fields(&item.path, ws);
-                let signature = if item.kind == ItemKind::Variant && fields != "()" { format!("{}{fields}", item.path.rsplit("::").next().unwrap_or(&item.path)) } else { item.signature.clone() };
-                let description = if parent_edit.is_some() { String::new() } else { format!("{what} `{}` {verb}: `{signature}`", item.path) };
+                let signature = if item.kind == ItemKind::Variant && fields != "()" {
+                    format!("{}{fields}", item.path.rsplit("::").next().unwrap_or(&item.path))
+                } else {
+                    item.signature.clone()
+                };
+                let description = if parent_edit.is_some() {
+                    String::new()
+                } else {
+                    format!("{what} `{}` {verb}: `{signature}`", item.path)
+                };
                 add(key, Anchor::item(&target), index, description, &mut keys);
             }
             ItemKind::Impl if item.path.contains(" as ") => {
                 let key = (item.path.clone(), format!("trait impl {verb}"));
                 fact_key[index] = Some(key.clone());
                 let name = trait_impl_name(item);
-                add(key, Anchor::item(&item.path), index, format!("trait impl `{name}` {verb}{}", crate::impl_members_text(item)), &mut keys);
+                add(
+                    key,
+                    Anchor::item(&item.path),
+                    index,
+                    format!("trait impl `{name}` {verb}{}", crate::impl_members_text(item)),
+                    &mut keys,
+                );
             }
             _ => {}
         }
@@ -101,7 +147,19 @@ pub fn derive(step: &Step, edits: &[Edit], owners: &[Option<usize>], before: &Wo
             continue;
         }
         let Some(path) = edit.item() else { continue };
-        let impl_key = keys.iter().find(|(entity, part)| part.starts_with("trait impl") && edit.kind == if part.ends_with("added") { EditKind::ItemAdded } else { EditKind::ItemRemoved } && entity.split_once("::impl ").is_some_and(|(module, owner)| path.strip_prefix(&format!("{module}::{owner}::")).is_some_and(|rest| !rest.contains("::"))));
+        let impl_key = keys.iter().find(|(entity, part)| {
+            part.starts_with("trait impl")
+                && edit.kind
+                    == if part.ends_with("added") {
+                        EditKind::ItemAdded
+                    } else {
+                        EditKind::ItemRemoved
+                    }
+                && entity.split_once("::impl ").is_some_and(|(module, owner)| {
+                    path.strip_prefix(&format!("{module}::{owner}::"))
+                        .is_some_and(|rest| !rest.contains("::"))
+                })
+        });
         if let Some(key) = impl_key.cloned() {
             fact_key[index] = Some(key.clone());
             let anchor = Anchor::item(&key.0);
@@ -127,18 +185,37 @@ pub fn derive(step: &Step, edits: &[Edit], owners: &[Option<usize>], before: &Wo
             // The bounds with an equal set of predicates (batch 6b, part 3): one fact for the
             // item. The edit of the parameter list and the edit of the `where` clause of a
             // function have the same key.
-            EditKind::Signature if bounds_form(edit, before, after).is_some() => {
-                bounds_form(edit, before, after).map(|form| ((anchor.item.clone(), crate::bounds::PART.to_string()), format!("bounds of `{}`: {form}", anchor.item)))
-            }
+            EditKind::Signature if bounds_form(edit, before, after).is_some() => bounds_form(edit, before, after).map(|form| {
+                (
+                    (anchor.item.clone(), crate::bounds::PART.to_string()),
+                    format!("bounds of `{}`: {form}", anchor.item),
+                )
+            }),
             EditKind::Visibility => {
                 // An empty visibility shows as `private` (batch 5x).
-                let side = |text: &Option<String>| if text.as_deref().is_none_or(|text| text.trim().is_empty()) { "private".to_string() } else { short(text) };
+                let side = |text: &Option<String>| {
+                    if text.as_deref().is_none_or(|text| text.trim().is_empty()) {
+                        "private".to_string()
+                    } else {
+                        short(text)
+                    }
+                };
                 // A change of the public API is a fact to read (batch 5x, round 2).
-                let api = crate::visibility_api_change(edit, before, after).map(|text| format!(" ({text})")).unwrap_or_default();
+                let api = crate::visibility_api_change(edit, before, after)
+                    .map(|text| format!(" ({text})"))
+                    .unwrap_or_default();
                 if !api.is_empty() {
                     api_keys.insert((anchor.item.clone(), "visibility".to_string()));
                 }
-                Some(((anchor.item.clone(), "visibility".into()), format!("visibility of `{}`: `{}` → `{}`{api}", anchor.item, side(&shown_before), side(&shown_after))))
+                Some((
+                    (anchor.item.clone(), "visibility".into()),
+                    format!(
+                        "visibility of `{}`: `{}` → `{}`{api}",
+                        anchor.item,
+                        side(&shown_before),
+                        side(&shown_after)
+                    ),
+                ))
             }
             EditKind::Attrs => Some(((anchor.item.clone(), "attribute".into()), attribute_description(&anchor.item, edit))),
             EditKind::Members => members_fact(edit, &anchor, renames, &keys),
@@ -166,7 +243,11 @@ pub fn derive(step: &Step, edits: &[Edit], owners: &[Option<usize>], before: &Wo
                                 let change = match (side(&shown_before), side(&shown_after)) {
                                     (None, Some(new)) if !visibility => format!("added `{}`", semilla_syntax::tree::one_line(&new)),
                                     (Some(old), None) if !visibility => format!("removed `{}`", semilla_syntax::tree::one_line(&old)),
-                                    (old, new) => format!("`{}` → `{}`", old.unwrap_or_else(|| "private".into()), new.unwrap_or_else(|| "private".into())),
+                                    (old, new) => format!(
+                                        "`{}` → `{}`",
+                                        old.unwrap_or_else(|| "private".into()),
+                                        new.unwrap_or_else(|| "private".into())
+                                    ),
                                 };
                                 format!("{label} in `{}`: {change}", anchor.item)
                             }
@@ -178,7 +259,9 @@ pub fn derive(step: &Step, edits: &[Edit], owners: &[Option<usize>], before: &Wo
                         let body = edit.text_after.as_deref().or(edit.text_before.as_deref()).unwrap_or("");
                         let verb = if name == BODY_ADDED { "body added to" } else { "body removed from" };
                         format!("{verb} `{}`: `{}`", anchor.item, semilla_syntax::tree::full(body))
-                    } else { parameter_description(&anchor, name, edit) };
+                    } else {
+                        parameter_description(&anchor, name, edit)
+                    };
                     // A part of an associated constant or type has the category of its
                     // change (design 36.2): the key is the member and the part.
                     match assoc_label(edit) {
@@ -192,7 +275,8 @@ pub fn derive(step: &Step, edits: &[Edit], owners: &[Option<usize>], before: &Wo
                         None => (anchor.item.clone(), part.to_string()),
                     };
                     let text = match (part, const_parts(&shown_before), const_parts(&shown_after)) {
-                        ("value", Some((_, old)), Some((_, new))) => long_value_description(&anchor.item, &old, &new).unwrap_or_else(|| format!("value of `{}` changed: {old} → {new}", anchor.item)),
+                        ("value", Some((_, old)), Some((_, new))) => long_value_description(&anchor.item, &old, &new)
+                            .unwrap_or_else(|| format!("value of `{}` changed: {old} → {new}", anchor.item)),
                         _ => format!("{part} of `{}`: {}", anchor.item, old_new()),
                     };
                     (key, text)
@@ -208,8 +292,16 @@ pub fn derive(step: &Step, edits: &[Edit], owners: &[Option<usize>], before: &Wo
         });
         if let Some((key, description)) = found {
             fact_key[index] = Some(key.clone());
-            let anchor = if key.1 == "tuple fields" || key.1 == crate::bounds::PART { Anchor::item(&key.0) } else { anchor };
-            let description = if key.1 == "tuple fields" { tuple_description(&key.0, before, after, renames) } else { description };
+            let anchor = if key.1 == "tuple fields" || key.1 == crate::bounds::PART {
+                Anchor::item(&key.0)
+            } else {
+                anchor
+            };
+            let description = if key.1 == "tuple fields" {
+                tuple_description(&key.0, before, after, renames)
+            } else {
+                description
+            };
             add(key, anchor, index, description, &mut keys);
         }
     }
@@ -240,20 +332,25 @@ pub fn derive(step: &Step, edits: &[Edit], owners: &[Option<usize>], before: &Wo
             continue;
         }
         let edit = &edits[index];
-        let (Some(old_anchor), Some(new_anchor)) = (&edit.before, &edit.after) else { continue };
+        let (Some(old_anchor), Some(new_anchor)) = (&edit.before, &edit.after) else {
+            continue;
+        };
         if !matches!(edit.kind, EditKind::Replaced | EditKind::Modified) {
             continue;
         }
         let old_text = renames.apply(&old_anchor.item, edit.text_before.as_deref().unwrap_or(""));
         let new_text = edit.text_after.clone().unwrap_or_default();
         let found = match (edit.node_before, edit.node_after) {
-            (Some("call" | "method_call"), Some("call" | "method_call")) => call_site(&old_text, &new_text, &keys, &parts, edits, before, after).filter(|(key, _, _)| {
-                // The evidence: the MIR of the site calls the changed function.
-                // A call to another crate of the workspace is in the external calls (D4).
-                let function = key.0.split('/').next().unwrap_or("");
-                callees.and_then(|map| map.get(&new_anchor.item)).is_some_and(|facts| facts.callees.iter().chain(&facts.externals).any(|c| c == function))
-                    || syntax_calls.get(&new_anchor.item).is_some_and(|calls| calls.contains(function))
-            }),
+            (Some("call" | "method_call"), Some("call" | "method_call")) => call_site(&old_text, &new_text, &keys, &parts, edits, before, after)
+                .filter(|(key, _, _)| {
+                    // The evidence: the MIR of the site calls the changed function.
+                    // A call to another crate of the workspace is in the external calls (D4).
+                    let function = key.0.split('/').next().unwrap_or("");
+                    callees
+                        .and_then(|map| map.get(&new_anchor.item))
+                        .is_some_and(|facts| facts.callees.iter().chain(&facts.externals).any(|c| c == function))
+                        || syntax_calls.get(&new_anchor.item).is_some_and(|calls| calls.contains(function))
+                }),
             (Some("struct"), Some("struct")) => literal_site(&old_text, &new_text, &keys, after, before),
             (Some("pattern"), Some("pattern")) => pattern_site(&old_text, &new_text, &keys).map(|(key, label)| (key, label, None)),
             _ => None,
@@ -283,7 +380,15 @@ pub fn derive(step: &Step, edits: &[Edit], owners: &[Option<usize>], before: &Wo
     for key in &keys {
         let (anchor, edit_indexes, descriptions) = &parts[key];
         let first = &edits[edit_indexes[0]];
-        let mut spotlight_why = spotlight(&key.1, anchor, edit_indexes.iter().map(|&i| &edits[i]).collect(), before, after, body_index, callees);
+        let mut spotlight_why = spotlight(
+            &key.1,
+            anchor,
+            edit_indexes.iter().map(|&i| &edits[i]).collect(),
+            before,
+            after,
+            body_index,
+            callees,
+        );
         if let Some(effects) = side_effects.get(key) {
             let text = format!("a removed argument with a possible side effect: {}", effects.join(", "));
             spotlight_why = Some(match spotlight_why {
@@ -292,7 +397,11 @@ pub fn derive(step: &Step, edits: &[Edit], owners: &[Option<usize>], before: &Wo
             });
         }
         // The affected bodies: the changed bodies that use the entity.
-        let mut affected: Vec<String> = changed.iter().filter(|(_, item)| uses(key, item, after, before, callees)).map(|(_, item)| item.clone()).collect();
+        let mut affected: Vec<String> = changed
+            .iter()
+            .filter(|(_, item)| uses(key, item, after, before, callees))
+            .map(|(_, item)| item.clone())
+            .collect();
         affected.sort();
         affected.dedup();
         attributed.extend(affected.iter().cloned());
@@ -300,7 +409,10 @@ pub fn derive(step: &Step, edits: &[Edit], owners: &[Option<usize>], before: &Wo
         for (label, site) in sites.get(key).into_iter().flatten() {
             match groups.iter_mut().find(|g| g.edit == *label) {
                 Some(group) => group.sites.push(site.clone()),
-                None => groups.push(SiteGroup { edit: label.clone(), sites: vec![site.clone()] }),
+                None => groups.push(SiteGroup {
+                    edit: label.clone(),
+                    sites: vec![site.clone()],
+                }),
             }
         }
         groups.sort_by(|a, b| b.sites.len().cmp(&a.sites.len()));
@@ -318,7 +430,11 @@ pub fn derive(step: &Step, edits: &[Edit], owners: &[Option<usize>], before: &Wo
         // A declaration change and the code of a different crate (batch 6a, A1). An equal MIR
         // of the workspace proves nothing about a crate that Semilla does not compile. A new
         // or removed member changes the API of its owner type.
-        let api_item = if key.1.starts_with("member ") { owner_of(&key.0) } else { anchor.item.clone() };
+        let api_item = if key.1.starts_with("member ") {
+            owner_of(&key.0)
+        } else {
+            anchor.item.clone()
+        };
         let (_, declaration_note) = crate::declaration_api_change(&key.1, &api_item, before, after);
         // An associated constant or type, a trait impl, and a `derive` list (design 36.2).
         let declaration_note = match () {
@@ -327,23 +443,57 @@ pub fn derive(step: &Step, edits: &[Edit], owners: &[Option<usize>], before: &Wo
                 crate::assoc_api_note(&anchor.item, name, before, after)
             }
             _ if key.1.starts_with("trait impl") => crate::impl_api_note(&anchor.item, before, after),
-            _ if key.1 == "attribute" && edit_indexes.iter().any(|&i| derive_changed(&edits[i])) => crate::derive_api_note(&anchor.item, before, after),
+            _ if key.1 == "attribute" && edit_indexes.iter().any(|&i| derive_changed(&edits[i])) => {
+                crate::derive_api_note(&anchor.item, before, after)
+            }
             _ => declaration_note,
         };
         // A changed `must_use` or `deprecated` attribute changes the warnings of a different
         // crate that uses the item. The MIR of the workspace does not show this (batch 6a, A1).
         let warning_attribute = key.1 == "attribute"
             && (assoc_label(first).is_none() || declaration_note.is_some())
-            && edit_indexes.iter().any(|&i| changed_attributes(&edits[i]).iter().any(|name| name == "must_use" || name == "deprecated"))
-            && (crate::declaration_reach(before, &anchor.item) != crate::Reach::No || crate::declaration_reach(after, &anchor.item) != crate::Reach::No);
+            && edit_indexes.iter().any(|&i| {
+                changed_attributes(&edits[i])
+                    .iter()
+                    .any(|name| name == "must_use" || name == "deprecated")
+            })
+            && (crate::declaration_reach(before, &anchor.item) != crate::Reach::No
+                || crate::declaration_reach(after, &anchor.item) != crate::Reach::No);
         index_of.insert(key.clone(), facts.len());
-        facts.push(Fact { kind: None, state: None, template: None, cases: Vec::new(), source: Vec::new(), check: String::new(), nodes: Vec::new(), syntax_only: false, not_stated: false, order: None, comments: Vec::new(), positions: Vec::new(), build_code: None, build_code_change: false, causes: Vec::new(), reason_covers: 0, branches: None, through: Default::default(), test: false, unsafe_code: false, other_edits: 0, reason_key: None, reason_item: None,
+        facts.push(Fact {
+            kind: None,
+            state: None,
+            template: None,
+            cases: Vec::new(),
+            source: Vec::new(),
+            check: String::new(),
+            nodes: Vec::new(),
+            syntax_only: false,
+            not_stated: false,
+            order: None,
+            comments: Vec::new(),
+            positions: Vec::new(),
+            build_code: None,
+            build_code_change: false,
+            causes: Vec::new(),
+            reason_covers: 0,
+            branches: None,
+            through: Default::default(),
+            test: false,
+            unsafe_code: false,
+            other_edits: 0,
+            reason_key: None,
+            reason_item: None,
             id: format!("f{}", facts.len() + 1),
             at: Some(anchor.clone()),
             file: first.file.clone(),
             part: key.1.clone(),
             description: {
-                let text = if descriptions.is_empty() { format!("{} of `{}`", key.1, key.0) } else { descriptions.join("; ") };
+                let text = if descriptions.is_empty() {
+                    format!("{} of `{}`", key.1, key.0)
+                } else {
+                    descriptions.join("; ")
+                };
                 // The note shows for each bound change, and for each other declaration change
                 // that no changed body makes a fact to read.
                 match &declaration_note {
@@ -387,8 +537,16 @@ pub fn derive(step: &Step, edits: &[Edit], owners: &[Option<usize>], before: &Wo
 /// `(u32)` → `(u64)`".
 fn tuple_description(tuple: &str, before: &Workspace, after: &Workspace, renames: &semilla_syntax::Renames) -> String {
     // A renamed or moved type has a different path before the step (design 36.1).
-    let old = renames.items.iter().find(|(_, new)| new.as_str() == tuple).map_or(tuple, |(old, _)| old.as_str());
-    format!("the tuple fields of `{tuple}` changed: `{}` → `{}`", tuple_fields(old, before), tuple_fields(tuple, after))
+    let old = renames
+        .items
+        .iter()
+        .find(|(_, new)| new.as_str() == tuple)
+        .map_or(tuple, |(old, _)| old.as_str());
+    format!(
+        "the tuple fields of `{tuple}` changed: `{}` → `{}`",
+        tuple_fields(old, before),
+        tuple_fields(tuple, after)
+    )
 }
 
 /// The types of the tuple fields of a struct or a variant: `(u32, u64)`, or `()` for none.
@@ -424,10 +582,20 @@ pub(crate) fn doc_test_change(edit: &Edit) -> Option<semilla_syntax::doc::DocTes
 /// The fact text and the content (a diff of the full doc lines) of a doc test change.
 pub(crate) fn doc_test_fact(item: &str, edit: &Edit) -> Option<(String, String)> {
     let change = doc_test_change(edit)?;
-    let attributes = if change.attributes.is_empty() { String::new() } else { format!(" (block attributes: {})", change.attributes.iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", ")) };
+    let attributes = if change.attributes.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " (block attributes: {})",
+            change.attributes.iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", ")
+        )
+    };
     let side = |text: &Option<String>| text.clone().filter(|text| !text.is_empty());
     let (old, new) = (side(&edit.text_before), side(&edit.text_after));
-    Some((format!("doc test of `{item}` {}{attributes}", change.what), crate::files::content_change(old.as_deref(), new.as_deref(), None, None)))
+    Some((
+        format!("doc test of `{item}` {}{attributes}", change.what),
+        crate::files::content_change(old.as_deref(), new.as_deref(), None, None),
+    ))
 }
 
 /// True if the edit is one side of a parameter rename (B5): a removed and an added parameter of
@@ -454,33 +622,67 @@ pub(crate) fn is_parameter_rename(edits: &[Edit], index: usize, before: &Workspa
     let Some((added, anchor, ty, at)) = side(edit) else { return false };
     // A function with a new name or a new module in the same step is the same function
     // (design 36.1): the compare uses the path after the step.
-    let now = |added: bool, item: &str| if added { item.to_string() } else { renames.items.get(item).cloned().unwrap_or_else(|| item.to_string()) };
-    at.is_some() && edits.iter().enumerate().any(|(other, e)| other != index && is_param(e) && side(e).is_some_and(|(a, o, t, p)| a != added && now(a, &o.item) == now(added, &anchor.item) && t == ty && p == at))
+    let now = |added: bool, item: &str| {
+        if added {
+            item.to_string()
+        } else {
+            renames.items.get(item).cloned().unwrap_or_else(|| item.to_string())
+        }
+    };
+    at.is_some()
+        && edits.iter().enumerate().any(|(other, e)| {
+            other != index
+                && is_param(e)
+                && side(e).is_some_and(|(a, o, t, p)| a != added && now(a, &o.item) == now(added, &anchor.item) && t == ty && p == at)
+        })
 }
 
 /// Merges the facts of a removed and an added parameter into one rename fact, when the function,
 /// the type, and the position are equal.
-fn merge_parameter_renames(edits: &[Edit], before: &Workspace, after: &Workspace, renames: &semilla_syntax::Renames, keys: &mut Vec<Key>, parts: &mut BTreeMap<Key, (Anchor, Vec<usize>, Vec<String>)>, fact_key: &mut [Option<Key>]) {
+fn merge_parameter_renames(
+    edits: &[Edit],
+    before: &Workspace,
+    after: &Workspace,
+    renames: &semilla_syntax::Renames,
+    keys: &mut Vec<Key>,
+    parts: &mut BTreeMap<Key, (Anchor, Vec<usize>, Vec<String>)>,
+    fact_key: &mut [Option<Key>],
+) {
     let position = |ws: &Workspace, anchor: &Anchor| {
         let sig = ws.items.get(&anchor.item)?.sig.as_ref()?;
         let role = anchor.path.last()?.to_string();
         sig.children.iter().filter(|c| c.kind == "param").position(|c| c.role == role)
     };
-    let single = |parts: &BTreeMap<Key, (Anchor, Vec<usize>, Vec<String>)>, key: &Key| parts.get(key).filter(|(_, indexes, _)| indexes.len() == 1).map(|(anchor, indexes, _)| (anchor.clone(), indexes[0]));
+    let single = |parts: &BTreeMap<Key, (Anchor, Vec<usize>, Vec<String>)>, key: &Key| {
+        parts
+            .get(key)
+            .filter(|(_, indexes, _)| indexes.len() == 1)
+            .map(|(anchor, indexes, _)| (anchor.clone(), indexes[0]))
+    };
     let params: Vec<Key> = keys.iter().filter(|(_, part)| part == "parameter").cloned().collect();
     for removed in &params {
-        let Some((old_anchor, old_index)) = single(parts, removed) else { continue };
+        let Some((old_anchor, old_index)) = single(parts, removed) else {
+            continue;
+        };
         let old_edit = &edits[old_index];
-        let (Some(old_text), None) = (&old_edit.text_before, &old_edit.text_after) else { continue };
+        let (Some(old_text), None) = (&old_edit.text_before, &old_edit.text_after) else {
+            continue;
+        };
         let Some((old_name, old_type)) = param_parts(old_text) else { continue };
         for added in &params {
             let Some((new_anchor, new_index)) = single(parts, added) else { continue };
             let new_edit = &edits[new_index];
-            let (None, Some(new_text)) = (&new_edit.text_before, &new_edit.text_after) else { continue };
+            let (None, Some(new_text)) = (&new_edit.text_before, &new_edit.text_after) else {
+                continue;
+            };
             let Some((new_name, new_type)) = param_parts(new_text) else { continue };
             // A function with a new name or a new module in the same step is the same function
             // (design 36.1).
-            if new_anchor.item != *renames.items.get(&old_anchor.item).unwrap_or(&old_anchor.item) || new_type != old_type || position(before, &old_anchor).is_none() || position(before, &old_anchor) != position(after, &new_anchor) {
+            if new_anchor.item != *renames.items.get(&old_anchor.item).unwrap_or(&old_anchor.item)
+                || new_type != old_type
+                || position(before, &old_anchor).is_none()
+                || position(before, &old_anchor) != position(after, &new_anchor)
+            {
                 continue;
             }
             let key: Key = (old_anchor.to_string(), "parameter rename".to_string());
@@ -513,31 +715,65 @@ fn uses(key: &Key, item: &str, after: &Workspace, before: &Workspace, callees: O
     // The body of an associated constant: `m::<impl m::Op>::DEFAULT` for `m::Op::DEFAULT`.
     if !after.items.contains_key(entity) && !before.items.contains_key(entity) {
         if let Some((owner, member)) = entity.rsplit_once("::") {
-            let ty = owner.rsplit("::").next().unwrap_or(owner).trim_start_matches('<').split(['<', ' ']).next().unwrap_or("");
+            let ty = owner
+                .rsplit("::")
+                .next()
+                .unwrap_or(owner)
+                .trim_start_matches('<')
+                .split(['<', ' '])
+                .next()
+                .unwrap_or("");
             if !ty.is_empty() && item.contains('<') && item.ends_with(&format!(">::{member}")) && crate::hints::words(item).contains(&ty) {
                 return true;
             }
         }
     }
-    let function = after.items.get(entity).or_else(|| before.items.get(entity)).is_some_and(|it| it.kind == ItemKind::Fn);
+    let function = after
+        .items
+        .get(entity)
+        .or_else(|| before.items.get(entity))
+        .is_some_and(|it| it.kind == ItemKind::Fn);
     if function {
-        return callees.and_then(|map| map.get(item)).is_some_and(|facts| facts.callees.iter().chain(&facts.externals).any(|c| c == entity));
+        return callees
+            .and_then(|map| map.get(item))
+            .is_some_and(|facts| facts.callees.iter().chain(&facts.externals).any(|c| c == entity));
     }
     // The type that the fact changes: the owner of a member, or the item itself.
-    let owner = if after.items.get(entity).or_else(|| before.items.get(entity)).is_some_and(|it| matches!(it.kind, ItemKind::Field | ItemKind::Variant)) { owner_of(entity) } else { entity.to_string() };
+    let owner = if after
+        .items
+        .get(entity)
+        .or_else(|| before.items.get(entity))
+        .is_some_and(|it| matches!(it.kind, ItemKind::Field | ItemKind::Variant))
+    {
+        owner_of(entity)
+    } else {
+        entity.to_string()
+    };
     let name = owner.rsplit("::").next().unwrap_or(&owner);
     let name = name.split('#').next().unwrap_or(name);
     // A body of the type itself (the constructor of a variant: `shop::Error::Unknown`) uses it.
-    if item.strip_prefix(owner.as_str()).is_some_and(|rest| rest.starts_with("::") || rest.starts_with('.')) {
+    if item
+        .strip_prefix(owner.as_str())
+        .is_some_and(|rest| rest.starts_with("::") || rest.starts_with('.'))
+    {
         return true;
     }
     // A derived body of the type (`<shop::Account as Clone>::clone`) uses it (C1). For a field of
     // a variant, the type of the derived impl is the enum.
-    let variant = after.items.get(&owner).or_else(|| before.items.get(&owner)).is_some_and(|it| it.kind == ItemKind::Variant);
+    let variant = after
+        .items
+        .get(&owner)
+        .or_else(|| before.items.get(&owner))
+        .is_some_and(|it| it.kind == ItemKind::Variant);
     let enum_path = variant.then(|| owner.rsplit_once("::").map(|(e, _)| e.to_string())).flatten();
     if let Some(inner) = item.strip_prefix('<').and_then(|rest| rest.split_once(" as ")) {
         let ty = inner.0.split('<').next().unwrap_or(inner.0);
-        if ty == owner || ty.rsplit("::").next() == Some(name) || enum_path.as_deref().is_some_and(|e| ty == e || ty.rsplit("::").next() == e.rsplit("::").next()) {
+        if ty == owner
+            || ty.rsplit("::").next() == Some(name)
+            || enum_path
+                .as_deref()
+                .is_some_and(|e| ty == e || ty.rsplit("::").next() == e.rsplit("::").next())
+        {
             return true;
         }
     }
@@ -547,7 +783,12 @@ fn uses(key: &Key, item: &str, after: &Workspace, before: &Workspace, callees: O
     if facts.is_some_and(|facts| facts.layouts.iter().any(|ty| *ty == owner || enum_path.as_deref() == Some(ty.as_str()))) {
         return true;
     }
-    let text = after.items.get(item).or_else(|| before.items.get(item)).map(|it| it.text.clone()).unwrap_or_default();
+    let text = after
+        .items
+        .get(item)
+        .or_else(|| before.items.get(item))
+        .map(|it| it.text.clone())
+        .unwrap_or_default();
     crate::hints::words(&text).contains(&name)
 }
 
@@ -562,7 +803,11 @@ fn call_parts(text: &str) -> Option<(String, String, Vec<ast::Expr>)> {
         }
         ast::Expr::MethodCallExpr(call) => {
             let method = call.name_ref()?.text().to_string();
-            Some((format!("{} . {method}", tokens(&call.receiver()?)), method, call.arg_list()?.args().collect()))
+            Some((
+                format!("{} . {method}", tokens(&call.receiver()?)),
+                method,
+                call.arg_list()?.args().collect(),
+            ))
         }
         _ => None,
     }
@@ -590,7 +835,15 @@ fn last_name(path: &ast::Path) -> Option<String> {
 /// A call site of a parameter fact (F1): the same callee, and one argument more (or less) at the
 /// position of the parameter. Returns the fact key, the label, and a removed argument with a
 /// possible side effect.
-fn call_site(old: &str, new: &str, keys: &[Key], parts: &BTreeMap<Key, (Anchor, Vec<usize>, Vec<String>)>, edits: &[Edit], before: &Workspace, after: &Workspace) -> Option<(Key, String, Option<String>)> {
+fn call_site(
+    old: &str,
+    new: &str,
+    keys: &[Key],
+    parts: &BTreeMap<Key, (Anchor, Vec<usize>, Vec<String>)>,
+    edits: &[Edit],
+    before: &Workspace,
+    after: &Workspace,
+) -> Option<(Key, String, Option<String>)> {
     let (old_callee, name, old_args) = call_parts(old)?;
     let (new_callee, _, new_args) = call_parts(new)?;
     if old_callee != new_callee {
@@ -613,10 +866,14 @@ fn call_site(old: &str, new: &str, keys: &[Key], parts: &BTreeMap<Key, (Anchor, 
             continue;
         }
         let ws = if added { after } else { before };
-        let Some(sig) = ws.items.get(function).and_then(|item| item.sig.as_ref()) else { continue };
+        let Some(sig) = ws.items.get(function).and_then(|item| item.sig.as_ref()) else {
+            continue;
+        };
         let params: Vec<&String> = sig.children.iter().filter(|c| c.kind == "param").map(|c| &c.role).collect();
         let role = anchor.path.last().map(|s| s.to_string()).unwrap_or_default();
-        let Some(mut position) = params.iter().position(|p| **p == role) else { continue };
+        let Some(mut position) = params.iter().position(|p| **p == role) else {
+            continue;
+        };
         // A method call has the receiver outside the arguments.
         if params.first().is_some_and(|p| *p == "param[self]") && old_callee.contains(" . ") {
             position = position.checked_sub(1)?;
@@ -630,7 +887,11 @@ fn call_site(old: &str, new: &str, keys: &[Key], parts: &BTreeMap<Key, (Anchor, 
             continue;
         }
         let text = tokens(&moved);
-        let label = if added { format!("add the argument `{text}`") } else { format!("drop the argument `{text}`") };
+        let label = if added {
+            format!("add the argument `{text}`")
+        } else {
+            format!("drop the argument `{text}`")
+        };
         let effect = (!added && !plain(&moved)).then(|| text.clone());
         return Some((key.clone(), label, effect));
     }
@@ -647,7 +908,10 @@ fn member_names(key: &Key) -> Option<(String, String)> {
 
 /// A struct literal site of a field fact (F2): the same path, and one field more (or less).
 fn literal_site(old: &str, new: &str, keys: &[Key], after: &Workspace, before: &Workspace) -> Option<(Key, String, Option<String>)> {
-    let (ast::Expr::RecordExpr(old), ast::Expr::RecordExpr(new)) = (semilla_syntax::rs::parse_expr(old)?, semilla_syntax::rs::parse_expr(new)?) else { return None };
+    let (ast::Expr::RecordExpr(old), ast::Expr::RecordExpr(new)) = (semilla_syntax::rs::parse_expr(old)?, semilla_syntax::rs::parse_expr(new)?)
+    else {
+        return None;
+    };
     let (old_path, new_path) = (old.path()?, new.path()?);
     let (old, new) = (old.record_expr_field_list()?, new.record_expr_field_list()?);
     if tokens(&old_path) != tokens(&new_path) || old.dotdot_token().is_some() != new.dotdot_token().is_some() {
@@ -665,16 +929,27 @@ fn literal_site(old: &str, new: &str, keys: &[Key], after: &Workspace, before: &
         let added = key.1 == "member added";
         let (longer, shorter) = if added { (&new_fields, &old_fields) } else { (&old_fields, &new_fields) };
         let member = |f: &ast::RecordExprField| f.field_name().map(|name| name.text().to_string()).unwrap_or_default();
-        let Some(position) = longer.iter().position(|f| member(f) == field) else { continue };
+        let Some(position) = longer.iter().position(|f| member(f) == field) else {
+            continue;
+        };
         if shorter.iter().any(|f| member(f) == field) {
             continue;
         }
-        let rest: Vec<String> = longer.iter().enumerate().filter(|(i, _)| *i != position).map(|(_, f)| tokens(f)).collect();
+        let rest: Vec<String> = longer
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != position)
+            .map(|(_, f)| tokens(f))
+            .collect();
         if rest != shorter.iter().map(tokens).collect::<Vec<_>>() {
             continue;
         }
         let value = &longer[position];
-        let label = if added { format!("add the field `{}`", tokens(value)) } else { format!("drop the field `{}`", tokens(value)) };
+        let label = if added {
+            format!("add the field `{}`", tokens(value))
+        } else {
+            format!("drop the field `{}`", tokens(value))
+        };
         let effect = (!added && !value.expr().is_some_and(|expr| plain(&expr))).then(|| tokens(value));
         return Some((key.clone(), label, effect));
     }
@@ -685,7 +960,9 @@ fn literal_site(old: &str, new: &str, keys: &[Key], after: &Workspace, before: &
 /// or drops the field (a removed field).
 fn pattern_site(old: &str, new: &str, keys: &[Key]) -> Option<(Key, String)> {
     let parse = |text: &str| semilla_syntax::rs::parse_pat(text);
-    let (Some(ast::Pat::RecordPat(old)), Some(ast::Pat::RecordPat(new))) = (parse(old), parse(new)) else { return None };
+    let (Some(ast::Pat::RecordPat(old)), Some(ast::Pat::RecordPat(new))) = (parse(old), parse(new)) else {
+        return None;
+    };
     let (old_path, new_path) = (old.path()?, new.path()?);
     if tokens(&old_path) != tokens(&new_path) {
         return None;
@@ -695,7 +972,12 @@ fn pattern_site(old: &str, new: &str, keys: &[Key]) -> Option<(Key, String)> {
         list: Vec<ast::RecordPatField>,
         rest: Option<ast::RestPat>,
     }
-    let read = |pat: &ast::RecordPat| pat.record_pat_field_list().map(|list| Fields { list: list.fields().collect(), rest: list.rest_pat() });
+    let read = |pat: &ast::RecordPat| {
+        pat.record_pat_field_list().map(|list| Fields {
+            list: list.fields().collect(),
+            rest: list.rest_pat(),
+        })
+    };
     let (old, new) = (read(&old)?, read(&new)?);
     let member = |f: &ast::RecordPatField| f.field_name().map(|name| name.to_string()).unwrap_or_default();
     let fields = |pat: &Fields| pat.list.iter().map(tokens).collect::<Vec<_>>();
@@ -761,12 +1043,34 @@ fn members_fact(edit: &Edit, anchor: &Anchor, renames: &semilla_syntax::Renames,
             (None, _) => ((path.clone(), "associated added".into()), format!("added `{path}`")),
             (_, None) => ((path.clone(), "associated removed".into()), format!("removed `{path}`")),
             // The compare texts decide the part; the display texts show it (design 39.2).
-            (Some(old), Some(new)) if kind == "const" => match (const_parts(&Some(old.to_string())), const_parts(&Some(new.to_string())), const_parts(&edit.text_before), const_parts(&edit.text_after)) {
-                (Some((old_head, old_value)), Some((new_head, new_value)), Some((old_key, _)), Some((new_key, _))) if old_key == new_key || old_head == new_head => ((path.clone(), "value".into()), long_value_description(&path, &old_value, &new_value).unwrap_or_else(|| format!("value of `{path}` changed: {old_value} → {new_value}"))),
-                (Some((old_head, _)), Some((new_head, _)), Some((_, old_key)), Some((_, new_key))) if old_key == new_key => ((path.clone(), "type".into()), format!("type of `{path}`: {}", crate::edits::sides_text(&old_head, &new_head))),
-                _ => ((path.clone(), "type and value".into()), format!("type and value of `{path}`: {}", crate::edits::sides_text(old, new))),
+            (Some(old), Some(new)) if kind == "const" => match (
+                const_parts(&Some(old.to_string())),
+                const_parts(&Some(new.to_string())),
+                const_parts(&edit.text_before),
+                const_parts(&edit.text_after),
+            ) {
+                (Some((old_head, old_value)), Some((new_head, new_value)), Some((old_key, _)), Some((new_key, _)))
+                    if old_key == new_key || old_head == new_head =>
+                {
+                    (
+                        (path.clone(), "value".into()),
+                        long_value_description(&path, &old_value, &new_value)
+                            .unwrap_or_else(|| format!("value of `{path}` changed: {old_value} → {new_value}")),
+                    )
+                }
+                (Some((old_head, _)), Some((new_head, _)), Some((_, old_key)), Some((_, new_key))) if old_key == new_key => (
+                    (path.clone(), "type".into()),
+                    format!("type of `{path}`: {}", crate::edits::sides_text(&old_head, &new_head)),
+                ),
+                _ => (
+                    (path.clone(), "type and value".into()),
+                    format!("type and value of `{path}`: {}", crate::edits::sides_text(old, new)),
+                ),
             },
-            (Some(old), Some(new)) => ((path.clone(), "type".into()), format!("associated type `{path}`: {}", crate::edits::sides_text(old, new))),
+            (Some(old), Some(new)) => (
+                (path.clone(), "type".into()),
+                format!("associated type `{path}`: {}", crate::edits::sides_text(old, new)),
+            ),
         });
     }
     if !matches!(kind, "struct" | "enum" | "variant") {
@@ -782,19 +1086,43 @@ fn members_fact(edit: &Edit, anchor: &Anchor, renames: &semilla_syntax::Renames,
     // A member with a new name in the same step is the same member (design 36.1): the order
     // compare uses the new name on the two sides.
     let renamed = |name: &str| -> Option<&str> {
-        let (_, to) = renames.items.iter().find(|(from, to)| from.rsplit_once(separator).is_some_and(|(_, last)| last == name) && to.rsplit_once(separator).is_some_and(|(owner, last)| owner == anchor.item && new.contains(&last)))?;
+        let (_, to) = renames.items.iter().find(|(from, to)| {
+            from.rsplit_once(separator).is_some_and(|(_, last)| last == name)
+                && to
+                    .rsplit_once(separator)
+                    .is_some_and(|(owner, last)| owner == anchor.item && new.contains(&last))
+        })?;
         to.rsplit_once(separator).map(|(_, last)| last)
     };
-    let mapped: Vec<&str> = old.iter().map(|name| if new.contains(name) { name } else { renamed(name).unwrap_or(name) }).collect();
+    let mapped: Vec<&str> = old
+        .iter()
+        .map(|name| if new.contains(name) { name } else { renamed(name).unwrap_or(name) })
+        .collect();
     let kept_old: Vec<&&str> = mapped.iter().filter(|name| new.contains(name)).collect();
     let kept_new: Vec<&&str> = new.iter().filter(|name| mapped.contains(name)).collect();
     if kept_old != kept_new {
         // The discriminant of a variant with no explicit value is its position.
-        let values = if kind == "enum" { "; the discriminant values of the variants with no explicit value change" } else { "" };
-        return Some(((anchor.item.clone(), "member order".into()), format!("member order of `{}`: `{}` → `{}`{values}", anchor.item, old.join(", "), new.join(", "))));
+        let values = if kind == "enum" {
+            "; the discriminant values of the variants with no explicit value change"
+        } else {
+            ""
+        };
+        return Some((
+            (anchor.item.clone(), "member order".into()),
+            format!("member order of `{}`: `{}` → `{}`{values}", anchor.item, old.join(", "), new.join(", ")),
+        ));
     }
     // The list changed only by new or removed members: the edit belongs to their facts.
-    let changed = new.iter().filter(|name| !mapped.contains(name)).map(|name| (format!("{}{separator}{name}", anchor.item), "member added")).chain(mapped.iter().filter(|name| !new.contains(name)).map(|name| (format!("{}{separator}{name}", anchor.item), "member removed")));
+    let changed = new
+        .iter()
+        .filter(|name| !mapped.contains(name))
+        .map(|name| (format!("{}{separator}{name}", anchor.item), "member added"))
+        .chain(
+            mapped
+                .iter()
+                .filter(|name| !new.contains(name))
+                .map(|name| (format!("{}{separator}{name}", anchor.item), "member removed")),
+        );
     for (member, part) in changed {
         if let Some(key) = keys.iter().find(|(entity, p)| *entity == member && p == part) {
             return Some((key.clone(), String::new()));
@@ -837,7 +1165,13 @@ pub(crate) fn assoc_label(edit: &Edit) -> Option<(&'static str, &str)> {
         return None;
     }
     let label = edit.attr_after.as_deref()?;
-    let part = if label.starts_with("visibility of the associated ") { "visibility" } else if label.starts_with("attributes of the associated ") { "attribute" } else { return None };
+    let part = if label.starts_with("visibility of the associated ") {
+        "visibility"
+    } else if label.starts_with("attributes of the associated ") {
+        "attribute"
+    } else {
+        return None;
+    };
     Some((part, label.split('`').nth(1)?))
 }
 
@@ -967,8 +1301,22 @@ pub(crate) fn long_value_description(item: &str, old: &str, new: &str) -> Option
             let pairs: Vec<String> = changed.iter().map(|index| format!("`{}` → `{}`", a[*index], b[*index])).collect();
             match changed.len() {
                 0 => String::new(),
-                1 => return Some(format!("value of `{item}` changed at the index {} (of {} elements): {}", indexes[0], a.len(), pairs[0])),
-                count if count <= 8 => return Some(format!("value of `{item}` changed at the indexes {} (of {} elements): {}", indexes.join(", "), a.len(), pairs.join(", "))),
+                1 => {
+                    return Some(format!(
+                        "value of `{item}` changed at the index {} (of {} elements): {}",
+                        indexes[0],
+                        a.len(),
+                        pairs[0]
+                    ));
+                }
+                count if count <= 8 => {
+                    return Some(format!(
+                        "value of `{item}` changed at the indexes {} (of {} elements): {}",
+                        indexes.join(", "),
+                        a.len(),
+                        pairs.join(", ")
+                    ));
+                }
                 count => format!(" at {count} indexes, the first is {} (of {} elements)", indexes[0], a.len()),
             }
         }
@@ -998,7 +1346,10 @@ fn parameter_description(anchor: &Anchor, part: &str, edit: &Edit) -> String {
     // A side with no text is no side (batch 6a, A2): the text says "added" or "removed".
     let side = |text: &Option<String>| text.as_deref().map(str::trim).filter(|text| !text.is_empty()).map(str::to_string);
     // The display texts (design 39.2).
-    let (before, after) = (edit.source_before.clone().or_else(|| edit.text_before.clone()), edit.source_after.clone().or_else(|| edit.text_after.clone()));
+    let (before, after) = (
+        edit.source_before.clone().or_else(|| edit.text_before.clone()),
+        edit.source_after.clone().or_else(|| edit.text_after.clone()),
+    );
     let what = match (side(&before), side(&after)) {
         (None, Some(new)) => format!("added: `{}`", semilla_syntax::tree::one_line(&new)),
         (Some(old), None) => format!("removed: `{}`", semilla_syntax::tree::one_line(&old)),
@@ -1006,10 +1357,16 @@ fn parameter_description(anchor: &Anchor, part: &str, edit: &Edit) -> String {
             // A predicate with the same tokens on the two sides has one display text.
             let shown = where_predicates(new.as_deref().unwrap_or(""));
             let compare = |text: &Option<String>| where_predicates(text.as_deref().unwrap_or(""));
-            align(&compare(&edit.text_before), &where_predicates(old.as_deref().unwrap_or("")), &compare(&edit.text_after), shown.clone()).unwrap_or(shown)
+            align(
+                &compare(&edit.text_before),
+                &where_predicates(old.as_deref().unwrap_or("")),
+                &compare(&edit.text_after),
+                shown.clone(),
+            )
+            .unwrap_or(shown)
         })
-            .filter(|_| part == "where clause")
-            .unwrap_or_else(|| crate::edits::sides_text(old.as_deref().unwrap_or(""), new.as_deref().unwrap_or(""))),
+        .filter(|_| part == "where clause")
+        .unwrap_or_else(|| crate::edits::sides_text(old.as_deref().unwrap_or(""), new.as_deref().unwrap_or(""))),
     };
     format!("{part} of `{}` {what}", anchor.item)
 }
@@ -1035,7 +1392,9 @@ fn align(old_compare: &[String], old_shown: &[String], new_compare: &[String], m
 /// not a where clause.
 fn where_predicates(text: &str) -> Vec<String> {
     let text = semilla_syntax::tree::one_line(text);
-    let Some(rest) = text.trim().strip_prefix("where") else { return Vec::new() };
+    let Some(rest) = text.trim().strip_prefix("where") else {
+        return Vec::new();
+    };
     let mut out = vec![String::new()];
     let mut depth = 0i32;
     let mut last = ' ';
@@ -1056,7 +1415,10 @@ fn where_predicates(text: &str) -> Vec<String> {
         }
         out.last_mut().unwrap().push(ch);
     }
-    out.into_iter().map(|entry| entry.trim().to_string()).filter(|entry| !entry.is_empty()).collect()
+    out.into_iter()
+        .map(|entry| entry.trim().to_string())
+        .filter(|entry| !entry.is_empty())
+        .collect()
 }
 
 /// The text of a change of a list (batch 6a, A2): "added `X`", "removed `Y`", and
@@ -1212,7 +1574,13 @@ fn derive_entries(meta: &Meta, condition: &str, out: &mut Vec<(String, String)>)
 /// with no white space. `None` for an attribute with no list.
 fn no_derive(meta: &Meta) -> Option<Vec<String>> {
     let list = meta.list.as_ref()?;
-    Some(list.iter().enumerate().filter(|(index, element)| *index == 0 || read_meta(element).is_none_or(|inner| inner.path != "derive")).map(|(_, element)| compact_tokens(element)).collect())
+    Some(
+        list.iter()
+            .enumerate()
+            .filter(|(index, element)| *index == 0 || read_meta(element).is_none_or(|inner| inner.path != "derive"))
+            .map(|(_, element)| compact_tokens(element))
+            .collect(),
+    )
 }
 
 /// The entries of the derive lists of some attribute texts: see [`derive_entries`]. The source is
@@ -1282,10 +1650,17 @@ pub(crate) fn attribute_change(edit: &Edit) -> AttributeChange {
         }
     }
     let mut new_only: Vec<usize> = (0..new_compare.len()).filter(|&at| !used[at]).collect();
-    let (old_metas, new_metas): (Vec<Option<Meta>>, Vec<Option<Meta>>) = (old_compare.iter().map(|text| attribute_meta(text)).collect(), new_compare.iter().map(|text| attribute_meta(text)).collect());
+    let (old_metas, new_metas): (Vec<Option<Meta>>, Vec<Option<Meta>>) = (
+        old_compare.iter().map(|text| attribute_meta(text)).collect(),
+        new_compare.iter().map(|text| attribute_meta(text)).collect(),
+    );
     let entries = |metas: &[Option<Meta>], only: &[usize], plain: bool| {
         let mut out = Vec::new();
-        for meta in only.iter().filter_map(|&index| metas[index].as_ref()).filter(|meta| !plain || meta.path == "derive") {
+        for meta in only
+            .iter()
+            .filter_map(|&index| metas[index].as_ref())
+            .filter(|meta| !plain || meta.path == "derive")
+        {
             derive_entries(meta, "", &mut out);
         }
         out
@@ -1313,7 +1688,9 @@ pub(crate) fn attribute_change(edit: &Edit) -> AttributeChange {
     let (mut entries, mut removed): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
     for &index in &old_only {
         let path = old_metas[index].as_ref().map(|meta| meta.path.as_str());
-        let pair = new_only.iter().position(|&at| path.is_some() && new_metas[at].as_ref().map(|meta| meta.path.as_str()) == path);
+        let pair = new_only
+            .iter()
+            .position(|&at| path.is_some() && new_metas[at].as_ref().map(|meta| meta.path.as_str()) == path);
         match pair {
             Some(at) => {
                 let other = new_only.remove(at);
@@ -1338,13 +1715,21 @@ pub(crate) fn attribute_change(edit: &Edit) -> AttributeChange {
                 }
                 match short.is_empty() {
                     true => entries.push(format!("changed {}", crate::edits::sides_text(&old_shown[index], &new_shown[other]))),
-                    false => entries.push(format!("{} (in `{}`)", short.join("; "), semilla_syntax::tree::one_line(&old_shown[index]))),
+                    false => entries.push(format!(
+                        "{} (in `{}`)",
+                        short.join("; "),
+                        semilla_syntax::tree::one_line(&old_shown[index])
+                    )),
                 }
             }
             None => removed.push(format!("removed `{}`", semilla_syntax::tree::one_line(&old_shown[index]))),
         }
     }
-    entries.extend(new_only.iter().map(|&index| format!("added `{}`", semilla_syntax::tree::one_line(&new_shown[index]))));
+    entries.extend(
+        new_only
+            .iter()
+            .map(|&index| format!("added `{}`", semilla_syntax::tree::one_line(&new_shown[index]))),
+    );
     entries.extend(removed);
     if !entries.is_empty() {
         parts.push(entries.join(", "));
@@ -1352,9 +1737,15 @@ pub(crate) fn attribute_change(edit: &Edit) -> AttributeChange {
     if parts.is_empty() {
         // No attribute reads from one of the texts: the two full texts show.
         let side = |source: &Option<String>, text: &Option<String>| source.clone().or_else(|| text.clone()).unwrap_or_default();
-        parts.push(crate::edits::sides_text(&side(&edit.source_before, &edit.text_before), &side(&edit.source_after, &edit.text_after)));
+        parts.push(crate::edits::sides_text(
+            &side(&edit.source_before, &edit.text_before),
+            &side(&edit.source_after, &edit.text_after),
+        ));
     }
-    AttributeChange { text: parts.join("; "), derive }
+    AttributeChange {
+        text: parts.join("; "),
+        derive,
+    }
 }
 
 /// True if an attribute edit adds a trait to a derive list or removes one (design 55.1).
@@ -1389,7 +1780,14 @@ fn replaced_derive(impl_path: &str, before: &Workspace, after: &Workspace) -> Op
     let (module, inner) = impl_path.split_once("::impl ")?;
     let (ty, trait_path) = inner.strip_prefix('<')?.strip_suffix('>')?.split_once(" as ")?;
     let ty = ty.split('<').next().unwrap_or(ty).trim();
-    let trait_name = trait_path.rsplit("::").next().unwrap_or(trait_path).split('<').next().unwrap_or(trait_path).trim();
+    let trait_name = trait_path
+        .rsplit("::")
+        .next()
+        .unwrap_or(trait_path)
+        .split('<')
+        .next()
+        .unwrap_or(trait_path)
+        .trim();
     let path = format!("{module}::{}", ty.rsplit("::").next().unwrap_or(ty));
     let derives = |ws: &Workspace| ws.items.get(&path).is_some_and(|item| derives_trait(&item.attrs, trait_name));
     (derives(before) && !derives(after)).then(|| (path.clone(), trait_name.to_string()))
@@ -1416,9 +1814,17 @@ pub(crate) fn is_lint_tool(name: &str) -> bool {
 /// The name of one attribute text, for example `cfg` for `# [cfg (test)]` and `rustfmt::skip`
 /// for `#[rustfmt::skip]`.
 pub(crate) fn attribute_name(text: &str) -> Option<String> {
-    let inner = text.trim().strip_prefix('#')?.trim_start().strip_prefix('!').unwrap_or_else(|| text.trim().strip_prefix('#').unwrap()).trim_start();
+    let inner = text
+        .trim()
+        .strip_prefix('#')?
+        .trim_start()
+        .strip_prefix('!')
+        .unwrap_or_else(|| text.trim().strip_prefix('#').unwrap())
+        .trim_start();
     let inner = inner.strip_prefix('[')?.trim_start();
-    let end = inner.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':' || c == ' ')).unwrap_or(inner.len());
+    let end = inner
+        .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':' || c == ' '))
+        .unwrap_or(inner.len());
     let name: String = inner[..end].split_whitespace().collect();
     let name = name.trim_start_matches("::").to_string();
     if name == "doc" {
@@ -1471,7 +1877,10 @@ fn doc_attribute_name(rest: &str) -> String {
     if keys.iter().any(|key| key == "test") {
         return "doc(test)".into();
     }
-    match keys.iter().find(|key| !DOC_PAGE_KEYS.contains(&key.as_str()) && !key.starts_with("html_")) {
+    match keys
+        .iter()
+        .find(|key| !DOC_PAGE_KEYS.contains(&key.as_str()) && !key.starts_with("html_"))
+    {
         Some(key) => format!("doc({key})"),
         None => "doc".into(),
     }
@@ -1521,7 +1930,9 @@ pub fn generic_order_changed(edit: &Edit) -> bool {
     if edit.kind != EditKind::Signature {
         return false;
     }
-    let (Some(old), Some(new)) = (edit.text_before.as_deref(), edit.text_after.as_deref()) else { return false };
+    let (Some(old), Some(new)) = (edit.text_before.as_deref(), edit.text_after.as_deref()) else {
+        return false;
+    };
     use ast::{HasGenericParams, HasName};
     let names = |generics: Option<ast::GenericParamList>| -> Vec<String> {
         generics
@@ -1563,7 +1974,9 @@ pub fn generic_order_changed(edit: &Edit) -> bool {
             // headers are the same; the text compare is the safe side.
             let text = |ty: Option<ast::Type>| ty.map(|ty| tokens(&ty).split_whitespace().collect::<String>());
             match (semilla_syntax::rs::parse_item(old), semilla_syntax::rs::parse_item(new)) {
-                (Some(ast::Item::Impl(old)), Some(ast::Item::Impl(new))) => text(old.self_ty()) != text(new.self_ty()) || text(old.trait_()) != text(new.trait_()),
+                (Some(ast::Item::Impl(old)), Some(ast::Item::Impl(new))) => {
+                    text(old.self_ty()) != text(new.self_ty()) || text(old.trait_()) != text(new.trait_())
+                }
                 (Some(old_item), Some(new_item)) => match (generics(&old_item), generics(&new_item)) {
                     (Some(old), Some(new)) => reordered(&old, &new),
                     _ => by_words(),
@@ -1588,7 +2001,14 @@ pub fn positional_sites(entity: &str, after: &Workspace, callees: Option<&BTreeM
     let mut targets: Vec<String> = vec![entity.to_string()];
     let name = if item.kind == ItemKind::Impl {
         // The methods of the impl: the function items in its lines.
-        targets = after.items.values().filter(|other| other.kind == ItemKind::Fn && other.file == item.file && other.line_start >= item.line_start && other.line_end <= item.line_end).map(|other| other.path.clone()).collect();
+        targets = after
+            .items
+            .values()
+            .filter(|other| {
+                other.kind == ItemKind::Fn && other.file == item.file && other.line_start >= item.line_start && other.line_end <= item.line_end
+            })
+            .map(|other| other.path.clone())
+            .collect();
         match semilla_syntax::rs::parse_item(&item.signature) {
             Some(ast::Item::Impl(parsed)) => match parsed.self_ty() {
                 Some(ast::Type::PathType(path)) => path.path().and_then(|path| last_name(&path)).unwrap_or_default(),
@@ -1616,10 +2036,17 @@ pub fn positional_sites(entity: &str, after: &Workspace, callees: Option<&BTreeM
             continue;
         }
         // A type, a trait, and an impl have member items: only the header counts for the owner.
-        let text = if matches!(other.kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Trait | ItemKind::Impl) { &other.signature } else { &other.text };
+        let text = if matches!(other.kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Trait | ItemKind::Impl) {
+            &other.signature
+        } else {
+            &other.text
+        };
         // D10 of batch 5k: only a name in the code is a site. The word in a comment or in a
         // literal is not a site (a comment and a literal are one token each).
-        let mut count = semilla_syntax::tree::display_tokens(text).iter().filter(|(_, token)| names.iter().any(|name| name == token)).count();
+        let mut count = semilla_syntax::tree::display_tokens(text)
+            .iter()
+            .filter(|(_, token)| names.iter().any(|name| name == token))
+            .count();
         // The name in the declaration of an item with the same name is not a site.
         if last(path) == name {
             count = count.saturating_sub(1);
@@ -1671,7 +2098,11 @@ pub fn changed_attributes(edit: &Edit) -> Vec<String> {
     let lines = |text: &Option<String>| -> Vec<String> { split_attributes(text.as_deref().unwrap_or("")) };
     let (old, new) = (lines(&edit.text_before), lines(&edit.text_after));
     let mut names = Vec::new();
-    for line in old.iter().filter(|line| !new.contains(line)).chain(new.iter().filter(|line| !old.contains(line))) {
+    for line in old
+        .iter()
+        .filter(|line| !new.contains(line))
+        .chain(new.iter().filter(|line| !old.contains(line)))
+    {
         // An attribute that does not parse is unknown, so it is not harmless.
         let name = attribute_name(line).unwrap_or_else(|| "unknown".into());
         if !names.contains(&name) {
@@ -1684,7 +2115,10 @@ pub fn changed_attributes(edit: &Edit) -> Vec<String> {
 /// True if an attribute edit cannot change a MIR body: each changed attribute is a doc, a lint
 /// level, or a compiler hint.
 pub fn harmless_attribute_edit(edit: &Edit) -> bool {
-    edit.kind == EditKind::Attrs && changed_attributes(edit).iter().all(|name| semilla_core::names::attribute_no_mir(name) || is_lint_tool(name))
+    edit.kind == EditKind::Attrs
+        && changed_attributes(edit)
+            .iter()
+            .all(|name| semilla_core::names::attribute_no_mir(name) || is_lint_tool(name))
 }
 
 /// The category of a type-level fact from its part (design 35, "Decided by Claude").
@@ -1746,7 +2180,11 @@ pub(crate) fn config_note<'a>(items: impl Iterator<Item = &'a String>, body_inde
 /// category, no compare result, and no decision. It asks for no reason.
 ///
 /// `carried` has the items whose `include!` file has a fact with a spotlight in this step.
-pub(crate) fn stop_note<'a>(items: impl Iterator<Item = &'a String>, body_index: &BodyIndex, carried: &std::collections::BTreeSet<String>) -> Option<String> {
+pub(crate) fn stop_note<'a>(
+    items: impl Iterator<Item = &'a String>,
+    body_index: &BodyIndex,
+    carried: &std::collections::BTreeSet<String>,
+) -> Option<String> {
     let mut parts: Vec<String> = Vec::new();
     for item in items {
         let mut causes: Vec<String> = body_index.stopped(item).to_vec();
@@ -1774,14 +2212,22 @@ pub(crate) fn stop_note<'a>(items: impl Iterator<Item = &'a String>, body_index:
             _ => format!("`{text}`"),
         };
         let uses: Vec<String> = causes.iter().take(3).map(show).collect();
-        let more = if causes.len() > 3 { format!(" and {} more", causes.len() - 3) } else { String::new() };
+        let more = if causes.len() > 3 {
+            format!(" and {} more", causes.len() - 3)
+        } else {
+            String::new()
+        };
         let mut part = if causes.is_empty() {
             String::new()
         } else {
             format!("{CONFIG_NOTE} {}{more}, which Semilla did not check (`{item}`)", uses.join(", "))
         };
         if let Some(gap) = gaps.first() {
-            part = if part.is_empty() { format!("`{item}`: {gap}") } else { format!("{part}; {gap}") };
+            part = if part.is_empty() {
+                format!("`{item}`: {gap}")
+            } else {
+                format!("{part}; {gap}")
+            };
         }
         if part.is_empty() {
             continue;
@@ -1834,7 +2280,13 @@ fn marks_of(text: &str, cut: bool) -> Vec<Mark> {
     let at = |index: usize| chars.get(index).map(|(_, c)| *c);
     let offset = |index: usize| chars.get(index).map(|(offset, _)| *offset).unwrap_or(text.len());
     let mut found = Vec::new();
-    let mut literal = |from: usize, to: usize| found.push(Mark { range: offset(from)..offset(to), text: text[offset(from)..offset(to)].to_string(), literal: true });
+    let mut literal = |from: usize, to: usize| {
+        found.push(Mark {
+            range: offset(from)..offset(to),
+            text: text[offset(from)..offset(to)].to_string(),
+            literal: true,
+        })
+    };
     // The index after the end of a string that starts after the quote mark at `from - 1`.
     let string_end = |from: usize| {
         let mut index = from;
@@ -1894,7 +2346,11 @@ fn marks_of(text: &str, cut: bool) -> Vec<Mark> {
                 continue;
             }
             if !word.is_ascii() {
-                names.push(Mark { range: offset(index)..offset(end), text: word.to_string(), literal: false });
+                names.push(Mark {
+                    range: offset(index)..offset(end),
+                    text: word.to_string(),
+                    literal: false,
+                });
             }
             index = end;
         } else {
@@ -1910,7 +2366,11 @@ fn marks_of(text: &str, cut: bool) -> Vec<Mark> {
 /// byte range of each one. Such a name can look the same as a different name (`charge` and
 /// `сharge` with a Cyrillic first letter). The text of a literal is not a name (see [`marks`]).
 pub(crate) fn non_ascii_names(text: &str) -> Vec<(std::ops::Range<usize>, String)> {
-    marks(text).into_iter().filter(|mark| !mark.literal).map(|mark| (mark.range, mark.text)).collect()
+    marks(text)
+        .into_iter()
+        .filter(|mark| !mark.literal)
+        .map(|mark| (mark.range, mark.text))
+        .collect()
 }
 
 /// The text with the escape form after each name and each literal with characters outside
@@ -1919,7 +2379,9 @@ pub(crate) fn non_ascii_names(text: &str) -> Vec<(std::ops::Range<usize>, String
 pub(crate) fn with_ascii_forms(text: &str) -> String {
     let mut out = text.to_string();
     for mark in marks_of(text, true).into_iter().rev() {
-        let Some(form) = semilla_core::text::ascii_form(&mark.text) else { continue };
+        let Some(form) = semilla_core::text::ascii_form(&mark.text) else {
+            continue;
+        };
         // Each output shows a hidden character as its escape. A second form adds nothing.
         if mark.text.chars().all(|c| c.is_ascii() || semilla_core::text::is_hidden(c)) {
             continue;
@@ -1973,7 +2435,11 @@ pub(crate) fn new_literals(old: &str, new: &str) -> Vec<NewLiteral> {
         let mut table = vec![vec![0usize; b.len() + 1]; a.len() + 1];
         for i in (0..a.len()).rev() {
             for j in (0..b.len()).rev() {
-                table[i][j] = if a[i] == b[j] { table[i + 1][j + 1] + 1 } else { table[i + 1][j].max(table[i][j + 1]) };
+                table[i][j] = if a[i] == b[j] {
+                    table[i + 1][j + 1] + 1
+                } else {
+                    table[i + 1][j].max(table[i][j + 1])
+                };
             }
         }
         let (mut i, mut j, mut found) = (0, 0, Vec::new());
@@ -1995,7 +2461,12 @@ pub(crate) fn new_literals(old: &str, new: &str) -> Vec<NewLiteral> {
     let mut found = Vec::new();
     for literal in added.into_iter().filter(|literal| !literal.is_ascii()) {
         // The best old literal. With two equal sequences, the one that gives more characters.
-        let chars = old.iter().map(|other| extra(other, &literal)).max_by(|a, b| a.0.cmp(&b.0).then(a.1.len().cmp(&b.1.len()))).map(|(_, chars)| chars).unwrap_or_default();
+        let chars = old
+            .iter()
+            .map(|other| extra(other, &literal))
+            .max_by(|a, b| a.0.cmp(&b.0).then(a.1.len().cmp(&b.1.len())))
+            .map(|(_, chars)| chars)
+            .unwrap_or_default();
         let mut unique = Vec::new();
         for c in chars {
             if !unique.contains(&c) {
@@ -2003,7 +2474,10 @@ pub(crate) fn new_literals(old: &str, new: &str) -> Vec<NewLiteral> {
             }
         }
         if !found.iter().any(|other: &NewLiteral| other.text == literal) {
-            found.push(NewLiteral { text: literal, chars: unique });
+            found.push(NewLiteral {
+                text: literal,
+                chars: unique,
+            });
         }
     }
     found
@@ -2013,7 +2487,10 @@ pub(crate) fn new_literals(old: &str, new: &str) -> Vec<NewLiteral> {
 /// is not in a literal, and the text after it.
 pub(crate) fn change_sides(text: &str) -> Option<(&str, &str)> {
     let literals: Vec<std::ops::Range<usize>> = marks(text).into_iter().filter(|mark| mark.literal).map(|mark| mark.range).collect();
-    let at = text.match_indices(" → ").map(|(at, _)| at).find(|at| !literals.iter().any(|range| range.contains(at)))?;
+    let at = text
+        .match_indices(" → ")
+        .map(|(at, _)| at)
+        .find(|at| !literals.iter().any(|range| range.contains(at)))?;
     Some((&text[..at], &text[at + " → ".len()..]))
 }
 
@@ -2038,7 +2515,11 @@ pub(crate) fn file_spotlight<'a>(items: impl Iterator<Item = &'a String>, body_i
     if files.is_empty() {
         return None;
     }
-    let more = if files.len() > 3 { format!(" and {} more", files.len() - 3) } else { String::new() };
+    let more = if files.len() > 3 {
+        format!(" and {} more", files.len() - 3)
+    } else {
+        String::new()
+    };
     files.truncate(3);
     Some(format!("{INCLUDE_SPOTLIGHT}{}{more}", files.join(", ")))
 }
@@ -2065,8 +2546,15 @@ pub(crate) fn order_reader(attrs: &str) -> Option<String> {
         let reader = match name.as_str() {
             "repr" | "derive" => true,
             // A `cfg_attr` with a derive or a `repr` in its content.
-            "cfg_attr" => attribute.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|word| word == "derive" || word == "repr"),
-            other => !semilla_core::names::attribute_no_mir(other) && !semilla_core::names::attribute_no_cfg(other) && !is_lint_tool(other) && other != "cfg",
+            "cfg_attr" => attribute
+                .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .any(|word| word == "derive" || word == "repr"),
+            other => {
+                !semilla_core::names::attribute_no_mir(other)
+                    && !semilla_core::names::attribute_no_cfg(other)
+                    && !is_lint_tool(other)
+                    && other != "cfg"
+            }
         };
         if reader && !found.contains(&name) {
             found.push(name);
@@ -2075,9 +2563,18 @@ pub(crate) fn order_reader(attrs: &str) -> Option<String> {
     if found.is_empty() {
         return None;
     }
-    let names = derive_list(&[attrs.to_string()]).into_iter().map(|(_, path)| format!("`{path}`")).collect::<Vec<_>>();
-    let list = if names.is_empty() { found.iter().map(|name| format!("`#[{name}]`")).collect::<Vec<_>>().join(", ") } else { names.join(", ") };
-    Some(format!("an order change in a type with `#[repr]`, a derive, or an attribute macro ({list}): the code that it makes reads the members in order"))
+    let names = derive_list(&[attrs.to_string()])
+        .into_iter()
+        .map(|(_, path)| format!("`{path}`"))
+        .collect::<Vec<_>>();
+    let list = if names.is_empty() {
+        found.iter().map(|name| format!("`#[{name}]`")).collect::<Vec<_>>().join(", ")
+    } else {
+        names.join(", ")
+    };
+    Some(format!(
+        "an order change in a type with `#[repr]`, a derive, or an attribute macro ({list}): the code that it makes reads the members in order"
+    ))
 }
 
 /// True for an attribute that can be an attribute macro (R65.9-2): not a derive, not a `repr`,
@@ -2085,7 +2582,10 @@ pub(crate) fn order_reader(attrs: &str) -> Option<String> {
 /// Such an attribute gets the item as its input and gives the item that the next attributes
 /// get. A name list of the language decides the built-in attributes (R65.4-1).
 fn attribute_macro(name: &str) -> bool {
-    !matches!(name, "derive" | "repr" | "cfg" | "cfg_attr") && !semilla_core::names::attribute_no_mir(name) && !semilla_core::names::attribute_no_cfg(name) && !is_lint_tool(name)
+    !matches!(name, "derive" | "repr" | "cfg" | "cfg_attr")
+        && !semilla_core::names::attribute_no_mir(name)
+        && !semilla_core::names::attribute_no_cfg(name)
+        && !is_lint_tool(name)
 }
 
 /// The inputs of the order rule of a type (R65.9-1): the derives and the attribute macros of its
@@ -2098,7 +2598,10 @@ pub(crate) struct OrderInputs {
 }
 
 pub(crate) fn order_inputs(attrs: &str) -> OrderInputs {
-    let mut inputs = OrderInputs { fixed: false, makers: Vec::new() };
+    let mut inputs = OrderInputs {
+        fixed: false,
+        makers: Vec::new(),
+    };
     for attribute in split_attributes(attrs) {
         let Some(name) = attribute_name(&attribute) else {
             inputs.fixed = true;
@@ -2128,12 +2631,23 @@ pub(crate) fn order_inputs(attrs: &str) -> OrderInputs {
 pub(crate) fn attribute_macro_moves(old: &str, new: &str, inert: Option<&std::collections::BTreeSet<String>>) -> Option<(String, String)> {
     let (old, new) = (split_attributes(old), split_attributes(new));
     let position = |list: &[String], text: &str| list.iter().position(|other| other == text);
-    let named = |list: &[String]| -> Vec<(String, String)> { list.iter().filter_map(|text| attribute_name(text).map(|name| (name, text.clone()))).collect() };
+    let named = |list: &[String]| -> Vec<(String, String)> {
+        list.iter()
+            .filter_map(|text| attribute_name(text).map(|name| (name, text.clone())))
+            .collect()
+    };
     let is_macro = |name: &str| attribute_macro(name) && inert.is_none_or(|kept| !kept.contains(name.rsplit("::").next().unwrap_or(name).trim()));
     let olds = named(&old);
     for (macro_name, macro_text) in olds.iter().filter(|(name, _)| is_macro(name)) {
         for (_, derive_text) in olds.iter().filter(|(name, _)| name == "derive") {
-            let (Some(a), Some(b), Some(c), Some(d)) = (position(&old, macro_text), position(&old, derive_text), position(&new, macro_text), position(&new, derive_text)) else { continue };
+            let (Some(a), Some(b), Some(c), Some(d)) = (
+                position(&old, macro_text),
+                position(&old, derive_text),
+                position(&new, macro_text),
+                position(&new, derive_text),
+            ) else {
+                continue;
+            };
             if (a < b) != (c < d) {
                 return Some((macro_name.clone(), derive_text.clone()));
             }
@@ -2146,14 +2660,27 @@ pub(crate) fn attribute_macro_moves(old: &str, new: &str, inert: Option<&std::co
 /// "`PATH` (`include_str!` in `ITEM`)". `None` for each other use. A path that is not one
 /// literal shows as its source text.
 fn include_text(call: &str, item: &str) -> Option<String> {
-    let name = ["include_str!", "include_bytes!", "include!"].into_iter().find(|name| call.starts_with(&format!("{name}(")))?;
+    let name = ["include_str!", "include_bytes!", "include!"]
+        .into_iter()
+        .find(|name| call.starts_with(&format!("{name}(")))?;
     let argument = call[name.len() + 1..].strip_suffix(')').unwrap_or(&call[name.len() + 1..]).trim();
-    let literal = argument.strip_prefix('"').and_then(|rest| rest.strip_suffix('"')).filter(|path| !path.contains('"'));
+    let literal = argument
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        .filter(|path| !path.contains('"'));
     Some(format!("`{}` (`{name}` in `{item}`)", literal.unwrap_or(argument)))
 }
 
 /// Why a fact needs the reviewer's attention (design 22.5, rule 4), or `None`.
-fn spotlight(part: &str, anchor: &Anchor, edits: Vec<&Edit>, before: &Workspace, after: &Workspace, body_index: &BodyIndex, callees: Option<&BTreeMap<String, crate::ItemFacts>>) -> Option<String> {
+fn spotlight(
+    part: &str,
+    anchor: &Anchor,
+    edits: Vec<&Edit>,
+    before: &Workspace,
+    after: &Workspace,
+    body_index: &BodyIndex,
+    callees: Option<&BTreeMap<String, crate::ItemFacts>>,
+) -> Option<String> {
     if part == "qualifiers" {
         let has = |text: &str, word: &str| text.split(' ').any(|t| t == word);
         let edit = edits[0];
@@ -2165,11 +2692,22 @@ fn spotlight(part: &str, anchor: &Anchor, edits: Vec<&Edit>, before: &Workspace,
     if part == "member order" {
         // A cast (`as`) reads the discriminant value of the enum (batch 5e). The MIR facts of the
         // "after" bodies give the casts.
-        let mut readers: Vec<&String> = callees.into_iter().flatten().filter(|(_, facts)| facts.casts.contains(&anchor.item)).map(|(item, _)| item).collect();
+        let mut readers: Vec<&String> = callees
+            .into_iter()
+            .flatten()
+            .filter(|(_, facts)| facts.casts.contains(&anchor.item))
+            .map(|(item, _)| item)
+            .collect();
         readers.sort();
         if let Some(first) = readers.first() {
-            let more = if readers.len() > 1 { format!(" and {} more", readers.len() - 1) } else { String::new() };
-            return Some(format!("an order change in an enum whose discriminant value a cast (`as`) reads (in `{first}`{more})"));
+            let more = if readers.len() > 1 {
+                format!(" and {} more", readers.len() - 1)
+            } else {
+                String::new()
+            };
+            return Some(format!(
+                "an order change in an enum whose discriminant value a cast (`as`) reads (in `{first}`{more})"
+            ));
         }
         // R65.3-3: a derive, an attribute macro, or `#[repr]` reads the order. The cast text
         // above is more exact, so it comes first.
@@ -2180,14 +2718,19 @@ fn spotlight(part: &str, anchor: &Anchor, edits: Vec<&Edit>, before: &Workspace,
     }
     if part == "trait impl added" {
         if let Some((ty, trait_name)) = replaced_derive(&anchor.item, before, after) {
-            return Some(format!("a hand-written impl of `{trait_name}` replaces the derive on `{ty}`: the behavior can differ"));
+            return Some(format!(
+                "a hand-written impl of `{trait_name}` replaces the derive on `{ty}`: the behavior can differ"
+            ));
         }
     }
     // The compiler calls these traits with no call in the text (probe 7 of batch 5a: a new `Drop`
     // runs at each scope end of the type, and the MIR of the callers does not change).
     if part.starts_with("trait impl") {
         let inner = anchor.item.split_once("::impl ").map(|(_, inner)| inner).unwrap_or("");
-        let trait_name = inner.split_once(" as ").map(|(_, t)| t.trim_end_matches('>').rsplit("::").next().unwrap_or("").split('<').next().unwrap_or("")).unwrap_or("");
+        let trait_name = inner
+            .split_once(" as ")
+            .map(|(_, t)| t.trim_end_matches('>').rsplit("::").next().unwrap_or("").split('<').next().unwrap_or(""))
+            .unwrap_or("");
         if semilla_core::names::is_implicit_trait(trait_name) {
             return Some(format!(
                 "an implicit call: the compiler calls `{trait_name}` with no call in the text, so the MIR of the callers does not show the change ({} (the traits that the compiler calls with no call); the compiled mode: the MIR of the drop glue and of each method call)",
@@ -2200,17 +2743,29 @@ fn spotlight(part: &str, anchor: &Anchor, edits: Vec<&Edit>, before: &Workspace,
         // derive. A new order of the derives only changes no derived impl (the decision of the
         // user, 2026-11-25), so it has no spotlight.
         // The text of the move goes before the text of each other changed attribute.
-        let called = crate::records::inert_attributes([before, after], [edits.first().and_then(|edit| edit.before.as_ref()), edits.first().and_then(|edit| edit.after.as_ref())]);
+        let called = crate::records::inert_attributes(
+            [before, after],
+            [
+                edits.first().and_then(|edit| edit.before.as_ref()),
+                edits.first().and_then(|edit| edit.after.as_ref()),
+            ],
+        );
         let moved = edits.iter().find_map(|edit| attribute_macro_moves(edit.text_before.as_deref().unwrap_or(""), edit.text_after.as_deref().unwrap_or(""), called.as_ref())).map(|(name, derive)| {
             format!("an attribute macro moves across a derive (`#[{name}]`, `{derive}`): the macro gets the item before the derive or after it, so the input of the derive can change")
         });
-        let with_move = |text: String| Some(match &moved {
-            Some(moved) => format!("{moved}; {text}"),
-            None => text,
-        });
+        let with_move = |text: String| {
+            Some(match &moved {
+                Some(moved) => format!("{moved}; {text}"),
+                None => text,
+            })
+        };
         // An allow list (invariant I3): each attribute that is not known as harmless needs a
         // reason. A deny list misses the next attribute.
-        let changed: Vec<String> = edits.iter().flat_map(|edit| changed_attributes(edit)).filter(|name| !no_spotlight_attribute(name) && !is_lint_tool(name)).collect();
+        let changed: Vec<String> = edits
+            .iter()
+            .flat_map(|edit| changed_attributes(edit))
+            .filter(|name| !no_spotlight_attribute(name) && !is_lint_tool(name))
+            .collect();
         if !changed.is_empty() {
             let mut names = changed.clone();
             names.sort();
@@ -2218,9 +2773,17 @@ fn spotlight(part: &str, anchor: &Anchor, edits: Vec<&Edit>, before: &Workspace,
             let cfg = names.iter().any(|name| name == "cfg" || name == "cfg_attr");
             let text = names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
             if names.iter().any(|name| name == "doc(test)") {
-                return with_move(if names.len() == 1 { DOC_TEST_SPOTLIGHT.to_string() } else { format!("{DOC_TEST_SPOTLIGHT}; more changed attributes: {text}") });
+                return with_move(if names.len() == 1 {
+                    DOC_TEST_SPOTLIGHT.to_string()
+                } else {
+                    format!("{DOC_TEST_SPOTLIGHT}; more changed attributes: {text}")
+                });
             }
-            return with_move(if cfg { format!("a changed `cfg` attribute ({text})") } else { format!("a changed attribute that can change the behavior: {text}") });
+            return with_move(if cfg {
+                format!("a changed `cfg` attribute ({text})")
+            } else {
+                format!("a changed attribute that can change the behavior: {text}")
+            });
         }
         if moved.is_some() {
             return moved;
@@ -2228,7 +2791,10 @@ fn spotlight(part: &str, anchor: &Anchor, edits: Vec<&Edit>, before: &Workspace,
     }
     // A fact in a function that no checked configuration compiles.
     if body_index.available {
-        let function = after.items.get(&anchor.item).is_some_and(|item| item.kind == ItemKind::Fn && item.body.is_some());
+        let function = after
+            .items
+            .get(&anchor.item)
+            .is_some_and(|item| item.kind == ItemKind::Fn && item.body.is_some());
         if function && !body_index.has_body(&anchor.item) {
             return Some(INACTIVE.into());
         }

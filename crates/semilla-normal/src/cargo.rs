@@ -80,13 +80,25 @@ pub fn toolchain_root() -> Result<PathBuf> {
         let mut found: Vec<PathBuf> = vec![folder.join(&name)].into_iter().filter(|path| is_toolchain(path)).collect();
         if found.is_empty() {
             let start = format!("{name}-");
-            found = std::fs::read_dir(&folder).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|path| path.file_name().is_some_and(|file| file.to_string_lossy().starts_with(&start)) && is_toolchain(path)).collect();
+            found = std::fs::read_dir(&folder)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| path.file_name().is_some_and(|file| file.to_string_lossy().starts_with(&start)) && is_toolchain(path))
+                .collect();
             found.sort();
         }
         match found.as_slice() {
             [one] => Ok(std::fs::canonicalize(one).unwrap_or_else(|_| one.clone())),
-            [] => Err(format!("cannot find the toolchain `{name}` in {}. Run `rustup toolchain install {name}`, or set RUSTUP_HOME", folder.display())),
-            _ => Err(format!("{} has more than one toolchain `{name}`: set SEMILLA_TOOLCHAIN to the full name", folder.display())),
+            [] => Err(format!(
+                "cannot find the toolchain `{name}` in {}. Run `rustup toolchain install {name}`, or set RUSTUP_HOME",
+                folder.display()
+            )),
+            _ => Err(format!(
+                "{} has more than one toolchain `{name}`: set SEMILLA_TOOLCHAIN to the full name",
+                folder.display()
+            )),
         }
     })
     .clone()
@@ -137,15 +149,27 @@ pub fn check_toolchain(tree: Option<(&TreeToolchain, &str)>) -> Result<CheckTool
     let home = rustup_home();
     let default = || {
         let text = std::fs::read_to_string(home.as_ref()?.join("settings.toml")).ok()?;
-        let value = text.lines().find_map(|line| line.trim().strip_prefix("default_toolchain")?.trim().strip_prefix('=').map(|value| value.trim().trim_matches('"').to_string()))?;
+        let value = text.lines().find_map(|line| {
+            line.trim()
+                .strip_prefix("default_toolchain")?
+                .trim()
+                .strip_prefix('=')
+                .map(|value| value.trim().trim_matches('"').to_string())
+        })?;
         (!value.is_empty()).then_some(value)
     };
     let (name, source) = match tree {
         Some((TreeToolchain::Path(path), file)) => {
             if path.is_absolute() && is_toolchain(path) {
-                return Ok(CheckToolchain { root: std::fs::canonicalize(path).unwrap_or_else(|_| path.clone()), name: format!("`{}` (the file `{file}` of the tree)", path.display()) });
+                return Ok(CheckToolchain {
+                    root: std::fs::canonicalize(path).unwrap_or_else(|_| path.clone()),
+                    name: format!("`{}` (the file `{file}` of the tree)", path.display()),
+                });
             }
-            bail!("the file `{file}` of the tree names the toolchain folder `{}`. The build check can use only an absolute path of a folder with `bin/cargo` and `bin/rustc`", path.display());
+            bail!(
+                "the file `{file}` of the tree names the toolchain folder `{}`. The build check can use only an absolute path of a folder with `bin/cargo` and `bin/rustc`",
+                path.display()
+            );
         }
         Some((TreeToolchain::Channel(name), file)) => (name.clone(), format!("the file `{file}` of the tree")),
         None => match (variable, default()) {
@@ -156,22 +180,42 @@ pub fn check_toolchain(tree: Option<(&TreeToolchain, &str)>) -> Result<CheckTool
     };
     // `RUSTUP_TOOLCHAIN` can be the path of a toolchain folder.
     if Path::new(&name).is_absolute() && is_toolchain(Path::new(&name)) {
-        return Ok(CheckToolchain { root: std::fs::canonicalize(&name).unwrap_or_else(|_| PathBuf::from(&name)), name: format!("`{name}` ({source})") });
+        return Ok(CheckToolchain {
+            root: std::fs::canonicalize(&name).unwrap_or_else(|_| PathBuf::from(&name)),
+            name: format!("`{name}` ({source})"),
+        });
     }
-    let Some(home) = home else { bail!("cannot find the rustup home for the toolchain `{name}` ({source}): set RUSTUP_HOME or HOME to an absolute path") };
+    let Some(home) = home else {
+        bail!("cannot find the rustup home for the toolchain `{name}` ({source}): set RUSTUP_HOME or HOME to an absolute path")
+    };
     let folder = home.join("toolchains");
     // The folder has the full name, or the name and the host of this machine
     // (`stable-x86_64-unknown-linux-gnu`). The name `nightly` must not find `nightly-2026-01-01-…`.
     let mut found: Vec<PathBuf> = vec![folder.join(&name)].into_iter().filter(|path| is_toolchain(path)).collect();
     if found.is_empty() {
         let start = format!("{name}-{}-", std::env::consts::ARCH);
-        found = std::fs::read_dir(&folder).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|path| path.file_name().is_some_and(|file| file.to_string_lossy().starts_with(&start)) && is_toolchain(path)).collect();
+        found = std::fs::read_dir(&folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.file_name().is_some_and(|file| file.to_string_lossy().starts_with(&start)) && is_toolchain(path))
+            .collect();
         found.sort();
     }
     match found.as_slice() {
-        [one] => Ok(CheckToolchain { root: std::fs::canonicalize(one).unwrap_or_else(|_| one.clone()), name: format!("`{name}` ({source})") }),
-        [] => bail!("the toolchain `{name}` ({source}) is not on this machine: {} has no folder for it. The build check does not download a toolchain. Run `rustup toolchain install {name}`", folder.display()),
-        _ => bail!("{} has more than one toolchain `{name}` ({source}): give the full name with the host", folder.display()),
+        [one] => Ok(CheckToolchain {
+            root: std::fs::canonicalize(one).unwrap_or_else(|_| one.clone()),
+            name: format!("`{name}` ({source})"),
+        }),
+        [] => bail!(
+            "the toolchain `{name}` ({source}) is not on this machine: {} has no folder for it. The build check does not download a toolchain. Run `rustup toolchain install {name}`",
+            folder.display()
+        ),
+        _ => bail!(
+            "{} has more than one toolchain `{name}` ({source}): give the full name with the host",
+            folder.display()
+        ),
     }
 }
 
@@ -179,15 +223,24 @@ pub fn check_toolchain(tree: Option<(&TreeToolchain, &str)>) -> Result<CheckTool
 /// program of rustup is not a toolchain: it can download one.
 fn path_toolchain() -> Result<CheckToolchain> {
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let Some(cargo) = std::env::split_paths(&path).map(|folder| folder.join("cargo")).find(|file| file.is_file()) else {
+    let Some(cargo) = std::env::split_paths(&path)
+        .map(|folder| folder.join("cargo"))
+        .find(|file| file.is_file())
+    else {
         bail!("cannot find a toolchain: rustup has no default toolchain, and `PATH` has no `cargo`. Run `rustup default stable`");
     };
     let real = std::fs::canonicalize(&cargo).unwrap_or_else(|_| cargo.clone());
     let proxy = real.file_name().is_some_and(|name| name == "rustup") || cargo.with_file_name("rustup").is_file();
     let root = real.parent().and_then(Path::parent).filter(|root| !proxy && is_toolchain(root));
     match root {
-        Some(root) => Ok(CheckToolchain { root: root.to_path_buf(), name: format!("`{}` (the `cargo` of `PATH`)", cargo.display()) }),
-        None if proxy => bail!("cannot find a toolchain: `{}` is a program of rustup, and rustup has no default toolchain. Run `rustup default stable`", cargo.display()),
+        Some(root) => Ok(CheckToolchain {
+            root: root.to_path_buf(),
+            name: format!("`{}` (the `cargo` of `PATH`)", cargo.display()),
+        }),
+        None if proxy => bail!(
+            "cannot find a toolchain: `{}` is a program of rustup, and rustup has no default toolchain. Run `rustup default stable`",
+            cargo.display()
+        ),
         None => bail!("cannot find a toolchain: `{}` has no `rustc` in its folder", cargo.display()),
     }
 }
@@ -213,7 +266,10 @@ pub fn check_settings_key(build_base: &Path, toolchain: &CheckToolchain) -> Stri
 /// two files of the cargo home. Only the files that exist are in the list. The sandbox lets a
 /// build read exactly these files, and [`settings_key`] has the content of each of them.
 pub fn outer_configs(build_base: &Path) -> Vec<PathBuf> {
-    let mut configs: Vec<PathBuf> = build_base.ancestors().flat_map(|dir| [dir.join(".cargo/config.toml"), dir.join(".cargo/config")]).collect();
+    let mut configs: Vec<PathBuf> = build_base
+        .ancestors()
+        .flat_map(|dir| [dir.join(".cargo/config.toml"), dir.join(".cargo/config")])
+        .collect();
     if let Some(home) = cargo_home() {
         configs.extend([home.join("config.toml"), home.join("config")]);
     }
@@ -313,7 +369,9 @@ pub fn host_target() -> String {
         let mut command = Command::new(root.join("bin/rustc"));
         build_environment(&mut command, &root, None);
         let output = command.arg("-vV").output();
-        let text = output.map(|output| String::from_utf8_lossy(&output.stdout).to_string()).unwrap_or_default();
+        let text = output
+            .map(|output| String::from_utf8_lossy(&output.stdout).to_string())
+            .unwrap_or_default();
         text.lines().find_map(|line| line.strip_prefix("host: ")).unwrap_or("").trim().to_string()
     })
     .clone()
@@ -351,19 +409,30 @@ pub struct Configuration {
 
 impl Configuration {
     /// The `dev` profile with the default features.
-    pub const DEV: Configuration = Configuration { release: false, features: Features::Default, narrow: false };
+    pub const DEV: Configuration = Configuration {
+        release: false,
+        features: Features::Default,
+        narrow: false,
+    };
 
     /// The end of the name of a smaller build.
     pub const NARROW: &'static str = " (libraries and binaries only)";
 
     /// A configuration with the build of each target.
     pub fn new(release: bool, features: Features) -> Configuration {
-        Configuration { release, features, narrow: false }
+        Configuration {
+            release,
+            features,
+            narrow: false,
+        }
     }
 
     /// The smaller build of this configuration: the libraries and the binaries only.
     pub fn narrowed(&self) -> Configuration {
-        Configuration { narrow: true, ..self.clone() }
+        Configuration {
+            narrow: true,
+            ..self.clone()
+        }
     }
 
     /// The short fixed name: `dev`, `release`, `dev, no default features`,
@@ -433,16 +502,24 @@ impl Configuration {
 /// (design 37.7). A feature is the name of an entry of the feature table, or the name of an
 /// optional dependency. `package/feature` names a feature of one package.
 pub fn missing_features(metadata: &serde_json::Value, features: &Features) -> Vec<String> {
-    let (Features::Listed(list) | Features::NoDefaultListed(list)) = features else { return Vec::new() };
+    let (Features::Listed(list) | Features::NoDefaultListed(list)) = features else {
+        return Vec::new();
+    };
     let has = |package: &serde_json::Value, feature: &str| -> bool {
-        let optional = |dependency: &serde_json::Value| dependency["optional"].as_bool() == Some(true) && dependency["rename"].as_str().or(dependency["name"].as_str()) == Some(feature);
-        package["features"].as_object().is_some_and(|table| table.contains_key(feature)) || package["dependencies"].as_array().into_iter().flatten().any(optional)
+        let optional = |dependency: &serde_json::Value| {
+            dependency["optional"].as_bool() == Some(true) && dependency["rename"].as_str().or(dependency["name"].as_str()) == Some(feature)
+        };
+        package["features"].as_object().is_some_and(|table| table.contains_key(feature))
+            || package["dependencies"].as_array().into_iter().flatten().any(optional)
     };
     let packages: Vec<&serde_json::Value> = metadata["packages"].as_array().into_iter().flatten().collect();
     let found = |feature: &String| match feature.split_once('/') {
         // `dependency/feature` is a feature of a dependency: the manifests of the workspace
         // do not have its table, so it is not in the result.
-        Some((package, feature)) => packages.iter().filter(|found| found["name"].as_str() == Some(package)).all(|found| has(found, feature)),
+        Some((package, feature)) => packages
+            .iter()
+            .filter(|found| found["name"].as_str() == Some(package))
+            .all(|found| has(found, feature)),
         None => packages.iter().any(|package| has(package, feature)),
     };
     list.iter().filter(|feature| !found(feature)).cloned().collect()
@@ -511,19 +588,44 @@ pub fn feature_state(metadata: &serde_json::Value, features: &Features) -> std::
 /// value), so `out` gets a full set of records. The dependencies outside the workspace stay in
 /// the cache of `target_dir`.
 pub fn run_cargo_check(workspace: &Path, level: &str, out: &Path, target_dir: &Path) -> Result<()> {
-    run_check_command(workspace, level, out, target_dir, &new_run(), Mode::Plain, &Configuration::DEV, false, None).map(|_| ())
+    run_check_command(
+        workspace,
+        level,
+        out,
+        target_dir,
+        &new_run(),
+        Mode::Plain,
+        &Configuration::DEV,
+        false,
+        None,
+    )
+    .map(|_| ())
 }
 
 /// [`run_cargo_check`] for the test of the trait table: the driver also writes the trait table
 /// of each crate to `out`. The environment of a build is new (batch 5v, part A), so a test
 /// cannot give `SEMILLA_TRAIT_TABLE` to the driver through its own environment.
 pub fn run_cargo_check_with_trait_table(workspace: &Path, level: &str, out: &Path, target_dir: &Path) -> Result<()> {
-    run_check_command(workspace, level, out, target_dir, &new_run(), Mode::Plain, &Configuration::DEV, true, None).map(|_| ())
+    run_check_command(
+        workspace,
+        level,
+        out,
+        target_dir,
+        &new_run(),
+        Mode::Plain,
+        &Configuration::DEV,
+        true,
+        None,
+    )
+    .map(|_| ())
 }
 
 /// A new value of `SEMILLA_MIR_RUN`: each build with a new value compiles each crate again.
 fn new_run() -> String {
-    let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|time| time.as_nanos()).unwrap_or(0);
+    let time = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|time| time.as_nanos())
+        .unwrap_or(0);
     format!("{}-{time}", std::process::id())
 }
 
@@ -541,14 +643,12 @@ pub fn run_cargo_check_delta(workspace: &Path, level: &str, out: &Path, target_d
 
 /// [`run_cargo_check_delta`] with a list of features (`--features`). An empty list builds the
 /// default features. Use one build folder and one records folder for each feature set.
-pub fn run_cargo_check_delta_features(
-    workspace: &Path,
-    level: &str,
-    out: &Path,
-    target_dir: &Path,
-    features: &[String],
-) -> Result<()> {
-    let features = if features.is_empty() { Features::Default } else { Features::Listed(features.to_vec()) };
+pub fn run_cargo_check_delta_features(workspace: &Path, level: &str, out: &Path, target_dir: &Path, features: &[String]) -> Result<()> {
+    let features = if features.is_empty() {
+        Features::Default
+    } else {
+        Features::Listed(features.to_vec())
+    };
     run_cargo_check_delta_config(workspace, level, out, target_dir, &Configuration::new(false, features)).map(|_| ())
 }
 
@@ -591,7 +691,9 @@ pub struct Library {
 pub fn unit_libraries(stdout: &str, workspace: &Path) -> Vec<Library> {
     let mut found = Vec::new();
     for line in stdout.lines() {
-        let Ok(message) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        let Ok(message) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
         if message.get("reason").and_then(|r| r.as_str()) != Some("compiler-artifact") || message["profile"]["test"].as_bool() == Some(true) {
             continue;
         }
@@ -601,13 +703,37 @@ pub fn unit_libraries(stdout: &str, workspace: &Path) -> Vec<Library> {
         if !proc_macro && !kinds.iter().any(|kind| matches!(*kind, "lib" | "rlib")) {
             continue;
         }
-        let member = message["manifest_path"].as_str().is_some_and(|path| Path::new(path).starts_with(workspace));
+        let member = message["manifest_path"]
+            .as_str()
+            .is_some_and(|path| Path::new(path).starts_with(workspace));
         let name = target["name"].as_str().unwrap_or("").replace('-', "_");
-        let features: Vec<String> = message["features"].as_array().into_iter().flatten().filter_map(|feature| feature.as_str().map(str::to_string)).collect();
-        for file in message.get("filenames").and_then(|f| f.as_array()).into_iter().flatten().filter_map(|file| file.as_str()) {
-            let wanted = if proc_macro { !file.ends_with(".rmeta") } else { file.ends_with(".rmeta") };
+        let features: Vec<String> = message["features"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|feature| feature.as_str().map(str::to_string))
+            .collect();
+        for file in message
+            .get("filenames")
+            .and_then(|f| f.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|file| file.as_str())
+        {
+            let wanted = if proc_macro {
+                !file.ends_with(".rmeta")
+            } else {
+                file.ends_with(".rmeta")
+            };
             if wanted {
-                found.push(Library { name: name.clone(), file: PathBuf::from(file), member, proc_macro, identity: String::new(), features: features.clone() });
+                found.push(Library {
+                    name: name.clone(),
+                    file: PathBuf::from(file),
+                    member,
+                    proc_macro,
+                    identity: String::new(),
+                    features: features.clone(),
+                });
             }
         }
     }
@@ -625,7 +751,9 @@ fn known_file(out: &Path) -> PathBuf {
 }
 
 fn read_known(out: &Path) -> std::collections::BTreeSet<String> {
-    std::fs::read_to_string(known_file(out)).map(|text| text.lines().map(str::to_string).collect()).unwrap_or_default()
+    std::fs::read_to_string(known_file(out))
+        .map(|text| text.lines().map(str::to_string).collect())
+        .unwrap_or_default()
 }
 
 /// [`run_cargo_check_delta`] for one build configuration. Use one build folder, one target
@@ -636,13 +764,7 @@ fn read_known(out: &Path) -> std::collections::BTreeSet<String> {
 /// the unit messages of cargo. A file of the records folder with a different name is removed.
 /// If no earlier build of the folder has a unit with that name, the result names the file: a
 /// program of the build, and not the driver, made it.
-pub fn run_cargo_check_delta_config(
-    workspace: &Path,
-    level: &str,
-    out: &Path,
-    target_dir: &Path,
-    config: &Configuration,
-) -> Result<Built> {
+pub fn run_cargo_check_delta_config(workspace: &Path, level: &str, out: &Path, target_dir: &Path, config: &Configuration) -> Result<Built> {
     run_cargo_check_delta_config_with(workspace, level, out, target_dir, config, None)
 }
 
@@ -679,8 +801,20 @@ pub fn run_cargo_check_delta_config_with(
     let driver = find_driver()?;
     let fingerprint = driver_fingerprint(&driver)?;
     let mut known = read_known(out);
-    let save = |known: &std::collections::BTreeSet<String>| std::fs::write(known_file(out), known.iter().map(|name| format!("{name}\n")).collect::<String>());
-    let check = |known: &mut std::collections::BTreeSet<String>| match run_check_command(workspace, level, out, target_dir, &fingerprint, Mode::Json, config, false, listener) {
+    let save = |known: &std::collections::BTreeSet<String>| {
+        std::fs::write(known_file(out), known.iter().map(|name| format!("{name}\n")).collect::<String>())
+    };
+    let check = |known: &mut std::collections::BTreeSet<String>| match run_check_command(
+        workspace,
+        level,
+        out,
+        target_dir,
+        &fingerprint,
+        Mode::Json,
+        config,
+        false,
+        listener,
+    ) {
         Ok(stdout) => Ok(stdout),
         Err(error) => {
             // The units that a failed build compiled have record files too.
@@ -704,7 +838,10 @@ pub fn run_cargo_check_delta_config_with(
         stdout = check(&mut known)?;
     }
     let units = unit_files(&stdout);
-    let mut built = Built { libraries: unit_libraries(&stdout, &std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf())), ..Built::default() };
+    let mut built = Built {
+        libraries: unit_libraries(&stdout, &std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf())),
+        ..Built::default()
+    };
     for entry in std::fs::read_dir(out)? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -754,20 +891,34 @@ pub fn intent_second_build(workspace: &Path, target_dir: &Path, names: &[String]
     command.args(["check", "--workspace", "--quiet", "--offline", "--message-format=json"]);
     command.arg("--target-dir").arg(&target_dir).current_dir(workspace);
     build_environment(&mut command, &root, Some(&temporary));
-    command.env("RUSTC_WORKSPACE_WRAPPER", &driver).env("SEMILLA_INTENT_METADATA", "semilla-intent-before").env("SEMILLA_INTENT_RENAME", names.join(",")).env("RUSTC_ICE", "0");
+    command
+        .env("RUSTC_WORKSPACE_WRAPPER", &driver)
+        .env("SEMILLA_INTENT_METADATA", "semilla-intent-before")
+        .env("SEMILLA_INTENT_RENAME", names.join(","))
+        .env("RUSTC_ICE", "0");
     let workspace_real = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
     let mut read = read_list(&workspace_real, &root);
     read.push(driver.clone());
-    let mut sandbox = crate::sandbox::Sandbox { folders: vec![target_dir.clone()], files: Vec::new(), read };
+    let mut sandbox = crate::sandbox::Sandbox {
+        folders: vec![target_dir.clone()],
+        files: Vec::new(),
+        read,
+    };
     let lock = workspace.join("Cargo.lock");
     if !lock.exists() && std::fs::write(&lock, "").is_ok() {
         sandbox.files.push(lock);
     }
-    sandbox.apply(&mut command).map_err(|cause| anyhow::anyhow!("cannot start the sandbox for the second build: {cause}"))?;
+    sandbox
+        .apply(&mut command)
+        .map_err(|cause| anyhow::anyhow!("cannot start the sandbox for the second build: {cause}"))?;
     let output = crate::sandbox::run_and_stop(&mut command).context("cannot run cargo")?;
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     if !output.status.success() {
-        bail!("the second check build of the old tree failed in {}:\n{}", workspace.display(), error_text(&stdout, &String::from_utf8_lossy(&output.stderr)));
+        bail!(
+            "the second check build of the old tree failed in {}:\n{}",
+            workspace.display(),
+            error_text(&stdout, &String::from_utf8_lossy(&output.stderr))
+        );
     }
     Ok(stdout)
 }
@@ -815,15 +966,24 @@ fn first_errors(stderr: &str) -> String {
 pub(crate) fn error_text(stdout: &str, stderr: &str) -> String {
     let mut causes: Vec<String> = Vec::new();
     for line in stdout.lines() {
-        let Ok(message) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        let Ok(message) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
         if message.get("reason").and_then(|r| r.as_str()) != Some("compiler-message") {
             continue;
         }
         let Some(diagnostic) = message.get("message") else { continue };
-        if diagnostic.get("level").and_then(|l| l.as_str()).is_none_or(|level| !level.starts_with("error")) {
+        if diagnostic
+            .get("level")
+            .and_then(|l| l.as_str())
+            .is_none_or(|level| !level.starts_with("error"))
+        {
             continue;
         }
-        let rendered = diagnostic.get("rendered").and_then(|r| r.as_str()).or_else(|| diagnostic.get("message").and_then(|m| m.as_str()));
+        let rendered = diagnostic
+            .get("rendered")
+            .and_then(|r| r.as_str())
+            .or_else(|| diagnostic.get("message").and_then(|m| m.as_str()));
         // The summary "aborting due to N previous errors" is not a cause.
         if let Some(text) = rendered.filter(|text| !text.contains("aborting due to") && !causes.iter().any(|known| known == text.trim_end())) {
             causes.push(text.trim_end().to_string());
@@ -854,16 +1014,29 @@ pub(crate) fn error_text(stdout: &str, stderr: &str) -> String {
 pub(crate) fn unit_files(stdout: &str) -> std::collections::BTreeSet<String> {
     let mut names = std::collections::BTreeSet::new();
     for line in stdout.lines() {
-        let Ok(message) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        let Ok(message) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
         if message.get("reason").and_then(|r| r.as_str()) != Some("compiler-artifact") {
             continue;
         }
         let target = &message["target"];
-        if target["kind"].as_array().into_iter().flatten().any(|kind| kind.as_str() == Some("custom-build")) {
+        if target["kind"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|kind| kind.as_str() == Some("custom-build"))
+        {
             continue;
         }
         let crate_name = target["name"].as_str().unwrap_or("").replace('-', "_");
-        let types = target["crate_types"].as_array().into_iter().flatten().filter_map(|kind| kind.as_str()).collect::<Vec<_>>().join("+");
+        let types = target["crate_types"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|kind| kind.as_str())
+            .collect::<Vec<_>>()
+            .join("+");
         let test = message["profile"]["test"].as_bool() == Some(true);
         for file in message.get("filenames").and_then(|f| f.as_array()).into_iter().flatten() {
             let Some(file) = file.as_str() else { continue };
@@ -884,11 +1057,15 @@ pub(crate) fn unit_files(stdout: &str) -> std::collections::BTreeSet<String> {
 /// of a package outside the build folder (a crate of the registry) has no records.
 pub(crate) fn fresh_without_records(stdout: &str, workspace: &Path, out: &Path) -> bool {
     stdout.lines().any(|line| {
-        let Ok(message) = serde_json::from_str::<serde_json::Value>(line) else { return false };
+        let Ok(message) = serde_json::from_str::<serde_json::Value>(line) else {
+            return false;
+        };
         if message.get("reason").and_then(|r| r.as_str()) != Some("compiler-artifact") || message["fresh"].as_bool() != Some(true) {
             return false;
         }
-        let member = message["manifest_path"].as_str().is_some_and(|path| Path::new(path).starts_with(workspace));
+        let member = message["manifest_path"]
+            .as_str()
+            .is_some_and(|path| Path::new(path).starts_with(workspace));
         let names = unit_files(line);
         member && !names.is_empty() && !names.iter().any(|name| out.join(name).is_file())
     })
@@ -941,7 +1118,15 @@ pub fn cargo_metadata_full(workspace: &Path, scratch: &Path) -> Result<serde_jso
     link_tree(workspace, scratch).with_context(|| format!("cannot copy {} to {}", workspace.display(), scratch.display()))?;
     let lock = scratch.join("Cargo.lock");
     std::fs::write(&lock, "")?;
-    let result = metadata_command(scratch, Graph::Full, &crate::sandbox::Sandbox { folders: Vec::new(), files: vec![lock], read: Vec::new() });
+    let result = metadata_command(
+        scratch,
+        Graph::Full,
+        &crate::sandbox::Sandbox {
+            folders: Vec::new(),
+            files: vec![lock],
+            read: Vec::new(),
+        },
+    );
     let _ = std::fs::remove_dir_all(scratch);
     result
 }
@@ -1010,15 +1195,27 @@ fn metadata_command_with(root: &Path, workspace: &Path, graph: Graph, sandbox: &
     // A new environment (batch 5v, part A): no variable of the Semilla command goes to cargo.
     build_environment(&mut command, root, None);
     let workspace_real = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
-    let sandbox = crate::sandbox::Sandbox { folders: sandbox.folders.clone(), files: sandbox.files.clone(), read: read_list(&workspace_real, root) };
-    sandbox.apply(&mut command).map_err(|cause| anyhow::anyhow!("cannot start the sandbox for `cargo metadata`: {cause}"))?;
+    let sandbox = crate::sandbox::Sandbox {
+        folders: sandbox.folders.clone(),
+        files: sandbox.files.clone(),
+        read: read_list(&workspace_real, root),
+    };
+    sandbox
+        .apply(&mut command)
+        .map_err(|cause| anyhow::anyhow!("cannot start the sandbox for `cargo metadata`: {cause}"))?;
     let output = crate::sandbox::run_and_stop(&mut command).context("cannot run cargo")?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         // Only this command gives `--locked`, so only the lock file rule of cargo names the flag.
         // A package that is not in the cargo cache gives a different error (`--offline`).
-        if graph == Graph::Locked && stderr.lines().any(|line| line.starts_with("error") && line.contains("lock file") && line.contains("--locked was passed")) {
-            return Err(anyhow::Error::new(StaleLock { folder: workspace.to_path_buf() }));
+        if graph == Graph::Locked
+            && stderr
+                .lines()
+                .any(|line| line.starts_with("error") && line.contains("lock file") && line.contains("--locked was passed"))
+        {
+            return Err(anyhow::Error::new(StaleLock {
+                folder: workspace.to_path_buf(),
+            }));
         }
         bail!("cargo cannot read the manifests in {}:\n{}", workspace.display(), first_errors(&stderr));
     }
@@ -1062,8 +1259,13 @@ impl BuildError {
     /// True if the error can be an error of the build unit `unit`, in the words of cargo: for
     /// example `` `demo` (lib test) `` or `` `demo` (test "api") ``.
     pub fn in_unit(&self, unit: &str) -> bool {
-        let Some((package, rest)) = unit.strip_prefix('`').and_then(|rest| rest.split_once("` (")) else { return false };
-        if !(self.package.contains(&format!("/{package}#")) || self.package.contains(&format!("#{package}@")) || self.package.starts_with(&format!("{package} "))) {
+        let Some((package, rest)) = unit.strip_prefix('`').and_then(|rest| rest.split_once("` (")) else {
+            return false;
+        };
+        if !(self.package.contains(&format!("/{package}#"))
+            || self.package.contains(&format!("#{package}@"))
+            || self.package.starts_with(&format!("{package} ")))
+        {
             return false;
         }
         let rest = rest.trim_end_matches(')');
@@ -1071,7 +1273,10 @@ impl BuildError {
         match rest.split('"').nth(1) {
             Some(name) => self.name == name && self.kinds.iter().any(|found| found == kind),
             None if kind == "build" => self.kinds.iter().any(|found| found == "custom-build"),
-            None => !self.kinds.iter().any(|found| ["bin", "test", "example", "bench", "custom-build"].contains(&found.as_str())),
+            None => !self
+                .kinds
+                .iter()
+                .any(|found| ["bin", "test", "example", "bench", "custom-build"].contains(&found.as_str())),
         }
     }
 }
@@ -1131,8 +1336,16 @@ impl BuildRun {
 /// The name of a build unit in the words of cargo, from the package name, the kinds and the
 /// name of the target, and the test mode: `` `demo` (lib test) ``, `` `demo` (test "api") ``.
 fn unit_name(package: &str, kinds: &[&str], name: &str, test: bool) -> String {
-    let kind = kinds.iter().copied().find(|kind| ["bin", "test", "bench", "example", "custom-build"].contains(kind)).unwrap_or("lib");
-    let mode = if test && !["test", "bench", "custom-build"].contains(&kind) { " test" } else { "" };
+    let kind = kinds
+        .iter()
+        .copied()
+        .find(|kind| ["bin", "test", "bench", "example", "custom-build"].contains(kind))
+        .unwrap_or("lib");
+    let mode = if test && !["test", "bench", "custom-build"].contains(&kind) {
+        " test"
+    } else {
+        ""
+    };
     match kind {
         "lib" => format!("`{package}` (lib{mode})"),
         "custom-build" => format!("`{package}` (build script)"),
@@ -1164,15 +1377,27 @@ fn package_name(id: &str) -> String {
 fn built_units(stdout: &str, names: &std::collections::BTreeMap<String, String>) -> Vec<String> {
     let mut units = std::collections::BTreeSet::new();
     for line in stdout.lines() {
-        let Ok(message) = serde_json::from_str::<serde_json::Value>(line) else { continue };
-        let Some(id) = message.get("package_id").and_then(|id| id.as_str()) else { continue };
+        let Ok(message) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let Some(id) = message.get("package_id").and_then(|id| id.as_str()) else {
+            continue;
+        };
         let package = names.get(id).cloned().unwrap_or_else(|| package_name(id));
         match message.get("reason").and_then(|reason| reason.as_str()) {
             Some("compiler-artifact") => {
                 let Some(target) = message.get("target") else { continue };
-                let kinds: Vec<&str> = target.get("kind").and_then(|kinds| kinds.as_array()).map(|kinds| kinds.iter().filter_map(|kind| kind.as_str()).collect()).unwrap_or_default();
+                let kinds: Vec<&str> = target
+                    .get("kind")
+                    .and_then(|kinds| kinds.as_array())
+                    .map(|kinds| kinds.iter().filter_map(|kind| kind.as_str()).collect())
+                    .unwrap_or_default();
                 let name = target.get("name").and_then(|name| name.as_str()).unwrap_or_default();
-                let test = message.get("profile").and_then(|profile| profile.get("test")).and_then(|test| test.as_bool()).unwrap_or(false);
+                let test = message
+                    .get("profile")
+                    .and_then(|profile| profile.get("test"))
+                    .and_then(|test| test.as_bool())
+                    .unwrap_or(false);
                 units.insert(unit_name(&package, &kinds, name, test));
             }
             Some("build-script-executed") => drop(units.insert(script_run(&package))),
@@ -1188,12 +1413,18 @@ fn target_units(metadata: &serde_json::Value) -> (std::collections::BTreeMap<Str
     let mut names = std::collections::BTreeMap::new();
     let mut units = std::collections::BTreeSet::new();
     for package in metadata.get("packages").and_then(|packages| packages.as_array()).into_iter().flatten() {
-        let Some(package_name) = package.get("name").and_then(|name| name.as_str()) else { continue };
+        let Some(package_name) = package.get("name").and_then(|name| name.as_str()) else {
+            continue;
+        };
         if let Some(id) = package.get("id").and_then(|id| id.as_str()) {
             names.insert(id.to_string(), package_name.to_string());
         }
         for target in package.get("targets").and_then(|targets| targets.as_array()).into_iter().flatten() {
-            let kinds: Vec<&str> = target.get("kind").and_then(|kinds| kinds.as_array()).map(|kinds| kinds.iter().filter_map(|kind| kind.as_str()).collect()).unwrap_or_default();
+            let kinds: Vec<&str> = target
+                .get("kind")
+                .and_then(|kinds| kinds.as_array())
+                .map(|kinds| kinds.iter().filter_map(|kind| kind.as_str()).collect())
+                .unwrap_or_default();
             let name = target.get("name").and_then(|name| name.as_str()).unwrap_or_default();
             units.insert(unit_name(package_name, &kinds, name, false));
             // A target with the test mode has a second unit. A build script has the unit of its run.
@@ -1220,7 +1451,9 @@ fn failed_units(stderr: &str) -> Vec<String> {
         .filter_map(|line| line.trim_start().strip_prefix("error: could not compile "))
         .filter_map(|rest| rest.find(") ").map(|end| rest[..=end].to_string()))
         .collect();
-    let scripts = stderr.lines().filter_map(|line| line.trim_start().strip_prefix("error: failed to run custom build command for `"));
+    let scripts = stderr
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix("error: failed to run custom build command for `"));
     units.extend(scripts.filter_map(|rest| rest.split([' ', '`']).next()).map(script_run));
     units.sort();
     units.dedup();
@@ -1231,26 +1464,56 @@ fn failed_units(stderr: &str) -> Vec<String> {
 fn build_errors(stdout: &str) -> Vec<BuildError> {
     let mut errors: Vec<BuildError> = Vec::new();
     for line in stdout.lines() {
-        let Ok(message) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        let Ok(message) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
         if message.get("reason").and_then(|r| r.as_str()) != Some("compiler-message") {
             continue;
         }
         let Some(diagnostic) = message.get("message") else { continue };
-        if diagnostic.get("level").and_then(|l| l.as_str()).is_none_or(|level| !level.starts_with("error")) {
+        if diagnostic
+            .get("level")
+            .and_then(|l| l.as_str())
+            .is_none_or(|level| !level.starts_with("error"))
+        {
             continue;
         }
-        let Some(text) = diagnostic.get("rendered").and_then(|r| r.as_str()).or_else(|| diagnostic.get("message").and_then(|m| m.as_str())) else { continue };
+        let Some(text) = diagnostic
+            .get("rendered")
+            .and_then(|r| r.as_str())
+            .or_else(|| diagnostic.get("message").and_then(|m| m.as_str()))
+        else {
+            continue;
+        };
         let text = text.trim_end();
         // The summary "aborting due to N previous errors" is not a cause.
         if text.contains("aborting due to") {
             continue;
         }
         let target = message.get("target");
-        let word = |key: &str| target.and_then(|target| target.get(key)).and_then(|value| value.as_str()).unwrap_or_default().to_string();
-        let kinds = target.and_then(|target| target.get("kind")).and_then(|kinds| kinds.as_array()).map(|kinds| kinds.iter().filter_map(|kind| kind.as_str().map(str::to_string)).collect()).unwrap_or_default();
-        let error = BuildError { package: message.get("package_id").and_then(|id| id.as_str()).unwrap_or_default().to_string(), kinds, name: word("name"), text: text.to_string() };
+        let word = |key: &str| {
+            target
+                .and_then(|target| target.get(key))
+                .and_then(|value| value.as_str())
+                .unwrap_or_default()
+                .to_string()
+        };
+        let kinds = target
+            .and_then(|target| target.get("kind"))
+            .and_then(|kinds| kinds.as_array())
+            .map(|kinds| kinds.iter().filter_map(|kind| kind.as_str().map(str::to_string)).collect())
+            .unwrap_or_default();
+        let error = BuildError {
+            package: message.get("package_id").and_then(|id| id.as_str()).unwrap_or_default().to_string(),
+            kinds,
+            name: word("name"),
+            text: text.to_string(),
+        };
         // A library and its test build give the same error two times.
-        if !errors.iter().any(|known| known.text == error.text && known.package == error.package && known.kinds == error.kinds && known.name == error.name) {
+        if !errors
+            .iter()
+            .any(|known| known.text == error.text && known.package == error.package && known.kinds == error.kinds && known.name == error.name)
+        {
             errors.push(error);
         }
     }
@@ -1281,18 +1544,32 @@ pub fn build_check(workspace: &Path, target_dir: &Path, toolchain: &CheckToolcha
     std::fs::create_dir_all(&temporary).with_context(|| format!("cannot create {}", temporary.display()))?;
     CARGO_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut command = Command::new(root.join("bin/cargo"));
-    command.args(["check", "--workspace", "--quiet", "--offline", "--all-targets", "--keep-going", "--message-format=json"]);
+    command.args([
+        "check",
+        "--workspace",
+        "--quiet",
+        "--offline",
+        "--all-targets",
+        "--keep-going",
+        "--message-format=json",
+    ]);
     command.arg("--target-dir").arg(&target_dir).current_dir(workspace);
     build_environment(&mut command, &root, Some(&temporary));
     // The sandbox of a check build (design 27): the build writes only its target folder.
     let workspace_real = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
-    let mut sandbox = crate::sandbox::Sandbox { folders: vec![target_dir.clone()], files: Vec::new(), read: read_list(&workspace_real, &root) };
+    let mut sandbox = crate::sandbox::Sandbox {
+        folders: vec![target_dir.clone()],
+        files: Vec::new(),
+        read: read_list(&workspace_real, &root),
+    };
     // A tree with no lock file: cargo must write one, as in a check build of phase 2.
     let lock = workspace.join("Cargo.lock");
     if !lock.exists() && std::fs::write(&lock, "").is_ok() {
         sandbox.files.push(lock);
     }
-    sandbox.apply(&mut command).map_err(|cause| anyhow::anyhow!("cannot start the sandbox for the build check: {cause}"))?;
+    sandbox
+        .apply(&mut command)
+        .map_err(|cause| anyhow::anyhow!("cannot start the sandbox for the build check: {cause}"))?;
     let output = crate::sandbox::run_and_stop(&mut command).with_context(|| format!("cannot run {}", root.join("bin/cargo").display()))?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     if output.status.success() {
@@ -1300,36 +1577,69 @@ pub fn build_check(workspace: &Path, target_dir: &Path, toolchain: &CheckToolcha
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
     let errors = build_errors(&stdout);
-    let all = format!("{stderr}\n{}", errors.iter().map(|error| error.text.as_str()).collect::<Vec<_>>().join("\n"));
+    let all = format!(
+        "{stderr}\n{}",
+        errors.iter().map(|error| error.text.as_str()).collect::<Vec<_>>().join("\n")
+    );
     // The causes that are not a defect of the code of the tree.
     if missing_dependency(&all) {
-        bail!("a dependency is not in the cargo cache of this machine, and the build check does not download (cargo runs with `--offline`). Run `cargo fetch` in the repository.\n{}", first_errors(&stderr));
+        bail!(
+            "a dependency is not in the cargo cache of this machine, and the build check does not download (cargo runs with `--offline`). Run `cargo fetch` in the repository.\n{}",
+            first_errors(&stderr)
+        );
     }
     if all.contains("No space left on device") {
-        bail!("the disk has no space for the build folder {}.\n{}", target_dir.display(), first_errors(&stderr));
+        bail!(
+            "the disk has no space for the build folder {}.\n{}",
+            target_dir.display(),
+            first_errors(&stderr)
+        );
     }
     let mut failed = failed_units(&stderr);
     // A cargo before version 1.74 does not have the option.
     if failed.is_empty() && errors.is_empty() && stderr.contains("--keep-going") {
-        bail!("the cargo of the toolchain {} does not have the option `--keep-going` (cargo 1.74 or later has it).\n{}", toolchain.name, first_errors(&stderr));
+        bail!(
+            "the cargo of the toolchain {} does not have the option `--keep-going` (cargo 1.74 or later has it).\n{}",
+            toolchain.name,
+            first_errors(&stderr)
+        );
     }
     if failed.is_empty() && errors.is_empty() && all.contains("Permission denied") {
-        bail!("the sandbox of the build stops a read or a write (the build writes only {}).\n{}", target_dir.display(), first_errors(&stderr));
+        bail!(
+            "the sandbox of the build stops a read or a write (the build writes only {}).\n{}",
+            target_dir.display(),
+            first_errors(&stderr)
+        );
     }
     if failed.is_empty() {
         failed.push(NO_UNIT.to_string());
     }
-    let other: Vec<&str> = stderr.lines().filter(|line| !line.trim_start().starts_with("error: could not compile ")).collect();
-    let mut other = if other.iter().any(|line| line.starts_with("error")) { first_errors(&other.join("\n")).trim_end().to_string() } else { String::new() };
+    let other: Vec<&str> = stderr
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("error: could not compile "))
+        .collect();
+    let mut other = if other.iter().any(|line| line.starts_with("error")) {
+        first_errors(&other.join("\n")).trim_end().to_string()
+    } else {
+        String::new()
+    };
     // A file outside the tree that the sandbox does not let the build read.
     if let Some(outside) = outside_files(&all) {
         other = format!("{other}\n{outside}").trim_start().to_string();
     }
     // The facts for the state of each unit (design 53.4): the units that cargo built, and the
     // target list of the tree. `cargo metadata --no-deps` starts no compiler and runs no code.
-    let (names, targets) = metadata_command_with(&root, workspace, Graph::NoDeps, &crate::sandbox::Sandbox::default()).map(|metadata| target_units(&metadata)).unwrap_or_default();
+    let (names, targets) = metadata_command_with(&root, workspace, Graph::NoDeps, &crate::sandbox::Sandbox::default())
+        .map(|metadata| target_units(&metadata))
+        .unwrap_or_default();
     let built = built_units(&stdout, &names);
-    Ok(BuildRun { failed, errors, other, built, targets })
+    Ok(BuildRun {
+        failed,
+        errors,
+        other,
+        built,
+        targets,
+    })
 }
 
 /// The output mode of the cargo command of a check build.
@@ -1346,7 +1656,11 @@ fn outside_files(text: &str) -> Option<String> {
     let mut files: Vec<&str> = text
         .lines()
         .filter(|line| line.contains("Permission denied"))
-        .filter_map(|line| line.split_once("couldn't read `").or_else(|| line.split_once("couldn't read ")).map(|(_, rest)| rest))
+        .filter_map(|line| {
+            line.split_once("couldn't read `")
+                .or_else(|| line.split_once("couldn't read "))
+                .map(|(_, rest)| rest)
+        })
         .filter_map(|rest| rest.split_once("`: ").or_else(|| rest.split_once(": ")).map(|(path, _)| path))
         .collect();
     files.sort();
@@ -1355,7 +1669,9 @@ fn outside_files(text: &str) -> Option<String> {
         return None;
     }
     let list = files.iter().map(|file| format!("`{file}`")).collect::<Vec<_>>().join(", ");
-    Some(format!("The file {list} is outside the build folder. A check build reads only the files of the tree, the toolchain, and the cargo registry. Put the file in the tree, and name it with a path relative to the source file."))
+    Some(format!(
+        "The file {list} is outside the build folder. A check build reads only the files of the tree, the toolchain, and the cargo registry. Put the file in the tree, and name it with a path relative to the source file."
+    ))
 }
 
 /// Runs the cargo command of a check build, and returns its standard output.
@@ -1392,14 +1708,25 @@ impl DriverSplit {
     /// The split of the timing lines of one build (nanoseconds). A line of another form does not
     /// count.
     pub fn of(lines: &str, started: std::time::SystemTime, ended: std::time::SystemTime) -> DriverSplit {
-        let nanos = |time: std::time::SystemTime| time.duration_since(std::time::UNIX_EPOCH).map(|value| value.as_nanos() as u64).unwrap_or(0);
-        let mut split = DriverSplit { total: nanos(ended).saturating_sub(nanos(started)), ..DriverSplit::default() };
+        let nanos = |time: std::time::SystemTime| {
+            time.duration_since(std::time::UNIX_EPOCH)
+                .map(|value| value.as_nanos() as u64)
+                .unwrap_or(0)
+        };
+        let mut split = DriverSplit {
+            total: nanos(ended).saturating_sub(nanos(started)),
+            ..DriverSplit::default()
+        };
         let mut spans: Vec<(u64, u64)> = Vec::new();
         for line in lines.lines() {
             let parts: Vec<&str> = line.split(' ').collect();
-            let [tag, _, start, end, before, driver, after, ..] = parts.as_slice() else { continue };
+            let [tag, _, start, end, before, driver, after, ..] = parts.as_slice() else {
+                continue;
+            };
             let numbers: Option<Vec<u64>> = [start, end, before, driver, after].iter().map(|part| part.parse().ok()).collect();
-            let (Some(numbers), true) = (numbers, *tag == "semilla-driver-timing") else { continue };
+            let (Some(numbers), true) = (numbers, *tag == "semilla-driver-timing") else {
+                continue;
+            };
             split.crates += 1;
             split.before += numbers[2];
             split.driver += numbers[3];
@@ -1427,7 +1754,9 @@ impl DriverSplit {
         for part in field.split(',') {
             let words: Vec<&str> = part.split(':').collect();
             let [name, nanos, count] = words.as_slice() else { continue };
-            let (Ok(nanos), Ok(count)) = (nanos.parse::<u64>(), count.parse::<u64>()) else { continue };
+            let (Ok(nanos), Ok(count)) = (nanos.parse::<u64>(), count.parse::<u64>()) else {
+                continue;
+            };
             match self.parts.iter_mut().find(|(known, _, _)| known == name) {
                 Some(found) => {
                     found.1 += nanos;
@@ -1513,7 +1842,14 @@ fn run_check_command(
         result
     };
     match once(true) {
-        Err(error) if level == "n0" && error.downcast_ref::<FailedBuild>().is_some_and(|failed| failed.text.contains(ICE_TEXT) || failed.stdout.contains(ICE_TEXT)) => once(false),
+        Err(error)
+            if level == "n0"
+                && error
+                    .downcast_ref::<FailedBuild>()
+                    .is_some_and(|failed| failed.text.contains(ICE_TEXT) || failed.stdout.contains(ICE_TEXT)) =>
+        {
+            once(false)
+        }
         other => other,
     }
 }
@@ -1561,7 +1897,11 @@ fn run_check_once(
     // A new environment: no variable of the Semilla command goes to the build. So the records
     // of a tree depend only on the tree and on the settings in `settings_key`.
     build_environment(&mut command, &root, Some(&temporary));
-    command.env("RUSTC_WORKSPACE_WRAPPER", &driver).env("SEMILLA_MIR_LEVEL", level).env("SEMILLA_MIR_OUT", &out).env("SEMILLA_MIR_RUN", nonce);
+    command
+        .env("RUSTC_WORKSPACE_WRAPPER", &driver)
+        .env("SEMILLA_MIR_LEVEL", level)
+        .env("SEMILLA_MIR_OUT", &out)
+        .env("SEMILLA_MIR_RUN", nonce);
     // No file of an internal compiler error in the tree.
     command.env("RUSTC_ICE", "0");
     // [R75.2-1] The switch of the test of a model defect (design 75) goes to the driver.
@@ -1582,7 +1922,9 @@ fn run_check_once(
     // [R91.5-1] With the timing lines on, the driver writes one timing line for each member
     // crate that it compiles, in the folder of the temporary files of the build (the sandbox
     // lets the build write there). The variable changes no record: cargo does not track it.
-    let timing_file = std::env::var_os("SEMILLA_TIMING").is_some().then(|| temporary.join(format!("semilla-driver-timing-{}.txt", std::process::id())));
+    let timing_file = std::env::var_os("SEMILLA_TIMING")
+        .is_some()
+        .then(|| temporary.join(format!("semilla-driver-timing-{}.txt", std::process::id())));
     if let Some(file) = &timing_file {
         let _ = std::fs::remove_file(file);
         command.env("SEMILLA_DRIVER_TIMING", file);
@@ -1594,14 +1936,20 @@ fn run_check_once(
     let workspace_real = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
     let mut read = read_list(&workspace_real, &root);
     read.push(driver.clone());
-    let mut sandbox = crate::sandbox::Sandbox { folders: vec![target_dir.clone(), out.clone()], files: Vec::new(), read };
+    let mut sandbox = crate::sandbox::Sandbox {
+        folders: vec![target_dir.clone(), out.clone()],
+        files: Vec::new(),
+        read,
+    };
     // A tree with no lock file: cargo must write one. Semilla makes an empty file, and the build
     // can write this one file. The next build of this folder starts from the files of its tree.
     let lock = workspace.join("Cargo.lock");
     if !lock.exists() && std::fs::write(&lock, "").is_ok() {
         sandbox.files.push(lock);
     }
-    sandbox.apply(&mut command).map_err(|cause| anyhow::anyhow!("cannot start the sandbox for the check build: {cause}"))?;
+    sandbox
+        .apply(&mut command)
+        .map_err(|cause| anyhow::anyhow!("cannot start the sandbox for the check build: {cause}"))?;
     // The build runs to its end. Then Semilla stops each process that the build left.
     let started = std::time::SystemTime::now();
     let output = match listener {
@@ -1613,14 +1961,21 @@ fn run_check_once(
         let lines = std::fs::read_to_string(file).unwrap_or_default();
         let _ = std::fs::remove_file(file);
         let split = DriverSplit::of(&lines, started, std::time::SystemTime::now());
-        DRIVER_SPLITS.lock().unwrap_or_else(|error| error.into_inner()).push((target_dir.clone(), split));
+        DRIVER_SPLITS
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .push((target_dir.clone(), split));
     }
     if !output.status.success() {
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         let text = error_text(&stdout, &String::from_utf8_lossy(&output.stderr));
         // A dependency that cargo cannot get is not a defect of the code of the tree.
         if missing_dependency(&text) {
-            bail!("cargo cannot get a dependency for the check build in {} (level {level}, configuration `{}`):\n{text}\n\n{MISSING_DEPENDENCY}", workspace.display(), config.name());
+            bail!(
+                "cargo cannot get a dependency for the check build in {} (level {level}, configuration `{}`):\n{text}\n\n{MISSING_DEPENDENCY}",
+                workspace.display(),
+                config.name()
+            );
         }
         // A read or a write that the sandbox stops shows as "Permission denied".
         let limits = crate::sandbox::missing().map(|missing| missing.limits).unwrap_or_default();
@@ -1631,8 +1986,16 @@ fn run_check_once(
         } else {
             "\n\nThe check build runs in a sandbox: it writes only its build folder, it reads only the tree, the toolchain, and the cargo registry, and it does not download. Possible causes: a dependency is not in the cargo cache of this machine (run `cargo fetch` in the repository); `Cargo.lock` does not agree with a manifest (update it, and put it in the step); a build script or a proc macro writes a file outside `OUT_DIR`, or reads a file outside the tree.".to_string()
         };
-        let targets = if config.narrow { "the body check builds the libraries and the binaries" } else { "the body check builds all targets, so the test code must compile too" };
-        let text = format!("cargo check failed in {} (level {level}, configuration `{}`); {targets}:\n{text}{hint}", workspace.display(), config.name());
+        let targets = if config.narrow {
+            "the body check builds the libraries and the binaries"
+        } else {
+            "the body check builds all targets, so the test code must compile too"
+        };
+        let text = format!(
+            "cargo check failed in {} (level {level}, configuration `{}`); {targets}:\n{text}{hint}",
+            workspace.display(),
+            config.name()
+        );
         return Err(anyhow::Error::new(FailedBuild { text, stdout }));
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
@@ -1651,7 +2014,18 @@ mod build_check_tests {
         let end = std::time::UNIX_EPOCH + std::time::Duration::from_nanos(10_000);
         let lines = "semilla-driver-timing a.lib.1.jsonl 2000 5000 1000 1500 500 7\nsemilla-driver-timing b.lib.2.jsonl 4000 6000 800 1000 200 8\n";
         let split = DriverSplit::of(lines, start, end);
-        assert_eq!(split, DriverSplit { crates: 2, before: 1800, driver: 2500, after: 700, members: 4000, total: 9000, parts: Vec::new() });
+        assert_eq!(
+            split,
+            DriverSplit {
+                crates: 2,
+                before: 1800,
+                driver: 2500,
+                after: 700,
+                members: 4000,
+                total: 9000,
+                parts: Vec::new()
+            }
+        );
     }
 
     /// [R91.5-1] The negative case: a line of another form (an error text, a cut line) does not
@@ -1662,7 +2036,13 @@ mod build_check_tests {
         let start = std::time::UNIX_EPOCH;
         let end = std::time::UNIX_EPOCH + std::time::Duration::from_nanos(500);
         let lines = "error: something\nsemilla-driver-timing a.lib.1.jsonl 10 20 x 1 1 2\nsemilla-driver-timing cut 10\n";
-        assert_eq!(DriverSplit::of(lines, start, end), DriverSplit { total: 500, ..DriverSplit::default() });
+        assert_eq!(
+            DriverSplit::of(lines, start, end),
+            DriverSplit {
+                total: 500,
+                ..DriverSplit::default()
+            }
+        );
     }
 
     /// [R93.5-1] The parts of the driver of each timing line are sums over the crates, in the
@@ -1684,7 +2064,8 @@ mod build_check_tests {
     fn a_part_of_another_form_does_not_count() {
         let start = std::time::UNIX_EPOCH;
         let end = std::time::UNIX_EPOCH + std::time::Duration::from_nanos(100);
-        let lines = "semilla-driver-timing a.lib.1.jsonl 10 20 1 2 3 7 parts=mir:x:2,text,key:1:1\nsemilla-driver-timing b.lib.2.jsonl 10 20 1 2 3 8\n";
+        let lines =
+            "semilla-driver-timing a.lib.1.jsonl 10 20 1 2 3 7 parts=mir:x:2,text,key:1:1\nsemilla-driver-timing b.lib.2.jsonl 10 20 1 2 3 8\n";
         assert_eq!(DriverSplit::of(lines, start, end).parts, vec![("key".to_string(), 1, 1)]);
     }
 
@@ -1701,7 +2082,12 @@ mod build_check_tests {
         // no file.
         let started = serde_json::json!({"reason": "build-script-executed", "package_id": "path+file:///w/depot#0.1.0"}).to_string();
         let script = serde_json::json!({"reason": "compiler-artifact", "target": {"kind": ["custom-build"], "crate_types": ["bin"], "name": "build-script-build"}, "profile": {"test": false}, "filenames": ["/t/debug/build/x-1/build_script_build-1"]}).to_string();
-        for line in [started.as_str(), script.as_str(), "   Compiling depot v0.1.0", "{\"reason\":\"compiler-artifact\""] {
+        for line in [
+            started.as_str(),
+            script.as_str(),
+            "   Compiling depot v0.1.0",
+            "{\"reason\":\"compiler-artifact\"",
+        ] {
             assert!(message_units(line).is_empty(), "{line}");
         }
     }
@@ -1741,18 +2127,49 @@ mod build_check_tests {
             {"kind": ["custom-build"], "name": "build-script-build", "test": false},
         ]}]});
         let (names, targets) = target_units(&metadata);
-        assert_eq!(targets, words(&["`shop` (build script run)", "`shop` (build script)", "`shop` (example \"demo\")", "`shop` (lib test)", "`shop` (lib)", "`shop` (test \"api\")"]));
-        let artifact = |kind: &str, name: &str, test: bool| serde_json::json!({"reason": "compiler-artifact", "package_id": id, "target": {"kind": [kind], "name": name}, "profile": {"test": test}}).to_string();
-        let stdout = [artifact("custom-build", "build-script-build", false), serde_json::json!({"reason": "build-script-executed", "package_id": id}).to_string(), serde_json::json!({"reason": "build-finished", "success": false}).to_string()].join("\n");
+        assert_eq!(
+            targets,
+            words(&[
+                "`shop` (build script run)",
+                "`shop` (build script)",
+                "`shop` (example \"demo\")",
+                "`shop` (lib test)",
+                "`shop` (lib)",
+                "`shop` (test \"api\")"
+            ])
+        );
+        let artifact = |kind: &str, name: &str, test: bool| {
+            serde_json::json!({"reason": "compiler-artifact", "package_id": id, "target": {"kind": [kind], "name": name}, "profile": {"test": test}})
+                .to_string()
+        };
+        let stdout = [
+            artifact("custom-build", "build-script-build", false),
+            serde_json::json!({"reason": "build-script-executed", "package_id": id}).to_string(),
+            serde_json::json!({"reason": "build-finished", "success": false}).to_string(),
+        ]
+        .join("\n");
         // The package name comes from the target list: the folder name `dir` is not the name.
         let built = built_units(&stdout, &names);
         assert_eq!(built, words(&["`shop` (build script run)", "`shop` (build script)"]));
-        let run = BuildRun { failed: words(&["`shop` (lib test)", "`shop` (lib)"]), built, targets, ..Default::default() };
+        let run = BuildRun {
+            failed: words(&["`shop` (lib test)", "`shop` (lib)"]),
+            built,
+            targets,
+            ..Default::default()
+        };
         assert_eq!(run.state("`shop` (lib)"), UnitState::Fails);
         // The failed list comes from the lines "could not compile" of cargo (R53.4-1).
-        assert_eq!(failed_units("error: could not compile `shop` (lib) due to 1 previous error\nerror: could not compile `shop` (lib test) due to 2 previous errors\n"), run.failed);
+        assert_eq!(
+            failed_units(
+                "error: could not compile `shop` (lib) due to 1 previous error\nerror: could not compile `shop` (lib test) due to 2 previous errors\n"
+            ),
+            run.failed
+        );
         // Negative: an error line of a different kind and a warning line name no target.
-        assert_eq!(failed_units("error: expected one of `!` or `::`, found `x`\nwarning: `shop` (lib) generated 1 warning\n"), Vec::<String>::new());
+        assert_eq!(
+            failed_units("error: expected one of `!` or `::`, found `x`\nwarning: `shop` (lib) generated 1 warning\n"),
+            Vec::<String>::new()
+        );
         assert_eq!(run.state("`shop` (build script)"), UnitState::Builds);
         assert_eq!(run.state("`shop` (test \"api\")"), UnitState::NotChecked);
         assert_eq!(run.state("`shop` (example \"demo\")"), UnitState::NotChecked);
@@ -1761,7 +2178,10 @@ mod build_check_tests {
         // A tree that builds: each unit builds.
         assert_eq!(BuildRun::default().state("`shop` (test \"api\")"), UnitState::Builds);
         // Cargo started no build: no unit of the tree was checked.
-        let no_build = BuildRun { failed: words(&[NO_UNIT]), ..Default::default() };
+        let no_build = BuildRun {
+            failed: words(&[NO_UNIT]),
+            ..Default::default()
+        };
         assert_eq!(no_build.state("`shop` (lib)"), UnitState::NotChecked);
         assert_eq!(no_build.state(NO_UNIT), UnitState::Fails);
         // A stored result of batch 9a4 has no such lists: the state is not `NotChecked`.
@@ -1782,7 +2202,15 @@ mod build_check_tests {
         let (one, two) = (dir.path().join("one"), dir.path().join("two"));
         toolchain_folder(&one, "a");
         toolchain_folder(&two, "a");
-        let key = |root: &Path| check_settings_key(dir.path(), &CheckToolchain { root: root.to_path_buf(), name: String::new() });
+        let key = |root: &Path| {
+            check_settings_key(
+                dir.path(),
+                &CheckToolchain {
+                    root: root.to_path_buf(),
+                    name: String::new(),
+                },
+            )
+        };
         let first = key(&one);
         assert_eq!(first, key(&one));
         // A different folder is a different toolchain.
@@ -1801,8 +2229,13 @@ mod build_check_tests {
         assert_eq!(found.root, std::fs::canonicalize(&root).unwrap());
         assert!(found.name.contains("the file `rust-toolchain.toml` of the tree"), "{}", found.name);
         for path in [PathBuf::from("custom"), dir.path().join("no-such-folder")] {
-            let error = check_toolchain(Some((&TreeToolchain::Path(path), "rust-toolchain.toml"))).unwrap_err().to_string();
-            assert!(error.contains("can use only an absolute path of a folder with `bin/cargo` and `bin/rustc`"), "{error}");
+            let error = check_toolchain(Some((&TreeToolchain::Path(path), "rust-toolchain.toml")))
+                .unwrap_err()
+                .to_string();
+            assert!(
+                error.contains("can use only an absolute path of a folder with `bin/cargo` and `bin/rustc`"),
+                "{error}"
+            );
         }
     }
 }

@@ -44,11 +44,35 @@ pub fn suggested(output: &str) -> Vec<Suggested> {
         }
         if let Some(rest) = line.trim_start().strip_prefix('`').filter(|rest| rest.starts_with("semilla_test_")) {
             let name = rest.split('`').next().unwrap_or_default().to_string();
-            let function = rest.split("in the module of `").nth(1).and_then(|rest| rest.split('`').next()).unwrap_or_default().to_string();
+            let function = rest
+                .split("in the module of `")
+                .nth(1)
+                .and_then(|rest| rest.split('`').next())
+                .unwrap_or_default()
+                .to_string();
             // The command of each configuration: `run it: `…`` and `also: `…``.
-            let commands: Vec<&str> = rest.split(": `").skip(1).filter_map(|part| part.split('`').next()).filter(|command| command.starts_with("cargo test")).collect();
-            let flags = commands.iter().map(|command| command.split_whitespace().filter(|word| word.starts_with("--") || word.contains(',')).collect::<Vec<_>>().join(" ")).collect();
-            found.push(Suggested { name, function, flags, text: String::new() });
+            let commands: Vec<&str> = rest
+                .split(": `")
+                .skip(1)
+                .filter_map(|part| part.split('`').next())
+                .filter(|command| command.starts_with("cargo test"))
+                .collect();
+            let flags = commands
+                .iter()
+                .map(|command| {
+                    command
+                        .split_whitespace()
+                        .filter(|word| word.starts_with("--") || word.contains(','))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .collect();
+            found.push(Suggested {
+                name,
+                function,
+                flags,
+                text: String::new(),
+            });
             code = indent + 2;
         } else if let Some(last) = found.last_mut() {
             last.text.push_str(line.get(code..).unwrap_or(line.trim_start()));
@@ -67,7 +91,12 @@ pub fn passing(dir: &Path, label: &str, source: &str, tests: &[Suggested]) -> Ve
     std::fs::write(crate_dir.join("Cargo.toml"), MANIFEST).unwrap();
     let mut text = source.to_string();
     for test in tests {
-        let module = test.function.trim_start_matches('<').split("::").nth(1).filter(|part| test.function.split("::").count() > 2 && source.contains(&format!("// tests of mod {part}")));
+        let module = test
+            .function
+            .trim_start_matches('<')
+            .split("::")
+            .nth(1)
+            .filter(|part| test.function.split("::").count() > 2 && source.contains(&format!("// tests of mod {part}")));
         match module {
             Some(name) => text = text.replace(&format!("// tests of mod {name}"), &format!("// tests of mod {name}\n{}", test.text)),
             None => text.push_str(&format!("\n{}", test.text)),
@@ -81,13 +110,24 @@ pub fn passing(dir: &Path, label: &str, source: &str, tests: &[Suggested]) -> Ve
     let mut runs: Vec<(String, bool)> = Vec::new();
     for flag in flags {
         let mut command = Command::new("cargo");
-        command.current_dir(&crate_dir).args(["test", "--offline", "--lib"]).args(flag.split_whitespace()).arg("--target-dir").arg(dir.join("target"));
+        command
+            .current_dir(&crate_dir)
+            .args(["test", "--offline", "--lib"])
+            .args(flag.split_whitespace())
+            .arg("--target-dir")
+            .arg(dir.join("target"));
         let output = command.output().unwrap();
         let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(stdout.contains("test result"), "the suggested tests do not build:\n{}\n{text}", String::from_utf8_lossy(&output.stderr));
+        assert!(
+            stdout.contains("test result"),
+            "the suggested tests do not build:\n{}\n{text}",
+            String::from_utf8_lossy(&output.stderr)
+        );
         for test in tests.iter().filter(|test| test.flags.contains(&flag)) {
             // A test in an inline module has the path of the module first.
-            let passed = stdout.lines().any(|line| line.starts_with("test ") && line.contains(&format!("{}::", test.name)) && line.ends_with(" ok"));
+            let passed = stdout
+                .lines()
+                .any(|line| line.starts_with("test ") && line.contains(&format!("{}::", test.name)) && line.ends_with(" ok"));
             runs.push((test.name.clone(), passed));
         }
     }
@@ -99,4 +139,3 @@ pub fn passing(dir: &Path, label: &str, source: &str, tests: &[Suggested]) -> Ve
     }
     ok
 }
-

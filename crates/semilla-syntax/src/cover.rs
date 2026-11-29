@@ -89,7 +89,11 @@ pub fn shape(text: &str, edition: Edition) -> Shape {
         let end_line = lines.pos(usize::from(range.end()).saturating_sub(1).max(usize::from(range.start()))).0;
         let (text, class, top, void) = if kind == SyntaxKind::COMMENT {
             let comment = token.text();
-            let shown = if comment.starts_with("//") { comment.trim().to_string() } else { comment.split_whitespace().collect::<Vec<_>>().join(" ") };
+            let shown = if comment.starts_with("//") {
+                comment.trim().to_string()
+            } else {
+                comment.split_whitespace().collect::<Vec<_>>().join(" ")
+            };
             (shown, TokenClass::Comment, false, false)
         } else {
             let (class, top) = class(&token);
@@ -101,7 +105,14 @@ pub fn shape(text: &str, edition: Edition) -> Shape {
             }
         };
         offsets.push(usize::from(range.start()));
-        tokens.push(LineToken { text, start, end_line, class, top, void });
+        tokens.push(LineToken {
+            text,
+            start,
+            end_line,
+            class,
+            top,
+            void,
+        });
     }
     let mut items = Vec::new();
     module_items(file.syntax(), "", &tokens, &offsets, &mut items);
@@ -113,7 +124,11 @@ fn macro_source(item: &SyntaxNode) -> bool {
     item.kind() == SyntaxKind::MACRO_CALL
         || item.descendants().any(|node| match node.kind() {
             SyntaxKind::MACRO_RULES => true,
-            SyntaxKind::ATTR => node.descendants_with_tokens().filter_map(|element| element.into_token()).find(|token| token.kind() == SyntaxKind::IDENT).is_some_and(|name| name.text() == "macro_use"),
+            SyntaxKind::ATTR => node
+                .descendants_with_tokens()
+                .filter_map(|element| element.into_token())
+                .find(|token| token.kind() == SyntaxKind::IDENT)
+                .is_some_and(|name| name.text() == "macro_use"),
             _ => false,
         })
 }
@@ -130,12 +145,24 @@ fn module_items(owner: &SyntaxNode, container: &str, tokens: &[LineToken], offse
         let from = offsets.partition_point(|offset| *offset < usize::from(range.start()));
         let to = offsets.partition_point(|offset| *offset < usize::from(range.end()));
         if from < to {
-            let key = tokens[from..to].iter().filter(|token| !token.void).map(|token| token.text.as_str()).collect::<Vec<_>>().join(" ");
+            let key = tokens[from..to]
+                .iter()
+                .filter(|token| !token.void)
+                .map(|token| token.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
             let before = barrier.finish();
             if source {
                 key.hash(&mut barrier);
             }
-            out.push(ModuleItem { container: container.to_string(), key, lines: (tokens[from].start.0, tokens[to - 1].end_line), is_use: node.kind() == SyntaxKind::USE, source, barrier: before });
+            out.push(ModuleItem {
+                container: container.to_string(),
+                key,
+                lines: (tokens[from].start.0, tokens[to - 1].end_line),
+                is_use: node.kind() == SyntaxKind::USE,
+                source,
+                barrier: before,
+            });
         }
         if let Some(module) = ast::Module::cast(node.clone()) {
             if let Some(list) = module.item_list() {
@@ -155,7 +182,10 @@ fn class(token: &SyntaxToken) -> (TokenClass, bool) {
         if token.parent_ancestors().any(|node| node.kind() == SyntaxKind::TOKEN_TREE) {
             return (TokenClass::Code, false);
         }
-        let of_file = token.parent().and_then(|doc| doc.parent()).is_some_and(|owner| owner.kind() == SyntaxKind::SOURCE_FILE);
+        let of_file = token
+            .parent()
+            .and_then(|doc| doc.parent())
+            .is_some_and(|owner| owner.kind() == SyntaxKind::SOURCE_FILE);
         return (TokenClass::Doc, inner && of_file);
     }
     for node in token.parent_ancestors() {
@@ -166,7 +196,11 @@ fn class(token: &SyntaxToken) -> (TokenClass, bool) {
                 // A doc attribute with a text (`#[doc = …]`) is a part of the docs, as a doc
                 // comment is. `#[doc(hidden)]` is an attribute.
                 let compact: String = node.text().to_string().chars().filter(|c| !c.is_whitespace()).collect();
-                let class = if compact.starts_with("#[doc=") || compact.starts_with("#![doc=") { TokenClass::Doc } else { TokenClass::Attribute };
+                let class = if compact.starts_with("#[doc=") || compact.starts_with("#![doc=") {
+                    TokenClass::Doc
+                } else {
+                    TokenClass::Attribute
+                };
                 return (class, inner && of_file);
             }
             SyntaxKind::VISIBILITY => return (TokenClass::Visibility, false),
@@ -193,7 +227,14 @@ mod tests {
         assert_eq!(find("crate").class, TokenClass::Visibility);
         assert_eq!((find("fn").class, find("fn").start), (TokenClass::Code, (6, 11)));
         // The comma before `)` and the second `;` have no meaning (E1, E3).
-        assert_eq!(tokens.iter().filter(|token| token.void).map(|token| token.text.as_str()).collect::<Vec<_>>(), [",", ";"]);
+        assert_eq!(
+            tokens
+                .iter()
+                .filter(|token| token.void)
+                .map(|token| token.text.as_str())
+                .collect::<Vec<_>>(),
+            [",", ";"]
+        );
         // Negative: the `;` of the statement has a meaning.
         assert_eq!(tokens.iter().filter(|token| token.text == ";" && !token.void).count(), 1);
     }
@@ -221,8 +262,15 @@ mod tests {
 
     #[test]
     fn a_file_gives_its_module_items() {
-        let shape = shape("use a::b;\n// Note.\nfn f() {\n    fn inner() {}\n}\nmod m {\n    use c::d;\n}\n", Edition::Edition2021);
-        let items: Vec<(&str, (usize, usize), bool)> = shape.items.iter().map(|item| (item.container.as_str(), item.lines, item.is_use)).collect();
+        let shape = shape(
+            "use a::b;\n// Note.\nfn f() {\n    fn inner() {}\n}\nmod m {\n    use c::d;\n}\n",
+            Edition::Edition2021,
+        );
+        let items: Vec<(&str, (usize, usize), bool)> = shape
+            .items
+            .iter()
+            .map(|item| (item.container.as_str(), item.lines, item.is_use))
+            .collect();
         // The comment before `f` is in the lines of `f`. Negative: `inner` is no module item.
         assert_eq!(items, [("", (1, 1), true), ("", (2, 5), false), ("", (6, 8), false), ("m", (7, 7), true)]);
         assert!(shape.items[1].key.starts_with("// Note. fn f"));
@@ -231,7 +279,10 @@ mod tests {
 
     #[test]
     fn an_item_knows_the_macro_sources_before_it() {
-        let shape = super::shape("mod a;\n#[macro_use]\nmod m;\nmod b;\nmod c;\nmacro_rules! n { () => {} }\nmod d;\nlocal! {}\nmod e;\nfn f() { call!(); }\n", Edition::Edition2021);
+        let shape = super::shape(
+            "mod a;\n#[macro_use]\nmod m;\nmod b;\nmod c;\nmacro_rules! n { () => {} }\nmod d;\nlocal! {}\nmod e;\nfn f() { call!(); }\n",
+            Edition::Edition2021,
+        );
         let sources: Vec<bool> = shape.items.iter().map(|item| item.source).collect();
         // Negative: a macro call in a body (`f`) is not a source.
         assert_eq!(sources, [false, true, false, false, true, false, true, false, false]);

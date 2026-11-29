@@ -123,7 +123,11 @@ pub fn size(text: &str) -> String {
 pub fn sizes(old: &str, new: &str) -> String {
     let kb = |text: &str| format!("{:.1} kB", text.len() as f64 / 1000.0);
     let (a, b) = (line_count(old), line_count(new));
-    if a > 1 || b > 1 { format!("{a} → {b} lines, {} → {}", kb(old), kb(new)) } else { format!("{} → {}", kb(old), kb(new)) }
+    if a > 1 || b > 1 {
+        format!("{a} → {b} lines, {} → {}", kb(old), kb(new))
+    } else {
+        format!("{} → {}", kb(old), kb(new))
+    }
 }
 
 /// The words after a text over the budget: the sizes, the count of the changed parts, and the
@@ -297,7 +301,11 @@ fn myers(x: &[&str], y: &[&str]) -> Option<Vec<(usize, usize)>> {
         let mut k = -d;
         while k <= d {
             let index = (k + offset) as usize;
-            let mut i = if k == -d || (k != d && v[index - 1] < v[index + 1]) { v[index + 1] } else { v[index - 1] + 1 };
+            let mut i = if k == -d || (k != d && v[index - 1] < v[index + 1]) {
+                v[index + 1]
+            } else {
+                v[index - 1] + 1
+            };
             let mut j = i - k;
             while i < n && j < m && x[i as usize] == y[j as usize] {
                 i += 1;
@@ -326,12 +334,20 @@ fn myers(x: &[&str], y: &[&str]) -> Option<Vec<(usize, usize)>> {
         } else {
             k - 1
         };
-        let (start_i, start_j) = if d == 0 { (0, 0) } else {
+        let (start_i, start_j) = if d == 0 {
+            (0, 0)
+        } else {
             let pi = v[(previous + offset) as usize];
             (pi, pi - previous)
         };
         // The snake of this step: from the end of the move to (i, j).
-        let (mid_i, mid_j) = if d == 0 { (0, 0) } else if previous == k + 1 { (start_i, start_j + 1) } else { (start_i + 1, start_j) };
+        let (mid_i, mid_j) = if d == 0 {
+            (0, 0)
+        } else if previous == k + 1 {
+            (start_i, start_j + 1)
+        } else {
+            (start_i + 1, start_j)
+        };
         let (mut a, mut b) = (i, j);
         while a > mid_i && b > mid_j {
             a -= 1;
@@ -395,12 +411,19 @@ pub fn token_parts(old: &str, new: &str) -> Vec<(String, String)> {
         let after = if last < list.len() { " …" } else { "" };
         format!("{before}{}{after}", one_row(&source[start..end]))
     };
-    joined.into_iter().map(|(old_run, new_run)| (part(old, &a, old_run), part(new, &b, new_run))).collect()
+    joined
+        .into_iter()
+        .map(|(old_run, new_run)| (part(old, &a, old_run), part(new, &b, new_run)))
+        .collect()
 }
 
 /// A text on one row: each line mark and each line end is one space.
 fn one_row(text: &str) -> String {
-    text.split(['\n', LINE_MARK]).map(str::trim).filter(|line| !line.is_empty()).collect::<Vec<_>>().join(" ")
+    text.split(['\n', LINE_MARK])
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The changed lines of two texts with lines, each with [`CONTEXT_LINES`] lines of context:
@@ -426,7 +449,11 @@ pub fn line_parts(old: &str, new: &str) -> (Vec<String>, usize) {
     }
     let row = |mark: char, line: &str| -> String {
         if mark == ' ' && line.chars().count() > BUDGET_CHARS {
-            format!("{mark} {} … {}", line.chars().take(HEAD_CHARS).collect::<String>(), note(&size(line), "a line of context", None))
+            format!(
+                "{mark} {} … {}",
+                line.chars().take(HEAD_CHARS).collect::<String>(),
+                note(&size(line), "a line of context", None)
+            )
         } else {
             format!("{mark} {line}").trim_end().to_string()
         }
@@ -458,7 +485,12 @@ pub fn line_parts(old: &str, new: &str) -> (Vec<String>, usize) {
                 flush(&mut rows, &mut hidden);
                 // Two changed lines with one place: the changed tokens of a long line.
                 let (olds, news) = (&a[i..x], &b[j..y]);
-                if olds.len() == news.len() && olds.iter().zip(news).any(|(p, q)| p.chars().count() > BUDGET_CHARS || q.chars().count() > BUDGET_CHARS) {
+                if olds.len() == news.len()
+                    && olds
+                        .iter()
+                        .zip(news)
+                        .any(|(p, q)| p.chars().count() > BUDGET_CHARS || q.chars().count() > BUDGET_CHARS)
+                {
                     for (p, q) in olds.iter().zip(news) {
                         for (from, to) in token_parts(p, q) {
                             rows.push(format!("- {from}"));
@@ -500,7 +532,10 @@ pub fn pair(old: &str, new: &str, command: Option<&str>, keep: bool) -> Option<F
     }
     if line_count(old) > 1 || line_count(new) > 1 {
         let (mut rows, changed) = line_parts(old, new);
-        let words = format!("{changed} changed line{}, with {CONTEXT_LINES} lines of context", if changed == 1 { "" } else { "s" });
+        let words = format!(
+            "{changed} changed line{}, with {CONTEXT_LINES} lines of context",
+            if changed == 1 { "" } else { "s" }
+        );
         // Each changed row shows; only past the limit of the user the rows stop.
         let mut cut = String::new();
         if !keep {
@@ -511,7 +546,10 @@ pub fn pair(old: &str, new: &str, command: Option<&str>, keep: bool) -> Option<F
             }) {
                 let shown = rows[..stop].iter().filter(|row| row.starts_with('-') || row.starts_with('+')).count();
                 rows.truncate(stop);
-                cut = format!("; over {} kB of changed text: the rows stop after {shown} of the {changed} changed lines", CHANGED_MOST / 1000);
+                cut = format!(
+                    "; over {} kB of changed text: the rows stop after {shown} of the {changed} changed lines",
+                    CHANGED_MOST / 1000
+                );
             }
         }
         return Some(Form::Block(note(&sizes, &format!("{words}{cut}"), command), rows));
@@ -550,7 +588,15 @@ pub fn inline_pair(old: &str, new: &str, command: Option<&str>, keep: bool) -> S
         }
         texts.push(text);
     }
-    let words = if texts.len() < count { format!("{count} changed parts, the first {} shown (over {} kB of changed text)", texts.len(), CHANGED_MOST / 1000) } else { format!("{count} changed part{}", if count == 1 { "" } else { "s" }) };
+    let words = if texts.len() < count {
+        format!(
+            "{count} changed parts, the first {} shown (over {} kB of changed text)",
+            texts.len(),
+            CHANGED_MOST / 1000
+        )
+    } else {
+        format!("{count} changed part{}", if count == 1 { "" } else { "s" })
+    };
     format!("{} {}", texts.join(", "), note(&sizes(old, new), &words, command))
 }
 
@@ -584,13 +630,20 @@ fn head_form(text: &str, command: Option<&str>, why: &str) -> Option<Form> {
         return Some(Form::Block(note(&size(text), &words, command), rows));
     }
     let head: String = text.chars().take(HEAD_CHARS).collect();
-    Some(Form::Line(format!("`{head} …` {}", note(&size(text), &format!("{why}the first characters"), command))))
+    Some(Form::Line(format!(
+        "`{head} …` {}",
+        note(&size(text), &format!("{why}the first characters"), command)
+    )))
 }
 
 /// The code texts of a line: the byte ranges of each text between two backquotes.
 fn spans(line: &str) -> Vec<(usize, usize)> {
     let marks: Vec<usize> = line.match_indices('`').map(|(at, _)| at).collect();
-    marks.chunks(2).filter(|pair| pair.len() == 2).map(|pair| (pair[0] + 1, pair[1])).collect()
+    marks
+        .chunks(2)
+        .filter(|pair| pair.len() == 2)
+        .map(|pair| (pair[0] + 1, pair[1]))
+        .collect()
 }
 
 /// A line with each code text over the budget in its form (R71.1-1): a pair `` `A` → `B` ``
@@ -637,7 +690,13 @@ pub fn line(line: &str, command: Option<&str>, keep: bool, repeat: bool) -> Stri
         }
         let near_arrow = line[..start - 1].ends_with(ARROW) || line.get(end + 1..).is_some_and(|rest| rest.starts_with(ARROW));
         if is_long((start, end)) && !near_arrow {
-            let form = if repeat { single(&line[start..end], command) } else if keep { None } else { changed_single(&line[start..end], command) };
+            let form = if repeat {
+                single(&line[start..end], command)
+            } else if keep {
+                None
+            } else {
+                changed_single(&line[start..end], command)
+            };
             if let Some(Form::Line(text)) = form {
                 out.push_str(&line[at..start - 1]);
                 out.push_str(&text);
@@ -668,22 +727,69 @@ mod tests {
         // A macro input of 9000 numbers with one changed number: the changed tokens with their
         // context, not the full input.
         let (old, new) = (table(&[]), table(&[(4321, "77777")]));
-        let text = line(&format!("changed macro call `{old}` → `{new}` (makes items)"), Some("semilla expand f1 --step 0"), false, false);
+        let text = line(
+            &format!("changed macro call `{old}` → `{new}` (makes items)"),
+            Some("semilla expand f1 --step 0"),
+            false,
+            false,
+        );
         assert!(text.len() < 400, "{text}");
-        assert!(text.starts_with("changed macro call `table!( … 212, 219, 226, 233, 240 …` → `table!( … 212, 219, 77777, 233, 240 …` (a large text: "), "{text}");
-        assert!(text.ends_with(" kB; 1 changed part; the full text: semilla expand f1 --step 0) (makes items)"), "{text}");
+        assert!(
+            text.starts_with("changed macro call `table!( … 212, 219, 226, 233, 240 …` → `table!( … 212, 219, 77777, 233, 240 …` (a large text: "),
+            "{text}"
+        );
+        assert!(
+            text.ends_with(" kB; 1 changed part; the full text: semilla expand f1 --step 0) (makes items)"),
+            "{text}"
+        );
         // Two arrays of one length: the changed elements (the form of R68.6-3).
-        let (a, b) = (format!("[{}]", (0..3000).map(|n| n.to_string()).collect::<Vec<_>>().join(", ")), format!("[{}]", (0..3000).map(|n| if n == 7 { "9".to_string() } else { n.to_string() }).collect::<Vec<_>>().join(", ")));
+        let (a, b) = (
+            format!("[{}]", (0..3000).map(|n| n.to_string()).collect::<Vec<_>>().join(", ")),
+            format!(
+                "[{}]",
+                (0..3000)
+                    .map(|n| if n == 7 { "9".to_string() } else { n.to_string() })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        );
         let Some(Form::Line(text)) = pair(&a, &b, None, false) else { panic!() };
         assert!(text.starts_with("[7] 7 → 9 (1 of 3000 elements differ) (a large text: "), "{text}");
         // Two texts with lines: the changed lines with two lines of context.
-        let lines = |change: &str| (0..100).map(|n| if n == 50 { change.to_string() } else { format!("line {n}") }).collect::<Vec<_>>().join("\n");
-        let Some(Form::Block(note, rows)) = pair(&lines("line 50"), &lines("changed"), Some("CMD"), false) else { panic!() };
-        assert_eq!(note, "(a large text: 100 → 100 lines, 0.8 kB → 0.8 kB; 2 changed lines, with 2 lines of context; the full text: CMD)");
-        assert_eq!(rows, ["  … 48 equal lines", "  line 48", "  line 49", "- line 50", "+ changed", "  line 51", "  line 52", "  … 47 equal lines"]);
+        let lines = |change: &str| {
+            (0..100)
+                .map(|n| if n == 50 { change.to_string() } else { format!("line {n}") })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let Some(Form::Block(note, rows)) = pair(&lines("line 50"), &lines("changed"), Some("CMD"), false) else {
+            panic!()
+        };
+        assert_eq!(
+            note,
+            "(a large text: 100 → 100 lines, 0.8 kB → 0.8 kB; 2 changed lines, with 2 lines of context; the full text: CMD)"
+        );
+        assert_eq!(
+            rows,
+            [
+                "  … 48 equal lines",
+                "  line 48",
+                "  line 49",
+                "- line 50",
+                "+ changed",
+                "  line 51",
+                "  line 52",
+                "  … 47 equal lines"
+            ]
+        );
         // A text with no other side: the first lines, the size, and the command.
-        let Some(Form::Block(note, rows)) = single(&lines("x"), Some("CMD")) else { panic!() };
-        assert_eq!(note, "(a large text: 100 lines, 0.8 kB; the first 3 lines, 97 more lines; the full text: CMD)");
+        let Some(Form::Block(note, rows)) = single(&lines("x"), Some("CMD")) else {
+            panic!()
+        };
+        assert_eq!(
+            note,
+            "(a large text: 100 lines, 0.8 kB; the first 3 lines, 97 more lines; the full text: CMD)"
+        );
         assert_eq!(rows, ["line 0", "line 1", "line 2"]);
     }
 
@@ -701,11 +807,27 @@ mod tests {
         // Each changed part shows: two changes far apart are two parts.
         let parts = token_parts(&table(&[(10, "1"), (5000, "5")]), &table(&[(10, "2"), (5000, "6")]));
         assert_eq!(parts.len(), 2, "{parts:?}");
-        assert!(parts[0].0.contains(" 1,") && parts[0].1.contains(" 2,") && parts[1].0.contains(" 5,") && parts[1].1.contains(" 6,"), "{parts:?}");
+        assert!(
+            parts[0].0.contains(" 1,") && parts[0].1.contains(" 2,") && parts[1].0.contains(" 5,") && parts[1].1.contains(" 6,"),
+            "{parts:?}"
+        );
         // Each changed line shows: 100 changed lines of 200 lines, with docs and with code.
-        let lines = |change: usize| (0..200).map(|n| if n % 2 == 0 && change == 1 { format!("new {n}") } else { format!("line {n}") }).collect::<Vec<_>>().join("\n");
+        let lines = |change: usize| {
+            (0..200)
+                .map(|n| {
+                    if n % 2 == 0 && change == 1 {
+                        format!("new {n}")
+                    } else {
+                        format!("line {n}")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
         for keep in [true, false] {
-            let Some(Form::Block(note, kept)) = pair(&lines(0), &lines(1), None, keep) else { panic!() };
+            let Some(Form::Block(note, kept)) = pair(&lines(0), &lines(1), None, keep) else {
+                panic!()
+            };
             assert_eq!(kept.iter().filter(|row| row.starts_with('+')).count(), 100, "{note}");
             assert_eq!(kept.iter().filter(|row| row.starts_with('-')).count(), 100, "{note}");
             assert!(!note.contains("stop"), "{note}");
@@ -724,15 +846,40 @@ mod tests {
         let long = format!("added macro call `{ten}` at `shop::table!#0`");
         assert!(ten.len() > BUDGET_CHARS && ten.len() < CHANGED_MOST);
         assert_eq!(line(&long, Some("CMD"), false, false), long);
-        assert!(line(&format!("spotlight: the macro call `{}` makes items", table(&[])), Some("CMD"), false, true).contains("the first characters; the full text: CMD"));
+        assert!(
+            line(
+                &format!("spotlight: the macro call `{}` makes items", table(&[])),
+                Some("CMD"),
+                false,
+                true
+            )
+            .contains("the first characters; the full text: CMD")
+        );
         // Two arrays: each changed element.
-        let (a, b) = (format!("[{}]", (0..3000).map(|n| n.to_string()).collect::<Vec<_>>().join(", ")), format!("[{}]", (0..3000).map(|n| if n % 100 == 0 { "1".to_string() } else { n.to_string() }).collect::<Vec<_>>().join(", ")));
+        let (a, b) = (
+            format!("[{}]", (0..3000).map(|n| n.to_string()).collect::<Vec<_>>().join(", ")),
+            format!(
+                "[{}]",
+                (0..3000)
+                    .map(|n| if n % 100 == 0 { "1".to_string() } else { n.to_string() })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        );
         let changed = array_change(&a, &b).expect("the elements");
-        assert!(changed.contains("[2900] 2900 → 1") && changed.ends_with("(30 of 3000 elements differ)"), "{changed}");
+        assert!(
+            changed.contains("[2900] 2900 → 1") && changed.ends_with("(30 of 3000 elements differ)"),
+            "{changed}"
+        );
         // Over the limit of the user: the first lines, the size, and the command.
         let huge = (0..20_000).map(|n| format!("let v{n} = {n};")).collect::<Vec<_>>().join("\n");
-        let Some(Form::Block(note, rows)) = changed_single(&huge, Some("CMD")) else { panic!() };
-        assert!(note.contains("over 50 kB of changed text: the first 3 lines, 19997 more lines; the full text: CMD"), "{note}");
+        let Some(Form::Block(note, rows)) = changed_single(&huge, Some("CMD")) else {
+            panic!()
+        };
+        assert!(
+            note.contains("over 50 kB of changed text: the first 3 lines, 19997 more lines; the full text: CMD"),
+            "{note}"
+        );
         assert_eq!(rows.len(), HEAD_LINES);
     }
 
@@ -747,10 +894,18 @@ mod tests {
         assert_eq!(step_text_command(2), "semilla expand --step 2");
         assert_eq!(expansion_command("src/lib.rs:4", 2), "semilla expand src/lib.rs:4 --step 2");
         let text = "a (`semilla expand f1 --step 0` shows the full line); … 3 more (semilla expand --step 0)\nthe full text: semilla expand src/lib.rs:4 --step 12)";
-        assert_eq!(with_commit(text, "abc1234"), "a (`semilla expand f1 --step 0 --commit abc1234` shows the full line); … 3 more (semilla expand --step 0 --commit abc1234)\nthe full text: semilla expand src/lib.rs:4 --step 12 --commit abc1234)");
+        assert_eq!(
+            with_commit(text, "abc1234"),
+            "a (`semilla expand f1 --step 0 --commit abc1234` shows the full line); … 3 more (semilla expand --step 0 --commit abc1234)\nthe full text: semilla expand src/lib.rs:4 --step 12 --commit abc1234)"
+        );
         // Two passes give one option.
         assert_eq!(with_commit(&with_commit(text, "abc1234"), "abc1234"), with_commit(text, "abc1234"));
-        for same in ["semilla expand src/lib.rs:4 (no step)", "`semilla status --verbose`", "semilla fact --step 0 --change 'x=y'", "no command"] {
+        for same in [
+            "semilla expand src/lib.rs:4 (no step)",
+            "`semilla status --verbose`",
+            "semilla fact --step 0 --change 'x=y'",
+            "no command",
+        ] {
             assert_eq!(with_commit(same, "abc1234"), same);
         }
     }

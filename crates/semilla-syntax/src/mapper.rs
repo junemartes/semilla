@@ -120,7 +120,11 @@ impl BodyMap<'_> {
 
 /// True if a text is the expression, also in parentheses.
 fn same_expr(text: &str, expr: &str) -> bool {
-    text == expr || text.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')).is_some_and(|inner| inner.trim() == expr)
+    text == expr
+        || text
+            .strip_prefix('(')
+            .and_then(|rest| rest.strip_suffix(')'))
+            .is_some_and(|inner| inner.trim() == expr)
 }
 
 /// The tokens of a compare text: the parts between spaces, with each bracket as its own token
@@ -149,7 +153,11 @@ fn is_ident(token: &str) -> bool {
     token.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_') && token.chars().all(|c| c.is_alphanumeric() || c == '_')
 }
 
-const KEYWORDS: &[&str] = &["mut", "ref", "box", "true", "false", "self", "Self", "crate", "super", "let", "if", "else", "match", "in", "for", "while", "loop", "return", "break", "continue", "as", "move", "async", "await", "unsafe", "const", "static", "fn", "impl", "dyn", "where", "struct", "enum", "type", "use", "pub", "mod", "trait"];
+const KEYWORDS: &[&str] = &[
+    "mut", "ref", "box", "true", "false", "self", "Self", "crate", "super", "let", "if", "else", "match", "in", "for", "while", "loop", "return",
+    "break", "continue", "as", "move", "async", "await", "unsafe", "const", "static", "fn", "impl", "dyn", "where", "struct", "enum", "type", "use",
+    "pub", "mod", "trait",
+];
 
 /// The text with each local rename applied to each identifier token. The text keeps its form.
 /// A name after `.` is a field or a method, not a local.
@@ -243,7 +251,19 @@ fn block_stmts<'a>(block: &'a Node, prefix: &[String], parent: Option<usize>, bl
         let mut path = prefix.to_vec();
         path.push(child.role.clone());
         let at = out.len();
-        out.push(Stmt { node: child, path: path.clone(), parent, block: block_path.to_string(), index, end: at + 1, leaf: !child.has_block(), depth, key: String::new(), header: String::new(), words: String::new() });
+        out.push(Stmt {
+            node: child,
+            path: path.clone(),
+            parent,
+            block: block_path.to_string(),
+            index,
+            end: at + 1,
+            leaf: !child.has_block(),
+            depth,
+            key: String::new(),
+            header: String::new(),
+            words: String::new(),
+        });
         inner_blocks(child, &path, &mut Vec::new(), at, depth + 1, out);
         out[at].end = out.len();
     }
@@ -272,8 +292,17 @@ fn header(node: &Node, text: &dyn Fn(&str) -> String) -> String {
     if !node.has_block() {
         return text(&node.text);
     }
-    let parts: Vec<String> = node.children.iter().map(|child| format!("{} = {}", child.role, header(child, text))).collect();
-    format!("{} < {} > ( {} )", node.kind, node.attr.as_deref().map(text).unwrap_or_default(), parts.join(" ; "))
+    let parts: Vec<String> = node
+        .children
+        .iter()
+        .map(|child| format!("{} = {}", child.role, header(child, text)))
+        .collect();
+    format!(
+        "{} < {} > ( {} )",
+        node.kind,
+        node.attr.as_deref().map(text).unwrap_or_default(),
+        parts.join(" ; ")
+    )
 }
 
 /// The text of a node with the text of each block replaced by `{▫}`: the part of a composite
@@ -305,7 +334,12 @@ fn header_words(node: &Node, text: &dyn Fn(&str) -> String) -> String {
     }
     let mut out = vec![node.kind.to_string()];
     out.extend(node.attr.as_deref().map(text));
-    out.extend(node.children.iter().map(|child| header_words(child, text)).filter(|words| !words.is_empty()));
+    out.extend(
+        node.children
+            .iter()
+            .map(|child| header_words(child, text))
+            .filter(|words| !words.is_empty()),
+    );
     out.join(" ")
 }
 
@@ -321,7 +355,15 @@ fn lcs_len(a: &[&str], b: &[&str]) -> usize {
         for token in a {
             *counts.entry(token).or_default() += 1;
         }
-        return b.iter().filter(|token| counts.get_mut(*token).is_some_and(|count| { *count -= 1; *count >= 0 })).count();
+        return b
+            .iter()
+            .filter(|token| {
+                counts.get_mut(*token).is_some_and(|count| {
+                    *count -= 1;
+                    *count >= 0
+                })
+            })
+            .count();
     }
     let mut row = vec![0usize; m + 1];
     for token in a {
@@ -385,26 +427,45 @@ fn matched(old: &Node, new: &Node, old_text: &dyn Fn(&str) -> String, variables:
         return size(old).max(size(new));
     }
     // A leaf with a different text, or a different form: each token is replaced.
-    if old.kind != new.kind || old.children.is_empty() || old.children.len() != new.children.len() || old.children.iter().zip(&new.children).any(|(a, b)| a.role != b.role) {
+    if old.kind != new.kind
+        || old.children.is_empty()
+        || old.children.len() != new.children.len()
+        || old.children.iter().zip(&new.children).any(|(a, b)| a.role != b.role)
+    {
         return 0;
     }
     let attr_changed = old.attr.as_deref().map(old_text) != new.attr;
     let own = own_tokens(old).min(own_tokens(new)).saturating_sub(usize::from(attr_changed));
-    own + old.children.iter().zip(&new.children).map(|(a, b)| matched(a, b, old_text, variables)).sum::<usize>()
+    own + old
+        .children
+        .iter()
+        .zip(&new.children)
+        .map(|(a, b)| matched(a, b, old_text, variables))
+        .sum::<usize>()
 }
 
 /// The structural score of a node pair: the share of the tokens that need no replacement (0 to
 /// 1), without the statements of the blocks.
 fn structural(old: &Node, new: &Node, old_text: &dyn Fn(&str) -> String, variables: &[Candidate]) -> f64 {
     let longest = size(old).max(size(new));
-    if longest == 0 { 1.0 } else { matched(old, new, old_text, variables) as f64 / longest as f64 }
+    if longest == 0 {
+        1.0
+    } else {
+        matched(old, new, old_text, variables) as f64 / longest as f64
+    }
 }
 
 /// The share of equal words (names and literals, not keywords) of two texts (0 to 1). Each
 /// word that is a candidate variable counts as the words of its expression (on the new side for
 /// an extract, on the old side for an inline).
 fn word_score(a: &str, b: &str, variables: &[Candidate]) -> f64 {
-    let word = |token: &&str| token.chars().next().is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '"' || c == '\'') && !KEYWORDS.contains(token);
+    let word = |token: &&str| {
+        token
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '"' || c == '\'')
+            && !KEYWORDS.contains(token)
+    };
     let words = |text: &str, inline: bool| -> Vec<String> {
         let mut out = Vec::new();
         for token in tokens(text).into_iter().filter(word) {
@@ -554,8 +615,12 @@ impl Mapper<'_, '_> {
     /// other data is a removed row and an added row, not a move. `variables`: the extract and
     /// inline candidates (`(var, expr, inline)`): a use counts as equal.
     fn round_replacements(&mut self, variables: &[Candidate], skip_old: &BTreeSet<usize>, skip_new: &BTreeSet<usize>) -> bool {
-        let olds: Vec<usize> = (0..self.old.len()).filter(|&o| self.old[o].leaf && self.pair_old[o].is_none() && !skip_old.contains(&o)).collect();
-        let news: Vec<usize> = (0..self.new.len()).filter(|&n| self.new[n].leaf && self.pair_new[n].is_none() && !skip_new.contains(&n)).collect();
+        let olds: Vec<usize> = (0..self.old.len())
+            .filter(|&o| self.old[o].leaf && self.pair_old[o].is_none() && !skip_old.contains(&o))
+            .collect();
+        let news: Vec<usize> = (0..self.new.len())
+            .filter(|&n| self.new[n].leaf && self.pair_new[n].is_none() && !skip_new.contains(&n))
+            .collect();
         let pairs = olds.len() * news.len();
         if pairs > self.budget {
             return false;
@@ -566,30 +631,71 @@ impl Mapper<'_, '_> {
         }
         let (free_old, free_new): (BTreeSet<usize>, BTreeSet<usize>) = (olds.iter().copied().collect(), news.iter().copied().collect());
         let group = |leaf: bool, free: bool, paired: bool| if leaf && (free || paired) { "leaf" } else { "other" };
-        let old_things: Vec<Thing> = (0..self.old.len()).map(|o| Thing { group: group(self.old[o].leaf, free_old.contains(&o), self.pair_old[o].is_some()).into(), identity: None, content: None }).collect();
-        let new_things: Vec<Thing> = (0..self.new.len()).map(|n| Thing { group: group(self.new[n].leaf, free_new.contains(&n), self.pair_new[n].is_some()).into(), identity: None, content: None }).collect();
-        let fixed: Vec<Pair> = (0..self.old.len()).filter_map(|o| self.pair_old[o].map(|n| Pair { old: o, new: n, key: Key::Content })).collect();
+        let old_things: Vec<Thing> = (0..self.old.len())
+            .map(|o| Thing {
+                group: group(self.old[o].leaf, free_old.contains(&o), self.pair_old[o].is_some()).into(),
+                identity: None,
+                content: None,
+            })
+            .collect();
+        let new_things: Vec<Thing> = (0..self.new.len())
+            .map(|n| Thing {
+                group: group(self.new[n].leaf, free_new.contains(&n), self.pair_new[n].is_some()).into(),
+                identity: None,
+                content: None,
+            })
+            .collect();
+        let fixed: Vec<Pair> = (0..self.old.len())
+            .filter_map(|o| {
+                self.pair_old[o].map(|n| Pair {
+                    old: o,
+                    new: n,
+                    key: Key::Content,
+                })
+            })
+            .collect();
         let cache: std::cell::RefCell<HashMap<(usize, usize), f64>> = Default::default();
         let similarity = |o: usize, n: usize| -> f64 {
             if let Some(found) = cache.borrow().get(&(o, n)) {
                 return *found;
             }
-            let found = if !self.old[o].leaf || !self.new[n].leaf || !crate::diff::same_kind(self.old[o].node, self.new[n].node) || word_score(&self.old[o].key, &self.new[n].key, variables) < MIN_WORDS {
+            let found = if !self.old[o].leaf
+                || !self.new[n].leaf
+                || !crate::diff::same_kind(self.old[o].node, self.new[n].node)
+                || word_score(&self.old[o].key, &self.new[n].key, variables) < MIN_WORDS
+            {
                 0.0
             } else {
                 let score = structural(self.old[o].node, self.new[n].node, self.old_text, variables);
                 // A pair whose parents correspond is preferred: a pair at a different place needs
                 // a clearly higher score (design 41.2, D2 of fix round 1).
                 let local = self.local(o, n);
-                if score >= MIN_SCORE && (local || score >= FAR_SCORE) { score + if local { LOCAL_BONUS } else { 0.0 } } else { 0.0 }
+                if score >= MIN_SCORE && (local || score >= FAR_SCORE) {
+                    score + if local { LOCAL_BONUS } else { 0.0 }
+                } else {
+                    0.0
+                }
             };
             cache.borrow_mut().insert((o, n), found);
             found
         };
         let in_order = |pair: (usize, usize), other: (usize, usize)| self.in_order(pair, other);
-        let ladder = Ladder { similarity: &similarity, threshold: MIN_SCORE, in_order: Some(&in_order) };
+        let ladder = Ladder {
+            similarity: &similarity,
+            threshold: MIN_SCORE,
+            in_order: Some(&in_order),
+        };
         let found = semilla_core::matcher::pair_with(&old_things, &new_things, &ladder, &fixed);
-        let made: Vec<(usize, usize, f64)> = found.iter().filter_map(|pair| if let Key::Similarity(score) = pair.key { Some((pair.old, pair.new, score)) } else { None }).collect();
+        let made: Vec<(usize, usize, f64)> = found
+            .iter()
+            .filter_map(|pair| {
+                if let Key::Similarity(score) = pair.key {
+                    Some((pair.old, pair.new, score))
+                } else {
+                    None
+                }
+            })
+            .collect();
         for (o, n, score) in made {
             if self.pair_old[o].is_none() && self.pair_new[n].is_none() {
                 self.map(o, n);
@@ -640,9 +746,29 @@ impl Mapper<'_, '_> {
                 node.children.iter().map(|child| child.role.as_str()).collect()
             }
             let group = |leaf: bool, free: bool, paired: bool| if !leaf && (free || paired) { "composite" } else { "other" };
-            let old_things: Vec<Thing> = (0..self.old.len()).map(|o| Thing { group: group(self.old[o].leaf, olds.contains(&o), self.pair_old[o].is_some()).into(), identity: None, content: None }).collect();
-            let new_things: Vec<Thing> = (0..self.new.len()).map(|n| Thing { group: group(self.new[n].leaf, news.contains(&n), self.pair_new[n].is_some()).into(), identity: None, content: None }).collect();
-            let fixed: Vec<Pair> = (0..self.old.len()).filter_map(|o| self.pair_old[o].map(|n| Pair { old: o, new: n, key: Key::Content })).collect();
+            let old_things: Vec<Thing> = (0..self.old.len())
+                .map(|o| Thing {
+                    group: group(self.old[o].leaf, olds.contains(&o), self.pair_old[o].is_some()).into(),
+                    identity: None,
+                    content: None,
+                })
+                .collect();
+            let new_things: Vec<Thing> = (0..self.new.len())
+                .map(|n| Thing {
+                    group: group(self.new[n].leaf, news.contains(&n), self.pair_new[n].is_some()).into(),
+                    identity: None,
+                    content: None,
+                })
+                .collect();
+            let fixed: Vec<Pair> = (0..self.old.len())
+                .filter_map(|o| {
+                    self.pair_old[o].map(|n| Pair {
+                        old: o,
+                        new: n,
+                        key: Key::Content,
+                    })
+                })
+                .collect();
             let similarity = |o: usize, n: usize| -> f64 {
                 let (a, b) = (&self.old[o], &self.new[n]);
                 if a.leaf || b.leaf || a.node.kind != b.node.kind || roles(a.node) != roles(b.node) {
@@ -653,11 +779,23 @@ impl Mapper<'_, '_> {
                 let share = if size == 0 { 0.0 } else { mapped as f64 / size as f64 };
                 // The header score counts the tokens of a replaced part as replaced (design
                 // 41.3), as in round 3.
-                let similar = if a.header == b.header { 1.0 } else { structural(a.node, b.node, self.old_text, variables) };
-                if share >= MIN_SHARE && similar >= MIN_HEADER { share + similar } else { 0.0 }
+                let similar = if a.header == b.header {
+                    1.0
+                } else {
+                    structural(a.node, b.node, self.old_text, variables)
+                };
+                if share >= MIN_SHARE && similar >= MIN_HEADER {
+                    share + similar
+                } else {
+                    0.0
+                }
             };
             let in_order = |pair: (usize, usize), other: (usize, usize)| self.in_order(pair, other);
-            let ladder = Ladder { similarity: &similarity, threshold: MIN_SHARE + MIN_HEADER, in_order: Some(&in_order) };
+            let ladder = Ladder {
+                similarity: &similarity,
+                threshold: MIN_SHARE + MIN_HEADER,
+                in_order: Some(&in_order),
+            };
             let found = semilla_core::matcher::pair_with(&old_things, &new_things, &ladder, &fixed);
             for pair in found {
                 let Key::Similarity(score) = pair.key else { continue };
@@ -681,7 +819,8 @@ fn simple_let(node: &Node) -> Option<(String, &Node)> {
         return None;
     }
     let (pat, init) = (&node.children[0], &node.children[1]);
-    (pat.role == "pat" && init.role == "init" && is_ident(&pat.text) && !KEYWORDS.contains(&pat.text.as_str()) && pat.text != "_").then(|| (pat.text.clone(), init))
+    (pat.role == "pat" && init.role == "init" && is_ident(&pat.text) && !KEYWORDS.contains(&pat.text.as_str()) && pat.text != "_")
+        .then(|| (pat.text.clone(), init))
 }
 
 /// Maps the statements of two bodies. `old_text` applies the renames of the claims to an old
@@ -695,7 +834,11 @@ pub(crate) fn map_body<'a>(old_body: &'a Node, new_body: &'a Node, old_text: &dy
     // two sides bind. A rename holds only if the old name is not in the new body and the new
     // name is not in the old body: each use is renamed.
     let (old_bound, new_bound) = (bindings(old_body), bindings(new_body));
-    let old_words: BTreeSet<String> = tokens(&old_text(&old_body.text)).into_iter().filter(|t| is_ident(t)).map(str::to_string).collect();
+    let old_words: BTreeSet<String> = tokens(&old_text(&old_body.text))
+        .into_iter()
+        .filter(|t| is_ident(t))
+        .map(str::to_string)
+        .collect();
     let new_words: BTreeSet<&str> = tokens(&new_body.text).into_iter().filter(|t| is_ident(t)).collect();
     let mut renames: BTreeMap<String, String> = BTreeMap::new();
     let old_keys: Vec<String> = old.iter().map(|stmt| old_text(if stmt.leaf { &stmt.node.text } else { "" })).collect();
@@ -704,7 +847,11 @@ pub(crate) fn map_body<'a>(old_body: &'a Node, new_body: &'a Node, old_text: &dy
         let old_texts: BTreeSet<&str> = old_keys.iter().map(String::as_str).collect();
         let new_texts: BTreeSet<&str> = new.iter().filter(|stmt| stmt.leaf).map(|stmt| stmt.node.text.as_str()).collect();
         let mut groups: BTreeMap<(&str, usize), (Vec<Vec<&str>>, Vec<Vec<&str>>)> = BTreeMap::new();
-        for (o, stmt) in old.iter().enumerate().filter(|(o, stmt)| stmt.leaf && !new_texts.contains(old_keys[*o].as_str())) {
+        for (o, stmt) in old
+            .iter()
+            .enumerate()
+            .filter(|(o, stmt)| stmt.leaf && !new_texts.contains(old_keys[*o].as_str()))
+        {
             let list: Vec<&str> = tokens(&old_keys[o]);
             groups.entry((stmt.node.kind, list.len())).or_default().0.push(list);
         }
@@ -755,7 +902,17 @@ pub(crate) fn map_body<'a>(old_body: &'a Node, new_body: &'a Node, old_text: &dy
         stmt.words = header_words(stmt.node, &|text: &str| text.to_string());
     }
     let (n_old, n_new) = (old.len(), new.len());
-    let mut mapper = Mapper { old_text: &full_old, old, new, pair_old: vec![None; n_old], pair_new: vec![None; n_new], budget, round3: 0, composites: 0, weak: HashMap::new() };
+    let mut mapper = Mapper {
+        old_text: &full_old,
+        old,
+        new,
+        pair_old: vec![None; n_old],
+        pair_new: vec![None; n_new],
+        budget,
+        round3: 0,
+        composites: 0,
+        weak: HashMap::new(),
+    };
 
     // Round 1 and round 2.
     mapper.round_same_parent();
@@ -769,7 +926,12 @@ pub(crate) fn map_body<'a>(old_body: &'a Node, new_body: &'a Node, old_text: &dy
         if let Some((var, init)) = simple_let(stmt.node).filter(|_| mapper.pair_new[n].is_none())
             && !old_words.contains(&var)
         {
-            candidates.push(Variable { var, expr: init.text.clone(), stmt: n, inline: false });
+            candidates.push(Variable {
+                var,
+                expr: init.text.clone(),
+                stmt: n,
+                inline: false,
+            });
         }
     }
     for (o, stmt) in mapper.old.iter().enumerate() {
@@ -777,7 +939,12 @@ pub(crate) fn map_body<'a>(old_body: &'a Node, new_body: &'a Node, old_text: &dy
             && !new_words.contains(var.as_str())
             && !renames.contains_key(&var)
         {
-            candidates.push(Variable { var, expr: full_old(&init.text), stmt: o, inline: true });
+            candidates.push(Variable {
+                var,
+                expr: full_old(&init.text),
+                stmt: o,
+                inline: true,
+            });
         }
     }
     // The `let` of a candidate takes part in round 3 as each other statement: a candidate that
@@ -791,7 +958,13 @@ pub(crate) fn map_body<'a>(old_body: &'a Node, new_body: &'a Node, old_text: &dy
     // A candidate with no partner and with a use in a mapped pair is an extracted or an inlined
     // variable. Each other statement with no partner goes to a second round 3.
     let mut variables = Vec::new();
-    for variable in candidates.into_iter().filter(|v| if v.inline { mapper.pair_old[v.stmt].is_none() } else { mapper.pair_new[v.stmt].is_none() }) {
+    for variable in candidates.into_iter().filter(|v| {
+        if v.inline {
+            mapper.pair_old[v.stmt].is_none()
+        } else {
+            mapper.pair_new[v.stmt].is_none()
+        }
+    }) {
         let count: usize = (0..n_old)
             .filter_map(|o| mapper.pair_old[o].map(|n| (o, n)))
             // Only the parts of the statement itself: the statements inside have their own pairs.
@@ -808,8 +981,29 @@ pub(crate) fn map_body<'a>(old_body: &'a Node, new_body: &'a Node, old_text: &dy
     }
     let old_at = mapper.old.iter().enumerate().map(|(i, stmt)| (at(stmt.node), i)).collect();
     let new_at = mapper.new.iter().enumerate().map(|(i, stmt)| (at(stmt.node), i)).collect();
-    let Mapper { old, new, pair_old, pair_new, round3, composites, weak, .. } = mapper;
-    Some(BodyMap { old, new, pair_old, pair_new, old_at, new_at, renames, variables, round3, composites, weak })
+    let Mapper {
+        old,
+        new,
+        pair_old,
+        pair_new,
+        round3,
+        composites,
+        weak,
+        ..
+    } = mapper;
+    Some(BodyMap {
+        old,
+        new,
+        pair_old,
+        pair_new,
+        old_at,
+        new_at,
+        renames,
+        variables,
+        round3,
+        composites,
+        weak,
+    })
 }
 
 /// The uses of a variable in a statement pair, without the statements of the inner blocks.
@@ -828,7 +1022,12 @@ fn shallow_uses(old: &Node, new: &Node, old_text: &dyn Fn(&str) -> String, varia
     if text == new.text || old.kind != new.kind || old.children.len() != new.children.len() {
         return 0;
     }
-    old.children.iter().zip(&new.children).filter(|(a, b)| a.role == b.role).map(|(a, b)| shallow_uses(a, b, old_text, variable)).sum()
+    old.children
+        .iter()
+        .zip(&new.children)
+        .filter(|(a, b)| a.role == b.role)
+        .map(|(a, b)| shallow_uses(a, b, old_text, variable))
+        .sum()
 }
 
 #[cfg(test)]
@@ -850,7 +1049,13 @@ mod tests {
             Some(Refactor::Arm { .. }) => " (arm)".to_string(),
             None => String::new(),
         };
-        (edits.iter().map(|e| format!("{:?} {} → {}{}", e.kind, text(&e.before), text(&e.after), mark(&e.refactor))).collect(), maps)
+        (
+            edits
+                .iter()
+                .map(|e| format!("{:?} {} → {}{}", e.kind, text(&e.before), text(&e.after), mark(&e.refactor)))
+                .collect(),
+            maps,
+        )
     }
 
     fn body(lines: &str) -> String {
@@ -866,10 +1071,28 @@ mod tests {
         assert_eq!(edits(&out, &into).0, ["Moved demo::f/S1 → demo::f/S1/then/S0 (move)"]);
         assert_eq!(edits(&into, &out).0, ["Moved demo::f/S1/then/S0 → demo::f/S1 (move)"]);
         // Into and out of a closure body, a loop, and a match arm.
-        let closure = |inside: bool| if inside { body("    v.iter().map(|x| {\n        let k = a * 2;\n        x + k\n    }).sum()\n") } else { body("    let k = a * 2;\n    v.iter().map(|x| {\n        x + k\n    }).sum()\n") };
-        assert_eq!(edits(&closure(false), &closure(true)).0, ["Moved demo::f/S0 → demo::f/tail/recv/args[0]/body/S0 (move)"]);
-        assert_eq!(edits(&closure(true), &closure(false)).0, ["Moved demo::f/tail/recv/args[0]/body/S0 → demo::f/S0 (move)"]);
-        let arm = |inside: bool| body(&format!("    let mut s = b;\n{}    match a % 3 {{\n        0 => {{\n{}            s *= 2;\n        }}\n        _ => {{\n            s += 1;\n        }}\n    }}\n    s\n", if inside { "" } else { "    s += a;\n" }, if inside { "            s += a;\n" } else { "" }));
+        let closure = |inside: bool| {
+            if inside {
+                body("    v.iter().map(|x| {\n        let k = a * 2;\n        x + k\n    }).sum()\n")
+            } else {
+                body("    let k = a * 2;\n    v.iter().map(|x| {\n        x + k\n    }).sum()\n")
+            }
+        };
+        assert_eq!(
+            edits(&closure(false), &closure(true)).0,
+            ["Moved demo::f/S0 → demo::f/tail/recv/args[0]/body/S0 (move)"]
+        );
+        assert_eq!(
+            edits(&closure(true), &closure(false)).0,
+            ["Moved demo::f/tail/recv/args[0]/body/S0 → demo::f/S0 (move)"]
+        );
+        let arm = |inside: bool| {
+            body(&format!(
+                "    let mut s = b;\n{}    match a % 3 {{\n        0 => {{\n{}            s *= 2;\n        }}\n        _ => {{\n            s += 1;\n        }}\n    }}\n    s\n",
+                if inside { "" } else { "    s += a;\n" },
+                if inside { "            s += a;\n" } else { "" }
+            ))
+        };
         assert_eq!(edits(&arm(false), &arm(true)).0, ["Moved demo::f/S1 → demo::f/S1/arm[0].body/S0 (move)"]);
     }
 
@@ -893,7 +1116,13 @@ mod tests {
         // edit, at the place before the step.
         let before = body("    let p = a + 1;\n    let q = b + 2;\n    let r = a * b;\n    p + q + r\n");
         let after = body("    let q = b + 2;\n    let r = a * b;\n    let p = a + 2;\n    p + q + r\n");
-        assert_eq!(edits(&before, &after).0, ["Moved demo::f/S0 → demo::f/S2 (move)", "Replaced demo::f/S0/init/rhs → demo::f/S2/init/rhs"]);
+        assert_eq!(
+            edits(&before, &after).0,
+            [
+                "Moved demo::f/S0 → demo::f/S2 (move)",
+                "Replaced demo::f/S0/init/rhs → demo::f/S2/init/rhs"
+            ]
+        );
     }
 
     #[test]
@@ -903,11 +1132,21 @@ mod tests {
         let before = body("    let total = a + b;\n    let m = a * 2;\n    total + m\n");
         let after = body("    let m = a * 2;\n    let sum = a + b;\n    sum + m\n");
         let (found, _) = edits(&before, &after);
-        assert_eq!(found, ["Moved demo::f/S0 → demo::f/S1 (move)", "Replaced demo::f/S0/pat → demo::f/S1/pat", "Replaced demo::f/tail/lhs → demo::f/tail/lhs"]);
+        assert_eq!(
+            found,
+            [
+                "Moved demo::f/S0 → demo::f/S1 (move)",
+                "Replaced demo::f/S0/pat → demo::f/S1/pat",
+                "Replaced demo::f/tail/lhs → demo::f/tail/lhs"
+            ]
+        );
         // A rename with a different use of the old name is not consistent: no rename map.
         let before = body("    let total = a + b;\n    total * 2\n");
         let after = body("    let sum = a + b;\n    sum * 2 + total(a)\n");
-        let (found, _) = edits(&before.replace("pub fn f", "pub fn total(x: u32) -> u32 { x }\npub fn f"), &after.replace("pub fn f", "pub fn total(x: u32) -> u32 { x }\npub fn f"));
+        let (found, _) = edits(
+            &before.replace("pub fn f", "pub fn total(x: u32) -> u32 { x }\npub fn f"),
+            &after.replace("pub fn f", "pub fn total(x: u32) -> u32 { x }\npub fn f"),
+        );
         assert!(!found.iter().any(|e| e.contains("(move)")), "{found:?}");
     }
 
@@ -916,15 +1155,27 @@ mod tests {
         // Design 41.5: a new `let v = E;` whose `E` is `v` in a mapped statement.
         let before = body("    if a * b + 1 > 10 {\n        return a * b + 1;\n    }\n    0\n");
         let after = body("    let area = a * b + 1;\n    if area > 10 {\n        return area;\n    }\n    0\n");
-        let extract = ["Inserted - → demo::f/S0 (extract area)", "Replaced demo::f/S0/cond/lhs → demo::f/S1/cond/lhs (extract area)", "Replaced demo::f/S0/then/S0/value → demo::f/S1/then/S0/value (extract area)"];
+        let extract = [
+            "Inserted - → demo::f/S0 (extract area)",
+            "Replaced demo::f/S0/cond/lhs → demo::f/S1/cond/lhs (extract area)",
+            "Replaced demo::f/S0/then/S0/value → demo::f/S1/then/S0/value (extract area)",
+        ];
         assert_eq!(edits(&before, &after).0, extract);
-        let inline = ["Replaced demo::f/S1/cond/lhs → demo::f/S0/cond/lhs (inline area)", "Deleted demo::f/S0 → - (inline area)", "Replaced demo::f/S1/then/S0/value → demo::f/S0/then/S0/value (inline area)"];
+        let inline = [
+            "Replaced demo::f/S1/cond/lhs → demo::f/S0/cond/lhs (inline area)",
+            "Deleted demo::f/S0 → - (inline area)",
+            "Replaced demo::f/S1/then/S0/value → demo::f/S0/then/S0/value (inline area)",
+        ];
         assert_eq!(edits(&after, &before).0, inline);
         // A use in parentheses, and one use that also changes in a different way: the change
         // is its own edit at the condition.
         let after = body("    let area = a * b + 1;\n    if area >= 10 {\n        return (area);\n    }\n    0\n");
         let (found, _) = edits(&before.replace("return a * b + 1", "return (a * b + 1)"), &after);
-        assert!(found.contains(&"Modified demo::f/S0/cond → demo::f/S1/cond".to_string()) && found.iter().filter(|e| e.contains("(extract area)")).count() == 3, "{found:?}");
+        assert!(
+            found.contains(&"Modified demo::f/S0/cond → demo::f/S1/cond".to_string())
+                && found.iter().filter(|e| e.contains("(extract area)")).count() == 3,
+            "{found:?}"
+        );
     }
 
     #[test]
@@ -945,28 +1196,54 @@ mod tests {
         let (_, maps) = edits(&body(&format!("{}    0\n", lines(0))), &body(&format!("{}    0\n", lines(1))));
         assert_eq!(maps.over_limit, ["demo::f"]);
         let (found, maps) = edits(&body("    let x = a + 1;\n    x\n"), &body("    let x = a + 2;\n    x\n"));
-        assert!(maps.over_limit.is_empty() && found == ["Replaced demo::f/S0/init/rhs → demo::f/S0/init/rhs"], "{found:?}");
+        assert!(
+            maps.over_limit.is_empty() && found == ["Replaced demo::f/S0/init/rhs → demo::f/S0/init/rhs"],
+            "{found:?}"
+        );
     }
 
     #[test]
     fn an_edit_inside_a_moved_statement_has_its_new_place() {
         // Fix round 1, D1: `transpositions /= 2;` moves into the `else` of a new `if`, and its
         // literal changes. The edit of the literal has the new place on its new side.
-        let before = "pub fn jaro(a: u32, mut transpositions: u32) -> u32 {\n    let m = a + 1;\n    transpositions /= 2;\n    m + transpositions\n}\n";
+        let before =
+            "pub fn jaro(a: u32, mut transpositions: u32) -> u32 {\n    let m = a + 1;\n    transpositions /= 2;\n    m + transpositions\n}\n";
         let after = "pub fn jaro(a: u32, mut transpositions: u32) -> u32 {\n    let m = a + 1;\n    if a == 0 {\n        transpositions = 0;\n    } else {\n        transpositions /= 3;\n    }\n    m + transpositions\n}\n";
-        assert_eq!(edits(before, after).0, ["Inserted - → demo::jaro/S1", "Moved demo::jaro/S1 → demo::jaro/S1/else/S0 (move)", "Replaced demo::jaro/S1/rhs → demo::jaro/S1/else/S0/rhs"]);
+        assert_eq!(
+            edits(before, after).0,
+            [
+                "Inserted - → demo::jaro/S1",
+                "Moved demo::jaro/S1 → demo::jaro/S1/else/S0 (move)",
+                "Replaced demo::jaro/S1/rhs → demo::jaro/S1/else/S0/rhs"
+            ]
+        );
     }
 
     #[test]
     fn round_three_prefers_the_changed_twin_at_the_same_place() {
         // Fix round 1, D2: the old `return` keeps its place with two changed parts. A similar new
         // `return` in a different block has a higher score, but not by more than `LOCAL_BONUS`.
-        let source = |after: bool| format!("pub enum E {{ Invalid {{ name: &'static str, value: String, span_start: Option<u32>, span_end: Option<u32> }} }}\npub fn parse(year: i32, year_span: u32, sign: Option<u32>, week: u8, w_span: u32) -> Result<i32, E> {{\n    let x = 1;\n    if year > 9999 {{\n        return Err(E::Invalid {{ name: \"year\", value: {}, span_start: Some({}), span_end: Some(year_span) }});\n    }}\n{}    Ok(year + x)\n}}\n",
-            if after { "format!(\"{}\", year)" } else { "year.to_string()" },
-            if after { "year_span.min(1)" } else { "sign.unwrap_or(year_span)" },
-            if after { "    if week > 53 {\n        return Err(E::Invalid { name: \"week\", value: week.to_string(), span_start: Some(sign.unwrap_or(w_span)), span_end: Some(w_span) });\n    }\n" } else { "" });
+        let source = |after: bool| {
+            format!(
+                "pub enum E {{ Invalid {{ name: &'static str, value: String, span_start: Option<u32>, span_end: Option<u32> }} }}\npub fn parse(year: i32, year_span: u32, sign: Option<u32>, week: u8, w_span: u32) -> Result<i32, E> {{\n    let x = 1;\n    if year > 9999 {{\n        return Err(E::Invalid {{ name: \"year\", value: {}, span_start: Some({}), span_end: Some(year_span) }});\n    }}\n{}    Ok(year + x)\n}}\n",
+                if after { "format!(\"{}\", year)" } else { "year.to_string()" },
+                if after { "year_span.min(1)" } else { "sign.unwrap_or(year_span)" },
+                if after {
+                    "    if week > 53 {\n        return Err(E::Invalid { name: \"week\", value: week.to_string(), span_start: Some(sign.unwrap_or(w_span)), span_end: Some(w_span) });\n    }\n"
+                } else {
+                    ""
+                }
+            )
+        };
         let (found, maps) = edits(&source(false), &source(true));
-        assert_eq!(found, ["Replaced demo::parse/S1/then/S0/value/args[0]/fields[value] → demo::parse/S1/then/S0/value/args[0]/fields[value]", "Replaced demo::parse/S1/then/S0/value/args[0]/fields[span_start]/args[0] → demo::parse/S1/then/S0/value/args[0]/fields[span_start]/args[0]", "Inserted - → demo::parse/S2"]);
+        assert_eq!(
+            found,
+            [
+                "Replaced demo::parse/S1/then/S0/value/args[0]/fields[value] → demo::parse/S1/then/S0/value/args[0]/fields[value]",
+                "Replaced demo::parse/S1/then/S0/value/args[0]/fields[span_start]/args[0] → demo::parse/S1/then/S0/value/args[0]/fields[span_start]/args[0]",
+                "Inserted - → demo::parse/S2"
+            ]
+        );
         assert_eq!((maps.round3, maps.composites), (1, 1));
     }
 
@@ -976,8 +1253,12 @@ mod tests {
         // round 3. A candidate of an extract takes part in round 3: `let name = &self.name;` maps
         // to `let enum_name = &self.name;`, not to `let variant_values = &self.variant_values;`.
         let head = "pub struct S { name: String, variant_values: Vec<String> }\nimpl S {\n    pub fn to_tokens(&self) -> String {\n";
-        let before = format!("{head}        let name = &self.name;\n        let expect_string = format!(\"attempted to convert invalid {{}} into JSValue\", name);\n        format!(\"{{}}{{}}\", name, expect_string)\n    }}\n}}\n");
-        let after = format!("{head}        let enum_name = &self.name;\n        let variant_values = &self.variant_values;\n        format!(\"{{}}{{}}\", enum_name, variant_values.len())\n    }}\n}}\n");
+        let before = format!(
+            "{head}        let name = &self.name;\n        let expect_string = format!(\"attempted to convert invalid {{}} into JSValue\", name);\n        format!(\"{{}}{{}}\", name, expect_string)\n    }}\n}}\n"
+        );
+        let after = format!(
+            "{head}        let enum_name = &self.name;\n        let variant_values = &self.variant_values;\n        format!(\"{{}}{{}}\", enum_name, variant_values.len())\n    }}\n}}\n"
+        );
         let (found, maps) = edits(&before, &after);
         assert_eq!(found[0], "Replaced demo::S::to_tokens/S0/pat → demo::S::to_tokens/S0/pat", "{found:?}");
         // The round 3 pair is `name` → `enum_name` only. The other `let` pair comes from the gap

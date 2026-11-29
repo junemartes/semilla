@@ -198,13 +198,21 @@ fn identity(tcx: TyCtxt<'_>, def: Option<rustc_span::def_id::DefId>, name: Symbo
         && let Ok(text) = tcx.sess.source_map().span_to_snippet(def_site)
         && !text.trim().is_empty()
     {
-        return Some(format!("{name}: macro of crate {} (definition {:016x})", tcx.crate_name(def.krate), hash_bytes(text.as_bytes())));
+        return Some(format!(
+            "{name}: macro of crate {} (definition {:016x})",
+            tcx.crate_name(def.krate),
+            hash_bytes(text.as_bytes())
+        ));
     }
     // The crate is never the local crate here (the test above returns for a local macro): the
     // compiler has the hash of another crate from its metadata, but no hash of the local crate
     // before it writes the metadata (R66.10-1).
     let word = if kind == Maker::Proc { "proc macro" } else { "macro" };
-    Some(format!("{name}: {word} of crate {} {}", tcx.crate_name(def.krate), tcx.crate_hash(def.krate)))
+    Some(format!(
+        "{name}: {word} of crate {} {}",
+        tcx.crate_name(def.krate),
+        tcx.crate_hash(def.krate)
+    ))
 }
 
 struct Walk<'tcx> {
@@ -239,7 +247,16 @@ impl<'tcx> Walk<'tcx> {
             return None;
         }
         let index = *self.index.entry(expn).or_insert_with(|| {
-            self.open.push(Open { expn, nodes: Vec::new(), module: self.module.join("::"), container: self.container.clone(), self_ty: self.self_ty.clone(), uses: Vec::new(), reads: Vec::new(), ids: Vec::new() });
+            self.open.push(Open {
+                expn,
+                nodes: Vec::new(),
+                module: self.module.join("::"),
+                container: self.container.clone(),
+                self_ty: self.self_ty.clone(),
+                uses: Vec::new(),
+                reads: Vec::new(),
+                ids: Vec::new(),
+            });
             self.open.len() - 1
         });
         Some(index)
@@ -297,7 +314,9 @@ impl<'tcx> Walk<'tcx> {
         if ctxt.is_root() {
             return None;
         }
-        let ExpnKind::Macro(_, name) = ctxt.outer_expn().expn_data().kind else { return None };
+        let ExpnKind::Macro(_, name) = ctxt.outer_expn().expn_data().kind else {
+            return None;
+        };
         match (&expr.kind, name.as_str()) {
             (rustc_ast::ExprKind::Lit(_), "include_str") => {
                 let mut files = Vec::new();
@@ -572,10 +591,15 @@ impl<'tcx> Origins<'tcx> {
         let map = self.tcx.sess.source_map();
         let quoted = value.starts_with('"') && value.ends_with('"') && value.len() >= 2;
         let text = if quoted { &value[1..value.len() - 1] } else { value };
-        let call = maker.map(|(_, _, call)| flat(&map.span_to_snippet(call).unwrap_or_default()).replace("$crate::", "")).filter(|call| !call.is_empty());
+        let call = maker
+            .map(|(_, _, call)| flat(&map.span_to_snippet(call).unwrap_or_default()).replace("$crate::", ""))
+            .filter(|call| !call.is_empty());
         let with_call = |source: String| match &call {
             Some(call) if call.chars().count() <= 120 => format!("{source} (`{call}`)"),
-            Some(_) => format!("{source} (a call of `{}`)", maker.map(|(_, name, _)| name.to_string()).unwrap_or_default()),
+            Some(_) => format!(
+                "{source} (a call of `{}`)",
+                maker.map(|(_, name, _)| name.to_string()).unwrap_or_default()
+            ),
             None => source,
         };
         // A string with the value of an environment variable that the compiler read.
@@ -683,7 +707,11 @@ impl<'tcx> Origins<'tcx> {
             Some((Maker::Proc, name, _)) => format!("made by the proc macro `{name}`"),
             Some((_, name, call)) => {
                 let snippet = flat(&map.span_to_snippet(call).unwrap_or_default()).replace("$crate::", "");
-                if snippet.is_empty() { format!("made by `{name}`") } else { format!("made by `{snippet}`") }
+                if snippet.is_empty() {
+                    format!("made by `{name}`")
+                } else {
+                    format!("made by `{snippet}`")
+                }
             }
         }
     }
@@ -697,7 +725,16 @@ impl<'tcx> Origins<'tcx> {
         }
         let snippet = flat(&self.tcx.sess.source_map().span_to_snippet(span).unwrap_or_default());
         if let rustc_ast::ExprKind::IncludedBytes(bytes) = &expr.kind {
-            let mut copy = Origins { tcx: self.tcx, top: self.top, module: self.module.clone(), env: self.env.clone(), read: self.read.clone(), data_files: self.data_files.clone(), bytes: Some(bytes.as_byte_str().to_vec()), context: Vec::new() };
+            let mut copy = Origins {
+                tcx: self.tcx,
+                top: self.top,
+                module: self.module.clone(),
+                env: self.env.clone(),
+                read: self.read.clone(),
+                data_files: self.data_files.clone(),
+                bytes: Some(bytes.as_byte_str().to_vec()),
+                context: Vec::new(),
+            };
             copy.bytes = Some(bytes.as_byte_str().to_vec());
             return copy.origin_inner(expr, snippet);
         }
@@ -713,7 +750,8 @@ impl<'tcx> Origins<'tcx> {
         let snippet = || snippet.clone();
         // A literal with the span of the call in the source and a different text: the compiler
         // made it for the place of the call (`line!()`, `column!()`, `file!()`).
-        let top_literal = matches!(expr.kind, rustc_ast::ExprKind::Lit(_)) && !self.top.is_dummy() && span.lo() == self.top.lo() && span.hi() == self.top.hi();
+        let top_literal =
+            matches!(expr.kind, rustc_ast::ExprKind::Lit(_)) && !self.top.is_dummy() && span.lo() == self.top.lo() && span.hi() == self.top.hi();
         let ctxt = span.ctxt();
         let made_by = if ctxt.is_root() {
             None
@@ -773,8 +811,14 @@ impl<'tcx> MutVisitor for Origins<'tcx> {
         if let Some((source, mark)) = self.origin(expr)
             && self.fully_made(expr)
         {
-            let value = cut(&stable_paths(&flat(&crate::pretty::expr(expr).unwrap_or_else(|cause| crate::pretty::not_known(&cause)))));
-            expr.kind = rustc_ast::ExprKind::Lit(rustc_ast::token::Lit { kind: rustc_ast::token::LitKind::Str, symbol: Symbol::intern(&format!("\u{0}{mark}\u{0}")), suffix: None });
+            let value = cut(&stable_paths(&flat(
+                &crate::pretty::expr(expr).unwrap_or_else(|cause| crate::pretty::not_known(&cause)),
+            )));
+            expr.kind = rustc_ast::ExprKind::Lit(rustc_ast::token::Lit {
+                kind: rustc_ast::token::LitKind::Str,
+                symbol: Symbol::intern(&format!("\u{0}{mark}\u{0}")),
+                suffix: None,
+            });
             self.context.push([source, value]);
             return;
         }
@@ -786,7 +830,15 @@ impl<'tcx> MutVisitor for Origins<'tcx> {
 /// A value of the context on one line, at most 200 characters. A longer value ends with the hash
 /// of its full text, so two values with an equal start are not equal (R65.1-4 compares them).
 fn cut(text: &str) -> String {
-    if text.chars().count() > 200 { format!("{}… (hash {:016x})", text.chars().take(200).collect::<String>(), hash_bytes(text.as_bytes())) } else { text.to_string() }
+    if text.chars().count() > 200 {
+        format!(
+            "{}… (hash {:016x})",
+            text.chars().take(200).collect::<String>(),
+            hash_bytes(text.as_bytes())
+        )
+    } else {
+        text.to_string()
+    }
 }
 
 /// Collects the texts of the expressions of the expanded code (R63.1-5).
@@ -795,7 +847,23 @@ struct Texts<'m>(&'m mut HashMap<SpanKey, Option<String>>);
 impl<'a, 'm> Visitor<'a> for Texts<'m> {
     fn visit_expr(&mut self, expr: &'a rustc_ast::Expr) {
         use rustc_ast::ExprKind;
-        if expr.span.from_expansion() && matches!(expr.kind, ExprKind::Binary(..) | ExprKind::Unary(..) | ExprKind::AssignOp(..) | ExprKind::Index(..) | ExprKind::Let(..) | ExprKind::Path(..) | ExprKind::Lit(..) | ExprKind::Field(..) | ExprKind::Paren(..) | ExprKind::MethodCall(..) | ExprKind::Call(..) | ExprKind::Cast(..)) {
+        if expr.span.from_expansion()
+            && matches!(
+                expr.kind,
+                ExprKind::Binary(..)
+                    | ExprKind::Unary(..)
+                    | ExprKind::AssignOp(..)
+                    | ExprKind::Index(..)
+                    | ExprKind::Let(..)
+                    | ExprKind::Path(..)
+                    | ExprKind::Lit(..)
+                    | ExprKind::Field(..)
+                    | ExprKind::Paren(..)
+                    | ExprKind::MethodCall(..)
+                    | ExprKind::Call(..)
+                    | ExprKind::Cast(..)
+            )
+        {
             // R66.11-1: an expression that the driver cannot print gives no text (the point keeps
             // its source text, as a span with two texts).
             let text = match crate::pretty::expr(expr) {
@@ -878,8 +946,17 @@ fn keep_else_block(expr: &mut rustc_ast::Expr) {
     {
         let span = alternative.span;
         let inner = (**alternative).clone();
-        let mut block = rustc_ast::Block { stmts: Default::default(), id: rustc_ast::DUMMY_NODE_ID, rules: rustc_ast::BlockCheckMode::Default, span };
-        block.stmts.push(rustc_ast::Stmt { id: rustc_ast::DUMMY_NODE_ID, kind: rustc_ast::StmtKind::Expr(Box::new(inner)), span });
+        let mut block = rustc_ast::Block {
+            stmts: Default::default(),
+            id: rustc_ast::DUMMY_NODE_ID,
+            rules: rustc_ast::BlockCheckMode::Default,
+            span,
+        };
+        block.stmts.push(rustc_ast::Stmt {
+            id: rustc_ast::DUMMY_NODE_ID,
+            kind: rustc_ast::StmtKind::Expr(Box::new(inner)),
+            span,
+        });
         alternative.kind = ExprKind::Block(Box::new(block), None);
         alternative.attrs = Default::default();
     }
@@ -901,7 +978,9 @@ fn definition(tcx: TyCtxt<'_>, def: Option<rustc_span::def_id::DefId>, def_site:
 /// The place of a span: the file, the byte range, the first and the last line and column.
 fn place(tcx: TyCtxt<'_>, span: Span) -> (String, [i64; 2], usize, usize, usize, usize) {
     let mut files = Vec::new();
-    let Some((_, start, end)) = crate::spans::range(tcx, span, &mut files) else { return (String::new(), [0, 0], 0, 0, 0, 0) };
+    let Some((_, start, end)) = crate::spans::range(tcx, span, &mut files) else {
+        return (String::new(), [0, 0], 0, 0, 0, 0);
+    };
     let map = tcx.sess.source_map();
     let (lo, hi) = (map.lookup_char_pos(span.lo()), map.lookup_char_pos(span.hi()));
     (files.remove(0), [start, end], lo.line, lo.col.0, hi.line, hi.col.0)
@@ -923,12 +1002,29 @@ fn stable_paths(text: &str) -> String {
 pub fn collect(tcx: TyCtxt<'_>) -> Vec<Expansion> {
     let (_, krate) = tcx.resolver_for_lowering();
     let krate = krate.borrow();
-    let mut walk = Walk { tcx, open: Vec::new(), index: HashMap::new(), stack: Vec::new(), module: Vec::new(), container: String::new(), self_ty: String::new(), names: HashMap::new(), seen: Default::default(), data_files: None };
+    let mut walk = Walk {
+        tcx,
+        open: Vec::new(),
+        index: HashMap::new(),
+        stack: Vec::new(),
+        module: Vec::new(),
+        container: String::new(),
+        self_ty: String::new(),
+        names: HashMap::new(),
+        seen: Default::default(),
+        data_files: None,
+    };
     visit::walk_crate(&mut walk, &krate);
     let crate_name = tcx.crate_name(rustc_span::def_id::LOCAL_CRATE).to_string();
     let mut texts: HashMap<SpanKey, Option<String>> = HashMap::new();
     // The environment variables and the files that the compiler read (R65.1-2).
-    let env: Vec<(String, Option<String>)> = tcx.sess.env_depinfo.lock().iter().map(|(name, value)| (name.to_string(), value.map(|value| value.to_string()))).collect();
+    let env: Vec<(String, Option<String>)> = tcx
+        .sess
+        .env_depinfo
+        .lock()
+        .iter()
+        .map(|(name, value)| (name.to_string(), value.map(|value| value.to_string())))
+        .collect();
     let read: Vec<String> = tcx.sess.file_depinfo.lock().iter().map(|path| path.to_string()).collect();
     let index = walk.index.clone();
     let data_files = walk.data_files.take().unwrap_or_default();
@@ -980,7 +1076,13 @@ pub fn collect(tcx: TyCtxt<'_>) -> Vec<Expansion> {
             Some(Node::Ty(_)) => "ty",
             None => continue,
         };
-        let module = |name: &str| if open.module.is_empty() { format!("{crate_name}::{name}") } else { format!("{crate_name}::{}::{name}", open.module) };
+        let module = |name: &str| {
+            if open.module.is_empty() {
+                format!("{crate_name}::{name}")
+            } else {
+                format!("{crate_name}::{}::{name}", open.module)
+            }
+        };
         let mut items = Vec::new();
         for node in &open.nodes {
             match node {
@@ -1002,8 +1104,21 @@ pub fn collect(tcx: TyCtxt<'_>) -> Vec<Expansion> {
         let text = stable_paths(&text.join(separator).replace("$crate", "crate"));
         // R65.1-1: the text with a mark for each token of the context of the call.
         let (placeless, context) = {
-            let module = if open.module.is_empty() { crate_name.clone() } else { format!("{crate_name}::{}", open.module) };
-            let mut origins = Origins { tcx, top: data.call_site.source_callsite(), module, env: env.clone(), read: read.clone(), data_files: data_files.clone(), bytes: None, context: Vec::new() };
+            let module = if open.module.is_empty() {
+                crate_name.clone()
+            } else {
+                format!("{crate_name}::{}", open.module)
+            };
+            let mut origins = Origins {
+                tcx,
+                top: data.call_site.source_callsite(),
+                module,
+                env: env.clone(),
+                read: read.clone(),
+                data_files: data_files.clone(),
+                bytes: None,
+                context: Vec::new(),
+            };
             let mut copy = open.nodes.clone();
             for node in &mut copy {
                 mark_node(&mut origins, node);
@@ -1012,7 +1127,11 @@ pub fn collect(tcx: TyCtxt<'_>) -> Vec<Expansion> {
                 (String::new(), Vec::new())
             } else {
                 let text: Vec<String> = copy.iter().map(print_node).collect();
-                let context = origins.context.into_iter().map(|[source, value]| [source, stable_paths(&value)]).collect();
+                let context = origins
+                    .context
+                    .into_iter()
+                    .map(|[source, value]| [source, stable_paths(&value)])
+                    .collect();
                 (stable_paths(&text.join(separator).replace("$crate", "crate")), context)
             }
         };

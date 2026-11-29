@@ -22,9 +22,9 @@
 //! no fact. A body that does not have the known form (statements with no effect, and one call
 //! with one argument) keeps its full MIR text.
 
+use rustc_public::CrateDef;
 use rustc_public::mir::{AggregateKind, Body, CastKind, PointerCoercion, Rvalue, StatementKind, TerminatorKind};
 use rustc_public::ty::{RigidTy, TyKind};
-use rustc_public::CrateDef;
 use rustc_span::hygiene::{AstPass, ExpnKind};
 
 /// The last segment of the record name. `semilla-normal` has the same text (`HARNESS_MAIN`).
@@ -37,7 +37,10 @@ pub fn is_harness_main(item: rustc_public::DefId) -> bool {
             return false;
         }
         let def_id = rustc_public::rustc_internal::internal(tcx, item);
-        let generated = matches!(tcx.def_span(def_id).ctxt().outer_expn_data().kind, ExpnKind::AstPass(AstPass::TestHarness));
+        let generated = matches!(
+            tcx.def_span(def_id).ctxt().outer_expn_data().kind,
+            ExpnKind::AstPass(AstPass::TestHarness)
+        );
         generated && tcx.entry_fn(()).is_some_and(|(entry, _)| entry == def_id)
     })
 }
@@ -77,11 +80,14 @@ pub fn text(body: &Body) -> Option<String> {
                     return None;
                 }
                 let ty = func.ty(body.locals()).ok()?;
-                let TyKind::RigidTy(RigidTy::FnDef(def, generics)) = ty.kind() else { return None };
+                let TyKind::RigidTy(RigidTy::FnDef(def, generics)) = ty.kind() else {
+                    return None;
+                };
                 if !generics.0.is_empty() {
                     return None;
                 }
-                let (krate, real) = rustc_middle::ty::tls::with(|tcx| crate::reach::origin(rustc_public::rustc_internal::internal(tcx, def.def_id())));
+                let (krate, real) =
+                    rustc_middle::ty::tls::with(|tcx| crate::reach::origin(rustc_public::rustc_internal::internal(tcx, def.def_id())));
                 runner = Some(format!("{} (the crate `{krate}` defines it as `{real}`)", def.name()));
             }
             TerminatorKind::Return | TerminatorKind::Resume | TerminatorKind::Goto { .. } | TerminatorKind::Abort | TerminatorKind::Unreachable => {}
@@ -89,5 +95,7 @@ pub fn text(body: &Body) -> Option<String> {
         }
     }
     let runner = runner?;
-    Some(format!("test harness main (rustc generates it for a test build)\nrunner: {runner}\nargument: the list of the tests of this target (each test has its own record)\n"))
+    Some(format!(
+        "test harness main (rustc generates it for a test build)\nrunner: {runner}\nargument: the list of the tests of this target (each test has its own record)\n"
+    ))
 }

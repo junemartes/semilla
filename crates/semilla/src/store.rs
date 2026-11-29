@@ -28,17 +28,24 @@ pub fn set_fresh(fresh: bool) {
 /// The cache folder of the user for all repositories. `None` if no variable gives a folder.
 pub fn user_cache() -> Option<PathBuf> {
     let absolute = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute());
-    absolute("SEMILLA_CACHE_DIR").or_else(|| absolute("XDG_CACHE_HOME").map(|dir| dir.join("semilla"))).or_else(|| absolute("HOME").map(|dir| dir.join(".cache/semilla")))
+    absolute("SEMILLA_CACHE_DIR")
+        .or_else(|| absolute("XDG_CACHE_HOME").map(|dir| dir.join("semilla")))
+        .or_else(|| absolute("HOME").map(|dir| dir.join(".cache/semilla")))
 }
 
 /// A stable hash of a text (FNV-1a, 64 bits). The standard hasher can change with the compiler.
 pub fn stable_hash(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3))
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
 }
 
 /// The digest of a text in hexadecimal digits (the first 16 bytes of its SHA-256 digest).
 pub fn digest_text(bytes: &[u8]) -> String {
-    semilla_normal::index::digest_bytes(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+    semilla_normal::index::digest_bytes(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// [R88.5-1] The identity of the Semilla binary of this process (the version of its parser and
@@ -49,7 +56,12 @@ pub fn binary_identity() -> String {
         .get_or_init(|| {
             let path = std::env::current_exe().ok();
             let meta = path.as_ref().and_then(|path| std::fs::metadata(path).ok());
-            let text = format!("{:?}|{:?}|{:?}", path.and_then(|path| std::fs::canonicalize(path).ok()), meta.as_ref().map(|meta| meta.len()), meta.and_then(|meta| meta.modified().ok()));
+            let text = format!(
+                "{:?}|{:?}|{:?}",
+                path.and_then(|path| std::fs::canonicalize(path).ok()),
+                meta.as_ref().map(|meta| meta.len()),
+                meta.and_then(|meta| meta.modified().ok())
+            );
             format!("{:016x}", stable_hash(text.as_bytes()))
         })
         .clone()
@@ -65,7 +77,10 @@ pub fn is_inside(path: &Path, folder: &Path) -> bool {
             if let Ok(real) = std::fs::canonicalize(&current) {
                 return rest.iter().rev().fold(real, |path, name| path.join(name));
             }
-            match (current.file_name().map(|name| name.to_os_string()), current.parent().map(Path::to_path_buf)) {
+            match (
+                current.file_name().map(|name| name.to_os_string()),
+                current.parent().map(Path::to_path_buf),
+            ) {
                 (Some(name), Some(parent)) => {
                     rest.push(name);
                     current = parent;
@@ -113,7 +128,10 @@ impl Store {
 
     /// A new private folder in the temporary folder of the system. `Drop` removes it.
     fn temporary() -> Store {
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|time| time.subsec_nanos()).unwrap_or(0);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|time| time.subsec_nanos())
+            .unwrap_or(0);
         let mut count = 0;
         loop {
             let dir = std::env::temp_dir().join(format!("semilla-nocache-{}-{nanos:09}-{count}", std::process::id()));
@@ -153,7 +171,9 @@ impl Store {
         use std::sync::atomic::AtomicUsize;
         static COUNTER: AtomicUsize = AtomicUsize::new(0);
         let _ = std::fs::create_dir_all(self.dir.join("tmp"));
-        self.dir.join("tmp").join(format!("{name}-{}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed)))
+        self.dir
+            .join("tmp")
+            .join(format!("{name}-{}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed)))
     }
 }
 
@@ -170,7 +190,11 @@ impl Drop for Store {
 /// in the checked repository is never in the list (I5).
 pub fn tool_dirs(repo_root: &Path) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    if let Some(dir) = std::env::current_exe().ok().and_then(|exe| std::fs::canonicalize(exe).ok()).and_then(|exe| exe.parent().map(Path::to_path_buf)) {
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| std::fs::canonicalize(exe).ok())
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+    {
         dirs.push(dir.join("tools"));
         dirs.push(dir);
     }

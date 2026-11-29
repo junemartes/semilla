@@ -66,8 +66,13 @@ impl Ctx {
                 step_group.entry(*step).or_insert_with(|| group.id.clone());
             }
         }
-        let loose: Vec<usize> =
-            data.changeset.steps.iter().map(|step| step.index).filter(|index| !step_group.contains_key(index)).collect();
+        let loose: Vec<usize> = data
+            .changeset
+            .steps
+            .iter()
+            .map(|step| step.index)
+            .filter(|index| !step_group.contains_key(index))
+            .collect();
         let mut synthetic_groups = Vec::new();
         if !loose.is_empty() {
             for index in &loose {
@@ -95,7 +100,11 @@ impl Ctx {
             *counter += 1;
             // The ID of the data, if it has one. Old data has no ID: then `<group>:<n>`.
             // A second subgroup with the same ID also gets the fallback.
-            let mut id = if subgroup.id.is_empty() || used.contains(&subgroup.id) { fallback } else { subgroup.id.clone() };
+            let mut id = if subgroup.id.is_empty() || used.contains(&subgroup.id) {
+                fallback
+            } else {
+                subgroup.id.clone()
+            };
             while used.contains(&id) {
                 id.push('~');
             }
@@ -103,7 +112,11 @@ impl Ctx {
             for claim in &subgroup.claims {
                 claim_subgroup.entry(claim.clone()).or_insert_with(|| id.clone());
             }
-            subgroups.push(SubgroupRef { id, subgroup: subgroup.clone(), synthetic: false });
+            subgroups.push(SubgroupRef {
+                id,
+                subgroup: subgroup.clone(),
+                synthetic: false,
+            });
         }
         for group in &groups {
             let loose: Vec<String> = group
@@ -141,7 +154,13 @@ impl Ctx {
             });
         }
 
-        let graph_index = data.graph.nodes.iter().enumerate().map(|(index, node)| (node.id.clone(), index)).collect();
+        let graph_index = data
+            .graph
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(index, node)| (node.id.clone(), index))
+            .collect();
         let mut callees: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let mut callers: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for edge in data.graph.edges.iter().filter(|edge| edge.kind == GraphEdgeKind::Call) {
@@ -173,14 +192,21 @@ impl Ctx {
             callers,
             tree_index,
         };
-        let hashes = ctx.all_claims().map(|(_, claim)| (claim.id.clone(), review::claim_hash(&ctx, claim))).collect();
+        let hashes = ctx
+            .all_claims()
+            .map(|(_, claim)| (claim.id.clone(), review::claim_hash(&ctx, claim)))
+            .collect();
         ctx.claim_hashes = hashes;
         ctx
     }
 
     /// All claims with their steps, in step order.
     pub fn all_claims(&self) -> impl Iterator<Item = (&Step, &Claim)> {
-        self.data.changeset.steps.iter().flat_map(|step| step.claims.iter().map(move |claim| (step, claim)))
+        self.data
+            .changeset
+            .steps
+            .iter()
+            .flat_map(|step| step.claims.iter().map(move |claim| (step, claim)))
     }
 
     pub fn claim(&self, id: &str) -> Option<&Claim> {
@@ -213,7 +239,13 @@ impl Ctx {
     /// no category.
     pub fn claim_category(&self, claim: &Claim) -> Option<Category> {
         let result = self.results.get(&claim.id)?;
-        result.category.or_else(|| if result.status.is_verified() { ops::op(&claim.op).and_then(|info| info.category) } else { None })
+        result.category.or_else(|| {
+            if result.status.is_verified() {
+                ops::op(&claim.op).and_then(|info| info.category)
+            } else {
+                None
+            }
+        })
     }
 
     /// True if the claim is verified.
@@ -261,10 +293,19 @@ impl Ctx {
         flows
             .iter()
             .find(|flow| flow.function == id)
-            .or_else(|| flows.iter().filter(|flow| id.starts_with(&format!("{}/", flow.function))).max_by_key(|flow| flow.function.len()))
+            .or_else(|| {
+                flows
+                    .iter()
+                    .filter(|flow| id.starts_with(&format!("{}/", flow.function)))
+                    .max_by_key(|flow| flow.function.len())
+            })
             .or_else(|| {
                 // A stub points to code outside its frame, so it does not count.
-                flows.iter().find(|flow| flow.nodes.iter().any(|node| node.kind != FlowKind::Stub && node.anchor.as_deref() == Some(id)))
+                flows.iter().find(|flow| {
+                    flow.nodes
+                        .iter()
+                        .any(|node| node.kind != FlowKind::Stub && node.anchor.as_deref() == Some(id))
+                })
             })
     }
 
@@ -280,7 +321,11 @@ impl Ctx {
         let mut path = item_of(item);
         loop {
             if self.graph_node(path).is_some() {
-                return self.graph_ancestors(path).iter().rev().find_map(|id| self.graph_node(id).and_then(|node| node.file.clone()));
+                return self
+                    .graph_ancestors(path)
+                    .iter()
+                    .rev()
+                    .find_map(|id| self.graph_node(id).and_then(|node| node.file.clone()));
             }
             path = path.rsplit_once("::")?.0;
         }
@@ -324,7 +369,10 @@ pub fn last_segment(id: &str) -> &str {
 /// True if the node `id` contains the anchor text `anchor`: the same node, a node inside the
 /// item, or an item inside the module or crate.
 pub fn contains(id: &str, anchor: &str) -> bool {
-    anchor == id || anchor.strip_prefix(id).is_some_and(|rest| rest.starts_with('/') || (!id.contains('/') && rest.starts_with("::")))
+    anchor == id
+        || anchor
+            .strip_prefix(id)
+            .is_some_and(|rest| rest.starts_with('/') || (!id.contains('/') && rest.starts_with("::")))
 }
 
 /// The display label of a role.

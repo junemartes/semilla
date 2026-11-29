@@ -30,15 +30,47 @@ fn tree(files: &[(&str, &str)]) -> (tempfile::TempDir, Workspace) {
 fn facts(old: &[(&str, &str)], new: &[(&str, &str)]) -> (Vec<(String, Category, bool)>, Vec<String>) {
     let (_a, before) = tree(old);
     let (_b, after) = tree(new);
-    let step = Step { index: 0, intent: "the change".into(), claims: Vec::new(), tree_before: "a".into(), tree_after: "b".into(), reasons: Default::default(), syntax_only: true, build_check: None, agent: Default::default(), tags: Vec::new(), configurations: None };
-    let outcome = verify_step_with(&StepInput { step: &step, before: &before, after: &after }, &NoOracle, &NoOracle, true);
-    (outcome.report.facts.iter().map(|fact| (fact.description.clone(), fact.category, fact.spotlight)).collect(), outcome.report.errors.clone())
+    let step = Step {
+        index: 0,
+        intent: "the change".into(),
+        claims: Vec::new(),
+        tree_before: "a".into(),
+        tree_after: "b".into(),
+        reasons: Default::default(),
+        syntax_only: true,
+        build_check: None,
+        agent: Default::default(),
+        tags: Vec::new(),
+        configurations: None,
+    };
+    let outcome = verify_step_with(
+        &StepInput {
+            step: &step,
+            before: &before,
+            after: &after,
+        },
+        &NoOracle,
+        &NoOracle,
+        true,
+    );
+    (
+        outcome
+            .report
+            .facts
+            .iter()
+            .map(|fact| (fact.description.clone(), fact.category, fact.spotlight))
+            .collect(),
+        outcome.report.errors.clone(),
+    )
 }
 
 /// The one fact of a file that the loader does not parse: `src/unix.rs` keeps its `file` fact and
 /// its spotlight.
 fn only_the_file_fact(lib: &str) {
-    let (found, errors) = facts(&[("src/lib.rs", lib), ("src/unix.rs", "pub fn open() -> u32 { 3 }\n")], &[("src/lib.rs", lib), ("src/unix.rs", "pub fn open() -> u32 { 4 }\n")]);
+    let (found, errors) = facts(
+        &[("src/lib.rs", lib), ("src/unix.rs", "pub fn open() -> u32 { 3 }\n")],
+        &[("src/lib.rs", lib), ("src/unix.rs", "pub fn open() -> u32 { 4 }\n")],
+    );
     assert_eq!(found, [("src/unix.rs: changed".to_string(), Category::File, true)], "{lib}");
     assert!(errors.is_empty(), "{errors:?}");
 }
@@ -49,7 +81,10 @@ fn only_the_file_fact(lib: &str) {
 fn a_mod_line_in_a_macro_input_with_no_file_gives_no_module_and_no_error() {
     let lib = |value: u32| format!("{PICK}pick! {{\n    mod gone;\n}}\npub fn run() -> u32 {{\n    {value}\n}}\n");
     let (found, errors) = facts(&[("src/lib.rs", &lib(1))], &[("src/lib.rs", &lib(2))]);
-    assert_eq!(found, [("changed literal `1` → `2` at `depot::run/tail`".to_string(), Category::Semantics, false)]);
+    assert_eq!(
+        found,
+        [("changed literal `1` → `2` at `depot::run/tail`".to_string(), Category::Semantics, false)]
+    );
     assert!(errors.is_empty(), "{errors:?}");
 }
 
@@ -60,8 +95,16 @@ fn a_mod_line_in_a_macro_input_with_no_file_gives_no_module_and_no_error() {
 fn a_mod_line_in_the_file_of_a_module_names_a_file_below_its_folder() {
     let net = "pick! {\n    mod unix;\n}\n";
     let lib = format!("{PICK}pub mod net;\n");
-    let old = [("src/lib.rs", lib.as_str()), ("src/net.rs", net), ("src/unix.rs", "pub fn open() -> u32 { 3 }\n")];
-    let new = [("src/lib.rs", lib.as_str()), ("src/net.rs", net), ("src/unix.rs", "pub fn open() -> u32 { 4 }\n")];
+    let old = [
+        ("src/lib.rs", lib.as_str()),
+        ("src/net.rs", net),
+        ("src/unix.rs", "pub fn open() -> u32 { 3 }\n"),
+    ];
+    let new = [
+        ("src/lib.rs", lib.as_str()),
+        ("src/net.rs", net),
+        ("src/unix.rs", "pub fn open() -> u32 { 4 }\n"),
+    ];
     let (found, errors) = facts(&old, &new);
     assert_eq!(found, [("src/unix.rs: changed".to_string(), Category::File, true)]);
     assert!(errors.is_empty(), "{errors:?}");
@@ -72,7 +115,9 @@ fn a_mod_line_in_the_file_of_a_module_names_a_file_below_its_folder() {
 // rule+ R59.1-6
 #[test]
 fn a_macro_variable_and_a_definition_in_a_macro_input_name_no_module_file() {
-    only_the_file_fact(&format!("{PICK}pick! {{\n    mod $unix;\n    macro_rules! inner {{\n        () => {{ mod unix; }};\n    }}\n}}\n"));
+    only_the_file_fact(&format!(
+        "{PICK}pick! {{\n    mod $unix;\n    macro_rules! inner {{\n        () => {{ mod unix; }};\n    }}\n}}\n"
+    ));
 }
 
 // The case `macro_module/inline_block_not_top` before design 83: a line in the braces of
@@ -89,5 +134,7 @@ fn a_line_in_an_inline_module_of_a_macro_input_names_no_top_file() {
 // rule+ R59.1-6
 #[test]
 fn a_mod_line_in_a_macro_call_in_a_body_names_no_module_file() {
-    only_the_file_fact(&format!("{PICK}\npub fn run() -> u32 {{\n    pick! {{\n        mod unix;\n    }}\n    3\n}}\n"));
+    only_the_file_fact(&format!(
+        "{PICK}\npub fn run() -> u32 {{\n    pick! {{\n        mod unix;\n    }}\n    3\n}}\n"
+    ));
 }

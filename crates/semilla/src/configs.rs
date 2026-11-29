@@ -58,7 +58,9 @@ pub struct Options {
 
 /// [R85.2-2] The error of a wrong list. The line gives the names that exist.
 pub fn form_error(text: &str) -> anyhow::Error {
-    anyhow::anyhow!("{text}. The names have the form `dev`, `release`, `dev, no default features`, `dev, all features`, `dev, features a,b`, `release, no default features, features a` (as each output prints them), or `full` (the full list)")
+    anyhow::anyhow!(
+        "{text}. The names have the form `dev`, `release`, `dev, no default features`, `dev, all features`, `dev, features a,b`, `release, no default features, features a` (as each output prints them), or `full` (the full list)"
+    )
 }
 
 impl Options {
@@ -79,9 +81,18 @@ impl Options {
         let mut full = false;
         let cargo_words = self.release || !self.features.is_empty() || self.all_features || self.no_default_features;
         if cargo_words {
-            let features: Vec<String> = self.features.iter().flat_map(|list| list.split([',', ' '])).map(str::trim).filter(|name| !name.is_empty()).map(str::to_string).collect();
+            let features: Vec<String> = self
+                .features
+                .iter()
+                .flat_map(|list| list.split([',', ' ']))
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .map(str::to_string)
+                .collect();
             if self.all_features && (self.no_default_features || !features.is_empty()) {
-                return Err(form_error("the option `--all-features` selects each feature: give it with no `--features` and no `--no-default-features`"));
+                return Err(form_error(
+                    "the option `--all-features` selects each feature: give it with no `--features` and no `--no-default-features`",
+                ));
             }
             if let Some(bad) = features.iter().find(|name| !is_feature_name(name)) {
                 return Err(form_error(&format!("`{bad}` is not a feature name")));
@@ -114,7 +125,10 @@ impl Options {
 fn entries(full: bool, mut configs: Vec<Configuration>) -> Vec<String> {
     configs.sort_by(|a, b| (&a.features, a.release).cmp(&(&b.features, b.release)));
     configs.dedup();
-    full.then(|| FULL.to_string()).into_iter().chain(configs.iter().map(Configuration::name)).collect()
+    full.then(|| FULL.to_string())
+        .into_iter()
+        .chain(configs.iter().map(Configuration::name))
+        .collect()
 }
 
 /// True for a feature name of cargo: letters, digits, `_`, `-`, `+`, `.`, and one `/` for a
@@ -155,7 +169,12 @@ pub fn parse_name(name: &str) -> Option<Configuration> {
             rest = tail;
         } else if let Some(tail) = rest.strip_prefix("features ") {
             // The list is the last part of a name.
-            let mut features: Vec<String> = tail.split(['+', ',']).map(str::trim).filter(|name| !name.is_empty()).map(str::to_string).collect();
+            let mut features: Vec<String> = tail
+                .split(['+', ','])
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .map(str::to_string)
+                .collect();
             if features.is_empty() || listed.is_some() || features.iter().any(|name| !is_feature_name(name)) {
                 return None;
             }
@@ -193,12 +212,20 @@ pub fn option_of(config: &Configuration) -> String {
             index += 1;
         }
     }
-    if out.is_empty() { format!("--configuration {}", quote(&config.name())) } else { out.join(" ") }
+    if out.is_empty() {
+        format!("--configuration {}", quote(&config.name()))
+    } else {
+        out.join(" ")
+    }
 }
 
 /// The text of a command line word in single quotes, if it needs them.
 pub fn quote(text: &str) -> String {
-    if !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric() || "-_.,+/:=".contains(c)) { text.to_string() } else { format!("'{}'", text.replace('\'', "'\\''")) }
+    if !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric() || "-_.,+/:=".contains(c)) {
+        text.to_string()
+    } else {
+        format!("'{}'", text.replace('\'', "'\\''"))
+    }
 }
 
 /// [R85.2-1] The options of a command line that give a list (for a suggested command): one
@@ -212,15 +239,29 @@ pub fn command_options(list: &[String]) -> Vec<String> {
 /// no such setting. A value that is not a list of texts is an error.
 pub fn setting(manifest: &str) -> anyhow::Result<Option<Vec<String>>> {
     let Ok(table) = manifest.parse::<toml::Table>() else { return Ok(None) };
-    let found = ["workspace", "package"].iter().find_map(|section| table.get(*section)?.get("metadata")?.get("semilla")?.get("configurations").cloned());
+    let found = ["workspace", "package"]
+        .iter()
+        .find_map(|section| table.get(*section)?.get("metadata")?.get("semilla")?.get("configurations").cloned());
     let Some(value) = found else { return Ok(None) };
-    let list = value.as_array().ok_or_else(|| form_error("the setting `configurations` of the manifest is not a list"))?;
+    let list = value
+        .as_array()
+        .ok_or_else(|| form_error("the setting `configurations` of the manifest is not a list"))?;
     let mut names = Vec::new();
     for entry in list {
-        names.push(entry.as_str().ok_or_else(|| form_error("an entry of the setting `configurations` of the manifest is not a text"))?.to_string());
+        names.push(
+            entry
+                .as_str()
+                .ok_or_else(|| form_error("an entry of the setting `configurations` of the manifest is not a text"))?
+                .to_string(),
+        );
     }
-    let options = Options { configurations: names, ..Options::default() };
-    let list = options.list().map_err(|error| anyhow::anyhow!("the setting `configurations` of the manifest: {error}"))?;
+    let options = Options {
+        configurations: names,
+        ..Options::default()
+    };
+    let list = options
+        .list()
+        .map_err(|error| anyhow::anyhow!("the setting `configurations` of the manifest: {error}"))?;
     Ok(list.filter(|list| !list.is_empty()))
 }
 
@@ -230,7 +271,11 @@ pub fn setting(manifest: &str) -> anyhow::Result<Option<Vec<String>>> {
 /// the setting, else `dev`.
 pub fn resolve(stored: Option<&[String]>, setting: Option<Vec<String>>) -> anyhow::Result<Option<Vec<Configuration>>> {
     let Some(stored) = stored else { return Ok(None) };
-    let entries: Vec<String> = if stored.is_empty() { setting.unwrap_or_else(|| vec![Configuration::DEV.name()]) } else { stored.to_vec() };
+    let entries: Vec<String> = if stored.is_empty() {
+        setting.unwrap_or_else(|| vec![Configuration::DEV.name()])
+    } else {
+        stored.to_vec()
+    };
     if entries.iter().any(|entry| entry == FULL) {
         return Ok(None);
     }
@@ -250,30 +295,73 @@ mod tests {
     // rule+ R85.2-1
     #[test]
     fn the_options_give_one_list_in_a_fixed_order() {
-        let options = Options { release: true, features: vec!["b,a".into()], configurations: vec!["dev".into(), "full".into()], ..Options::default() };
-        assert_eq!(options.list().unwrap(), Some(vec!["full".to_string(), "dev".into(), "release, features a,b".into()]));
-        let other = Options { configurations: vec!["release, features a+b".into(), "full".into(), "dev".into()], release: false, ..Options::default() };
-        assert_eq!(other.list().unwrap(), Some(vec!["full".to_string(), "dev".into(), "release, features a,b".into()]));
+        let options = Options {
+            release: true,
+            features: vec!["b,a".into()],
+            configurations: vec!["dev".into(), "full".into()],
+            ..Options::default()
+        };
+        assert_eq!(
+            options.list().unwrap(),
+            Some(vec!["full".to_string(), "dev".into(), "release, features a,b".into()])
+        );
+        let other = Options {
+            configurations: vec!["release, features a+b".into(), "full".into(), "dev".into()],
+            release: false,
+            ..Options::default()
+        };
+        assert_eq!(
+            other.list().unwrap(),
+            Some(vec!["full".to_string(), "dev".into(), "release, features a,b".into()])
+        );
         assert_eq!(Options::default().list().unwrap(), None);
         // Each printed name reads back as its configuration.
-        for name in ["dev", "release", "dev, no default features", "release, all features", "dev, features a,b", "release, no default features, features x", "dev, no default features (libraries and binaries only)"] {
+        for name in [
+            "dev",
+            "release",
+            "dev, no default features",
+            "release, all features",
+            "dev, features a,b",
+            "release, no default features, features x",
+            "dev, no default features (libraries and binaries only)",
+        ] {
             let config = parse_name(name).unwrap();
             assert_eq!(config.name(), name.trim_end_matches(Configuration::NARROW));
         }
         assert_eq!(option_of(&parse_name("release, features a,b").unwrap()), "--release --features a,b");
         assert_eq!(option_of(&Configuration::DEV), "--configuration dev");
-        assert_eq!(command_options(&["release, all features".to_string()]), ["--configuration 'release, all features'"]);
+        assert_eq!(
+            command_options(&["release, all features".to_string()]),
+            ["--configuration 'release, all features'"]
+        );
     }
 
     // rule- R85.2-1
     #[test]
     fn a_wrong_name_or_a_wrong_pair_of_words_is_an_error() {
-        for name in ["debug", "dev, features", "dev, all features, features a", "dev,, release", "release, all features, no default features", "dev, features a b"] {
-            let options = Options { configurations: vec![name.into()], ..Options::default() };
+        for name in [
+            "debug",
+            "dev, features",
+            "dev, all features, features a",
+            "dev,, release",
+            "release, all features, no default features",
+            "dev, features a b",
+        ] {
+            let options = Options {
+                configurations: vec![name.into()],
+                ..Options::default()
+            };
             let error = options.list().unwrap_err().to_string();
-            assert!(error.contains("is not the name of a configuration") && error.contains("`dev, features a,b`"), "{name}: {error}");
+            assert!(
+                error.contains("is not the name of a configuration") && error.contains("`dev, features a,b`"),
+                "{name}: {error}"
+            );
         }
-        let options = Options { all_features: true, features: vec!["a".into()], ..Options::default() };
+        let options = Options {
+            all_features: true,
+            features: vec!["a".into()],
+            ..Options::default()
+        };
         assert!(options.list().unwrap_err().to_string().contains("`--all-features`"));
     }
 
@@ -284,14 +372,24 @@ mod tests {
         assert_eq!(setting(text).unwrap(), Some(vec!["dev".to_string(), "release, all features".into()]));
         let workspace = "[workspace.metadata.semilla]\nconfigurations = [\"full\"]\n[package.metadata.semilla]\nconfigurations = [\"dev\"]\n";
         assert_eq!(setting(workspace).unwrap(), Some(vec!["full".to_string()]));
-        assert_eq!(resolve(Some(&[]), setting(text).unwrap()).unwrap().map(|list| list.iter().map(Configuration::name).collect::<Vec<_>>()), Some(vec!["dev".to_string(), "release, all features".into()]));
+        assert_eq!(
+            resolve(Some(&[]), setting(text).unwrap())
+                .unwrap()
+                .map(|list| list.iter().map(Configuration::name).collect::<Vec<_>>()),
+            Some(vec!["dev".to_string(), "release, all features".into()])
+        );
     }
 
     // rule- R85.2-3
     #[test]
     fn a_manifest_with_no_setting_or_a_bad_setting() {
         assert_eq!(setting("[package]\nname = \"a\"\n").unwrap(), None);
-        assert!(setting("[package.metadata.semilla]\nconfigurations = [\"debug\"]\n").unwrap_err().to_string().contains("`debug`"));
+        assert!(
+            setting("[package.metadata.semilla]\nconfigurations = [\"debug\"]\n")
+                .unwrap_err()
+                .to_string()
+                .contains("`debug`")
+        );
         assert!(setting("[package.metadata.semilla]\nconfigurations = \"dev\"\n").is_err());
         // An option replaces the setting: a stored list that is not empty does not read it.
         let list = resolve(Some(&["release".to_string()]), Some(vec!["dev".into()])).unwrap().unwrap();

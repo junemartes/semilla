@@ -78,7 +78,10 @@ pub fn defined_text(text: &str, pairs: &[(String, String)]) -> String {
     let mut at = 0;
     while at < text.len() {
         if path_start(text, at)
-            && let Some((printed, defined)) = pairs.iter().map(|pair| (&pair.0, &pair.1)).find(|(printed, _)| text[at..].starts_with(printed.as_str()) && text.as_bytes().get(at + printed.len()).is_none_or(|c| !ident(*c)))
+            && let Some((printed, defined)) = pairs
+                .iter()
+                .map(|pair| (&pair.0, &pair.1))
+                .find(|(printed, _)| text[at..].starts_with(printed.as_str()) && text.as_bytes().get(at + printed.len()).is_none_or(|c| !ident(*c)))
         {
             out.push_str(defined);
             at += printed.len();
@@ -174,7 +177,10 @@ fn type_path(ty: &str) -> Option<(String, Vec<String>)> {
             let close = closing(ty, open)?;
             (close + 1 == ty.len()).then(|| (ty[..open].to_string(), split_top(&ty[open + 1..close])))
         }
-        None => ty.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == ':').then(|| (ty.to_string(), Vec::new())),
+        None => ty
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == ':')
+            .then(|| (ty.to_string(), Vec::new())),
     }
 }
 
@@ -197,7 +203,9 @@ fn replace_words(text: &str, map: &BTreeMap<String, String>) -> String {
     let mut at = 0;
     while at < text.len() {
         if ident(bytes[at]) && path_start(text, at) {
-            let end = text[at..].find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map_or(text.len(), |len| at + len);
+            let end = text[at..]
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .map_or(text.len(), |len| at + len);
             let word = &text[at..end];
             let in_path = text[end..].starts_with("::");
             match map.get(word) {
@@ -220,7 +228,11 @@ fn generic_names(text: &str) -> Vec<String> {
     let Some(start) = first.find(" generics <") else { return Vec::new() };
     let rest = &first[start + " generics <".len()..];
     let end = rest.rfind('>').unwrap_or(rest.len());
-    rest[..end].split(", ").filter_map(|part| part.split_once('#').map(|(name, _)| name.to_string())).filter(|name| !name.starts_with('\'') && !name.is_empty()).collect()
+    rest[..end]
+        .split(", ")
+        .filter_map(|part| part.split_once('#').map(|(name, _)| name.to_string()))
+        .filter(|name| !name.starts_with('\'') && !name.is_empty())
+        .collect()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -252,7 +264,13 @@ fn parse_place(text: &str) -> Option<(Place, usize)> {
         if digits == 0 || rest.as_bytes().get(digits).is_some_and(|c| ident(*c)) {
             return None;
         }
-        return Some((Place { root: rest[..digits].parse().ok()?, projs: Vec::new() }, 1 + digits));
+        return Some((
+            Place {
+                root: rest[..digits].parse().ok()?,
+                projs: Vec::new(),
+            },
+            1 + digits,
+        ));
     }
     if let Some(rest) = text.strip_prefix("(*") {
         let (mut inner, len) = parse_place(rest)?;
@@ -326,8 +344,20 @@ fn parse_agg(text: &str) -> Option<(Agg, usize)> {
     if let Some(rest) = text.strip_prefix("tuple(") {
         let close = closing(text, "tuple".len())?;
         let inner = &rest[..close - "tuple(".len()];
-        let fields = split_top(inner).into_iter().enumerate().map(|(index, operand)| (index.to_string(), operand)).collect();
-        return Some((Agg { path: String::new(), args: Vec::new(), variant: None, fields }, close + 1));
+        let fields = split_top(inner)
+            .into_iter()
+            .enumerate()
+            .map(|(index, operand)| (index.to_string(), operand))
+            .collect();
+        return Some((
+            Agg {
+                path: String::new(),
+                args: Vec::new(),
+                variant: None,
+                fields,
+            },
+            close + 1,
+        ));
     }
     let rest = text.strip_prefix("adt ")?;
     let fields_at = find_top(rest, " fields {")?;
@@ -356,9 +386,16 @@ fn parse_agg(text: &str) -> Option<(Agg, usize)> {
 
 fn print_agg(agg: &Agg) -> String {
     if agg.path.is_empty() {
-        return format!("tuple({})", agg.fields.iter().map(|(_, operand)| operand.as_str()).collect::<Vec<_>>().join(", "));
+        return format!(
+            "tuple({})",
+            agg.fields.iter().map(|(_, operand)| operand.as_str()).collect::<Vec<_>>().join(", ")
+        );
     }
-    let args = if agg.args.is_empty() { String::new() } else { format!("::<{}>", agg.args.join(", ")) };
+    let args = if agg.args.is_empty() {
+        String::new()
+    } else {
+        format!("::<{}>", agg.args.join(", "))
+    };
     let variant = agg.variant.as_ref().map(|variant| format!(" variant {variant}")).unwrap_or_default();
     let fields: Vec<String> = agg.fields.iter().map(|(name, operand)| format!("{name}: {operand}")).collect();
     format!("adt {}{args}{variant} fields {{{}}}", agg.path, fields.join(", "))
@@ -440,7 +477,11 @@ pub(crate) struct TypeMap {
 impl TypeMap {
     /// The type texts of the pair for the reader.
     pub(crate) fn types(&self) -> (String, String) {
-        let new = if self.new_args.is_empty() { self.new_path.clone() } else { format!("{}<{}>", self.new_path, self.new_args.join(", ")) };
+        let new = if self.new_args.is_empty() {
+            self.new_path.clone()
+        } else {
+            format!("{}<{}>", self.new_path, self.new_args.join(", "))
+        };
         (self.old.clone(), new)
     }
 }
@@ -472,7 +513,8 @@ fn reads(value: &str, defs: &BTreeMap<usize, (usize, String)>, depth: usize, out
     let mut at = 0;
     while at < value.len() {
         let rest = &value[at..];
-        if (rest.starts_with('(') || rest.starts_with('_')) && path_start(value, at)
+        if (rest.starts_with('(') || rest.starts_with('_'))
+            && path_start(value, at)
             && let Some((place, len)) = parse_place(rest)
         {
             if place.root == 1 {
@@ -556,17 +598,28 @@ thread_local! {
 /// of 8), has the same token text in the two trees. A name of no item (a type of another crate,
 /// a type parameter) adds nothing.
 fn same_declarations(text: &str, trees: [&Workspace; 2]) -> Result<(), String> {
-    let words = |text: &str| -> Vec<String> { text.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|word| word.chars().next().is_some_and(char::is_uppercase)).map(str::to_string).collect() };
+    let words = |text: &str| -> Vec<String> {
+        text.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .filter(|word| word.chars().next().is_some_and(char::is_uppercase))
+            .map(str::to_string)
+            .collect()
+    };
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut todo: Vec<(String, usize)> = words(text).into_iter().map(|word| (word, 0)).collect();
     while let Some((word, depth)) = todo.pop() {
         if depth > 8 || !seen.insert(word.clone()) {
             continue;
         }
-        for (path, item) in trees[0].items.iter().filter(|(path, item)| path.rsplit("::").next() == Some(word.as_str()) && matches!(item.kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Type)) {
+        for (path, item) in trees[0].items.iter().filter(|(path, item)| {
+            path.rsplit("::").next() == Some(word.as_str()) && matches!(item.kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Type)
+        }) {
             match trees[1].items.get(path) {
                 Some(other) if other.text == item.text => todo.extend(words(&item.text).into_iter().map(|word| (word, depth + 1))),
-                _ => return Err(format!("`same_item` of `{text}`: the step changes the declaration of `{path}` ({RULE_SAME_ITEM})")),
+                _ => {
+                    return Err(format!(
+                        "`same_item` of `{text}`: the step changes the declaration of `{path}` ({RULE_SAME_ITEM})"
+                    ));
+                }
             }
         }
     }
@@ -614,14 +667,23 @@ fn classify(operand: &str, defs: &BTreeMap<usize, (usize, String)>, depth: usize
     if read.is_empty() && !whole {
         // A value that reads no part of the old value: a call with no input (a default) or an
         // operation of constants.
-        let callee = defs.get(&parse_place(operand).map(|(place, _)| place.root).unwrap_or(usize::MAX)).and_then(|(_, def)| def.find('{').and_then(|open| closing(def, open).map(|close| strip_facade(&def[open + 1..close]))));
+        let callee = defs
+            .get(&parse_place(operand).map(|(place, _)| place.root).unwrap_or(usize::MAX))
+            .and_then(|(_, def)| {
+                def.find('{')
+                    .and_then(|open| closing(def, open).map(|close| strip_facade(&def[open + 1..close])))
+            });
         return Class::New(match callee {
             Some(callee) => format!("a call with no input: `{callee}`"),
             None => "a value that reads no part of the old value".to_string(),
         });
     }
     let fields: Vec<String> = read.iter().map(|projs| format!("`{}`", chain_text(&strip_projs(projs)))).collect();
-    Class::Computed(if whole { "from the whole old value".to_string() } else { format!("from {}", fields.join(", ")) })
+    Class::Computed(if whole {
+        "from the whole old value".to_string()
+    } else {
+        format!("from {}", fields.join(", "))
+    })
 }
 
 fn strip_projs(projs: &[Proj]) -> Vec<Proj> {
@@ -662,7 +724,9 @@ fn arm_variants(mir: &Mir, defs: &BTreeMap<usize, (usize, String)>) -> BTreeMap<
                 if slot.as_deref() != Some(variant) {
                     *slot = None;
                 }
-                let Some(last) = mir.blocks.get(&block).and_then(|list| list.last()) else { continue };
+                let Some(last) = mir.blocks.get(&block).and_then(|list| list.last()) else {
+                    continue;
+                };
                 let last = &mir.elements[*last].0;
                 if let Some(next) = last.strip_prefix("goto -> bb").and_then(|rest| rest.parse::<usize>().ok()) {
                     todo.push(next);
@@ -670,7 +734,9 @@ fn arm_variants(mir: &Mir, defs: &BTreeMap<usize, (usize, String)>) -> BTreeMap<
             }
         }
     }
-    out.into_iter().filter_map(|(block, variant)| Some((block, strip_facade(&variant?)))).collect()
+    out.into_iter()
+        .filter_map(|(block, variant)| Some((block, strip_facade(&variant?))))
+        .collect()
 }
 
 /// The fields of a type of a tree, in the order of the printer (by name), by variant (empty: a
@@ -681,13 +747,29 @@ fn tree_fields(tree: &Workspace, path: &str) -> Option<BTreeMap<String, Vec<Stri
     match item.kind {
         ItemKind::Struct => {
             let prefix = format!("{path}.");
-            out.insert(String::new(), tree.items.range(prefix.clone()..).take_while(|(key, _)| key.starts_with(&prefix)).filter(|(_, item)| item.kind == ItemKind::Field).map(|(key, _)| key.clone()).collect());
+            out.insert(
+                String::new(),
+                tree.items
+                    .range(prefix.clone()..)
+                    .take_while(|(key, _)| key.starts_with(&prefix))
+                    .filter(|(_, item)| item.kind == ItemKind::Field)
+                    .map(|(key, _)| key.clone())
+                    .collect(),
+            );
         }
         ItemKind::Enum => {
             for variant in &item.members {
                 let at = format!("{path}::{variant}");
                 let prefix = format!("{at}.");
-                out.insert(at.clone(), tree.items.range(prefix.clone()..).take_while(|(key, _)| key.starts_with(&prefix)).filter(|(_, item)| item.kind == ItemKind::Field).map(|(key, _)| key.clone()).collect());
+                out.insert(
+                    at.clone(),
+                    tree.items
+                        .range(prefix.clone()..)
+                        .take_while(|(key, _)| key.starts_with(&prefix))
+                        .filter(|(_, item)| item.kind == ItemKind::Field)
+                        .map(|(key, _)| key.clone())
+                        .collect(),
+                );
             }
         }
         _ => return None,
@@ -707,7 +789,8 @@ pub(crate) fn read_table(text: &str, trees: [&Workspace; 2]) -> Result<TypeMap, 
     // a value (`(*_1)` is `_1`), with the two trees in the other order.
     let mir = parse_mir(text);
     let param = mir.locals.get(&1).cloned().unwrap_or_default();
-    if mir.args == 1 && param.starts_with('&') && param.contains("after::") && !mir.ret.trim_start().starts_with('&') && mir.ret.contains("before::") {
+    if mir.args == 1 && param.starts_with('&') && param.contains("after::") && !mir.ret.trim_start().starts_with('&') && mir.ret.contains("before::")
+    {
         let plain = param.trim_start_matches('&').trim_start().trim_start_matches("mut ").to_string();
         let viewed = text.replacen(&format!("_1: {param}"), &format!("_1: {plain}"), 1).replace("(*_1)", "_1");
         let mut map = read_forward(&viewed, [trees[1], trees[0]])?;
@@ -732,7 +815,10 @@ fn read_forward(text: &str, trees: [&Workspace; 2]) -> Result<TypeMap, String> {
 fn read_fields(text: &str, trees: [&Workspace; 2]) -> Result<TypeMap, String> {
     let mir = parse_mir(text);
     if mir.args != 1 {
-        return Err(format!("the conversion has {} parameter(s): it has one, the old value ({RULE_FORM})", mir.args));
+        return Err(format!(
+            "the conversion has {} parameter(s): it has one, the old value ({RULE_FORM})",
+            mir.args
+        ));
     }
     let old = strip_facade(mir.locals.get(&1).map(String::as_str).unwrap_or(""));
     let new = strip_facade(&mir.ret);
@@ -740,19 +826,32 @@ fn read_fields(text: &str, trees: [&Workspace; 2]) -> Result<TypeMap, String> {
         return Err(format!("the new type `{new}` is not a struct or an enum of the new tree ({RULE_FORM})"));
     };
     if old.starts_with('&') || new.starts_with('&') {
-        return Err(format!("the old value `{old}` is a reference: the conversion takes the old value ({RULE_FORM})"));
+        return Err(format!(
+            "the old value `{old}` is a reference: the conversion takes the old value ({RULE_FORM})"
+        ));
     }
     let holes = generic_names(text);
     let defs = definitions(&mir);
     let arms = arm_variants(&mir, &defs);
-    let mut map = TypeMap { new_path: new_path.clone(), new_args, old: old.clone(), holes, ..TypeMap::default() };
+    let mut map = TypeMap {
+        new_path: new_path.clone(),
+        new_args,
+        old: old.clone(),
+        holes,
+        ..TypeMap::default()
+    };
     // The fields of the old type.
     if let Some(parts) = tuple_parts(&old) {
-        map.old_fields.insert(String::new(), (0..parts.len()).map(|index| index.to_string()).collect());
+        map.old_fields
+            .insert(String::new(), (0..parts.len()).map(|index| index.to_string()).collect());
     } else if let Some((old_path, _)) = type_path(&old) {
         match tree_fields(trees[0], &old_path) {
             Some(fields) => map.old_fields = fields,
-            None => return Err(format!("the old type `{old}` is not a tuple, a struct, or an enum of the old tree ({RULE_FORM})")),
+            None => {
+                return Err(format!(
+                    "the old type `{old}` is not a tuple, a struct, or an enum of the old tree ({RULE_FORM})"
+                ));
+            }
         }
     } else {
         return Err(format!("the old type `{old}` is not a tuple, a struct, or an enum ({RULE_FORM})"));
@@ -776,12 +875,17 @@ fn read_fields(text: &str, trees: [&Workspace; 2]) -> Result<TypeMap, String> {
             },
         };
         let Some(agg) = agg.filter(|agg| strip_facade(&agg.path) == new_path) else {
-            return Err(format!("the result of the conversion is not a value of `{new}` made at its place (`_0 = {}`): Semilla reads the fields of a struct or a variant expression ({RULE_TABLE})", strip_facade(value)));
+            return Err(format!(
+                "the result of the conversion is not a value of `{new}` made at its place (`_0 = {}`): Semilla reads the fields of a struct or a variant expression ({RULE_TABLE})",
+                strip_facade(value)
+            ));
         };
         let variant = agg.variant.as_ref().map(|variant| strip_facade(variant));
         let key = variant.clone().unwrap_or_default();
         if !produced.insert(key.clone()) {
-            return Err(format!("the conversion makes the variant `{key}` at two places: Semilla reads one place for each variant ({RULE_TABLE})"));
+            return Err(format!(
+                "the conversion makes the variant `{key}` at two places: Semilla reads one place for each variant ({RULE_TABLE})"
+            ));
         }
         let old_variant = arms.get(block).cloned();
         let mut all = true;
@@ -797,7 +901,9 @@ fn read_fields(text: &str, trees: [&Workspace; 2]) -> Result<TypeMap, String> {
                     Class::Maps(old_projs) => {
                         let old_projs = strip_projs(&old_projs);
                         // A second new field of one old field, or of a part of it, is no map.
-                        let overlap = mapped_old.iter().any(|known| known.starts_with(&old_projs) || old_projs.starts_with(known));
+                        let overlap = mapped_old
+                            .iter()
+                            .any(|known| known.starts_with(&old_projs) || old_projs.starts_with(known));
                         let down_ok = match (&old_variant, old_projs.first()) {
                             (Some(arm), Some(Proj::Down(down))) => down == arm,
                             (Some(_), _) => old_projs.is_empty(),
@@ -806,36 +912,102 @@ fn read_fields(text: &str, trees: [&Workspace; 2]) -> Result<TypeMap, String> {
                         };
                         if overlap || !down_ok {
                             all = false;
-                            let detail = if overlap { format!("a second copy of `{}`", old_text(&old, &old_projs)) } else { format!("from `{}` in another arm", old_text(&old, &old_projs)) };
-                            lines.push((chain, Line { new: shown, old: String::new(), kind: "computed".into(), detail }));
+                            let detail = if overlap {
+                                format!("a second copy of `{}`", old_text(&old, &old_projs))
+                            } else {
+                                format!("from `{}` in another arm", old_text(&old, &old_projs))
+                            };
+                            lines.push((
+                                chain,
+                                Line {
+                                    new: shown,
+                                    old: String::new(),
+                                    kind: "computed".into(),
+                                    detail,
+                                },
+                            ));
                         } else {
                             mapped_old.insert(old_projs.clone());
-                            lines.push((chain.clone(), Line { new: shown, old: old_text(&old, &old_projs), kind: "maps".into(), detail: String::new() }));
-                            map.chains.push(Chain { new: chain, old: old_projs, borrow: false });
+                            lines.push((
+                                chain.clone(),
+                                Line {
+                                    new: shown,
+                                    old: old_text(&old, &old_projs),
+                                    kind: "maps".into(),
+                                    detail: String::new(),
+                                },
+                            ));
+                            map.chains.push(Chain {
+                                new: chain,
+                                old: old_projs,
+                                borrow: false,
+                            });
                         }
                     }
                     Class::Borrow(old_projs) => {
                         // [R106.3-2] A field that is a reference to an old field maps through the
                         // borrow; a second reference to the same old field is an alias: no map.
                         let old_projs = strip_projs(&old_projs);
-                        let overlap = mapped_old.iter().any(|known| known.starts_with(&old_projs) || old_projs.starts_with(known));
+                        let overlap = mapped_old
+                            .iter()
+                            .any(|known| known.starts_with(&old_projs) || old_projs.starts_with(known));
                         if overlap || old_projs.is_empty() || matches!(old_projs.first(), Some(Proj::Down(_))) {
                             all = false;
-                            let detail = if overlap { format!("a second reference to `{}`: an alias", old_text(&old, &old_projs)) } else { "a reference to the whole old value".to_string() };
-                            lines.push((chain, Line { new: shown, old: String::new(), kind: "computed".into(), detail }));
+                            let detail = if overlap {
+                                format!("a second reference to `{}`: an alias", old_text(&old, &old_projs))
+                            } else {
+                                "a reference to the whole old value".to_string()
+                            };
+                            lines.push((
+                                chain,
+                                Line {
+                                    new: shown,
+                                    old: String::new(),
+                                    kind: "computed".into(),
+                                    detail,
+                                },
+                            ));
                         } else {
                             mapped_old.insert(old_projs.clone());
-                            lines.push((chain.clone(), Line { new: shown, old: old_text(&old, &old_projs), kind: "maps".into(), detail: format!("through a borrow ({RULE_BORROW})") }));
-                            map.chains.push(Chain { new: chain, old: old_projs, borrow: true });
+                            lines.push((
+                                chain.clone(),
+                                Line {
+                                    new: shown,
+                                    old: old_text(&old, &old_projs),
+                                    kind: "maps".into(),
+                                    detail: format!("through a borrow ({RULE_BORROW})"),
+                                },
+                            ));
+                            map.chains.push(Chain {
+                                new: chain,
+                                old: old_projs,
+                                borrow: true,
+                            });
                         }
                     }
                     Class::New(detail) => {
                         all = false;
-                        lines.push((chain, Line { new: shown, old: String::new(), kind: "new".into(), detail }));
+                        lines.push((
+                            chain,
+                            Line {
+                                new: shown,
+                                old: String::new(),
+                                kind: "new".into(),
+                                detail,
+                            },
+                        ));
                     }
                     Class::Computed(detail) => {
                         all = false;
-                        lines.push((chain, Line { new: shown, old: String::new(), kind: "computed".into(), detail }));
+                        lines.push((
+                            chain,
+                            Line {
+                                new: shown,
+                                old: String::new(),
+                                kind: "computed".into(),
+                                detail,
+                            },
+                        ));
                     }
                 }
             }
@@ -844,11 +1016,21 @@ fn read_fields(text: &str, trees: [&Workspace; 2]) -> Result<TypeMap, String> {
         let _ = index;
     }
     if produced.is_empty() {
-        return Err(format!("the conversion makes no value of `{new}`: each path of its code ends before a result ({RULE_TABLE})"));
+        return Err(format!(
+            "the conversion makes no value of `{new}`: each path of its code ends before a result ({RULE_TABLE})"
+        ));
     }
     // A variant of the new type that no old value converts to.
     for variant in new_fields.keys().filter(|variant| !variant.is_empty() && !produced.contains(*variant)) {
-        lines.push((vec![Proj::Down(variant.clone())], Line { new: variant.clone(), old: String::new(), kind: "new".into(), detail: "no old value converts to this variant".into() }));
+        lines.push((
+            vec![Proj::Down(variant.clone())],
+            Line {
+                new: variant.clone(),
+                old: String::new(),
+                kind: "new".into(),
+                detail: "no old value converts to this variant".into(),
+            },
+        ));
     }
     // [R103.2-1] Each field of the old type that the conversion does not read is dropped.
     let mut read = BTreeSet::new();
@@ -863,11 +1045,26 @@ fn read_fields(text: &str, trees: [&Workspace; 2]) -> Result<TypeMap, String> {
                 let field_proj = Proj::Field(field.clone(), String::new());
                 let is_read = read.iter().any(|projs| {
                     let skip = usize::from(matches!(projs.first(), Some(Proj::Down(down)) if down == variant));
-                    (variant.is_empty() || skip == 1) && projs.get(skip).is_some_and(|proj| matches!((proj, &field_proj), (Proj::Field(a, _), Proj::Field(b, _)) if a == b))
+                    (variant.is_empty() || skip == 1)
+                        && projs
+                            .get(skip)
+                            .is_some_and(|proj| matches!((proj, &field_proj), (Proj::Field(a, _), Proj::Field(b, _)) if a == b))
                 });
                 if !is_read {
-                    let shown = if variant.is_empty() { old_text(&old, &[Proj::Field(field.clone(), String::new())]) } else { field.clone() };
-                    lines.push((Vec::new(), Line { new: String::new(), old: shown, kind: "dropped".into(), detail: "the conversion does not read it".into() }));
+                    let shown = if variant.is_empty() {
+                        old_text(&old, &[Proj::Field(field.clone(), String::new())])
+                    } else {
+                        field.clone()
+                    };
+                    lines.push((
+                        Vec::new(),
+                        Line {
+                            new: String::new(),
+                            old: shown,
+                            kind: "dropped".into(),
+                            detail: "the conversion does not read it".into(),
+                        },
+                    ));
                 }
             }
         }
@@ -879,7 +1076,11 @@ fn read_fields(text: &str, trees: [&Workspace; 2]) -> Result<TypeMap, String> {
         }
         let Some(old_variant) = old_variant else { continue };
         let old_count = map.old_fields.get(old_variant).map_or(0, Vec::len);
-        let mapped = map.chains.iter().filter(|chain| chain.new.first() == Some(&Proj::Down(new_variant.clone()))).count();
+        let mapped = map
+            .chains
+            .iter()
+            .filter(|chain| chain.new.first() == Some(&Proj::Down(new_variant.clone())))
+            .count();
         if old_count == mapped {
             map.variants.push((new_variant.clone(), old_variant.clone()));
         }
@@ -1004,10 +1205,10 @@ impl TypeMap {
         let bytes = new.as_bytes();
         let mut changed = false;
         while at < new.len() {
-            if path_start(&new, at)
-                && ident(bytes[at])
-            {
-                let end = new[at..].find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == ':')).map_or(new.len(), |len| at + len);
+            if path_start(&new, at) && ident(bytes[at]) {
+                let end = new[at..]
+                    .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == ':'))
+                    .map_or(new.len(), |len| at + len);
                 let path = &new[at..end];
                 let last = path.rsplit("::").next().unwrap_or(path);
                 // A path of the new type: its last part is the name of the new type, and the
@@ -1050,7 +1251,10 @@ impl TypeMap {
 
     /// [R103.3-1] A place of the new code in the old names.
     fn place_back(&self, place: &Place) -> Result<Place, Miss> {
-        let mut out = Place { root: place.root, projs: Vec::new() };
+        let mut out = Place {
+            root: place.root,
+            projs: Vec::new(),
+        };
         let mut at = 0;
         while at < place.projs.len() {
             let proj = &place.projs[at];
@@ -1100,10 +1304,19 @@ impl TypeMap {
                 let count = chain.old.len();
                 for (index, step) in chain.old.iter().enumerate() {
                     out.projs.push(match step {
-                        Proj::Field(name, ty) if index + 1 == count => Proj::Field(name.clone(), if last_ty.is_empty() { ty.clone() } else { last_ty.clone() }),
+                        Proj::Field(name, ty) if index + 1 == count => {
+                            Proj::Field(name.clone(), if last_ty.is_empty() { ty.clone() } else { last_ty.clone() })
+                        }
                         // An inner step of an old chain with a hole in its type: the bound type
                         // is not known here, so the element does not follow.
-                        Proj::Field(_, ty) if self.holes.iter().any(|hole| replace_words(ty, &BTreeMap::from([(hole.clone(), String::new())])) != *ty) => return Err(Miss::Other),
+                        Proj::Field(_, ty)
+                            if self
+                                .holes
+                                .iter()
+                                .any(|hole| replace_words(ty, &BTreeMap::from([(hole.clone(), String::new())])) != *ty) =>
+                        {
+                            return Err(Miss::Other);
+                        }
                         other => other.clone(),
                     });
                 }
@@ -1122,7 +1335,11 @@ impl TypeMap {
                 continue;
             }
             // A part of a nested new field (a read of the whole nested value): no map.
-            return Err(self.blocked.iter().find(|(chain, _)| chain.first().is_some_and(|first| same_step(first, proj))).map_or(Miss::Other, |(_, line)| Miss::Line(*line)));
+            return Err(self
+                .blocked
+                .iter()
+                .find(|(chain, _)| chain.first().is_some_and(|first| same_step(first, proj)))
+                .map_or(Miss::Other, |(_, line)| Miss::Line(*line)));
         }
         Ok(out)
     }
@@ -1138,7 +1355,10 @@ impl TypeMap {
             for (name, operand) in &current.fields {
                 let mut chain = prefix.clone();
                 chain.push(Proj::Field(name.clone(), String::new()));
-                let deeper = self.chains.iter().any(|known| known.new.len() > chain.len() && known.new.iter().zip(&chain).all(|(a, b)| same_step(a, b)));
+                let deeper = self
+                    .chains
+                    .iter()
+                    .any(|known| known.new.len() > chain.len() && known.new.iter().zip(&chain).all(|(a, b)| same_step(a, b)));
                 if deeper
                     && let Some((inner, len)) = parse_agg(operand)
                     && len == operand.len()
@@ -1153,8 +1373,16 @@ impl TypeMap {
         let mut fields: BTreeMap<String, String> = BTreeMap::new();
         let mut whole: Option<String> = None;
         for (chain, operand) in &leaves {
-            let Some(found) = self.chains.iter().find(|known| known.new.len() == chain.len() && known.new.iter().zip(chain).all(|(a, b)| same_step(a, b))) else {
-                return Err(self.blocked.iter().find(|(blocked, _)| blocked.len() == chain.len() && blocked.iter().zip(chain).all(|(a, b)| same_step(a, b))).map_or(Miss::Other, |(_, line)| Miss::Line(*line)));
+            let Some(found) = self
+                .chains
+                .iter()
+                .find(|known| known.new.len() == chain.len() && known.new.iter().zip(chain).all(|(a, b)| same_step(a, b)))
+            else {
+                return Err(self
+                    .blocked
+                    .iter()
+                    .find(|(blocked, _)| blocked.len() == chain.len() && blocked.iter().zip(chain).all(|(a, b)| same_step(a, b)))
+                    .map_or(Miss::Other, |(_, line)| Miss::Line(*line)));
             };
             match found.old.as_slice() {
                 [] => whole = Some(operand.clone()),
@@ -1190,13 +1418,20 @@ impl TypeMap {
         let args: Vec<String> = agg.args.iter().map(|arg| self.types_back(arg)).collect();
         let old_type = self.old_of(&args).ok_or(Miss::Other)?;
         if tuple_parts(&old_type).is_some() {
-            let operands: Vec<String> = (0..fields.len()).map(|index| fields.get(&index.to_string()).cloned().unwrap_or_default()).collect();
+            let operands: Vec<String> = (0..fields.len())
+                .map(|index| fields.get(&index.to_string()).cloned().unwrap_or_default())
+                .collect();
             return Ok(format!("tuple({})", operands.join(", ")));
         }
         let (path, old_args) = type_path(&old_type).ok_or(Miss::Other)?;
         let mut names: Vec<&String> = fields.keys().collect();
         names.sort();
-        Ok(print_agg(&Agg { path, args: old_args, variant: old_variant, fields: names.into_iter().map(|name| (name.clone(), fields[name].clone())).collect() }))
+        Ok(print_agg(&Agg {
+            path,
+            args: old_args,
+            variant: old_variant,
+            fields: names.into_iter().map(|name| (name.clone(), fields[name].clone())).collect(),
+        }))
     }
 
     /// [R103.3-1] An element (or any text of the canonical form) of the new code in the old
@@ -1258,7 +1493,9 @@ fn strip_paths(text: &str) -> String {
     let mut at = 0;
     while at < text.len() {
         if path_start(text, at) && ident(text.as_bytes()[at]) {
-            let end = text[at..].find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == ':')).map_or(text.len(), |len| at + len);
+            let end = text[at..]
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == ':'))
+                .map_or(text.len(), |len| at + len);
             out.push_str(text[at..end].rsplit("::").next().unwrap_or(""));
             at = end;
             continue;
@@ -1316,12 +1553,24 @@ fn fold(mir: &Mir, refs: bool) -> (Vec<String>, Vec<Vec<usize>>) {
             // The use is a whole operand: no projection, no borrow.
             let before = &target[..start];
             let after = &target[end..];
-            let operand_before = before.ends_with("= ") || before.ends_with("move ") || before.ends_with("copy ") || before.ends_with(": ") || before.ends_with(", ") || (before.ends_with('(') && !before.ends_with("(*"));
-            let operand_after = after.is_empty() || after.starts_with(')') || after.starts_with(',') || after.starts_with('}') || after.starts_with(" -> ");
+            let operand_before = before.ends_with("= ")
+                || before.ends_with("move ")
+                || before.ends_with("copy ")
+                || before.ends_with(": ")
+                || before.ends_with(", ")
+                || (before.ends_with('(') && !before.ends_with("(*"));
+            let operand_after =
+                after.is_empty() || after.starts_with(')') || after.starts_with(',') || after.starts_with('}') || after.starts_with(" -> ");
             if !operand_before || !operand_after || before.ends_with("&") {
                 continue;
             }
-            let start = if before.ends_with("move ") { start - "move ".len() } else if before.ends_with("copy ") { start - "copy ".len() } else { start };
+            let start = if before.ends_with("move ") {
+                start - "move ".len()
+            } else if before.ends_with("copy ") {
+                start - "copy ".len()
+            } else {
+                start
+            };
             let _ = local;
             texts[second] = Some(format!("{}{value}{after}", &target[..start]));
             let moved = std::mem::take(&mut origin[first]);
@@ -1335,23 +1584,38 @@ fn fold(mir: &Mir, refs: bool) -> (Vec<String>, Vec<Vec<usize>>) {
     // the place after the drop). Each operand is a constant or a local with no borrow in the
     // body, so the drop cannot change it.
     let body_text: String = mir.elements.iter().map(|(text, _)| text.as_str()).collect::<Vec<_>>().join("\n");
-    let borrowed = |local: usize| ["&shared ", "&mut ", "&raw const ", "&raw mut ", "&fake shallow "].iter().any(|prefix| locals_in(&body_text).iter().any(|(start, _, number)| *number == local && body_text[..*start].ends_with(prefix)));
+    let borrowed = |local: usize| {
+        ["&shared ", "&mut ", "&raw const ", "&raw mut ", "&fake shallow "].iter().any(|prefix| {
+            locals_in(&body_text)
+                .iter()
+                .any(|(start, _, number)| *number == local && body_text[..*start].ends_with(prefix))
+        })
+    };
     for block in mir.blocks.values() {
         let [.., def, last] = block.as_slice() else { continue };
         let (def, last) = (*def, *last);
-        let (Some(text), Some(term)) = (texts[def].clone(), texts[last].clone()) else { continue };
+        let (Some(text), Some(term)) = (texts[def].clone(), texts[last].clone()) else {
+            continue;
+        };
         if !term.starts_with("drop(") {
             continue;
         }
         let Some((place, len)) = parse_place(&text) else { continue };
         let Some(value) = text[len..].strip_prefix(" = ") else { continue };
-        if !place.projs.is_empty() || place.root <= mir.args || !(value.starts_with("adt ") || value.starts_with("tuple(")) || parse_agg(value).is_none_or(|(_, len)| len != value.len()) {
+        if !place.projs.is_empty()
+            || place.root <= mir.args
+            || !(value.starts_with("adt ") || value.starts_with("tuple("))
+            || parse_agg(value).is_none_or(|(_, len)| len != value.len())
+        {
             continue;
         }
         if locals_in(value).iter().any(|(_, _, local)| borrowed(*local)) || term.contains(&format!("_{}", place.root)) {
             continue;
         }
-        let targets: Vec<usize> = term.match_indices(": bb").filter_map(|(at, _)| term[at + 4..].split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).collect();
+        let targets: Vec<usize> = term
+            .match_indices(": bb")
+            .filter_map(|(at, _)| term[at + 4..].split(|c: char| !c.is_ascii_digit()).next()?.parse().ok())
+            .collect();
         // The use in each target: the first element of the target that names the local; each
         // element before it names no local of the aggregate.
         let operands: BTreeSet<usize> = locals_in(value).into_iter().map(|(_, _, local)| local).collect();
@@ -1359,18 +1623,31 @@ fn fold(mir: &Mir, refs: bool) -> (Vec<String>, Vec<Vec<usize>>) {
             .iter()
             .filter_map(|target| {
                 let list = mir.blocks.get(target)?;
-                let at = list.iter().position(|index| texts[*index].as_ref().is_some_and(|text| locals_in(text).iter().any(|(_, _, local)| *local == place.root)))?;
-                list[..at].iter().all(|index| texts[*index].as_ref().is_none_or(|text| locals_in(text).iter().all(|(_, _, local)| !operands.contains(local)))).then_some(list[at])
+                let at = list.iter().position(|index| {
+                    texts[*index]
+                        .as_ref()
+                        .is_some_and(|text| locals_in(text).iter().any(|(_, _, local)| *local == place.root))
+                })?;
+                list[..at]
+                    .iter()
+                    .all(|index| {
+                        texts[*index]
+                            .as_ref()
+                            .is_none_or(|text| locals_in(text).iter().all(|(_, _, local)| !operands.contains(local)))
+                    })
+                    .then_some(list[at])
             })
             .collect();
         if firsts.len() != targets.len() {
             continue;
         }
-        let use_of = |text: &Option<String>| text.as_ref().and_then(|text| {
-            let (_, len) = parse_place(text)?;
-            let rest = text[len..].strip_prefix(" = ")?;
-            (bare(rest) == format!("_{}", place.root)).then(|| text[..len].to_string())
-        });
+        let use_of = |text: &Option<String>| {
+            text.as_ref().and_then(|text| {
+                let (_, len) = parse_place(text)?;
+                let rest = text[len..].strip_prefix(" = ")?;
+                (bare(rest) == format!("_{}", place.root)).then(|| text[..len].to_string())
+            })
+        };
         let lhs: Vec<Option<String>> = firsts.iter().map(|index| use_of(&texts[*index])).collect();
         let uses = uses.get(&place.root).copied().unwrap_or(0);
         if firsts.is_empty() || uses != 1 + firsts.len() || lhs.iter().any(Option::is_none) {
@@ -1419,9 +1696,16 @@ fn fold_references(mir: &Mir, texts: &mut [Option<String>], origin: &mut [Vec<us
             continue;
         }
         let Some(value) = text[len..].strip_prefix(" = ") else { continue };
-        let Some(kind) = ["&mut ", "&shared "].into_iter().find(|kind| value.starts_with(kind)) else { continue };
+        let Some(kind) = ["&mut ", "&shared "].into_iter().find(|kind| value.starts_with(kind)) else {
+            continue;
+        };
         let reborrow = format!("{kind}(*_{})", place.root);
-        let Some(at) = all.iter().position(|other| other.ends_with(&reborrow) && other.contains(" = ") && other.split(" = ").nth(1) == Some(reborrow.as_str())) else { continue };
+        let Some(at) = all
+            .iter()
+            .position(|other| other.ends_with(&reborrow) && other.contains(" = ") && other.split(" = ").nth(1) == Some(reborrow.as_str()))
+        else {
+            continue;
+        };
         if let Some(target) = texts[at].clone() {
             texts[at] = Some(target.replace(&reborrow, value));
             let from = std::mem::take(&mut origin[index]);
@@ -1436,9 +1720,16 @@ fn fold_references(mir: &Mir, texts: &mut [Option<String>], origin: &mut [Vec<us
             continue;
         }
         let Some(value) = text[len..].strip_prefix(" = ") else { continue };
-        let source = value.strip_prefix("no_retag ").or_else(|| value.strip_prefix("copy ")).or_else(|| value.strip_prefix("move ")).unwrap_or("");
+        let source = value
+            .strip_prefix("no_retag ")
+            .or_else(|| value.strip_prefix("copy "))
+            .or_else(|| value.strip_prefix("move "))
+            .unwrap_or("");
         let Some((field, field_len)) = parse_place(source) else { continue };
-        if field_len != source.len() || !matches!(field.projs.last(), Some(Proj::Field(..))) || field.projs.iter().any(|proj| matches!(proj, Proj::Down(_))) {
+        if field_len != source.len()
+            || !matches!(field.projs.last(), Some(Proj::Field(..)))
+            || field.projs.iter().any(|proj| matches!(proj, Proj::Down(_)))
+        {
             continue;
         }
         let local = format!("_{}", place.root);
@@ -1448,17 +1739,36 @@ fn fold_references(mir: &Mir, texts: &mut [Option<String>], origin: &mut [Vec<us
         // Each use of the local is a dereference, in the block of the copy and after it.
         let block = mir.elements[index].1;
         let Some(order) = mir.blocks.get(&block) else { continue };
-        let Some(from) = order.iter().position(|at| *at == index) else { continue };
-        let users: Vec<usize> = all.iter().enumerate().filter(|(at, other)| *at != index && locals_in(other).iter().any(|(_, _, number)| *number == place.root)).map(|(at, _)| at).collect();
+        let Some(from) = order.iter().position(|at| *at == index) else {
+            continue;
+        };
+        let users: Vec<usize> = all
+            .iter()
+            .enumerate()
+            .filter(|(at, other)| *at != index && locals_in(other).iter().any(|(_, _, number)| *number == place.root))
+            .map(|(at, _)| at)
+            .collect();
         let uses_ok = !users.is_empty()
             && users.iter().all(|at| order[from + 1..].contains(at))
-            && users.iter().all(|at| locals_in(&all[*at]).iter().filter(|(_, _, number)| *number == place.root).all(|(start, end, _)| all[*at][..*start].ends_with("(*") && all[*at][*end..].starts_with(')')));
+            && users.iter().all(|at| {
+                locals_in(&all[*at])
+                    .iter()
+                    .filter(|(_, _, number)| *number == place.root)
+                    .all(|(start, end, _)| all[*at][..*start].ends_with("(*") && all[*at][*end..].starts_with(')'))
+            });
         // Between the copy and its last use nothing can change the field: no write of the field,
         // no borrow of the whole root value (a call ends a block, so no call is between them).
-        let last = users.iter().filter_map(|at| order.iter().position(|known| known == at)).max().unwrap_or(from);
+        let last = users
+            .iter()
+            .filter_map(|at| order.iter().position(|known| known == at))
+            .max()
+            .unwrap_or(from);
         let between_ok = order[from + 1..last].iter().all(|at| {
             let other = &all[*at];
-            !other.starts_with(&format!("{source} = ")) && !other.contains(&format!("&mut {root_deref}")) && !other.contains(&format!("&shared {root_deref}")) && !other.contains(&format!("&mut {source}"))
+            !other.starts_with(&format!("{source} = "))
+                && !other.contains(&format!("&mut {root_deref}"))
+                && !other.contains(&format!("&shared {root_deref}"))
+                && !other.contains(&format!("&mut {source}"))
         });
         let field_ok = between_ok && root_deref.len() > 2;
         if !uses_ok || !field_ok {
@@ -1494,7 +1804,11 @@ fn lcs(a: &[String], b: &[String]) -> Vec<(usize, usize)> {
     let mut table = vec![0u32; (n + 1) * (m + 1)];
     for i in (0..n).rev() {
         for j in (0..m).rev() {
-            table[i * (m + 1) + j] = if a[i] == b[j] { table[(i + 1) * (m + 1) + j + 1] + 1 } else { table[(i + 1) * (m + 1) + j].max(table[i * (m + 1) + j + 1]) };
+            table[i * (m + 1) + j] = if a[i] == b[j] {
+                table[(i + 1) * (m + 1) + j + 1] + 1
+            } else {
+                table[(i + 1) * (m + 1) + j].max(table[i * (m + 1) + j + 1])
+            };
         }
     }
     let mut out = Vec::new();
@@ -1567,7 +1881,10 @@ pub(crate) fn check_body(map: &TypeMap, table: &MirTable) -> BodyCheck {
             same: [table.same[1].clone(), table.same[0].clone()],
             moved: table.moved.iter().map(|(a, b)| (*b, *a)).collect(),
         };
-        let forward = TypeMap { reversed: false, ..map.clone() };
+        let forward = TypeMap {
+            reversed: false,
+            ..map.clone()
+        };
         let mut found = check_body(&forward, &swapped);
         found.equal.swap(0, 1);
         found.differ.swap(0, 1);
@@ -1576,19 +1893,35 @@ pub(crate) fn check_body(map: &TypeMap, table: &MirTable) -> BodyCheck {
         return found;
     }
     let mirs = [parse_mir(&table.texts[0]), parse_mir(&table.texts[1])];
-    let mut result = BodyCheck { mentions: table.texts[1].contains(&map.new_path), ..BodyCheck::default() };
+    let mut result = BodyCheck {
+        mentions: table.texts[1].contains(&map.new_path),
+        ..BodyCheck::default()
+    };
     if !result.mentions {
         return result;
     }
     let refs = map.chains.iter().any(|chain| chain.borrow);
     let sides = [fold(&mirs[0], refs), fold(&mirs[1], refs)];
     let back: Vec<Result<String, Miss>> = sides[1].0.iter().map(|text| map.back(text)).collect();
-    let at = |side: usize| -> BTreeMap<usize, usize> { sides[side].1.iter().enumerate().flat_map(|(folded, from)| from.iter().map(move |index| (*index, folded))).collect() };
+    let at = |side: usize| -> BTreeMap<usize, usize> {
+        sides[side]
+            .1
+            .iter()
+            .enumerate()
+            .flat_map(|(folded, from)| from.iter().map(move |index| (*index, folded)))
+            .collect()
+    };
     let at = [at(0), at(1)];
     // The candidate pairs: the longest common subsequence of the texts with no local numbers
     // (the new text in the old names), in the order of the text; for a large body, the pairs of
     // the alignment after the fold.
-    let keys: [Vec<String>; 2] = [sides[0].0.iter().map(|text| masked(text)).collect(), back.iter().enumerate().map(|(index, found)| found.as_ref().map(|text| masked(text)).unwrap_or_else(|_| format!("\u{0}{index}"))).collect()];
+    let keys: [Vec<String>; 2] = [
+        sides[0].0.iter().map(|text| masked(text)).collect(),
+        back.iter()
+            .enumerate()
+            .map(|(index, found)| found.as_ref().map(|text| masked(text)).unwrap_or_else(|_| format!("\u{0}{index}")))
+            .collect(),
+    ];
     let candidates: Vec<(usize, usize)> = if keys[0].len().saturating_mul(keys[1].len()) <= MOST_CELLS {
         lcs(&keys[0], &keys[1])
     } else {
@@ -1638,10 +1971,14 @@ pub(crate) fn check_body(map: &TypeMap, table: &MirTable) -> BodyCheck {
         }
     }
     // The types of the mapped locals: equal under the map.
-    let bad: BTreeSet<usize> = forward.iter().filter(|(a, b)| match (mirs[0].locals.get(a), mirs[1].locals.get(b)) {
-        (Some(old), Some(new)) => *old != map.types_back(new),
-        _ => false,
-    }).map(|(a, _)| *a).collect();
+    let bad: BTreeSet<usize> = forward
+        .iter()
+        .filter(|(a, b)| match (mirs[0].locals.get(a), mirs[1].locals.get(b)) {
+            (Some(old), Some(new)) => *old != map.types_back(new),
+            _ => false,
+        })
+        .map(|(a, _)| *a)
+        .collect();
     let mut equal_folded: [BTreeSet<usize>; 2] = Default::default();
     for (a, b) in &candidates {
         let old = &sides[0].0[*a];
@@ -1677,7 +2014,11 @@ pub(crate) fn check_body(map: &TypeMap, table: &MirTable) -> BodyCheck {
     }
     for side in 0..2 {
         for (folded, from) in sides[side].1.iter().enumerate() {
-            let target = if equal_folded[side].contains(&folded) { &mut result.equal[side] } else { &mut result.differ[side] };
+            let target = if equal_folded[side].contains(&folded) {
+                &mut result.equal[side]
+            } else {
+                &mut result.differ[side]
+            };
             target.extend(from.iter().copied());
         }
     }
@@ -1770,14 +2111,25 @@ impl Checked {
     /// The two types for the reader: `OLD` → `NEW`, or `TYPE` (a new shape) for one path.
     fn shown(&self) -> String {
         if self.reversed {
-            return format!("`{}` → `{}` (the statement gives the conversion from the new value to the old value, {RULE_DIRECTION})", self.old, self.new);
+            return format!(
+                "`{}` → `{}` (the statement gives the conversion from the new value to the old value, {RULE_DIRECTION})",
+                self.old, self.new
+            );
         }
-        if self.old == self.new { format!("`{}` (a new shape of one type)", self.new) } else { format!("`{}` → `{}`", self.old, self.new) }
+        if self.old == self.new {
+            format!("`{}` (a new shape of one type)", self.new)
+        } else {
+            format!("`{}` → `{}`", self.old, self.new)
+        }
     }
 
     /// The name of the pair in the head of its entry.
     fn name(&self) -> String {
-        if self.derived { format!("the pair of types that Semilla derives ({})", self.shown()) } else { format!("the pair of types `fn {}`", self.function) }
+        if self.derived {
+            format!("the pair of types that Semilla derives ({})", self.shown())
+        } else {
+            format!("the pair of types `fn {}`", self.function)
+        }
     }
 }
 
@@ -1809,7 +2161,13 @@ pub(crate) fn stated_type_paths(input: &StepInput) -> Vec<(String, String)> {
             let param = head.signature.first().map(|(_, ty)| ty.clone()).unwrap_or_default();
             let old = path_of(param.trim_start_matches('&').trim_start().trim_start_matches("mut "));
             // The result type: the text after `->` of the function, up to its body or a `where`.
-            let start = file.text.lines().take(head.line.saturating_sub(1)).map(|line| line.len() + 1).sum::<usize>().min(file.text.len());
+            let start = file
+                .text
+                .lines()
+                .take(head.line.saturating_sub(1))
+                .map(|line| line.len() + 1)
+                .sum::<usize>()
+                .min(file.text.len());
             let rest = &file.text[start..];
             let result = rest
                 .find(&format!("fn {}", head.function))
@@ -1852,7 +2210,11 @@ fn tables(outcome: &StepOutcome) -> Vec<(String, Vec<std::sync::Arc<MirTable>>)>
         .filter(|body| matches!(body.status, BodyStatus::Different { .. }))
         .filter_map(|body| {
             let elements = body.elements.as_ref()?;
-            let list: Vec<std::sync::Arc<MirTable>> = if elements.graph_tables.is_empty() { elements.table.iter().cloned().collect() } else { elements.graph_tables.clone() };
+            let list: Vec<std::sync::Arc<MirTable>> = if elements.graph_tables.is_empty() {
+                elements.table.iter().cloned().collect()
+            } else {
+                elements.graph_tables.clone()
+            };
             (!list.is_empty()).then(|| (body.name.clone(), list))
         })
         .collect()
@@ -1861,7 +2223,12 @@ fn tables(outcome: &StepOutcome) -> Vec<(String, Vec<std::sync::Arc<MirTable>>)>
 /// True if an item path is the type of a pair or a part of it (a field, a variant, a method of
 /// its inherent impl is not).
 fn part_of_type(path: &str, ty: &str) -> bool {
-    !ty.is_empty() && (path == ty || path.starts_with(&format!("{ty}.")) || (path.starts_with(&format!("{ty}::")) && !path[ty.len() + 2..].contains("::") && path[ty.len() + 2..].chars().next().is_some_and(char::is_uppercase)))
+    !ty.is_empty()
+        && (path == ty
+            || path.starts_with(&format!("{ty}."))
+            || (path.starts_with(&format!("{ty}::"))
+                && !path[ty.len() + 2..].contains("::")
+                && path[ty.len() + 2..].chars().next().is_some_and(char::is_uppercase)))
 }
 
 /// [R103.3-1] [R103.3-3] [R103.4-1] The check of one pair: the bodies, the nodes that follow, the
@@ -1892,24 +2259,38 @@ fn check_pair(input: &StepInput, outcome: &StepOutcome, map: &TypeMap, result: &
             checks.insert(body, found);
         }
     }
-    let nodes: Vec<usize> = (0..outcome.edits.len()).filter(|index| crate::astmap::is_node(&outcome.edits[*index])).collect();
+    let nodes: Vec<usize> = (0..outcome.edits.len())
+        .filter(|index| crate::astmap::is_node(&outcome.edits[*index]))
+        .collect();
     for edit in nodes {
         // [R106.1-1] A statement can take a node of a part that Semilla derives; a pair that
         // Semilla derives takes no node that another part has.
         // [R106.2-5] A node of another statement stays in the check of a statement: the plan
         // decides the owner of the place (`one_owner_of_kinds`).
-        let held = if result.derived { outcome.transforms.nodes.contains_key(&edit) } else { false };
+        let held = if result.derived {
+            outcome.transforms.nodes.contains_key(&edit)
+        } else {
+            false
+        };
         if taken.contains(&edit) || held {
             continue;
         }
         let anchors = [outcome.edits[edit].before.as_ref(), outcome.edits[edit].after.as_ref()];
         let items: Vec<&str> = anchors.iter().flatten().map(|anchor| anchor.item.as_str()).collect();
         // The declaration of a type of the pair (the type, its fields, its variants).
-        if items.iter().any(|item| part_of_type(item, &map.new_path) || part_of_type(item, &old_path)) {
+        if items
+            .iter()
+            .any(|item| part_of_type(item, &map.new_path) || part_of_type(item, &old_path))
+        {
             result.edits.push(edit);
             continue;
         }
-        let fact = outcome.fact_of.get(edit).copied().flatten().and_then(|fact| outcome.report.facts.get(fact));
+        let fact = outcome
+            .fact_of
+            .get(edit)
+            .copied()
+            .flatten()
+            .and_then(|fact| outcome.report.facts.get(fact));
         let kind = crate::diffmap::node_kind(&outcome.edits[edit], outcome.report.node_mir.get(&edit), fact, trees);
         if kind.syntax_only {
             continue;
@@ -1938,7 +2319,9 @@ fn check_pair(input: &StepInput, outcome: &StepOutcome, map: &TypeMap, result: &
             }
             continue;
         }
-        if !matches!(kind.kind, EntryKind::Replace | EntryKind::Add | EntryKind::Delete | EntryKind::TypeChange) || (places[0].is_empty() && places[1].is_empty()) {
+        if !matches!(kind.kind, EntryKind::Replace | EntryKind::Add | EntryKind::Delete | EntryKind::TypeChange)
+            || (places[0].is_empty() && places[1].is_empty())
+        {
             continue;
         }
         let Some(mir) = mir else { continue };
@@ -1948,7 +2331,12 @@ fn check_pair(input: &StepInput, outcome: &StepOutcome, map: &TypeMap, result: &
         let mut follows = !mir.bodies.is_empty();
         let mut line: Option<usize> = None;
         for body in &mir.bodies {
-            if !checks.contains_key(body) && !outcome.bodies.iter().any(|known| known.name == *body && matches!(known.status, BodyStatus::Equal { .. })) {
+            if !checks.contains_key(body)
+                && !outcome
+                    .bodies
+                    .iter()
+                    .any(|known| known.name == *body && matches!(known.status, BodyStatus::Equal { .. }))
+            {
                 follows = false;
             }
         }
@@ -2003,12 +2391,29 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, conversions: &B
     let mut checked: Vec<Checked> = Vec::new();
     let mut taken: BTreeSet<usize> = BTreeSet::new();
     for (file, function) in statements(input) {
-        let mut result = Checked { file: file.clone(), function: function.clone(), ..Checked::default() };
+        let mut result = Checked {
+            file: file.clone(),
+            function: function.clone(),
+            ..Checked::default()
+        };
         let Some(text) = conversions.get(&(file.clone(), function.clone())) else {
-            let source = input.step.agent.intent.iter().find(|known| known.path == file).map(|known| known.text.as_str()).unwrap_or("");
+            let source = input
+                .step
+                .agent
+                .intent
+                .iter()
+                .find(|known| known.path == file)
+                .map(|known| known.text.as_str())
+                .unwrap_or("");
             let (_, findings) = semilla_intent::heads::check(&file, source);
-            let head = findings.iter().find(|finding| finding.code == "S0115" && finding.message.contains(&format!("`fn {function}`"))).map(|finding| format!("; error[S0115]: {}", finding.message)).unwrap_or_default();
-            result.error = Some(format!("the intent crate gives no compiled conversion for `fn {function}` ({RULE_FORM}){head}"));
+            let head = findings
+                .iter()
+                .find(|finding| finding.code == "S0115" && finding.message.contains(&format!("`fn {function}`")))
+                .map(|finding| format!("; error[S0115]: {}", finding.message))
+                .unwrap_or_default();
+            result.error = Some(format!(
+                "the intent crate gives no compiled conversion for `fn {function}` ({RULE_FORM}){head}"
+            ));
             checked.push(result);
             continue;
         };
@@ -2020,9 +2425,20 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, conversions: &B
                 // A pair whose declaration has an edit holds also when another rule explains each
                 // use (a field rename of the rename map, R90.8-1).
                 let of_pair = |item: &str| part_of_type(item, &result.new_path()) || part_of_type(item, &result.old_path());
-                let declared = outcome.edits.iter().any(|edit| [&edit.before, &edit.after].into_iter().flatten().any(|anchor| of_pair(&anchor.item))) || outcome.report.facts.iter().any(|fact| fact.at.as_ref().is_some_and(|anchor| of_pair(&anchor.item)));
+                let declared = outcome
+                    .edits
+                    .iter()
+                    .any(|edit| [&edit.before, &edit.after].into_iter().flatten().any(|anchor| of_pair(&anchor.item)))
+                    || outcome
+                        .report
+                        .facts
+                        .iter()
+                        .any(|fact| fact.at.as_ref().is_some_and(|anchor| of_pair(&anchor.item)));
                 if result.edits.is_empty() && result.equal.is_empty() && result.more.is_empty() && !declared {
-                    result.error = Some(format!("no changed code of the step names the new type `{}` ({RULE_FOLLOWS})", result.new));
+                    result.error = Some(format!(
+                        "no changed code of the step names the new type `{}` ({RULE_FOLLOWS})",
+                        result.new
+                    ));
                 }
             }
             Err(cause) => result.error = Some(cause),
@@ -2044,7 +2460,13 @@ pub(crate) fn plan_derived(input: &StepInput, outcome: &mut StepOutcome) {
     let mut taken: BTreeSet<usize> = outcome.transforms.types.iter().flat_map(|result| result.edits.iter().copied()).collect();
     // [R106.2-2] A pair of types that a statement states, also by its old type, gets no field
     // map from Semilla.
-    let stated: BTreeSet<String> = outcome.transforms.types.iter().filter(|pair| pair.error.is_none()).flat_map(|pair| [pair.new.clone(), pair.old.clone()]).collect();
+    let stated: BTreeSet<String> = outcome
+        .transforms
+        .types
+        .iter()
+        .filter(|pair| pair.error.is_none())
+        .flat_map(|pair| [pair.new.clone(), pair.old.clone()])
+        .collect();
     for (map, mut result) in derive(input, outcome, &stated) {
         check_pair(input, outcome, &map, &mut result, &taken);
         if result.follows.is_empty() && result.equal.is_empty() {
@@ -2073,8 +2495,16 @@ fn kinds(outcome: &mut StepOutcome, checked: &[Checked], offset: usize) {
             continue;
         }
         let counts = counts(&result.lines);
-        let guarantee = if result.all_maps() { "a guarantee for each body: the table has only \"maps\" lines" } else { "form: the table has lines that are not \"maps\"" };
-        let source = if result.derived { format!("{RULE_ALONE}") } else { format!("statement {}", number + 1) };
+        let guarantee = if result.all_maps() {
+            "a guarantee for each body: the table has only \"maps\" lines"
+        } else {
+            "form: the table has lines that are not \"maps\""
+        };
+        let source = if result.derived {
+            format!("{RULE_ALONE}")
+        } else {
+            format!("statement {}", number + 1)
+        };
         let check = format!(
             "{} holds: {}; {} field line(s): {counts}; {} node(s) follow in {} body(ies); equal code under the map: {} body(ies) ({guarantee}); {} use(s) that do more ({source})",
             result.name(),
@@ -2086,7 +2516,13 @@ fn kinds(outcome: &mut StepOutcome, checked: &[Checked], offset: usize) {
             result.more.len()
         );
         for edit in &result.edits {
-            let kind = NodeKind { kind: EntryKind::TypeChange, syntax_only: false, rule: RULE_ENTRY, check: check.clone(), order: None };
+            let kind = NodeKind {
+                kind: EntryKind::TypeChange,
+                syntax_only: false,
+                rule: RULE_ENTRY,
+                check: check.clone(),
+                order: None,
+            };
             if result.derived {
                 outcome.transforms.nodes.insert(*edit, kind);
             } else {
@@ -2103,7 +2539,10 @@ fn kinds(outcome: &mut StepOutcome, checked: &[Checked], offset: usize) {
             .copied()
             .filter(|edit| {
                 let fact = outcome.fact_of.get(*edit).copied().flatten();
-                fact.is_some() && (0..outcome.edits.len()).filter(|other| crate::astmap::is_node(&outcome.edits[*other]) && outcome.fact_of.get(*other).copied().flatten() == fact).all(|other| set.contains(&other))
+                fact.is_some()
+                    && (0..outcome.edits.len())
+                        .filter(|other| crate::astmap::is_node(&outcome.edits[*other]) && outcome.fact_of.get(*other).copied().flatten() == fact)
+                        .all(|other| set.contains(&other))
             })
             .collect();
         if let Some(first) = pure.first() {
@@ -2121,18 +2560,40 @@ fn kinds(outcome: &mut StepOutcome, checked: &[Checked], offset: usize) {
 /// scope and a pair of types have the same scope and the same region at the node: an error of
 /// the two statements, which then cover no place.
 fn one_owner_of_kinds(outcome: &mut StepOutcome, result: &mut Checked) {
-    let held: Vec<usize> = result.edits.iter().copied().filter(|edit| outcome.transforms.stated.contains(edit)).collect();
+    let held: Vec<usize> = result
+        .edits
+        .iter()
+        .copied()
+        .filter(|edit| outcome.transforms.stated.contains(edit))
+        .collect();
     if held.is_empty() {
         return;
     }
-    let place = |edit: usize| outcome.edits[edit].after.as_ref().or(outcome.edits[edit].before.as_ref()).map(|anchor| format!("in `{}`", anchor.item)).unwrap_or_default();
+    let place = |edit: usize| {
+        outcome.edits[edit]
+            .after
+            .as_ref()
+            .or(outcome.edits[edit].before.as_ref())
+            .map(|anchor| format!("in `{}`", anchor.item))
+            .unwrap_or_default()
+    };
     for edit in held {
         result.edits.retain(|known| *known != edit);
         result.follows.retain(|known| *known != edit);
         result.more.retain(|(known, _)| *known != edit);
-        let tie = outcome.transforms.rewrites.statements.iter().position(|statement| statement.scope.is_none() && statement.error.is_none() && statement.edits.contains(&edit));
+        let tie = outcome
+            .transforms
+            .rewrites
+            .statements
+            .iter()
+            .position(|statement| statement.scope.is_none() && statement.error.is_none() && statement.edits.contains(&edit));
         let Some(at) = tie else { continue };
-        let text = format!("the place {} is a place of `fn {}` and of `fn {}`, with the same scope and the same region: one place has one statement (R106.2-5)", place(edit), outcome.transforms.rewrites.statements[at].function, result.function);
+        let text = format!(
+            "the place {} is a place of `fn {}` and of `fn {}`, with the same scope and the same region: one place has one statement (R106.2-5)",
+            place(edit),
+            outcome.transforms.rewrites.statements[at].function,
+            result.function
+        );
         result.error.get_or_insert(text.clone());
         result.two_owners = true;
         let statement = &mut outcome.transforms.rewrites.statements[at];
@@ -2158,18 +2619,38 @@ fn counts(lines: &[Line]) -> String {
     for line in lines {
         *by.entry(line.kind.as_str()).or_default() += 1;
     }
-    ["maps", "new", "computed", "dropped"].iter().filter_map(|kind| by.get(kind).map(|count| format!("{count} {kind}"))).collect::<Vec<_>>().join(", ")
+    ["maps", "new", "computed", "dropped"]
+        .iter()
+        .filter_map(|kind| by.get(kind).map(|count| format!("{count} {kind}")))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// [R103.4-1] The nodes of each pair make an entry of their own (after the shape of the
 /// entries), like the statements of design 97.
 pub(crate) fn split_pairs(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &mut crate::astmap::AstMapRef<'_>, indices: &[usize]) {
-    let sets: Vec<BTreeSet<usize>> = outcome.transforms.types.iter().filter(|pair| pair.error.is_none()).map(|pair| pair.edits.iter().copied().collect()).filter(|set: &BTreeSet<usize>| !set.is_empty()).collect();
+    let sets: Vec<BTreeSet<usize>> = outcome
+        .transforms
+        .types
+        .iter()
+        .filter(|pair| pair.error.is_none())
+        .map(|pair| pair.edits.iter().copied().collect())
+        .filter(|set: &BTreeSet<usize>| !set.is_empty())
+        .collect();
     for set in &sets {
-        let held = |outcome: &StepOutcome, fact: usize| -> Vec<usize> { indices.iter().copied().filter(|index| outcome.fact_of.get(*index).copied().flatten() == Some(fact)).collect() };
+        let held = |outcome: &StepOutcome, fact: usize| -> Vec<usize> {
+            indices
+                .iter()
+                .copied()
+                .filter(|index| outcome.fact_of.get(*index).copied().flatten() == Some(fact))
+                .collect()
+        };
         let facts: BTreeSet<usize> = set.iter().filter_map(|edit| outcome.fact_of.get(*edit).copied().flatten()).collect();
         // The root: a fact whose each node is a node of the pair (the joins of the plan made one).
-        let root = facts.iter().copied().find(|fact| held(outcome, *fact).iter().all(|index| set.contains(index)));
+        let root = facts
+            .iter()
+            .copied()
+            .find(|fact| held(outcome, *fact).iter().all(|index| set.contains(index)));
         let Some(root) = root else {
             crate::diffmap::split_off(outcome, trees, map.0, indices, set);
             continue;
@@ -2183,7 +2664,10 @@ pub(crate) fn split_pairs(outcome: &mut StepOutcome, trees: [&Workspace; 2], map
             if moved.is_empty() || moved.len() == nodes.len() {
                 continue;
             }
-            let lines: BTreeSet<(Option<String>, usize)> = moved.iter().map(|index| (outcome.edits[*index].file.clone(), outcome.edits[*index].line)).collect();
+            let lines: BTreeSet<(Option<String>, usize)> = moved
+                .iter()
+                .map(|index| (outcome.edits[*index].file.clone(), outcome.edits[*index].line))
+                .collect();
             for index in &moved {
                 outcome.fact_of[*index] = Some(root);
             }
@@ -2199,7 +2683,13 @@ pub(crate) fn split_pairs(outcome: &mut StepOutcome, trees: [&Workspace; 2], map
         outcome.report.facts[root].positions = semilla_core::Position::normal(all);
     }
     for (entry, index) in map.0.entries.iter_mut().zip(indices) {
-        if let Some(fact) = outcome.fact_of.get(*index).copied().flatten().and_then(|fact| outcome.report.facts.get(fact)) {
+        if let Some(fact) = outcome
+            .fact_of
+            .get(*index)
+            .copied()
+            .flatten()
+            .and_then(|fact| outcome.report.facts.get(fact))
+        {
             entry.entry = fact.id.clone();
         }
     }
@@ -2210,13 +2700,25 @@ pub(crate) fn split_pairs(outcome: &mut StepOutcome, trees: [&Workspace; 2], map
 pub(crate) fn attach(outcome: &mut StepOutcome) {
     for pair in outcome.transforms.types.clone() {
         let Some(first) = pair.edits.first() else { continue };
-        let Some(fact) = outcome.fact_of.get(*first).copied().flatten() else { continue };
+        let Some(fact) = outcome.fact_of.get(*first).copied().flatten() else {
+            continue;
+        };
         let more: Vec<String> = pair
             .more
             .iter()
             .filter_map(|(edit, line)| {
-                let id = outcome.fact_of.get(*edit).copied().flatten().and_then(|fact| outcome.report.facts.get(fact)).map(|fact| fact.id.clone())?;
-                Some(if *line > 0 { format!("{id} (uses field {line})") } else { format!("{id} (one more change)") })
+                let id = outcome
+                    .fact_of
+                    .get(*edit)
+                    .copied()
+                    .flatten()
+                    .and_then(|fact| outcome.report.facts.get(fact))
+                    .map(|fact| fact.id.clone())?;
+                Some(if *line > 0 {
+                    format!("{id} (uses field {line})")
+                } else {
+                    format!("{id} (one more change)")
+                })
             })
             .collect::<BTreeSet<String>>()
             .into_iter()
@@ -2224,12 +2726,28 @@ pub(crate) fn attach(outcome: &mut StepOutcome) {
         let Some(fact) = outcome.report.facts.get_mut(fact) else { continue };
         let mut lines: Vec<String> = pair.lines.iter().enumerate().map(|(at, line)| line.text(at + 1)).collect();
         let shown: Vec<String> = pair.bodies.iter().take(8).map(|body| format!("`{body}`")).collect();
-        let rest = if pair.bodies.len() > shown.len() { format!(", and {} more", pair.bodies.len() - shown.len()) } else { String::new() };
+        let rest = if pair.bodies.len() > shown.len() {
+            format!(", and {} more", pair.bodies.len() - shown.len())
+        } else {
+            String::new()
+        };
         let shown = if shown.is_empty() { "none".to_string() } else { shown.join(", ") };
-        lines.push(format!("follows ({RULE_FOLLOWS}): {} node(s) in {} body(ies): {shown}{rest}", pair.follows.len(), pair.bodies.len()));
+        lines.push(format!(
+            "follows ({RULE_FOLLOWS}): {} node(s) in {} body(ies): {shown}{rest}",
+            pair.follows.len(),
+            pair.bodies.len()
+        ));
         let equal: Vec<String> = pair.equal.iter().take(8).map(|body| format!("`{body}`")).collect();
-        let rest = if pair.equal.len() > equal.len() { format!(", and {} more", pair.equal.len() - equal.len()) } else { String::new() };
-        let word = if pair.all_maps() { "a guarantee for each body: the table has only \"maps\" lines" } else { "form: the table has lines that are not \"maps\"" };
+        let rest = if pair.equal.len() > equal.len() {
+            format!(", and {} more", pair.equal.len() - equal.len())
+        } else {
+            String::new()
+        };
+        let word = if pair.all_maps() {
+            "a guarantee for each body: the table has only \"maps\" lines"
+        } else {
+            "form: the table has lines that are not \"maps\""
+        };
         if !pair.equal.is_empty() {
             lines.push(format!("equal code under the map ({word}): {}{rest}", equal.join(", ")));
         }
@@ -2269,11 +2787,30 @@ fn plain_type(text: &str) -> String {
 /// generic parameters of the struct.
 fn struct_fields(tree: &Workspace, path: &str) -> Option<(Vec<(String, String)>, Vec<String>)> {
     let item = tree.items.get(path).filter(|item| item.kind == ItemKind::Struct)?;
-    let generics = item.signature.split_once('<').and_then(|(_, rest)| rest.rsplit_once('>')).map(|(inner, _)| inner.split(',').map(|part| part.split(':').next().unwrap_or("").trim().to_string()).filter(|name| !name.is_empty() && !name.starts_with('\'')).collect()).unwrap_or_default();
-    let fields = item.members.iter().map(|name| {
-        let ty = tree.items.get(&format!("{path}.{name}")).map(|field| field.signature.clone()).unwrap_or_default();
-        (name.clone(), ty)
-    }).collect();
+    let generics = item
+        .signature
+        .split_once('<')
+        .and_then(|(_, rest)| rest.rsplit_once('>'))
+        .map(|(inner, _)| {
+            inner
+                .split(',')
+                .map(|part| part.split(':').next().unwrap_or("").trim().to_string())
+                .filter(|name| !name.is_empty() && !name.starts_with('\''))
+                .collect()
+        })
+        .unwrap_or_default();
+    let fields = item
+        .members
+        .iter()
+        .map(|name| {
+            let ty = tree
+                .items
+                .get(&format!("{path}.{name}"))
+                .map(|field| field.signature.clone())
+                .unwrap_or_default();
+            (name.clone(), ty)
+        })
+        .collect();
     Some((fields, generics))
 }
 
@@ -2287,8 +2824,16 @@ fn signature_pairs(outcome: &StepOutcome) -> Vec<(String, String)> {
             continue;
         }
         for local in 0..=mirs[0].args {
-            let (Some(mut old), Some(mut new)) = (mirs[0].locals.get(&local).map(String::as_str), mirs[1].locals.get(&local).map(String::as_str)) else { continue };
-            while let Some(prefix) = ["&mut ", "&"].iter().find(|prefix| old.starts_with(**prefix) && new.starts_with(**prefix)) {
+            let (Some(mut old), Some(mut new)) = (
+                mirs[0].locals.get(&local).map(String::as_str),
+                mirs[1].locals.get(&local).map(String::as_str),
+            ) else {
+                continue;
+            };
+            while let Some(prefix) = ["&mut ", "&"]
+                .iter()
+                .find(|prefix| old.starts_with(**prefix) && new.starts_with(**prefix))
+            {
                 old = &old[prefix.len()..];
                 new = &new[prefix.len()..];
             }
@@ -2320,7 +2865,11 @@ fn fitting_maps(old: &[(String, String)], new: &[(String, String)]) -> Vec<Vec<(
         if olds.len() != news.len() {
             return Vec::new();
         }
-        let orders: Vec<Vec<String>> = if olds.len() == 1 { vec![olds.clone()] } else { vec![olds.clone(), olds.iter().rev().cloned().collect()] };
+        let orders: Vec<Vec<String>> = if olds.len() == 1 {
+            vec![olds.clone()]
+        } else {
+            vec![olds.clone(), olds.iter().rev().cloned().collect()]
+        };
         let mut next = Vec::new();
         for map in &maps {
             for order in &orders {
@@ -2344,10 +2893,15 @@ fn derive(input: &StepInput, outcome: &mut StepOutcome, stated: &BTreeSet<String
     let mut candidates: Vec<(String, String, Vec<(String, String)>, Vec<(String, String)>, Vec<String>)> = Vec::new();
     for (old, new) in signature_pairs(outcome) {
         let Some((new_path, new_args)) = type_path(&new) else { continue };
-        if stated.contains(&old) || stated.iter().any(|known| type_path(known).is_some_and(|(path, _)| path == new_path)) || !seen.insert(new_path.clone()) {
+        if stated.contains(&old)
+            || stated.iter().any(|known| type_path(known).is_some_and(|(path, _)| path == new_path))
+            || !seen.insert(new_path.clone())
+        {
             continue;
         }
-        let Some((fields, generics)) = struct_fields(trees[1], &new_path) else { continue };
+        let Some((fields, generics)) = struct_fields(trees[1], &new_path) else {
+            continue;
+        };
         if generics.len() != new_args.len() {
             continue;
         }
@@ -2375,24 +2929,43 @@ fn derive(input: &StepInput, outcome: &mut StepOutcome, stated: &BTreeSet<String
     // A struct with a renamed field and no changed signature: the fields of each struct of the
     // two trees.
     for (path, item) in &trees[1].items {
-        if item.kind != ItemKind::Struct || seen.contains(path) || stated.iter().any(|known| type_path(known).is_some_and(|(known, _)| known == *path)) {
+        if item.kind != ItemKind::Struct
+            || seen.contains(path)
+            || stated.iter().any(|known| type_path(known).is_some_and(|(known, _)| known == *path))
+        {
             continue;
         }
-        let (Some((old_fields, generics)), Some((new_fields, _))) = (struct_fields(trees[0], path), struct_fields(trees[1], path)) else { continue };
+        let (Some((old_fields, generics)), Some((new_fields, _))) = (struct_fields(trees[0], path), struct_fields(trees[1], path)) else {
+            continue;
+        };
         let old_names: BTreeSet<&String> = old_fields.iter().map(|(name, _)| name).collect();
         let new_names: BTreeSet<&String> = new_fields.iter().map(|(name, _)| name).collect();
-        if old_names == new_names || old_names.len() != new_names.len() || old_names.iter().chain(new_names.iter()).any(|name| name.parse::<usize>().is_ok()) {
+        if old_names == new_names
+            || old_names.len() != new_names.len()
+            || old_names.iter().chain(new_names.iter()).any(|name| name.parse::<usize>().is_ok())
+        {
             continue;
         }
         seen.insert(path.clone());
-        let ty = if generics.is_empty() { path.clone() } else { format!("{path}<{}>", generics.join(", ")) };
+        let ty = if generics.is_empty() {
+            path.clone()
+        } else {
+            format!("{path}<{}>", generics.join(", "))
+        };
         candidates.push((ty.clone(), ty, old_fields, new_fields, generics));
     }
     for (old, new, old_fields, new_fields, generics) in candidates {
         // The fields that keep their name and type stay: only the other fields need a map.
         let keep: Vec<(String, String)> = new_fields.iter().filter(|field| old_fields.contains(field)).cloned().collect();
         let tuple = tuple_parts(&old).is_some();
-        let (rest_old, rest_new): (Vec<(String, String)>, Vec<(String, String)>) = if tuple { (old_fields.clone(), new_fields.clone()) } else { (old_fields.iter().filter(|field| !keep.contains(field)).cloned().collect(), new_fields.iter().filter(|field| !keep.contains(field)).cloned().collect()) };
+        let (rest_old, rest_new): (Vec<(String, String)>, Vec<(String, String)>) = if tuple {
+            (old_fields.clone(), new_fields.clone())
+        } else {
+            (
+                old_fields.iter().filter(|field| !keep.contains(field)).cloned().collect(),
+                new_fields.iter().filter(|field| !keep.contains(field)).cloned().collect(),
+            )
+        };
         let mut maps = fitting_maps(&rest_old, &rest_new);
         for map in maps.iter_mut() {
             if !tuple {
@@ -2406,18 +2979,44 @@ fn derive(input: &StepInput, outcome: &mut StepOutcome, stated: &BTreeSet<String
                 // The holes: each generic parameter of the struct whose argument in the signature
                 // is a bare name (a generic parameter of the body); the old type in their names.
                 let new_args = type_path(&new).map(|(_, args)| args).unwrap_or_default();
-                let rename: BTreeMap<String, String> = new_args.iter().zip(&generics).filter(|(arg, _)| arg.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && arg.chars().next().is_some_and(char::is_uppercase)).map(|(arg, generic)| (arg.clone(), generic.clone())).collect();
+                let rename: BTreeMap<String, String> = new_args
+                    .iter()
+                    .zip(&generics)
+                    .filter(|(arg, _)| {
+                        arg.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && arg.chars().next().is_some_and(char::is_uppercase)
+                    })
+                    .map(|(arg, generic)| (arg.clone(), generic.clone()))
+                    .collect();
                 let holes: Vec<String> = rename.values().cloned().collect();
-                let pattern_new = if new_args.is_empty() { new_path.clone() } else { format!("{new_path}<{}>", new_args.iter().map(|arg| rename.get(arg).cloned().unwrap_or_else(|| arg.clone())).collect::<Vec<_>>().join(", ")) };
+                let pattern_new = if new_args.is_empty() {
+                    new_path.clone()
+                } else {
+                    format!(
+                        "{new_path}<{}>",
+                        new_args
+                            .iter()
+                            .map(|arg| rename.get(arg).cloned().unwrap_or_else(|| arg.clone()))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                };
                 let pattern_old = replace_words(&old, &rename);
                 let map = typemap(&pattern_old, &pattern_new, &new_path, &holes, &maps[0], tuple);
-                let result = Checked { derived: true, old: old.clone(), new: new.clone(), ..Checked::default() };
+                let result = Checked {
+                    derived: true,
+                    old: old.clone(),
+                    new: new.clone(),
+                    ..Checked::default()
+                };
                 out.push((map, result));
             }
             _ => {
                 // [R103.5-2] A tie: no pair, a note, and a template for each candidate (one note
                 // for each template: the gate writes its verdict in the note).
-                outcome.report.notes.push(format!("the pair of types `{old}` → `{new}` is a tie: {} field maps fit (two fields of one type); Semilla derives no pair ({RULE_TIE})", maps.len()));
+                outcome.report.notes.push(format!(
+                    "the pair of types `{old}` → `{new}` is a tie: {} field maps fit (two fields of one type); Semilla derives no pair ({RULE_TIE})",
+                    maps.len()
+                ));
                 for (at, map) in maps.iter().take(MOST_TIE_TEMPLATES).enumerate() {
                     let text = match template(input, &old, &new, &new_path, &generics, map, tuple, at + 1) {
                         Ok(text) => {
@@ -2426,7 +3025,10 @@ fn derive(input: &StepInput, outcome: &mut StepOutcome, stated: &BTreeSet<String
                         }
                         Err(cause) => format!("no template: {cause}"),
                     };
-                    outcome.report.notes.push(format!("the pair of types `{old}` → `{new}`: the statement of candidate {} ({RULE_TIE}): {text}", at + 1));
+                    outcome.report.notes.push(format!(
+                        "the pair of types `{old}` → `{new}`: the statement of candidate {} ({RULE_TIE}): {text}",
+                        at + 1
+                    ));
                 }
             }
         }
@@ -2438,15 +3040,33 @@ fn derive(input: &StepInput, outcome: &mut StepOutcome, stated: &BTreeSet<String
 fn typemap(old: &str, new: &str, new_path: &str, generics: &[String], fields: &[(String, String)], tuple: bool) -> TypeMap {
     let new_args = type_path(new).map(|(_, args)| args).unwrap_or_default();
     let old_path = type_path(old).map(|(path, _)| path).unwrap_or_default();
-    let mut map = TypeMap { new_path: new_path.to_string(), new_args, old: old.to_string(), holes: generics.to_vec(), ..TypeMap::default() };
+    let mut map = TypeMap {
+        new_path: new_path.to_string(),
+        new_args,
+        old: old.to_string(),
+        holes: generics.to_vec(),
+        ..TypeMap::default()
+    };
     let mut sorted: Vec<&(String, String)> = fields.iter().collect();
     sorted.sort();
     for (new_field, old_field) in sorted {
         let old_name = if tuple { old_field.clone() } else { format!("{old_path}.{old_field}") };
-        map.chains.push(Chain { new: vec![Proj::Field(format!("{new_path}.{new_field}"), String::new())], old: vec![Proj::Field(old_name.clone(), String::new())], borrow: false });
-        map.lines.push(Line { new: format!("{new_path}.{new_field}"), old: if tuple { format!("{old}.{old_field}") } else { old_name }, kind: "maps".into(), detail: String::new() });
+        map.chains.push(Chain {
+            new: vec![Proj::Field(format!("{new_path}.{new_field}"), String::new())],
+            old: vec![Proj::Field(old_name.clone(), String::new())],
+            borrow: false,
+        });
+        map.lines.push(Line {
+            new: format!("{new_path}.{new_field}"),
+            old: if tuple { format!("{old}.{old_field}") } else { old_name },
+            kind: "maps".into(),
+            detail: String::new(),
+        });
     }
-    let mut names: Vec<String> = fields.iter().map(|(_, old_field)| if tuple { old_field.clone() } else { format!("{old_path}.{old_field}") }).collect();
+    let mut names: Vec<String> = fields
+        .iter()
+        .map(|(_, old_field)| if tuple { old_field.clone() } else { format!("{old_path}.{old_field}") })
+        .collect();
     names.sort();
     map.old_fields.insert(String::new(), names);
     map
@@ -2454,20 +3074,55 @@ fn typemap(old: &str, new: &str, new_path: &str, generics: &[String], fields: &[
 
 /// [R103.5-2] The statement `#[relation]` of one candidate map, in the names of the intent crate.
 #[allow(clippy::too_many_arguments)]
-fn template(input: &StepInput, old: &str, new: &str, new_path: &str, generics: &[String], fields: &[(String, String)], tuple: bool, number: usize) -> Result<String, String> {
-    let crates: BTreeSet<String> = input.before.crates.iter().chain(&input.after.crates).map(|info| info.name.replace('-', "_")).collect();
+fn template(
+    input: &StepInput,
+    old: &str,
+    new: &str,
+    new_path: &str,
+    generics: &[String],
+    fields: &[(String, String)],
+    tuple: bool,
+    number: usize,
+) -> Result<String, String> {
+    let crates: BTreeSet<String> = input
+        .before
+        .crates
+        .iter()
+        .chain(&input.after.crates)
+        .map(|info| info.name.replace('-', "_"))
+        .collect();
     let old_type = crate::rewrites::intent_type(old, 0, &crates)?;
     let new_type = crate::rewrites::intent_type(new, 1, &crates)?;
     let path = crate::rewrites::intent_type(new_path, 1, &crates)?;
     let short = new_path.rsplit("::").next().unwrap_or("pair").to_lowercase();
-    let generics = if generics.is_empty() { String::new() } else { format!("<{}>", generics.join(", ")) };
+    let generics = if generics.is_empty() {
+        String::new()
+    } else {
+        format!("<{}>", generics.join(", "))
+    };
     let new_tuple = fields.iter().all(|(name, _)| name.parse::<usize>().is_ok());
     let mut sorted: Vec<&(String, String)> = fields.iter().collect();
     sorted.sort_by_key(|(name, _)| name.parse::<usize>().unwrap_or(usize::MAX));
     let value = |old_field: &str| format!("old.{old_field}");
-    let body = if new_tuple { format!("{path}({})", sorted.iter().map(|(_, old_field)| value(old_field)).collect::<Vec<_>>().join(", ")) } else { format!("{path} {{ {} }}", fields.iter().map(|(new_field, old_field)| format!("{new_field}: {}", value(old_field))).collect::<Vec<_>>().join(", ")) };
+    let body = if new_tuple {
+        format!(
+            "{path}({})",
+            sorted.iter().map(|(_, old_field)| value(old_field)).collect::<Vec<_>>().join(", ")
+        )
+    } else {
+        format!(
+            "{path} {{ {} }}",
+            fields
+                .iter()
+                .map(|(new_field, old_field)| format!("{new_field}: {}", value(old_field)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
     let _ = tuple;
-    Ok(format!("#[relation] fn {short}_relation_{number}{generics}(old: {old_type}) -> {new_type} {{ {body} }}"))
+    Ok(format!(
+        "#[relation] fn {short}_relation_{number}{generics}(old: {old_type}) -> {new_type} {{ {body} }}"
+    ))
 }
 
 #[cfg(test)]
@@ -2479,7 +3134,9 @@ mod tests106 {
     use super::*;
 
     fn body(lines: &[&str]) -> Mir {
-        let mut text = String::from("fn _(_1: &mut shop::View<'_>) -> () {\n    let _0: ();\n    let _3: &mut std::vec::Vec<u32>;\n    let _4: &mut std::vec::Vec<u32>;\n    bb0: {\n");
+        let mut text = String::from(
+            "fn _(_1: &mut shop::View<'_>) -> () {\n    let _0: ();\n    let _3: &mut std::vec::Vec<u32>;\n    let _4: &mut std::vec::Vec<u32>;\n    bb0: {\n",
+        );
         for line in lines {
             text.push_str(&format!("        {line};\n"));
         }
@@ -2492,7 +3149,12 @@ mod tests106 {
         // R106.3-2 (positive): the copy of the reference and its dereference are one access.
         let mir = body(&["_3 = no_retag ((*_1).shop::View.items: &mut std::vec::Vec<u32>)", "_4 = &mut (*_3)"]);
         let (texts, _) = fold(&mir, true);
-        assert!(texts.iter().any(|text| text == "_4 = &mut (*((*_1).shop::View.items: &mut std::vec::Vec<u32>))"), "{texts:?}");
+        assert!(
+            texts
+                .iter()
+                .any(|text| text == "_4 = &mut (*((*_1).shop::View.items: &mut std::vec::Vec<u32>))"),
+            "{texts:?}"
+        );
         // Negative: with no map of a borrow, no fold.
         let (plain, _) = fold(&mir, false);
         assert!(plain.iter().any(|text| text.starts_with("_3 = no_retag")), "{plain:?}");
@@ -2501,7 +3163,11 @@ mod tests106 {
         let (texts, _) = fold(&alias, true);
         assert!(texts.iter().any(|text| text.starts_with("_3 = no_retag")), "{texts:?}");
         // Negative: a write of the field between the copy and the use keeps the copy.
-        let write = body(&["_3 = no_retag ((*_1).shop::View.items: &mut std::vec::Vec<u32>)", "((*_1).shop::View.items: &mut std::vec::Vec<u32>) = move _4", "_4 = &mut (*_3)"]);
+        let write = body(&[
+            "_3 = no_retag ((*_1).shop::View.items: &mut std::vec::Vec<u32>)",
+            "((*_1).shop::View.items: &mut std::vec::Vec<u32>) = move _4",
+            "_4 = &mut (*_3)",
+        ]);
         let (texts, _) = fold(&write, true);
         assert!(texts.iter().any(|text| text.starts_with("_3 = no_retag")), "{texts:?}");
     }
@@ -2512,7 +3178,10 @@ mod tests106 {
         defs.insert(2, (0, "&mut (_1.shop::Core.items: std::vec::Vec<u32>)".to_string()));
         defs.insert(3, (1, "&mut (*_2)".to_string()));
         // R106.3-2 (positive): a reborrow of a borrow of a field.
-        assert_eq!(borrow_of("_3", &defs, 0), Some(vec![Proj::Field("shop::Core.items".into(), "std::vec::Vec<u32>".into())]));
+        assert_eq!(
+            borrow_of("_3", &defs, 0),
+            Some(vec![Proj::Field("shop::Core.items".into(), "std::vec::Vec<u32>".into())])
+        );
         // Negative: a copy of the field is no borrow; a borrow of the whole old value has no field.
         assert_eq!(borrow_of("copy (_1.shop::Core.items: std::vec::Vec<u32>)", &defs, 0), None);
         assert_eq!(borrow_of("&mut _1", &defs, 0), None);
@@ -2529,12 +3198,19 @@ mod tests106 {
             new_path: "shop::View".into(),
             new_args: vec!["'_".into()],
             old: "shop::Core".into(),
-            chains: vec![Chain { new: vec![Proj::Field("shop::View.items".into(), String::new())], old: vec![Proj::Field("shop::Core.items".into(), "std::vec::Vec<u32>".into())], borrow: true }],
+            chains: vec![Chain {
+                new: vec![Proj::Field("shop::View.items".into(), String::new())],
+                old: vec![Proj::Field("shop::Core.items".into(), "std::vec::Vec<u32>".into())],
+                borrow: true,
+            }],
             ..TypeMap::default()
         };
         // R106.3-2 (positive): the dereference of the reference field is the field.
         let (place, _) = parse_place("(*((*_1).shop::View.items: &mut std::vec::Vec<u32>))").unwrap();
-        assert_eq!(map.place_back(&place).map(|place| print_place(&place)), Ok("((*_1).shop::Core.items: std::vec::Vec<u32>)".to_string()));
+        assert_eq!(
+            map.place_back(&place).map(|place| print_place(&place)),
+            Ok("((*_1).shop::Core.items: std::vec::Vec<u32>)".to_string())
+        );
         // Negative: a read of the reference itself is a second path (an alias): no map.
         let (alias, _) = parse_place("((*_1).shop::View.items: &mut std::vec::Vec<u32>)").unwrap();
         assert!(map.place_back(&alias).is_err());

@@ -23,8 +23,14 @@ fn a_call_that_only_passes_the_new_argument_follows_and_a_call_that_does_more_do
 #[test]
 fn a_statement_of_a_map_takes_a_list_on_each_side() {
     assert_eq!(list_text("after", "a::b,a::c"), "[after::a::b, after::a::c]");
-    assert_eq!(template(false, "a::total", "a::one,a::two"), "#[extract(before::a::total, into = [after::a::one, after::a::two])] fn total_into_one() {}");
+    assert_eq!(
+        template(false, "a::total", "a::one,a::two"),
+        "#[extract(before::a::total, into = [after::a::one, after::a::two])] fn total_into_one() {}"
+    );
     // One path: no list.
     assert_eq!(list_text("before", "a::b"), "before::a::b");
-    assert_eq!(template(true, "a::total", "a::one"), "#[inlined(after::a::total, from = before::a::one)] fn total_from_one() {}");
+    assert_eq!(
+        template(true, "a::total", "a::one"),
+        "#[inlined(after::a::total, from = before::a::one)] fn total_from_one() {}"
+    );
 }

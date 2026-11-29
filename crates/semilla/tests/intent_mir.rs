@@ -24,7 +24,12 @@ fn ensure_driver(scratch: &Path) -> PathBuf {
         return path;
     }
     let target = scratch.join("driver-target");
-    let status = Command::new("cargo").args(["build", "-p", "semilla-mir", "--target-dir"]).arg(&target).current_dir(semilla_normal::cargo::semilla_workspace()).status().expect("cargo runs");
+    let status = Command::new("cargo")
+        .args(["build", "-p", "semilla-mir", "--target-dir"])
+        .arg(&target)
+        .current_dir(semilla_normal::cargo::semilla_workspace())
+        .status()
+        .expect("cargo runs");
     assert!(status.success(), "cannot build the driver");
     target.join("debug/semilla-mir-driver")
 }
@@ -36,13 +41,28 @@ fn form(record: &semilla_normal::BodyRecord) -> Option<Arc<Ir>> {
 /// The files of a workspace with the crates `shop` and `user` (`user` calls `shop`).
 fn tree(root: &Path, shop: &str, user: &str) {
     let _ = std::fs::remove_dir_all(root.join("crates"));
-    write(&root.join("Cargo.toml"), "[workspace]\nresolver = \"3\"\nmembers = [\"crates/shop\", \"crates/user\", \"crates/util\"]\n");
+    write(
+        &root.join("Cargo.toml"),
+        "[workspace]\nresolver = \"3\"\nmembers = [\"crates/shop\", \"crates/user\", \"crates/util\"]\n",
+    );
     // A member that the step does not change and that no changed member uses.
-    write(&root.join("crates/util/Cargo.toml"), "[package]\nname = \"util\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
-    write(&root.join("crates/util/src/lib.rs"), "pub struct Tool { pub n: u32 }\npub fn make(n: u32) -> Tool { Tool { n } }\n");
-    write(&root.join("crates/shop/Cargo.toml"), "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+    write(
+        &root.join("crates/util/Cargo.toml"),
+        "[package]\nname = \"util\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(
+        &root.join("crates/util/src/lib.rs"),
+        "pub struct Tool { pub n: u32 }\npub fn make(n: u32) -> Tool { Tool { n } }\n",
+    );
+    write(
+        &root.join("crates/shop/Cargo.toml"),
+        "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
     write(&root.join("crates/shop/src/lib.rs"), shop);
-    write(&root.join("crates/user/Cargo.toml"), "[package]\nname = \"user\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nshop = { path = \"../shop\" }\n");
+    write(
+        &root.join("crates/user/Cargo.toml"),
+        "[package]\nname = \"user\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nshop = { path = \"../shop\" }\n",
+    );
     write(&root.join("crates/user/src/lib.rs"), user);
 }
 
@@ -102,7 +122,13 @@ impl Pair {
                 std::fs::copy(out.join(file), cache.join(file)).unwrap();
             }
             semilla_normal::intent::save_libraries(&cache, &built).unwrap();
-            records.push(semilla_normal::read_records(&cache).unwrap().into_iter().filter(|record| record.level == "n0").collect::<Vec<_>>());
+            records.push(
+                semilla_normal::read_records(&cache)
+                    .unwrap()
+                    .into_iter()
+                    .filter(|record| record.level == "n0")
+                    .collect::<Vec<_>>(),
+            );
             libraries.push(semilla_normal::intent::read_libraries(&cache).expect("the libraries of the build"));
         }
         let target_files = hashes(&target);
@@ -111,20 +137,41 @@ impl Pair {
         tree(&root, old.0, old.1);
         let (renamed, built) = semilla_normal::intent::second_build(&scratch, "pair", &root, &names).unwrap_or_else(|error| panic!("{error:#}"));
         assert!(built);
-        let prepared = semilla_normal::intent::prepare(&scratch, "pair", &libraries[0], &libraries[1], Some(&renamed)).unwrap_or_else(|error| panic!("{error:#}"));
+        let prepared = semilla_normal::intent::prepare(&scratch, "pair", &libraries[0], &libraries[1], Some(&renamed))
+            .unwrap_or_else(|error| panic!("{error:#}"));
         let new = records.pop().unwrap();
         let old = records.pop().unwrap();
-        Pair { scratch, old, new, prepared, target: target_files, libraries, names, renamed }
+        Pair {
+            scratch,
+            old,
+            new,
+            prepared,
+            target: target_files,
+            libraries,
+            names,
+            renamed,
+        }
     }
 
     fn compile(&self, intent: &str) -> Compiled {
-        semilla_normal::intent::compile(&self.prepared, &[Source { path: ".semilla/intent/claims.rs".into(), text: intent.into() }], &self.scratch).unwrap()
+        semilla_normal::intent::compile(
+            &self.prepared,
+            &[Source {
+                path: ".semilla/intent/claims.rs".into(),
+                text: intent.into(),
+            }],
+            &self.scratch,
+        )
+        .unwrap()
     }
 
     /// Checks each claim of an intent text (the claim functions in order), with the item of
     /// the scope of its attribute.
     fn check(&self, intent: &str) -> Vec<(String, ClaimVerdict)> {
-        self.check_in(intent, None).into_iter().map(|(name, verdict, ..)| (name, verdict)).collect()
+        self.check_in(intent, None)
+            .into_iter()
+            .map(|(name, verdict, ..)| (name, verdict))
+            .collect()
     }
 
     /// `check` in a budget of solver steps; each claim also gives its solver steps and its
@@ -135,11 +182,20 @@ impl Pair {
         let (heads, findings) = semilla_intent::heads::check("claims.rs", intent);
         assert!(findings.iter().all(|finding| !finding.error), "{findings:?}");
         let solver = semilla_smt::Solver::find().expect("a Z3 solver");
-        let texts = |records: &[semilla_normal::BodyRecord]| -> BTreeMap<String, String> { records.iter().map(|record| (record.name.clone(), record.text.clone())).collect() };
+        let texts = |records: &[semilla_normal::BodyRecord]| -> BTreeMap<String, String> {
+            records.iter().map(|record| (record.name.clone(), record.text.clone())).collect()
+        };
         let (ta, tb) = (texts(&self.old), texts(&self.new));
-        let changed: BTreeSet<String> = ta.keys().chain(tb.keys()).filter(|name| ta.get(*name) != tb.get(*name)).cloned().collect();
+        let changed: BTreeSet<String> = ta
+            .keys()
+            .chain(tb.keys())
+            .filter(|name| ta.get(*name) != tb.get(*name))
+            .cloned()
+            .collect();
         let is_changed = |name: &str| changed.contains(name);
-        let find = |records: &[semilla_normal::BodyRecord], name: &str| records.iter().find(|record| record.name == name && record.q.is_some()).and_then(form);
+        let find = |records: &[semilla_normal::BodyRecord], name: &str| {
+            records.iter().find(|record| record.name == name && record.q.is_some()).and_then(form)
+        };
         let wa = |name: &str| find(&self.old, name);
         let wb = |name: &str| find(&self.new, name);
         let own = |name: &str| find(&compiled.records, name);
@@ -181,8 +237,16 @@ impl Pair {
         };
         let (std_a, std_b) = (reached(&self.old, "before::"), reached(&self.new, "after::"));
 
-        let old = Version { workspace: &wa, std: &std_a, changed: &is_changed };
-        let new = Version { workspace: &wb, std: &std_b, changed: &is_changed };
+        let old = Version {
+            workspace: &wa,
+            std: &std_a,
+            changed: &is_changed,
+        };
+        let new = Version {
+            workspace: &wb,
+            std: &std_b,
+            changed: &is_changed,
+        };
 
         // [R80.1-1] The relations of the intent text.
         let relations = relations_of(&compiled, &heads);
@@ -193,9 +257,18 @@ impl Pair {
                 let name = format!("{}::claims::{}", semilla_normal::intent::CLAIMS_CRATE, head.function);
                 let ir = find(&compiled.records, &name).unwrap_or_else(|| panic!("no record {name}"));
                 let item = head.scope.first().map(|scope| scope.to_string());
-                let property = Property { ir, own: &own, std: &own_std, item: (item.clone(), item) };
+                let property = Property {
+                    ir,
+                    own: &own,
+                    std: &own_std,
+                    item: (item.clone(), item),
+                };
                 let run = || semilla_smt::mir::with_relations(&relations, || check_property(&solver, &property, &old, &new, budget));
-                let checked = if head.except.iter().any(|name| name == "panic_message") { semilla_smt::mir::claim::with_panic_messages_ignored(run) } else { run() };
+                let checked = if head.except.iter().any(|name| name == "panic_message") {
+                    semilla_smt::mir::claim::with_panic_messages_ignored(run)
+                } else {
+                    run()
+                };
                 (head.function.clone(), checked.verdict, checked.steps, checked.depends)
             })
             .collect()
@@ -209,7 +282,11 @@ fn relations_of(compiled: &Compiled, heads: &[semilla_intent::heads::Head]) -> V
         .filter(|head| head.kind == "relation")
         .filter_map(|head| {
             let name = format!("{}::claims::{}", semilla_normal::intent::CLAIMS_CRATE, head.function);
-            let form = compiled.records.iter().find(|record| record.name == name && record.q.is_some()).and_then(form)?;
+            let form = compiled
+                .records
+                .iter()
+                .find(|record| record.name == name && record.q.is_some())
+                .and_then(form)?;
             Some(semilla_smt::mir::Relation { name, form })
         })
         .collect()
@@ -224,11 +301,20 @@ impl Pair {
         let (heads, _) = semilla_intent::heads::check("claims.rs", intent);
         let relations = relations_of(&compiled, &heads);
         let solver = semilla_smt::Solver::find().expect("a Z3 solver");
-        let texts = |records: &[semilla_normal::BodyRecord]| -> BTreeMap<String, String> { records.iter().map(|record| (record.name.clone(), record.text.clone())).collect() };
+        let texts = |records: &[semilla_normal::BodyRecord]| -> BTreeMap<String, String> {
+            records.iter().map(|record| (record.name.clone(), record.text.clone())).collect()
+        };
         let (ta, tb) = (texts(&self.old), texts(&self.new));
-        let changed: BTreeSet<String> = ta.keys().chain(tb.keys()).filter(|name| ta.get(*name) != tb.get(*name)).cloned().collect();
+        let changed: BTreeSet<String> = ta
+            .keys()
+            .chain(tb.keys())
+            .filter(|name| ta.get(*name) != tb.get(*name))
+            .cloned()
+            .collect();
         let is_changed = |name: &str| changed.contains(name);
-        let find = |records: &[semilla_normal::BodyRecord], name: &str| records.iter().find(|record| record.name == name && record.q.is_some()).and_then(form);
+        let find = |records: &[semilla_normal::BodyRecord], name: &str| {
+            records.iter().find(|record| record.name == name && record.q.is_some()).and_then(form)
+        };
         let wa = |name: &str| find(&self.old, name);
         let wb = |name: &str| find(&self.new, name);
         let own = |name: &str| find(&compiled.records, name);
@@ -243,12 +329,22 @@ impl Pair {
             found
         };
         let (std_a, std_b, own_std) = (std_of(&self.old), std_of(&self.new), std_of(&compiled.records));
-        let old = Version { workspace: &wa, std: &std_a, changed: &is_changed };
-        let new = Version { workspace: &wb, std: &std_b, changed: &is_changed };
+        let old = Version {
+            workspace: &wa,
+            std: &std_a,
+            changed: &is_changed,
+        };
+        let new = Version {
+            workspace: &wb,
+            std: &std_b,
+            changed: &is_changed,
+        };
         items
             .iter()
             .map(|item| {
-                let checked = semilla_smt::mir::with_relations(&relations, || semilla_smt::mir::property::check_related(&solver, (item, item), &own, &own_std, &old, &new, None));
+                let checked = semilla_smt::mir::with_relations(&relations, || {
+                    semilla_smt::mir::property::check_related(&solver, (item, item), &own, &own_std, &old, &new, None)
+                });
                 (item.to_string(), checked.verdict, checked.depends)
             })
             .collect()
@@ -317,19 +413,43 @@ const OLD_USER: &str = "pub fn use_it(x: u32) -> u32 { shop::entry(x) }\nfn priv
 fn new_shop() -> String {
     OLD_SHOP
         .replace("self.count.wrapping_mul(2)", "self.count.wrapping_shl(1)")
-        .replace("fn private_add(a: u32, b: u32) -> u32 { a + b }", "fn private_add(a: u32, b: u32) -> u32 { b + a }")
+        .replace(
+            "fn private_add(a: u32, b: u32) -> u32 { a + b }",
+            "fn private_add(a: u32, b: u32) -> u32 { b + a }",
+        )
         .replace("pub fn half(x: i32) -> i32 { x / 2 }", "pub fn half(x: i32) -> i32 { x >> 1 }")
-        .replace("pub fn parse(x: u32) -> bool { x > 3 }", "pub fn parse(x: u32, strict: bool) -> bool { if strict { x > 4 } else { x > 3 } }")
+        .replace(
+            "pub fn parse(x: u32) -> bool { x > 3 }",
+            "pub fn parse(x: u32, strict: bool) -> bool { if strict { x > 4 } else { x > 3 } }",
+        )
         .replace("pub fn tier(k: u8) -> u32 { k as u32 + 1 }", "pub fn tier(k: u8) -> u32 { k as u32 + 2 }")
-        .replace("pub fn add(a: u32, b: u32) -> u32 { a + b }", "pub fn add(a: u32, b: u32) -> u32 { a.wrapping_add(b) }")
+        .replace(
+            "pub fn add(a: u32, b: u32) -> u32 { a + b }",
+            "pub fn add(a: u32, b: u32) -> u32 { a.wrapping_add(b) }",
+        )
         .replace("pub fn pt(x: u32) -> Pt { Pt { x, y: 1 } }", "pub fn pt(x: u32) -> Pt { Pt { y: 1, x } }")
-        .replace("pub fn first(v: &Vec<u32>) -> u32 { v[0] }", "pub fn first(v: &Vec<u32>) -> Option<u32> { if v.is_empty() { None } else { Some(v[0]) } }")
+        .replace(
+            "pub fn first(v: &Vec<u32>) -> u32 { v[0] }",
+            "pub fn first(v: &Vec<u32>) -> Option<u32> { if v.is_empty() { None } else { Some(v[0]) } }",
+        )
         .replace("assert!(x < 10, \"too big\")", "assert!(x < 10, \"x is too big\")")
-        .replace("pub fn len(s: &[u8]) -> usize { s.len() }", "pub fn len(s: &[u8]) -> usize { s.iter().count() }")
-        .replace("pub fn abs(x: i32) -> i32 { if x < 0 { -x } else { x } }", "pub fn abs(x: i32) -> i32 { x.abs() }")
+        .replace(
+            "pub fn len(s: &[u8]) -> usize { s.len() }",
+            "pub fn len(s: &[u8]) -> usize { s.iter().count() }",
+        )
+        .replace(
+            "pub fn abs(x: i32) -> i32 { if x < 0 { -x } else { x } }",
+            "pub fn abs(x: i32) -> i32 { x.abs() }",
+        )
         .replace("pub struct Bag { items: Vec<u32> }", "pub struct Bag { items: Vec<u32>, count: usize }")
-        .replace("pub fn new() -> Bag { Bag { items: Vec::new() } }", "pub fn new() -> Bag { Bag { items: Vec::new(), count: 0 } }")
-        .replace("pub fn size(&self) -> usize { self.items.len() }", "pub fn size(&self) -> usize { self.count }")
+        .replace(
+            "pub fn new() -> Bag { Bag { items: Vec::new() } }",
+            "pub fn new() -> Bag { Bag { items: Vec::new(), count: 0 } }",
+        )
+        .replace(
+            "pub fn size(&self) -> usize { self.items.len() }",
+            "pub fn size(&self) -> usize { self.count }",
+        )
 }
 
 fn pair(name: &str) -> Pair {
@@ -381,8 +501,18 @@ fn rustc_compiles_a_claim_with_each_kind_of_private_item_and_the_trees_do_not_ch
     assert!(compiled.ok, "{:#?}", compiled.diagnostics);
     // The callees have the record name of their tree: the definition path (also through a glob
     // import), with the facade of the tree.
-    let claim = compiled.records.iter().find(|record| record.name.ends_with("::reads_private")).expect("the record of the claim");
-    for name in ["before::shop::private_add", "after::shop::private_add", "before::shop::globbed::shown", "after::shop::globbed::sibling", "before::user::private_in_user"] {
+    let claim = compiled
+        .records
+        .iter()
+        .find(|record| record.name.ends_with("::reads_private"))
+        .expect("the record of the claim");
+    for name in [
+        "before::shop::private_add",
+        "after::shop::private_add",
+        "before::shop::globbed::shown",
+        "after::shop::globbed::sibling",
+        "before::user::private_in_user",
+    ] {
         assert!(claim.q.as_deref().is_some_and(|form| form.contains(&format!("\"{name}\""))), "{name}");
     }
     // R78.2-1 (negative): a name that the glob import does not give stays an error, as in the
@@ -391,10 +521,19 @@ fn rustc_compiles_a_claim_with_each_kind_of_private_item_and_the_trees_do_not_ch
     assert!(!wrong.ok);
     let codes: Vec<Option<String>> = wrong.diagnostics.iter().filter(|d| d.level == "error").map(|d| d.code.clone()).collect();
     assert_eq!(codes, [Some("E0425".to_string()), Some("E0425".to_string())], "{:#?}", wrong.diagnostics);
-    assert!(wrong.diagnostics[0].file.as_deref() == Some(".semilla/intent/claims.rs") && wrong.diagnostics[0].rendered.contains(".semilla/intent/claims.rs:1:"), "{:#?}", wrong.diagnostics);
+    assert!(
+        wrong.diagnostics[0].file.as_deref() == Some(".semilla/intent/claims.rs")
+            && wrong.diagnostics[0].rendered.contains(".semilla/intent/claims.rs:1:"),
+        "{:#?}",
+        wrong.diagnostics
+    );
     // R78.1-1 (negative): a facade has the libraries of its tree only.
     let none = pair.compile("fn f() -> u32 { before::nothing::f() }\n");
-    assert!(!none.ok && none.diagnostics.iter().any(|d| d.code.as_deref() == Some("E0433")), "{:#?}", none.diagnostics);
+    assert!(
+        !none.ok && none.diagnostics.iter().any(|d| d.code.as_deref() == Some("E0433")),
+        "{:#?}",
+        none.diagnostics
+    );
     // R78.2-2 (positive): the compile of the two versions does not change: the files of the
     // target folder are the same after the compiles of the intent crate.
     assert_eq!(hashes(&pair.scratch.join("target")), pair.target);
@@ -405,7 +544,15 @@ fn rustc_compiles_a_claim_with_each_kind_of_private_item_and_the_trees_do_not_ch
 fn without_the_open_folders_each_private_item_is_an_error() {
     let pair = pair("closed");
     // R78.2-1 (negative): the same compile without the override gives the privacy errors of rustc.
-    let compiled = semilla_normal::intent::compile_closed(&pair.prepared, &[Source { path: "c.rs".into(), text: PRIVATE.into() }], &pair.scratch).unwrap();
+    let compiled = semilla_normal::intent::compile_closed(
+        &pair.prepared,
+        &[Source {
+            path: "c.rs".into(),
+            text: PRIVATE.into(),
+        }],
+        &pair.scratch,
+    )
+    .unwrap();
     assert!(!compiled.ok);
     let codes: BTreeSet<String> = compiled.diagnostics.iter().filter_map(|d| d.code.clone()).collect();
     assert!(codes.contains("E0603") && codes.contains("E0616") && codes.contains("E0624"), "{codes:?}");
@@ -471,28 +618,60 @@ fn each_claim_mir_gets_the_result_of_the_engine() {
     let pair = pair("claims");
     let intent = CLAIMS_TEXT;
     let results = pair.check(intent);
-    let get = |name: &str| results.iter().find(|(function, _)| function == name).map(|(_, verdict)| verdict.clone()).unwrap();
+    let get = |name: &str| {
+        results
+            .iter()
+            .find(|(function, _)| function == name)
+            .map(|(_, verdict)| verdict.clone())
+            .unwrap()
+    };
     // R78.4-4 (positive): a correct property is proved; a wrong one is false with an exact input.
-    assert!(matches!(get("half_rounds_down"), ClaimVerdict::Proved { .. }), "{:?}", get("half_rounds_down"));
+    assert!(
+        matches!(get("half_rounds_down"), ClaimVerdict::Proved { .. }),
+        "{:?}",
+        get("half_rounds_down")
+    );
     assert!(matches!(get("parse_lax"), ClaimVerdict::Proved { .. }), "{:?}", get("parse_lax"));
-    let ClaimVerdict::False { input, .. } = get("half_same") else { panic!("{:?}", get("half_same")) };
+    let ClaimVerdict::False { input, .. } = get("half_same") else {
+        panic!("{:?}", get("half_same"))
+    };
     assert!(input.starts_with("x = -"), "{input}");
     // R78.4-4 (negative): a claim that holds for most inputs is false with the input that breaks
     // it (an overflow of the old `a + b` panics).
-    assert!(matches!(get("add_same"), ClaimVerdict::False { ref detail, .. } if detail.contains("panics")), "{:?}", get("add_same"));
+    assert!(
+        matches!(get("add_same"), ClaimVerdict::False { ref detail, .. } if detail.contains("panics")),
+        "{:?}",
+        get("add_same")
+    );
     // R78.4-5 (negative): a claim that is true for any result of the item is never proved, and a
     // claim that calls one version only is never proved.
-    assert!(matches!(get("tier_vacuous"), ClaimVerdict::Claimed { ref cause } if cause.contains("for any result")), "{:?}", get("tier_vacuous"));
-    assert!(matches!(get("calls_one_version"), ClaimVerdict::Claimed { ref cause } if cause.contains("does not call `before::shop::parse`")), "{:?}", get("calls_one_version"));
+    assert!(
+        matches!(get("tier_vacuous"), ClaimVerdict::Claimed { ref cause } if cause.contains("for any result")),
+        "{:?}",
+        get("tier_vacuous")
+    );
+    assert!(
+        matches!(get("calls_one_version"), ClaimVerdict::Claimed { ref cause } if cause.contains("does not call `before::shop::parse`")),
+        "{:?}",
+        get("calls_one_version")
+    );
     // R78.4-3 (positive): `same(&a, &b)` compares an old and a new value part by part.
     assert!(matches!(get("pt_same"), ClaimVerdict::Proved { .. }), "{:?}", get("pt_same"));
     // R78.4-3 (negative): two values of other shapes are not compared; a relation gives them.
-    assert!(matches!(get("pt_shapes"), ClaimVerdict::Claimed { ref cause } if cause.contains("other shapes")), "{:?}", get("pt_shapes"));
+    assert!(
+        matches!(get("pt_shapes"), ClaimVerdict::Claimed { ref cause } if cause.contains("other shapes")),
+        "{:?}",
+        get("pt_shapes")
+    );
     // R78.4-2 (negative): a part outside the model gives "claimed" with the cause (a float, a
     // function of the prelude that the model does not give yet).
     assert!(matches!(get("ratio_float"), ClaimVerdict::Claimed { .. }), "{:?}", get("ratio_float"));
     // The closure of `panics` runs (R78.4-6): the claim calls one version of its item.
-    assert!(matches!(get("add_panics"), ClaimVerdict::Claimed { ref cause } if cause.contains("does not call `after::shop::add`")), "{:?}", get("add_panics"));
+    assert!(
+        matches!(get("add_panics"), ClaimVerdict::Claimed { ref cause } if cause.contains("does not call `after::shop::add`")),
+        "{:?}",
+        get("add_panics")
+    );
 }
 
 // rule+ R78.4-10
@@ -511,7 +690,10 @@ fn the_claim_mir_check_counts_solver_steps_and_a_small_budget_stops_it() {
     // A budget smaller than the steps of the check stops it: "claimed" with the cause of the
     // budget, never a proof and never a false result.
     let small = pair.check_in(intent, Some(semilla_smt::budget::Budget::steps(first[0].2 / 4)));
-    assert!(matches!(&small[0].1, ClaimVerdict::Claimed { cause } if cause.contains(semilla_smt::budget::BUDGET_CAUSE)), "{small:?}");
+    assert!(
+        matches!(&small[0].1, ClaimVerdict::Claimed { cause } if cause.contains(semilla_smt::budget::BUDGET_CAUSE)),
+        "{small:?}"
+    );
 }
 
 // rule+ R78.4-9
@@ -526,7 +708,11 @@ fn a_proved_claim_mir_names_each_changed_body_that_its_proof_uses() {
     // The proof of `outer` reads the result of `inner` in each tree: the two versions of
     // `inner` are in its set, after the two versions of the item.
     assert!(matches!(results[0].1, ClaimVerdict::Proved { .. }), "{results:?}");
-    assert_eq!(results[0].3, ["before::shop::outer", "after::shop::outer", "before::shop::inner", "after::shop::inner"], "{results:?}");
+    assert_eq!(
+        results[0].3,
+        ["before::shop::outer", "after::shop::outer", "before::shop::inner", "after::shop::inner"],
+        "{results:?}"
+    );
     // The proof of `quiet` is true for any result of `noise`: `noise` is not in its set.
     assert!(matches!(results[1].1, ClaimVerdict::Proved { .. }), "{results:?}");
     assert_eq!(results[1].3, ["before::shop::quiet", "after::shop::quiet"], "{results:?}");
@@ -537,16 +723,41 @@ fn a_proved_claim_mir_names_each_changed_body_that_its_proof_uses() {
 fn a_claim_with_a_rustc_error_is_never_checked() {
     let pair = pair("errors");
     // R78.3-1 (negative): an error of rustc stops the compile: no record, so no result.
-    let compiled = pair.compile("use semilla_intent::prelude::*;\n#[same(shop::half)]\nfn f(x: i32) -> bool { before::shop::half(x) == after::shop::half(x, 1) }\n");
+    let compiled = pair
+        .compile("use semilla_intent::prelude::*;\n#[same(shop::half)]\nfn f(x: i32) -> bool { before::shop::half(x) == after::shop::half(x, 1) }\n");
     assert!(!compiled.ok && compiled.records.is_empty());
-    assert_eq!(compiled.diagnostics.iter().filter(|d| d.level == "error").filter_map(|d| d.code.clone()).collect::<Vec<_>>(), ["E0061"]);
+    assert_eq!(
+        compiled
+            .diagnostics
+            .iter()
+            .filter(|d| d.level == "error")
+            .filter_map(|d| d.code.clone())
+            .collect::<Vec<_>>(),
+        ["E0061"]
+    );
     // R78.1-3 (negative): a scope path with no definition has no resolution (the check gives
     // S0112 with the nearest names), also a method of a type.
     let scope = pair.compile("use semilla_intent::prelude::*;\n#[same(shop::hlf)]\nfn f() {}\n#[same(shop::inner::Secret::nw)]\nfn g() {}\n");
     assert!(scope.ok, "{:#?}", scope.diagnostics);
-    let link = |path: &str| scope.links.iter().find(|link| link.path == path).cloned().unwrap_or_else(|| panic!("{path}: {:#?}", scope.links));
-    assert!(link("before::shop::hlf").resolved.is_none() && link("before::shop::hlf").near.iter().any(|name| name == "before::shop::half"), "{:#?}", scope.links);
-    assert!(link("after::shop::inner::Secret::nw").resolved.is_none() && link("after::shop::inner::Secret::nw").near.iter().any(|name| name.ends_with("::new")), "{:#?}", scope.links);
+    let link = |path: &str| {
+        scope
+            .links
+            .iter()
+            .find(|link| link.path == path)
+            .cloned()
+            .unwrap_or_else(|| panic!("{path}: {:#?}", scope.links))
+    };
+    assert!(
+        link("before::shop::hlf").resolved.is_none() && link("before::shop::hlf").near.iter().any(|name| name == "before::shop::half"),
+        "{:#?}",
+        scope.links
+    );
+    assert!(
+        link("after::shop::inner::Secret::nw").resolved.is_none()
+            && link("after::shop::inner::Secret::nw").near.iter().any(|name| name.ends_with("::new")),
+        "{:#?}",
+        scope.links
+    );
 }
 
 // rule+ R78.3-3
@@ -573,8 +784,17 @@ fn rustc_resolves_a_method_scope_and_a_scope_through_a_re_export() {
     // a re-export, and a function of a re-export: each one has its definition path.
     let compiled = pair.compile("use semilla_intent::prelude::*;\n#[same(shop::inner::Secret::new, shop::Word::get)]\nfn methods() {}\n#[change(shop::len)]\nfn len(s: &[u8]) -> bool { before::shop::len(s) == after::shop::len(s) }\n");
     assert!(compiled.ok, "{:#?}", compiled.diagnostics);
-    let resolved = |path: &str| compiled.links.iter().find(|link| link.path == path).and_then(|link| link.resolved.clone());
-    assert_eq!(resolved("before::shop::inner::Secret::new").as_deref(), Some("before::shop::inner::Secret::new"));
+    let resolved = |path: &str| {
+        compiled
+            .links
+            .iter()
+            .find(|link| link.path == path)
+            .and_then(|link| link.resolved.clone())
+    };
+    assert_eq!(
+        resolved("before::shop::inner::Secret::new").as_deref(),
+        Some("before::shop::inner::Secret::new")
+    );
     assert_eq!(resolved("after::shop::Word::get").as_deref(), Some("after::shop::words::Word::get"));
     assert_eq!(resolved("before::shop::len").as_deref(), Some("before::shop::words::len"));
     // The record of the tree has the definition path.
@@ -625,7 +845,13 @@ fn the_closures_of_the_prelude_functions_run_on_the_engine() {
     let pair = pair("closures");
     let intent = CLOSURES_TEXT;
     let results = pair.check(intent);
-    let get = |name: &str| results.iter().find(|(function, _)| function == name).map(|(_, verdict)| verdict.clone()).unwrap();
+    let get = |name: &str| {
+        results
+            .iter()
+            .find(|(function, _)| function == name)
+            .map(|(_, verdict)| verdict.clone())
+            .unwrap()
+    };
     // R78.4-6 (positive): a panic of a closure is the outcome of `panics`; the two kinds of
     // panic are the same outcome with `except = [panic_message]`.
     assert!(matches!(get("first"), ClaimVerdict::Proved { .. }), "{:?}", get("first"));
@@ -633,10 +859,18 @@ fn the_closures_of_the_prelude_functions_run_on_the_engine() {
     // R78.4-6 (negative): two messages are two outcomes; `panics_with` on a path that returns
     // is false; on a path that panics it is not exact (R67.3-6); a claim that each version
     // returns is true for any result (R74.2-1).
-    assert!(matches!(get("guard_message"), ClaimVerdict::False { ref input, .. } if input.contains("x = ")), "{:?}", get("guard_message"));
+    assert!(
+        matches!(get("guard_message"), ClaimVerdict::False { ref input, .. } if input.contains("x = ")),
+        "{:?}",
+        get("guard_message")
+    );
     assert!(matches!(get("half_message"), ClaimVerdict::False { .. }), "{:?}", get("half_message"));
     assert!(matches!(get("first_message"), ClaimVerdict::Claimed { .. }), "{:?}", get("first_message"));
-    assert!(matches!(get("panic_free"), ClaimVerdict::Claimed { ref cause } if cause.contains("for any result")), "{:?}", get("panic_free"));
+    assert!(
+        matches!(get("panic_free"), ClaimVerdict::Claimed { ref cause } if cause.contains("for any result")),
+        "{:?}",
+        get("panic_free")
+    );
 }
 
 // rule+ R78.1-2
@@ -702,13 +936,25 @@ impl Pair {
         use semilla_smt::mir::claim::{ClaimOptions, Tree, check_claim};
         let file = semilla_intent::parse_file("intent.rs", intent).ok()?;
         let solver = semilla_smt::Solver::find().expect("a Z3 solver");
-        let texts = |records: &[semilla_normal::BodyRecord]| -> BTreeMap<String, String> { records.iter().map(|record| (record.name.clone(), record.text.clone())).collect() };
+        let texts = |records: &[semilla_normal::BodyRecord]| -> BTreeMap<String, String> {
+            records.iter().map(|record| (record.name.clone(), record.text.clone())).collect()
+        };
         let (ta, tb) = (texts(&self.old), texts(&self.new));
-        let changed: BTreeSet<String> = ta.keys().chain(tb.keys()).filter(|name| ta.get(*name) != tb.get(*name)).cloned().collect();
+        let changed: BTreeSet<String> = ta
+            .keys()
+            .chain(tb.keys())
+            .filter(|name| ta.get(*name) != tb.get(*name))
+            .cloned()
+            .collect();
         let changed_names: Vec<String> = changed.iter().cloned().collect();
         let is_changed = |name: &str| changed.contains(name);
-        let step = semilla_smt::mir::Step { changed: &is_changed, changed_names: &changed_names };
-        let find = |records: &[semilla_normal::BodyRecord], name: &str| records.iter().find(|record| record.name == name && record.q.is_some()).and_then(form);
+        let step = semilla_smt::mir::Step {
+            changed: &is_changed,
+            changed_names: &changed_names,
+        };
+        let find = |records: &[semilla_normal::BodyRecord], name: &str| {
+            records.iter().find(|record| record.name == name && record.q.is_some()).and_then(form)
+        };
         let wa = |name: &str| find(&self.old, name);
         let wb = |name: &str| find(&self.new, name);
         let std_of = |records: &[semilla_normal::BodyRecord]| {
@@ -723,16 +969,39 @@ impl Pair {
         };
         let (sa, sb) = (std_of(&self.old), std_of(&self.new));
         let same = |text: &str| text.to_string();
-        let names = |records: &[semilla_normal::BodyRecord]| -> Vec<String> { records.iter().map(|record| record.name.clone()).collect::<BTreeSet<_>>().into_iter().collect() };
+        let names = |records: &[semilla_normal::BodyRecord]| -> Vec<String> {
+            records
+                .iter()
+                .map(|record| record.name.clone())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect()
+        };
         let (na, nb) = (names(&self.old), names(&self.new));
-        let old = Tree { workspace: &wa, std: &sa, rename: &same, names: &na };
-        let new = Tree { workspace: &wb, std: &sb, rename: &same, names: &nb };
+        let old = Tree {
+            workspace: &wa,
+            std: &sa,
+            rename: &same,
+            names: &na,
+        };
+        let new = Tree {
+            workspace: &wb,
+            std: &sb,
+            rename: &same,
+            names: &nb,
+        };
         Some(
             file.claims()
                 .filter(|claim| claim.func.body.is_some())
                 .map(|claim| {
-                    let options = ClaimOptions { except_panic_message: claim.options.except.iter().any(|name| name == "panic_message"), dry: false };
-                    (claim.func.name.clone(), check_claim(&solver, &file, claim, &old, &new, &step, options, None).verdict)
+                    let options = ClaimOptions {
+                        except_panic_message: claim.options.except.iter().any(|name| name == "panic_message"),
+                        dry: false,
+                    };
+                    (
+                        claim.func.name.clone(),
+                        check_claim(&solver, &file, claim, &old, &new, &step, options, None).verdict,
+                    )
                 })
                 .collect(),
         )
@@ -860,21 +1129,49 @@ fn rel_pair(name: &str) -> Pair {
 fn a_relation_relates_the_inputs_and_the_results_of_a_claim_where_the_types_differ() {
     let pair = rel_pair("relations");
     let with = pair.check(&format!("{RELATIONS}{REL_CLAIMS}"));
-    let get = |results: &[(String, ClaimVerdict)], name: &str| results.iter().find(|(function, _)| function == name).map(|(_, verdict)| verdict.clone()).unwrap();
+    let get = |results: &[(String, ClaimVerdict)], name: &str| {
+        results
+            .iter()
+            .find(|(function, _)| function == name)
+            .map(|(_, verdict)| verdict.clone())
+            .unwrap()
+    };
     // R80.1-3 (positive): the inputs of the two types are each pair that the relation holds
     // for, so the cached length is the length of the old list.
-    assert!(matches!(get(&with, "len_prop"), ClaimVerdict::Proved { .. }), "{:?}", get(&with, "len_prop"));
+    assert!(
+        matches!(get(&with, "len_prop"), ClaimVerdict::Proved { .. }),
+        "{:?}",
+        get(&with, "len_prop")
+    );
     // R80.1-2 (positive): `same` of two values of the two types is their relation, also inside
     // an `Option` (part by part), and for a field whose type changes.
-    assert!(matches!(get(&with, "new_same"), ClaimVerdict::Proved { .. }), "{:?}", get(&with, "new_same"));
-    assert!(matches!(get(&with, "level_of_same"), ClaimVerdict::Proved { .. }), "{:?}", get(&with, "level_of_same"));
-    assert!(matches!(get(&with, "make_same"), ClaimVerdict::Proved { .. }), "{:?}", get(&with, "make_same"));
+    assert!(
+        matches!(get(&with, "new_same"), ClaimVerdict::Proved { .. }),
+        "{:?}",
+        get(&with, "new_same")
+    );
+    assert!(
+        matches!(get(&with, "level_of_same"), ClaimVerdict::Proved { .. }),
+        "{:?}",
+        get(&with, "level_of_same")
+    );
+    assert!(
+        matches!(get(&with, "make_same"), ClaimVerdict::Proved { .. }),
+        "{:?}",
+        get(&with, "make_same")
+    );
     // With no relation: R80.1-3 (negative) the inputs are any two values, so the claim is false
     // with an input; R80.1-2 (negative) two values of other shapes have no correspondence.
     let without = pair.check(&format!("use semilla_intent::prelude::*;\n{REL_CLAIMS}"));
-    let ClaimVerdict::False { input, .. } = get(&without, "len_prop") else { panic!("{:?}", get(&without, "len_prop")) };
+    let ClaimVerdict::False { input, .. } = get(&without, "len_prop") else {
+        panic!("{:?}", get(&without, "len_prop"))
+    };
     assert!(input.contains("b = ") && input.contains("a = "), "{input}");
-    assert!(matches!(get(&without, "new_same"), ClaimVerdict::Claimed { ref cause } if cause.contains("no `#[relation]`")), "{:?}", get(&without, "new_same"));
+    assert!(
+        matches!(get(&without, "new_same"), ClaimVerdict::Claimed { ref cause } if cause.contains("no `#[relation]`")),
+        "{:?}",
+        get(&without, "new_same")
+    );
 }
 
 // rule+ R80.1-4
@@ -882,11 +1179,28 @@ fn a_relation_relates_the_inputs_and_the_results_of_a_claim_where_the_types_diff
 #[test]
 fn an_empty_same_claim_on_items_whose_types_change_checks_related_inputs_and_outcomes() {
     let pair = rel_pair("related");
-    let results = pair.check_items(RELATIONS, &["shop::Cart::new", "shop::Cart::len", "shop::Cart::is_empty", "shop::Level::get", "shop::Level::make", "shop::Cart::twice", "shop::Cart::push"]);
+    let results = pair.check_items(
+        RELATIONS,
+        &[
+            "shop::Cart::new",
+            "shop::Cart::len",
+            "shop::Cart::is_empty",
+            "shop::Level::get",
+            "shop::Level::make",
+            "shop::Cart::twice",
+            "shop::Cart::push",
+        ],
+    );
     let get = |name: &str| results.iter().find(|(item, ..)| item == name).cloned().unwrap();
     // R80.1-4 (positive): related inputs give related outcomes; the proof depends on the two
     // versions of the item.
-    for name in ["shop::Cart::new", "shop::Cart::len", "shop::Cart::is_empty", "shop::Level::get", "shop::Level::make"] {
+    for name in [
+        "shop::Cart::new",
+        "shop::Cart::len",
+        "shop::Cart::is_empty",
+        "shop::Level::get",
+        "shop::Level::make",
+    ] {
         let (_, verdict, depends) = get(name);
         assert!(matches!(verdict, ClaimVerdict::Proved { .. }), "{name}: {verdict:?}");
         assert_eq!(depends, [format!("before::{name}"), format!("after::{name}")], "{name}");
@@ -894,7 +1208,10 @@ fn an_empty_same_claim_on_items_whose_types_change_checks_related_inputs_and_out
     // R80.1-4 (negative): a method whose outcome does not correspond is false with an exact
     // pair of inputs. A `&mut self` method of a type that changes has the rule R82.1-4.
     let (_, twice, _) = get("shop::Cart::twice");
-    assert!(matches!(&twice, ClaimVerdict::False { input, detail, .. } if input.contains("self_before") && input.contains("self_after") && detail.contains("returns")), "{twice:?}");
+    assert!(
+        matches!(&twice, ClaimVerdict::False { input, detail, .. } if input.contains("self_before") && input.contains("self_after") && detail.contains("returns")),
+        "{twice:?}"
+    );
     let (_, push, _) = get("shop::Cart::push");
     assert!(matches!(&push, ClaimVerdict::Proved { .. }), "{push:?}");
 }
@@ -913,18 +1230,33 @@ fn a_relation_is_a_hint_and_never_makes_a_proof_by_itself() {
         assert!(matches!(verdict, ClaimVerdict::False { .. }), "{name}: {verdict:?}");
     }
     let claims = pair.check(&format!("{loose}{REL_CLAIMS}"));
-    assert!(matches!(claims.iter().find(|(name, _)| name == "len_prop").map(|(_, verdict)| verdict), Some(ClaimVerdict::False { .. })), "{claims:?}");
+    assert!(
+        matches!(
+            claims.iter().find(|(name, _)| name == "len_prop").map(|(_, verdict)| verdict),
+            Some(ClaimVerdict::False { .. })
+        ),
+        "{claims:?}"
+    );
     // R80.1-5 (negative): a relation that holds for no pair makes each claim true: "claimed
     // (vacuous)". A relation that holds for each pair makes the result of `new` true for any
     // result of the old version: "claimed", never "proved".
     let never = "use semilla_intent::prelude::*;\n#[relation(before::shop::Cart, after::shop::Cart)]\nfn cart(b: &before::shop::Cart, a: &after::shop::Cart) -> bool { b.items.len() > 3 && b.items.len() < 2 && a.len == 0 }\n";
     let results = pair.check_items(never, &["shop::Cart::len"]);
-    assert!(matches!(&results[0].1, ClaimVerdict::Claimed { cause } if cause.starts_with("vacuous")), "{results:?}");
+    assert!(
+        matches!(&results[0].1, ClaimVerdict::Claimed { cause } if cause.starts_with("vacuous")),
+        "{results:?}"
+    );
     let claims = pair.check(&format!("{never}{REL_CLAIMS}"));
-    assert!(matches!(claims.iter().find(|(name, _)| name == "len_prop").map(|(_, verdict)| verdict), Some(ClaimVerdict::Claimed { cause }) if cause.starts_with("vacuous")), "{claims:?}");
+    assert!(
+        matches!(claims.iter().find(|(name, _)| name == "len_prop").map(|(_, verdict)| verdict), Some(ClaimVerdict::Claimed { cause }) if cause.starts_with("vacuous")),
+        "{claims:?}"
+    );
     let always = "use semilla_intent::prelude::*;\n#[relation(before::shop::Cart, after::shop::Cart)]\nfn cart(b: &before::shop::Cart, a: &after::shop::Cart) -> bool { let _ = (b, a); true }\n";
     let results = pair.check_items(always, &["shop::Cart::new", "shop::Cart::len"]);
-    assert!(matches!(&results[0].1, ClaimVerdict::Claimed { cause } if cause.contains("for any result of `before::shop::Cart::new`") && cause.contains("never an assumption")), "{results:?}");
+    assert!(
+        matches!(&results[0].1, ClaimVerdict::Claimed { cause } if cause.contains("for any result of `before::shop::Cart::new`") && cause.contains("never an assumption")),
+        "{results:?}"
+    );
     assert!(matches!(&results[1].1, ClaimVerdict::False { .. }), "{results:?}");
 }
 
@@ -970,12 +1302,17 @@ fn a_relation_reads_a_vec_field_with_the_model_of_a_claim_body() {
     // model, so the cached length gives the same count.
     assert!(matches!(&results[0].1, ClaimVerdict::Proved { .. }), "{results:?}");
     // R80.1-6 (negative): the new `bad` is one too large: false with an exact input, never proved.
-    assert!(matches!(&results[1].1, ClaimVerdict::False { input, .. } if input.contains("self_before") && input.contains("self_after")), "{results:?}");
+    assert!(
+        matches!(&results[1].1, ClaimVerdict::False { input, .. } if input.contains("self_before") && input.contains("self_after")),
+        "{results:?}"
+    );
     // R80.1-6 (positive): the relation runs in the inline mode of its check: a callee of the
     // standard library with a large body (`char::is_alphanumeric`, a table of the standard
     // library) is a value of its inputs in the first try, as in a claim body, so the relation
     // still gives the proof.
-    let with_call = format!("{VIEW}#[relation(before::shop::Tag, after::shop::Tag)]\nfn tag(b: &before::shop::Tag, a: &after::shop::Tag) -> bool {{\n    b.v == a.v as u8 && char::from(b.v).is_alphanumeric() == char::from(a.v as u8).is_alphanumeric()\n}}\n");
+    let with_call = format!(
+        "{VIEW}#[relation(before::shop::Tag, after::shop::Tag)]\nfn tag(b: &before::shop::Tag, a: &after::shop::Tag) -> bool {{\n    b.v == a.v as u8 && char::from(b.v).is_alphanumeric() == char::from(a.v as u8).is_alphanumeric()\n}}\n"
+    );
     let results = pair.check_items(&with_call, &["shop::Tag::get"]);
     assert!(matches!(&results[0].1, ClaimVerdict::Proved { .. }), "{results:?}");
 }
@@ -1024,7 +1361,11 @@ fn eff_pair(name: &str) -> Pair {
 }
 
 fn verdict_of(results: &[(String, ClaimVerdict)], name: &str) -> ClaimVerdict {
-    results.iter().find(|(function, _)| function == name).map(|(_, verdict)| verdict.clone()).unwrap_or_else(|| panic!("no claim {name}"))
+    results
+        .iter()
+        .find(|(function, _)| function == name)
+        .map(|(_, verdict)| verdict.clone())
+        .unwrap_or_else(|| panic!("no claim {name}"))
 }
 
 const PLACES: &str = r#"use semilla_intent::prelude::*;
@@ -1130,7 +1471,10 @@ fn a_local_value_and_a_mut_parameter_are_places_that_each_call_writes_in_order()
     // the value makes the claim false with an exact input; the order of two writes is seen.
     assert!(matches!(verdict_of(&results, "bump_twice"), ClaimVerdict::Proved { .. }), "{results:?}");
     assert!(matches!(verdict_of(&results, "order_kept"), ClaimVerdict::Proved { .. }), "{results:?}");
-    assert!(matches!(verdict_of(&results, "set_local"), ClaimVerdict::False { ref input, .. } if input.starts_with("x = ")), "{results:?}");
+    assert!(
+        matches!(verdict_of(&results, "set_local"), ClaimVerdict::False { ref input, .. } if input.starts_with("x = ")),
+        "{results:?}"
+    );
     assert!(matches!(verdict_of(&results, "order_swapped"), ClaimVerdict::False { .. }), "{results:?}");
     // The free behavior of a version (R74.2-1) writes a free value through each `&mut`
     // argument: this proof needs the write of each version of `set` (a claim that is also true
@@ -1138,14 +1482,20 @@ fn a_local_value_and_a_mut_parameter_are_places_that_each_call_writes_in_order()
     assert!(matches!(verdict_of(&results, "set_or_keep"), ClaimVerdict::Proved { .. }), "{results:?}");
     // R82.1-1 (negative): a claim that reads the value only before the write never sees the
     // write, so it is not proved (it is true for any result of `set`).
-    assert!(matches!(verdict_of(&results, "read_before"), ClaimVerdict::Claimed { ref cause } if cause.contains("for any result of")), "{results:?}");
+    assert!(
+        matches!(verdict_of(&results, "read_before"), ClaimVerdict::Claimed { ref cause } if cause.contains("for any result of")),
+        "{results:?}"
+    );
     // R82.1-2 (positive): a `&mut` parameter of the claim is an input place; its value after
     // the call is the new value.
     assert!(matches!(verdict_of(&results, "add_param"), ClaimVerdict::Proved { .. }), "{results:?}");
     assert!(matches!(verdict_of(&results, "scale_params"), ClaimVerdict::Proved { .. }), "{results:?}");
     // R82.1-2 (negative): a new value that differs after the call makes the claim false, with
     // the input of the place.
-    assert!(matches!(verdict_of(&results, "set_params"), ClaimVerdict::False { ref input, .. } if input.contains("b = ") && input.contains("x = ")), "{results:?}");
+    assert!(
+        matches!(verdict_of(&results, "set_params"), ClaimVerdict::False { ref input, .. } if input.contains("b = ") && input.contains("x = ")),
+        "{results:?}"
+    );
 }
 
 const EFFECTS: &str = r#"use semilla_intent::prelude::*;
@@ -1226,14 +1576,23 @@ fn effects_and_same_effects_compare_the_writes_of_the_calls_in_their_order() {
     let results = pair.check(EFFECTS);
     // R82.2-1 (positive): `effects(|| e)` is the ordered effects of a call: two calls that write
     // the same values give the same effects.
-    assert!(matches!(verdict_of(&results, "bump_effects_value"), ClaimVerdict::Proved { .. }), "{results:?}");
+    assert!(
+        matches!(verdict_of(&results, "bump_effects_value"), ClaimVerdict::Proved { .. }),
+        "{results:?}"
+    );
     // R82.2-1 (negative): two calls that write other values give other effects.
-    assert!(matches!(verdict_of(&results, "set_effects_value"), ClaimVerdict::False { .. }), "{results:?}");
+    assert!(
+        matches!(verdict_of(&results, "set_effects_value"), ClaimVerdict::False { .. }),
+        "{results:?}"
+    );
     // R82.2-2 (positive): `same_effects` compares the effects only (`take` returns another
     // value with the same writes); the order of the writes of a call is seen.
     assert!(matches!(verdict_of(&results, "bump_effects"), ClaimVerdict::Proved { .. }), "{results:?}");
     assert!(matches!(verdict_of(&results, "take_effects"), ClaimVerdict::Proved { .. }), "{results:?}");
-    assert!(matches!(verdict_of(&results, "set_effects"), ClaimVerdict::False { ref input, .. } if input.starts_with("x = ")), "{results:?}");
+    assert!(
+        matches!(verdict_of(&results, "set_effects"), ClaimVerdict::False { ref input, .. } if input.starts_with("x = ")),
+        "{results:?}"
+    );
     assert!(matches!(verdict_of(&results, "order_effects"), ClaimVerdict::False { .. }), "{results:?}");
     // R82.2-2 (negative): `same_outcome` compares the outcomes and the writes: a write is never
     // lost, also when the two calls return `()`.
@@ -1271,7 +1630,10 @@ fn a_writer_is_a_place_and_a_write_that_the_model_does_not_give_names_its_call()
     // R82.2-3 (positive): a `&mut String` writer: the check has no model of `String`, so the
     // claim is "claimed", and the cause names the write and its type (13f closes it).
     let string = verdict_of(&results, "emit_string");
-    assert!(matches!(&string, ClaimVerdict::Claimed { cause } if cause.contains("writes a place of the type `String`") && cause.contains("13f")), "{string:?}");
+    assert!(
+        matches!(&string, ClaimVerdict::Claimed { cause } if cause.contains("writes a place of the type `String`") && cause.contains("13f")),
+        "{string:?}"
+    );
     // R82.2-3 (negative): a `&mut Vec<u8>` writer is a place of the model: the claim is false
     // with an exact input, and no cause.
     let bytes = verdict_of(&results, "emit_vec");
@@ -1285,26 +1647,54 @@ fn a_false_claim_with_mut_gives_a_test_that_makes_the_calls_in_order() {
     let pair = eff_pair("trace");
     let claims = format!("{PLACES}\n#[same(shop::Counter::set)]\nfn no_call(x: u32) -> bool {{ x != 7 }}\n");
     let results = pair.check(&claims);
-    let place = semilla_core::run::TestPlace { flags: "", package: "shop", before: "", after: "for x = 101: the claim returns `false`" };
+    let place = semilla_core::run::TestPlace {
+        flags: "",
+        package: "shop",
+        before: "",
+        after: "for x = 101: the claim returns `false`",
+    };
     // R82.3-1 (positive): the calls of the old version on the failed path, in order: the test
     // makes the value, calls `set` with `&mut` of it, and asserts the old values after the
     // calls (the value behind `&mut`, the result of `get`).
-    let ClaimVerdict::False { run: Some(case), .. } = verdict_of(&results, "set_local") else { panic!("{results:?}") };
-    assert!(case.sequence && case.calls.iter().all(|call| call.side == semilla_core::run::RunSide::Before), "{case:?}");
+    let ClaimVerdict::False { run: Some(case), .. } = verdict_of(&results, "set_local") else {
+        panic!("{results:?}")
+    };
+    assert!(
+        case.sequence && case.calls.iter().all(|call| call.side == semilla_core::run::RunSide::Before),
+        "{case:?}"
+    );
     let names: Vec<&str> = case.calls.iter().map(|call| call.name.as_str()).collect();
     assert_eq!(names, ["shop::Counter::new", "shop::Counter::set", "shop::Counter::get"]);
     let test = semilla_core::run::suggest_claim(&case, &place).unwrap();
-    for line in ["let mut value1 = crate::Counter::new();", "let _ = crate::Counter::set(&mut value1, arg2_2);", "assert!(matches!(value1, crate::Counter { n: 101 }));", "let got3 = crate::Counter::get(&value1);", "assert_eq!(got3, 101);"] {
+    for line in [
+        "let mut value1 = crate::Counter::new();",
+        "let _ = crate::Counter::set(&mut value1, arg2_2);",
+        "assert!(matches!(value1, crate::Counter { n: 101 }));",
+        "let got3 = crate::Counter::get(&value1);",
+        "assert_eq!(got3, 101);",
+    ] {
         assert!(test.text.contains(line), "{line}\n{}", test.text);
     }
     let order = |text: &str| test.text.find(text).unwrap();
-    assert!(order("Counter::new()") < order("Counter::set(") && order("Counter::set(") < order("Counter::get("), "{}", test.text);
+    assert!(
+        order("Counter::new()") < order("Counter::set(") && order("Counter::set(") < order("Counter::get("),
+        "{}",
+        test.text
+    );
     // The order of two writes in the test: `bump`, then `double`.
-    let ClaimVerdict::False { run: Some(swapped), .. } = verdict_of(&results, "order_swapped") else { panic!("{results:?}") };
+    let ClaimVerdict::False { run: Some(swapped), .. } = verdict_of(&results, "order_swapped") else {
+        panic!("{results:?}")
+    };
     let text = semilla_core::run::suggest_claim(&swapped, &place).unwrap().text;
-    assert!(text.find("crate::Counter::bump(&mut value1").unwrap() < text.find("crate::Counter::double(&mut value1)").unwrap(), "{text}");
+    assert!(
+        text.find("crate::Counter::bump(&mut value1").unwrap() < text.find("crate::Counter::double(&mut value1)").unwrap(),
+        "{text}"
+    );
     // R82.3-1 (negative): a claim that is false with no call of a version has no calls: no test.
-    assert!(matches!(verdict_of(&results, "no_call"), ClaimVerdict::False { run: None, .. }), "{results:?}");
+    assert!(
+        matches!(verdict_of(&results, "no_call"), ClaimVerdict::False { run: None, .. }),
+        "{results:?}"
+    );
 }
 
 /// The shape of a soundness finding of 13c (the coordinator, 2026-11-26): a new private field
@@ -1348,5 +1738,8 @@ fn a_mut_self_of_a_type_that_changes_relates_the_two_places_after_the_call() {
     // R82.1-4 (negative): `push` forgets the cached length: the places after the call do not
     // correspond, so the item is false with an exact input (never "claimed: `&mut`").
     let (_, push, _) = get("shop::Doc::push");
-    assert!(matches!(&push, ClaimVerdict::False { input, detail, .. } if input.contains("self_before") && input.contains("self_after") && detail.contains("with `*self` = ")), "{push:?}");
+    assert!(
+        matches!(&push, ClaimVerdict::False { input, detail, .. } if input.contains("self_before") && input.contains("self_after") && detail.contains("with `*self` = ")),
+        "{push:?}"
+    );
 }

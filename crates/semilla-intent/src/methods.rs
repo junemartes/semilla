@@ -97,7 +97,12 @@ fn groups(file: &ast::SourceFile) -> Vec<ast::Fn> {
             ast::Item::Fn(function) => Some(function),
             _ => None,
         })
-        .filter(|function| function.param_list().is_some_and(|list| list.params().any(|param| param.ty().is_some_and(|ty| is_step_type(&ty.syntax().text().to_string())))))
+        .filter(|function| {
+            function.param_list().is_some_and(|list| {
+                list.params()
+                    .any(|param| param.ty().is_some_and(|ty| is_step_type(&ty.syntax().text().to_string())))
+            })
+        })
         .collect()
 }
 
@@ -125,7 +130,10 @@ impl Lines {
     fn at(&self, text: &str, offset: usize) -> (usize, usize) {
         let line = self.starts.partition_point(|start| *start <= offset).max(1);
         let start = self.starts[line - 1];
-        (line, text.get(start..offset.min(text.len())).map(|part| part.chars().count()).unwrap_or(0) + 1)
+        (
+            line,
+            text.get(start..offset.min(text.len())).map(|part| part.chars().count()).unwrap_or(0) + 1,
+        )
     }
 }
 
@@ -205,7 +213,17 @@ impl Reader<'_> {
     fn add(&mut self, code: &'static str, range: TextRange, message: String, fix: Option<(usize, usize, String)>) {
         let (start, end) = (usize::from(range.start()), usize::from(range.end()));
         let (line, column) = self.lines.at(self.text, start);
-        self.findings.push(Finding { code, error: true, file: self.path.to_string(), line, column, start, end, message, fix });
+        self.findings.push(Finding {
+            code,
+            error: true,
+            file: self.path.to_string(),
+            line,
+            column,
+            start,
+            end,
+            message,
+            fix,
+        });
     }
 
     /// [R105.3-1] One item argument: a path with a version prefix, a closure for a type or a
@@ -241,7 +259,9 @@ impl Reader<'_> {
                 };
                 let name = param.pat().map(|pat| one_line(pat.syntax())).unwrap_or_default();
                 let ty = param.ty().map(|ty| one_line(ty.syntax())).unwrap_or_default();
-                let field = body.strip_prefix(&format!("{name}.")).is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_alphanumeric() || c == '_'));
+                let field = body
+                    .strip_prefix(&format!("{name}."))
+                    .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_alphanumeric() || c == '_'));
                 let unit = body == "()" || body == "{}" || body == "{ }";
                 match type_path(&ty).filter(|path| has_version(path)) {
                     Some(path) if field || unit => Some(ItemArg::Type(path)),
@@ -252,7 +272,11 @@ impl Reader<'_> {
                 }
             }
             _ => {
-                let strings_text = if strings { ", or a string for a thing that Rust cannot name (`\"shop::util\"`, `\"tests/a.rs\"`)" } else { "" };
+                let strings_text = if strings {
+                    ", or a string for a thing that Rust cannot name (`\"shop::util\"`, `\"tests/a.rs\"`)"
+                } else {
+                    ""
+                };
                 self.add(NOT_AN_ITEM, range, format!("`{shown}` is not an item: an argument of `{method}` is a path (`after::shop::total`), a closure for a type or a field{strings_text}"), None);
                 None
             }
@@ -264,11 +288,21 @@ impl Reader<'_> {
         match string_value(expr) {
             Some(text) if !text.trim().is_empty() => Some(text),
             Some(_) => {
-                self.add(NOT_A_LITERAL, expr.syntax().text_range(), format!("{what} is empty: write one sentence for the reviewer"), None);
+                self.add(
+                    NOT_A_LITERAL,
+                    expr.syntax().text_range(),
+                    format!("{what} is empty: write one sentence for the reviewer"),
+                    None,
+                );
                 None
             }
             None => {
-                self.add(NOT_A_LITERAL, expr.syntax().text_range(), format!("{what} is a string literal (`\"…\"`): Semilla reads the file and does not run it"), None);
+                self.add(
+                    NOT_A_LITERAL,
+                    expr.syntax().text_range(),
+                    format!("{what} is a string literal (`\"…\"`): Semilla reads the file and does not run it"),
+                    None,
+                );
                 None
             }
         }
@@ -287,7 +321,15 @@ struct Closure {
 impl Closure {
     fn read(reader: &mut Reader, expr: &ast::Expr, side: &str) -> Option<Closure> {
         let ast::Expr::ClosureExpr(closure) = expr else {
-            reader.add(NOT_CODE, expr.syntax().text_range(), format!("the {side} code is a closure (`|x: u32| …`), not `{}`: a closure holds the code, and its parameters are the holes", one_line(expr.syntax())), None);
+            reader.add(
+                NOT_CODE,
+                expr.syntax().text_range(),
+                format!(
+                    "the {side} code is a closure (`|x: u32| …`), not `{}`: a closure holds the code, and its parameters are the holes",
+                    one_line(expr.syntax())
+                ),
+                None,
+            );
             return None;
         };
         let mut params = Vec::new();
@@ -295,19 +337,37 @@ impl Closure {
             let name = match param.pat() {
                 Some(ast::Pat::IdentPat(pat)) if pat.name().is_some() => pat.name().map(|name| name.text().to_string()).unwrap_or_default(),
                 _ => {
-                    reader.add(NOT_CODE, param.syntax().text_range(), format!("the parameter `{}` is not a name: a hole of a closure is one name with a type (`x: u32`)", one_line(param.syntax())), None);
+                    reader.add(
+                        NOT_CODE,
+                        param.syntax().text_range(),
+                        format!(
+                            "the parameter `{}` is not a name: a hole of a closure is one name with a type (`x: u32`)",
+                            one_line(param.syntax())
+                        ),
+                        None,
+                    );
                     return None;
                 }
             };
             let Some(ty) = param.ty() else {
-                reader.add(NOT_CODE, param.syntax().text_range(), format!("the parameter `{name}` has no type: write `{name}: TYPE`"), None);
+                reader.add(
+                    NOT_CODE,
+                    param.syntax().text_range(),
+                    format!("the parameter `{name}` has no type: write `{name}: TYPE`"),
+                    None,
+                );
                 return None;
             };
             params.push((name, ty.syntax().text().to_string()));
         }
         let ret = closure.ret_type().map(|ret| ret.syntax().text().to_string()).unwrap_or_default();
         let body = closure.body().map(|body| body.syntax().text().to_string()).unwrap_or_default();
-        Some(Closure { params, moves: closure.move_token().is_some(), ret, body })
+        Some(Closure {
+            params,
+            moves: closure.move_token().is_some(),
+            ret,
+            body,
+        })
     }
 
     /// The closure with the parameter list `params` (each hole of the two sides): a hole that
@@ -335,7 +395,11 @@ fn plain_type(ty: &str) -> String {
 
 /// The type of a hole in the version of one side (`new`: `after::`).
 fn side_type(ty: &str, new: bool) -> String {
-    if new { ty.replace("before::", "after::") } else { ty.replace("after::", "before::") }
+    if new {
+        ty.replace("before::", "after::")
+    } else {
+        ty.replace("after::", "before::")
+    }
 }
 
 /// The last part of a path with no version prefix (the item of the two sides of a move).
@@ -359,27 +423,55 @@ pub fn lower(path: &str, text: &str) -> Option<Lowered> {
         return None;
     }
     let parse = ast::SourceFile::parse(user, Edition::Edition2024);
-    let mut reader = Reader { path, text: user, lines: Lines::new(user), findings: Vec::new() };
+    let mut reader = Reader {
+        path,
+        text: user,
+        lines: Lines::new(user),
+        findings: Vec::new(),
+    };
     let user_lines = user.lines().count();
     let mut out = format!("{user}\n\n{MARKER}\n");
     let mut line = user_lines + 2;
     let mut calls: Vec<Call> = Vec::new();
     // A parse error: rustc gives it, and the file has no statement.
     if !parse.errors().is_empty() {
-        return Some(Lowered { text: out, calls, findings: Vec::new(), user_lines });
+        return Some(Lowered {
+            text: out,
+            calls,
+            findings: Vec::new(),
+            user_lines,
+        });
     }
     for function in groups(&parse.tree()) {
         let group = function.name().map(|name| name.text().to_string()).unwrap_or_default();
-        let name_range = function.name().map(|name| name.syntax().text_range()).unwrap_or(function.syntax().text_range());
+        let name_range = function
+            .name()
+            .map(|name| name.syntax().text_range())
+            .unwrap_or(function.syntax().text_range());
         // [R105.1-2] The signature of a group: one parameter `s: &mut Step`, no return value.
         let params: Vec<ast::Param> = function.param_list().map(|list| list.params().collect()).unwrap_or_default();
-        let receiver = params.first().and_then(|param| param.pat()).map(|pat| pat.syntax().text().to_string()).unwrap_or_default();
-        if params.len() != 1 || function.ret_type().is_some() || function.param_list().is_some_and(|list| list.self_param().is_some()) || function.async_token().is_some() || function.const_token().is_some() {
+        let receiver = params
+            .first()
+            .and_then(|param| param.pat())
+            .map(|pat| pat.syntax().text().to_string())
+            .unwrap_or_default();
+        if params.len() != 1
+            || function.ret_type().is_some()
+            || function.param_list().is_some_and(|list| list.self_param().is_some())
+            || function.async_token().is_some()
+            || function.const_token().is_some()
+        {
             reader.add(GROUP_SIGNATURE, name_range, format!("the group `fn {group}` has the signature `fn {group}(s: &mut Step)`: one parameter, no return value (its generic parameters are the type holes)"), None);
             continue;
         }
-        let generics = function.generic_param_list().map(|list| list.syntax().text().to_string()).unwrap_or_default();
-        let wheres = function.where_clause().map(|clause| format!(" {}", clause.syntax().text())).unwrap_or_default();
+        let generics = function
+            .generic_param_list()
+            .map(|list| list.syntax().text().to_string())
+            .unwrap_or_default();
+        let wheres = function
+            .where_clause()
+            .map(|clause| format!(" {}", clause.syntax().text()))
+            .unwrap_or_default();
         let sentence = doc_of(&function);
         let Some(body) = function.body() else { continue };
         let mut statements: Vec<(ast::Expr, TextRange)> = Vec::new();
@@ -397,7 +489,13 @@ pub fn lower(path: &str, text: &str) -> Option<Lowered> {
         let mut index = 0;
         for (expr, range) in statements {
             let call = match &expr {
-                ast::Expr::MethodCallExpr(call) if call.receiver().is_some_and(|found| matches!(&found, ast::Expr::PathExpr(_)) && found.syntax().text().to_string() == receiver) => call.clone(),
+                ast::Expr::MethodCallExpr(call)
+                    if call
+                        .receiver()
+                        .is_some_and(|found| matches!(&found, ast::Expr::PathExpr(_)) && found.syntax().text().to_string() == receiver) =>
+                {
+                    call.clone()
+                }
                 other => {
                     let what = match other {
                         ast::Expr::IfExpr(_) => "an `if`",
@@ -421,7 +519,24 @@ pub fn lower(path: &str, text: &str) -> Option<Lowered> {
             let (call_line, column) = reader.lines.at(user, start);
             let end_line = reader.lines.at(user, end.saturating_sub(1)).0;
             let function_name = format!("{group}__{method}_{index}");
-            let mut entry = Call { group: group.clone(), method: method.clone(), function: function_name.clone(), kind: String::new(), line: call_line, column, start, end, end_line, why: String::new(), items: Vec::new(), strings: Vec::new(), one_side: Vec::new(), lines: (0, 0), sentence: sentence.clone(), error: None };
+            let mut entry = Call {
+                group: group.clone(),
+                method: method.clone(),
+                function: function_name.clone(),
+                kind: String::new(),
+                line: call_line,
+                column,
+                start,
+                end,
+                end_line,
+                why: String::new(),
+                items: Vec::new(),
+                strings: Vec::new(),
+                one_side: Vec::new(),
+                lines: (0, 0),
+                sentence: sentence.clone(),
+                error: None,
+            };
             let before = reader.findings.len();
             // The count of the arguments: rustc gives the error of a wrong count.
             let expected = match method.as_str() {
@@ -455,7 +570,12 @@ pub fn lower(path: &str, text: &str) -> Option<Lowered> {
                             // [R105.4-1] The sentence of today on the scope (`#[change]`): no claim of
                             // the behavior (the judgment comes from Semilla, R105.5-1).
                             entry.kind = "change".into();
-                            Some(format!("#[{}({}, {})]\nfn {function_name}() {{}}", entry.kind, item.scope(), reason(&entry)))
+                            Some(format!(
+                                "#[{}({}, {})]\nfn {function_name}() {{}}",
+                                entry.kind,
+                                item.scope(),
+                                reason(&entry)
+                            ))
                         }
                         _ => None,
                     }
@@ -477,11 +597,20 @@ pub fn lower(path: &str, text: &str) -> Option<Lowered> {
                             // [R105.4-1] A pair of items (a rename, a move, or the two; the kind from the
                             // two paths). A string: a sentence on the two things.
                             if paths {
-                                entry.kind = if module(&old.scope()) == module(&new.scope()) { "rename".into() } else { "moved".into() };
+                                entry.kind = if module(&old.scope()) == module(&new.scope()) {
+                                    "rename".into()
+                                } else {
+                                    "moved".into()
+                                };
                                 Some(format!("#[{}({}, {})]\nfn {function_name}() {{}}", entry.kind, old.scope(), new.scope()))
                             } else {
                                 entry.kind = "change".into();
-                                Some(format!("#[change({}, {}, {})]\nfn {function_name}() {{}}", old.scope(), new.scope(), reason(&entry)))
+                                Some(format!(
+                                    "#[change({}, {}, {})]\nfn {function_name}() {{}}",
+                                    old.scope(),
+                                    new.scope(),
+                                    reason(&entry)
+                                ))
                             }
                         }
                         _ => None,
@@ -496,7 +625,13 @@ pub fn lower(path: &str, text: &str) -> Option<Lowered> {
                             entry.why = why;
                             entry.items = old.iter().chain(&new).cloned().collect();
                             let shared = |a: &str, b: &str| tail(a) == tail(b) && module(a) == module(b);
-                            let list = |items: &[String]| if items.len() == 1 { items[0].clone() } else { format!("[{}]", items.join(", ")) };
+                            let list = |items: &[String]| {
+                                if items.len() == 1 {
+                                    items[0].clone()
+                                } else {
+                                    format!("[{}]", items.join(", "))
+                                }
+                            };
                             // [R105.4-4] The list forms of R104.5-1 for each shape: an inline or a merge
                             // into one body (`inlined`), and each other shape (an extract, a split, a
                             // merge into a new body, a move between two bodies) as `extract`. A body of the
@@ -556,7 +691,11 @@ pub fn lower(path: &str, text: &str) -> Option<Lowered> {
                                     }
                                     None => String::new(),
                                 };
-                                Some(format!("#[rewrite{scope}]\nfn {function_name}{generics}(){wheres} {{\n    ({},\n     {})\n}}", old.text(&holes, false), new.text(&holes, true)))
+                                Some(format!(
+                                    "#[rewrite{scope}]\nfn {function_name}{generics}(){wheres} {{\n    ({},\n     {})\n}}",
+                                    old.text(&holes, false),
+                                    new.text(&holes, true)
+                                ))
                             }
                         }
                         _ => None,
@@ -569,10 +708,17 @@ pub fn lower(path: &str, text: &str) -> Option<Lowered> {
                     let conversion = match &args[0] {
                         ast::Expr::ClosureExpr(closure) => {
                             let params: Vec<ast::Param> = closure.param_list().map(|list| list.params().collect()).unwrap_or_default();
-                            let generic = call.generic_arg_list().map(|list| list.generic_args().map(|arg| one_line(arg.syntax())).collect::<Vec<_>>()).unwrap_or_default();
+                            let generic = call
+                                .generic_arg_list()
+                                .map(|list| list.generic_args().map(|arg| one_line(arg.syntax())).collect::<Vec<_>>())
+                                .unwrap_or_default();
                             let written = params.first().and_then(|param| param.ty()).map(|ty| ty.syntax().text().to_string());
                             let old = generic.first().cloned().or(written);
-                            let new = generic.get(1).cloned().or_else(|| closure.ret_type().and_then(|ret| ret.ty()).map(|ty| ty.syntax().text().to_string())).or_else(|| closure.body().and_then(|body| made_type(&body)));
+                            let new = generic
+                                .get(1)
+                                .cloned()
+                                .or_else(|| closure.ret_type().and_then(|ret| ret.ty()).map(|ty| ty.syntax().text().to_string()))
+                                .or_else(|| closure.body().and_then(|body| made_type(&body)));
                             let name = params.first().and_then(|param| param.pat()).map(|pat| pat.syntax().text().to_string());
                             let body = closure.body().map(|body| match body {
                                 ast::Expr::BlockExpr(block) => block.syntax().text().to_string(),
@@ -596,7 +742,9 @@ pub fn lower(path: &str, text: &str) -> Option<Lowered> {
                             entry.why = why;
                             entry.items = [&old, &new].iter().filter_map(|ty| type_path(ty)).collect();
                             entry.kind = "relation".into();
-                            Some(format!("#[relation]\nfn {function_name}{generics}({name}: {old}) -> {new}{wheres} {body}"))
+                            Some(format!(
+                                "#[relation]\nfn {function_name}{generics}({name}: {old}) -> {new}{wheres} {body}"
+                            ))
                         }
                         _ => None,
                     }
@@ -618,7 +766,12 @@ pub fn lower(path: &str, text: &str) -> Option<Lowered> {
                                 }
                                 _ => {
                                     entry.kind = if method == "added" { "new".into() } else { "removed".into() };
-                                    Some(format!("#[{}({}, {})]\nfn {function_name}() {{}}", entry.kind, what.scope(), reason(&entry)))
+                                    Some(format!(
+                                        "#[{}({}, {})]\nfn {function_name}() {{}}",
+                                        entry.kind,
+                                        what.scope(),
+                                        reason(&entry)
+                                    ))
                                 }
                             }
                         }
@@ -628,7 +781,10 @@ pub fn lower(path: &str, text: &str) -> Option<Lowered> {
                 // An unknown method: rustc gives the error (E0599).
                 _ => None,
             };
-            let errors: Vec<String> = reader.findings[before..].iter().map(|finding| format!("[{}] {}", finding.code, finding.message)).collect();
+            let errors: Vec<String> = reader.findings[before..]
+                .iter()
+                .map(|finding| format!("[{}] {}", finding.code, finding.message))
+                .collect();
             let Some(statement) = statement.filter(|_| errors.is_empty()) else {
                 // [R105.6-2] A call with an error of the form keeps its place in the list.
                 if !errors.is_empty() {
@@ -648,7 +804,12 @@ pub fn lower(path: &str, text: &str) -> Option<Lowered> {
             calls.push(entry);
         }
     }
-    Some(Lowered { text: out, calls, findings: reader.findings, user_lines })
+    Some(Lowered {
+        text: out,
+        calls,
+        findings: reader.findings,
+        user_lines,
+    })
 }
 
 /// The type that a conversion body makes: the path of a struct literal or of a call
@@ -684,7 +845,15 @@ fn tuple(reader: &mut Reader, method: &str, expr: &ast::Expr) -> Option<Vec<Stri
         match reader.item(method, part, false)? {
             ItemArg::Path(path) => out.push(path),
             _ => {
-                reader.add(NOT_AN_ITEM, part.syntax().text_range(), format!("`{}` is not a function: an element of the list of `{method}` is a path", one_line(part.syntax())), None);
+                reader.add(
+                    NOT_AN_ITEM,
+                    part.syntax().text_range(),
+                    format!(
+                        "`{}` is not a function: an element of the list of `{method}` is a path",
+                        one_line(part.syntax())
+                    ),
+                    None,
+                );
                 return None;
             }
         }
@@ -698,7 +867,13 @@ fn doc_of(function: &ast::Fn) -> String {
         .syntax()
         .children_with_tokens()
         .filter(|element| matches!(element.kind(), ra_ap_syntax::SyntaxKind::COMMENT | ra_ap_syntax::SyntaxKind::DOC_COMMENT))
-        .flat_map(|element| element.to_string().lines().filter_map(|line| line.trim().strip_prefix("///").map(|rest| rest.trim().to_string())).collect::<Vec<_>>())
+        .flat_map(|element| {
+            element
+                .to_string()
+                .lines()
+                .filter_map(|line| line.trim().strip_prefix("///").map(|rest| rest.trim().to_string()))
+                .collect::<Vec<_>>()
+        })
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -721,7 +896,10 @@ pub fn full_text(path: &str, text: &str) -> String {
 /// [R105.1-1] The call whose attribute statement has the line `line` of the full text, or whose
 /// own place has it.
 pub fn call_at(calls: &[Call], line: usize) -> Option<&Call> {
-    calls.iter().find(|call| (call.lines.0..=call.lines.1).contains(&line)).or_else(|| calls.iter().find(|call| (call.line..=call.end_line).contains(&line)))
+    calls
+        .iter()
+        .find(|call| (call.lines.0..=call.lines.1).contains(&line))
+        .or_else(|| calls.iter().find(|call| (call.line..=call.end_line).contains(&line)))
 }
 
 /// The call of a generated function.
@@ -742,15 +920,39 @@ mod tests {
         let lowered = lower("step.rs", FILE).unwrap();
         assert!(lowered.findings.is_empty(), "{:?}", lowered.findings);
         let kinds: Vec<(&str, &str)> = lowered.calls.iter().map(|call| (call.method.as_str(), call.kind.as_str())).collect();
-        assert_eq!(kinds, [("intent", "intent"), ("rewritten", "rewrite"), ("became", "rename"), ("became", "moved"), ("changed", "change"), ("changed", "change"), ("added", "new"), ("removed", "change"), ("moved_code", "extract"), ("rewritten_in", "rewrite"), ("changed", "change")]);
+        assert_eq!(
+            kinds,
+            [
+                ("intent", "intent"),
+                ("rewritten", "rewrite"),
+                ("became", "rename"),
+                ("became", "moved"),
+                ("changed", "change"),
+                ("changed", "change"),
+                ("added", "new"),
+                ("removed", "change"),
+                ("moved_code", "extract"),
+                ("rewritten_in", "rewrite"),
+                ("changed", "change")
+            ]
+        );
         let text = &lowered.text;
         assert!(text.starts_with(FILE.trim_end()), "the text of the agent stays first");
         assert!(text.contains("intent!(\"Clamp the total.\");"));
-        assert!(text.contains("#[rename(before::shop::sum, after::shop::total)]\nfn clamp_first__became_2() {}"), "{text}");
+        assert!(
+            text.contains("#[rename(before::shop::sum, after::shop::total)]\nfn clamp_first__became_2() {}"),
+            "{text}"
+        );
         assert!(text.contains("#[moved(before::shop::sum, after::shop::other::sum)]"));
-        assert!(text.contains("#[change(after::shop::pick, reason = \"Same pick.\")]"), "`changed` is the sentence of today: no claim of the behavior");
+        assert!(
+            text.contains("#[change(after::shop::pick, reason = \"Same pick.\")]"),
+            "`changed` is the sentence of today: no claim of the behavior"
+        );
         assert!(text.contains("#[change(\"src/util.rs\", reason = \"A file.\")]"));
-        assert!(text.contains("#[change(\"Cargo.toml\", reason = \"Gone.\")]"), "a manifest key has the sentence on its file: {text}");
+        assert!(
+            text.contains("#[change(\"Cargo.toml\", reason = \"Gone.\")]"),
+            "a manifest key has the sentence on its file: {text}"
+        );
         assert!(text.contains("#[new(after::shop::clamp, reason = \"New.\")]"));
         assert!(text.contains("#[extract(before::shop::total, into = after::shop::clamp)]"));
         assert!(text.contains("#[rewrite(after::shop::web)]\nfn clamp_first__rewritten_in_9<T: Clone>()"));
@@ -758,7 +960,10 @@ mod tests {
         // The line range of each statement is its place in the full text.
         let lines: Vec<&str> = text.lines().collect();
         for call in lowered.calls.iter().filter(|call| !call.function.is_empty()) {
-            assert!(lines[call.lines.1 - 1].contains("fn ") || lines[call.lines.1 - 1].trim() == "}", "{call:?}");
+            assert!(
+                lines[call.lines.1 - 1].contains("fn ") || lines[call.lines.1 - 1].trim() == "}",
+                "{call:?}"
+            );
             assert!(lines[call.lines.0 - 1].starts_with("#["), "{call:?}: {}", lines[call.lines.0 - 1]);
         }
         // The full text reads again as the same text (no second marker).
@@ -779,16 +984,32 @@ mod tests {
         assert_eq!(call.sentence, "Clamp first.");
         assert_eq!(call.one_side, [("card".to_string(), false)]);
         // Each closure of the attribute statement has the two holes, in one order.
-        assert!(lowered.text.contains("(|x: u32, card: bool| before::shop::double(x),\n     |x: u32, card: bool| if card"), "{}", lowered.text);
+        assert!(
+            lowered
+                .text
+                .contains("(|x: u32, card: bool| before::shop::double(x),\n     |x: u32, card: bool| if card"),
+            "{}",
+            lowered.text
+        );
         let clash = "fn g(s: &mut Step) {\n    s.rewritten(|x: u32| before::shop::f(x), |x: u64| after::shop::f(x), \"x\");\n}\n";
         let lowered = lower("step.rs", clash).unwrap();
         assert_eq!(lowered.findings.iter().map(|f| f.code).collect::<Vec<_>>(), [TWO_TYPES]);
-        assert!(lowered.calls.len() == 1 && lowered.calls[0].error.as_deref().is_some_and(|error| error.starts_with("[S0143]")), "{:?}", lowered.calls);
+        assert!(
+            lowered.calls.len() == 1 && lowered.calls[0].error.as_deref().is_some_and(|error| error.starts_with("[S0143]")),
+            "{:?}",
+            lowered.calls
+        );
         // The old type and the new type of one hole are the two versions of one type.
         let versions = "fn g(s: &mut Step) {\n    s.rewritten(|m: &before::shop::M| m.a(), |m: &after::shop::M, n: u8| m.b(n), \"x\");\n}\n";
         let lowered = lower("step.rs", versions).unwrap();
         assert!(lowered.findings.is_empty(), "{:?}", lowered.findings);
-        assert!(lowered.text.contains("(|m: &before::shop::M, n: u8| m.a(),\n     |m: &after::shop::M, n: u8| m.b(n))"), "{}", lowered.text);
+        assert!(
+            lowered
+                .text
+                .contains("(|m: &before::shop::M, n: u8| m.a(),\n     |m: &after::shop::M, n: u8| m.b(n))"),
+            "{}",
+            lowered.text
+        );
         // A pair of code with no hole is a correct statement.
         let none = "fn g(s: &mut Step) {\n    s.rewritten(|| before::shop::E::A, || after::shop::E::B(\"x\"), \"x\");\n}\n";
         let lowered = lower("step.rs", none).unwrap();
@@ -801,13 +1022,24 @@ mod tests {
     fn a_body_holds_only_direct_calls_on_the_group_parameter() {
         let good = "fn g(s: &mut Step) {\n    s.changed(after::shop::f, \"x\");\n}\n";
         assert!(lower("step.rs", good).unwrap().findings.is_empty());
-        for (body, word) in [("let why = \"x\";", "a `let`"), ("if true { s.changed(after::shop::f, \"x\"); }", "an `if`"), ("for _ in 0..2 {}", "a loop"), ("helper(s);", "a call of a helper"), ("println!(\"x\");", "a macro"), ("s.changed(after::shop::f, \"x\").clone();", "not a direct call")] {
+        for (body, word) in [
+            ("let why = \"x\";", "a `let`"),
+            ("if true { s.changed(after::shop::f, \"x\"); }", "an `if`"),
+            ("for _ in 0..2 {}", "a loop"),
+            ("helper(s);", "a call of a helper"),
+            ("println!(\"x\");", "a macro"),
+            ("s.changed(after::shop::f, \"x\").clone();", "not a direct call"),
+        ] {
             let text = format!("fn g(s: &mut Step) {{\n    {body}\n}}\n");
             let lowered = lower("step.rs", &text).unwrap();
             assert_eq!(lowered.findings.len(), 1, "{body}: {:?}", lowered.findings);
             let finding = &lowered.findings[0];
             assert_eq!((finding.code, finding.line), (NOT_A_CALL, 2), "{body}");
-            assert!(finding.message.contains(word) && finding.message.contains("does not run it"), "{body}: {}", finding.message);
+            assert!(
+                finding.message.contains(word) && finding.message.contains("does not run it"),
+                "{body}: {}",
+                finding.message
+            );
         }
         let signature = "fn g(s: &mut Step, x: u32) {\n    s.changed(after::shop::f, \"x\");\n}\n";
         assert_eq!(lower("step.rs", signature).unwrap().findings[0].code, GROUP_SIGNATURE);
@@ -826,10 +1058,17 @@ mod tests {
         let lowered = lower("step.rs", bad).unwrap();
         assert_eq!(lowered.findings.iter().map(|f| f.code).collect::<Vec<_>>(), [NOT_AN_ITEM, NOT_AN_ITEM]);
         assert!(lowered.findings[0].message.contains("`1` is not an item"));
-        assert!(lowered.calls.iter().all(|call| call.error.is_some() && call.function.is_empty()) && !lowered.text.contains("#[rename"), "a call with an error gives no statement, and it stays in the list: {:?}", lowered.calls);
+        assert!(
+            lowered.calls.iter().all(|call| call.error.is_some() && call.function.is_empty()) && !lowered.text.contains("#[rename"),
+            "a call with an error gives no statement, and it stays in the list: {:?}",
+            lowered.calls
+        );
         // A string is not an item of `rewritten_in`, and a closure with a call is not a field.
         let bad = "fn g(s: &mut Step) {\n    s.rewritten_in(\"shop::web\", |x: u32| x, |x: u32| x, \"x\");\n    s.changed(|c: &after::shop::Cart| c.total(), \"x\");\n}\n";
-        assert_eq!(lower("step.rs", bad).unwrap().findings.iter().map(|f| f.code).collect::<Vec<_>>(), [NOT_AN_ITEM, NOT_AN_ITEM]);
+        assert_eq!(
+            lower("step.rs", bad).unwrap().findings.iter().map(|f| f.code).collect::<Vec<_>>(),
+            [NOT_AN_ITEM, NOT_AN_ITEM]
+        );
     }
 
     // rule+ R105.3-2
@@ -865,9 +1104,19 @@ mod tests {
         let kinds: Vec<&str> = lowered.calls.iter().map(|call| call.kind.as_str()).collect();
         assert_eq!(kinds, ["rename", "inlined", "extract", "relation"]);
         assert!(lowered.text.contains("#[inlined(after::shop::a, from = before::shop::b)]"));
-        assert!(lowered.text.contains("#[relation]\nfn g__reshaped_4(old: before::shop::Pair) -> after::shop::Span { after::shop::Span { start: old.0, end: old.1 } }"), "{}", lowered.text);
+        assert!(
+            lowered.text.contains(
+                "#[relation]\nfn g__reshaped_4(old: before::shop::Pair) -> after::shop::Span { after::shop::Span { start: old.0, end: old.1 } }"
+            ),
+            "{}",
+            lowered.text
+        );
         // A pair of items is the pair check, not a sentence.
-        assert!(lowered.text.contains("#[rename(before::shop::a, after::shop::b)]") && !lowered.text.contains("#[change(before::shop::a, after::shop::b"), "{}", lowered.text);
+        assert!(
+            lowered.text.contains("#[rename(before::shop::a, after::shop::b)]") && !lowered.text.contains("#[change(before::shop::a, after::shop::b"),
+            "{}",
+            lowered.text
+        );
     }
 }
 
@@ -899,7 +1148,11 @@ fn doc_lines(node: &ra_ap_syntax::SyntaxNode) -> Vec<String> {
     node.children_with_tokens()
         .filter(|element| matches!(element.kind(), ra_ap_syntax::SyntaxKind::COMMENT | ra_ap_syntax::SyntaxKind::DOC_COMMENT))
         .flat_map(|element| element.to_string().lines().map(str::to_string).collect::<Vec<_>>())
-        .filter_map(|line| line.trim().strip_prefix("///").map(|rest| rest.strip_prefix(' ').unwrap_or(rest).to_string()))
+        .filter_map(|line| {
+            line.trim()
+                .strip_prefix("///")
+                .map(|rest| rest.strip_prefix(' ').unwrap_or(rest).to_string())
+        })
         .collect()
 }
 
@@ -908,7 +1161,16 @@ fn doc_lines(node: &ra_ap_syntax::SyntaxNode) -> Vec<String> {
 /// with its signature. No network and no browser: the text comes from the source of the crate.
 pub fn documentation() -> String {
     let parse = ast::SourceFile::parse(PRELUDE, Edition::Edition2024);
-    let top: Vec<String> = PRELUDE.lines().take_while(|line| line.starts_with("//!")).map(|line| line.trim_start_matches("//!").strip_prefix(' ').unwrap_or(line.trim_start_matches("//!")).to_string()).collect();
+    let top: Vec<String> = PRELUDE
+        .lines()
+        .take_while(|line| line.starts_with("//!"))
+        .map(|line| {
+            line.trim_start_matches("//!")
+                .strip_prefix(' ')
+                .unwrap_or(line.trim_start_matches("//!"))
+                .to_string()
+        })
+        .collect();
     // The guide part of the top text: the part before the attribute form.
     let guide: Vec<String> = top.iter().take_while(|line| !line.starts_with("# The attribute form")).cloned().collect();
     let mut out = format!("# The intent file (the method form)\n\n{}\n", doc_text(&guide));
@@ -920,9 +1182,15 @@ pub fn documentation() -> String {
             ast::Item::Impl(block) if block.self_ty().is_some_and(|ty| ty.syntax().text() == "Step") => {
                 for function in block.syntax().descendants().filter_map(ast::Fn::cast) {
                     let name = function.name().map(|name| name.text().to_string()).unwrap_or_default();
-                    let generics = function.generic_param_list().map(|list| list.syntax().text().to_string()).unwrap_or_default();
+                    let generics = function
+                        .generic_param_list()
+                        .map(|list| list.syntax().text().to_string())
+                        .unwrap_or_default();
                     let params = function.param_list().map(|list| list.syntax().text().to_string()).unwrap_or_default();
-                    out.push_str(&format!("\n## `s.{name}`\n\n```rust\npub fn {name}{generics}{params}\n```\n\n{}\n", doc_text(&doc_lines(function.syntax()))));
+                    out.push_str(&format!(
+                        "\n## `s.{name}`\n\n```rust\npub fn {name}{generics}{params}\n```\n\n{}\n",
+                        doc_text(&doc_lines(function.syntax()))
+                    ));
                 }
             }
             _ => {}
@@ -940,12 +1208,27 @@ mod doc_tests {
     #[test]
     fn each_method_has_the_four_parts_of_its_documentation_and_an_example() {
         let text = documentation();
-        let methods = ["intent", "changed", "became", "moved_code", "rewritten", "rewritten_in", "reshaped", "added", "removed"];
+        let methods = [
+            "intent",
+            "changed",
+            "became",
+            "moved_code",
+            "rewritten",
+            "rewritten_in",
+            "reshaped",
+            "added",
+            "removed",
+        ];
         for method in methods {
             let start = text.find(&format!("## `s.{method}`")).unwrap_or_else(|| panic!("no part for `{method}`"));
             let rest = &text[start + 4..];
             let part = &rest[..rest.find("\n## ").unwrap_or(rest.len())];
-            for head in ["**What it means.**", "**What Semilla checks.**", "**What the output shows.**", "```rust\n"] {
+            for head in [
+                "**What it means.**",
+                "**What Semilla checks.**",
+                "**What the output shows.**",
+                "```rust\n",
+            ] {
                 assert!(part.contains(head), "`{method}` has no `{head}`");
             }
             // The example calls the method, and the hidden lines of the doc test do not show.
@@ -953,7 +1236,10 @@ mod doc_tests {
             assert!(!part.contains("# extern crate"), "{part}");
         }
         assert!(text.contains("Semilla reads the calls from the compiled file") && text.contains("it never runs the file"));
-        assert!(!text.contains("# The claims (attributes on a function)"), "the old attribute part is not in the guide");
+        assert!(
+            !text.contains("# The claims (attributes on a function)"),
+            "the old attribute part is not in the guide"
+        );
         // A method with no part fails the check of the scan (the scan reads the methods of the source).
         let missing = text.replace("## `s.reshaped`", "## reshaped");
         assert!(!missing.contains("## `s.reshaped`"));

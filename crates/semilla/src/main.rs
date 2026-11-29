@@ -27,9 +27,9 @@ mod mcp;
 mod onestep;
 mod oracle;
 mod plan;
-mod replay;
 mod recstore;
 mod relocate;
+mod replay;
 mod store;
 
 use std::path::PathBuf;
@@ -42,7 +42,12 @@ use semilla_core::{GroupKind, Subgroup};
 use crate::app::App;
 
 #[derive(Parser)]
-#[command(name = "semilla", version, about = "Verified semantic changes for code review.", after_help = "The loop: edit the code, then `semilla step \"<intent>\"`. At the end: `git commit`, then `semilla tag`.\nThe commands of the old protocol are hidden. Only a replay by hand uses them (see `README.md`).")]
+#[command(
+    name = "semilla",
+    version,
+    about = "Verified semantic changes for code review.",
+    after_help = "The loop: edit the code, then `semilla step \"<intent>\"`. At the end: `git commit`, then `semilla tag`.\nThe commands of the old protocol are hidden. Only a replay by hand uses them (see `README.md`)."
+)]
 struct Cli {
     /// The repository folder (default: the current folder).
     #[arg(long, global = true)]
@@ -586,12 +591,16 @@ pub struct TimeTotal {
 
 impl TimeTotal {
     pub const fn new() -> Self {
-        Self { nanos: std::sync::atomic::AtomicU64::new(0), count: std::sync::atomic::AtomicU64::new(0) }
+        Self {
+            nanos: std::sync::atomic::AtomicU64::new(0),
+            count: std::sync::atomic::AtomicU64::new(0),
+        }
     }
 
     /// Adds the time from `started` to now.
     pub fn add(&self, started: std::time::Instant) {
-        self.nanos.fetch_add(started.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+        self.nanos
+            .fetch_add(started.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
         self.count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
@@ -651,7 +660,10 @@ fn phase1_ok(report: &semilla_core::Report) -> bool {
 fn command_mode(command: &Command) -> buildcode::Mode {
     use buildcode::Mode;
     match command {
-        Command::Status { no_build_code: true, .. } | Command::Review { no_build_code: true, .. } | Command::Ui { no_build_code: true, .. } | Command::Verify { no_build_code: true, .. } => Mode::NoBuildCode,
+        Command::Status { no_build_code: true, .. }
+        | Command::Review { no_build_code: true, .. }
+        | Command::Ui { no_build_code: true, .. }
+        | Command::Verify { no_build_code: true, .. } => Mode::NoBuildCode,
         _ => Mode::Run,
     }
 }
@@ -660,11 +672,26 @@ fn command_mode(command: &Command) -> buildcode::Mode {
 /// command that is not an agent command. `status` with no commit shows the session of the agent.
 /// The worker has the mode of its job.
 fn is_reviewer_command(command: &Command) -> bool {
-    !matches!(command, Command::Step { .. } | Command::Fact { .. } | Command::Remaining { .. } | Command::Undo | Command::OldStep { .. } | Command::Check { .. } | Command::Tag { .. } | Command::Replay { .. } | Command::Index | Command::Cache { .. } | Command::Worker | Command::Status { commit: None, .. })
+    !matches!(
+        command,
+        Command::Step { .. }
+            | Command::Fact { .. }
+            | Command::Remaining { .. }
+            | Command::Undo
+            | Command::OldStep { .. }
+            | Command::Check { .. }
+            | Command::Tag { .. }
+            | Command::Replay { .. }
+            | Command::Index
+            | Command::Cache { .. }
+            | Command::Worker
+            | Command::Status { commit: None, .. }
+    )
 }
 
 /// The line for the option `--trust-build-code`, which is gone (design 28.3).
-const OLD_OPTION_LINE: &str = "The option --trust-build-code is gone: the command runs changed build code in the sandbox by default. Remove the option.";
+const OLD_OPTION_LINE: &str =
+    "The option --trust-build-code is gone: the command runs changed build code in the sandbox by default. Remove the option.";
 
 /// [R83.1-1] The error line of a removed option or variable of the mode (design 83), or `None`.
 /// Each step builds the two trees and has their MIR, and each step runs the build check.
@@ -672,7 +699,12 @@ fn removed_option(command: &Command) -> Option<String> {
     let set = |name: &str| std::env::var(name).is_ok_and(|value| !value.is_empty() && value != "0");
     let (compiled, no_check) = match command {
         Command::Step { compiled, no_check, .. } | Command::Tag { compiled, no_check, .. } => (*compiled, *no_check),
-        Command::Replay { action: ReplayAction::Apply { no_check, .. } } | Command::OldStep { action: StepAction::End { no_check } } => (false, *no_check),
+        Command::Replay {
+            action: ReplayAction::Apply { no_check, .. },
+        }
+        | Command::OldStep {
+            action: StepAction::End { no_check },
+        } => (false, *no_check),
         _ => (false, false),
     };
     let line = |what: &str, why: &str| Some(format!("{what} is gone (design 83): {why}. Remove it."));
@@ -693,7 +725,13 @@ fn removed_option(command: &Command) -> Option<String> {
 
 /// True if the command line has the old option.
 fn has_old_option(command: &Command) -> bool {
-    matches!(command, Command::Status { trust_build_code: true, .. } | Command::Review { trust_build_code: true, .. } | Command::Ui { trust_build_code: true, .. } | Command::Verify { trust_build_code: true, .. })
+    matches!(
+        command,
+        Command::Status { trust_build_code: true, .. }
+            | Command::Review { trust_build_code: true, .. }
+            | Command::Ui { trust_build_code: true, .. }
+            | Command::Verify { trust_build_code: true, .. }
+    )
 }
 
 /// Removes each folder of `PATH` that is relative or in the repository folder. Semilla starts
@@ -704,8 +742,13 @@ fn safe_path(dir: &std::path::Path) {
     // The repository folder: the first parent folder with a `.git` entry. Git is not asked,
     // because the search for git uses `PATH`.
     let start = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-    let root = start.ancestors().find(|folder| folder.join(".git").exists()).map(std::path::Path::to_path_buf);
-    let kept: Vec<PathBuf> = std::env::split_paths(&path).filter(|entry| entry.is_absolute() && root.as_ref().is_none_or(|root| !store::is_inside(entry, root))).collect();
+    let root = start
+        .ancestors()
+        .find(|folder| folder.join(".git").exists())
+        .map(std::path::Path::to_path_buf);
+    let kept: Vec<PathBuf> = std::env::split_paths(&path)
+        .filter(|entry| entry.is_absolute() && root.as_ref().is_none_or(|root| !store::is_inside(entry, root)))
+        .collect();
     if let Ok(joined) = std::env::join_paths(kept) {
         // No other thread runs yet: this is the start of `main`.
         unsafe { std::env::set_var("PATH", joined) };
@@ -731,14 +774,31 @@ fn run(cli: Cli) -> Result<ExitCode> {
     }
     // [R85.2-1] The list of the options is checked before each other work: a wrong name is
     // one error line with the exit code 2.
-    let list = configs::Options { release: cli.release, features: cli.features.clone(), all_features: cli.all_features, no_default_features: cli.no_default_features, configurations: cli.configuration.clone() }.list()?;
+    let list = configs::Options {
+        release: cli.release,
+        features: cli.features.clone(),
+        all_features: cli.all_features,
+        no_default_features: cli.no_default_features,
+        configurations: cli.configuration.clone(),
+    }
+    .list()?;
     let mut app = App::open(&dir)?;
     // [R85.3-1] A command that makes a step gives the list to the new step. [R85.3-2] A command
     // that checks stored steps checks them with the list of the option, for this check only.
     match (&cli.command, list) {
         (_, None) => {}
         (Command::Step { .. } | Command::OldStep { .. } | Command::Replay { .. } | Command::Tag { .. }, Some(list)) => app.new_list = list,
-        (Command::Status { .. } | Command::Review { .. } | Command::Verify { .. } | Command::Ui { .. } | Command::Load { .. } | Command::Expand { .. } | Command::Intent { .. } | Command::Check { .. }, Some(list)) => configs::set_override(Some(list)),
+        (
+            Command::Status { .. }
+            | Command::Review { .. }
+            | Command::Verify { .. }
+            | Command::Ui { .. }
+            | Command::Load { .. }
+            | Command::Expand { .. }
+            | Command::Intent { .. }
+            | Command::Check { .. },
+            Some(list),
+        ) => configs::set_override(Some(list)),
         (_, Some(_)) => anyhow::bail!("{}", configs::form_error("this command takes no option of the build configurations")),
     }
     app.mode = command_mode(&cli.command);
@@ -754,21 +814,36 @@ fn run(cli: Cli) -> Result<ExitCode> {
         eprintln!("{OLD_OPTION_LINE}");
     }
     match cli.command {
-        Command::Pair { action: PairAction::Refuse { old, new, reason } } => println!("{}", app.pair_refuse(&old, &new, Some(&reason))?),
-        Command::Pair { action: PairAction::Unrefuse { old, new } } => println!("{}", app.pair_refuse(&old, &new, None)?),
-        Command::Replay { action: ReplayAction::Begin { commit } } => println!("{}", app.replay_begin(commit.as_deref())?),
-        Command::Replay { action: ReplayAction::Status } => println!("{}", app.replay_status()?),
-        Command::Replay { action: ReplayAction::Plan { out } } => {
+        Command::Pair {
+            action: PairAction::Refuse { old, new, reason },
+        } => println!("{}", app.pair_refuse(&old, &new, Some(&reason))?),
+        Command::Pair {
+            action: PairAction::Unrefuse { old, new },
+        } => println!("{}", app.pair_refuse(&old, &new, None)?),
+        Command::Replay {
+            action: ReplayAction::Begin { commit },
+        } => println!("{}", app.replay_begin(commit.as_deref())?),
+        Command::Replay {
+            action: ReplayAction::Status,
+        } => println!("{}", app.replay_status()?),
+        Command::Replay {
+            action: ReplayAction::Plan { out },
+        } => {
             let text = serde_json::to_string_pretty(&app.replay_plan()?)?;
             let file = out.unwrap_or_else(|| app.repo.state_dir().join("plan.json"));
             if file.as_os_str() == "-" {
                 std::println!("{text}");
             } else {
                 std::fs::write(&file, text + "\n")?;
-                println!("wrote the draft plan to {}; check each step and claim, then run `semilla replay apply`", file.display());
+                println!(
+                    "wrote the draft plan to {}; check each step and claim, then run `semilla replay apply`",
+                    file.display()
+                );
             }
         }
-        Command::Replay { action: ReplayAction::Apply { plan, full, .. } } => {
+        Command::Replay {
+            action: ReplayAction::Apply { plan, full, .. },
+        } => {
             let plan = plan.unwrap_or_else(|| app.repo.state_dir().join("plan.json"));
             let text = std::fs::read_to_string(&plan).with_context(|| format!("read {}", plan.display()))?;
             let plan: plan::Plan = serde_json::from_str(&text).with_context(|| format!("{} is not a valid plan", plan.display()))?;
@@ -776,7 +851,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
             print!("{}", applied.text);
             return Ok(if applied.ok { ExitCode::SUCCESS } else { ExitCode::from(1) });
         }
-        Command::Replay { action: ReplayAction::Take { spec } } => {
+        Command::Replay {
+            action: ReplayAction::Take { spec },
+        } => {
             anyhow::ensure!(!spec.is_empty(), "name what to take: FILE, FILE:LINE, FILE:START-END, or an item path");
             for one in spec {
                 println!("{}", app.replay_take(&one)?);
@@ -784,10 +861,34 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         Command::Replay { action: ReplayAction::End } => println!("{}", app.replay_end()?),
         Command::Replay { action: ReplayAction::Abort } => println!("{}", app.replay_abort()?),
-        Command::Step { intent, group, claims, same, change, intent_files, tag, reasons, tree, fast, .. } => {
+        Command::Step {
+            intent,
+            group,
+            claims,
+            same,
+            change,
+            intent_files,
+            tag,
+            reasons,
+            tree,
+            fast,
+            ..
+        } => {
             let intent = intent.context("give the intent: `semilla step \"<intent>\"`")?;
             let intent_files = app.read_intent_files(&intent_files)?;
-            let request = onestep::StepRequest { intent, group, claims, reasons, same, change, intent_files, tags: tag, tree, fast, configurations: app.new_list.clone() };
+            let request = onestep::StepRequest {
+                intent,
+                group,
+                claims,
+                reasons,
+                same,
+                change,
+                intent_files,
+                tags: tag,
+                tree,
+                fast,
+                configurations: app.new_list.clone(),
+            };
             let (text, stored) = app.step_once(&request)?;
             print!("{text}");
             // [R96.9-1] The output first, then the store write of the result of the change set.
@@ -807,10 +908,21 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 return Ok(ExitCode::from(1));
             }
         }
-        Command::Fact { step, commit, reasons, same, change, tag, intent_files, again } => {
+        Command::Fact {
+            step,
+            commit,
+            reasons,
+            same,
+            change,
+            tag,
+            intent_files,
+            again,
+        } => {
             let intent_files = app.read_intent_files(&intent_files)?;
             let (text, stored) = match commit {
-                Some(_) if !intent_files.is_empty() || again => anyhow::bail!("`--intent` and `--again` add to a step of the session; a tagged commit gets its intent files from the step of the session"),
+                Some(_) if !intent_files.is_empty() || again => anyhow::bail!(
+                    "`--intent` and `--again` add to a step of the session; a tagged commit gets its intent files from the step of the session"
+                ),
                 Some(commit) => app.add_to_commit(&commit, step, &same, &change, &tag, &reasons)?,
                 None => app.add_facts(step, &same, &change, &tag, &reasons, &intent_files, again)?,
             };
@@ -819,15 +931,26 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 return Ok(ExitCode::from(1));
             }
         }
-        Command::Remaining { step, intent_files, full, json } => {
+        Command::Remaining {
+            step,
+            intent_files,
+            full,
+            json,
+        } => {
             let intent_files = app.read_intent_files(&intent_files)?;
             print!("{}", app.remaining(step, &intent_files, full, json)?);
         }
         Command::Undo => println!("{}", app.undo()?),
-        Command::OldStep { action: StepAction::Begin { intent } } => println!("{}", app.step_begin(&intent)?),
-        Command::OldStep { action: StepAction::End { .. } } => println!("{}", app.step_end()?),
+        Command::OldStep {
+            action: StepAction::Begin { intent },
+        } => println!("{}", app.step_begin(&intent)?),
+        Command::OldStep {
+            action: StepAction::End { .. },
+        } => println!("{}", app.step_end()?),
         Command::OldStep { action: StepAction::Reopen } => println!("{}", app.step_reopen()?),
-        Command::OldStep { action: StepAction::Edit { intent } } => println!("{}", app.step_edit(intent.as_deref())?),
+        Command::OldStep {
+            action: StepAction::Edit { intent },
+        } => println!("{}", app.step_edit(intent.as_deref())?),
         Command::OldStep { action: StepAction::Drop } => println!("{}", app.step_drop()?),
         Command::Claim { op, at, args } => {
             let mut map = serde_json::Map::new();
@@ -855,7 +978,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         Command::Check { step, full } => {
             let session = app.load_session()?;
-            let last = (session.changeset.steps.len() + usize::from(session.open.is_some())).checked_sub(1).context("no step yet")?;
+            let last = (session.changeset.steps.len() + usize::from(session.open.is_some()))
+                .checked_sub(1)
+                .context("no step yet")?;
             app.no_bodies = app.no_bodies || !full;
             let result = app.check(Some(step.unwrap_or(last)), false)?;
             println!("{}\n{}", result.text, result.tree.render());
@@ -863,7 +988,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let ok = if full { result.report.accepted } else { phase1_ok(&result.report) };
             return Ok(if ok { ExitCode::SUCCESS } else { ExitCode::from(1) });
         }
-        Command::Status { commit, wait, no_wait, verbose, .. } => {
+        Command::Status {
+            commit,
+            wait,
+            no_wait,
+            verbose,
+            ..
+        } => {
             // Batch 5k: a reviewer has no use for a list of pending facts, so `status <commit>`
             // waits for the full check. `status` with no commit shows the present state.
             let wait = match wait {
@@ -879,7 +1010,15 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 return Ok(ExitCode::from(1));
             }
         }
-        Command::Review { target, md, html, full, wait, port, .. } => {
+        Command::Review {
+            target,
+            md,
+            html,
+            full,
+            wait,
+            port,
+            ..
+        } => {
             let target = target.unwrap_or_else(|| "session".into());
             let (key, set) = app.review_target(&target)?;
             let hash = background::changeset_hash(&set);
@@ -893,8 +1032,19 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 None => {
                     // A result of an older state or of an other mode (design 28) is not the
                     // result of this command: the check runs again.
-                    if matches!(background::state(&app, &key, &hash), background::State::Missing | background::State::Stale) {
-                        background::enqueue(&app, &background::Job { key: key.clone(), hash: hash.clone(), changeset: (key == "session" || configs::override_list().is_some()).then(|| configs::listed(&set)), mode: app.mode })?;
+                    if matches!(
+                        background::state(&app, &key, &hash),
+                        background::State::Missing | background::State::Stale
+                    ) {
+                        background::enqueue(
+                            &app,
+                            &background::Job {
+                                key: key.clone(),
+                                hash: hash.clone(),
+                                changeset: (key == "session" || configs::override_list().is_some()).then(|| configs::listed(&set)),
+                                mode: app.mode,
+                            },
+                        )?;
                     }
                     let state = background::wait(&mut app, &key, &hash, std::time::Duration::from_secs(wait))?;
                     if state != background::State::Ready {
@@ -909,7 +1059,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 }
             };
             // R76.1-1: in the review of a commit, each full-text command names the commit.
-            let scoped = |text: String| if key == "session" { text } else { semilla_core::budget::with_commit(&text, &key[..key.len().min(12)]) };
+            let scoped = |text: String| {
+                if key == "session" {
+                    text
+                } else {
+                    semilla_core::budget::with_commit(&text, &key[..key.len().min(12)])
+                }
+            };
             if let Some(file) = &md {
                 std::fs::write(file, scoped(semilla_ui::export::render_markdown(&data, full)))?;
                 println!("wrote {}", file.display());
@@ -947,7 +1103,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         Command::Verify { commit: Some(commit), .. } => {
             let commit = semilla_core::text::quoted(&commit);
-            anyhow::bail!("`semilla verify` takes no commit ({commit}): it checks the session of this folder. For the result of a commit, use `semilla status HEAD` (or `semilla status <commit>`)");
+            anyhow::bail!(
+                "`semilla verify` takes no commit ({commit}): it checks the session of this folder. For the result of a commit, use `semilla status HEAD` (or `semilla status <commit>`)"
+            );
         }
         Command::Verify { r#final, json, .. } => {
             // Batch 5y, A1: the result is accepted only if the session agrees with git. The
@@ -960,16 +1118,23 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 // The build code line of the result comes first (design 28.4), then the checked
                 // configurations (batch 5s, B1).
                 println!("{cover}");
-                for line in app.build_code_notice(&result.report).into_iter().chain(crate::app::config_lines(&result.report)) {
+                for line in app
+                    .build_code_notice(&result.report)
+                    .into_iter()
+                    .chain(crate::app::config_lines(&result.report))
+                {
                     println!("{line}");
                 }
                 println!("{}\n{}", result.text, result.tree.render());
             }
             return Ok(if result.report.accepted { ExitCode::SUCCESS } else { ExitCode::from(1) });
         }
-        Command::SuggestClaims => println!("suggest-claims is retired: Semilla derives a fact for each change (design 24). Run `semilla step \"<intent>\"`."),
+        Command::SuggestClaims => {
+            println!("suggest-claims is retired: Semilla derives a fact for each change (design 24). Run `semilla step \"<intent>\"`.")
+        }
         Command::Group { id, kind, title, why, steps } => {
-            let kind: GroupKind = serde_json::from_value(serde_json::Value::String(kind.clone())).with_context(|| format!("`{kind}` is not a group kind"))?;
+            let kind: GroupKind =
+                serde_json::from_value(serde_json::Value::String(kind.clone())).with_context(|| format!("`{kind}` is not a group kind"))?;
             app.group_set(&id, kind, &title, &why, steps)?;
             println!("group {id} saved");
         }
@@ -987,7 +1152,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
             None => {
                 let saved = app.subgroups_saved(&group)?;
                 if saved.is_empty() {
-                    std::println!("the engine suggestion (no saved layout):\n{}", serde_json::to_string_pretty(&app.subgroups_suggest(&group)?)?);
+                    std::println!(
+                        "the engine suggestion (no saved layout):\n{}",
+                        serde_json::to_string_pretty(&app.subgroups_suggest(&group)?)?
+                    );
                 } else {
                     std::println!("the saved layout:\n{}", serde_json::to_string_pretty(&saved)?);
                 }
@@ -997,21 +1165,40 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Intent { action: IntentAction::Doc } => {
             print!("{}", semilla_intent::methods::documentation());
         }
-        Command::Intent { action: IntentAction::Explain { code } } => {
+        Command::Intent {
+            action: IntentAction::Explain { code },
+        } => {
             print!("{}", app::intent_explain(&code)?);
         }
-        Command::Intent { action: IntentAction::Check { files, step, json } } => {
+        Command::Intent {
+            action: IntentAction::Check { files, step, json },
+        } => {
             let (text, clean) = app.intent_check(&files, step, json)?;
             print!("{text}");
             if !clean {
                 return Ok(ExitCode::from(1));
             }
         }
-        Command::Expand { place, step, commit, full, before, after } => {
-            let sides = if before { semilla_verify::expand::Sides::Before } else if after { semilla_verify::expand::Sides::After } else { semilla_verify::expand::Sides::Both };
+        Command::Expand {
+            place,
+            step,
+            commit,
+            full,
+            before,
+            after,
+        } => {
+            let sides = if before {
+                semilla_verify::expand::Sides::Before
+            } else if after {
+                semilla_verify::expand::Sides::After
+            } else {
+                semilla_verify::expand::Sides::Both
+            };
             print!("{}", app.expand(place.as_deref(), step, commit.as_deref(), full, sides)?);
         }
-        Command::Cache { clean: false } => println!("Run `semilla cache --clean`: it removes each entry of the build code cache that no stored step uses, and the folder of the build check."),
+        Command::Cache { clean: false } => println!(
+            "Run `semilla cache --clean`: it removes each entry of the build code cache that no stored step uses, and the folder of the build check."
+        ),
         Command::Cache { clean: true } => {
             // A background check can build in an entry now. The clean waits for its end.
             let lock = std::fs::File::create(app.repo.cache_dir().join("worker.lock"))?;
@@ -1019,11 +1206,17 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let (count, size) = app.clean_build_code(0)?;
             lock.unlock()?;
             let entries = if count == 1 { "entry" } else { "entries" };
-            println!("removed {count} {entries} of the build code cache that no stored step uses: {} freed", app::size_text(size));
+            println!(
+                "removed {count} {entries} of the build code cache that no stored step uses: {} freed",
+                app::size_text(size)
+            );
             // Design 53.2: the folder of the build check. The next build check is cold.
             // A cache with no such folder has no line.
             if let Some(size) = app.clean_build_check()? {
-                println!("removed the folder of the build check: {} freed (the next build check builds each dependency again)", app::size_text(size));
+                println!(
+                    "removed the folder of the build check: {} freed (the next build check builds each dependency again)",
+                    app::size_text(size)
+                );
             }
             // [R89.4-2] The entries of the database that no folder of the cache can use. The
             // output of the command does not change.
@@ -1057,24 +1250,43 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Ops { name: None } => {
             println!("The claims that stay (design 24): Semilla derives each other change as a fact.");
             for op in semilla_core::ops::OPS.iter().filter(|op| onestep::CLAIMS.contains(&op.name)) {
-                let args = if op.args.is_empty() { String::new() } else { format!(" ({})", op.args.join(", ")) };
+                let args = if op.args.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", op.args.join(", "))
+                };
                 println!("{:<26} {:<10} {}{args}", op.name, format!("{:?}", op.level).to_lowercase(), op.summary);
             }
         }
         Command::Ops { name: Some(name) } => {
             let op = semilla_core::ops::op(&name).with_context(|| format!("unknown operation `{name}`"))?;
             println!("{}: {}", op.name, op.summary);
-            println!("  level: {}   kind: {}   category: {}   role: {}", format!("{:?}", op.level).to_lowercase(), format!("{:?}", op.kind).to_lowercase(),
+            println!(
+                "  level: {}   kind: {}   category: {}   role: {}",
+                format!("{:?}", op.level).to_lowercase(),
+                format!("{:?}", op.kind).to_lowercase(),
                 op.category.map(|category| category.name()).unwrap_or("none"),
-                serde_json::to_value(op.role).unwrap().as_str().unwrap());
-            println!("  needs: {}", if op.args.is_empty() { "an anchor only".to_string() } else { format!("an anchor, and {}", op.args.join(", ")) });
+                serde_json::to_value(op.role).unwrap().as_str().unwrap()
+            );
+            println!(
+                "  needs: {}",
+                if op.args.is_empty() {
+                    "an anchor only".to_string()
+                } else {
+                    format!("an anchor, and {}", op.args.join(", "))
+                }
+            );
             let optional: Vec<&str> = app::optional_args(op.name).into_iter().filter(|arg| !op.args.contains(arg)).collect();
             println!("  optional: {}", optional.join(", "));
             let example_args: Vec<String> = op.args.iter().map(|a| format!("{a}=…")).collect();
             // A claim that is gone has no example: the message names the option to use.
             match onestep::retired_claim(op.name) {
                 Some(message) => println!("  {message}"),
-                None => println!("  example: semilla step \"<intent>\" --claim '{} <anchor> {}'", op.name, example_args.join(" ")),
+                None => println!(
+                    "  example: semilla step \"<intent>\" --claim '{} <anchor> {}'",
+                    op.name,
+                    example_args.join(" ")
+                ),
             }
         }
         Command::Mcp => unreachable!(),

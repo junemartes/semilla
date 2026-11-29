@@ -23,10 +23,10 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use rustc_public::CrateDef;
 use rustc_public::mir::mono::{Instance, InstanceKind};
 use rustc_public::mir::{Body, CastKind, ConstOperand, NonDivergingIntrinsic, Operand, Place, ProjectionElem, Rvalue, StatementKind, TerminatorKind};
 use rustc_public::ty::{ConstantKind, RigidTy, Ty, TyKind};
-use rustc_public::CrateDef;
 use serde::Serialize;
 
 /// The depth of the walk below a call (the callee is depth 1). Decided by Claude (design 64):
@@ -47,7 +47,10 @@ pub struct IrEff {
 
 impl IrEff {
     fn world(cause: impl Into<String>) -> IrEff {
-        IrEff { w: Some(cause.into()), p: true }
+        IrEff {
+            w: Some(cause.into()),
+            p: true,
+        }
     }
 
     fn join(&mut self, other: &IrEff) {
@@ -77,12 +80,51 @@ thread_local! {
 /// The intrinsics with no effect and no panic: a value of their arguments (an unchecked
 /// operation is undefined behavior on overflow, and the check assumes no undefined behavior).
 const PURE_INTRINSICS: &[&str] = &[
-    "add_with_overflow", "sub_with_overflow", "mul_with_overflow", "wrapping_add", "wrapping_sub", "wrapping_mul", "saturating_add",
-    "saturating_sub", "unchecked_add", "unchecked_sub", "unchecked_mul", "unchecked_div", "unchecked_rem", "unchecked_shl", "unchecked_shr",
-    "exact_div", "rotate_left", "rotate_right", "ctpop", "ctlz", "cttz", "ctlz_nonzero", "cttz_nonzero", "bswap", "bitreverse",
-    "three_way_compare", "disjoint_bitor", "carrying_mul_add", "likely", "unlikely", "cold_path", "assume", "size_of", "align_of",
-    "min_align_of", "pref_align_of", "needs_drop", "type_id", "type_name", "ub_checks", "black_box", "select_unpredictable", "integer_min",
-    "integer_max", "discriminant_value",
+    "add_with_overflow",
+    "sub_with_overflow",
+    "mul_with_overflow",
+    "wrapping_add",
+    "wrapping_sub",
+    "wrapping_mul",
+    "saturating_add",
+    "saturating_sub",
+    "unchecked_add",
+    "unchecked_sub",
+    "unchecked_mul",
+    "unchecked_div",
+    "unchecked_rem",
+    "unchecked_shl",
+    "unchecked_shr",
+    "exact_div",
+    "rotate_left",
+    "rotate_right",
+    "ctpop",
+    "ctlz",
+    "cttz",
+    "ctlz_nonzero",
+    "cttz_nonzero",
+    "bswap",
+    "bitreverse",
+    "three_way_compare",
+    "disjoint_bitor",
+    "carrying_mul_add",
+    "likely",
+    "unlikely",
+    "cold_path",
+    "assume",
+    "size_of",
+    "align_of",
+    "min_align_of",
+    "pref_align_of",
+    "needs_drop",
+    "type_id",
+    "type_name",
+    "ub_checks",
+    "black_box",
+    "select_unpredictable",
+    "integer_min",
+    "integer_max",
+    "discriminant_value",
 ];
 
 /// The summary of a call terminator of `body`: the summary of the callee, and the rule of
@@ -96,7 +138,9 @@ pub fn of_call(body: &Body, func: &Operand, args: &[Operand]) -> IrEff {
             continue;
         };
         if shared_interior(ty) {
-            found.join(&IrEff::world("an argument with interior mutability (a shared reference to a type that is not `Freeze`)"));
+            found.join(&IrEff::world(
+                "an argument with interior mutability (a shared reference to a type that is not `Freeze`)",
+            ));
         }
         // The check writes the target of a `&mut` argument. A `&mut` reference inside a value
         // of an argument (a capture of a closure, a field of a type that the check does not
@@ -143,7 +187,9 @@ fn mut_in<'tcx>(tcx: rustc_middle::ty::TyCtxt<'tcx>, ty: rustc_middle::ty::Ty<'t
                     return true;
                 }
                 for field in def.all_fields() {
-                    let Ok(field_ty) = tcx.try_normalize_erasing_regions(typing, field.ty(tcx, args)) else { return true };
+                    let Ok(field_ty) = tcx.try_normalize_erasing_regions(typing, field.ty(tcx, args)) else {
+                        return true;
+                    };
                     if mut_in(tcx, field_ty, depth + 1) {
                         return true;
                     }
@@ -164,7 +210,9 @@ fn mut_in<'tcx>(tcx: rustc_middle::ty::TyCtxt<'tcx>, ty: rustc_middle::ty::Ty<'t
 /// The summary of the callee of a call: the summary and the lowest stack index of an open
 /// instance that it used (a cycle).
 fn callee(body: &Body, func: &Operand, depth: usize, stack: &mut Vec<Instance>) -> (IrEff, usize) {
-    let Ok(ty) = func.ty(body.locals()) else { return (IrEff::world("a callee with no type"), usize::MAX) };
+    let Ok(ty) = func.ty(body.locals()) else {
+        return (IrEff::world("a callee with no type"), usize::MAX);
+    };
     match ty.kind() {
         TyKind::RigidTy(RigidTy::FnDef(def, args)) => {
             if !crate::ir::concrete(&args) {
@@ -196,7 +244,10 @@ fn stops_with_panic(instance: Instance) -> bool {
             return false;
         }
         let never = tcx.fn_sig(def).skip_binder().output().skip_binder().is_never();
-        let caller = tcx.codegen_fn_attrs(def).flags.contains(rustc_middle::middle::codegen_fn_attrs::CodegenFnAttrFlags::TRACK_CALLER);
+        let caller = tcx
+            .codegen_fn_attrs(def)
+            .flags
+            .contains(rustc_middle::middle::codegen_fn_attrs::CodegenFnAttrFlags::TRACK_CALLER);
         never && caller
     })
 }
@@ -288,14 +339,22 @@ fn body_summary(body: &Body, depth: usize, stack: &mut Vec<Instance>) -> (IrEff,
                 }
                 vec![*target]
             }
-            TerminatorKind::Call { func, args, destination, target, .. } => {
+            TerminatorKind::Call {
+                func,
+                args,
+                destination,
+                target,
+                ..
+            } => {
                 operand_parts(body, func, &mut found);
                 for arg in args {
                     operand_parts(body, arg, &mut found);
                     if let Ok(ty) = arg.ty(body.locals())
                         && shared_interior(ty)
                     {
-                        found.join(&IrEff::world("an argument with interior mutability (a shared reference to a type that is not `Freeze`)"));
+                        found.join(&IrEff::world(
+                            "an argument with interior mutability (a shared reference to a type that is not `Freeze`)",
+                        ));
                     }
                 }
                 place_parts(body, destination, &mut found);
@@ -348,7 +407,9 @@ fn operand_parts(body: &Body, operand: &Operand, found: &mut IrEff) {
 /// A static that can change gives `w`; a static that cannot change (not `mut`, no interior
 /// mutability) is a constant.
 fn constant_parts(constant: &ConstOperand, found: &mut IrEff) {
-    let ConstantKind::Allocated(alloc) = constant.const_.kind() else { return };
+    let ConstantKind::Allocated(alloc) = constant.const_.kind() else {
+        return;
+    };
     for (_, provenance) in &alloc.provenance.ptrs {
         if let rustc_public::mir::alloc::GlobalAlloc::Static(def) = rustc_public::mir::alloc::GlobalAlloc::from(provenance.0) {
             if !plain_static(&def) {
@@ -366,7 +427,11 @@ pub fn plain_static(def: &rustc_public::mir::mono::StaticDef) -> bool {
         !tcx.is_mutable_static(id)
             && !tcx.is_foreign_item(id)
             && !tcx.is_thread_local_static(id)
-            && tcx.type_of(id).instantiate_identity().skip_norm_wip().is_freeze(tcx, rustc_middle::ty::TypingEnv::fully_monomorphized())
+            && tcx
+                .type_of(id)
+                .instantiate_identity()
+                .skip_norm_wip()
+                .is_freeze(tcx, rustc_middle::ty::TypingEnv::fully_monomorphized())
     })
 }
 
@@ -376,7 +441,14 @@ pub fn plain_static(def: &rustc_public::mir::mono::StaticDef) -> bool {
 pub fn shared_static(def: &rustc_public::mir::mono::StaticDef) -> bool {
     rustc_middle::ty::tls::with(|tcx| {
         let id = rustc_public::rustc_internal::internal(tcx, def.def_id());
-        !tcx.is_mutable_static(id) && !tcx.is_foreign_item(id) && !tcx.is_thread_local_static(id) && !tcx.type_of(id).instantiate_identity().skip_norm_wip().is_freeze(tcx, rustc_middle::ty::TypingEnv::fully_monomorphized())
+        !tcx.is_mutable_static(id)
+            && !tcx.is_foreign_item(id)
+            && !tcx.is_thread_local_static(id)
+            && !tcx
+                .type_of(id)
+                .instantiate_identity()
+                .skip_norm_wip()
+                .is_freeze(tcx, rustc_middle::ty::TypingEnv::fully_monomorphized())
     })
 }
 
@@ -409,7 +481,12 @@ fn rvalue_parts(body: &Body, value: &Rvalue, found: &mut IrEff) {
         Rvalue::Cast(kind, operand, to) => {
             operand_parts(body, operand, found);
             let raw = matches!(to.kind(), TyKind::RigidTy(RigidTy::RawPtr(..)));
-            if raw || matches!(kind, CastKind::PointerExposeAddress | CastKind::PointerWithExposedProvenance | CastKind::Transmute | CastKind::FnPtrToPtr) {
+            if raw
+                || matches!(
+                    kind,
+                    CastKind::PointerExposeAddress | CastKind::PointerWithExposedProvenance | CastKind::Transmute | CastKind::FnPtrToPtr
+                )
+            {
                 found.join(&IrEff::world("a raw pointer or an address (a cast)"));
             }
         }
@@ -426,7 +503,9 @@ fn rvalue_parts(body: &Body, value: &Rvalue, found: &mut IrEff) {
                 operand_parts(body, operand, found);
             }
         }
-        Rvalue::CopyForDeref(place) | Rvalue::Discriminant(place) | Rvalue::Len(place) | Rvalue::Ref(_, _, place) | Rvalue::Reborrow(_, _, place) => place_parts(body, place, found),
+        Rvalue::CopyForDeref(place) | Rvalue::Discriminant(place) | Rvalue::Len(place) | Rvalue::Ref(_, _, place) | Rvalue::Reborrow(_, _, place) => {
+            place_parts(body, place, found)
+        }
     }
 }
 
@@ -440,9 +519,14 @@ fn needs_drop(ty: Ty) -> bool {
 /// True for a `Vec`, a `String`, or a `Box` (of the global allocator) of a type with no
 /// destructor: its drop only frees memory, and the check does not model an allocation.
 fn drop_is_free(ty: Ty) -> bool {
-    let TyKind::RigidTy(RigidTy::Adt(def, args)) = ty.kind() else { return false };
+    let TyKind::RigidTy(RigidTy::Adt(def, args)) = ty.kind() else {
+        return false;
+    };
     let name = def.name();
-    let known = matches!(name.as_str(), "std::vec::Vec" | "alloc::vec::Vec" | "std::string::String" | "alloc::string::String" | "std::boxed::Box" | "alloc::boxed::Box");
+    let known = matches!(
+        name.as_str(),
+        "std::vec::Vec" | "alloc::vec::Vec" | "std::string::String" | "alloc::string::String" | "std::boxed::Box" | "alloc::boxed::Box"
+    );
     if !known {
         return false;
     }
@@ -488,7 +572,9 @@ fn interior_in<'tcx>(tcx: rustc_middle::ty::TyCtxt<'tcx>, ty: rustc_middle::ty::
                     return true;
                 }
                 for field in def.all_fields() {
-                    let Ok(field_ty) = tcx.try_normalize_erasing_regions(typing, field.ty(tcx, args)) else { return true };
+                    let Ok(field_ty) = tcx.try_normalize_erasing_regions(typing, field.ty(tcx, args)) else {
+                        return true;
+                    };
                     if interior_in(tcx, field_ty, depth + 1) {
                         return true;
                     }
@@ -518,7 +604,10 @@ fn interior_in<'tcx>(tcx: rustc_middle::ty::TyCtxt<'tcx>, ty: rustc_middle::ty::
 
 /// True for an integer, a `bool`, or a `char`: the elements of the sequence model.
 pub fn is_scalar(ty: Ty) -> bool {
-    matches!(ty.kind(), TyKind::RigidTy(RigidTy::Int(_) | RigidTy::Uint(_) | RigidTy::Bool | RigidTy::Char))
+    matches!(
+        ty.kind(),
+        TyKind::RigidTy(RigidTy::Int(_) | RigidTy::Uint(_) | RigidTy::Bool | RigidTy::Char)
+    )
 }
 
 /// The element type of a `Vec` of scalars with the global allocator.
@@ -546,36 +635,81 @@ pub fn scalar_slice_ref(ty: Ty) -> bool {
 /// type `usize`).
 pub fn seq_model(func: &Operand, body: &Body) -> Option<String> {
     let ty = func.ty(body.locals()).ok()?;
-    let TyKind::RigidTy(RigidTy::FnDef(def, args)) = ty.kind() else { return None };
+    let TyKind::RigidTy(RigidTy::FnDef(def, args)) = ty.kind() else {
+        return None;
+    };
     if !crate::ir::concrete(&args) {
         return None;
     }
     let instance = Instance::resolve(def, &args).ok()?;
     let name = instance.def.name();
     let name = name.as_str();
-    let types: Vec<Ty> = instance.args().0.iter().filter_map(|arg| match arg {
-        rustc_public::ty::GenericArgKind::Type(ty) => Some(*ty),
-        _ => None,
-    }).collect();
-    let usize_index = |at: usize| types.get(at).is_none_or(|ty| matches!(ty.kind(), TyKind::RigidTy(RigidTy::Uint(rustc_public::ty::UintTy::Usize))));
-    let vec_name = |rest: &str| ["std::vec::Vec::<T, A>::", "alloc::vec::Vec::<T, A>::", "std::vec::Vec::<T>::", "alloc::vec::Vec::<T>::"].iter().any(|head| name.strip_prefix(head) == Some(rest));
+    let types: Vec<Ty> = instance
+        .args()
+        .0
+        .iter()
+        .filter_map(|arg| match arg {
+            rustc_public::ty::GenericArgKind::Type(ty) => Some(*ty),
+            _ => None,
+        })
+        .collect();
+    let usize_index = |at: usize| {
+        types
+            .get(at)
+            .is_none_or(|ty| matches!(ty.kind(), TyKind::RigidTy(RigidTy::Uint(rustc_public::ty::UintTy::Usize))))
+    };
+    let vec_name = |rest: &str| {
+        [
+            "std::vec::Vec::<T, A>::",
+            "alloc::vec::Vec::<T, A>::",
+            "std::vec::Vec::<T>::",
+            "alloc::vec::Vec::<T>::",
+        ]
+        .iter()
+        .any(|head| name.strip_prefix(head) == Some(rest))
+    };
     let vec_ok = || {
         let item = types.first().copied();
-        let allocator_ok = types.get(1).is_none_or(|allocator| matches!(allocator.kind(), TyKind::RigidTy(RigidTy::Adt(def, _)) if def.name().ends_with("alloc::Global")));
+        let allocator_ok = types
+            .get(1)
+            .is_none_or(|allocator| matches!(allocator.kind(), TyKind::RigidTy(RigidTy::Adt(def, _)) if def.name().ends_with("alloc::Global")));
         item.is_some_and(is_scalar) && allocator_ok
     };
     let slice_ok = || types.first().is_some_and(|item| is_scalar(*item));
-    for op in ["new", "with_capacity", "push", "pop", "len", "is_empty", "clear", "truncate", "insert", "remove", "extend_from_slice"] {
+    for op in [
+        "new",
+        "with_capacity",
+        "push",
+        "pop",
+        "len",
+        "is_empty",
+        "clear",
+        "truncate",
+        "insert",
+        "remove",
+        "extend_from_slice",
+    ] {
         if vec_name(op) && vec_ok() {
             return Some(format!("vec_{op}"));
         }
     }
-    let trait_vec = |head: &str| name.starts_with(&format!("<std::vec::Vec<T, A> as {head}")) || name.starts_with(&format!("<alloc::vec::Vec<T, A> as {head}"));
+    let trait_vec =
+        |head: &str| name.starts_with(&format!("<std::vec::Vec<T, A> as {head}")) || name.starts_with(&format!("<alloc::vec::Vec<T, A> as {head}"));
     // [R80.1-6] `==` and `!=` of two `Vec`s of one scalar type (`impl PartialEq<Vec<U, A2>> for
     // Vec<T, A1>`): the equality of the two sequences. The arguments are `T`, `U`, `A1`, `A2`.
-    let eq_vec = |op: &str| name.contains("vec::partial_eq::<impl ") && name.contains("PartialEq<") && name.contains("vec::Vec<U, A2>> for ") && name.contains("vec::Vec<T, A1>>::") && name.ends_with(&format!(">::{op}"));
+    let eq_vec = |op: &str| {
+        name.contains("vec::partial_eq::<impl ")
+            && name.contains("PartialEq<")
+            && name.contains("vec::Vec<U, A2>> for ")
+            && name.contains("vec::Vec<T, A1>>::")
+            && name.ends_with(&format!(">::{op}"))
+    };
     let eq_ok = || {
-        let global = |at: usize| types.get(at).is_some_and(|allocator| matches!(allocator.kind(), TyKind::RigidTy(RigidTy::Adt(def, _)) if def.name().ends_with("alloc::Global")));
+        let global = |at: usize| {
+            types
+                .get(at)
+                .is_some_and(|allocator| matches!(allocator.kind(), TyKind::RigidTy(RigidTy::Adt(def, _)) if def.name().ends_with("alloc::Global")))
+        };
         matches!((types.first(), types.get(1)), (Some(a), Some(b)) if is_scalar(*a) && a == b) && global(2) && global(3)
     };
     for op in ["eq", "ne"] {
@@ -591,7 +725,9 @@ pub fn seq_model(func: &Operand, body: &Body) -> Option<String> {
     }
     // `impl<T, I, A> Index<I> for Vec<T, A>`: the arguments are `T`, `I`, `A`.
     let index_ok = || {
-        let allocator_ok = types.get(2).is_some_and(|allocator| matches!(allocator.kind(), TyKind::RigidTy(RigidTy::Adt(def, _)) if def.name().ends_with("alloc::Global")));
+        let allocator_ok = types
+            .get(2)
+            .is_some_and(|allocator| matches!(allocator.kind(), TyKind::RigidTy(RigidTy::Adt(def, _)) if def.name().ends_with("alloc::Global")));
         types.first().is_some_and(|item| is_scalar(*item)) && usize_index(1) && allocator_ok
     };
     if (trait_vec("std::ops::Index<I>>::index") || trait_vec("core::ops::Index<I>>::index")) && index_ok() {

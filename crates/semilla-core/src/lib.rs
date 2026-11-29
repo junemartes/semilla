@@ -9,9 +9,9 @@
 
 pub mod anchor;
 pub mod budget;
-pub mod matcher;
 pub mod claim;
 pub mod explain;
+pub mod matcher;
 pub mod namerec;
 pub mod names;
 pub mod ops;
@@ -24,6 +24,11 @@ pub mod timing;
 pub mod view;
 
 pub use anchor::{Anchor, Segment};
-pub use claim::{AfterCommit, AgentFacts, BuildCheck, IntentFile, ChangeSet, FailedConfig, Claim, Group, GroupKind, PairRefusal, Role, Step, Subgroup};
+pub use claim::{
+    AfterCommit, AgentFacts, BuildCheck, ChangeSet, Claim, FailedConfig, Group, GroupKind, IntentFile, PairRefusal, Role, Step, Subgroup,
+};
 pub use ops::{Category, Compare, OpInfo, OpKind, OpLevel};
-pub use report::{AgentFact, AstEntry, AstMap, AstState, EntryKind, NodeMir, BodyCover, CoverState, IntentClaim, IntentResult, ClaimResult, CommentState, RelatedComment, Gap, ClaimStatus, Fact, LineCounts, PairWarning, Place, Position, Report, SiteGroup, StepReport, Tag, Uncovered, View};
+pub use report::{
+    AgentFact, AstEntry, AstMap, AstState, BodyCover, ClaimResult, ClaimStatus, CommentState, CoverState, EntryKind, Fact, Gap, IntentClaim,
+    IntentResult, LineCounts, NodeMir, PairWarning, Place, Position, RelatedComment, Report, SiteGroup, StepReport, Tag, Uncovered, View,
+};

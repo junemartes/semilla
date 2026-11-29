@@ -9,7 +9,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::load::{CodeFile, CrateInfo, FileEntry, FileEvent, FileLoad, FileParts, Item, ItemDisplay, ItemKind, MacroModule, Recorded, Target, Workspace};
+use crate::load::{
+    CodeFile, CrateInfo, FileEntry, FileEvent, FileLoad, FileParts, Item, ItemDisplay, ItemKind, MacroModule, Recorded, Target, Workspace,
+};
 use crate::rs::Edition;
 use crate::tree::Node;
 
@@ -262,7 +264,12 @@ impl Stored for ItemDisplay {
         self.members.put(out);
     }
     fn take(reader: &mut Reader<'_>) -> Option<ItemDisplay> {
-        Some(ItemDisplay { vis: Stored::take(reader)?, signature: Stored::take(reader)?, attrs: Stored::take(reader)?, members: Stored::take(reader)? })
+        Some(ItemDisplay {
+            vis: Stored::take(reader)?,
+            signature: Stored::take(reader)?,
+            attrs: Stored::take(reader)?,
+            members: Stored::take(reader)?,
+        })
     }
 }
 
@@ -322,7 +329,11 @@ impl Stored for CrateInfo {
         self.deps.put(out);
     }
     fn take(reader: &mut Reader<'_>) -> Option<CrateInfo> {
-        Some(CrateInfo { name: Stored::take(reader)?, dir: Stored::take(reader)?, deps: Stored::take(reader)? })
+        Some(CrateInfo {
+            name: Stored::take(reader)?,
+            dir: Stored::take(reader)?,
+            deps: Stored::take(reader)?,
+        })
     }
 }
 
@@ -333,7 +344,11 @@ impl Stored for FileEntry {
         self.size.put(out);
     }
     fn take(reader: &mut Reader<'_>) -> Option<FileEntry> {
-        Some(FileEntry { mode: Stored::take(reader)?, hash: Stored::take(reader)?, size: Stored::take(reader)? })
+        Some(FileEntry {
+            mode: Stored::take(reader)?,
+            hash: Stored::take(reader)?,
+            size: Stored::take(reader)?,
+        })
     }
 }
 
@@ -345,7 +360,12 @@ impl Stored for Target {
         self.file.put(out);
     }
     fn take(reader: &mut Reader<'_>) -> Option<Target> {
-        Some(Target { package: Stored::take(reader)?, name: Stored::take(reader)?, kind: Stored::take(reader)?, file: Stored::take(reader)? })
+        Some(Target {
+            package: Stored::take(reader)?,
+            name: Stored::take(reader)?,
+            kind: Stored::take(reader)?,
+            file: Stored::take(reader)?,
+        })
     }
 }
 
@@ -357,7 +377,12 @@ impl Stored for CodeFile {
         self.outside.put(out);
     }
     fn take(reader: &mut Reader<'_>) -> Option<CodeFile> {
-        Some(CodeFile { package: Stored::take(reader)?, kind: Stored::take(reader)?, target: Stored::take(reader)?, outside: Stored::take(reader)? })
+        Some(CodeFile {
+            package: Stored::take(reader)?,
+            kind: Stored::take(reader)?,
+            target: Stored::take(reader)?,
+            outside: Stored::take(reader)?,
+        })
     }
 }
 
@@ -369,7 +394,12 @@ impl Stored for MacroModule {
         self.text.put(out);
     }
     fn take(reader: &mut Reader<'_>) -> Option<MacroModule> {
-        Some(MacroModule { call: Stored::take(reader)?, file: Stored::take(reader)?, at: Stored::take(reader)?, text: Stored::take(reader)? })
+        Some(MacroModule {
+            call: Stored::take(reader)?,
+            file: Stored::take(reader)?,
+            at: Stored::take(reader)?,
+            text: Stored::take(reader)?,
+        })
     }
 }
 
@@ -386,7 +416,13 @@ impl Stored for FileEvent {
                 out.push(0);
                 items.put(out);
             }
-            FileEvent::Child { file, module, test, by_attr, made_by } => {
+            FileEvent::Child {
+                file,
+                module,
+                test,
+                by_attr,
+                made_by,
+            } => {
                 out.push(1);
                 file.put(out);
                 module.put(out);
@@ -399,7 +435,13 @@ impl Stored for FileEvent {
     fn take(reader: &mut Reader<'_>) -> Option<FileEvent> {
         match reader.bytes(1)?[0] {
             0 => Some(FileEvent::Items(Stored::take(reader)?)),
-            1 => Some(FileEvent::Child { file: Stored::take(reader)?, module: Stored::take(reader)?, test: Stored::take(reader)?, by_attr: Stored::take(reader)?, made_by: Stored::take(reader)? }),
+            1 => Some(FileEvent::Child {
+                file: Stored::take(reader)?,
+                module: Stored::take(reader)?,
+                test: Stored::take(reader)?,
+                by_attr: Stored::take(reader)?,
+                made_by: Stored::take(reader)?,
+            }),
             _ => None,
         }
     }
@@ -452,7 +494,11 @@ pub(crate) fn decode_file(bytes: &[u8]) -> Option<FileLoad> {
     let reader = &mut reader;
     let parsed = match reader.bytes(1)?[0] {
         0 => Err(Stored::take(reader)?),
-        1 => Ok(FileParts { inner: Stored::take(reader)?, events: Stored::take(reader)?, probes: Stored::take(reader)? }),
+        1 => Ok(FileParts {
+            inner: Stored::take(reader)?,
+            events: Stored::take(reader)?,
+            probes: Stored::take(reader)?,
+        }),
         _ => return None,
     };
     (reader.at == bytes.len()).then_some(FileLoad { parsed })
@@ -514,9 +560,21 @@ mod tests {
     fn sample() -> (tempfile::TempDir, Workspace) {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        write(root, "Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
-        write(root, "src/lib.rs", "//! Shop.\n#![allow(unused)]\npub mod cart;\nmacro_rules! m { () => {} }\n#[cfg(test)]\nmod tests { #[test] fn t() { assert!(true); } }\n");
-        write(root, "src/cart.rs", "/// A cart.\npub struct Cart { pub items: Vec<u32> }\nimpl Cart {\n    pub fn total(&self) -> u32 {\n        // add\n        self.items.iter().sum()\n    }\n}\npub enum E { A(u8), B { x: u8 } }\npub fn bad( {}\n");
+        write(
+            root,
+            "Cargo.toml",
+            "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        );
+        write(
+            root,
+            "src/lib.rs",
+            "//! Shop.\n#![allow(unused)]\npub mod cart;\nmacro_rules! m { () => {} }\n#[cfg(test)]\nmod tests { #[test] fn t() { assert!(true); } }\n",
+        );
+        write(
+            root,
+            "src/cart.rs",
+            "/// A cart.\npub struct Cart { pub items: Vec<u32> }\nimpl Cart {\n    pub fn total(&self) -> u32 {\n        // add\n        self.items.iter().sum()\n    }\n}\npub enum E { A(u8), B { x: u8 } }\npub fn bad( {}\n",
+        );
         write(root, "README.md", "text\n");
         let workspace = Workspace::load(root).unwrap();
         (dir, workspace)

@@ -73,7 +73,12 @@ pub struct Group {
 
 impl Group {
     pub fn new(delimiter: Delimiter, stream: TokenStream) -> Group {
-        Group { delimiter, stream, open: Span::default(), close: Span::default() }
+        Group {
+            delimiter,
+            stream,
+            open: Span::default(),
+            close: Span::default(),
+        }
     }
 
     pub fn delimiter(&self) -> Delimiter {
@@ -93,7 +98,10 @@ impl Group {
     }
 
     pub fn span(&self) -> Span {
-        Span { start: self.open.start, end: self.close.end }
+        Span {
+            start: self.open.start,
+            end: self.close.end,
+        }
     }
 }
 
@@ -330,7 +338,9 @@ fn lex(text: &str, places: bool) -> Result<TokenStream, LexError> {
         if !errors.is_empty() {
             return Err(LexError);
         }
-        let Some(tree) = file.syntax().descendants().find_map(ast::TokenTree::cast) else { return Err(LexError) };
+        let Some(tree) = file.syntax().descendants().find_map(ast::TokenTree::cast) else {
+            return Err(LexError);
+        };
         if usize::from(tree.syntax().text_range().end()) != wrapped.len() || file.syntax().children().count() != 1 {
             return Err(LexError);
         }
@@ -363,7 +373,11 @@ pub(crate) struct Flat {
 
 /// The tokens of a node in source order, without spaces and plain comments.
 pub(crate) fn flat_tokens(node: &SyntaxNode) -> Vec<Flat> {
-    let mut depth = node.ancestors().skip(1).filter(|ancestor| ancestor.kind() == SyntaxKind::TOKEN_TREE).count();
+    let mut depth = node
+        .ancestors()
+        .skip(1)
+        .filter(|ancestor| ancestor.kind() == SyntaxKind::TOKEN_TREE)
+        .count();
     let mut out = Vec::new();
     for event in node.preorder_with_tokens() {
         match event {
@@ -387,8 +401,19 @@ pub(crate) fn flat(token: &SyntaxToken, in_tree: bool) -> Option<Flat> {
     let range = token.text_range();
     // `rustc` changes each CRLF to LF before it lexes a file (design 39.4): a literal or a doc
     // comment has the text that `rustc` reads.
-    let text = if token.text().contains('\r') { token.text().replace("\r\n", "\n") } else { token.text().to_string() };
-    Some(Flat { kind: token.kind(), text, start: range.start().into(), end: range.end().into(), in_tree, void: !in_tree && no_meaning(token) })
+    let text = if token.text().contains('\r') {
+        token.text().replace("\r\n", "\n")
+    } else {
+        token.text().to_string()
+    };
+    Some(Flat {
+        kind: token.kind(),
+        text,
+        start: range.start().into(),
+        end: range.end().into(),
+        in_tree,
+        void: !in_tree && no_meaning(token),
+    })
 }
 
 /// True for a token that the grammar of Rust permits and that has no meaning (design 52.2):
@@ -406,7 +431,10 @@ fn no_meaning(token: &SyntaxToken) -> bool {
     if token.kind() == SEMICOLON {
         // The `;` of a statement is in the node of the statement. A `;` that the block has
         // comes after a full statement, after an item, or at the start of the block.
-        let before = token.siblings_with_tokens(ra_ap_syntax::Direction::Prev).skip(1).find(|element| !element.kind().is_trivia());
+        let before = token
+            .siblings_with_tokens(ra_ap_syntax::Direction::Prev)
+            .skip(1)
+            .find(|element| !element.kind().is_trivia());
         return token.parent().is_some_and(|list| list.kind() == STMT_LIST)
             && before.is_some_and(|element| match element {
                 NodeOrToken::Token(token) => matches!(token.kind(), L_CURLY | SEMICOLON),
@@ -422,14 +450,20 @@ fn no_meaning(token: &SyntaxToken) -> bool {
     }
     let Some(list) = token.parent() else { return false };
     if list.kind() == WHERE_CLAUSE {
-        return token.siblings_with_tokens(ra_ap_syntax::Direction::Next).skip(1).all(|element| element.kind() != WHERE_PRED);
+        return token
+            .siblings_with_tokens(ra_ap_syntax::Direction::Next)
+            .skip(1)
+            .all(|element| element.kind() != WHERE_PRED);
     }
     let next = std::iter::successors(token.next_token(), |next| next.next_token()).find(|next| !next.kind().is_trivia());
     let Some(next) = next else { return false };
     if list.kind() == MATCH_ARM {
         // The comma is the last token of its arm.
         let with_block = match ast::MatchArm::cast(list.clone()).and_then(|arm| arm.expr()) {
-            Some(ast::Expr::BlockExpr(block)) => matches!(block.modifier(), None | Some(ast::BlockModifier::Label(_)) | Some(ast::BlockModifier::Unsafe(_)) | Some(ast::BlockModifier::Const(_))),
+            Some(ast::Expr::BlockExpr(block)) => matches!(
+                block.modifier(),
+                None | Some(ast::BlockModifier::Label(_)) | Some(ast::BlockModifier::Unsafe(_)) | Some(ast::BlockModifier::Const(_))
+            ),
             Some(ast::Expr::IfExpr(_) | ast::Expr::MatchExpr(_) | ast::Expr::LoopExpr(_) | ast::Expr::WhileExpr(_) | ast::Expr::ForExpr(_)) => true,
             _ => false,
         };
@@ -448,7 +482,9 @@ fn no_meaning(token: &SyntaxToken) -> bool {
 }
 
 /// The operators of more than one character of the lexer of `rustc`.
-const COMPOUND: [&str; 22] = ["<<=", ">>=", "...", "..=", "::", "->", "=>", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "^=", "&=", "|=", ".."];
+const COMPOUND: [&str; 22] = [
+    "<<=", ">>=", "...", "..=", "::", "->", "=>", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "^=", "&=", "|=", "..",
+];
 const SHIFTS: [&str; 2] = ["<<", ">>"];
 
 /// For each token: true if it is joint with the next token (design 39.2). In a token tree of
@@ -458,7 +494,15 @@ const SHIFTS: [&str; 2] = ["<<", ">>"];
 /// not depend on spaces or line breaks.
 fn joins(tokens: &[Flat]) -> Vec<bool> {
     let mut out = vec![false; tokens.len()];
-    let mark = |token: &Flat| token.in_tree && token.text.chars().count() == 1 && !is_literal(token.kind) && !is_word(&token.text) && token.kind != SyntaxKind::LIFETIME_IDENT && !matches!(token.text.as_str(), "(" | ")" | "[" | "]" | "{" | "}") && doc_comment(token.kind, &token.text).is_none();
+    let mark = |token: &Flat| {
+        token.in_tree
+            && token.text.chars().count() == 1
+            && !is_literal(token.kind)
+            && !is_word(&token.text)
+            && token.kind != SyntaxKind::LIFETIME_IDENT
+            && !matches!(token.text.as_str(), "(" | ")" | "[" | "]" | "{" | "}")
+            && doc_comment(token.kind, &token.text).is_none()
+    };
     let mut index = 0;
     while index < tokens.len() {
         if !mark(&tokens[index]) {
@@ -473,7 +517,10 @@ fn joins(tokens: &[Flat]) -> Vec<bool> {
         let mut at = index;
         while at < end {
             let text = |len: usize| tokens[at..at + len].iter().map(|token| token.text.as_str()).collect::<String>();
-            let len = [3, 2].into_iter().find(|len| at + len <= end && (COMPOUND.contains(&text(*len).as_str()) || SHIFTS.contains(&text(*len).as_str()))).unwrap_or(1);
+            let len = [3, 2]
+                .into_iter()
+                .find(|len| at + len <= end && (COMPOUND.contains(&text(*len).as_str()) || SHIFTS.contains(&text(*len).as_str())))
+                .unwrap_or(1);
             for position in at..at + len - 1 {
                 out[position] = true;
             }
@@ -503,7 +550,11 @@ pub(crate) fn doc_comment(kind: SyntaxKind, text: &str) -> Option<(bool, String)
     };
     // The text that `rustc` reads: each CRLF is LF (design 39.4).
     let text = text.replace("\r\n", "\n");
-    let value = if text.starts_with("/*") { text.get(3..text.len().saturating_sub(2)).unwrap_or("") } else { text.get(3..).unwrap_or("").trim_end_matches('\r') };
+    let value = if text.starts_with("/*") {
+        text.get(3..text.len().saturating_sub(2)).unwrap_or("")
+    } else {
+        text.get(3..).unwrap_or("").trim_end_matches('\r')
+    };
     Some((inner, value.to_string()))
 }
 
@@ -514,7 +565,11 @@ pub fn string_literal(value: &str) -> String {
     let mut chars = value.chars().peekable();
     while let Some(c) = chars.next() {
         if c == '\0' {
-            repr.push_str(if chars.peek().is_some_and(|next| ('0'..='7').contains(next)) { r"\x00" } else { r"\0" });
+            repr.push_str(if chars.peek().is_some_and(|next| ('0'..='7').contains(next)) {
+                r"\x00"
+            } else {
+                r"\0"
+            });
         } else if c == '\'' {
             repr.push(c);
         } else {
@@ -541,7 +596,10 @@ fn build(tokens: &[Flat], lines: Option<&Lines>, base: usize) -> TokenStream {
             None => LineColumn::default(),
         }
     };
-    let span = |start: usize, end: usize| Span { start: place(start), end: place(end) };
+    let span = |start: usize, end: usize| Span {
+        start: place(start),
+        end: place(end),
+    };
     let joined = joins(tokens);
     let mut parts: Vec<Part> = Vec::with_capacity(tokens.len() + 4);
     for (index, token) in tokens.iter().enumerate() {
@@ -551,16 +609,39 @@ fn build(tokens: &[Flat], lines: Option<&Lines>, base: usize) -> TokenStream {
         }
         if let Some((inner, value)) = doc_comment(token.kind, text) {
             let at = span(token.start, token.end);
-            parts.push(Part::Tree(TokenTree::Punct(Punct { ch: '#', spacing: Spacing::Alone, span: at })));
+            parts.push(Part::Tree(TokenTree::Punct(Punct {
+                ch: '#',
+                spacing: Spacing::Alone,
+                span: at,
+            })));
             if inner {
-                parts.push(Part::Tree(TokenTree::Punct(Punct { ch: '!', spacing: Spacing::Alone, span: at })));
+                parts.push(Part::Tree(TokenTree::Punct(Punct {
+                    ch: '!',
+                    spacing: Spacing::Alone,
+                    span: at,
+                })));
             }
             let stream = TokenStream(vec![
-                TokenTree::Ident(Ident { text: "doc".into(), span: at }),
-                TokenTree::Punct(Punct { ch: '=', spacing: Spacing::Alone, span: at }),
-                TokenTree::Literal(Literal { text: string_literal(&value), span: at }),
+                TokenTree::Ident(Ident {
+                    text: "doc".into(),
+                    span: at,
+                }),
+                TokenTree::Punct(Punct {
+                    ch: '=',
+                    spacing: Spacing::Alone,
+                    span: at,
+                }),
+                TokenTree::Literal(Literal {
+                    text: string_literal(&value),
+                    span: at,
+                }),
             ]);
-            parts.push(Part::Tree(TokenTree::Group(Group { delimiter: Delimiter::Bracket, stream, open: at, close: at })));
+            parts.push(Part::Tree(TokenTree::Group(Group {
+                delimiter: Delimiter::Bracket,
+                stream,
+                open: at,
+                close: at,
+            })));
             continue;
         }
         let delimiter = match text {
@@ -571,21 +652,46 @@ fn build(tokens: &[Flat], lines: Option<&Lines>, base: usize) -> TokenStream {
         };
         if let Some(delimiter) = delimiter.filter(|_| !is_literal(token.kind)) {
             let at = span(token.start, token.end);
-            parts.push(if matches!(text, "(" | "[" | "{") { Part::Open(delimiter, at) } else { Part::Close(delimiter, at) });
+            parts.push(if matches!(text, "(" | "[" | "{") {
+                Part::Open(delimiter, at)
+            } else {
+                Part::Close(delimiter, at)
+            });
         } else if is_literal(token.kind) {
-            parts.push(Part::Tree(TokenTree::Literal(Literal { text: text.to_string(), span: span(token.start, token.end) })));
+            parts.push(Part::Tree(TokenTree::Literal(Literal {
+                text: text.to_string(),
+                span: span(token.start, token.end),
+            })));
         } else if token.kind == SyntaxKind::LIFETIME_IDENT {
-            parts.push(Part::Tree(TokenTree::Punct(Punct { ch: '\'', spacing: Spacing::Joint, span: span(token.start, token.start + 1) })));
-            parts.push(Part::Tree(TokenTree::Ident(Ident { text: text[1..].to_string(), span: span(token.start + 1, token.end) })));
+            parts.push(Part::Tree(TokenTree::Punct(Punct {
+                ch: '\'',
+                spacing: Spacing::Joint,
+                span: span(token.start, token.start + 1),
+            })));
+            parts.push(Part::Tree(TokenTree::Ident(Ident {
+                text: text[1..].to_string(),
+                span: span(token.start + 1, token.end),
+            })));
         } else if is_word(text) {
-            parts.push(Part::Tree(TokenTree::Ident(Ident { text: text.to_string(), span: span(token.start, token.end) })));
+            parts.push(Part::Tree(TokenTree::Ident(Ident {
+                text: text.to_string(),
+                span: span(token.start, token.end),
+            })));
         } else {
             // An operator: one mark for each character.
             let next_joins = joined[index];
             let count = text.chars().count();
             for (position, (offset, c)) in text.char_indices().enumerate() {
-                let spacing = if position + 1 < count || next_joins { Spacing::Joint } else { Spacing::Alone };
-                parts.push(Part::Tree(TokenTree::Punct(Punct { ch: c, spacing, span: span(token.start + offset, token.start + offset + c.len_utf8()) })));
+                let spacing = if position + 1 < count || next_joins {
+                    Spacing::Joint
+                } else {
+                    Spacing::Alone
+                };
+                parts.push(Part::Tree(TokenTree::Punct(Punct {
+                    ch: c,
+                    spacing,
+                    span: span(token.start + offset, token.start + offset + c.len_utf8()),
+                })));
             }
         }
     }
@@ -597,7 +703,12 @@ fn build(tokens: &[Flat], lines: Option<&Lines>, base: usize) -> TokenStream {
             Part::Open(delimiter, at) => stack.push((delimiter, at, Vec::new())),
             Part::Close(delimiter, at) if stack.len() > 1 && stack.last().is_some_and(|(open, _, _)| *open == delimiter) => {
                 let (delimiter, open, trees) = stack.pop().expect("an open group");
-                let group = Group { delimiter, stream: TokenStream(trees), open, close: at };
+                let group = Group {
+                    delimiter,
+                    stream: TokenStream(trees),
+                    open,
+                    close: at,
+                };
                 stack.last_mut().expect("the outer list").2.push(TokenTree::Group(group));
             }
             Part::Close(delimiter, at) => {
@@ -606,7 +717,11 @@ fn build(tokens: &[Flat], lines: Option<&Lines>, base: usize) -> TokenStream {
                     Delimiter::Bracket => ']',
                     _ => '}',
                 };
-                stack.last_mut().expect("the outer list").2.push(TokenTree::Punct(Punct { ch, spacing: Spacing::Alone, span: at }));
+                stack.last_mut().expect("the outer list").2.push(TokenTree::Punct(Punct {
+                    ch,
+                    spacing: Spacing::Alone,
+                    span: at,
+                }));
             }
             Part::Tree(tree) => stack.last_mut().expect("the outer list").2.push(tree),
         }
@@ -626,7 +741,14 @@ pub fn compare_text(node: &SyntaxNode) -> String {
 
 /// The compare text of a node without the tokens in the ranges.
 pub fn text_without(node: &SyntaxNode, skip: &[ra_ap_syntax::TextRange]) -> String {
-    let tokens: Vec<Flat> = flat_tokens(node).into_iter().filter(|token| !skip.iter().any(|range| usize::from(range.start()) <= token.start && token.end <= usize::from(range.end()))).collect();
+    let tokens: Vec<Flat> = flat_tokens(node)
+        .into_iter()
+        .filter(|token| {
+            !skip
+                .iter()
+                .any(|range| usize::from(range.start()) <= token.start && token.end <= usize::from(range.end()))
+        })
+        .collect();
     flat_text(&tokens)
 }
 
@@ -651,7 +773,14 @@ pub fn display_text(node: &SyntaxNode) -> String {
 
 /// The display text of a node without the tokens in the ranges.
 pub fn display_without(node: &SyntaxNode, skip: &[ra_ap_syntax::TextRange]) -> String {
-    let tokens: Vec<Flat> = flat_tokens(node).into_iter().filter(|token| !skip.iter().any(|range| usize::from(range.start()) <= token.start && token.end <= usize::from(range.end()))).collect();
+    let tokens: Vec<Flat> = flat_tokens(node)
+        .into_iter()
+        .filter(|token| {
+            !skip
+                .iter()
+                .any(|range| usize::from(range.start()) <= token.start && token.end <= usize::from(range.end()))
+        })
+        .collect();
     flat_display(&tokens)
 }
 
@@ -686,7 +815,11 @@ pub(crate) fn flat_layout(tokens: &[Flat], mut ranges: Option<&mut Vec<(usize, u
             continue;
         }
         // The token starts after the space that comes before it.
-        let from = if glue || matches!(text, ")" | "]") && !is_literal(token.kind) { out.len() } else { out.len() + 1 };
+        let from = if glue || matches!(text, ")" | "]") && !is_literal(token.kind) {
+            out.len()
+        } else {
+            out.len() + 1
+        };
         if let Some((inner, value)) = doc_comment(token.kind, text) {
             push(&mut out, "#", false, false, &mut glue);
             if inner {
@@ -729,10 +862,19 @@ mod tests {
         let text = |source: &str| compare_text(crate::rs::parse_file(source, Edition::Edition2021).unwrap().syntax());
         let same = [
             // E1: the comma before the closing delimiter of a list.
-            ("fn f(a: u32, b: u32,) -> (u32, u32,) { g::<u8,>(a, b,); [a, b,]; S { a, b, }; let (x, y,) = (a, b,); let P(z,) = p; |p, q,| p }", "fn f(a: u32, b: u32) -> (u32, u32) { g::<u8>(a, b); [a, b]; S { a, b }; let (x, y) = (a, b); let P(z) = p; |p, q| p }"),
-            ("struct S<T, U,> { a: T, b: U, } enum E { A, B, } struct P(u32,); use m::{a, b,};", "struct S<T, U> { a: T, b: U } enum E { A, B } struct P(u32); use m::{a, b};"),
+            (
+                "fn f(a: u32, b: u32,) -> (u32, u32,) { g::<u8,>(a, b,); [a, b,]; S { a, b, }; let (x, y,) = (a, b,); let P(z,) = p; |p, q,| p }",
+                "fn f(a: u32, b: u32) -> (u32, u32) { g::<u8>(a, b); [a, b]; S { a, b }; let (x, y) = (a, b); let P(z) = p; |p, q| p }",
+            ),
+            (
+                "struct S<T, U,> { a: T, b: U, } enum E { A, B, } struct P(u32,); use m::{a, b,};",
+                "struct S<T, U> { a: T, b: U } enum E { A, B } struct P(u32); use m::{a, b};",
+            ),
             // E1 for the last arm, and E2: the comma after an arm with a block.
-            ("fn f() { match a { 1 => { 2 }, 2 => if c { 3 } else { 4 }, 3 => unsafe { 5 }, _ => 6, } }", "fn f() { match a { 1 => { 2 } 2 => if c { 3 } else { 4 } 3 => unsafe { 5 } _ => 6 } }"),
+            (
+                "fn f() { match a { 1 => { 2 }, 2 => if c { 3 } else { 4 }, 3 => unsafe { 5 }, _ => 6, } }",
+                "fn f() { match a { 1 => { 2 } 2 => if c { 3 } else { 4 } 3 => unsafe { 5 } _ => 6 } }",
+            ),
             // E3: an empty statement.
             ("fn f() { ; let a = 1;; g();; fn h() {}; }", "fn f() { let a = 1; g(); fn h() {} }"),
             // E4: the comma after the last predicate of a `where` clause.
@@ -767,7 +909,10 @@ mod tests {
     #[test]
     fn the_text_form_has_the_spaces_of_proc_macro() {
         assert_eq!(text("#[cfg(feature = \"std\")]"), "# [cfg (feature = \"std\")]");
-        assert_eq!(text("pub(crate) fn f<'a>(x: &'a u8) -> u8 { x::y }"), "pub (crate) fn f < 'a > (x : & 'a u8) -> u8 { x :: y }");
+        assert_eq!(
+            text("pub(crate) fn f<'a>(x: &'a u8) -> u8 { x::y }"),
+            "pub (crate) fn f < 'a > (x : & 'a u8) -> u8 { x :: y }"
+        );
         assert_eq!(text("a: :b {}"), "a : : b { }");
         assert_eq!(text("/// one\nfn f() {}"), "# [doc = \" one\"] fn f () { }");
         assert!("(a".parse::<TokenStream>().is_err());
@@ -793,7 +938,11 @@ mod tests {
 
     #[test]
     fn the_display_text_keeps_the_spaces_of_the_source() {
-        let file = crate::rs::parse_file("#[cfg( feature=\"std\" )]\nfn f() {\n    // a note\n    g(1,2)\n}\n", Edition::Edition2021).unwrap();
+        let file = crate::rs::parse_file(
+            "#[cfg( feature=\"std\" )]\nfn f() {\n    // a note\n    g(1,2)\n}\n",
+            Edition::Edition2021,
+        )
+        .unwrap();
         let function = file.syntax().descendants().find(|node| node.kind() == SyntaxKind::FN).unwrap();
         assert_eq!(display_text(&function), "#[cfg( feature=\"std\" )] fn f() { g(1,2) }");
         assert_eq!(compare_text(&function), "# [cfg (feature = \"std\")] fn f () { g (1 , 2) }");

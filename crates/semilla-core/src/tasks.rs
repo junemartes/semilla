@@ -78,19 +78,29 @@ impl<K, T> std::fmt::Debug for Keyed<K, T> {
 
 impl<K: Ord + Clone, T: Clone> Default for Keyed<K, T> {
     fn default() -> Self {
-        Keyed { slots: Mutex::new(BTreeMap::new()) }
+        Keyed {
+            slots: Mutex::new(BTreeMap::new()),
+        }
     }
 }
 
 impl<K: Ord + Clone, T: Clone> Keyed<K, T> {
     pub const fn new() -> Self {
-        Keyed { slots: Mutex::new(BTreeMap::new()) }
+        Keyed {
+            slots: Mutex::new(BTreeMap::new()),
+        }
     }
 
     /// The result of the key: the kept result, or the result of `run` (the task) now. Only one
     /// reader of a key runs `run` at a time.
     pub fn get_or_run<E>(&self, key: &K, run: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
-        let slot = self.slots.lock().unwrap_or_else(|error| error.into_inner()).entry(key.clone()).or_default().clone();
+        let slot = self
+            .slots
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .entry(key.clone())
+            .or_default()
+            .clone();
         let mut kept = slot.lock().unwrap_or_else(|error| error.into_inner());
         if let Some(found) = kept.as_ref() {
             return Ok(found.clone());
@@ -103,7 +113,13 @@ impl<K: Ord + Clone, T: Clone> Keyed<K, T> {
     /// Runs `run` while no other reader of the key runs a task of the key. A reader that comes
     /// later waits for the end of `run`. The value of `run` is not kept.
     pub fn alone<R>(&self, key: &K, run: impl FnOnce() -> R) -> R {
-        let slot = self.slots.lock().unwrap_or_else(|error| error.into_inner()).entry(key.clone()).or_default().clone();
+        let slot = self
+            .slots
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .entry(key.clone())
+            .or_default()
+            .clone();
         let _kept = slot.lock().unwrap_or_else(|error| error.into_inner());
         run()
     }
@@ -194,7 +210,10 @@ fn pool() -> &'static Pool {
             });
             workers += usize::from(started.is_ok());
         }
-        Pool { queue: Mutex::new(sender), workers }
+        Pool {
+            queue: Mutex::new(sender),
+            workers,
+        }
     })
 }
 
@@ -227,7 +246,10 @@ pub fn submit<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> st
 /// order of the result does not depend on the order in which the jobs end.
 pub fn run_all<T: Send + 'static>(jobs: Vec<Box<dyn FnOnce() -> T + Send + 'static>>) -> Vec<std::thread::Result<T>> {
     let receivers: Vec<_> = jobs.into_iter().map(submit).collect();
-    receivers.into_iter().map(|receiver| receiver.recv().unwrap_or_else(|_| Err(Box::new("a job of the pool stopped")))).collect()
+    receivers
+        .into_iter()
+        .map(|receiver| receiver.recv().unwrap_or_else(|_| Err(Box::new("a job of the pool stopped"))))
+        .collect()
 }
 
 /// [R99.5-1] True if the thread of the caller is a worker of the pool (for a test).
@@ -258,20 +280,27 @@ pub struct Span {
 /// [R96.7-1] Starts one run of the task `name` on the time line. With no timing lines, the
 /// run is not kept.
 pub fn span(name: &'static str) -> Option<Span> {
-    crate::timing::enabled().then(|| Span { name, started: origin().elapsed() })
+    crate::timing::enabled().then(|| Span {
+        name,
+        started: origin().elapsed(),
+    })
 }
 
 impl Drop for Span {
     fn drop(&mut self) {
         let ended = origin().elapsed();
-        LINE.lock().unwrap_or_else(|error| error.into_inner()).push((self.name, self.started, ended));
+        LINE.lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .push((self.name, self.started, ended));
     }
 }
 
 /// [R96.7-1] Puts one run of a phase on the time line: from `started` to now.
 pub fn add_run(name: &'static str, started: Instant) {
     let start = started.saturating_duration_since(origin());
-    LINE.lock().unwrap_or_else(|error| error.into_inner()).push((name, start, origin().elapsed()));
+    LINE.lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .push((name, start, origin().elapsed()));
 }
 
 /// [R96.7-1] Prints one timing line for each run of a task, in the order of the starts, and
@@ -290,7 +319,9 @@ pub fn print_line() {
 /// start of two runs has the order of the names).
 fn line_texts(mut runs: Vec<(&'static str, Duration, Duration)>) -> Vec<String> {
     runs.sort_by_key(|(name, start, _)| (*start, *name));
-    runs.into_iter().map(|(name, start, end)| format!("[timing] task {name}: from {:.3} s to {:.3} s", start.as_secs_f64(), end.as_secs_f64())).collect()
+    runs.into_iter()
+        .map(|(name, start, end)| format!("[timing] task {name}: from {:.3} s to {:.3} s", start.as_secs_f64(), end.as_secs_f64()))
+        .collect()
 }
 
 #[cfg(test)]
@@ -350,8 +381,19 @@ mod tests {
     #[test]
     fn the_time_line_has_each_run_in_the_order_of_the_starts() {
         let ms = Duration::from_millis;
-        let lines = line_texts(vec![("b build", ms(300), ms(900)), ("a load", ms(100), ms(200)), ("c read", ms(300), ms(400))]);
-        assert_eq!(lines, ["[timing] task a load: from 0.100 s to 0.200 s", "[timing] task b build: from 0.300 s to 0.900 s", "[timing] task c read: from 0.300 s to 0.400 s"]);
+        let lines = line_texts(vec![
+            ("b build", ms(300), ms(900)),
+            ("a load", ms(100), ms(200)),
+            ("c read", ms(300), ms(400)),
+        ]);
+        assert_eq!(
+            lines,
+            [
+                "[timing] task a load: from 0.100 s to 0.200 s",
+                "[timing] task b build: from 0.300 s to 0.900 s",
+                "[timing] task c read: from 0.300 s to 0.400 s"
+            ]
+        );
     }
 
     // rule- R96.7-1

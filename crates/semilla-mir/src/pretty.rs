@@ -74,7 +74,9 @@ impl<'a> Visitor<'a> for Check {
                 return ControlFlow::Break("an `else` that is not a block");
             }
             ExprKind::Path(qself, path) if !qself_fits(qself, path) => return ControlFlow::Break("a qualified path with no segment at its position"),
-            ExprKind::Struct(found) if !qself_fits(&found.qself, &found.path) => return ControlFlow::Break("a qualified path with no segment at its position"),
+            ExprKind::Struct(found) if !qself_fits(&found.qself, &found.path) => {
+                return ControlFlow::Break("a qualified path with no segment at its position");
+            }
             // The printer prints the pattern of each parameter of a closure.
             ExprKind::Closure(closure) if closure.fn_decl.inputs.iter().any(|param| matches!(param.pat.kind, PatKind::Missing)) => {
                 return ControlFlow::Break("a parameter of a closure with no pattern");
@@ -153,7 +155,11 @@ impl<'a> Visitor<'a> for Check {
 
     fn visit_inline_asm(&mut self, asm: &'a rustc_ast::InlineAsm) -> Self::Result {
         let count = asm.operands.len();
-        if asm.template.iter().any(|piece| matches!(piece, rustc_ast::InlineAsmTemplatePiece::Placeholder { operand_idx, .. } if *operand_idx >= count)) {
+        if asm
+            .template
+            .iter()
+            .any(|piece| matches!(piece, rustc_ast::InlineAsmTemplatePiece::Placeholder { operand_idx, .. } if *operand_idx >= count))
+        {
             return ControlFlow::Break("a placeholder of `asm!` with no operand");
         }
         visit::walk_inline_asm(self, asm)
@@ -241,16 +247,35 @@ mod tests {
     use super::*;
 
     fn expr_of(kind: ExprKind) -> Expr {
-        Expr { id: DUMMY_NODE_ID, kind, span: DUMMY_SP, attrs: Default::default(), tokens: None }
+        Expr {
+            id: DUMMY_NODE_ID,
+            kind,
+            span: DUMMY_SP,
+            attrs: Default::default(),
+            tokens: None,
+        }
     }
 
     fn number(text: &str) -> Expr {
-        expr_of(ExprKind::Lit(token::Lit { kind: token::LitKind::Integer, symbol: Symbol::intern(text), suffix: None }))
+        expr_of(ExprKind::Lit(token::Lit {
+            kind: token::LitKind::Integer,
+            symbol: Symbol::intern(text),
+            suffix: None,
+        }))
     }
 
     fn block_of(inner: Expr) -> rustc_ast::Block {
-        let mut block = rustc_ast::Block { stmts: Default::default(), id: DUMMY_NODE_ID, rules: BlockCheckMode::Default, span: DUMMY_SP };
-        block.stmts.push(Stmt { id: DUMMY_NODE_ID, kind: StmtKind::Expr(Box::new(inner)), span: DUMMY_SP });
+        let mut block = rustc_ast::Block {
+            stmts: Default::default(),
+            id: DUMMY_NODE_ID,
+            rules: BlockCheckMode::Default,
+            span: DUMMY_SP,
+        };
+        block.stmts.push(Stmt {
+            id: DUMMY_NODE_ID,
+            kind: StmtKind::Expr(Box::new(inner)),
+            span: DUMMY_SP,
+        });
         block
     }
 
@@ -270,9 +295,16 @@ mod tests {
     fn the_driver_prints_no_tree_that_the_printer_refuses() {
         rustc_span::create_default_session_globals_then(|| {
             let weird = if_else(number("0"));
-            assert_eq!(expr(&weird), Err("the printer of the compiler cannot print an `else` that is not a block".to_string()));
+            assert_eq!(
+                expr(&weird),
+                Err("the printer of the compiler cannot print an `else` that is not a block".to_string())
+            );
             // The form inside a statement and inside a block of another expression.
-            let inner = Stmt { id: DUMMY_NODE_ID, kind: StmtKind::Expr(Box::new(expr_of(ExprKind::Block(Box::new(block_of(weird.clone())), None)))), span: DUMMY_SP };
+            let inner = Stmt {
+                id: DUMMY_NODE_ID,
+                kind: StmtKind::Expr(Box::new(expr_of(ExprKind::Block(Box::new(block_of(weird.clone())), None)))),
+                span: DUMMY_SP,
+            };
             assert!(stmt(&inner).is_err());
             let block = if_else(expr_of(ExprKind::Block(Box::new(block_of(number("0"))), None)));
             assert_eq!(expr(&block).as_deref(), Ok(rustc_ast_pretty::pprust::expr_to_string(&block).as_str()));
@@ -281,17 +313,54 @@ mod tests {
             assert_eq!(expr(&chain).unwrap(), "if c { 1 } else if c { 1 } else { 0 }");
             // A missing pattern inside a tree is refused; alone (the pattern of a parameter with
             // no name, a node of an expansion) it has the empty text, as in its parameter.
-            let missing = rustc_ast::Pat { id: DUMMY_NODE_ID, kind: PatKind::Missing, span: DUMMY_SP };
+            let missing = rustc_ast::Pat {
+                id: DUMMY_NODE_ID,
+                kind: PatKind::Missing,
+                span: DUMMY_SP,
+            };
             assert_eq!(pat(&missing).unwrap(), "");
-            let tuple = rustc_ast::Pat { id: DUMMY_NODE_ID, kind: PatKind::Tuple([missing.clone()].into_iter().collect()), span: DUMMY_SP };
+            let tuple = rustc_ast::Pat {
+                id: DUMMY_NODE_ID,
+                kind: PatKind::Tuple([missing.clone()].into_iter().collect()),
+                span: DUMMY_SP,
+            };
             assert_eq!(pat(&tuple), Err("the printer of the compiler cannot print a missing pattern".to_string()));
             // A type of a function pointer with a parameter with no name (`fn(_)`) prints.
-            let infer = rustc_ast::Ty { id: DUMMY_NODE_ID, kind: TyKind::Infer, span: DUMMY_SP };
-            let param = rustc_ast::Param { attrs: Default::default(), ty: Box::new(infer), pat: Box::new(missing.clone()), id: DUMMY_NODE_ID, span: DUMMY_SP, is_placeholder: false, has_const_keyword: false };
-            let decl = rustc_ast::FnDecl { inputs: [param].into_iter().collect(), output: rustc_ast::FnRetTy::Default(DUMMY_SP) };
-            let pointer = rustc_ast::Ty { id: DUMMY_NODE_ID, kind: TyKind::FnPtr(Box::new(rustc_ast::FnPtrTy { safety: rustc_ast::Safety::Default, ext: rustc_ast::Extern::None, generic_params: Default::default(), decl: Box::new(decl), decl_span: DUMMY_SP })), span: DUMMY_SP };
+            let infer = rustc_ast::Ty {
+                id: DUMMY_NODE_ID,
+                kind: TyKind::Infer,
+                span: DUMMY_SP,
+            };
+            let param = rustc_ast::Param {
+                attrs: Default::default(),
+                ty: Box::new(infer),
+                pat: Box::new(missing.clone()),
+                id: DUMMY_NODE_ID,
+                span: DUMMY_SP,
+                is_placeholder: false,
+                has_const_keyword: false,
+            };
+            let decl = rustc_ast::FnDecl {
+                inputs: [param].into_iter().collect(),
+                output: rustc_ast::FnRetTy::Default(DUMMY_SP),
+            };
+            let pointer = rustc_ast::Ty {
+                id: DUMMY_NODE_ID,
+                kind: TyKind::FnPtr(Box::new(rustc_ast::FnPtrTy {
+                    safety: rustc_ast::Safety::Default,
+                    ext: rustc_ast::Extern::None,
+                    generic_params: Default::default(),
+                    decl: Box::new(decl),
+                    decl_span: DUMMY_SP,
+                })),
+                span: DUMMY_SP,
+            };
             assert_eq!(ty(&pointer).unwrap(), "fn(_)");
-            let wild = rustc_ast::Pat { id: DUMMY_NODE_ID, kind: PatKind::Wild, span: DUMMY_SP };
+            let wild = rustc_ast::Pat {
+                id: DUMMY_NODE_ID,
+                kind: PatKind::Wild,
+                span: DUMMY_SP,
+            };
             assert_eq!(pat(&wild).unwrap(), "_");
         });
         // A tree deeper than the limit: the cause, and no print. A tree at the limit prints. The
@@ -304,7 +373,10 @@ mod tests {
                     for _ in 0..MAX_DEPTH {
                         deep = expr_of(ExprKind::Paren(Box::new(deep)));
                     }
-                    assert_eq!(expr(&deep), Err("the printer of the compiler cannot print a tree deeper than the limit of the driver".to_string()));
+                    assert_eq!(
+                        expr(&deep),
+                        Err("the printer of the compiler cannot print a tree deeper than the limit of the driver".to_string())
+                    );
                     let ExprKind::Paren(fits) = &deep.kind else { unreachable!() };
                     assert_eq!(expr(fits).unwrap().len(), 2 * (MAX_DEPTH - 1) + 1);
                     // A deep tree has a deep drop: it stays out of the stack of the test.
@@ -320,9 +392,15 @@ mod tests {
     // rule+ R66.11-1
     #[test]
     fn a_part_that_the_driver_cannot_print_is_never_equal_to_another_part() {
-        let (a, b) = (not_known("the printer of the compiler cannot print an `else` that is not a block"), not_known("the printer of the compiler cannot print an `else` that is not a block"));
+        let (a, b) = (
+            not_known("the printer of the compiler cannot print an `else` that is not a block"),
+            not_known("the printer of the compiler cannot print an `else` that is not a block"),
+        );
         assert_ne!(a, b);
-        assert!(a.starts_with("not known: the printer of the compiler cannot print an `else` that is not a block (unknown_print#"), "{a}");
+        assert!(
+            a.starts_with("not known: the printer of the compiler cannot print an `else` that is not a block (unknown_print#"),
+            "{a}"
+        );
     }
 
     /// The source scan of R66.11-1: no file of the driver but this one calls the printer.
@@ -347,4 +425,3 @@ mod tests {
         assert!(found.is_empty(), "a call of the printer with no check: {found:?}");
     }
 }
-

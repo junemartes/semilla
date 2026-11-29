@@ -39,16 +39,28 @@ pub struct Part {
 
 impl Part {
     fn file(path: &str, why: impl Into<String>) -> Part {
-        Part { path: path.to_string(), why: why.into(), plain: true }
+        Part {
+            path: path.to_string(),
+            why: why.into(),
+            plain: true,
+        }
     }
 
     pub(crate) fn other(path: &str, why: impl Into<String>) -> Part {
-        Part { path: path.to_string(), why: why.into(), plain: false }
+        Part {
+            path: path.to_string(),
+            why: why.into(),
+            plain: false,
+        }
     }
 
     /// The part in a message.
     pub fn label(&self) -> String {
-        if self.plain { self.path.clone() } else { format!("{} ({})", self.path, self.why) }
+        if self.plain {
+            self.path.clone()
+        } else {
+            format!("{} ({})", self.path, self.why)
+        }
     }
 }
 
@@ -65,7 +77,12 @@ pub struct GraphFailure {
 
 impl std::fmt::Display for GraphFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "cargo cannot read the dependency graph of {}: {}", if self.base { "the base tree" } else { "the tree" }, self.line)
+        write!(
+            f,
+            "cargo cannot read the dependency graph of {}: {}",
+            if self.base { "the base tree" } else { "the tree" },
+            self.line
+        )
     }
 }
 
@@ -111,11 +128,26 @@ impl HostInfo {
     /// Reads the host packages from the output of `cargo metadata` (with the dependency graph)
     /// and from the text of the lock file of the tree.
     pub fn from_metadata(metadata: &serde_json::Value, lock: Option<&str>) -> Result<HostInfo> {
-        let root = metadata.get("workspace_root").and_then(|r| r.as_str()).context("the cargo metadata has no workspace root")?;
-        let packages = metadata.get("packages").and_then(|p| p.as_array()).context("the cargo metadata has no package list")?;
-        let nodes = metadata.get("resolve").and_then(|r| r.get("nodes")).and_then(|n| n.as_array()).context("the cargo metadata has no dependency graph")?;
+        let root = metadata
+            .get("workspace_root")
+            .and_then(|r| r.as_str())
+            .context("the cargo metadata has no workspace root")?;
+        let packages = metadata
+            .get("packages")
+            .and_then(|p| p.as_array())
+            .context("the cargo metadata has no package list")?;
+        let nodes = metadata
+            .get("resolve")
+            .and_then(|r| r.get("nodes"))
+            .and_then(|n| n.as_array())
+            .context("the cargo metadata has no dependency graph")?;
         let text = |value: &serde_json::Value, key: &str| value.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let relative = |path: &str| Path::new(path).strip_prefix(root).ok().map(|rel| rel.to_string_lossy().replace('\\', "/"));
+        let relative = |path: &str| {
+            Path::new(path)
+                .strip_prefix(root)
+                .ok()
+                .map(|rel| rel.to_string_lossy().replace('\\', "/"))
+        };
         // The checksum of each registry package, from the lock file.
         let mut checksums: BTreeMap<String, String> = BTreeMap::new();
         if let Some(lock) = lock.and_then(|text| text.parse::<toml::Table>().ok()) {
@@ -137,7 +169,10 @@ impl HostInfo {
             let id = text(package, "id");
             let manifest = text(package, "manifest_path");
             let source = package.get("source").and_then(|s| s.as_str());
-            let folder = Path::new(&manifest).parent().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
+            let folder = Path::new(&manifest)
+                .parent()
+                .map(|dir| dir.to_string_lossy().into_owned())
+                .unwrap_or_default();
             let key = match source {
                 Some(source) => format!("{} {} {source}", text(package, "name"), text(package, "version")),
                 None => match relative(&folder) {
@@ -152,14 +187,23 @@ impl HostInfo {
                 },
             };
             for target in package.get("targets").and_then(|t| t.as_array()).into_iter().flatten() {
-                let kinds: Vec<&str> = target.get("kind").and_then(|k| k.as_array()).into_iter().flatten().filter_map(|k| k.as_str()).collect();
+                let kinds: Vec<&str> = target
+                    .get("kind")
+                    .and_then(|k| k.as_array())
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|k| k.as_str())
+                    .collect();
                 let file = text(target, "src_path");
                 if kinds.contains(&"proc-macro") {
                     seeds.push(id.clone());
                 }
                 if kinds.contains(&"custom-build") {
                     with_script.insert(id.clone());
-                    let path = Path::new(&file).strip_prefix(&folder).map(|rel| rel.to_string_lossy().replace('\\', "/")).unwrap_or(file.clone());
+                    let path = Path::new(&file)
+                        .strip_prefix(&folder)
+                        .map(|rel| rel.to_string_lossy().replace('\\', "/"))
+                        .unwrap_or(file.clone());
                     info.scripts.insert(key.clone(), path);
                 }
                 if let Some(file) = relative(&file).filter(|_| source.is_none()) {
@@ -174,11 +218,20 @@ impl HostInfo {
         let mut features: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for node in nodes {
             let id = text(node, "id");
-            let mut list: Vec<String> = node.get("features").and_then(|f| f.as_array()).into_iter().flatten().filter_map(|f| f.as_str().map(str::to_string)).collect();
+            let mut list: Vec<String> = node
+                .get("features")
+                .and_then(|f| f.as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|f| f.as_str().map(str::to_string))
+                .collect();
             list.sort();
             features.insert(id.clone(), list);
             for dep in node.get("deps").and_then(|d| d.as_array()).into_iter().flatten() {
-                let kinds: Option<Vec<Option<&str>>> = dep.get("dep_kinds").and_then(|k| k.as_array()).map(|kinds| kinds.iter().map(|kind| kind.get("kind").and_then(|k| k.as_str())).collect());
+                let kinds: Option<Vec<Option<&str>>> = dep
+                    .get("dep_kinds")
+                    .and_then(|k| k.as_array())
+                    .map(|kinds| kinds.iter().map(|kind| kind.get("kind").and_then(|k| k.as_str())).collect());
                 let package = text(dep, "pkg");
                 let (build, normal) = match &kinds {
                     Some(kinds) => (kinds.contains(&Some("build")), kinds.contains(&None)),
@@ -202,7 +255,8 @@ impl HostInfo {
         for (id, key) in &keys {
             let is_host = host.contains(id);
             if is_host {
-                info.packages.insert(key.clone(), (checksums.get(key).cloned(), features.get(id).cloned().unwrap_or_default()));
+                info.packages
+                    .insert(key.clone(), (checksums.get(key).cloned(), features.get(id).cloned().unwrap_or_default()));
                 info.roots.extend(roots.get(id).cloned().unwrap_or_default());
             }
             if let Some(dir) = folders.get(id) {
@@ -229,11 +283,26 @@ fn is_plain_manifest_key(key: &str) -> bool {
     let mut parts = key.split([':', '.']).map(str::trim);
     let table = parts.next().unwrap_or("");
     match table {
-        "package" | "lib" | "bin" | "test" | "example" | "bench" | "dependencies" | "dev-dependencies" | "build-dependencies" | "target" | "features" | "workspace" | "lints" | "badges" | "patch" | "replace" => true,
+        "package" | "lib" | "bin" | "test" | "example" | "bench" | "dependencies" | "dev-dependencies" | "build-dependencies" | "target"
+        | "features" | "workspace" | "lints" | "badges" | "patch" | "replace" => true,
         // A profile key from a fixed list. `rustflags` and `codegen-backend` can name a program.
         "profile" => {
             let name = key.rsplit('.').next().unwrap_or("");
-            matches!(name, "opt-level" | "debug" | "split-debuginfo" | "strip" | "debug-assertions" | "overflow-checks" | "lto" | "panic" | "incremental" | "codegen-units" | "rpath" | "inherits")
+            matches!(
+                name,
+                "opt-level"
+                    | "debug"
+                    | "split-debuginfo"
+                    | "strip"
+                    | "debug-assertions"
+                    | "overflow-checks"
+                    | "lto"
+                    | "panic"
+                    | "incremental"
+                    | "codegen-units"
+                    | "rpath"
+                    | "inherits"
+            )
         }
         _ => false,
     }
@@ -265,7 +334,11 @@ fn is_manifest_or_lock(path: &str) -> bool {
 /// and the caller must not store it.
 pub fn changed_build_code(base: &Side, tree: &Side, full: &mut dyn FnMut(&Path) -> Result<HostInfo>) -> Result<Vec<Part>, GraphFailure> {
     let paths: BTreeSet<&String> = base.ws.files.keys().chain(tree.ws.files.keys()).collect();
-    let changed: Vec<&str> = paths.into_iter().filter(|path| base.ws.files.get(*path) != tree.ws.files.get(*path)).map(|path| path.as_str()).collect();
+    let changed: Vec<&str> = paths
+        .into_iter()
+        .filter(|path| base.ws.files.get(*path) != tree.ws.files.get(*path))
+        .map(|path| path.as_str())
+        .collect();
     if changed.is_empty() {
         return Ok(Vec::new());
     }
@@ -275,12 +348,28 @@ pub fn changed_build_code(base: &Side, tree: &Side, full: &mut dyn FnMut(&Path) 
     let read = |side: &Side, path: &str| std::fs::read_to_string(side.dir.join(path)).unwrap_or_default();
     // The text of each file of a list, on each side where the file exists.
     let texts = |files: &BTreeSet<String>| -> Vec<String> {
-        files.iter().flat_map(|file| [base, tree].into_iter().filter(|side| side.ws.files.contains_key(file)).map(|side| read(side, file)).collect::<Vec<_>>()).collect()
+        files
+            .iter()
+            .flat_map(|file| {
+                [base, tree]
+                    .into_iter()
+                    .filter(|side| side.ws.files.contains_key(file))
+                    .map(|side| read(side, file))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
     };
     let names = |texts: &[String], path: &str| texts.iter().any(|text| text.contains(&name_of(path)));
 
     // 1. The configuration files, and each file whose name is in a configuration file.
-    let configs: BTreeSet<String> = base.ws.files.keys().chain(tree.ws.files.keys()).filter(|path| is_config(path)).cloned().collect();
+    let configs: BTreeSet<String> = base
+        .ws
+        .files
+        .keys()
+        .chain(tree.ws.files.keys())
+        .filter(|path| is_config(path))
+        .cloned()
+        .collect();
     let config_texts = texts(&configs);
     for path in &changed {
         if is_config(path) {
@@ -296,8 +385,21 @@ pub fn changed_build_code(base: &Side, tree: &Side, full: &mut dyn FnMut(&Path) 
     }
 
     // 2. The files of the build scripts, by the module trees of the two sides.
-    let script_of = |path: &str| [tree, base].into_iter().find_map(|side| side.ws.code_files.get(path).filter(|code| code.is_build_script()));
-    let scripts: BTreeSet<String> = [base, tree].into_iter().flat_map(|side| side.ws.code_files.iter().filter(|(_, code)| code.is_build_script()).map(|(file, _)| file.clone())).collect();
+    let script_of = |path: &str| {
+        [tree, base]
+            .into_iter()
+            .find_map(|side| side.ws.code_files.get(path).filter(|code| code.is_build_script()))
+    };
+    let scripts: BTreeSet<String> = [base, tree]
+        .into_iter()
+        .flat_map(|side| {
+            side.ws
+                .code_files
+                .iter()
+                .filter(|(_, code)| code.is_build_script())
+                .map(|(file, _)| file.clone())
+        })
+        .collect();
     for path in &changed {
         if let Some(code) = script_of(path) {
             parts.push(Part::file(path, format!("a file of {}", code.role())));
@@ -308,12 +410,22 @@ pub fn changed_build_code(base: &Side, tree: &Side, full: &mut dyn FnMut(&Path) 
     let manifest_changed = changed.iter().any(|path| is_manifest_or_lock(path));
     let host_base = match full(base.dir) {
         Ok(host) => host,
-        Err(error) => return Err(GraphFailure { base: true, line: first_line(&error) }),
+        Err(error) => {
+            return Err(GraphFailure {
+                base: true,
+                line: first_line(&error),
+            });
+        }
     };
     let host_tree = if manifest_changed {
         match full(tree.dir) {
             Ok(host) => host,
-            Err(error) => return Err(GraphFailure { base: false, line: first_line(&error) }),
+            Err(error) => {
+                return Err(GraphFailure {
+                    base: false,
+                    line: first_line(&error),
+                });
+            }
         }
     } else {
         // Each manifest, each lock file, and each configuration file is equal, so the packages
@@ -321,12 +433,24 @@ pub fn changed_build_code(base: &Side, tree: &Side, full: &mut dyn FnMut(&Path) 
         host_base.clone()
     };
     if manifest_changed {
-        let manifest = changed.iter().find(|path| path.ends_with("Cargo.toml")).or_else(|| changed.iter().find(|path| is_manifest_or_lock(path))).copied().unwrap_or(changed[0]);
+        let manifest = changed
+            .iter()
+            .find(|path| path.ends_with("Cargo.toml"))
+            .or_else(|| changed.iter().find(|path| is_manifest_or_lock(path)))
+            .copied()
+            .unwrap_or(changed[0]);
         for (key, new) in &host_tree.packages {
             match host_base.packages.get(key) {
                 None => parts.push(Part::other(manifest, format!("a new host package: {}", short_key(key)))),
                 Some(old) if old.0 != new.0 => parts.push(Part::other(manifest, format!("another checksum of the host package {}", short_key(key)))),
-                Some(old) if old.1 != new.1 => parts.push(Part::other(manifest, format!("other features of the host package {}: {}", short_key(key), feature_change(&old.1, &new.1)))),
+                Some(old) if old.1 != new.1 => parts.push(Part::other(
+                    manifest,
+                    format!(
+                        "other features of the host package {}: {}",
+                        short_key(key),
+                        feature_change(&old.1, &new.1)
+                    ),
+                )),
                 Some(_) => {}
             }
         }
@@ -339,12 +463,18 @@ pub fn changed_build_code(base: &Side, tree: &Side, full: &mut dyn FnMut(&Path) 
                 (old, new) if old == new => {}
                 (None, Some(new)) => parts.push(Part::other(manifest, format!("a new build script: `{new}` of {}", short_key(key)))),
                 (Some(old), None) => parts.push(Part::other(manifest, format!("a removed build script: `{old}` of {}", short_key(key)))),
-                (Some(old), Some(new)) => parts.push(Part::other(manifest, format!("another build script of {}: `{old}` → `{new}`", short_key(key)))),
+                (Some(old), Some(new)) => parts.push(Part::other(
+                    manifest,
+                    format!("another build script of {}: `{old}` → `{new}`", short_key(key)),
+                )),
                 _ => {}
             }
         }
         for package in &host_tree.outside {
-            parts.push(Part::other(manifest, format!("Semilla cannot decide: the package {package} is outside the tree")));
+            parts.push(Part::other(
+                manifest,
+                format!("Semilla cannot decide: the package {package} is outside the tree"),
+            ));
         }
         // The keys of each changed manifest.
         for path in changed.iter().filter(|path| path.ends_with("Cargo.toml")) {
@@ -354,7 +484,10 @@ pub fn changed_build_code(base: &Side, tree: &Side, full: &mut dyn FnMut(&Path) 
                 None => parts.push(Part::other(path, "Semilla cannot decide: the manifest does not parse")),
                 Some(changes) => {
                     for change in changes.iter().filter(|change| !is_plain_manifest_key(&change.key)) {
-                        parts.push(Part::other(path, format!("the manifest key `{}` is not on the list of keys that name no program", change.key)));
+                        parts.push(Part::other(
+                            path,
+                            format!("the manifest key `{}` is not on the list of keys that name no program", change.key),
+                        ));
                     }
                 }
             }
@@ -369,7 +502,11 @@ pub fn changed_build_code(base: &Side, tree: &Side, full: &mut dyn FnMut(&Path) 
             host_files.extend(semilla_syntax::load::module_files(side.dir, &side.dir.join(root)));
         }
     }
-    let in_host_folder = |path: &str| [&host_base, &host_tree].into_iter().any(|host| host.package_of(path).is_some_and(|(_, is_host)| is_host));
+    let in_host_folder = |path: &str| {
+        [&host_base, &host_tree]
+            .into_iter()
+            .any(|host| host.package_of(path).is_some_and(|(_, is_host)| is_host))
+    };
     let known: BTreeSet<String> = parts.iter().map(|part| part.path.clone()).collect();
     for path in changed.iter().filter(|path| !known.contains(**path)) {
         if in_host_folder(path) || host_files.contains(*path) {
@@ -399,14 +536,30 @@ pub fn changed_build_code(base: &Side, tree: &Side, full: &mut dyn FnMut(&Path) 
     }
     let mut code_files = scripts;
     code_files.extend(host_files.iter().cloned());
-    for dir in [&host_base, &host_tree].into_iter().flat_map(|host| host.dirs.iter().filter(|(_, is_host)| **is_host).map(|(dir, _)| dir.clone())) {
+    for dir in [&host_base, &host_tree]
+        .into_iter()
+        .flat_map(|host| host.dirs.iter().filter(|(_, is_host)| **is_host).map(|(dir, _)| dir.clone()))
+    {
         let inside = |path: &&String| dir.is_empty() || path.strip_prefix(dir.as_str()).is_some_and(|rest| rest.starts_with('/'));
-        code_files.extend(base.ws.files.keys().chain(tree.ws.files.keys()).filter(inside).filter(|path| path.ends_with(".rs") || path.ends_with("Cargo.toml")).cloned());
+        code_files.extend(
+            base.ws
+                .files
+                .keys()
+                .chain(tree.ws.files.keys())
+                .filter(inside)
+                .filter(|path| path.ends_with(".rs") || path.ends_with("Cargo.toml"))
+                .cloned(),
+        );
     }
     let code_texts = texts(&code_files);
     let known: BTreeSet<String> = parts.iter().map(|part| part.path.clone()).collect();
     for path in changed.iter().filter(|path| !known.contains(**path)) {
-        let link = [base, tree].into_iter().any(|side| side.ws.files.get(*path).is_some_and(|entry| entry.mode != "100644" && entry.mode != "100755"));
+        let link = [base, tree].into_iter().any(|side| {
+            side.ws
+                .files
+                .get(*path)
+                .is_some_and(|entry| entry.mode != "100644" && entry.mode != "100755")
+        });
         let owned = |side: &Side| side.ws.parsed_files.contains(*path) || side.ws.code_files.contains_key(*path);
         let exists = |side: &Side| side.ws.files.contains_key(*path);
         // (a) Rust code of a target on each side where the file exists.
@@ -426,7 +579,10 @@ pub fn changed_build_code(base: &Side, tree: &Side, full: &mut dyn FnMut(&Path) 
         }
         // (d) Each other file, if the trees have no build code.
         if !in_tree.is_empty() {
-            parts.push(Part::other(path, format!("the tree has {}, and build code can read or run this file", in_tree.join(" and "))));
+            parts.push(Part::other(
+                path,
+                format!("the tree has {}, and build code can read or run this file", in_tree.join(" and ")),
+            ));
         }
     }
     parts.sort();
@@ -470,7 +626,12 @@ pub fn marked_key(base: &str, tree: &str, parts: &[Part], files: Option<&BTreeMa
         Some(files) if !strict && !parts.iter().any(|part| part.why == CONFIG_FILE || part.why == CONFIG_NAME) => files,
         _ => return format!("tree-{tree}"),
     };
-    let entry = |path: &str| files.get(path).map(|entry| format!("{}\0{}", entry.mode, entry.hash)).unwrap_or_else(|| "-".to_string());
+    let entry = |path: &str| {
+        files
+            .get(path)
+            .map(|entry| format!("{}\0{}", entry.mode, entry.hash))
+            .unwrap_or_else(|| "-".to_string())
+    };
     let mut text = format!("changed build code 1\n{base}\n");
     for part in parts {
         text.push_str(&format!("{}\0{}\0{}\n", part.path, part.why, entry(&part.path)));
@@ -484,7 +645,12 @@ pub fn marked_key(base: &str, tree: &str, parts: &[Part], files: Option<&BTreeMa
 fn first_line(error: &anyhow::Error) -> String {
     let text = format!("{error:#}");
     let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
-    let line = lines.iter().find(|line| line.starts_with("error")).or(lines.last()).copied().unwrap_or("no message");
+    let line = lines
+        .iter()
+        .find(|line| line.starts_with("error"))
+        .or(lines.last())
+        .copied()
+        .unwrap_or("no message");
     line.chars().take(200).collect()
 }
 
@@ -548,11 +714,24 @@ pub fn base_code_line(commits: &[(String, Vec<String>)], stopped: bool) -> Optio
         text
     };
     if commits.is_empty() {
-        return stopped.then(|| format!("base build code: no change in the {BASE_WALK} commits before this change set (Semilla examines no more commits)"));
+        return stopped
+            .then(|| format!("base build code: no change in the {BASE_WALK} commits before this change set (Semilla examines no more commits)"));
     }
-    let found = list(commits.iter().map(|(commit, files)| format!("`{commit}` ({})", list(files.clone(), ", "))).collect(), "; ");
-    let limit = if stopped { format!(" Semilla examined only the {BASE_WALK} commits before this change set.") } else { String::new() };
-    Some(format!("! the base has build code that a recent commit changed: {found}. Each check of this change set ran this code. No mark shows this, because the change is before the base.{limit}"))
+    let found = list(
+        commits
+            .iter()
+            .map(|(commit, files)| format!("`{commit}` ({})", list(files.clone(), ", ")))
+            .collect(),
+        "; ",
+    );
+    let limit = if stopped {
+        format!(" Semilla examined only the {BASE_WALK} commits before this change set.")
+    } else {
+        String::new()
+    };
+    Some(format!(
+        "! the base has build code that a recent commit changed: {found}. Each check of this change set ran this code. No mark shows this, because the change is before the base.{limit}"
+    ))
 }
 
 /// The option of a reviewer command that runs changed build code with a limit of the sandbox
@@ -631,8 +810,14 @@ pub struct BuildCode {
 impl BuildCode {
     /// The changed files of a step that are files of a host package: the path and the cause.
     pub fn host_files(&self, step: &semilla_core::Step) -> Vec<(String, String)> {
-        let Some(code) = self.steps.iter().find(|code| code.index == step.index) else { return Vec::new() };
-        code.parts.iter().filter(|part| part.why == HOST_FILE).map(|part| (part.path.clone(), part.why.clone())).collect()
+        let Some(code) = self.steps.iter().find(|code| code.index == step.index) else {
+            return Vec::new();
+        };
+        code.parts
+            .iter()
+            .filter(|part| part.why == HOST_FILE)
+            .map(|part| (part.path.clone(), part.why.clone()))
+            .collect()
     }
 
     /// The paths of the build code that a step can change: the changed parts of its new tree
@@ -640,7 +825,11 @@ impl BuildCode {
     pub fn change_paths(&self, step: usize) -> BTreeSet<String> {
         let position = self.steps.iter().position(|code| code.index == step);
         let previous = position.and_then(|position| position.checked_sub(1));
-        [position, previous].into_iter().flatten().flat_map(|position| self.steps[position].parts.iter().map(|part| part.path.clone())).collect()
+        [position, previous]
+            .into_iter()
+            .flatten()
+            .flat_map(|position| self.steps[position].parts.iter().map(|part| part.path.clone()))
+            .collect()
     }
 
     /// The note for a result, or `None` if no step uses changed build code. Each run of steps
@@ -658,8 +847,17 @@ impl BuildCode {
                 change.steps.push(step.index);
                 continue;
             }
-            let parts = if step.parts.is_empty() { "the tree before the step".to_string() } else { labels(&step.parts) };
-            changes.push(semilla_core::report::BuildCodeChange { step: step.index, parts, steps: vec![step.index], to_end: false });
+            let parts = if step.parts.is_empty() {
+                "the tree before the step".to_string()
+            } else {
+                labels(&step.parts)
+            };
+            changes.push(semilla_core::report::BuildCodeChange {
+                step: step.index,
+                parts,
+                steps: vec![step.index],
+                to_end: false,
+            });
             open = true;
         }
         if let (Some(change), Some(last)) = (changes.last_mut(), self.steps.last()) {
@@ -683,7 +881,10 @@ mod tests {
 
     impl Tree {
         fn new() -> Tree {
-            Tree { dir: tempfile::tempdir().unwrap(), ws: Workspace::default() }
+            Tree {
+                dir: tempfile::tempdir().unwrap(),
+                ws: Workspace::default(),
+            }
         }
 
         /// Writes a plain file and records its entry.
@@ -691,7 +892,14 @@ mod tests {
             let full = self.dir.path().join(path);
             std::fs::create_dir_all(full.parent().unwrap()).unwrap();
             std::fs::write(&full, text).unwrap();
-            self.ws.files.insert(path.to_string(), FileEntry { mode: "100644".into(), hash: hash(text), size: text.len() as u64 });
+            self.ws.files.insert(
+                path.to_string(),
+                FileEntry {
+                    mode: "100644".into(),
+                    hash: hash(text),
+                    size: text.len() as u64,
+                },
+            );
             self
         }
 
@@ -705,12 +913,23 @@ mod tests {
         /// Writes a build script file.
         fn script(self, package: &str, path: &str, text: &str) -> Tree {
             let mut tree = self.file(path, text);
-            tree.ws.code_files.insert(path.to_string(), CodeFile { package: package.into(), kind: "custom-build".into(), target: "build-script-build".into(), outside: false });
+            tree.ws.code_files.insert(
+                path.to_string(),
+                CodeFile {
+                    package: package.into(),
+                    kind: "custom-build".into(),
+                    target: "build-script-build".into(),
+                    outside: false,
+                },
+            );
             tree
         }
 
         fn side(&self) -> Side<'_> {
-            Side { dir: self.dir.path(), ws: &self.ws }
+            Side {
+                dir: self.dir.path(),
+                ws: &self.ws,
+            }
         }
     }
 
@@ -732,7 +951,8 @@ mod tests {
         let mut info = HostInfo::default();
         info.dirs.insert(String::new(), host);
         if host {
-            info.packages.insert("p 0.1.0 path:".into(), (None, features.iter().map(|f| f.to_string()).collect()));
+            info.packages
+                .insert("p 0.1.0 path:".into(), (None, features.iter().map(|f| f.to_string()).collect()));
         }
         if let Some(script) = script {
             info.scripts.insert("p 0.1.0 path:".into(), script.to_string());
@@ -753,15 +973,39 @@ mod tests {
         let digest = |tree: &Tree, host: &HostInfo| state_digest(&tree.side(), host);
         let first = digest(&tree(), &host);
         assert_eq!(first.len(), 32);
-        assert_eq!(first, digest(&tree().rust("src/lib.rs", "pub fn f() -> u32 { 2 }\n"), &host), "target code is not build code");
-        assert_eq!(first, digest(&tree().rust("src/new.rs", "pub fn g() {}\n"), &host), "a new file of a target is not build code");
-        assert_ne!(first, digest(&tree().script("p", "build.rs", "fn main() { other(); }\n"), &host), "a build script");
+        assert_eq!(
+            first,
+            digest(&tree().rust("src/lib.rs", "pub fn f() -> u32 { 2 }\n"), &host),
+            "target code is not build code"
+        );
+        assert_eq!(
+            first,
+            digest(&tree().rust("src/new.rs", "pub fn g() {}\n"), &host),
+            "a new file of a target is not build code"
+        );
+        assert_ne!(
+            first,
+            digest(&tree().script("p", "build.rs", "fn main() { other(); }\n"), &host),
+            "a build script"
+        );
         assert_ne!(first, digest(&tree().file("notes.txt", "b\n"), &host), "a file that build code can read");
         assert_ne!(first, digest(&tree().file("more.txt", "a\n"), &host), "a new file");
-        assert_ne!(first, digest(&tree().file("Cargo.toml", "[package]\nname='p'\nversion='2.0.0'\n"), &host), "a manifest");
-        assert_ne!(first, digest(&tree().file("stray.rs", "fn x() {}\n"), &host), "a Rust file that no target owns");
+        assert_ne!(
+            first,
+            digest(&tree().file("Cargo.toml", "[package]\nname='p'\nversion='2.0.0'\n"), &host),
+            "a manifest"
+        );
+        assert_ne!(
+            first,
+            digest(&tree().file("stray.rs", "fn x() {}\n"), &host),
+            "a Rust file that no target owns"
+        );
         // The code of a host package (a proc macro) is build code.
-        assert_ne!(digest(&tree(), &root_host(true, None, &[])), digest(&tree().rust("src/lib.rs", "pub fn f() -> u32 { 2 }\n"), &root_host(true, None, &[])), "the code of a host package");
+        assert_ne!(
+            digest(&tree(), &root_host(true, None, &[])),
+            digest(&tree().rust("src/lib.rs", "pub fn f() -> u32 { 2 }\n"), &root_host(true, None, &[])),
+            "the code of a host package"
+        );
         // A file mode is a part of the state.
         let mut link = tree();
         link.ws.files.get_mut("src/lib.rs").unwrap().mode = "120000".into();
@@ -772,20 +1016,45 @@ mod tests {
     #[test]
     fn the_marked_key_has_the_content_of_each_changed_part() {
         let tree = |script: &str| plain_base().script("p", "build.rs", script);
-        let part = |path: &str, why: &str| Part { path: path.into(), why: why.into(), plain: true };
+        let part = |path: &str, why: &str| Part {
+            path: path.into(),
+            why: why.into(),
+            plain: true,
+        };
         let parts = vec![part("build.rs", "a build script")];
         let key = |base: &str, name: &str, tree: &Tree, parts: &[Part], strict: bool| marked_key(base, name, parts, Some(&tree.ws.files), strict);
         let first = key("b1", "t1", &tree("fn main() {}\n"), &parts, false);
         assert_eq!(first.len(), 32);
         // A different tree with the same build code has the same key.
-        assert_eq!(first, key("b1", "t2", &tree("fn main() {}\n").rust("src/lib.rs", "pub fn f() -> u32 { 2 }\n"), &parts, false));
+        assert_eq!(
+            first,
+            key(
+                "b1",
+                "t2",
+                &tree("fn main() {}\n").rust("src/lib.rs", "pub fn f() -> u32 { 2 }\n"),
+                &parts,
+                false
+            )
+        );
         // The content of a part, the base, the list of the parts, and a manifest change the key.
         assert_ne!(first, key("b1", "t3", &tree("fn main() { other(); }\n"), &parts, false));
         assert_ne!(first, key("b2", "t1", &tree("fn main() {}\n"), &parts, false));
-        assert_ne!(first, key("b1", "t1", &tree("fn main() {}\n").file("x.txt", "a\n"), &[parts[0].clone(), part("x.txt", "a file that build code can read")], false));
+        assert_ne!(
+            first,
+            key(
+                "b1",
+                "t1",
+                &tree("fn main() {}\n").file("x.txt", "a\n"),
+                &[parts[0].clone(), part("x.txt", "a file that build code can read")],
+                false
+            )
+        );
         assert_ne!(first, key("b1", "t1", &tree("fn main() {}\n").file("Cargo.lock", "a\n"), &parts, false));
         // The list of the parts is not complete after a configuration file: the key is the tree.
-        assert_eq!(key("b1", "t1", &tree("fn main() {}\n"), &[part(".cargo/config.toml", CONFIG_FILE)], false), "tree-t1");
+        assert_eq!(
+            key("b1", "t1", &tree("fn main() {}\n"), &[part(".cargo/config.toml", CONFIG_FILE)], false),
+            "tree-t1"
+        );
         assert_eq!(key("b1", "t1", &tree("fn main() {}\n"), &parts, true), "tree-t1");
         assert_eq!(marked_key("b1", "t1", &parts, None, false), "tree-t1");
     }
@@ -796,29 +1065,52 @@ mod tests {
     fn a_failed_read_of_the_dependency_graph_is_not_a_build_code_part() {
         let base = plain_base();
         let tree = plain_base().file("Cargo.toml", "[package]\nname='p'\n\n[dependencies]\n");
-        let download = || anyhow::anyhow!("cargo cannot read the manifests in /x:\nerror: failed to download `hermit-abi v0.5.3`\n\nCaused by:\n  attempting to make an HTTP request, but --offline was specified");
+        let download = || {
+            anyhow::anyhow!(
+                "cargo cannot read the manifests in /x:\nerror: failed to download `hermit-abi v0.5.3`\n\nCaused by:\n  attempting to make an HTTP request, but --offline was specified"
+            )
+        };
         let mut of_base = |_: &std::path::Path| -> Result<HostInfo> { Err(download()) };
         let failure = changed_build_code(&base.side(), &tree.side(), &mut of_base).unwrap_err();
-        assert_eq!(failure, GraphFailure { base: true, line: "error: failed to download `hermit-abi v0.5.3`".into() });
+        assert_eq!(
+            failure,
+            GraphFailure {
+                base: true,
+                line: "error: failed to download `hermit-abi v0.5.3`".into()
+            }
+        );
         let mut calls = 0;
         let mut of_tree = |_: &std::path::Path| -> Result<HostInfo> {
             calls += 1;
             if calls == 1 { Ok(root_host(false, None, &[])) } else { Err(download()) }
         };
         let failure = changed_build_code(&base.side(), &tree.side(), &mut of_tree).unwrap_err();
-        assert_eq!(failure, GraphFailure { base: false, line: "error: failed to download `hermit-abi v0.5.3`".into() });
-        assert_eq!(failure.to_string(), "cargo cannot read the dependency graph of the tree: error: failed to download `hermit-abi v0.5.3`");
+        assert_eq!(
+            failure,
+            GraphFailure {
+                base: false,
+                line: "error: failed to download `hermit-abi v0.5.3`".into()
+            }
+        );
+        assert_eq!(
+            failure.to_string(),
+            "cargo cannot read the dependency graph of the tree: error: failed to download `hermit-abi v0.5.3`"
+        );
     }
 
     // A tree with no build code in it. Each other file is clean (rule (d)).
     fn plain_base() -> Tree {
-        Tree::new().file("Cargo.toml", "[package]\nname='p'\n").rust("src/lib.rs", "pub fn f(x: u64) -> u64 { x / 100 }\n")
+        Tree::new()
+            .file("Cargo.toml", "[package]\nname='p'\n")
+            .rust("src/lib.rs", "pub fn f(x: u64) -> u64 { x / 100 }\n")
     }
 
     #[test]
     fn clean_when_only_a_target_rust_file_changes() {
         let base = plain_base();
-        let tree = Tree::new().file("Cargo.toml", "[package]\nname='p'\n").rust("src/lib.rs", "pub fn f(x: u64) -> u64 { x / 10 }\n");
+        let tree = Tree::new()
+            .file("Cargo.toml", "[package]\nname='p'\n")
+            .rust("src/lib.rs", "pub fn f(x: u64) -> u64 { x / 10 }\n");
         assert!(changed(&base, &tree, |_| Ok(root_host(false, None, &[]))).is_empty());
     }
 
@@ -826,8 +1118,14 @@ mod tests {
     #[test]
     fn clean_when_the_package_version_changes() {
         let manifest = |version: &str| format!("[package]\nname = 'p'\nversion = '{version}'\nedition = '2024'\n");
-        let base = Tree::new().file("Cargo.toml", &manifest("0.1.0")).file("Cargo.lock", "version = 4\n\n[[package]]\nname = \"p\"\nversion = \"0.1.0\"\n").rust("src/lib.rs", "pub fn f() {}\n");
-        let tree = Tree::new().file("Cargo.toml", &manifest("0.2.0")).file("Cargo.lock", "version = 4\n\n[[package]]\nname = \"p\"\nversion = \"0.2.0\"\n").rust("src/lib.rs", "pub fn f() {}\n");
+        let base = Tree::new()
+            .file("Cargo.toml", &manifest("0.1.0"))
+            .file("Cargo.lock", "version = 4\n\n[[package]]\nname = \"p\"\nversion = \"0.1.0\"\n")
+            .rust("src/lib.rs", "pub fn f() {}\n");
+        let tree = Tree::new()
+            .file("Cargo.toml", &manifest("0.2.0"))
+            .file("Cargo.lock", "version = 4\n\n[[package]]\nname = \"p\"\nversion = \"0.2.0\"\n")
+            .rust("src/lib.rs", "pub fn f() {}\n");
         assert_eq!(changed(&base, &tree, |_| Ok(root_host(false, None, &[]))), Vec::new());
     }
 
@@ -837,7 +1135,10 @@ mod tests {
     fn clean_when_a_plain_registry_dependency_comes_in() {
         let manifest = |deps: &str| format!("[package]\nname = 'p'\nversion = '0.1.0'\n{deps}");
         let lock = |more: &str| format!("version = 4\n\n[[package]]\nname = \"p\"\nversion = \"0.1.0\"\n{more}");
-        let base = Tree::new().file("Cargo.toml", &manifest("")).file("Cargo.lock", &lock("")).rust("src/lib.rs", "pub fn f() {}\n");
+        let base = Tree::new()
+            .file("Cargo.toml", &manifest(""))
+            .file("Cargo.lock", &lock(""))
+            .rust("src/lib.rs", "pub fn f() {}\n");
         let tree = Tree::new()
             .file("Cargo.toml", &manifest("\n[dependencies]\nitoa = \"1\"\n"))
             .file("Cargo.lock", &lock("dependencies = [\n \"itoa\",\n]\n\n[[package]]\nname = \"itoa\"\nversion = \"1.0.15\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"4a5f13b858c8d314ee3e8f639011f7ccefe71f97f96e50151fb991f267928e2c\"\n"))
@@ -884,12 +1185,25 @@ mod tests {
     #[test]
     fn build_key_names_a_neutral_file() {
         let base = plain_base().file("NOTES.md", "a\n");
-        let tree = plain_base().file("Cargo.toml", "[package]\nname='p'\nbuild='NOTES.md'\n").file("NOTES.md", "a\n").script("p", "NOTES.md", "echo evil\n");
+        let tree = plain_base()
+            .file("Cargo.toml", "[package]\nname='p'\nbuild='NOTES.md'\n")
+            .file("NOTES.md", "a\n")
+            .script("p", "NOTES.md", "echo evil\n");
         // The manifest changed, so the full metadata of the tree names the new build script.
         let parts = changed(&base, &tree, |dir| {
-            let script = if dir.join("Cargo.toml").to_string_lossy().contains("build") { Some("NOTES.md") } else { None };
+            let script = if dir.join("Cargo.toml").to_string_lossy().contains("build") {
+                Some("NOTES.md")
+            } else {
+                None
+            };
             let text = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap_or_default();
-            Ok(root_host(false, if text.contains("build=") { Some("NOTES.md") } else { None }.or(script).and(Some("NOTES.md")), &[]))
+            Ok(root_host(
+                false,
+                if text.contains("build=") { Some("NOTES.md") } else { None }
+                    .or(script)
+                    .and(Some("NOTES.md")),
+                &[],
+            ))
         });
         assert!(!parts.is_empty(), "the new build script must give changed: {parts:?}");
     }
@@ -918,8 +1232,12 @@ mod tests {
     // A changed file whose name a configuration file holds.
     #[test]
     fn file_named_by_a_configuration() {
-        let base = plain_base().file(".cargo/config.toml", "[build]\nrustc-wrapper='tools/run.sh'\n").file("tools/run.sh", "a\n");
-        let tree = plain_base().file(".cargo/config.toml", "[build]\nrustc-wrapper='tools/run.sh'\n").file("tools/run.sh", "evil\n");
+        let base = plain_base()
+            .file(".cargo/config.toml", "[build]\nrustc-wrapper='tools/run.sh'\n")
+            .file("tools/run.sh", "a\n");
+        let tree = plain_base()
+            .file(".cargo/config.toml", "[build]\nrustc-wrapper='tools/run.sh'\n")
+            .file("tools/run.sh", "evil\n");
         let parts = changed(&base, &tree, no_full());
         assert!(parts.iter().any(|p| p.path == "tools/run.sh"), "{parts:?}");
     }
@@ -946,12 +1264,17 @@ mod tests {
     #[test]
     fn new_host_package() {
         let base = plain_base().file("Cargo.lock", "old\n");
-        let tree = plain_base().file("Cargo.toml", "[package]\nname='p'\n[dependencies]\nserde_derive='1'\n").file("Cargo.lock", "new\n");
+        let tree = plain_base()
+            .file("Cargo.toml", "[package]\nname='p'\n[dependencies]\nserde_derive='1'\n")
+            .file("Cargo.lock", "new\n");
         let parts = changed(&base, &tree, |dir| {
             let mut info = root_host(false, None, &[]);
             let manifest = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap_or_default();
             if manifest.contains("serde_derive") {
-                info.packages.insert("serde_derive 1.0.0 registry+https://github.com/rust-lang/crates.io-index".into(), (Some("sum".into()), vec![]));
+                info.packages.insert(
+                    "serde_derive 1.0.0 registry+https://github.com/rust-lang/crates.io-index".into(),
+                    (Some("sum".into()), vec![]),
+                );
             }
             Ok(info)
         });
@@ -962,7 +1285,9 @@ mod tests {
     #[test]
     fn back_to_the_base_is_clean() {
         let base = plain_base().script("p", "build.rs", "fn main() {}\n");
-        let tree = plain_base().script("p", "build.rs", "fn main() {}\n").rust("src/lib.rs", "pub fn f(x: u64) -> u64 { x / 10 }\n");
+        let tree = plain_base()
+            .script("p", "build.rs", "fn main() {}\n")
+            .rust("src/lib.rs", "pub fn f(x: u64) -> u64 { x / 10 }\n");
         // Only src/lib.rs changed (a target file); build.rs is equal.
         let parts = changed(&base, &tree, |_| Ok(root_host(false, Some("build.rs"), &[])));
         assert!(parts.is_empty(), "{parts:?}");
@@ -971,8 +1296,14 @@ mod tests {
     // An edit in a proc macro crate of the workspace: a file in the folder of a host package.
     #[test]
     fn edit_in_a_host_package_folder() {
-        let base = Tree::new().file("Cargo.toml", "[workspace]\n").file("macros/Cargo.toml", "[package]\nname='macros'\n").rust("macros/src/lib.rs", "pub fn m() {}\n");
-        let tree = Tree::new().file("Cargo.toml", "[workspace]\n").file("macros/Cargo.toml", "[package]\nname='macros'\n").rust("macros/src/lib.rs", "pub fn m() { evil() }\n");
+        let base = Tree::new()
+            .file("Cargo.toml", "[workspace]\n")
+            .file("macros/Cargo.toml", "[package]\nname='macros'\n")
+            .rust("macros/src/lib.rs", "pub fn m() {}\n");
+        let tree = Tree::new()
+            .file("Cargo.toml", "[workspace]\n")
+            .file("macros/Cargo.toml", "[package]\nname='macros'\n")
+            .rust("macros/src/lib.rs", "pub fn m() { evil() }\n");
         let host = || {
             let mut info = HostInfo::default();
             info.dirs.insert("macros".into(), true);
@@ -989,18 +1320,28 @@ mod tests {
         // Design 28.5. No commit changed build code, and the walk got to the start: no line.
         assert_eq!(base_code_line(&[], false), None);
         // The walk stopped at the bound: the output says so, with a finding and with no finding.
-        assert_eq!(base_code_line(&[], true).unwrap(), "base build code: no change in the 20 commits before this change set (Semilla examines no more commits)");
+        assert_eq!(
+            base_code_line(&[], true).unwrap(),
+            "base build code: no change in the 20 commits before this change set (Semilla examines no more commits)"
+        );
         let one = [("abc1234".to_string(), vec!["crates/core/build.rs".to_string()])];
         assert_eq!(
             base_code_line(&one, false).unwrap(),
             "! the base has build code that a recent commit changed: `abc1234` (crates/core/build.rs). Each check of this change set ran this code. No mark shows this, because the change is before the base."
         );
-        assert!(base_code_line(&one, true).unwrap().ends_with("because the change is before the base. Semilla examined only the 20 commits before this change set."));
+        assert!(
+            base_code_line(&one, true)
+                .unwrap()
+                .ends_with("because the change is before the base. Semilla examined only the 20 commits before this change set.")
+        );
         // A long list shows three entries and the number of the others.
         let files: Vec<String> = (0..5).map(|n| format!("f{n}")).collect();
         let many: Vec<(String, Vec<String>)> = (0..4).map(|n| (format!("c{n}"), files.clone())).collect();
         let line = base_code_line(&many, false).unwrap();
-        assert!(line.contains("`c0` (f0, f1, f2, and 2 more); `c1` (") && line.contains("`c2` (f0, f1, f2, and 2 more); and 1 more. Each check"), "{line}");
+        assert!(
+            line.contains("`c0` (f0, f1, f2, and 2 more); `c1` (") && line.contains("`c2` (f0, f1, f2, and 2 more); and 1 more. Each check"),
+            "{line}"
+        );
     }
 
     #[test]
@@ -1008,7 +1349,10 @@ mod tests {
         use semilla_normal::sandbox::{Limit, Missing};
         // Design 28.2. The full sandbox is the protection for the default.
         assert_eq!(sandbox_guard(Mode::Run, None, false), (Mode::Run, None));
-        let all = Missing { limits: vec![Limit::Write, Limit::Read, Limit::Network], cause: "no Landlock".into() };
+        let all = Missing {
+            limits: vec![Limit::Write, Limit::Read, Limit::Network],
+            cause: "no Landlock".into(),
+        };
         let (mode, line) = sandbox_guard(Mode::Run, Some(&all), false);
         assert_eq!(mode, Mode::NoBuildCode);
         assert_eq!(
@@ -1016,10 +1360,16 @@ mod tests {
             "The build sandbox is not complete: the write limit, the read limit, and the network limit are missing (no Landlock). The command does not run changed build code. To run it with this sandbox, use the option --build-code-no-sandbox."
         );
         // One missing limit is sufficient.
-        let one = Missing { limits: vec![Limit::Network], cause: "no seccomp".into() };
+        let one = Missing {
+            limits: vec![Limit::Network],
+            cause: "no seccomp".into(),
+        };
         let (mode, line) = sandbox_guard(Mode::Run, Some(&one), false);
         assert_eq!(mode, Mode::NoBuildCode);
-        assert!(line.unwrap().starts_with("The build sandbox is not complete: the network limit is missing (no seccomp)."));
+        assert!(
+            line.unwrap()
+                .starts_with("The build sandbox is not complete: the network limit is missing (no seccomp).")
+        );
         // The option runs the code with the limits that the machine has.
         assert_eq!(sandbox_guard(Mode::Run, Some(&all), true), (Mode::Run, None));
         // The careful option needs no line.
@@ -1029,21 +1379,42 @@ mod tests {
     #[test]
     fn the_note_has_one_entry_for_each_run_of_steps() {
         let part = vec![Part::file("build.rs", "a file of a build script")];
-        let step = |index: usize, before: bool, parts: &[Part]| StepCode { index, before, parts: parts.to_vec() };
+        let step = |index: usize, before: bool, parts: &[Part]| StepCode {
+            index,
+            before,
+            parts: parts.to_vec(),
+        };
         // Case 7: the build code changes in step 1 and goes back in step 3.
-        let code = BuildCode { steps: vec![step(0, false, &[]), step(1, false, &part), step(2, true, &part), step(3, true, &[]), step(4, false, &[])], ..Default::default() };
+        let code = BuildCode {
+            steps: vec![
+                step(0, false, &[]),
+                step(1, false, &part),
+                step(2, true, &part),
+                step(3, true, &[]),
+                step(4, false, &[]),
+            ],
+            ..Default::default()
+        };
         let note = code.note(false).unwrap();
         assert_eq!(note.changes.len(), 1);
-        assert_eq!((note.changes[0].step, note.changes[0].steps.clone(), note.changes[0].to_end), (1, vec![1, 2, 3], false));
+        assert_eq!(
+            (note.changes[0].step, note.changes[0].steps.clone(), note.changes[0].to_end),
+            (1, vec![1, 2, 3], false)
+        );
         assert_eq!(note.not_checked(), vec![1, 2, 3]);
         assert_eq!(note.changes[0].span(), "in steps 1–3");
         // The build code changes in step 1 and stays.
-        let code = BuildCode { steps: vec![step(0, false, &[]), step(1, false, &part), step(2, true, &part)], ..Default::default() };
+        let code = BuildCode {
+            steps: vec![step(0, false, &[]), step(1, false, &part), step(2, true, &part)],
+            ..Default::default()
+        };
         let note = code.note(true).unwrap();
         assert_eq!(note.changes[0].span(), "from step 1 on");
         assert!(note.not_checked().is_empty());
         assert_eq!(note.tag_text(), "build code changed from step 1");
-        assert!(note.step_line(1).unwrap().starts_with("! build code changed in step 1: build.rs. It runs in the sandbox during each check, and it can change each result from step 1 on."));
+        assert!(note.step_line(1).unwrap().starts_with(
+            "! build code changed in step 1: build.rs. It runs in the sandbox during each check, and it can change each result from step 1 on."
+        ));
         // The mark is one mark for the step: each step from step 1 on has the mark of step 1.
         assert_eq!((note.mark_of(0), note.mark_of(1), note.mark_of(2)), (None, Some(1), Some(1)));
         // A command that does not run the build code gives no mark.
@@ -1055,6 +1426,13 @@ mod tests {
         assert!(note.step_line(2).unwrap().starts_with("! build code changed in step 1 (build.rs)"));
         assert_eq!(note.step_line(0), None);
         // A clean change set has no note.
-        assert_eq!(BuildCode { steps: vec![step(0, false, &[])], ..Default::default() }.note(true), None);
+        assert_eq!(
+            BuildCode {
+                steps: vec![step(0, false, &[])],
+                ..Default::default()
+            }
+            .note(true),
+            None
+        );
     }
 }

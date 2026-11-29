@@ -137,7 +137,11 @@ fn pair_group(old: &[Thing], new: &[Thing], olds: &[usize], news: &[usize], ladd
     for [a, b] in classes.values() {
         match (a.as_slice(), b.as_slice()) {
             ([], _) | (_, []) => {}
-            ([x], [y]) => out.push(Pair { old: *x, new: *y, key: Key::Identity }),
+            ([x], [y]) => out.push(Pair {
+                old: *x,
+                new: *y,
+                key: Key::Identity,
+            }),
             _ => out.extend(pair_class(old, new, a, b, ladder)),
         }
     }
@@ -167,7 +171,11 @@ fn content_pairs(old: &[Thing], new: &[Thing], olds: &[usize], news: &[usize]) -
         for (i, j) in lcs(olds.len(), news.len(), &|i, j| same(olds[i], news[j])) {
             used[0][i] = true;
             used[1][j] = true;
-            out.push(Pair { old: olds[i], new: news[j], key: Key::Content });
+            out.push(Pair {
+                old: olds[i],
+                new: news[j],
+                key: Key::Content,
+            });
         }
     }
     let mut by_content: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
@@ -177,12 +185,18 @@ fn content_pairs(old: &[Thing], new: &[Thing], olds: &[usize], news: &[usize]) -
         }
     }
     for (i, &a) in olds.iter().enumerate() {
-        let Some(content) = old[a].content.as_deref().filter(|_| !used[0][i]) else { continue };
+        let Some(content) = old[a].content.as_deref().filter(|_| !used[0][i]) else {
+            continue;
+        };
         if let Some(list) = by_content.get_mut(content).filter(|list| !list.is_empty()) {
             let j = list.remove(0);
             used[0][i] = true;
             used[1][j] = true;
-            out.push(Pair { old: a, new: news[j], key: Key::Content });
+            out.push(Pair {
+                old: a,
+                new: news[j],
+                key: Key::Content,
+            });
         }
     }
     let rest_old = olds.iter().enumerate().filter(|(i, _)| !used[0][*i]).map(|(_, at)| *at).collect();
@@ -202,7 +216,15 @@ fn pair_class(old: &[Thing], new: &[Thing], olds: &[usize], news: &[usize], ladd
     let chosen = assign(&rest_old, &rest_new, &|a, b| Some(1.0 + score(a, b)));
     out.extend(chosen.into_iter().map(|(a, b)| {
         let found = score(a, b);
-        Pair { old: a, new: b, key: if found >= ladder.threshold && found > 0.0 { Key::Similarity(found) } else { Key::Order } }
+        Pair {
+            old: a,
+            new: b,
+            key: if found >= ladder.threshold && found > 0.0 {
+                Key::Similarity(found)
+            } else {
+                Key::Order
+            },
+        }
     }));
     out
 }
@@ -234,7 +256,11 @@ fn similarity_pairs(olds: &[usize], news: &[usize], ladder: &Ladder, strong: &[P
                     return None;
                 }
             }
-            Some(Pair { old: a, new: b, key: Key::Similarity(found) })
+            Some(Pair {
+                old: a,
+                new: b,
+                key: Key::Similarity(found),
+            })
         })
         .collect()
 }
@@ -404,7 +430,11 @@ pub fn lcs(n: usize, m: usize, equal: &dyn Fn(usize, usize) -> bool) -> Vec<(usi
     let mut table = vec![vec![0u32; m + 1]; n + 1];
     for i in (0..n).rev() {
         for j in (0..m).rev() {
-            table[i][j] = if equal(i, j) { table[i + 1][j + 1] + 1 } else { table[i + 1][j].max(table[i][j + 1]) };
+            table[i][j] = if equal(i, j) {
+                table[i + 1][j + 1] + 1
+            } else {
+                table[i + 1][j].max(table[i][j + 1])
+            };
         }
     }
     let (mut i, mut j, mut out) = (0, 0, Vec::new());
@@ -445,7 +475,11 @@ pub fn token_similarity<T: Ord>(a: &[T], b: &[T]) -> f64 {
         for token in a {
             let mut current = vec![0usize; b.len() + 1];
             for (j, other) in b.iter().enumerate() {
-                current[j + 1] = if token == other { previous[j] + 1 } else { current[j].max(previous[j + 1]) };
+                current[j + 1] = if token == other {
+                    previous[j] + 1
+                } else {
+                    current[j].max(previous[j + 1])
+                };
             }
             previous = current;
         }
@@ -459,11 +493,23 @@ mod tests {
     use super::*;
 
     fn things(group: &str, list: &[(Option<&str>, Option<&str>)]) -> Vec<Thing> {
-        list.iter().map(|(identity, content)| Thing { group: group.into(), identity: identity.map(String::from), content: content.map(String::from) }).collect()
+        list.iter()
+            .map(|(identity, content)| Thing {
+                group: group.into(),
+                identity: identity.map(String::from),
+                content: content.map(String::from),
+            })
+            .collect()
     }
 
     fn texts(list: &[&str]) -> Vec<Thing> {
-        list.iter().map(|text| Thing { group: "g".into(), identity: None, content: Some(text.to_string()) }).collect()
+        list.iter()
+            .map(|text| Thing {
+                group: "g".into(),
+                identity: None,
+                content: Some(text.to_string()),
+            })
+            .collect()
     }
 
     fn words(text: &str) -> Vec<&str> {
@@ -472,8 +518,15 @@ mod tests {
 
     fn run(old: &[&str], new: &[&str], threshold: f64) -> Vec<(usize, usize, Key)> {
         let similarity = |a: usize, b: usize| token_similarity(&words(old[a]), &words(new[b]));
-        let ladder = Ladder { similarity: &similarity, threshold, in_order: None };
-        pair(&texts(old), &texts(new), &ladder).into_iter().map(|p| (p.old, p.new, p.key)).collect()
+        let ladder = Ladder {
+            similarity: &similarity,
+            threshold,
+            in_order: None,
+        };
+        pair(&texts(old), &texts(new), &ladder)
+            .into_iter()
+            .map(|p| (p.old, p.new, p.key))
+            .collect()
     }
 
     // rule+ R72.1-1
@@ -483,15 +536,47 @@ mod tests {
         let old = things("k", &[(Some("cfg(a)"), Some("x 1")), (Some("cfg(b)"), Some("x 2"))]);
         let new = things("k", &[(Some("cfg(b)"), Some("x 2")), (Some("cfg(a)"), Some("x 3"))]);
         let zero = |_: usize, _: usize| 0.0;
-        let ladder = Ladder { similarity: &zero, threshold: 0.5, in_order: None };
+        let ladder = Ladder {
+            similarity: &zero,
+            threshold: 0.5,
+            in_order: None,
+        };
         let pairs = pair(&old, &new, &ladder);
-        assert_eq!(pairs, vec![Pair { old: 0, new: 1, key: Key::Identity }, Pair { old: 1, new: 0, key: Key::Identity }]);
+        assert_eq!(
+            pairs,
+            vec![
+                Pair {
+                    old: 0,
+                    new: 1,
+                    key: Key::Identity
+                },
+                Pair {
+                    old: 1,
+                    new: 0,
+                    key: Key::Identity
+                }
+            ]
+        );
         // A class of two things of one identity with no similarity: they pair by the source order
         // (never a removed and an added thing).
         let old = things("k", &[(Some("same"), Some("a")), (Some("same"), Some("b"))]);
         let new = things("k", &[(Some("same"), Some("c")), (Some("same"), Some("d"))]);
         let pairs = pair(&old, &new, &ladder);
-        assert_eq!(pairs, vec![Pair { old: 0, new: 0, key: Key::Order }, Pair { old: 1, new: 1, key: Key::Order }]);
+        assert_eq!(
+            pairs,
+            vec![
+                Pair {
+                    old: 0,
+                    new: 0,
+                    key: Key::Order
+                },
+                Pair {
+                    old: 1,
+                    new: 1,
+                    key: Key::Order
+                }
+            ]
+        );
         // Two groups never pair.
         let old = things("k", &[(None, Some("a"))]);
         let new = things("j", &[(None, Some("a"))]);
@@ -502,7 +587,11 @@ mod tests {
     #[test]
     fn equal_content_comes_before_similarity_and_similarity_before_the_order() {
         // C-f of design 59.3: two changed calls and a new call at the start.
-        let pairs = run(&["table ! ( A = 1 , )", "table ! ( B = 2 , )"], &["table ! ( Z = 9 , )", "table ! ( A = 5 , )", "table ! ( B = 6 , )"], 0.5);
+        let pairs = run(
+            &["table ! ( A = 1 , )", "table ! ( B = 2 , )"],
+            &["table ! ( Z = 9 , )", "table ! ( A = 5 , )", "table ! ( B = 6 , )"],
+            0.5,
+        );
         assert_eq!(pairs.iter().map(|(a, b, _)| (*a, *b)).collect::<Vec<_>>(), vec![(0, 1), (1, 2)]);
         assert!(pairs.iter().all(|(_, _, key)| matches!(key, Key::Similarity(_))));
         // Equal content wins over a more similar text in place.
@@ -539,7 +628,10 @@ mod tests {
         // A row that changes in place keeps its pair: the pair crosses no stronger pair.
         let new = ["push ( 1 , one )", "push ( 2 , deux )", "push ( 3 , three )", "push ( 4 , four )"];
         let pairs = run(&old, &new, 0.5);
-        assert!(pairs.contains(&(1, 1, Key::Similarity(token_similarity(&words(old[1]), &words(new[1]))))), "{pairs:?}");
+        assert!(
+            pairs.contains(&(1, 1, Key::Similarity(token_similarity(&words(old[1]), &words(new[1]))))),
+            "{pairs:?}"
+        );
     }
 
     // rule- R72.1-2
@@ -548,7 +640,10 @@ mod tests {
         let old = ["let p = a + 1 ;", "let q = b * 2 ;", "let r = c - 3 ;"];
         let new = ["let q = b * 2 ;", "let r = c - 3 ;", "let p = a + 2 ;"];
         let pairs = run(&old, &new, 0.5);
-        assert!(pairs.iter().any(|(a, b, key)| (*a, *b) == (0, 2) && matches!(key, Key::Similarity(_))), "{pairs:?}");
+        assert!(
+            pairs.iter().any(|(a, b, key)| (*a, *b) == (0, 2) && matches!(key, Key::Similarity(_))),
+            "{pairs:?}"
+        );
     }
 
     #[test]

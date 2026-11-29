@@ -74,7 +74,11 @@ fn joined_texts(pattern: &str) -> Vec<String> {
         }
         i += 1;
     }
-    let joined = |a: usize, b: usize| pattern.get(a..b).is_some_and(|between| between.trim() == "|" || between.trim().trim_matches(['(', ')', '&']).trim() == "|");
+    let joined = |a: usize, b: usize| {
+        pattern
+            .get(a..b)
+            .is_some_and(|between| between.trim() == "|" || between.trim().trim_matches(['(', ')', '&']).trim() == "|")
+    };
     let mut out = Vec::new();
     for (index, (start, end)) in texts.iter().enumerate() {
         let before = index > 0 && joined(texts[index - 1].1, *start);
@@ -108,13 +112,25 @@ fn lists_of(file: &str, text: &str) -> Vec<List> {
     // A constant or a static with the type `&[&str]` or `[&str; N]`.
     for line in text.lines() {
         let trimmed = line.trim_start();
-        let rest = ["pub(crate) const ", "pub const ", "const ", "pub(crate) static ", "pub static ", "static "].iter().find_map(|start| trimmed.strip_prefix(start));
+        let rest = [
+            "pub(crate) const ",
+            "pub const ",
+            "const ",
+            "pub(crate) static ",
+            "pub static ",
+            "static ",
+        ]
+        .iter()
+        .find_map(|start| trimmed.strip_prefix(start));
         let Some(rest) = rest else { continue };
         let Some((name, ty)) = rest.split_once(':') else { continue };
         let ty: String = ty.split('=').next().unwrap_or("").chars().filter(|c| !c.is_whitespace()).collect();
         let ty = ty.replace("'static", "");
         if ty == "&[&str]" || (ty.starts_with("[&str;") && ty.ends_with(']')) {
-            out.push(List { file: file.to_string(), key: format!("const {}", name.trim()) });
+            out.push(List {
+                file: file.to_string(),
+                key: format!("const {}", name.trim()),
+            });
         }
     }
     // A `matches!` with three or more text patterns.
@@ -148,7 +164,10 @@ fn lists_of(file: &str, text: &str) -> Vec<List> {
             let pattern = pattern.split(" if ").next().unwrap_or(pattern);
             let texts = joined_texts(pattern);
             if texts.len() >= 3 {
-                out.push(List { file: file.to_string(), key: format!("fn {} {}", function_at(text, from + found), texts[0]) });
+                out.push(List {
+                    file: file.to_string(),
+                    key: format!("fn {} {}", function_at(text, from + found), texts[0]),
+                });
             }
         }
         from = start;
@@ -179,7 +198,12 @@ fn registry(text: &str) -> Result<Vec<(List, String, String)>, Vec<String>> {
     for line in text.lines() {
         let Some(row) = line.strip_prefix("| `crates/") else { continue };
         let full = format!("`crates/{row}");
-        let cells: Vec<String> = full.trim_end().trim_end_matches('|').split(" | ").map(|cell| cell.trim().to_string()).collect();
+        let cells: Vec<String> = full
+            .trim_end()
+            .trim_end_matches('|')
+            .split(" | ")
+            .map(|cell| cell.trim().to_string())
+            .collect();
         if cells.len() != 4 {
             problems.push(format!("a row of the registry does not have 4 cells: {line}"));
             continue;
@@ -211,12 +235,18 @@ fn check(lists: &[List], text: &str) -> Vec<String> {
     let mut problems = Vec::new();
     for list in &found {
         if !known.contains(list) {
-            problems.push(format!("a name list with no entry in docs/name-lists.md: | `{}` | `{}` | KIND | REASON |", list.file, list.key));
+            problems.push(format!(
+                "a name list with no entry in docs/name-lists.md: | `{}` | `{}` | KIND | REASON |",
+                list.file, list.key
+            ));
         }
     }
     for list in &known {
         if !found.contains(list) {
-            problems.push(format!("an entry of docs/name-lists.md with no list in the source: {} {}", list.file, list.key));
+            problems.push(format!(
+                "an entry of docs/name-lists.md with no list in the source: {} {}",
+                list.file, list.key
+            ));
         }
     }
     problems
@@ -241,14 +271,23 @@ fn a_new_list_with_no_entry_fails_and_an_entry_with_no_list_fails() {
     let text = "| `crates/x/src/a.rs` | `const KNOWN` | tool | the names of the options of a tool |\n";
     let source = "const KNOWN: &[&str] = &[\"a\"];\nconst NEW: [&str; 3] = [\"a\", \"b\", \"c\"];\nfn f(x: &str) -> bool { matches!(x, \"p\" | \"q\" | \"r\") }\nfn g(x: &str) -> bool { matches!(x, \"p\" | \"q\") || x.contains(\"a\") && x == \"b\" }\n";
     let lists = lists_of("crates/x/src/a.rs", source);
-    assert_eq!(lists.iter().map(|list| list.key.as_str()).collect::<Vec<_>>(), ["const KNOWN", "const NEW", "fn f \"p\""]);
+    assert_eq!(
+        lists.iter().map(|list| list.key.as_str()).collect::<Vec<_>>(),
+        ["const KNOWN", "const NEW", "fn f \"p\""]
+    );
     let problems = check(&lists, text);
     assert_eq!(problems.len(), 2, "{problems:?}");
     assert!(problems[0].contains("const NEW") || problems[1].contains("const NEW"));
     // An entry whose list is not in the source, and a default-mode entry with no compiled rule.
     let stale = "| `crates/x/src/a.rs` | `const GONE` | language | the keywords of the language |\n| `crates/x/src/a.rs` | `const KNOWN` | default mode | an approximation |\n";
     let problems = check(&lists_of("crates/x/src/a.rs", "const KNOWN: &[&str] = &[];"), stale);
-    assert!(problems.iter().any(|problem| problem.contains("must name the rule of the compiled mode")), "{problems:?}");
-    let problems = check(&lists_of("crates/x/src/a.rs", "const KNOWN: &[&str] = &[];"), "| `crates/x/src/a.rs` | `const GONE` | language | the keywords of the language |\n| `crates/x/src/a.rs` | `const KNOWN` | tool | the names of the options of a tool |\n");
+    assert!(
+        problems.iter().any(|problem| problem.contains("must name the rule of the compiled mode")),
+        "{problems:?}"
+    );
+    let problems = check(
+        &lists_of("crates/x/src/a.rs", "const KNOWN: &[&str] = &[];"),
+        "| `crates/x/src/a.rs` | `const GONE` | language | the keywords of the language |\n| `crates/x/src/a.rs` | `const KNOWN` | tool | the names of the options of a tool |\n",
+    );
     assert!(problems.iter().any(|problem| problem.contains("const GONE")), "{problems:?}");
 }

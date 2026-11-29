@@ -7,7 +7,11 @@ use super::*;
 /// Writes one tree of the crate `NAME` with one file `src/lib.rs`.
 fn tree(name: &str, lib: &str) -> (tempfile::TempDir, Workspace) {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("Cargo.toml"), format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")).unwrap();
+    std::fs::write(
+        dir.path().join("Cargo.toml"),
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+    )
+    .unwrap();
     std::fs::create_dir_all(dir.path().join("src")).unwrap();
     std::fs::write(dir.path().join("src/lib.rs"), lib).unwrap();
     let ws = Workspace::load(dir.path()).unwrap();
@@ -76,8 +80,22 @@ fn wide_map() -> TypeMap {
 #[test]
 fn the_field_table_has_one_line_for_each_field_of_the_two_types() {
     let map = wide_map();
-    let kinds: Vec<(&str, &str, &str)> = map.lines.iter().map(|line| (line.kind.as_str(), line.new.as_str(), line.old.as_str())).collect();
-    assert_eq!(kinds, vec![("maps", "shop::Wide.a", "shop::Wide.a"), ("new", "shop::Wide.d", ""), ("computed", "shop::Wide.sum", ""), ("dropped", "", "shop::Wide.c")], "{:?}", map.lines);
+    let kinds: Vec<(&str, &str, &str)> = map
+        .lines
+        .iter()
+        .map(|line| (line.kind.as_str(), line.new.as_str(), line.old.as_str()))
+        .collect();
+    assert_eq!(
+        kinds,
+        vec![
+            ("maps", "shop::Wide.a", "shop::Wide.a"),
+            ("new", "shop::Wide.d", ""),
+            ("computed", "shop::Wide.sum", ""),
+            ("dropped", "", "shop::Wide.c")
+        ],
+        "{:?}",
+        map.lines
+    );
     assert!(map.lines[1].detail.contains("a call with no input"), "{:?}", map.lines[1]);
     assert!(map.lines[2].detail.contains("`shop::Wide.a`, `shop::Wide.b`"), "{:?}", map.lines[2]);
     // The negative case: a result that is a call has no field table.
@@ -128,7 +146,11 @@ const ADVANCE_NEW: &str = "fn _(_1: &mut bits::Bits, _2: usize) -> () {
 ";
 
 fn table(old: &str, new: &str, pairs: &[(usize, usize, bool)]) -> MirTable {
-    MirTable { texts: [old.to_string(), new.to_string()], pairs: pairs.to_vec(), ..MirTable::default() }
+    MirTable {
+        texts: [old.to_string(), new.to_string()],
+        pairs: pairs.to_vec(),
+        ..MirTable::default()
+    }
 }
 
 // rule+ R103.3-1
@@ -136,13 +158,43 @@ fn table(old: &str, new: &str, pairs: &[(usize, usize, bool)]) -> MirTable {
 #[test]
 fn an_element_follows_when_it_is_equal_under_the_type_map_and_the_field_map() {
     let map = bits_map();
-    let check = check_body(&map, &table(ADVANCE_OLD, ADVANCE_NEW, &[(0, 0, false), (1, 1, false), (2, 2, true), (3, 3, true), (4, 5, false), (5, 6, true), (6, 7, true)]));
+    let check = check_body(
+        &map,
+        &table(
+            ADVANCE_OLD,
+            ADVANCE_NEW,
+            &[
+                (0, 0, false),
+                (1, 1, false),
+                (2, 2, true),
+                (3, 3, true),
+                (4, 5, false),
+                (5, 6, true),
+                (6, 7, true),
+            ],
+        ),
+    );
     assert!(check.all(), "{check:?}");
     // The struct value that the new code makes in a temporary folds into its one use.
     assert!(check.equal[1].contains(&4) && check.equal[1].contains(&5), "{check:?}");
     // The negative case: the new code adds one more value, so its element does not follow.
     let more = ADVANCE_NEW.replace("bits::Bits.1: (_5.0: usize)}", "bits::Bits.1: const usize = 1}");
-    let check = check_body(&map, &table(ADVANCE_OLD, &more, &[(0, 0, false), (1, 1, false), (2, 2, true), (3, 3, true), (4, 5, false), (5, 6, true), (6, 7, true)]));
+    let check = check_body(
+        &map,
+        &table(
+            ADVANCE_OLD,
+            &more,
+            &[
+                (0, 0, false),
+                (1, 1, false),
+                (2, 2, true),
+                (3, 3, true),
+                (4, 5, false),
+                (5, 6, true),
+                (6, 7, true),
+            ],
+        ),
+    );
     assert!(!check.all() && !check.differ[1].is_empty(), "{check:?}");
     // The negative case: the new code reads another local of the same type (the texts with no
     // local numbers are equal), so its element does not follow.
@@ -259,7 +311,16 @@ fn a_struct_value_made_before_the_drop_of_its_place_is_the_tuple_made_after_it()
     let check = check_body(&map, &table(TAKE_OLD, TAKE_NEW, &[]));
     assert!(!check.all(), "{check:?}");
     // With the flag at the same place, the value made before the drop is the value of the tuple.
-    let same_flags = TAKE_NEW.replace("        _3 = const bool = false;\n        _9 = adt", "        _9 = adt").replace("    bb3: {\n        (*_1) = _9;", "    bb3: {\n        _3 = const bool = false;\n        (*_1) = _9;").replace("    bb4: {\n        (*_1) = _9;", "    bb4: {\n        _3 = const bool = false;\n        (*_1) = _9;");
+    let same_flags = TAKE_NEW
+        .replace("        _3 = const bool = false;\n        _9 = adt", "        _9 = adt")
+        .replace(
+            "    bb3: {\n        (*_1) = _9;",
+            "    bb3: {\n        _3 = const bool = false;\n        (*_1) = _9;",
+        )
+        .replace(
+            "    bb4: {\n        (*_1) = _9;",
+            "    bb4: {\n        _3 = const bool = false;\n        (*_1) = _9;",
+        );
     let check = check_body(&map, &table(TAKE_OLD, &same_flags, &[]));
     assert!(check.all(), "{check:?}");
 }
@@ -287,7 +348,10 @@ fn a_use_of_a_field_with_no_maps_line_names_its_line() {
     assert_eq!(map.back("_0 = ((*_1).shop::Wide.sum: u64)"), Err(Miss::Line(2)));
     assert_eq!(map.back("_0 = ((*_1).shop::Wide.d: u8)"), Err(Miss::Line(1)));
     // The negative case: a field with a "maps" line follows.
-    assert_eq!(map.back("_0 = ((*_1).shop::Wide.a: u32)"), Ok("_0 = ((*_1).shop::Wide.a: u32)".to_string()));
+    assert_eq!(
+        map.back("_0 = ((*_1).shop::Wide.a: u32)"),
+        Ok("_0 = ((*_1).shop::Wide.a: u32)".to_string())
+    );
 }
 
 // rule+ R103.5-1
@@ -316,13 +380,25 @@ fn two_field_maps_that_fit_are_a_tie() {
 #[test]
 fn a_printed_path_of_a_re_export_is_the_path_of_its_definition() {
     let pairs = vec![("before::shop::Core".to_string(), "before::shop::inner::Core".to_string())];
-    assert_eq!(defined_text("_0 = const for<'a> fn(&'a before::shop::Core) -> usize {before::shop::Core::count}(_1)", &pairs), "_0 = const for<'a> fn(&'a before::shop::inner::Core) -> usize {before::shop::inner::Core::count}(_1)");
+    assert_eq!(
+        defined_text(
+            "_0 = const for<'a> fn(&'a before::shop::Core) -> usize {before::shop::Core::count}(_1)",
+            &pairs
+        ),
+        "_0 = const for<'a> fn(&'a before::shop::inner::Core) -> usize {before::shop::inner::Core::count}(_1)"
+    );
     // The negative cases: a longer name, a path of another module, and an item with the same
     // last name in another module stay.
     assert_eq!(defined_text("before::shop::CoreExt", &pairs), "before::shop::CoreExt");
     assert_eq!(defined_text("before::other::shop::Core", &pairs), "before::other::shop::Core");
     assert_eq!(defined_text("before::shop::a::Core", &pairs), "before::shop::a::Core");
     // A module `core` of a crate is not the standard library (T5 of the second trial).
-    assert_eq!(crate::rewrites::std_paths("{depot::map::core::Store::<K, V>::borrow_mut}"), "{depot::map::core::Store::<K, V>::borrow_mut}");
-    assert_eq!(crate::rewrites::std_paths("{std::ops::Range::<usize>::len}"), "{core::ops::Range::<usize>::len}");
+    assert_eq!(
+        crate::rewrites::std_paths("{depot::map::core::Store::<K, V>::borrow_mut}"),
+        "{depot::map::core::Store::<K, V>::borrow_mut}"
+    );
+    assert_eq!(
+        crate::rewrites::std_paths("{std::ops::Range::<usize>::len}"),
+        "{core::ops::Range::<usize>::len}"
+    );
 }

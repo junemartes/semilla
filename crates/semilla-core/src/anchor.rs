@@ -51,14 +51,20 @@ pub struct Anchor {
 
 impl Anchor {
     pub fn item(item: impl Into<String>) -> Anchor {
-        Anchor { item: item.into(), path: Vec::new() }
+        Anchor {
+            item: item.into(),
+            path: Vec::new(),
+        }
     }
 
     /// Returns a new anchor with one more segment.
     pub fn child(&self, segment: Segment) -> Anchor {
         let mut path = self.path.clone();
         path.push(segment);
-        Anchor { item: self.item.clone(), path }
+        Anchor {
+            item: self.item.clone(),
+            path,
+        }
     }
 
     /// Returns true if `self` is `other` or an ancestor of `other`.
@@ -70,7 +76,10 @@ impl Anchor {
     pub fn parent(&self) -> Option<Anchor> {
         let mut path = self.path.clone();
         path.pop()?;
-        Some(Anchor { item: self.item.clone(), path })
+        Some(Anchor {
+            item: self.item.clone(),
+            path,
+        })
     }
 
     /// The number of segments between `self` and a descendant `other`.
@@ -106,7 +115,10 @@ impl FromStr for Anchor {
 
     fn from_str(text: &str) -> Result<Anchor, AnchorError> {
         let mut parts = text.split('/');
-        let item = parts.next().filter(|item| !item.is_empty()).ok_or_else(|| AnchorError(text.to_string()))?;
+        let item = parts
+            .next()
+            .filter(|item| !item.is_empty())
+            .ok_or_else(|| AnchorError(text.to_string()))?;
         let mut path = Vec::new();
         for part in parts {
             if part.is_empty() {
@@ -129,7 +141,10 @@ impl FromStr for Anchor {
                 path.push(Segment::Role(part.to_string()));
             }
         }
-        Ok(Anchor { item: item.to_string(), path })
+        Ok(Anchor {
+            item: item.to_string(),
+            path,
+        })
     }
 }
 

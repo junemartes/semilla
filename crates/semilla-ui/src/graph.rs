@@ -79,9 +79,23 @@ pub fn resolve(ctx: &Ctx, symbol: &str) -> Option<String> {
         return Some(symbol.to_string());
     }
     let suffix = format!("::{symbol}");
-    let mut found: Vec<&str> = ctx.data.graph.nodes.iter().map(|node| node.id.as_str()).filter(|id| id.ends_with(&suffix)).collect();
+    let mut found: Vec<&str> = ctx
+        .data
+        .graph
+        .nodes
+        .iter()
+        .map(|node| node.id.as_str())
+        .filter(|id| id.ends_with(&suffix))
+        .collect();
     if found.is_empty() {
-        found = ctx.data.graph.nodes.iter().filter(|node| node.label == symbol).map(|node| node.id.as_str()).collect();
+        found = ctx
+            .data
+            .graph
+            .nodes
+            .iter()
+            .filter(|node| node.label == symbol)
+            .map(|node| node.id.as_str())
+            .collect();
     }
     found.sort_by_key(|id| id.len());
     found.first().map(|id| id.to_string())
@@ -110,7 +124,12 @@ pub fn synthetic_flow(ctx: &Ctx, id: &str) -> Option<FlowGraph> {
             status: ctx.graph_node(caller).map(|node| node.status).unwrap_or(Status::Same),
             anchor: Some(caller.clone()),
         });
-        edges.push(FlowEdge { from: stub, to: "entry".to_string(), label: None, status: Status::Same });
+        edges.push(FlowEdge {
+            from: stub,
+            to: "entry".to_string(),
+            label: None,
+            status: Status::Same,
+        });
     }
     nodes.push(FlowNode {
         id: "entry".to_string(),
@@ -133,13 +152,35 @@ pub fn synthetic_flow(ctx: &Ctx, id: &str) -> Option<FlowGraph> {
         status: node.status,
         anchor: Some(id.to_string()),
     });
-    nodes.push(FlowNode { id: "exit".to_string(), label: "return".to_string(), kind: FlowKind::Exit, status: Status::Same, anchor: None });
-    edges.push(FlowEdge { from: "entry".to_string(), to: "body".to_string(), label: None, status: Status::Same });
-    edges.push(FlowEdge { from: "body".to_string(), to: "exit".to_string(), label: None, status: Status::Same });
+    nodes.push(FlowNode {
+        id: "exit".to_string(),
+        label: "return".to_string(),
+        kind: FlowKind::Exit,
+        status: Status::Same,
+        anchor: None,
+    });
+    edges.push(FlowEdge {
+        from: "entry".to_string(),
+        to: "body".to_string(),
+        label: None,
+        status: Status::Same,
+    });
+    edges.push(FlowEdge {
+        from: "body".to_string(),
+        to: "exit".to_string(),
+        label: None,
+        status: Status::Same,
+    });
     for (index, callee) in ctx.callees.get(id).into_iter().flatten().enumerate() {
         let stub = format!("out{index}");
-        let status =
-            ctx.data.graph.edges.iter().find(|edge| edge.from == id && &edge.to == callee).map(|edge| edge.status).unwrap_or(Status::Same);
+        let status = ctx
+            .data
+            .graph
+            .edges
+            .iter()
+            .find(|edge| edge.from == id && &edge.to == callee)
+            .map(|edge| edge.status)
+            .unwrap_or(Status::Same);
         nodes.push(FlowNode {
             id: stub.clone(),
             label: format!("to: {}", last_label(ctx, callee)),
@@ -147,11 +188,23 @@ pub fn synthetic_flow(ctx: &Ctx, id: &str) -> Option<FlowGraph> {
             status: ctx.graph_node(callee).map(|node| node.status).unwrap_or(Status::Same),
             anchor: Some(callee.clone()),
         });
-        edges.push(FlowEdge { from: "body".to_string(), to: stub, label: Some("call".to_string()), status });
+        edges.push(FlowEdge {
+            from: "body".to_string(),
+            to: stub,
+            label: Some("call".to_string()),
+            status,
+        });
     }
-    Some(FlowGraph { function: id.to_string(), breadcrumb, nodes, edges })
+    Some(FlowGraph {
+        function: id.to_string(),
+        breadcrumb,
+        nodes,
+        edges,
+    })
 }
 
 fn last_label(ctx: &Ctx, id: &str) -> String {
-    ctx.graph_node(id).map(|node| node.label.clone()).unwrap_or_else(|| last_segment(id).to_string())
+    ctx.graph_node(id)
+        .map(|node| node.label.clone())
+        .unwrap_or_else(|| last_segment(id).to_string())
 }

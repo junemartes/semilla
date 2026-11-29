@@ -154,7 +154,12 @@ impl NameIndex {
             let mut local: Vec<usize> = Vec::with_capacity(record.d.len());
             for def in &record.d {
                 let at = place(&def.s);
-                let key = (def.p.clone(), def.k.clone(), at.as_ref().map(|(f, _)| f.clone()), at.as_ref().map(|(_, r)| *r));
+                let key = (
+                    def.p.clone(),
+                    def.k.clone(),
+                    at.as_ref().map(|(f, _)| f.clone()),
+                    at.as_ref().map(|(_, r)| *r),
+                );
                 let found = *known.entry(key).or_insert_with(|| {
                     index.defs.push(Def {
                         path: def.p.clone(),
@@ -187,7 +192,14 @@ impl NameIndex {
             }
             for [f, start, end, target] in &record.p {
                 let Some(name) = file(*f) else { continue };
-                let target = if *target < 0 { Target::Local } else { match local.get(*target as usize) { Some(found) => Target::Def(*found), None => continue } };
+                let target = if *target < 0 {
+                    Target::Local
+                } else {
+                    match local.get(*target as usize) {
+                        Some(found) => Target::Def(*found),
+                        None => continue,
+                    }
+                };
                 index.paths.entry(name).or_default().push((*start as usize, *end as usize, target));
             }
             for [f, start, end] in &record.u {
@@ -200,7 +212,14 @@ impl NameIndex {
                 if !cfg.s.is_empty() {
                     index.removed.insert(cfg.s.clone());
                 }
-                index.cfgs.entry(name).or_default().push(Cfg { start: cfg.r[1] as usize, end: cfg.r[2] as usize, value: cfg.v, kind: cfg.k.clone(), text: cfg.t.clone(), removes: cfg.s.clone() });
+                index.cfgs.entry(name).or_default().push(Cfg {
+                    start: cfg.r[1] as usize,
+                    end: cfg.r[2] as usize,
+                    value: cfg.v,
+                    kind: cfg.k.clone(),
+                    text: cfg.t.clone(),
+                    removes: cfg.s.clone(),
+                });
             }
         }
         for (at, def) in index.defs.iter().enumerate() {
@@ -232,7 +251,9 @@ impl NameIndex {
     /// place that contains it. Code under a `cfg` that the configuration turns off, a macro
     /// definition, and a file that no unit compiles are not built.
     pub fn built(&self, file: &str, start: usize, end: usize) -> bool {
-        self.defs_in(file).any(|def| def.kind != "module" && def.kind != "macro" && !def.kind.ends_with("macro") && def.span.is_some_and(|(s, e)| s <= start && end <= e))
+        self.defs_in(file).any(|def| {
+            def.kind != "module" && def.kind != "macro" && !def.kind.ends_with("macro") && def.span.is_some_and(|(s, e)| s <= start && end <= e)
+        })
     }
 
     /// The definition of an item of the syntax tree: the definition with the name whose name
@@ -252,7 +273,12 @@ impl NameIndex {
 
     /// What the compiler resolves each name of the range to.
     pub fn targets_in(&self, file: &str, start: usize, end: usize) -> impl Iterator<Item = (usize, usize, Target)> + '_ {
-        self.paths.get(file).into_iter().flatten().filter(move |(s, e, _)| start <= *s && *e <= end).copied()
+        self.paths
+            .get(file)
+            .into_iter()
+            .flatten()
+            .filter(move |(s, e, _)| start <= *s && *e <= end)
+            .copied()
     }
 
     /// True if an `unsafe` block that the author wrote meets the range, or if the range has
@@ -260,12 +286,22 @@ impl NameIndex {
     pub fn unsafe_in(&self, file: &str, start: usize, end: usize) -> bool {
         let meets = |(s, e): (usize, usize)| s < end.max(start + 1) && start < e;
         self.unsafe_blocks.get(file).into_iter().flatten().any(|block| meets(*block))
-            || self.defs_in(file).any(|def| def.unsafe_def && def.ident.or(def.span.map(|(s, _)| (s, s + 1))).is_some_and(|(s, e)| start <= s && e <= end.max(s + 1) && s < end))
+            || self.defs_in(file).any(|def| {
+                def.unsafe_def
+                    && def
+                        .ident
+                        .or(def.span.map(|(s, _)| (s, s + 1)))
+                        .is_some_and(|(s, e)| start <= s && e <= end.max(s + 1) && s < end)
+            })
     }
 
     /// Each `cfg` and `cfg_attr` attribute that the compiler evaluated in the range.
     pub fn cfgs_in(&self, file: &str, start: usize, end: usize) -> impl Iterator<Item = &Cfg> {
-        self.cfgs.get(file).into_iter().flatten().filter(move |cfg| start <= cfg.start && cfg.end <= end)
+        self.cfgs
+            .get(file)
+            .into_iter()
+            .flatten()
+            .filter(move |cfg| start <= cfg.start && cfg.end <= end)
     }
 
     /// True if a false `cfg` removes an item with this name in this configuration.
@@ -320,8 +356,15 @@ mod tests {
         assert!(index.unsafe_in("src/lib.rs", 41, 60));
         assert_eq!(index.cfgs_in("src/lib.rs", 80, 120).count(), 1);
         assert!(index.removes("h"));
-        assert_eq!(index.def_of("src/lib.rs", 0, 40, "f", false).map(|def| def.path.as_str()), Some("shop::f"));
-        assert!(index.def_of("src/lib.rs", 0, 40, "f", false).is_some_and(|def| def.public && def.in_library));
+        assert_eq!(
+            index.def_of("src/lib.rs", 0, 40, "f", false).map(|def| def.path.as_str()),
+            Some("shop::f")
+        );
+        assert!(
+            index
+                .def_of("src/lib.rs", 0, 40, "f", false)
+                .is_some_and(|def| def.public && def.in_library)
+        );
         let targets: Vec<Target> = index.targets_in("src/lib.rs", 0, 40).map(|(_, _, target)| target).collect();
         assert_eq!(targets, [Target::Local, Target::Def(0)]);
     }

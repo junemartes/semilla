@@ -56,7 +56,19 @@ pub const RULE_SITE_TYPES: &str = "R103.7-3";
 /// The MIR operators whose two operands can swap: the printer gives them an order that does not
 /// read the numbers of the locals (design 47), so the order of a closure text does not give the
 /// binding of its two operands. The same list as `semilla_normal::elements::SYMMETRIC`.
-const SYMMETRIC: &[&str] = &["Add(", "Mul(", "BitAnd(", "BitOr(", "BitXor(", "Eq(", "Ne(", "AddUnchecked(", "MulUnchecked(", "CheckedAdd(", "CheckedMul("];
+const SYMMETRIC: &[&str] = &[
+    "Add(",
+    "Mul(",
+    "BitAnd(",
+    "BitOr(",
+    "BitXor(",
+    "Eq(",
+    "Ne(",
+    "AddUnchecked(",
+    "MulUnchecked(",
+    "CheckedAdd(",
+    "CheckedMul(",
+];
 
 /// The most symmetric operations with a hole in one closure: each one gives two orders.
 const MOST_SYMMETRIC: usize = 4;
@@ -84,7 +96,11 @@ impl Mir {
     /// The block and the place in its block of each element.
     fn position(&self, index: usize) -> (usize, usize) {
         let block = self.elements[index].1;
-        let at = self.blocks.get(&block).and_then(|list| list.iter().position(|known| *known == index)).unwrap_or(0);
+        let at = self
+            .blocks
+            .get(&block)
+            .and_then(|list| list.iter().position(|known| *known == index))
+            .unwrap_or(0);
         (block, at)
     }
 
@@ -148,9 +164,15 @@ fn signature(rest: &str, mir: &mut Mir) {
     mir.args = count;
     for arg in 1..=count {
         let start = format!("_{arg}: ");
-        let Some(from) = list.find(&start).map(|at| at + start.len()) else { break };
+        let Some(from) = list.find(&start).map(|at| at + start.len()) else {
+            break;
+        };
         let next = format!(", _{}: ", arg + 1);
-        let to = if arg < count { list[from..].find(&next).map_or(list.len(), |at| from + at) } else { list.len() };
+        let to = if arg < count {
+            list[from..].find(&next).map_or(list.len(), |at| from + at)
+        } else {
+            list.len()
+        };
         mir.locals.insert(arg, list[from..to].to_string());
     }
     let after = rest.get(close + 1..).unwrap_or("");
@@ -220,7 +242,11 @@ fn masked(text: &str) -> String {
         while let Some(at) = out[from..].find(word).map(|at| from + at) {
             let digits = at + word.len();
             let end = out[digits..].find(|c: char| !c.is_ascii_digit()).map_or(out.len(), |len| digits + len);
-            let replace = if word == "unwind: bb" { "unwind ?".to_string() } else { format!("{word}?") };
+            let replace = if word == "unwind: bb" {
+                "unwind ?".to_string()
+            } else {
+                format!("{word}?")
+            };
             out.replace_range(at..end, &replace);
             from = at + replace.len();
         }
@@ -341,7 +367,9 @@ pub(crate) fn kind_of(text: &str, terminator: bool) -> Kind {
 
 /// The targets of a `switchInt` in the order of the text: each `: bbN` of its list.
 fn switch_targets(text: &str) -> Vec<usize> {
-    let Some(list) = text.find(" -> [").map(|at| &text[at..]) else { return Vec::new() };
+    let Some(list) = text.find(" -> [").map(|at| &text[at..]) else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     let mut from = 0;
     while let Some(at) = list[from..].find(": bb").map(|at| from + at) {
@@ -412,16 +440,23 @@ impl Pattern {
     pub fn arity(&self) -> usize {
         self.params.len()
     }
-
 }
 
 /// [R101.2-1] The names of the type parameters of a signature line (`generics <T#0, E#1, #2>`):
 /// the names that are identifiers (a lifetime and a parameter with no name are no hole).
 fn generic_names(text: &str) -> Vec<String> {
-    let Some(first) = text.lines().find(|line| line.starts_with("fn _(")) else { return Vec::new() };
+    let Some(first) = text.lines().find(|line| line.starts_with("fn _(")) else {
+        return Vec::new();
+    };
     let Some(at) = first.rfind(" generics <") else { return Vec::new() };
     let list = first[at + " generics <".len()..].trim_end_matches(" {").trim_end_matches('>');
-    list.split(", ").filter_map(|part| part.rsplit_once('#').map(|(name, _)| name)).filter(|name| !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !name.starts_with(|c: char| c.is_ascii_digit())).map(str::to_string).collect()
+    list.split(", ")
+        .filter_map(|part| part.rsplit_once('#').map(|(name, _)| name))
+        .filter(|name| {
+            !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !name.starts_with(|c: char| c.is_ascii_digit())
+        })
+        .map(str::to_string)
+        .collect()
 }
 
 /// The segments of an element text: the text, a hole for each local, and [R101.2-1] a hole for
@@ -440,14 +475,21 @@ fn segments(text: &str, args: usize, types: &[String]) -> Vec<Seg> {
             if !literal.is_empty() {
                 out.push(Seg::Lit(std::mem::take(&mut literal)));
             }
-            out.push(Seg::Hole(if number == 0 || (2..=args).contains(&number) { Hole::Value(number) } else { Hole::Temp(number) }));
+            out.push(Seg::Hole(if number == 0 || (2..=args).contains(&number) {
+                Hole::Value(number)
+            } else {
+                Hole::Temp(number)
+            }));
             at = end;
             next_local += 1;
             continue;
         }
-        let word_start = (bytes[at].is_ascii_alphabetic() || bytes[at] == b'_') && (at == 0 || !(ident_char(bytes[at - 1]) || bytes[at - 1] == b':' || bytes[at - 1] == b'\'' || bytes[at - 1] == b'#'));
+        let word_start = (bytes[at].is_ascii_alphabetic() || bytes[at] == b'_')
+            && (at == 0 || !(ident_char(bytes[at - 1]) || bytes[at - 1] == b':' || bytes[at - 1] == b'\'' || bytes[at - 1] == b'#'));
         if word_start {
-            let end = text[at..].find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map_or(text.len(), |len| at + len);
+            let end = text[at..]
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .map_or(text.len(), |len| at + len);
             let word = &text[at..end];
             if let Some(index) = types.iter().position(|name| name == word)
                 && !text[end..].starts_with("::")
@@ -546,7 +588,9 @@ fn forms(text: &str) -> (Vec<String>, usize) {
 /// error of the statement).
 pub(crate) fn pattern(text: &str) -> Result<Pattern, String> {
     if text.contains(&format!("{CLAIMS_CRATE}::")) {
-        return Err(format!("the closure calls an item of the intent file: a closure reads only its parameters ({RULE_FORM})"));
+        return Err(format!(
+            "the closure calls an item of the intent file: a closure reads only its parameters ({RULE_FORM})"
+        ));
     }
     let types = generic_names(text);
     let stripped = strip_facade(text);
@@ -554,11 +598,22 @@ pub(crate) fn pattern(text: &str) -> Result<Pattern, String> {
     if mir.args == 0 {
         return Err("the text of the closure has no signature".into());
     }
-    if mir.elements.iter().any(|(element, _)| locals_in(element).iter().any(|(_, _, local)| *local == 1)) {
+    if mir
+        .elements
+        .iter()
+        .any(|(element, _)| locals_in(element).iter().any(|(_, _, local)| *local == 1))
+    {
         return Err(format!("the closure reads a capture: a closure reads only its parameters ({RULE_FORM})"));
     }
-    let params: BTreeMap<usize, String> = (2..=mir.args).map(|local| (local, mir.local_type(local).unwrap_or("").to_string())).collect();
-    let temps: BTreeMap<usize, String> = mir.locals.iter().filter(|(local, _)| **local > mir.args).map(|(local, ty)| (*local, ty.clone())).collect();
+    let params: BTreeMap<usize, String> = (2..=mir.args)
+        .map(|local| (local, mir.local_type(local).unwrap_or("").to_string()))
+        .collect();
+    let temps: BTreeMap<usize, String> = mir
+        .locals
+        .iter()
+        .filter(|(local, _)| **local > mir.args)
+        .map(|(local, ty)| (*local, ty.clone()))
+        .collect();
     let mut blocks: BTreeMap<usize, Vec<Step>> = BTreeMap::new();
     let mut todo = vec![0usize];
     let mut symmetric = 0;
@@ -593,7 +648,10 @@ pub(crate) fn pattern(text: &str) -> Result<Pattern, String> {
     }
     // [R101.3-2] The drops of a value whose type has a type hole: the bound type at a site can
     // need no drop, and then rustc puts in no element.
-    let has_hole = |local: usize| mir.local_type(local).is_some_and(|ty| segments(ty, 0, &types).iter().any(|seg| matches!(seg, Seg::Hole(Hole::Type(_)))));
+    let has_hole = |local: usize| {
+        mir.local_type(local)
+            .is_some_and(|ty| segments(ty, 0, &types).iter().any(|seg| matches!(seg, Seg::Hole(Hole::Type(_)))))
+    };
     let mut optional = BTreeMap::new();
     for (block, steps) in &blocks {
         let Some(last) = steps.last() else { continue };
@@ -620,7 +678,15 @@ pub(crate) fn pattern(text: &str) -> Result<Pattern, String> {
             optional.insert((*block, steps.len() - 2), (*join, local));
         }
     }
-    Ok(Pattern { blocks, params, ret: mir.ret.clone(), temps, types, optional, size })
+    Ok(Pattern {
+        blocks,
+        params,
+        ret: mir.ret.clone(),
+        temps,
+        types,
+        optional,
+        size,
+    })
 }
 
 fn step(text: &str, kind: Kind, args: usize, types: &[String], symmetric: &mut usize) -> Result<Step, String> {
@@ -628,9 +694,15 @@ fn step(text: &str, kind: Kind, args: usize, types: &[String], symmetric: &mut u
     let (forms, count) = forms(&text);
     *symmetric += count;
     if *symmetric > MOST_SYMMETRIC {
-        return Err(format!("the closure has more than {MOST_SYMMETRIC} symmetric operations with a parameter or a temporary: the check of the binding of their operands is too large ({RULE_TIE})"));
+        return Err(format!(
+            "the closure has more than {MOST_SYMMETRIC} symmetric operations with a parameter or a temporary: the check of the binding of their operands is too large ({RULE_TIE})"
+        ));
     }
-    Ok(Step { forms: forms.iter().map(|form| segments(form, args, types)).collect(), text, kind })
+    Ok(Step {
+        forms: forms.iter().map(|form| segments(form, args, types)).collect(),
+        text,
+        kind,
+    })
 }
 
 /// The name of the intent crate (design 78) in a record name.
@@ -923,11 +995,19 @@ fn block_start(body: &Mir, block: usize) -> Option<usize> {
 /// the symmetric operations and each drop with no element (R101.3-2) gives a run.
 fn matches_at(body: &Mir, pattern: &Pattern, start: usize, binding: &Binding, near: &mut Near) -> Vec<Found> {
     let mut out = Vec::new();
-    let mut runs = vec![Run { binding: binding.clone(), todo: vec![(0, 0, start)], ..Default::default() }];
+    let mut runs = vec![Run {
+        binding: binding.clone(),
+        todo: vec![(0, 0, start)],
+        ..Default::default()
+    }];
     let mut budget = MOST_RUNS;
     let fail = |run: &Run, at: usize, step: &Step, near: &mut Near| {
         if run.fits >= near.fits {
-            *near = Near { fits: run.fits, body: body.elements.get(at).map(|(text, _)| text.clone()).unwrap_or_default(), closure: step.text.clone() };
+            *near = Near {
+                fits: run.fits,
+                body: body.elements.get(at).map(|(text, _)| text.clone()).unwrap_or_default(),
+                closure: step.text.clone(),
+            };
         }
     };
     while let Some(mut run) = runs.pop() {
@@ -936,13 +1016,20 @@ fn matches_at(body: &Mir, pattern: &Pattern, start: usize, binding: &Binding, ne
         }
         budget -= 1;
         let Some((block, index, mut at)) = run.todo.pop() else {
-            out.push(Found { start, elements: run.elements, binding: run.binding, exit: run.exit });
+            out.push(Found {
+                start,
+                elements: run.elements,
+                binding: run.binding,
+                exit: run.exit,
+            });
             continue;
         };
         // A `goto` of the body is glue between two elements of the run.
         let mut hops = 0;
         while at < body.elements.len() && body.elements[at].0.starts_with("goto -> ") && hops < 8 {
-            let Some(first) = normal_target(&body.elements[at].0).and_then(|target| block_start(body, target)) else { break };
+            let Some(first) = normal_target(&body.elements[at].0).and_then(|target| block_start(body, target)) else {
+                break;
+            };
             if !run.elements.contains(&at) {
                 run.elements.push(at);
             }
@@ -964,12 +1051,19 @@ fn matches_at(body: &Mir, pattern: &Pattern, start: usize, binding: &Binding, ne
                 }
             }
         }
-        let Some(step) = pattern.blocks.get(&block).and_then(|steps| steps.get(index)) else { continue };
+        let Some(step) = pattern.blocks.get(&block).and_then(|steps| steps.get(index)) else {
+            continue;
+        };
         // [R101.3-2] A drop with no element: the bound type needs no drop. Only when the body has
         // no drop and no discriminant of the bound value here.
         if let Some((join, local)) = pattern.optional.get(&(block, index)) {
             let text = &body.elements[at].0;
-            let bound = run.binding.values.get(local).cloned().or_else(|| run.binding.temps.get(local).map(|known| format!("_{known}")));
+            let bound = run
+                .binding
+                .values
+                .get(local)
+                .cloned()
+                .or_else(|| run.binding.temps.get(local).map(|known| format!("_{known}")));
             let reads = bound.is_some_and(|bound| text.starts_with(&format!("drop({bound})")) || text.contains(&format!("discriminant({bound})")));
             if !reads {
                 let mut skip = run.clone();
@@ -1027,7 +1121,9 @@ fn matches_at(body: &Mir, pattern: &Pattern, start: usize, binding: &Binding, ne
         let body_kind = kind_of(&body.elements[at].0, terminator);
         let mut any = false;
         for form in &step.forms {
-            let Some(next_binding) = unify(form, &text, &run.binding) else { continue };
+            let Some(next_binding) = unify(form, &text, &run.binding) else {
+                continue;
+            };
             let mut next = run.clone();
             next.binding = next_binding;
             next.elements.push(at);
@@ -1076,14 +1172,28 @@ fn matches_at(body: &Mir, pattern: &Pattern, start: usize, binding: &Binding, ne
         found.elements.sort();
         found.elements.dedup();
     }
-    out.sort_by(|a, b| a.elements.cmp(&b.elements).then_with(|| format!("{:?}", a.binding).cmp(&format!("{:?}", b.binding))));
+    out.sort_by(|a, b| {
+        a.elements
+            .cmp(&b.elements)
+            .then_with(|| format!("{:?}", a.binding).cmp(&format!("{:?}", b.binding)))
+    });
     out.dedup();
     // [R101.3-2] A run that skips a drop and a run that fits it at one start with one binding:
     // the run with more elements of the body.
     let mut kept: Vec<Found> = Vec::new();
     for found in out {
-        let same_binding = |a: &Binding, b: &Binding| a.temps == b.temps && a.types == b.types && a.values.iter().filter(|(hole, _)| **hole != 0).eq(b.values.iter().filter(|(hole, _)| **hole != 0));
-        if let Some(other) = kept.iter_mut().find(|known| same_binding(&known.binding, &found.binding) && (known.elements.iter().all(|e| found.elements.contains(e)) || found.elements.iter().all(|e| known.elements.contains(e)))) {
+        let same_binding = |a: &Binding, b: &Binding| {
+            a.temps == b.temps
+                && a.types == b.types
+                && a.values
+                    .iter()
+                    .filter(|(hole, _)| **hole != 0)
+                    .eq(b.values.iter().filter(|(hole, _)| **hole != 0))
+        };
+        if let Some(other) = kept.iter_mut().find(|known| {
+            same_binding(&known.binding, &found.binding)
+                && (known.elements.iter().all(|e| found.elements.contains(e)) || found.elements.iter().all(|e| known.elements.contains(e)))
+        }) {
             if found.elements.len() > other.elements.len() {
                 *other = found;
             }
@@ -1175,27 +1285,46 @@ fn check_found(body: &Mir, pattern: &Pattern, found: &Found) -> Result<Binding, 
         let have = operand_type(body, value);
         match (want, have) {
             (Some(want), Some(have)) if fit_type(want, &have, &pattern.types, &mut binding) => {}
-            (Some(want), Some(have)) => return Err(format!("the binding `{value}` has the type `{have}`, and the closure has `{want}` ({RULE_MOVED})")),
+            (Some(want), Some(have)) => {
+                return Err(format!(
+                    "the binding `{value}` has the type `{have}`, and the closure has `{want}` ({RULE_MOVED})"
+                ));
+            }
             (_, None) => return Err(format!("the type of the binding `{value}` is not known ({RULE_MOVED})")),
             (None, _) => return Err(format!("the binding `{value}` has no hole of the closure")),
         }
     }
     let inside: BTreeSet<usize> = found.elements.iter().copied().collect();
-    let in_values: BTreeSet<usize> = found.binding.values.values().flat_map(|value| locals_in(value).into_iter().map(|(_, _, local)| local)).collect();
+    let in_values: BTreeSet<usize> = found
+        .binding
+        .values
+        .values()
+        .flat_map(|value| locals_in(value).into_iter().map(|(_, _, local)| local))
+        .collect();
     for (temp, local) in &found.binding.temps {
         if in_values.contains(local) {
-            return Err(format!("the local `_{local}` of the body is a temporary of the closure and a part of a binding ({RULE_OPERAND})"));
+            return Err(format!(
+                "the local `_{local}` of the body is a temporary of the closure and a part of a binding ({RULE_OPERAND})"
+            ));
         }
         let fits = match (pattern.temps.get(temp), body.local_type(*local)) {
             (Some(want), Some(have)) => fit_type(want, have, &pattern.types, &mut binding),
             _ => false,
         };
         if !fits {
-            return Err(format!("the temporary `_{local}` of the body has another type than the temporary of the closure ({RULE_MOVED})"));
+            return Err(format!(
+                "the temporary `_{local}` of the body has another type than the temporary of the closure ({RULE_MOVED})"
+            ));
         }
-        let outside = body.elements.iter().enumerate().any(|(index, (text, _))| !inside.contains(&index) && locals_in(text).iter().any(|(_, _, number)| number == local));
+        let outside = body
+            .elements
+            .iter()
+            .enumerate()
+            .any(|(index, (text, _))| !inside.contains(&index) && locals_in(text).iter().any(|(_, _, number)| number == local));
         if outside {
-            return Err(format!("the body reads the temporary `_{local}` of the site at an other place ({RULE_OPERAND})"));
+            return Err(format!(
+                "the body reads the temporary `_{local}` of the site at an other place ({RULE_OPERAND})"
+            ));
         }
     }
     // [R101.1-2] One entry: a block of the site that the site enters at its first element has each
@@ -1205,14 +1334,21 @@ fn check_found(body: &Mir, pattern: &Pattern, found: &Found) -> Result<Binding, 
         let (block, place) = body.position(*index);
         // A block with only `unreachable` has no code: rustc shares one such block across the
         // body (the `otherwise` arm of each full `match`).
-        let only_unreachable = body.blocks.get(&block).is_some_and(|list| list.len() == 1 && body.elements[list[0]].0 == "unreachable");
+        let only_unreachable = body
+            .blocks
+            .get(&block)
+            .is_some_and(|list| list.len() == 1 && body.elements[list[0]].0 == "unreachable");
         if place != 0 || *index == found.start || only_unreachable {
             continue;
         }
         for pred in preds.get(&block).into_iter().flatten() {
-            let Some(&last) = body.blocks.get(pred).and_then(|list| list.last()) else { continue };
+            let Some(&last) = body.blocks.get(pred).and_then(|list| list.last()) else {
+                continue;
+            };
             if !inside.contains(&last) {
-                return Err(format!("the block `bb{block}` of the site has an edge from `bb{pred}` outside the site: a site has one entry ({RULE_REGION})"));
+                return Err(format!(
+                    "the block `bb{block}` of the site has an edge from `bb{pred}` outside the site: a site has one entry ({RULE_REGION})"
+                ));
             }
         }
     }
@@ -1278,7 +1414,20 @@ pub struct Checked {
 
 impl Default for Checked {
     fn default() -> Checked {
-        Checked { file: String::new(), function: String::new(), scope: None, sites: Vec::new(), error: None, nearest: Vec::new(), kept: Vec::new(), refused: Vec::new(), edits: Vec::new(), cases: Ok(Vec::new()), counts: String::new(), given: Vec::new() }
+        Checked {
+            file: String::new(),
+            function: String::new(),
+            scope: None,
+            sites: Vec::new(),
+            error: None,
+            nearest: Vec::new(),
+            kept: Vec::new(),
+            refused: Vec::new(),
+            edits: Vec::new(),
+            cases: Ok(Vec::new()),
+            counts: String::new(),
+            given: Vec::new(),
+        }
     }
 }
 
@@ -1328,7 +1477,10 @@ fn one_owner(checked: &mut [Checked]) {
                         Some((true, cause)) => lose.push((b, at_b, format!("{place} belongs to `fn {}` ({cause})", checked[a].function))),
                         Some((false, cause)) => lose.push((a, at_a, format!("{place} belongs to `fn {}` ({cause})", checked[b].function))),
                         None => {
-                            let text = format!("the site {place} is a site of `fn {}` and `fn {}`, with the same scope and the same region: one place has one statement (R106.2-4)", checked[a].function, checked[b].function);
+                            let text = format!(
+                                "the site {place} is a site of `fn {}` and `fn {}`, with the same scope and the same region: one place has one statement (R106.2-4)",
+                                checked[a].function, checked[b].function
+                            );
                             errors.push((a, text.clone()));
                             errors.push((b, text));
                         }
@@ -1460,7 +1612,11 @@ fn binding_text(tree: &Workspace, table: &MirTable, side: usize, value: &str) ->
             && let Some(text) = tree.rust_files.get(&file).and_then(|text| text.get(start..end))
         {
             let flat = semilla_core::text::flat_text(text);
-            let short: String = if flat.chars().count() <= 80 { flat } else { format!("{}…", flat.chars().take(79).collect::<String>()) };
+            let short: String = if flat.chars().count() <= 80 {
+                flat
+            } else {
+                format!("{}…", flat.chars().take(79).collect::<String>())
+            };
             return format!("`{short}` ({RULE_BINDING_TEXT})");
         }
     }
@@ -1476,10 +1632,20 @@ fn new_range(table: &MirTable, old: &[usize]) -> Vec<usize> {
     let inside: BTreeSet<usize> = old.iter().copied().collect();
     let low = old.iter().filter_map(|index| old_rank.get(index)).min().copied().unwrap_or(0);
     let high = old.iter().filter_map(|index| old_rank.get(index)).max().copied().unwrap_or(0);
-    let equal: Vec<(usize, usize)> = table.pairs.iter().filter(|(a, _, same)| *same && !inside.contains(a)).map(|(a, b, _)| (old_rank[a], new_rank[b])).collect();
+    let equal: Vec<(usize, usize)> = table
+        .pairs
+        .iter()
+        .filter(|(a, _, same)| *same && !inside.contains(a))
+        .map(|(a, b, _)| (old_rank[a], new_rank[b]))
+        .collect();
     let before = equal.iter().filter(|(a, _)| *a < low).map(|(_, b)| *b).max();
     let after = equal.iter().filter(|(a, _)| *a > high).map(|(_, b)| *b).min();
-    order[1].iter().enumerate().filter(|(rank, _)| before.is_none_or(|b| *rank > b) && after.is_none_or(|a| *rank < a)).map(|(_, index)| *index).collect()
+    order[1]
+        .iter()
+        .enumerate()
+        .filter(|(rank, _)| before.is_none_or(|b| *rank > b) && after.is_none_or(|a| *rank < a))
+        .map(|(_, index)| *index)
+        .collect()
 }
 
 /// [R97.2-3] The binding of the new side: each value of the old binding with the locals of the
@@ -1488,7 +1654,10 @@ fn mapped_binding(table: &MirTable, old: &Binding) -> Result<Binding, String> {
     let map: BTreeMap<usize, usize> = table.locals.iter().copied().collect();
     let old_mir = parse_mir(&table.texts[0]);
     // [R101.2-1] A type hole binds to the same type on the two sides.
-    let mut out = Binding { types: old.types.clone(), ..Binding::default() };
+    let mut out = Binding {
+        types: old.types.clone(),
+        ..Binding::default()
+    };
     for (hole, value) in &old.values {
         // [R101.3-3] A result kept in its place of the old body binds on the new side to the
         // result of the new code.
@@ -1504,7 +1673,8 @@ fn mapped_binding(table: &MirTable, old: &Binding) -> Result<Binding, String> {
         {
             continue;
         }
-        let renamed = renamed(value, &|local| map.get(&local).map(|new| format!("_{new}"))).ok_or_else(|| format!("the binding `{value}` names a local of the old body with no partner in the new body ({RULE_TWO_PLACES})"))?;
+        let renamed = renamed(value, &|local| map.get(&local).map(|new| format!("_{new}")))
+            .ok_or_else(|| format!("the binding `{value}` names a local of the old body with no partner in the new body ({RULE_TWO_PLACES})"))?;
         out.values.insert(*hole, renamed);
     }
     Ok(out)
@@ -1512,12 +1682,17 @@ fn mapped_binding(table: &MirTable, old: &Binding) -> Result<Binding, String> {
 
 /// True if an element of a list comes from a macro expansion (R97.2-7).
 fn in_macro(table: &MirTable, side: usize, elements: &[usize]) -> bool {
-    elements.iter().any(|index| table.ranges[side].get(*index).is_some_and(|(_, call)| call.is_some()))
+    elements
+        .iter()
+        .any(|index| table.ranges[side].get(*index).is_some_and(|(_, call)| call.is_some()))
 }
 
 /// The places of a list of elements of one side.
 fn places_of(table: &MirTable, side: usize, elements: &[usize]) -> BTreeSet<MirPlace> {
-    elements.iter().filter_map(|index| table.ranges[side].get(*index).and_then(|(tokens, _)| tokens.clone())).collect()
+    elements
+        .iter()
+        .filter_map(|index| table.ranges[side].get(*index).and_then(|(tokens, _)| tokens.clone()))
+        .collect()
 }
 
 /// The closure forms of `#[rewrite]` of a step: the file, the function, the scope (a record
@@ -1527,7 +1702,10 @@ fn statements(input: &StepInput) -> Vec<(String, String, Option<(String, String)
     for file in &input.step.agent.intent {
         let (heads, _) = semilla_intent::heads::check(&file.path, &file.text);
         for head in heads.iter().filter(|head| head.closure && head.kind == "rewrite") {
-            let scope = head.scope.first().map(|scope| (scope.trim().to_string(), semilla_intent::heads::record_text(scope)));
+            let scope = head
+                .scope
+                .first()
+                .map(|scope| (scope.trim().to_string(), semilla_intent::heads::record_text(scope)));
             let names = head.closures.first().map(|(names, _)| names.clone()).unwrap_or_default();
             out.push((file.path.clone(), head.function.clone(), scope, names));
         }
@@ -1547,7 +1725,13 @@ fn scope_record(scope: &(String, String), links: &BTreeMap<String, Option<String
 
 /// [R97.2-2] [R97.3-1] [R97.4-1] [R97.5-1] [R97.6-1] The check of each closure form of a step,
 /// and the kinds of the nodes of its sites.
-pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, closures: &BTreeMap<(String, String), [String; 2]>, callees: &crate::cases::Callees, links: &BTreeMap<String, Option<String>>) {
+pub(crate) fn plan(
+    input: &StepInput,
+    outcome: &mut StepOutcome,
+    closures: &BTreeMap<(String, String), [String; 2]>,
+    callees: &crate::cases::Callees,
+    links: &BTreeMap<String, Option<String>>,
+) {
     let callees = callees;
     let trees = [input.before, input.after];
     let mut checked = Vec::new();
@@ -1555,7 +1739,12 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, closures: &BTre
     let mut ties: Vec<(String, String, Result<String, String>)> = Vec::new();
     for (file, function, scope, names) in statements(input) {
         let scope: Option<String> = scope.map(|scope| scope_record(&scope, links));
-        let mut result = Checked { file: file.clone(), function: function.clone(), scope: scope.clone(), ..Default::default() };
+        let mut result = Checked {
+            file: file.clone(),
+            function: function.clone(),
+            scope: scope.clone(),
+            ..Default::default()
+        };
         let Some(texts) = closures.get(&(file.clone(), function.clone())) else {
             result.error = Some(format!("the intent crate gives no compiled closures for `fn {function}` ({RULE_FORM})"));
             checked.push(result);
@@ -1564,7 +1753,11 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, closures: &BTre
         let patterns = match (pattern(&texts[0]), pattern(&texts[1])) {
             (Ok(old), Ok(new)) if old.arity() == new.arity() => [old, new],
             (Ok(old), Ok(new)) => {
-                result.error = Some(format!("the old closure has {} parameter(s) and the new closure has {} ({RULE_FORM})", old.arity(), new.arity()));
+                result.error = Some(format!(
+                    "the old closure has {} parameter(s) and the new closure has {} ({RULE_FORM})",
+                    old.arity(),
+                    new.arity()
+                ));
                 checked.push(result);
                 continue;
             }
@@ -1581,7 +1774,10 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, closures: &BTre
         };
         // [R101.5-1] [R101.6-1] The case table of the pair: from the two closures, with the small
         // callees put in (R101.4-1). It changes no site.
-        result.cases = match (crate::cases::cases(&texts[0], &names, &callees), crate::cases::cases(&texts[1], &names, &callees)) {
+        result.cases = match (
+            crate::cases::cases(&texts[0], &names, &callees),
+            crate::cases::cases(&texts[1], &names, &callees),
+        ) {
             (Ok(old), Ok(new)) => {
                 let lines = crate::cases::table(&old, &new);
                 result.counts = format!("{} case(s): {}", lines.len(), crate::cases::counts(&lines));
@@ -1590,7 +1786,10 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, closures: &BTre
             (Err(cause), _) => Err(format!("the old closure: {cause}")),
             (_, Err(cause)) => Err(format!("the new closure: {cause}")),
         };
-        let bodies: Vec<(BodyName, std::sync::Arc<MirTable>)> = tables(outcome).into_iter().filter(|(body, _)| scope.as_ref().is_none_or(|scope| body.name == *scope)).collect();
+        let bodies: Vec<(BodyName, std::sync::Arc<MirTable>)> = tables(outcome)
+            .into_iter()
+            .filter(|(body, _)| scope.as_ref().is_none_or(|scope| body.name == *scope))
+            .collect();
         if bodies.is_empty() {
             result.error = Some(match &scope {
                 Some(scope) => format!("the scope `{scope}` names no changed body with element data ({RULE_NO_SITE})"),
@@ -1609,7 +1808,8 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, closures: &BTre
                     continue;
                 }
                 let mut near = Near::default();
-                let found: Vec<Found> = matches_at(&mirs[0], &patterns[0], start, &Binding::default(), &mut near).into_iter()
+                let found: Vec<Found> = matches_at(&mirs[0], &patterns[0], start, &Binding::default(), &mut near)
+                    .into_iter()
                     .filter_map(|mut found| {
                         found.binding = check_found(&mirs[0], &patterns[0], &found).ok()?;
                         Some(found)
@@ -1619,7 +1819,13 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, closures: &BTre
                 let place = format!("`{}` ({file_at}:{line})", body.name);
                 if found.is_empty() {
                     if near.fits > 0 {
-                        nearest.push((near.fits, format!("{place}: {} of {} element(s) fit; the element that differs: the body has `{}`, the closure has `{}`", near.fits, patterns[0].size, near.body, near.closure)));
+                        nearest.push((
+                            near.fits,
+                            format!(
+                                "{place}: {} of {} element(s) fit; the element that differs: the body has `{}`, the closure has `{}`",
+                                near.fits, patterns[0].size, near.body, near.closure
+                            ),
+                        ));
                     }
                     continue;
                 }
@@ -1627,7 +1833,9 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, closures: &BTre
                 used.extend(found.iter().flat_map(|found| found.elements.iter().copied()));
                 // [R97.2-7] A site in a macro expansion.
                 if found.iter().any(|found| in_macro(table, 0, &found.elements)) {
-                    result.refused.push(format!("{place}: the old code is a part of a macro expansion ({RULE_MACRO}): no site"));
+                    result
+                        .refused
+                        .push(format!("{place}: the old code is a part of a macro expansion ({RULE_MACRO}): no site"));
                     continue;
                 }
                 // [R97.2-3] Each binding of the old side, and the matches of the new closure with
@@ -1655,7 +1863,9 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, closures: &BTre
                             let fits = found.binding.values.iter().all(|(hole, value)| bound.values.contains_key(hole) || in_both(value) || (*hole == 0 && is_local(value) && old.binding.values.get(&0).is_some_and(|known| !is_local(known)))
                                 // [R103.7-5] A result of the unit type needs no partner.
                                 || (*hole == 0 && local_at(value, 0).is_some_and(|(local, len)| len == value.len() && mirs[1].local_type(local) == Some("()"))));
-                            let Ok(checked) = check_found(&mirs[1], &patterns[1], &found) else { continue };
+                            let Ok(checked) = check_found(&mirs[1], &patterns[1], &found) else {
+                                continue;
+                            };
                             found.binding = checked;
                             if fits && !new_found.contains(&found) {
                                 new_found.push(found);
@@ -1667,13 +1877,33 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, closures: &BTre
                 let winners: Vec<&(Found, Vec<Found>)> = fits.iter().filter(|(_, new)| !new.is_empty()).collect();
                 let all_equal = found[0].elements.iter().all(|index| table.same[0].get(*index).copied().unwrap_or(false));
                 // [R97.6-1] Two bindings that fit the two sides at one site are a tie.
-                let bindings: BTreeSet<Vec<(usize, String)>> = winners.iter().map(|(old, _)| old.binding.values.iter().filter(|(hole, _)| **hole != 0).map(|(hole, value)| (*hole, value.clone())).collect()).collect();
+                let bindings: BTreeSet<Vec<(usize, String)>> = winners
+                    .iter()
+                    .map(|(old, _)| {
+                        old.binding
+                            .values
+                            .iter()
+                            .filter(|(hole, _)| **hole != 0)
+                            .map(|(hole, value)| (*hole, value.clone()))
+                            .collect()
+                    })
+                    .collect();
                 if bindings.len() > 1 || winners.iter().any(|(_, new)| new.len() > 1) {
                     let count = bindings.len().max(winners.iter().map(|(_, new)| new.len()).max().unwrap_or(0));
-                    let what = if bindings.len() > 1 { "bindings of the closure pair" } else { "places of the new closure in the aligned region" };
-                    result.refused.push(format!("{place}: a tie of {count} {what} at one site ({RULE_TIE}): no site, and Semilla does not use the order"));
+                    let what = if bindings.len() > 1 {
+                        "bindings of the closure pair"
+                    } else {
+                        "places of the new closure in the aligned region"
+                    };
+                    result.refused.push(format!(
+                        "{place}: a tie of {count} {what} at one site ({RULE_TIE}): no site, and Semilla does not use the order"
+                    ));
                     let (old, new) = winners[0];
-                    ties.push((function.clone(), body.name.clone(), closure_template(input, table, &body.name, [&old.elements, &new[0].elements], Some(&body.name))));
+                    ties.push((
+                        function.clone(),
+                        body.name.clone(),
+                        closure_template(input, table, &body.name, [&old.elements, &new[0].elements], Some(&body.name)),
+                    ));
                     continue;
                 }
                 let Some((old, new)) = winners.first().map(|(old, new)| (old.clone(), new[0].clone())) else {
@@ -1687,16 +1917,41 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, closures: &BTre
                     continue;
                 };
                 if in_macro(table, 1, &new.elements) {
-                    result.refused.push(format!("{place}: the new code is a part of a macro expansion ({RULE_MACRO}): no site"));
+                    result
+                        .refused
+                        .push(format!("{place}: the new code is a part of a macro expansion ({RULE_MACRO}): no site"));
                     continue;
                 }
                 let equal_pairs: BTreeSet<(usize, usize)> = table.pairs.iter().filter(|(_, _, same)| *same).map(|(a, b, _)| (*a, *b)).collect();
-                let same = old.elements.len() == new.elements.len() && old.elements.iter().all(|a| new.elements.iter().any(|b| equal_pairs.contains(&(*a, *b))));
+                let same = old.elements.len() == new.elements.len()
+                    && old.elements.iter().all(|a| new.elements.iter().any(|b| equal_pairs.contains(&(*a, *b))));
                 let places = [places_of(table, 0, &old.elements), places_of(table, 1, &new.elements)];
-                let binding: Vec<(String, String)> = patterns[0].params.keys().filter_map(|hole| Some((names.get(hole - 2).cloned().unwrap_or_else(|| format!("p{}", hole - 1)), binding_text(trees[0], table, 0, old.binding.values.get(hole)?)))).collect();
+                let binding: Vec<(String, String)> = patterns[0]
+                    .params
+                    .keys()
+                    .filter_map(|hole| {
+                        Some((
+                            names.get(hole - 2).cloned().unwrap_or_else(|| format!("p{}", hole - 1)),
+                            binding_text(trees[0], table, 0, old.binding.values.get(hole)?),
+                        ))
+                    })
+                    .collect();
                 // [R103.7-3] The types of the type holes at the site.
-                let types: Vec<(String, String)> = old.binding.types.iter().filter_map(|(hole, ty)| Some((patterns[0].types.get(*hole)?.clone(), ty.clone()))).collect();
-                let site = Site { body: body.name.clone(), file: file_at.clone(), line, same, binding, places, types };
+                let types: Vec<(String, String)> = old
+                    .binding
+                    .types
+                    .iter()
+                    .filter_map(|(hole, ty)| Some((patterns[0].types.get(*hole)?.clone(), ty.clone())))
+                    .collect();
+                let site = Site {
+                    body: body.name.clone(),
+                    file: file_at.clone(),
+                    line,
+                    same,
+                    binding,
+                    places,
+                    types,
+                };
                 if same && !site_has_edit(outcome, trees, &site) {
                     result.kept.push(place);
                     continue;
@@ -1711,14 +1966,18 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, closures: &BTre
                 Some(first) => format!("; the check refuses {} place(s): {first}", result.refused.len()),
                 None => String::new(),
             };
-            result.error = Some(format!("no site: no changed body of the scope has the old closure body with a binding whose new code is the new closure body ({RULE_NO_SITE}){refused}"));
+            result.error = Some(format!(
+                "no site: no changed body of the scope has the old closure body with a binding whose new code is the new closure body ({RULE_NO_SITE}){refused}"
+            ));
         }
         checked.push(result);
     }
     // [R106.2-4] One place has one statement.
     one_owner(&mut checked);
     // [R97.3-1] The nodes of the sites of each statement: one entry, one kind for each site.
-    let nodes: Vec<usize> = (0..outcome.edits.len()).filter(|index| crate::astmap::is_node(&outcome.edits[*index])).collect();
+    let nodes: Vec<usize> = (0..outcome.edits.len())
+        .filter(|index| crate::astmap::is_node(&outcome.edits[*index]))
+        .collect();
     for (number, result) in checked.iter_mut().enumerate() {
         let mut edits: Vec<(usize, bool)> = Vec::new();
         for site in &result.sites {
@@ -1736,27 +1995,71 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, closures: &BTre
                 let owned = !places[0].is_empty() || !places[1].is_empty();
                 // A node of a site is an edit of code ("replace", or "same code" for a site with
                 // equal code): a type change, an addition, and a removal keep their own entries.
-                let fact = outcome.fact_of.get(*edit).copied().flatten().and_then(|fact| outcome.report.facts.get(fact));
+                let fact = outcome
+                    .fact_of
+                    .get(*edit)
+                    .copied()
+                    .flatten()
+                    .and_then(|fact| outcome.report.facts.get(fact));
                 let kind = crate::diffmap::node_kind(&outcome.edits[*edit], outcome.report.node_mir.get(edit), fact, trees);
-                let inside = owned && matches!(kind.kind, EntryKind::Replace | EntryKind::Add | EntryKind::Delete) && !kind.syntax_only && (0..2).all(|side| places[side].is_subset(&site.places[side]));
+                let inside = owned
+                    && matches!(kind.kind, EntryKind::Replace | EntryKind::Add | EntryKind::Delete)
+                    && !kind.syntax_only
+                    && (0..2).all(|side| places[side].is_subset(&site.places[side]));
                 let same_node = site.same && !owned && kind.kind == EntryKind::SameCode && node_holds(outcome, trees, *edit, site);
                 if inside || same_node {
                     edits.push((*edit, site.same && !owned));
                 }
             }
         }
-        let list: Vec<String> = result.sites.iter().map(|site| format!("`{}` ({}:{})", site.body, site.file, site.line)).collect();
-        let binding: Vec<String> = result.sites.first().map(|site| site.binding.iter().map(|(name, value)| format!("the parameter `{name}` binds to {value}")).collect()).unwrap_or_default();
-        let binding = if binding.is_empty() { String::new() } else { format!("; at the first site {}", binding.join(", ")) };
+        let list: Vec<String> = result
+            .sites
+            .iter()
+            .map(|site| format!("`{}` ({}:{})", site.body, site.file, site.line))
+            .collect();
+        let binding: Vec<String> = result
+            .sites
+            .first()
+            .map(|site| {
+                site.binding
+                    .iter()
+                    .map(|(name, value)| format!("the parameter `{name}` binds to {value}"))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let binding = if binding.is_empty() {
+            String::new()
+        } else {
+            format!("; at the first site {}", binding.join(", "))
+        };
         for (edit, same) in &edits {
-            let (kind, words) = if *same { (EntryKind::SameCode, "the compiled code of the site is equal under the binding") } else { (EntryKind::Replace, "a real edit that the statement states") };
+            let (kind, words) = if *same {
+                (EntryKind::SameCode, "the compiled code of the site is equal under the binding")
+            } else {
+                (EntryKind::Replace, "a real edit that the statement states")
+            };
             // [R101.7-1] The head gives the form result: the sites and the count of each label.
             let cases = match &result.cases {
                 Ok(_) => format!("; {} (form)", result.counts),
                 Err(cause) => format!("; no case table: {cause}"),
             };
-            let check = format!("the form of `fn {}` holds at {} site(s): {}{cases}{binding}; {words} (statement {})", result.function, result.sites.len(), list.join(", "), number + 1);
-            outcome.transforms.take(*edit, NodeKind { kind, syntax_only: false, rule: RULE_ENTRY, check, order: None });
+            let check = format!(
+                "the form of `fn {}` holds at {} site(s): {}{cases}{binding}; {words} (statement {})",
+                result.function,
+                result.sites.len(),
+                list.join(", "),
+                number + 1
+            );
+            outcome.transforms.take(
+                *edit,
+                NodeKind {
+                    kind,
+                    syntax_only: false,
+                    rule: RULE_ENTRY,
+                    check,
+                    order: None,
+                },
+            );
         }
         if let Some((first, _)) = edits.first() {
             for (edit, _) in edits.iter().skip(1) {
@@ -1766,7 +2069,12 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, closures: &BTre
         result.edits = edits.into_iter().map(|(edit, _)| edit).collect();
         for kept in [&result.kept] {
             if !kept.is_empty() {
-                let note = format!("`#[rewrite] fn {}`: {} place(s) in the scope keep the old form with no edit ({RULE_KEPT}): {}", result.function, kept.len(), kept.iter().take(5).cloned().collect::<Vec<_>>().join(", "));
+                let note = format!(
+                    "`#[rewrite] fn {}`: {} place(s) in the scope keep the old form with no edit ({RULE_KEPT}): {}",
+                    result.function,
+                    kept.len(),
+                    kept.iter().take(5).cloned().collect::<Vec<_>>().join(", ")
+                );
                 outcome.report.notes.push(note);
             }
         }
@@ -1782,7 +2090,9 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, closures: &BTre
             }
             Err(cause) => format!("no template: {cause}"),
         };
-        outcome.report.notes.push(format!("`#[rewrite] fn {function}`: the statement of the tie at `{body}` ({RULE_TEMPLATE}): {text}"));
+        outcome.report.notes.push(format!(
+            "`#[rewrite] fn {function}`: the statement of the tie at `{body}` ({RULE_TEMPLATE}): {text}"
+        ));
     }
     outcome.transforms.rewrites.statements = checked;
 }
@@ -1790,19 +2100,26 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, closures: &BTre
 /// True if a node of the body has a syntax edit at the old places of a site with equal compiled
 /// code (R97.3-1): the site is a "same code" site, not a place that keeps the old form.
 fn site_has_edit(outcome: &StepOutcome, trees: [&Workspace; 2], site: &Site) -> bool {
-    (0..outcome.edits.len()).filter(|index| crate::astmap::is_node(&outcome.edits[*index])).any(|edit| in_body(outcome, edit, &site.body) && node_holds(outcome, trees, edit, site))
+    (0..outcome.edits.len())
+        .filter(|index| crate::astmap::is_node(&outcome.edits[*index]))
+        .any(|edit| in_body(outcome, edit, &site.body) && node_holds(outcome, trees, edit, site))
 }
 
 /// True if a node is a node of a body: its MIR elements are in the body, or (a node with no
 /// element that differs) its item is the body.
 fn in_body(outcome: &StepOutcome, edit: usize, body: &str) -> bool {
-    outcome.report.node_mir.get(&edit).is_some_and(|mir| mir.bodies.contains(body)) || outcome.edits[edit].before.as_ref().is_some_and(|anchor| anchor.item == body)
+    outcome.report.node_mir.get(&edit).is_some_and(|mir| mir.bodies.contains(body))
+        || outcome.edits[edit].before.as_ref().is_some_and(|anchor| anchor.item == body)
 }
 
 /// True if the old range of a node holds each old place of a site.
 fn node_holds(outcome: &StepOutcome, trees: [&Workspace; 2], edit: usize, site: &Site) -> bool {
-    let Some(anchor) = outcome.edits[edit].before.as_ref() else { return false };
-    let Some((file, start, end)) = crate::records::anchor_place(trees[0], anchor) else { return false };
+    let Some(anchor) = outcome.edits[edit].before.as_ref() else {
+        return false;
+    };
+    let Some((file, start, end)) = crate::records::anchor_place(trees[0], anchor) else {
+        return false;
+    };
     !site.places[0].is_empty() && site.places[0].iter().all(|(at, from, to)| *at == file && start <= *from && *to <= end)
 }
 
@@ -1810,9 +2127,23 @@ fn node_holds(outcome: &StepOutcome, trees: [&Workspace; 2], edit: usize, site: 
 /// syntax diff with nodes of a statement and other nodes splits, so a node that the pattern does
 /// not fit keeps its own entry (after the shape of the entries).
 pub(crate) fn split_statements(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &mut crate::astmap::AstMapRef<'_>, indices: &[usize]) {
-    let moved: Vec<BTreeSet<usize>> = outcome.transforms.rewrites.statements.iter().map(|statement| statement.edits.iter().copied().collect()).filter(|set: &BTreeSet<usize>| !set.is_empty()).collect();
+    let moved: Vec<BTreeSet<usize>> = outcome
+        .transforms
+        .rewrites
+        .statements
+        .iter()
+        .map(|statement| statement.edits.iter().copied().collect())
+        .filter(|set: &BTreeSet<usize>| !set.is_empty())
+        .collect();
     let count = outcome.report.facts.len();
-    let before: Vec<usize> = (0..count).map(|fact| indices.iter().filter(|index| outcome.fact_of.get(**index).copied().flatten() == Some(fact)).count()).collect();
+    let before: Vec<usize> = (0..count)
+        .map(|fact| {
+            indices
+                .iter()
+                .filter(|index| outcome.fact_of.get(**index).copied().flatten() == Some(fact))
+                .count()
+        })
+        .collect();
     for set in &moved {
         crate::diffmap::split_off(outcome, trees, map.0, indices, set);
     }
@@ -1820,7 +2151,11 @@ pub(crate) fn split_statements(outcome: &mut StepOutcome, trees: [&Workspace; 2]
     // its own nodes (a fact of the syntax diff can hold the sites of two statements).
     let all: BTreeSet<usize> = moved.iter().flatten().copied().collect();
     for (fact, count_before) in before.iter().enumerate() {
-        let held: Vec<usize> = indices.iter().copied().filter(|index| outcome.fact_of.get(*index).copied().flatten() == Some(fact)).collect();
+        let held: Vec<usize> = indices
+            .iter()
+            .copied()
+            .filter(|index| outcome.fact_of.get(*index).copied().flatten() == Some(fact))
+            .collect();
         if !held.is_empty() && held.len() < *count_before && held.iter().all(|index| all.contains(index)) {
             crate::diffmap::rebuild(outcome, trees, map.0, indices, fact);
         }
@@ -1870,14 +2205,24 @@ pub(crate) fn fragment_key(mirs: &[Mir; 2], table: &MirTable, old: &[usize], new
 fn regions(table: &MirTable) -> Vec<[Vec<usize>; 2]> {
     let order = [source_order(table, 0), source_order(table, 1)];
     let rank: [BTreeMap<usize, usize>; 2] = [0, 1].map(|side| order[side].iter().enumerate().map(|(rank, index)| (*index, rank)).collect());
-    let mut anchors: Vec<(usize, usize)> = table.pairs.iter().filter(|(_, _, same)| *same).map(|(a, b, _)| (rank[0][a], rank[1][b])).collect();
+    let mut anchors: Vec<(usize, usize)> = table
+        .pairs
+        .iter()
+        .filter(|(_, _, same)| *same)
+        .map(|(a, b, _)| (rank[0][a], rank[1][b]))
+        .collect();
     anchors.sort();
     let mut out = Vec::new();
     let mut last = [0usize, 0usize];
     let mut first = true;
     for (a, b) in anchors.into_iter().chain(std::iter::once((order[0].len(), order[1].len()))) {
         let from = if first { [0, 0] } else { [last[0] + 1, last[1] + 1] };
-        let part = |side: usize, from: usize, to: usize| -> Vec<usize> { (from..to.min(order[side].len())).map(|rank| order[side][rank]).filter(|index| !table.same[side].get(*index).copied().unwrap_or(false)).collect() };
+        let part = |side: usize, from: usize, to: usize| -> Vec<usize> {
+            (from..to.min(order[side].len()))
+                .map(|rank| order[side][rank])
+                .filter(|index| !table.same[side].get(*index).copied().unwrap_or(false))
+                .collect()
+        };
         let region = [part(0, from[0], a), part(1, from[1], b)];
         if !region[0].is_empty() && !region[1].is_empty() {
             let mut sorted = region;
@@ -1897,7 +2242,9 @@ fn regions(table: &MirTable) -> Vec<[Vec<usize>; 2]> {
 /// key of each region, then the groups of the keys.
 pub(crate) fn groups(input: &StepInput, outcome: &mut StepOutcome) {
     let trees = [input.before, input.after];
-    let nodes: Vec<usize> = (0..outcome.edits.len()).filter(|index| crate::astmap::is_node(&outcome.edits[*index])).collect();
+    let nodes: Vec<usize> = (0..outcome.edits.len())
+        .filter(|index| crate::astmap::is_node(&outcome.edits[*index]))
+        .collect();
     let mut by_key: BTreeMap<String, Vec<(String, std::sync::Arc<MirTable>, [Vec<usize>; 2], Vec<usize>)>> = BTreeMap::new();
     for (body, shared) in tables(outcome) {
         let table: &MirTable = &shared;
@@ -1917,7 +2264,12 @@ pub(crate) fn groups(input: &StepInput, outcome: &mut StepOutcome) {
                 let inside = (0..2).all(|side| mir.places[side].is_subset(&places[side]));
                 let touches = (0..2).any(|side| !mir.places[side].is_disjoint(&places[side]));
                 if inside {
-                    let fact = outcome.fact_of.get(*edit).copied().flatten().and_then(|fact| outcome.report.facts.get(fact));
+                    let fact = outcome
+                        .fact_of
+                        .get(*edit)
+                        .copied()
+                        .flatten()
+                        .and_then(|fact| outcome.report.facts.get(fact));
                     let kind = crate::diffmap::node_kind(&outcome.edits[*edit], Some(mir), fact, trees);
                     if kind.kind != EntryKind::Replace || kind.syntax_only || outcome.transforms.nodes.contains_key(edit) {
                         whole = false;
@@ -1952,7 +2304,8 @@ pub(crate) fn groups(input: &StepInput, outcome: &mut StepOutcome) {
         // The facts of the group: each one must have its nodes in the group only.
         let members: BTreeSet<usize> = sites.iter().flat_map(|(_, _, _, edits)| edits.iter().copied()).collect();
         let facts: BTreeSet<usize> = members.iter().filter_map(|edit| outcome.fact_of.get(*edit).copied().flatten()).collect();
-        let outside = (0..outcome.edits.len()).any(|edit| !members.contains(&edit) && outcome.fact_of.get(edit).copied().flatten().is_some_and(|fact| facts.contains(&fact)));
+        let outside = (0..outcome.edits.len())
+            .any(|edit| !members.contains(&edit) && outcome.fact_of.get(edit).copied().flatten().is_some_and(|fact| facts.contains(&fact)));
         if outside {
             continue;
         }
@@ -1964,10 +2317,23 @@ pub(crate) fn groups(input: &StepInput, outcome: &mut StepOutcome) {
             })
             .collect();
         let text: Vec<String> = list.iter().map(|(body, file, line, _)| format!("`{body}` ({file}:{line})")).collect();
-        let check = format!("the same edit at {} sites: the old and the new MIR are equal after a rename of the locals: {}", list.len(), text.join(", "));
+        let check = format!(
+            "the same edit at {} sites: the old and the new MIR are equal after a rename of the locals: {}",
+            list.len(),
+            text.join(", ")
+        );
         let first = list[0].3[0];
         for edit in &members {
-            outcome.transforms.nodes.insert(*edit, NodeKind { kind: EntryKind::Replace, syntax_only: false, rule: RULE_GROUP, check: check.clone(), order: None });
+            outcome.transforms.nodes.insert(
+                *edit,
+                NodeKind {
+                    kind: EntryKind::Replace,
+                    syntax_only: false,
+                    rule: RULE_GROUP,
+                    check: check.clone(),
+                    order: None,
+                },
+            );
             if *edit != first {
                 outcome.transforms.joins.push((*edit, first));
             }
@@ -1977,7 +2343,10 @@ pub(crate) fn groups(input: &StepInput, outcome: &mut StepOutcome) {
         let (_, table, region, _) = &sites[0];
         let template = closure_template(input, table, &sites[0].0, [&region[0], &region[1]], scope);
         outcome.transforms.rewrites.templates.push((first, template.clone()));
-        outcome.transforms.rewrites.groups.push(Group { sites: list, template: Some(template) });
+        outcome.transforms.rewrites.groups.push(Group {
+            sites: list,
+            template: Some(template),
+        });
     }
 }
 
@@ -2002,7 +2371,9 @@ pub(crate) fn intent_type(ty: &str, side: usize, crates: &BTreeSet<String>) -> R
     while at < ty.len() {
         let c = bytes[at];
         if (c.is_ascii_alphabetic() || c == b'_') && (at == 0 || !(ident_char(bytes[at - 1]) || bytes[at - 1] == b':')) {
-            let end = ty[at..].find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == ':')).map_or(ty.len(), |len| at + len);
+            let end = ty[at..]
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == ':'))
+                .map_or(ty.len(), |len| at + len);
             let path = &ty[at..end];
             let first = path.split("::").next().unwrap_or("");
             // A generic parameter or a type that the intent crate cannot name: the check of the
@@ -2016,7 +2387,9 @@ pub(crate) fn intent_type(ty: &str, side: usize, crates: &BTreeSet<String>) -> R
         }
         if c == b'\'' {
             // A lifetime of a type: a closure parameter has the elided lifetime `'_`.
-            let end = ty[at + 1..].find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map_or(ty.len(), |len| at + 1 + len);
+            let end = ty[at + 1..]
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .map_or(ty.len(), |len| at + 1 + len);
             out.push_str("'_");
             at = end;
             continue;
@@ -2031,7 +2404,13 @@ pub(crate) fn intent_type(ty: &str, side: usize, crates: &BTreeSet<String>) -> R
 /// and the new code texts, with a parameter for each free local (a local that the elements read
 /// and do not write). The type of a parameter is the MIR type of its local. `Err`: the cause of
 /// no template.
-pub(crate) fn closure_template(input: &StepInput, table: &MirTable, body: &str, elements: [&[usize]; 2], scope: Option<&str>) -> Result<String, String> {
+pub(crate) fn closure_template(
+    input: &StepInput,
+    table: &MirTable,
+    body: &str,
+    elements: [&[usize]; 2],
+    scope: Option<&str>,
+) -> Result<String, String> {
     let trees = [input.before, input.after];
     let mirs = [parse_mir(&table.texts[0]), parse_mir(&table.texts[1])];
     let crates: [BTreeSet<String>; 2] = [0, 1].map(|side| trees[side].crates.iter().map(|info| info.name.clone()).collect());
@@ -2044,17 +2423,33 @@ pub(crate) fn closure_template(input: &StepInput, table: &MirTable, body: &str, 
         if list.is_empty() {
             return Err("a site with no code on one side".into());
         }
-        let places: Vec<MirPlace> = list.iter().filter_map(|index| table.ranges[side].get(*index).and_then(|(tokens, _)| tokens.clone())).collect();
-        let Some(file) = places.first().map(|place| place.0.clone()) else { return Err("an element with no source range".into()) };
+        let places: Vec<MirPlace> = list
+            .iter()
+            .filter_map(|index| table.ranges[side].get(*index).and_then(|(tokens, _)| tokens.clone()))
+            .collect();
+        let Some(file) = places.first().map(|place| place.0.clone()) else {
+            return Err("an element with no source range".into());
+        };
         if places.iter().any(|place| place.0 != file) {
             return Err("the elements of the site are in two files".into());
         }
         let start = places.iter().map(|place| place.1).min().unwrap_or(0);
         let end = places.iter().map(|place| place.2).max().unwrap_or(0);
-        let text = trees[side].rust_files.get(&file).and_then(|text| text.get(start..end)).ok_or("no source text of the site")?;
+        let text = trees[side]
+            .rust_files
+            .get(&file)
+            .and_then(|text| text.get(start..end))
+            .ok_or("no source text of the site")?;
         texts[side] = text.to_string();
         ranges[side] = (file, start, end);
-        let written: BTreeSet<usize> = list.iter().filter_map(|index| local_at(&mirs[side].elements[*index].0, 0).filter(|(_, len)| mirs[side].elements[*index].0[*len..].starts_with(" = ")).map(|(local, _)| local)).collect();
+        let written: BTreeSet<usize> = list
+            .iter()
+            .filter_map(|index| {
+                local_at(&mirs[side].elements[*index].0, 0)
+                    .filter(|(_, len)| mirs[side].elements[*index].0[*len..].starts_with(" = "))
+                    .map(|(local, _)| local)
+            })
+            .collect();
         for index in list {
             for (_, _, local) in locals_in(&mirs[side].elements[*index].0) {
                 if !written.contains(&local) && local != 0 && !free[side].contains(&local) {
@@ -2065,7 +2460,10 @@ pub(crate) fn closure_template(input: &StepInput, table: &MirTable, body: &str, 
     }
     // The parameters: each free old local with its new partner, then each free new local with no
     // old partner.
-    let mut params: Vec<(Option<usize>, Option<usize>)> = free[0].iter().map(|local| (Some(*local), map.get(local).copied().filter(|new| free[1].contains(new)))).collect();
+    let mut params: Vec<(Option<usize>, Option<usize>)> = free[0]
+        .iter()
+        .map(|local| (Some(*local), map.get(local).copied().filter(|new| free[1].contains(new))))
+        .collect();
     for local in &free[1] {
         if !params.iter().any(|(_, new)| *new == Some(*local)) {
             params.push((None, Some(*local)));
@@ -2082,11 +2480,20 @@ pub(crate) fn closure_template(input: &StepInput, table: &MirTable, body: &str, 
             match (kind, at) {
                 (1 | 2, Some((_, from, to))) => {
                     let text = trees[side].rust_files.get(file).and_then(|text| text.get(from..to)).unwrap_or("");
-                    let plain = text.split(':').next().unwrap_or("").trim().trim_start_matches('&').trim_start_matches("mut ").trim();
+                    let plain = text
+                        .split(':')
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .trim_start_matches('&')
+                        .trim_start_matches("mut ")
+                        .trim();
                     if !plain.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') || plain.is_empty() {
                         return Err(format!("a variable with the pattern `{text}`"));
                     }
-                    let chosen = name.get_or_insert_with(|| if plain == "self" { "this".to_string() } else { plain.to_string() }).clone();
+                    let chosen = name
+                        .get_or_insert_with(|| if plain == "self" { "this".to_string() } else { plain.to_string() })
+                        .clone();
                     if chosen != plain {
                         let local_text = &texts[side];
                         for (at, _) in local_text.match_indices(plain) {
@@ -2123,21 +2530,39 @@ pub(crate) fn closure_template(input: &StepInput, table: &MirTable, body: &str, 
     let mut lists: [Vec<String>; 2] = Default::default();
     for ((old, new), name) in params.iter().zip(&names) {
         for (side, local) in [(0, old), (1, new)] {
-            let local = local.or_else(|| if side == 0 { map.iter().find(|(_, b)| Some(**b) == *new).map(|(a, _)| *a) } else { old.and_then(|old| map.get(&old).copied()) });
+            let local = local.or_else(|| {
+                if side == 0 {
+                    map.iter().find(|(_, b)| Some(**b) == *new).map(|(a, _)| *a)
+                } else {
+                    old.and_then(|old| map.get(&old).copied())
+                }
+            });
             let ty = match local.and_then(|local| mirs[side].local_type(local)) {
                 Some(ty) => intent_type(ty, side, &crates[side])?,
                 None => {
                     // A parameter of one side only: the type of the other side, in this version.
                     let other = if side == 0 { new } else { old };
-                    let ty = other.and_then(|local| mirs[1 - side].local_type(local)).ok_or("a parameter with no type")?;
+                    let ty = other
+                        .and_then(|local| mirs[1 - side].local_type(local))
+                        .ok_or("a parameter with no type")?;
                     intent_type(ty, side, &crates[side])?
                 }
             };
             lists[side].push(format!("{name}: {ty}"));
         }
     }
-    let short = body.rsplit("::").next().unwrap_or(body).chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect::<String>();
-    let short = if short.is_empty() || short.starts_with(|c: char| c.is_ascii_digit()) { "site".to_string() } else { short.to_lowercase() };
+    let short = body
+        .rsplit("::")
+        .next()
+        .unwrap_or(body)
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect::<String>();
+    let short = if short.is_empty() || short.starts_with(|c: char| c.is_ascii_digit()) {
+        "site".to_string()
+    } else {
+        short.to_lowercase()
+    };
     let scope = match scope {
         Some(path) if path.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == ':') => format!("(after::{path})"),
         _ => String::new(),
@@ -2147,14 +2572,28 @@ pub(crate) fn closure_template(input: &StepInput, table: &MirTable, body: &str, 
     let mut holes: Vec<String> = Vec::new();
     for side in 0..2 {
         for name in generic_names(&table.texts[side]) {
-            let used = lists[side].iter().any(|param| segments(param, 0, std::slice::from_ref(&name)).iter().any(|seg| matches!(seg, Seg::Hole(Hole::Type(_)))));
+            let used = lists[side].iter().any(|param| {
+                segments(param, 0, std::slice::from_ref(&name))
+                    .iter()
+                    .any(|seg| matches!(seg, Seg::Hole(Hole::Type(_))))
+            });
             if used && !holes.contains(&name) {
                 holes.push(name);
             }
         }
     }
-    let generics = if holes.is_empty() { String::new() } else { format!("<{}>", holes.join(", ")) };
-    Ok(format!("#[rewrite{scope}] fn {short}_rewrite{generics}() {{ (|{}| {}, |{}| {}) }}", lists[0].join(", "), texts[0], lists[1].join(", "), texts[1]))
+    let generics = if holes.is_empty() {
+        String::new()
+    } else {
+        format!("<{}>", holes.join(", "))
+    };
+    Ok(format!(
+        "#[rewrite{scope}] fn {short}_rewrite{generics}() {{ (|{}| {}, |{}| {}) }}",
+        lists[0].join(", "),
+        texts[0],
+        lists[1].join(", "),
+        texts[1]
+    ))
 }
 
 /// [R97.8-1] The templates of the "not mapped" entries: a template of the closure form for each
@@ -2163,30 +2602,54 @@ pub(crate) fn closure_template(input: &StepInput, table: &MirTable, body: &str, 
 pub(crate) fn open_templates(input: &StepInput, outcome: &mut StepOutcome) {
     let trees = [input.before, input.after];
     let Some(map) = outcome.report.ast.as_ref() else { return };
-    let indices: Vec<usize> = (0..outcome.edits.len()).filter(|index| crate::astmap::is_node(&outcome.edits[*index])).collect();
+    let indices: Vec<usize> = (0..outcome.edits.len())
+        .filter(|index| crate::astmap::is_node(&outcome.edits[*index]))
+        .collect();
     let mut found = Vec::new();
     for (entry, edit) in map.entries.iter().zip(&indices) {
         if entry.kind != Some(EntryKind::NotMapped) || entry.syntax_only {
             continue;
         }
         let item = outcome.edits[*edit].anchor().map(|anchor| anchor.item.clone()).unwrap_or_default();
-        let Some((body, shared)) = tables(outcome).into_iter().find(|(body, _)| body.name == item) else { continue };
+        let Some((body, shared)) = tables(outcome).into_iter().find(|(body, _)| body.name == item) else {
+            continue;
+        };
         let table: &MirTable = &shared;
         let mut lists: [Vec<usize>; 2] = Default::default();
         for (side, anchor) in [(0, &outcome.edits[*edit].before), (1, &outcome.edits[*edit].after)] {
-            let Some((file, start, end)) = anchor.as_ref().and_then(|anchor| crate::records::anchor_place(trees[side], anchor)) else { continue };
-            lists[side] = (0..table.ranges[side].len()).filter(|index| table.ranges[side][*index].0.as_ref().is_some_and(|(at, from, to)| *at == file && start <= *from && *to <= end)).collect();
+            let Some((file, start, end)) = anchor.as_ref().and_then(|anchor| crate::records::anchor_place(trees[side], anchor)) else {
+                continue;
+            };
+            lists[side] = (0..table.ranges[side].len())
+                .filter(|index| {
+                    table.ranges[side][*index]
+                        .0
+                        .as_ref()
+                        .is_some_and(|(at, from, to)| *at == file && start <= *from && *to <= end)
+                })
+                .collect();
             // A node inside one element (a path, a literal): the elements with the smallest range
             // that holds the node.
             if lists[side].is_empty() {
-                let holds: Vec<(usize, usize)> = (0..table.ranges[side].len()).filter_map(|index| table.ranges[side][index].0.as_ref().filter(|(at, from, to)| *at == file && *from <= start && end <= *to).map(|(_, from, to)| (index, to - from))).collect();
+                let holds: Vec<(usize, usize)> = (0..table.ranges[side].len())
+                    .filter_map(|index| {
+                        table.ranges[side][index]
+                            .0
+                            .as_ref()
+                            .filter(|(at, from, to)| *at == file && *from <= start && end <= *to)
+                            .map(|(_, from, to)| (index, to - from))
+                    })
+                    .collect();
                 if let Some(least) = holds.iter().map(|(_, len)| *len).min() {
                     lists[side] = holds.iter().filter(|(_, len)| *len == least).map(|(index, _)| *index).collect();
                 }
             }
         }
         let template = if lists.iter().any(Vec::is_empty) {
-            Err("the node has no MIR element inside it or around it on each side (a pattern or a binding is not an expression of the closure form)".to_string())
+            Err(
+                "the node has no MIR element inside it or around it on each side (a pattern or a binding is not an expression of the closure form)"
+                    .to_string(),
+            )
         } else {
             closure_template(input, table, &body.name, [&lists[0], &lists[1]], Some(&body.name))
         };
@@ -2199,7 +2662,9 @@ pub(crate) fn open_templates(input: &StepInput, outcome: &mut StepOutcome) {
 fn attach_cases(outcome: &mut StepOutcome) {
     for statement in outcome.transforms.rewrites.statements.clone() {
         let Some(first) = statement.edits.first() else { continue };
-        let Some(fact) = outcome.fact_of.get(*first).copied().flatten() else { continue };
+        let Some(fact) = outcome.fact_of.get(*first).copied().flatten() else {
+            continue;
+        };
         let Some(fact) = outcome.report.facts.get_mut(fact) else { continue };
         fact.cases = match &statement.cases {
             Ok(lines) => lines.clone(),
@@ -2207,9 +2672,25 @@ fn attach_cases(outcome: &mut StepOutcome) {
         };
         // [R103.7-3] The types that the type holes bind to at each site (the table stays one for
         // each statement).
-        let typed: Vec<String> = statement.sites.iter().filter(|site| !site.types.is_empty()).map(|site| format!("`{}` ({})", site.body, site.types.iter().map(|(hole, ty)| format!("`{hole}` = `{ty}`")).collect::<Vec<_>>().join(", "))).collect();
+        let typed: Vec<String> = statement
+            .sites
+            .iter()
+            .filter(|site| !site.types.is_empty())
+            .map(|site| {
+                format!(
+                    "`{}` ({})",
+                    site.body,
+                    site.types
+                        .iter()
+                        .map(|(hole, ty)| format!("`{hole}` = `{ty}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            })
+            .collect();
         if !typed.is_empty() {
-            fact.cases.push(format!("the types at the sites ({RULE_SITE_TYPES}): {}", typed.join("; ")));
+            fact.cases
+                .push(format!("the types at the sites ({RULE_SITE_TYPES}): {}", typed.join("; ")));
         }
     }
 }
@@ -2219,7 +2700,9 @@ fn attach_cases(outcome: &mut StepOutcome) {
 pub(crate) fn attach(outcome: &mut StepOutcome) {
     attach_cases(outcome);
     for (edit, template) in outcome.transforms.rewrites.templates.clone() {
-        let Some(fact) = outcome.fact_of.get(edit).copied().flatten() else { continue };
+        let Some(fact) = outcome.fact_of.get(edit).copied().flatten() else {
+            continue;
+        };
         let Some(fact) = outcome.report.facts.get_mut(fact) else { continue };
         if fact.template.is_some() {
             continue;
@@ -2233,7 +2716,6 @@ pub(crate) fn attach(outcome: &mut StepOutcome) {
         });
     }
 }
-
 
 #[cfg(test)]
 #[path = "tests97.rs"]
