@@ -433,6 +433,91 @@ struct Encoder {
     exact: bool,
 }
 
+/// The two encoded operands of a binary operator, and the guard under which it runs.
+struct Operands<'a> {
+    op: BinOp,
+    l: String,
+    r: String,
+    guard: &'a str,
+}
+
+impl Operands<'_> {
+    /// A binary operator on `bool`. `None` for an operator outside the model.
+    fn bool(&self) -> Option<String> {
+        let Operands { op, l, r, .. } = self;
+        match op {
+            BinOp::BitAnd => Some(format!("(and {l} {r})")),
+            BinOp::BitOr => Some(format!("(or {l} {r})")),
+            BinOp::BitXor => Some(format!("(xor {l} {r})")),
+            BinOp::Eq => Some(format!("(= {l} {r})")),
+            BinOp::Ne => Some(format!("(distinct {l} {r})")),
+            _ => None,
+        }
+    }
+
+    /// A binary operator on `char`. `None` for an operator outside the model.
+    fn char(&self) -> Option<String> {
+        let Operands { op, l, r, .. } = self;
+        match op {
+            BinOp::Eq => Some(format!("(= {l} {r})")),
+            BinOp::Ne => Some(format!("(distinct {l} {r})")),
+            BinOp::Lt => Some(format!("(bvult {l} {r})")),
+            BinOp::Le => Some(format!("(bvule {l} {r})")),
+            BinOp::Gt => Some(format!("(bvugt {l} {r})")),
+            BinOp::Ge => Some(format!("(bvuge {l} {r})")),
+            _ => None,
+        }
+    }
+
+    /// A binary operator on a bit vector integer. `None` for an operator outside the model.
+    fn bv(&self, bits: u32, signed: bool, out: &mut SideOut) -> Option<String> {
+        let Operands { op, l, r, guard } = self;
+        let op = *op;
+        let s = if signed { "s" } else { "u" };
+        match op {
+            BinOp::Eq => Some(format!("(= {l} {r})")),
+            BinOp::Ne => Some(format!("(distinct {l} {r})")),
+            BinOp::Lt => Some(format!("(bv{s}lt {l} {r})")),
+            BinOp::Le => Some(format!("(bv{s}le {l} {r})")),
+            BinOp::Gt => Some(format!("(bv{s}gt {l} {r})")),
+            BinOp::Ge => Some(format!("(bv{s}ge {l} {r})")),
+            BinOp::BitAnd => Some(format!("(bvand {l} {r})")),
+            BinOp::BitOr => Some(format!("(bvor {l} {r})")),
+            BinOp::BitXor => Some(format!("(bvxor {l} {r})")),
+            BinOp::Add | BinOp::Sub | BinOp::Mul => {
+                let smt_op = match op {
+                    BinOp::Add => "bvadd",
+                    BinOp::Sub => "bvsub",
+                    _ => "bvmul",
+                };
+                // The operation does not overflow if the result is the same in a wider type.
+                let extra = if op == BinOp::Mul { bits } else { 1 };
+                let ext = if signed { "sign_extend" } else { "zero_extend" };
+                let result = format!("({smt_op} {l} {r})");
+                let ok = format!("(= ((_ {ext} {extra}) {result}) ({smt_op} ((_ {ext} {extra}) {l}) ((_ {ext} {extra}) {r})))");
+                // The bit vector operation gives the wrapped result.
+                Encoder::overflow(out, guard, &ok);
+                Some(result)
+            }
+            BinOp::Div | BinOp::Rem => {
+                let mut ok = format!("(not (= {r} {}))", bv(0, bits));
+                if signed {
+                    ok = format!("(and {ok} (not (and (= {l} {}) (= {r} {}))))", signed_min(bits), bv(mask(bits), bits));
+                }
+                Encoder::no_panic(out, guard, &ok);
+                let smt_op = match (op, signed) {
+                    (BinOp::Div, true) => "bvsdiv",
+                    (BinOp::Div, false) => "bvudiv",
+                    (_, true) => "bvsrem",
+                    (_, false) => "bvurem",
+                };
+                Some(format!("({smt_op} {l} {r})"))
+            }
+            _ => None,
+        }
+    }
+}
+
 impl Encoder {
     fn sort(&mut self, node: &Node) -> Result<Sort, Skip> {
         self.infer.sort(node.tv)
@@ -607,15 +692,7 @@ impl Encoder {
 
     fn binary(&mut self, node: &Node, op: BinOp, lhs: &Node, rhs: &Node, guard: &str, out: &mut SideOut) -> Result<String, Skip> {
         if matches!(op, BinOp::And | BinOp::Or) {
-            let l = self.node(lhs, guard, out)?;
-            // The right operand runs only when the left operand does not decide the result.
-            let rhs_guard = match op {
-                BinOp::And => and_guard(guard, &l),
-                _ => and_guard(guard, &format!("(not {l})")),
-            };
-            let r = self.node(rhs, &rhs_guard, out)?;
-            let smt_op = if op == BinOp::And { "and" } else { "or" };
-            return Ok(format!("({smt_op} {l} {r})"));
+            return self.logical(op, lhs, rhs, guard, out);
         }
         if matches!(op, BinOp::Shl | BinOp::Shr) {
             return self.shift(node, op, lhs, rhs, guard, out);
@@ -623,105 +700,71 @@ impl Encoder {
         let sort = self.sort(lhs)?;
         let l = self.node(lhs, guard, out)?;
         let r = self.node(rhs, guard, out)?;
-        let unsupported = || Err(Skip::Unsupported(format!("the operator {op:?} on the type {sort:?}")));
-        match sort {
-            Sort::Bool => match op {
-                BinOp::BitAnd => Ok(format!("(and {l} {r})")),
-                BinOp::BitOr => Ok(format!("(or {l} {r})")),
-                BinOp::BitXor => Ok(format!("(xor {l} {r})")),
-                BinOp::Eq => Ok(format!("(= {l} {r})")),
-                BinOp::Ne => Ok(format!("(distinct {l} {r})")),
-                _ => unsupported(),
-            },
-            Sort::Bv { is_char: true, .. } => match op {
-                BinOp::Eq => Ok(format!("(= {l} {r})")),
-                BinOp::Ne => Ok(format!("(distinct {l} {r})")),
-                BinOp::Lt => Ok(format!("(bvult {l} {r})")),
-                BinOp::Le => Ok(format!("(bvule {l} {r})")),
-                BinOp::Gt => Ok(format!("(bvugt {l} {r})")),
-                BinOp::Ge => Ok(format!("(bvuge {l} {r})")),
-                _ => unsupported(),
-            },
-            Sort::Bv { bits, signed, .. } => {
-                let s = if signed { "s" } else { "u" };
-                match op {
-                    BinOp::Eq => Ok(format!("(= {l} {r})")),
-                    BinOp::Ne => Ok(format!("(distinct {l} {r})")),
-                    BinOp::Lt => Ok(format!("(bv{s}lt {l} {r})")),
-                    BinOp::Le => Ok(format!("(bv{s}le {l} {r})")),
-                    BinOp::Gt => Ok(format!("(bv{s}gt {l} {r})")),
-                    BinOp::Ge => Ok(format!("(bv{s}ge {l} {r})")),
-                    BinOp::BitAnd => Ok(format!("(bvand {l} {r})")),
-                    BinOp::BitOr => Ok(format!("(bvor {l} {r})")),
-                    BinOp::BitXor => Ok(format!("(bvxor {l} {r})")),
-                    BinOp::Add | BinOp::Sub | BinOp::Mul => {
-                        let smt_op = match op {
-                            BinOp::Add => "bvadd",
-                            BinOp::Sub => "bvsub",
-                            _ => "bvmul",
-                        };
-                        // The operation does not overflow if the result is the same in a wider type.
-                        let extra = if op == BinOp::Mul { bits } else { 1 };
-                        let ext = if signed { "sign_extend" } else { "zero_extend" };
-                        let result = format!("({smt_op} {l} {r})");
-                        let ok = format!("(= ((_ {ext} {extra}) {result}) ({smt_op} ((_ {ext} {extra}) {l}) ((_ {ext} {extra}) {r})))");
-                        // The bit vector operation gives the wrapped result.
-                        Self::overflow(out, guard, &ok);
-                        Ok(result)
-                    }
-                    BinOp::Div | BinOp::Rem => {
-                        let mut ok = format!("(not (= {r} {}))", bv(0, bits));
-                        if signed {
-                            ok = format!("(and {ok} (not (and (= {l} {}) (= {r} {}))))", signed_min(bits), bv(mask(bits), bits));
-                        }
-                        Self::no_panic(out, guard, &ok);
-                        let smt_op = match (op, signed) {
-                            (BinOp::Div, true) => "bvsdiv",
-                            (BinOp::Div, false) => "bvudiv",
-                            (_, true) => "bvsrem",
-                            (_, false) => "bvurem",
-                        };
-                        Ok(format!("({smt_op} {l} {r})"))
-                    }
-                    _ => unsupported(),
+        let operands = Operands { op, l, r, guard };
+        let term = match sort {
+            Sort::Bool => operands.bool(),
+            Sort::Bv { is_char: true, .. } => operands.char(),
+            Sort::Bv { bits, signed, .. } => operands.bv(bits, signed, out),
+            Sort::Int { class } => self.int_binary(&operands, class, out),
+        };
+        term.ok_or_else(|| Skip::Unsupported(format!("the operator {op:?} on the type {sort:?}")))
+    }
+
+    /// `&&` and `||`: the right operand runs only when the left operand does not decide the result.
+    fn logical(&mut self, op: BinOp, lhs: &Node, rhs: &Node, guard: &str, out: &mut SideOut) -> Result<String, Skip> {
+        let l = self.node(lhs, guard, out)?;
+        let rhs_guard = match op {
+            BinOp::And => and_guard(guard, &l),
+            _ => and_guard(guard, &format!("(not {l})")),
+        };
+        let r = self.node(rhs, &rhs_guard, out)?;
+        let smt_op = if op == BinOp::And { "and" } else { "or" };
+        Ok(format!("({smt_op} {l} {r})"))
+    }
+
+    /// A binary operator on mathematical integers. `None` for an operator outside the model.
+    fn int_binary(&mut self, operands: &Operands<'_>, class: usize, out: &mut SideOut) -> Option<String> {
+        let Operands { op, l, r, guard } = operands;
+        let op = *op;
+        match op {
+            BinOp::Eq => Some(format!("(= {l} {r})")),
+            BinOp::Ne => Some(format!("(distinct {l} {r})")),
+            BinOp::Lt => Some(format!("(< {l} {r})")),
+            BinOp::Le => Some(format!("(<= {l} {r})")),
+            BinOp::Gt => Some(format!("(> {l} {r})")),
+            BinOp::Ge => Some(format!("(>= {l} {r})")),
+            BinOp::BitAnd => Some(self.opaque("and", class, &[l, r])),
+            BinOp::BitOr => Some(self.opaque("or", class, &[l, r])),
+            BinOp::BitXor => Some(self.opaque("xor", class, &[l, r])),
+            BinOp::Add | BinOp::Sub | BinOp::Mul => {
+                let smt_op = match op {
+                    BinOp::Add => "+",
+                    BinOp::Sub => "-",
+                    _ => "*",
+                };
+                let result = format!("({smt_op} {l} {r})");
+                let ok = self.in_range(class, &result);
+                if Self::overflow(out, guard, &ok) {
+                    Some(result)
+                } else {
+                    Some(self.wrapped(class, &result))
                 }
             }
-            Sort::Int { class } => match op {
-                BinOp::Eq => Ok(format!("(= {l} {r})")),
-                BinOp::Ne => Ok(format!("(distinct {l} {r})")),
-                BinOp::Lt => Ok(format!("(< {l} {r})")),
-                BinOp::Le => Ok(format!("(<= {l} {r})")),
-                BinOp::Gt => Ok(format!("(> {l} {r})")),
-                BinOp::Ge => Ok(format!("(>= {l} {r})")),
-                BinOp::BitAnd => Ok(self.opaque("and", class, &[&l, &r])),
-                BinOp::BitOr => Ok(self.opaque("or", class, &[&l, &r])),
-                BinOp::BitXor => Ok(self.opaque("xor", class, &[&l, &r])),
-                BinOp::Add | BinOp::Sub | BinOp::Mul => {
-                    let smt_op = match op {
-                        BinOp::Add => "+",
-                        BinOp::Sub => "-",
-                        _ => "*",
-                    };
-                    let result = format!("({smt_op} {l} {r})");
-                    let ok = self.in_range(class, &result);
-                    if Self::overflow(out, guard, &ok) {
-                        Ok(result)
-                    } else {
-                        Ok(self.wrapped(class, &result))
-                    }
+            BinOp::Div | BinOp::Rem => {
+                self.truncating_division();
+                // The quotient is out of range only for a divisor of -1: then
+                // `|quotient| <= |dividend|` is false only for `MIN / -1`.
+                // `MIN / -1` and `MIN % -1` panic.
+                let quotient = format!("(tdiv {l} {r})");
+                let negation = self.in_range(class, &format!("(- {l})"));
+                Self::no_panic(out, guard, &format!("(and (not (= {r} 0)) (or (not (= {r} (- 1))) {negation}))"));
+                if op == BinOp::Div {
+                    Some(quotient)
+                } else {
+                    Some(format!("(trem {l} {r})"))
                 }
-                BinOp::Div | BinOp::Rem => {
-                    self.truncating_division();
-                    // The quotient is out of range only for a divisor of -1: then
-                    // `|quotient| <= |dividend|` is false only for `MIN / -1`.
-                    // `MIN / -1` and `MIN % -1` panic.
-                    let quotient = format!("(tdiv {l} {r})");
-                    let negation = self.in_range(class, &format!("(- {l})"));
-                    Self::no_panic(out, guard, &format!("(and (not (= {r} 0)) (or (not (= {r} (- 1))) {negation}))"));
-                    if op == BinOp::Div { Ok(quotient) } else { Ok(format!("(trem {l} {r})")) }
-                }
-                _ => unsupported(),
-            },
+            }
+            _ => None,
         }
     }
 
