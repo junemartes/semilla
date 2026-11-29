@@ -24,6 +24,11 @@ use serde::{Deserialize, Serialize};
 mod host;
 use host::{PackageScan, host_edges, lock_checksums};
 
+#[path = "buildcode_scan.rs"]
+mod scan;
+
+use scan::BuildScan;
+
 /// The cause of a changed file of a host package.
 pub(crate) const HOST_FILE: &str = "a file of a host package (a proc macro crate, or a crate that a proc macro crate or a build script uses)";
 
@@ -243,258 +248,24 @@ fn is_manifest_or_lock(path: &str) -> bool {
 /// cause can be a package that is not in the cargo cache. The result is then a [`GraphFailure`],
 /// and the caller must not store it.
 pub(crate) fn changed_build_code(base: &Side, tree: &Side, full: &mut dyn FnMut(&Path) -> Result<HostInfo>) -> Result<Vec<Part>, GraphFailure> {
-    let paths: BTreeSet<&String> = base.ws.files.keys().chain(tree.ws.files.keys()).collect();
-    let changed: Vec<&str> = paths
-        .into_iter()
-        .filter(|path| base.ws.files.get(*path) != tree.ws.files.get(*path))
-        .map(std::string::String::as_str)
-        .collect();
-    if changed.is_empty() {
+    let mut scan = BuildScan::new(base, tree);
+    if scan.changed.is_empty() {
         return Ok(Vec::new());
     }
-    let mut parts: Vec<Part> = Vec::new();
-    let name_of = |path: &str| path.rsplit('/').next().unwrap_or(path).to_string();
-    let is_config = semilla_verify::files::is_tool_config;
-    let read = |side: &Side, path: &str| std::fs::read_to_string(side.dir.join(path)).unwrap_or_default();
-    // The text of each file of a list, on each side where the file exists.
-    let texts = |files: &BTreeSet<String>| -> Vec<String> {
-        files
-            .iter()
-            .flat_map(|file| {
-                [base, tree]
-                    .into_iter()
-                    .filter(|side| side.ws.files.contains_key(file))
-                    .map(|side| read(side, file))
-                    .collect::<Vec<_>>()
-            })
-            .collect()
-    };
-    let names = |texts: &[String], path: &str| texts.iter().any(|text| text.contains(&name_of(path)));
-
-    // 1. The configuration files, and each file whose name is in a configuration file.
-    let configs: BTreeSet<String> = base
-        .ws
-        .files
-        .keys()
-        .chain(tree.ws.files.keys())
-        .filter(|path| is_config(path))
-        .cloned()
-        .collect();
-    let config_texts = texts(&configs);
-    for path in &changed {
-        if is_config(path) {
-            parts.push(Part::file(path, CONFIG_FILE));
-        } else if names(&config_texts, path) {
-            parts.push(Part::other(path, CONFIG_NAME));
-        }
-    }
-    if !parts.is_empty() {
+    scan.config_parts();
+    if !scan.parts.is_empty() {
         // No `cargo metadata` with the graph on this tree: it starts the programs of the
         // configuration.
-        return Ok(parts);
+        return Ok(scan.parts);
     }
-
-    // 2. The files of the build scripts, by the module trees of the two sides.
-    let script_of = |path: &str| {
-        [tree, base]
-            .into_iter()
-            .find_map(|side| side.ws.code_files.get(path).filter(|code| code.is_build_script()))
-    };
-    let scripts: BTreeSet<String> = [base, tree]
-        .into_iter()
-        .flat_map(|side| {
-            side.ws
-                .code_files
-                .iter()
-                .filter(|(_, code)| code.is_build_script())
-                .map(|(file, _)| file.clone())
-        })
-        .collect();
-    for path in &changed {
-        if let Some(code) = script_of(path) {
-            parts.push(Part::file(path, format!("a file of {}", code.role())));
-        }
+    let scripts = scan.script_parts();
+    let hosts = scan.hosts(full)?;
+    if scan.manifest_changed() {
+        scan.manifest_parts(&hosts);
     }
-
-    // 3. The host packages. The base tree is trusted, so its graph comes first.
-    let manifest_changed = changed.iter().any(|path| is_manifest_or_lock(path));
-    let host_base = match full(base.dir) {
-        Ok(host) => host,
-        Err(error) => {
-            return Err(GraphFailure {
-                base: true,
-                line: first_line(&error),
-            });
-        }
-    };
-    let host_tree = if manifest_changed {
-        match full(tree.dir) {
-            Ok(host) => host,
-            Err(error) => {
-                return Err(GraphFailure {
-                    base: false,
-                    line: first_line(&error),
-                });
-            }
-        }
-    } else {
-        // Each manifest, each lock file, and each configuration file is equal, so the packages
-        // and the explicit targets are equal too. A new default target is in a package folder.
-        host_base.clone()
-    };
-    if manifest_changed {
-        let manifest = changed
-            .iter()
-            .find(|path| path.ends_with("Cargo.toml"))
-            .or_else(|| changed.iter().find(|path| is_manifest_or_lock(path)))
-            .copied()
-            .unwrap_or(changed[0]);
-        for (key, new) in &host_tree.packages {
-            match host_base.packages.get(key) {
-                None => parts.push(Part::other(manifest, format!("a new host package: {}", short_key(key)))),
-                Some(old) if old.0 != new.0 => parts.push(Part::other(manifest, format!("another checksum of the host package {}", short_key(key)))),
-                Some(old) if old.1 != new.1 => parts.push(Part::other(
-                    manifest,
-                    format!(
-                        "other features of the host package {}: {}",
-                        short_key(key),
-                        feature_change(&old.1, &new.1)
-                    ),
-                )),
-                Some(_) => {}
-            }
-        }
-        for key in host_base.packages.keys().filter(|key| !host_tree.packages.contains_key(*key)) {
-            parts.push(Part::other(manifest, format!("a removed host package: {}", short_key(key))));
-        }
-        let keys: BTreeSet<&String> = host_base.scripts.keys().chain(host_tree.scripts.keys()).collect();
-        for key in keys {
-            match (host_base.scripts.get(key), host_tree.scripts.get(key)) {
-                (old, new) if old == new => {}
-                (None, Some(new)) => parts.push(Part::other(manifest, format!("a new build script: `{new}` of {}", short_key(key)))),
-                (Some(old), None) => parts.push(Part::other(manifest, format!("a removed build script: `{old}` of {}", short_key(key)))),
-                (Some(old), Some(new)) => parts.push(Part::other(
-                    manifest,
-                    format!("another build script of {}: `{old}` → `{new}`", short_key(key)),
-                )),
-                _ => {}
-            }
-        }
-        for package in &host_tree.outside {
-            parts.push(Part::other(
-                manifest,
-                format!("Semilla cannot decide: the package {package} is outside the tree"),
-            ));
-        }
-        // The keys of each changed manifest.
-        for path in changed.iter().filter(|path| path.ends_with("Cargo.toml")) {
-            let old = base.ws.files.contains_key(*path).then(|| read(base, path));
-            let new = tree.ws.files.contains_key(*path).then(|| read(tree, path));
-            match semilla_verify::files::key_changes(path, old.as_deref(), new.as_deref()) {
-                None => parts.push(Part::other(path, "Semilla cannot decide: the manifest does not parse")),
-                Some(found_parts) => {
-                    for change in found_parts.iter().filter(|change| !is_plain_manifest_key(&change.key)) {
-                        parts.push(Part::other(
-                            path,
-                            format!("the manifest key `{}` is not on the list of keys that name no program", change.key),
-                        ));
-                    }
-                }
-            }
-        }
-    }
-
-    // 4. The files of the host packages of the tree: each file in the folder of a host package,
-    // and each file of the module tree of a host target, on the two sides.
-    let mut host_files: BTreeSet<String> = BTreeSet::new();
-    for (side, roots) in [(base, &host_base.roots), (tree, &host_base.roots), (tree, &host_tree.roots)] {
-        for root in roots {
-            host_files.extend(semilla_syntax::load::module_files(side.dir, &side.dir.join(root)));
-        }
-    }
-    let in_host_folder = |path: &str| {
-        [&host_base, &host_tree]
-            .into_iter()
-            .any(|host| host.package_of(path).is_some_and(|(_, is_host)| is_host))
-    };
-    let known: BTreeSet<String> = parts.iter().map(|part| part.path.clone()).collect();
-    for path in changed.iter().filter(|path| !known.contains(**path)) {
-        if in_host_folder(path) || host_files.contains(*path) {
-            parts.push(Part::file(path, HOST_FILE));
-        }
-    }
-
-    // 5. Each other changed path must be on the allow list.
-    let has_build_code = |side: &Side, host: &HostInfo| {
-        let mut kinds = Vec::new();
-        if side.ws.code_files.values().any(semilla_syntax::CodeFile::is_build_script) {
-            kinds.push("a build script");
-        }
-        if host.dirs.values().any(|is_host| *is_host) {
-            kinds.push("a host package");
-        }
-        if side.ws.files.keys().any(|path| is_config(path)) {
-            kinds.push("a cargo or rustup configuration file");
-        }
-        kinds
-    };
-    let mut in_tree = has_build_code(base, &host_base);
-    for kind in has_build_code(tree, &host_tree) {
-        if !in_tree.contains(&kind) {
-            in_tree.push(kind);
-        }
-    }
-    let mut code_files = scripts;
-    code_files.extend(host_files.iter().cloned());
-    for dir in [&host_base, &host_tree]
-        .into_iter()
-        .flat_map(|host| host.dirs.iter().filter(|(_, is_host)| **is_host).map(|(dir, _)| dir.clone()))
-    {
-        let inside = |path: &&String| dir.is_empty() || path.strip_prefix(dir.as_str()).is_some_and(|rest| rest.starts_with('/'));
-        code_files.extend(
-            base.ws
-                .files
-                .keys()
-                .chain(tree.ws.files.keys())
-                .filter(inside)
-                .filter(|path| path.as_bytes().ends_with(b".rs") || path.ends_with("Cargo.toml"))
-                .cloned(),
-        );
-    }
-    let code_texts = texts(&code_files);
-    let known: BTreeSet<String> = parts.iter().map(|part| part.path.clone()).collect();
-    for path in changed.iter().filter(|path| !known.contains(**path)) {
-        let link = [base, tree].into_iter().any(|side| {
-            side.ws
-                .files
-                .get(*path)
-                .is_some_and(|entry| entry.mode != "100644" && entry.mode != "100755")
-        });
-        let owned = |side: &Side| side.ws.parsed_files.contains(*path) || side.ws.code_files.contains_key(*path);
-        let exists = |side: &Side| side.ws.files.contains_key(*path);
-        // (a) Rust code of a target on each side where the file exists.
-        if !link && [base, tree].into_iter().all(|side| !exists(side) || owned(side)) {
-            continue;
-        }
-        // (c) The comparison above found no difference for this manifest or lock file.
-        if !link && is_manifest_or_lock(path) {
-            continue;
-        }
-        // (b) A neutral file, if no build code has its name.
-        if !link && semilla_verify::files::is_inert_file(path) {
-            if names(&code_texts, path) {
-                parts.push(Part::other(path, "build code of the tree has this file name"));
-            }
-            continue;
-        }
-        // (d) Each other file, if the trees have no build code.
-        if !in_tree.is_empty() {
-            parts.push(Part::other(
-                path,
-                format!("the tree has {}, and build code can read or run this file", in_tree.join(" and ")),
-            ));
-        }
-    }
+    let host_files = scan.host_file_parts(&hosts);
+    scan.other_parts(&hosts, scripts, &host_files);
+    let mut parts = scan.parts;
     parts.sort();
     parts.dedup();
     Ok(parts)
