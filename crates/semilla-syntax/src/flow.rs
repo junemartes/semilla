@@ -314,51 +314,12 @@ impl Builder<'_> {
             "match" => {
                 let id = self.add(short(&header_label(node), 50), FlowKind::Branch, status, anchor);
                 self.connect(ends, &id);
-                let mut out = Vec::new();
-                let mut index = 0;
-                while let Some(pattern) = node.child(&format!("arm[{index}].pat")) {
-                    let label = Some(short(&pattern.text, 20));
-                    let role = format!("arm[{index}].body");
-                    if let Some(body) = node.child(&role) {
-                        if body.kind == "block" {
-                            out.extend(self.block(body, &child_path(&role), vec![(id.clone(), label)], exit, loops));
-                        } else {
-                            let arm_status = self.status(&child_path(&role));
-                            let arm = self.add(short(&body.text, 40), FlowKind::Statement, arm_status, Some(child_path(&role)));
-                            self.edge(&id, &arm, label, Status::Same);
-                            if matches!(body.kind, "return") {
-                                self.edge(&arm, exit, Some("return".into()), Status::Same);
-                            } else {
-                                out.push((arm, None));
-                            }
-                        }
-                    }
-                    index += 1;
-                }
-                out
+                self.match_arms(node, path, &id, exit, loops)
             }
             "for" | "while" | "loop" => {
                 let id = self.add(short(&header_label(node), 50), FlowKind::Loop, status, anchor);
                 self.connect(ends, &id);
-                loops.push((id.clone(), Vec::new()));
-                if let Some(body) = node.child("body") {
-                    let body_ends = self.block(
-                        body,
-                        &child_path("body"),
-                        vec![(id.clone(), Some(if node.kind == "loop" { "next".into() } else { "each".into() }))],
-                        exit,
-                        loops,
-                    );
-                    for (from, label) in body_ends {
-                        self.edge(&from, &id, label.or(Some("again".into())), Status::Same);
-                    }
-                }
-                let (_, breaks) = loops.pop().unwrap_or_default();
-                let mut out = breaks;
-                if node.kind != "loop" {
-                    out.push((id, Some("done".into())));
-                }
-                out
+                self.loop_body(node, path, id, exit, loops)
             }
             "return" => {
                 let id = self.add(short(&node.text, 50), FlowKind::Statement, status, anchor);
@@ -398,6 +359,57 @@ impl Builder<'_> {
                 vec![(id, None)]
             }
         }
+    }
+
+    /// The arms of a match after its branch node `id`: the ends of the arms.
+    fn match_arms(&mut self, node: &Node, path: &str, id: &str, exit: &str, loops: &mut Vec<(String, Vec<End>)>) -> Vec<End> {
+        let child_path = |role: &str| format!("{path}/{role}");
+        let mut out = Vec::new();
+        let mut index = 0;
+        while let Some(pattern) = node.child(&format!("arm[{index}].pat")) {
+            let label = Some(short(&pattern.text, 20));
+            let role = format!("arm[{index}].body");
+            if let Some(body) = node.child(&role) {
+                if body.kind == "block" {
+                    out.extend(self.block(body, &child_path(&role), vec![(id.to_string(), label)], exit, loops));
+                } else {
+                    let arm_status = self.status(&child_path(&role));
+                    let arm = self.add(short(&body.text, 40), FlowKind::Statement, arm_status, Some(child_path(&role)));
+                    self.edge(id, &arm, label, Status::Same);
+                    if matches!(body.kind, "return") {
+                        self.edge(&arm, exit, Some("return".into()), Status::Same);
+                    } else {
+                        out.push((arm, None));
+                    }
+                }
+            }
+            index += 1;
+        }
+        out
+    }
+
+    /// The body of a loop after its loop node `id`: the ends are the breaks, and the
+    /// `done` edge of a loop with a condition.
+    fn loop_body(&mut self, node: &Node, path: &str, id: String, exit: &str, loops: &mut Vec<(String, Vec<End>)>) -> Vec<End> {
+        loops.push((id.clone(), Vec::new()));
+        if let Some(body) = node.child("body") {
+            let body_ends = self.block(
+                body,
+                &format!("{path}/body"),
+                vec![(id.clone(), Some(if node.kind == "loop" { "next".into() } else { "each".into() }))],
+                exit,
+                loops,
+            );
+            for (from, label) in body_ends {
+                self.edge(&from, &id, label.or(Some("again".into())), Status::Same);
+            }
+        }
+        let (_, breaks) = loops.pop().unwrap_or_default();
+        let mut out = breaks;
+        if node.kind != "loop" {
+            out.push((id, Some("done".into())));
+        }
+        out
     }
 }
 

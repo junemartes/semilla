@@ -2143,24 +2143,6 @@ impl Loader<'_> {
     fn add_member(&mut self, node: &SyntaxNode, path_of: &mut dyn FnMut(bool, &str) -> String, source: &Source, test: bool) -> Text {
         let attrs = attributes(node);
         let one = |text: String| (text.clone(), text);
-        // The signature of a constant, a type, and a static: the text after the docs, the
-        // attributes, and the visibility.
-        let plain = |node: &SyntaxNode| {
-            let skip: Vec<TextRange> = node
-                .children()
-                .filter(|child| matches!(child.kind(), SyntaxKind::VISIBILITY | SyntaxKind::DOC_COMMENT | SyntaxKind::ATTR))
-                .map(|child| child.text_range())
-                .collect();
-            let tokens: Vec<Flat> = flat_tokens(node)
-                .into_iter()
-                .filter(|token| {
-                    !skip
-                        .iter()
-                        .any(|range| usize::from(range.start()) <= token.start && token.end <= usize::from(range.end()))
-                })
-                .collect();
-            texts(&tokens)
-        };
         if let Some(value) = ast::Const::cast(node.clone()) {
             let name = const_name(&value);
             self.add_parts(
@@ -2173,7 +2155,7 @@ impl Loader<'_> {
                 Vec::new(),
                 source,
                 test,
-                plain(node),
+                plain_signature(node),
             );
             one(format!("const {name}"))
         } else if let Some(value) = ast::TypeAlias::cast(node.clone()) {
@@ -2188,7 +2170,7 @@ impl Loader<'_> {
                 Vec::new(),
                 source,
                 test,
-                plain(node),
+                plain_signature(node),
             );
             one(format!("type {name}"))
         } else if let Some(value) = ast::Static::cast(node.clone()) {
@@ -2203,7 +2185,7 @@ impl Loader<'_> {
                 Vec::new(),
                 source,
                 test,
-                plain(node),
+                plain_signature(node),
             );
             one(format!("static {name}"))
         } else if let Some(value) = ast::Fn::cast(node.clone()) {
@@ -2527,6 +2509,25 @@ fn vis_text(node: &impl ast::HasVisibility) -> Text {
 /// A list of names as compare texts and display texts.
 fn both(names: Vec<String>) -> Vec<Text> {
     names.into_iter().map(|name| (name.clone(), name)).collect()
+}
+
+/// The signature of a constant, a type, and a static: the text after the docs, the
+/// attributes, and the visibility.
+fn plain_signature(node: &SyntaxNode) -> Text {
+    let skip: Vec<TextRange> = node
+        .children()
+        .filter(|child| matches!(child.kind(), SyntaxKind::VISIBILITY | SyntaxKind::DOC_COMMENT | SyntaxKind::ATTR))
+        .map(|child| child.text_range())
+        .collect();
+    let tokens: Vec<Flat> = flat_tokens(node)
+        .into_iter()
+        .filter(|token| {
+            !skip
+                .iter()
+                .any(|range| usize::from(range.start()) <= token.start && token.end <= usize::from(range.end()))
+        })
+        .collect();
+    texts(&tokens)
 }
 
 /// The compare text and the display text of a list of tokens.

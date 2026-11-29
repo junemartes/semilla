@@ -23,6 +23,10 @@ use crate::load::{Item, ItemKind, Workspace};
 use crate::mapper::{BodyMap, at};
 use crate::tree::{Node, Pos};
 
+mod arms;
+
+use arms::{ArmSide, child_path, pair_gaps};
+
 /// True for a doc line (`///`, `//!`, or a `#[doc]` attribute). A plain `//` comment is not one.
 #[must_use]
 pub fn is_doc_line(line: &str) -> bool {
@@ -509,7 +513,6 @@ pub fn diff_maps(before: &Workspace, after: &Workspace, renames: &Renames) -> (V
     // A file that the loader cannot parse on one side (design 37.5): the file edit has the
     // change. The items of the file on the other side are not removed and not added.
     let skip = unparsed_files(before, after);
-    let (before_uses, after_uses) = (uses_by_module(before), uses_by_module(after));
     for (path, item) in before
         .items
         .iter()
@@ -545,7 +548,15 @@ pub fn diff_maps(before: &Workspace, after: &Workspace, renames: &Renames) -> (V
             edits.push(item_edit(EditKind::ItemAdded, None, Some(item)));
         }
     }
+    use_edits(before, after, renames, &skip, &mut edits);
+    inner_attr_edits(before, after, renames, &skip, &mut edits);
+    edits.extend(file_edits(before, after));
+    (edits, maps)
+}
 
+/// The edits of the `use` items of each module.
+fn use_edits(before: &Workspace, after: &Workspace, renames: &Renames, skip: &BTreeSet<String>, edits: &mut Vec<Edit>) {
+    let (before_uses, after_uses) = (uses_by_module(before), uses_by_module(after));
     // `use` items have no stable position, so they are compared as a set in each module.
     // A renamed module is one module (design 56.3): its `use` lines pair by the rename.
     let module_pair = |old: &String| {
@@ -603,10 +614,13 @@ pub fn diff_maps(before: &Workspace, after: &Workspace, renames: &Renames) -> (V
                 continue;
             };
             taken.insert(other.path.clone());
-            docs_edits(item, other, &mut edits);
+            docs_edits(item, other, edits);
         }
     }
+}
 
+/// The edits of the inner attributes of each module.
+fn inner_attr_edits(before: &Workspace, after: &Workspace, renames: &Renames, skip: &BTreeSet<String>, edits: &mut Vec<Edit>) {
     // The inner attributes of a crate root or a module file (`#![…]`): an attribute edit of the
     // module. A crate root has no item, so the anchor is the crate name.
     // The identity of a module is its path in the item tree, not its file (design 56.3): a
@@ -687,8 +701,6 @@ pub fn diff_maps(before: &Workspace, after: &Workspace, renames: &Renames) -> (V
             edits.push(edit);
         }
     }
-    edits.extend(file_edits(before, after));
-    (edits, maps)
 }
 
 /// The files that the loader parses on one side only because of a parse error (design 37.5):
@@ -905,13 +917,6 @@ fn module_form(side: &Workspace, item: &Item) -> Item {
 fn diff_item(before: &Item, after: &Item, renames: &Renames, edits: &mut Vec<Edit>, maps: &mut BodyMaps) {
     let attribute_edit = |kind: EditKind, view: View, old: String, new: String| part_edit(before, after, kind, view, old, new);
     let apply = |text: &str| renames.apply(&before.path, text);
-
-    // The display text of a part is the source text (design 39.2): an edit of a part has it in
-    // its source fields. The compare text stays in the text fields.
-    let shown = |mut edit: Edit, old: &str, new: &str| {
-        (edit.source_before, edit.source_after) = (Some(old.to_string()), Some(new.to_string()));
-        edit
-    };
     if before.vis != after.vis {
         edits.push(shown(
             attribute_edit(EditKind::Visibility, View::Signature, before.vis.clone(), after.vis.clone()),
@@ -948,6 +953,38 @@ fn diff_item(before: &Item, after: &Item, renames: &Renames, edits: &mut Vec<Edi
             &after.display.attrs.join("\n"),
         ));
     }
+    member_edits(before, after, renames, edits);
+    // A function with a body on one side only (design 37.1): a trait method gets a default
+    // body, or its default body goes away. The edit has the full text of the body.
+    if before.kind == ItemKind::Fn && before.body.is_some() != after.body.is_some() {
+        let body_text = |item: &Item| {
+            item.body
+                .as_ref()
+                .map(|body| node_source(item, body).unwrap_or_else(|| body.text.clone()))
+        };
+        let mut edit = attribute_edit(EditKind::Signature, View::Syntax, String::new(), String::new());
+        (edit.text_before, edit.text_after) = (body_text(before), body_text(after));
+        (edit.source_before, edit.source_after) = (edit.text_before.clone(), edit.text_after.clone());
+        edit.node_before = before.body.as_ref().map(|_| "body");
+        edit.node_after = after.body.as_ref().map(|_| "body");
+        edit.block_like = true;
+        edits.push(edit);
+    }
+    body_edits(before, after, renames, edits, maps);
+}
+
+/// The display text of a part is the source text (design 39.2): an edit of a part has it in
+/// its source fields. The compare text stays in the text fields.
+fn shown(mut edit: Edit, old: &str, new: &str) -> Edit {
+    (edit.source_before, edit.source_after) = (Some(old.to_string()), Some(new.to_string()));
+    edit
+}
+
+/// The edit of the member list of an item: its fields, its variants, or the members of a
+/// block.
+fn member_edits(before: &Item, after: &Item, renames: &Renames, edits: &mut Vec<Edit>) {
+    let attribute_edit = |kind: EditKind, view: View, old: String, new: String| part_edit(before, after, kind, view, old, new);
+    let apply = |text: &str| renames.apply(&before.path, text);
     // A renamed field or variant keeps its place in the member list.
     let renamed_member = |member: &String| {
         [format!("{}.{member}", before.path), format!("{}::{member}", before.path)]
@@ -982,22 +1019,10 @@ fn diff_item(before: &Item, after: &Item, renames: &Renames, edits: &mut Vec<Edi
             &after.display.members.join("\n"),
         ));
     }
-    // A function with a body on one side only (design 37.1): a trait method gets a default
-    // body, or its default body goes away. The edit has the full text of the body.
-    if before.kind == ItemKind::Fn && before.body.is_some() != after.body.is_some() {
-        let body_text = |item: &Item| {
-            item.body
-                .as_ref()
-                .map(|body| node_source(item, body).unwrap_or_else(|| body.text.clone()))
-        };
-        let mut edit = attribute_edit(EditKind::Signature, View::Syntax, String::new(), String::new());
-        (edit.text_before, edit.text_after) = (body_text(before), body_text(after));
-        (edit.source_before, edit.source_after) = (edit.text_before.clone(), edit.text_after.clone());
-        edit.node_before = before.body.as_ref().map(|_| "body");
-        edit.node_after = after.body.as_ref().map(|_| "body");
-        edit.block_like = true;
-        edits.push(edit);
-    }
+}
+
+/// The edits of a function body that is on the two sides, from the statement mapper.
+fn body_edits(before: &Item, after: &Item, renames: &Renames, edits: &mut Vec<Edit>, maps: &mut BodyMaps) {
     if let (Some(old), Some(new)) = (&before.body, &after.body) {
         // The statement mapper (design 41). A body above its limit keeps the rules of 8b.
         let same = old.text == new.text;
@@ -1384,189 +1409,42 @@ impl Context<'_> {
     /// pair whose arms have different parts (a guard comes or goes) is one changed arm. Nothing
     /// falls back to one edit of the full `match`, except a node with other children.
     fn match_arms(&mut self, before: &Node, after: &Node, before_path: &[String], after_path: &[String]) {
-        let (old_scrutinee, old) = arms(before);
-        let (new_scrutinee, new) = arms(after);
+        let (old, new) = (ArmSide::new(before, self.source_before), ArmSide::new(after, self.source_after));
         let known = |node: &Node| {
             node.children
                 .iter()
                 .all(|child| child.role == "scrutinee" || child.role.starts_with("arm["))
         };
-        if !known(before) || !known(after) || old_scrutinee.is_some() != new_scrutinee.is_some() {
+        if !known(before) || !known(after) || old.scrutinee.is_some() != new.scrutinee.is_some() {
             self.edit(EditKind::Replaced, Some((before, before_path)), Some((after, after_path)));
             return;
         }
         let edits_before = self.edits.len();
         let variables_before = self.variable_edits.len();
-        let child_path = |path: &[String], role: &str| {
-            let mut path = path.to_vec();
-            path.push(role.to_string());
-            path
-        };
-        if let (Some(a), Some(b)) = (old_scrutinee, new_scrutinee) {
+        if let (Some(a), Some(b)) = (old.scrutinee, new.scrutinee) {
             self.child(a, b, &child_path(before_path, &a.role), &child_path(after_path, &b.role));
         }
         let mut pairs = self.arm_matches(before, after);
-        let mut partner: Vec<Option<usize>> = vec![None; old.len()];
-        let mut taken = vec![false; new.len()];
+        let mut partner: Vec<Option<usize>> = vec![None; old.arms.len()];
+        let mut taken = vec![false; new.arms.len()];
         for (i, j, _) in &pairs {
             partner[*i] = Some(*j);
             taken[*j] = true;
         }
-        let mut in_order: BTreeSet<usize> = semilla_core::matcher::lcs(old.len(), new.len(), &|i, j| partner[i] == Some(j))
+        let mut in_order: BTreeSet<usize> = semilla_core::matcher::lcs(old.arms.len(), new.arms.len(), &|i, j| partner[i] == Some(j))
             .into_iter()
             .map(|(i, _)| i)
             .collect();
-        // The last rung (the source order): an old arm and a new arm with no pair, each one
-        // alone in one gap between two pairs in order, are at one place (a new pattern and a new
-        // body, a binding with a new name). They pair, as the statements of a gap of batch 8b.
-        let anchors: Vec<(usize, usize)> = in_order.iter().map(|&i| (i, partner[i].unwrap_or(0))).collect();
-        let mut start = (0usize, 0usize);
-        for (end_i, end_j) in anchors.iter().copied().chain(std::iter::once((old.len(), new.len()))) {
-            let olds: Vec<usize> = (start.0..end_i).filter(|&i| partner[i].is_none()).collect();
-            let news: Vec<usize> = (start.1..end_j).filter(|&j| !taken[j]).collect();
-            if let ([i], [j]) = (olds.as_slice(), news.as_slice()) {
-                partner[*i] = Some(*j);
-                taken[*j] = true;
-                in_order.insert(*i);
-                pairs.push((*i, *j, Key::Order));
-            }
-            start = (end_i + 1, end_j + 1);
-        }
-        // The place of each arm: from the line after the end of the arm before it (or of the
-        // scrutinee) to the end of its last part, so that its attributes and the comments above
-        // it are in its place.
-        let places = |list: &Vec<Vec<(&str, &Node)>>, scrutinee: Option<&Node>| -> Vec<(Pos, Pos)> {
-            let mut out = Vec::new();
-            let mut previous = scrutinee.map(|node| node.end);
-            for arm in list {
-                let start = arm.iter().map(|(_, node)| node.start).min().unwrap_or((0, 0));
-                let end = arm.iter().map(|(_, node)| node.end).max().unwrap_or((0, 0));
-                let from = match previous {
-                    Some(previous) if previous.0 > 0 && previous.0 < start.0 => (previous.0 + 1, 0),
-                    _ => start,
-                };
-                out.push((from, end));
-                previous = Some(end);
-            }
-            out
-        };
-        let (old_places, new_places) = (places(&old, old_scrutinee), places(&new, new_scrutinee));
-        // The attributes of each arm (its own tokens before its first part), in the source form.
-        let attributes = |node: &Node, list: &Vec<Vec<(&str, &Node)>>, source: &Item| -> Vec<Option<String>> {
-            let own = arm_own_tokens(node, list).unwrap_or_default();
-            list.iter()
-                .enumerate()
-                .map(|(at, arm)| {
-                    own.get(at).filter(|own| own.starts_with('#'))?;
-                    let start = arm.iter().map(|(_, node)| node.start).min()?;
-                    let from = if at == 0 {
-                        node.children.iter().find(|child| child.role == "scrutinee").map(|child| child.end)?
-                    } else {
-                        list[at - 1].iter().map(|(_, node)| node.end).max()?
-                    };
-                    let text = source_between(source, from, start)?;
-                    let text = text.trim_start_matches(|c: char| c == ',' || c == '{' || c.is_whitespace());
-                    text.starts_with('#').then(|| crate::tree::one_line(text.trim_end()))
-                })
-                .collect()
-        };
-        let (old_attributes, new_attributes) = (attributes(before, &old, self.source_before), attributes(after, &new, self.source_after));
-        for &(i, j, key) in &pairs {
-            let parts = |arm: &Vec<(&str, &Node)>| arm.iter().map(|(part, _)| part.to_string()).collect::<Vec<_>>();
-            if parts(&old[i]) != parts(&new[j]) {
-                self.arm_edit(
-                    EditKind::Replaced,
-                    Some(&old[i]),
-                    Some(&new[j]),
-                    before_path,
-                    after_path,
-                    None,
-                    [vec![old_places[i]], vec![new_places[j]]],
-                    [Vec::new(), Vec::new()],
-                );
-                self.arm_attributes(old_attributes.get(i), new_attributes.get(j));
-                continue;
-            }
-            if !in_order.contains(&i) {
-                // The arms that the move passes over (the pairs whose order to this pair
-                // changes) are places of the move, as for a moved statement (design 41.7).
-                let crossed: Vec<(usize, usize)> = pairs
-                    .iter()
-                    .filter(|(a, b, _)| *a != i && (*a < i) != (*b < j))
-                    .map(|(a, b, _)| (*a, *b))
-                    .collect();
-                let passed: [Vec<(Pos, Pos)>; 2] = [
-                    crossed.iter().map(|(a, _)| old_places[*a]).collect(),
-                    crossed.iter().map(|(_, b)| new_places[*b]).collect(),
-                ];
-                // R72.1-3: a moved arm of a pair by similarity says so.
-                self.arm_edit(
-                    EditKind::Moved,
-                    Some(&old[i]),
-                    Some(&new[j]),
-                    before_path,
-                    after_path,
-                    key.weak().then(|| key.words()),
-                    [vec![old_places[i]], vec![new_places[j]]],
-                    passed,
-                );
-                self.arm_attributes(old_attributes.get(i), new_attributes.get(j));
-            }
-            for ((_, a), (_, b)) in old[i].iter().zip(&new[j]) {
-                self.child(a, b, &child_path(before_path, &a.role), &child_path(after_path, &b.role));
-            }
-        }
+        pair_gaps((old.arms.len(), new.arms.len()), &mut partner, &mut taken, &mut in_order, &mut pairs);
+        self.arm_pair_edits((&old, &new), &pairs, &in_order, before_path, after_path);
         // The own tokens of each pair of arms (an attribute of the arm, `if`, `=>`): a change is
         // one edit of the own tokens of the `match`, as the rule of each other node (52.1).
-        if let (Some(a), Some(b)) = (arm_own_tokens(before, &old), arm_own_tokens(after, &new))
+        if let (Some(a), Some(b)) = (arm_own_tokens(before, &old.arms), arm_own_tokens(after, &new.arms))
             && pairs.iter().any(|(i, j, _)| self.renames.apply(self.item_before, &a[*i]) != b[*j])
         {
             self.own_edit(before, after, before_path, after_path);
         }
-        // The point of the other side where an arm with no pair comes in or goes out: the end of
-        // the partner of the nearest arm before it in order, else the end of the scrutinee.
-        let mut back: Vec<Option<usize>> = vec![None; new.len()];
-        for (i, j) in partner.iter().enumerate() {
-            if let Some(j) = j {
-                back[*j] = Some(i);
-            }
-        }
-        let point = |index: usize, partners: &[Option<usize>], other_places: &[(Pos, Pos)], other_scrutinee: Option<&Node>| -> Vec<(Pos, Pos)> {
-            let end = (0..index)
-                .rev()
-                .find_map(|at| partners[at])
-                .and_then(|at| other_places.get(at).map(|place| place.1))
-                .or(other_scrutinee.map(|node| node.end));
-            end.filter(|end| end.0 > 0).map_or_default(|end| vec![(end, end)])
-        };
-        for (i, arm) in old.iter().enumerate().filter(|(i, _)| partner[*i].is_none()) {
-            let region = [vec![old_places[i]], point(i, &partner, &new_places, new_scrutinee)];
-            self.arm_edit(
-                EditKind::Deleted,
-                Some(arm),
-                None,
-                before_path,
-                after_path,
-                None,
-                region,
-                [Vec::new(), Vec::new()],
-            );
-            self.arm_attributes(old_attributes.get(i), None);
-        }
-        for (j, arm) in new.iter().enumerate().filter(|(j, _)| !taken[*j]) {
-            let region = [point(j, &back, &old_places, old_scrutinee), vec![new_places[j]]];
-            self.arm_edit(
-                EditKind::Inserted,
-                None,
-                Some(arm),
-                before_path,
-                after_path,
-                None,
-                region,
-                [Vec::new(), Vec::new()],
-            );
-            self.arm_attributes(None, new_attributes.get(j));
-        }
+        self.unpaired_arm_edits((&old, &new), (&partner, &taken), before_path, after_path);
         // A change that no edit above shows (the own tokens of the `match`): one edit of the
         // node, as the rule of each other node (no edit is hidden). In a mapped body, a
         // statement that moves in or out of an arm, and a use of a variable, have their own
