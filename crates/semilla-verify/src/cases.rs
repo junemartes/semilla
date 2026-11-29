@@ -19,7 +19,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use crate::rewrites::{Mir, locals_in, parse_mir};
+use crate::rewrites::{locals_in, parse_mir};
+
+mod run;
+
+use run::{Frame, run};
 
 pub const RULE_CALLEE: &str = "R101.4-1";
 pub const RULE_CASES: &str = "R101.5-1";
@@ -506,219 +510,6 @@ fn call_parts(text: &str) -> Option<(Option<usize>, String, Vec<String>)> {
     Some((destination, path, args))
 }
 
-/// [R101.5-1] The runs of one body from a block, with the values of the locals: each end with
-/// its path.
-#[allow(clippy::too_many_arguments)]
-fn run(
-    ctx: &mut Ctx<'_>,
-    body: &Mir,
-    stack: &[String],
-    depth: usize,
-    frame: usize,
-    env: BTreeMap<usize, String>,
-    path: Path,
-    block: usize,
-) -> Vec<(Path, Exit)> {
-    let name = stack.last().map_or("", String::as_str);
-    let mut out = Vec::new();
-    let mut todo: Vec<(BTreeMap<usize, String>, Path, usize)> = vec![(env, path, block)];
-    while let Some((mut env, mut path, block)) = todo.pop() {
-        if ctx.error.is_some() {
-            return Vec::new();
-        }
-        let visit = path.visits.entry((frame, name.to_string(), block)).or_default();
-        *visit += 1;
-        if *visit > 1 {
-            ctx.error = Some("the closure has a loop: Semilla does not read the cases of a loop".into());
-            return Vec::new();
-        }
-        let Some(list) = body.blocks.get(&block) else {
-            ctx.error = Some(format!("no block `bb{block}`"));
-            return Vec::new();
-        };
-        for (place, index) in list.iter().enumerate() {
-            let text = crate::rewrites::std_paths(&body.elements[*index].0);
-            if place + 1 < list.len() {
-                // A statement.
-                if text.starts_with("assume(") {
-                    // [R101.5-2] The check of undefined behavior: the path is undefined (a debug
-                    // build panics here).
-                    if text.contains("UbChecks") {
-                        out.push((path.clone(), Exit::Ended(End::Unreachable)));
-                        break;
-                    }
-                    path.effects.push(subst(&text, &env, frame));
-                    continue;
-                }
-                match text.split_once(" = ") {
-                    Some((left, right)) if locals_in(left).len() == 1 && locals_in(left)[0].0 == 0 && locals_in(left)[0].1 == left.len() => {
-                        let local = locals_in(left)[0].2;
-                        let value = subst(right, &env, frame);
-                        env.insert(local, value);
-                    }
-                    Some((left, right)) => path
-                        .effects
-                        .push(format!("write `{}` = `{}`", subst(left, &env, frame), subst(right, &env, frame))),
-                    None => path.effects.push(subst(&text, &env, frame)),
-                }
-                continue;
-            }
-            // The terminator.
-            let kind = crate::rewrites::kind_of(&text, true);
-            match kind {
-                crate::rewrites::Kind::Return => out.push((path.clone(), Exit::Returned(env.get(&0).cloned().unwrap_or_else(|| "()".into())))),
-                crate::rewrites::Kind::Unreachable => out.push((path.clone(), Exit::Ended(End::Unreachable))),
-                crate::rewrites::Kind::Goto(target) => todo.push((env.clone(), path.clone(), target)),
-                crate::rewrites::Kind::Switch(targets) => {
-                    let Some(operand) = text
-                        .strip_prefix("switchInt(")
-                        .and_then(|rest| rest.split_once(") -> ["))
-                        .map(|(operand, _)| operand.to_string())
-                    else {
-                        ctx.error = Some(format!("a branch that Semilla does not read: `{text}`"));
-                        return Vec::new();
-                    };
-                    let expr = subst(&operand, &env, frame);
-                    let list = text
-                        .rsplit_once(" -> [")
-                        .map_or_default(|(_, list)| list.trim_end_matches(']').to_string());
-                    let values: Vec<String> = top_parts(&list)
-                        .iter()
-                        .filter_map(|arm| arm.rsplit_once(": bb").map(|(value, _)| value.to_string()))
-                        .collect();
-                    let listed: Vec<String> = values.iter().filter(|value| *value != "otherwise").cloned().collect();
-                    for (value, target) in values.iter().zip(&targets) {
-                        let otherwise = value == "otherwise";
-                        // The `otherwise` arm of a full `match` on a discriminant (a block with
-                        // only `unreachable`) is no case: no value takes it.
-                        let only_unreachable = body
-                            .blocks
-                            .get(target)
-                            .is_some_and(|list| list.len() == 1 && body.elements[list[0]].0 == "unreachable");
-                        if otherwise && only_unreachable && discriminant(&expr).is_some() {
-                            continue;
-                        }
-                        // [R101.5-2] The check of undefined behavior.
-                        if expr.contains("UbChecks") {
-                            if otherwise {
-                                out.push((path.clone(), Exit::Ended(End::Unreachable)));
-                            } else {
-                                todo.push((env.clone(), path.clone(), *target));
-                            }
-                            continue;
-                        }
-                        let (subject, chosen, universe) = choice(&expr, (!otherwise).then_some(value.as_str()), &listed);
-                        let mut next = path.clone();
-                        if next.decide(subject, chosen, universe) {
-                            todo.push((env.clone(), next, *target));
-                        }
-                    }
-                }
-                crate::rewrites::Kind::Normal(target) if text.starts_with("drop(") => {
-                    let place = text
-                        .strip_prefix("drop(")
-                        .and_then(|rest| rest.split_once(") -> "))
-                        .map_or("", |(place, _)| place);
-                    path.drops.push(subst(place, &env, frame));
-                    todo.push((env.clone(), path.clone(), target));
-                }
-                crate::rewrites::Kind::Normal(target) if text.starts_with("assert(") => {
-                    let cond = text
-                        .strip_prefix("assert(")
-                        .and_then(|rest| rest.split_once(") -> "))
-                        .map_or_default(|(cond, _)| cond.to_string());
-                    let cond = subst(&cond, &env, frame);
-                    let mut fails = path.clone();
-                    if fails.decide(
-                        format!("assert {cond}"),
-                        Choice::In(["fails".to_string()].into()),
-                        Some(["fails".to_string(), "holds".to_string()].into()),
-                    ) {
-                        out.push((fails, Exit::Ended(End::Panic(format!("assert {}", short(&cond))))));
-                    }
-                    let mut holds = path.clone();
-                    if holds.decide(
-                        format!("assert {cond}"),
-                        Choice::In(["holds".to_string()].into()),
-                        Some(["fails".to_string(), "holds".to_string()].into()),
-                    ) {
-                        todo.push((env.clone(), holds, target));
-                    }
-                }
-                crate::rewrites::Kind::Normal(_) | crate::rewrites::Kind::Diverge => {
-                    let Some((destination, callee, args)) = call_parts(&text) else {
-                        ctx.error = Some(format!("an element that Semilla does not read: `{text}`"));
-                        return Vec::new();
-                    };
-                    let target = match kind {
-                        crate::rewrites::Kind::Normal(target) => Some(target),
-                        _ => None,
-                    };
-                    let args: Vec<String> = args.iter().map(|arg| subst(arg, &env, frame)).collect();
-                    let key = path_key(&callee);
-                    // [R101.4-1] A small callee goes in (no recursion, at most 3 levels).
-                    let inline = (depth < MOST_DEPTH && !stack.contains(&key))
-                        .then(|| ctx.callees.texts.get(&key))
-                        .flatten()
-                        .cloned();
-                    if let Some(callee_text) = inline {
-                        // The generic parameters of the callee are the arguments of the call.
-                        let names: Vec<String> = generic_names(&callee_text);
-                        let given = generic_args(&callee);
-                        let map: BTreeMap<String, String> = if names.len() == given.len() {
-                            names.into_iter().zip(given).collect()
-                        } else {
-                            BTreeMap::new()
-                        };
-                        let callee_mir = parse_mir(&replace_words(&callee_text, &map));
-                        ctx.frames += 1;
-                        let inner_frame = ctx.frames;
-                        let inner_env: BTreeMap<usize, String> = args.iter().enumerate().map(|(at, arg)| (at + 1, arg.clone())).collect();
-                        let mut inner_stack = stack.to_vec();
-                        inner_stack.push(key.clone());
-                        for (inner_path, exit) in run(ctx, &callee_mir, &inner_stack, depth + 1, inner_frame, inner_env, path.clone(), 0) {
-                            match (exit, target) {
-                                (Exit::Returned(value), Some(target)) => {
-                                    let mut next_env = env.clone();
-                                    if let Some(destination) = destination {
-                                        next_env.insert(destination, value);
-                                    }
-                                    todo.push((next_env, inner_path, target));
-                                }
-                                (Exit::Returned(_), None) => {
-                                    out.push((inner_path, Exit::Ended(End::Panic(format!("{} returns", short(&callee))))));
-                                }
-                                (Exit::Ended(end), _) => out.push((inner_path, Exit::Ended(end))),
-                            }
-                        }
-                    } else {
-                        let call = format!("{}({})", short(&callee), args.join(", "));
-                        match target {
-                            Some(target) => {
-                                path.effects.push(format!("call `{call}`"));
-                                if let Some(destination) = destination {
-                                    env.insert(destination, format!("{}({})", callee, args.join(", ")));
-                                }
-                                todo.push((env.clone(), path.clone(), target));
-                            }
-                            None => out.push((path.clone(), Exit::Ended(End::Panic(call)))),
-                        }
-                    }
-                }
-                crate::rewrites::Kind::Stmt | crate::rewrites::Kind::Other => {
-                    ctx.error = Some(format!("an end that Semilla does not read: `{text}`"));
-                    return Vec::new();
-                }
-            }
-        }
-        if out.len() > MOST_PATHS {
-            ctx.error = Some(format!("more than {MOST_PATHS} paths"));
-            return Vec::new();
-        }
-    }
-    out
-}
-
 /// The names of the type parameters of a signature line.
 fn generic_names(text: &str) -> Vec<String> {
     let Some(first) = text.lines().find(|line| line.starts_with("fn _(")) else {
@@ -746,7 +537,14 @@ pub(crate) fn cases(text: &str, names: &[String], callees: &Callees) -> Result<V
         error: None,
         frames: 0,
     };
-    let found = run(&mut ctx, &mir, &[String::new()], 0, 0, env, Path::default(), 0);
+    let stack = [String::new()];
+    let frame = Frame {
+        body: &mir,
+        stack: &stack,
+        depth: 0,
+        number: 0,
+    };
+    let found = run(&mut ctx, &frame, env, Path::default(), 0);
     if let Some(error) = ctx.error {
         return Err(error);
     }
